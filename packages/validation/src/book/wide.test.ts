@@ -320,7 +320,15 @@ describe('what a person says of a wide sheet', () => {
       '2 mark: company Trial Cedar A2, value 12000000.00 D2, asOf 2026-09-30 D1, currency USD',
     ]);
     expect(sheetOf(reading).skipped).toEqual([
-      { row: 3, reason: 'You left it out.', text: 'Trial Oak | 20 | 21 | 22' },
+      {
+        row: 3,
+        reason: 'You left it out.',
+        text: 'Trial Oak | 20 | 21 | 22',
+        says: [
+          { company: 'Trial Oak', value: '21000000.00', asOf: '2026-06-30', currency: 'USD' },
+          { company: 'Trial Oak', value: '22000000.00', asOf: '2026-09-30', currency: 'USD' },
+        ],
+      },
     ]);
   });
 

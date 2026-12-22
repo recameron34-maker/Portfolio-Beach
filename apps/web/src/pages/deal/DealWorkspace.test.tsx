@@ -724,6 +724,18 @@ describe('deal workspace', () => {
     );
   });
 
+  it('says nothing of a date on a position that has no figure yet', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({ navDate: null, latestPeriodEnd: null, operating: null }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    expect(banner).toHaveTextContent(/Investment date \w+ \d{4}$/);
+    expect(banner).not.toHaveTextContent('As of');
+  });
+
   it('lets those who keep the records add a figure from its header, and says under it what came of it', async () => {
     setCredential('ops.one');
     mockBookApi({ others: { [DEAL_PATHS.detail]: dealDetailFixture() } });

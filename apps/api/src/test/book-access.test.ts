@@ -118,6 +118,16 @@ describe('each route by each role', () => {
             .set('authorization', h.as(only(role)))
         ).status,
     },
+    'POST /book/files/:id/totals': {
+      roles: ['operations', 'deal_team', 'approver'],
+      ok: 200,
+      call: async (who) =>
+        (
+          await who.post(`files/${await waiting()}/totals`, {
+            totals: [{ sheet: 'Sheet 1', measure: 'rows', given: '1' }],
+          })
+        ).status,
+    },
     'POST /book/files/:id/commands, turning rows down': {
       roles: ['operations', 'deal_team', 'approver'],
       ok: 200,
@@ -324,6 +334,12 @@ describe('a wall around investments', () => {
     silent({ ...told, rows: told.rows.map(({ values: _own, title: _title, ...row }) => row) });
     const asked = await inside.read([holding(near)]);
     expect(asked.rows[0]?.findings.map((f) => f.code)).toContain('near_name');
+    // Nor by one that is the same but for its legal form, which is settled by rule for the others.
+    const form = await outside.read([holding(`${CEDAR}, Inc.`)]);
+    expect(form.rows[0]?.effect).toBe('new');
+    expect(form.rows[0]?.findings.map((f) => f.code)).not.toContain('legal_form');
+    const known = await inside.read([holding(`${CEDAR}, Inc.`)]);
+    expect(known.rows[0]?.findings.map((f) => f.code)).toContain('legal_form');
   });
 
   it('is not given away by a name that is taken: it says no more than that it cannot be used', async () => {

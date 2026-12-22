@@ -177,8 +177,31 @@ for (const width of [1280, 360]) {
       await page.goto('/data/add');
       await choose(page, [FILES.holdings, FILES.values]);
       await page.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      // What it should add up to, held against it before anything is added.
+      const totals = page.getByTestId('control-totals');
+      const cost = totals.getByRole('textbox', { name: 'Holdings, Cost, USD should be' });
+      await cost.fill('855.75m');
+      await cost.press('Enter');
+      await expect(totals).toContainText('The total you gave differs.');
+      await look(page, 'a total that differs, with why it could');
+      await totals.getByRole('button', { name: 'Paste a list' }).click();
+      await look(page, 'the place for a list of totals');
+      await totals
+        .getByRole('textbox', { name: 'The list of totals' })
+        .fill(
+          [
+            'Sheet\tColumn\tCurrency\tSource',
+            'Holdings\tCost\tUSD\t828,250,000',
+            'Loans\tCost\tUSD\t5',
+          ].join('\n'),
+        );
+      await totals.getByRole('button', { name: 'Compare' }).click();
+      await expect(totals).toContainText('The total you gave agrees.');
+      await look(page, 'a list of totals read, one line of it with no place');
+
       await page.getByRole('button', { name: 'Add 41 rows' }).click();
       await expect(page.getByText('41 rows added to the book')).toBeVisible();
+      await expect(page.getByTestId('figures')).toContainText('as on Home');
       await look(page, 'a file taken in with one row left');
       await page.getByRole('link', { name: 'Settle it' }).click();
       await page.getByTestId('taken-before').waitFor();
@@ -233,6 +256,35 @@ for (const width of [1280, 360]) {
       // What stands under two thousand rows is one press away.
       await page.keyboard.press('Tab');
       await expect(page.getByRole('button', { name: 'Show more' })).toBeFocused();
+    });
+
+    test('what a file asks about its totals is answered once @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.once]);
+      await page.getByRole('button', { name: `Check and add, ${FILES.once}` }).click();
+      const asked = page.getByTestId('to-settle');
+      await asked.getByRole('button', { name: 'Show all 7' }).click();
+      await look(page, 'a question about many rows');
+      await asked.getByRole('button', { name: 'There were none so far' }).click();
+      await asked.getByRole('button', { name: 'Yes, each in one payment' }).click();
+      await expect(asked).toContainText('7 payments are made from it');
+      await asked.getByRole('checkbox', { name: /^Trial Beacon Optics .* on / }).uncheck();
+      await expect(asked).toContainText('6 payments are made from it');
+      await look(page, 'two questions answered, one of them for all rows but one');
+
+      await asked.getByRole('button', { name: 'Show them' }).click();
+      const made = page.getByRole('button', { name: /^Sample Atrium Bakery in .*Jan 15, 2021$/ });
+      await made.click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a payment made from an answer, beside the page');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Add to the book' }).click();
+      await expect(page.getByText('13 rows added to the book')).toBeVisible();
+      await look(page, 'payments made from an answer, taken in');
     });
 
     test('papers are read, and what one does not say is given @a11y', async ({ page }) => {

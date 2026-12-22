@@ -12,7 +12,15 @@ import { Badge, Card, SectionHeader } from '../../components/ui.js';
 import { sayable } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons, AnswerChoice } from './AnswerButtons.js';
-import { answersOfList, answersTo, listAsked, mayBeEmpty, saidAnswer } from './answers.js';
+import {
+  answersOfList,
+  answersTo,
+  isAboutTotals,
+  listAsked,
+  mayBeEmpty,
+  saidAnswer,
+} from './answers.js';
+import { AnswerGave, AskedRows } from './AskedRows.js';
 import {
   count,
   INVESTMENT_NUMBER,
@@ -41,6 +49,7 @@ import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { useMay } from './may.js';
 import { nameOf, useKnownRecords } from './names.js';
+import { FROM_ANSWER } from './row-views.js';
 import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
 import type { ProblemReason } from './settle.js';
 import { SubjectAnswer } from './SubjectAnswer.js';
@@ -62,11 +71,14 @@ function Question({
   answered,
   children,
   meta,
+  about,
   answer,
 }: {
   answered: boolean;
   children: ReactNode;
   meta?: ReactNode;
+  /** What it is asked about, one by one. */
+  about?: ReactNode;
   answer: ReactNode;
 }): ReactNode {
   return (
@@ -74,6 +86,7 @@ function Question({
       <div className="pb-book-question-words">
         <span className="pb-book-question-text">{children}</span>
         {meta === undefined ? null : <span className="pb-meta">{meta}</span>}
+        {about}
       </div>
       <div className="pb-book-question-answer">{answer}</div>
       <span className="pb-book-question-state">
@@ -260,6 +273,54 @@ function KindQuestion({
     >
       {paper ? 'What is' : 'What are the rows of'} <strong>{sheet.name}</strong>?{' '}
       {answered ? null : sheetFindings(sheet)[0]?.message}
+    </Question>
+  );
+}
+
+/** A question about what the totals of some rows leave open, with those rows and what came of it. */
+function TotalsQuestion({
+  item,
+  answered,
+  reading,
+  sheet,
+  sheetNamed,
+  settled,
+  choices,
+  onSay,
+  onShow,
+}: {
+  item: NeedItem;
+  answered: boolean;
+  reading: BookReading;
+  sheet: BookSheet;
+  sheetNamed: boolean;
+  settled: boolean;
+  choices: BookChoices;
+  onSay: (next: (choices: BookChoices) => BookChoices) => void;
+  onShow: (view: string) => void;
+}): ReactNode {
+  const question = item.field;
+  if (!isAboutTotals(question)) return null;
+  const answer = saidAnswer(choices, item.sheet, question);
+  const about = { question, item, reading, answer };
+  return (
+    <Question
+      answered={answered}
+      meta={sheetNamed ? sheet.name : undefined}
+      about={<AskedRows {...about} sheet={sheet} choices={choices} onSay={onSay} />}
+      answer={
+        <>
+          <AnswerChoice
+            label={item.label}
+            answers={answersTo(question) ?? []}
+            given={answer}
+            onAnswer={(value) => onSay((c) => sayFact(c, sheet, question, value))}
+          />
+          {settled ? <AnswerGave {...about} onShow={() => onShow(FROM_ANSWER)} /> : null}
+        </>
+      }
+    >
+      {item.reason}
     </Question>
   );
 }
@@ -553,13 +614,14 @@ export function SettleSection({
   file,
   reading,
   settled,
-  onShowProblems,
+  onShow,
   onSaid,
 }: {
   file: HeldFile;
   reading: BookReading;
   settled: boolean;
-  onShowProblems: () => void;
+  /** Shows some of the rows, by the key of a view. */
+  onShow: (view: string) => void;
   onSaid: OnSaid;
 }): ReactNode {
   const [all, setAll] = useState(false);
@@ -597,6 +659,21 @@ export function SettleSection({
             );
           const sheet = reading.sheets.find((one) => one.name === item.sheet);
           if (sheet === undefined) return null;
+          if (item.is === 'need' && isAboutTotals(item.field))
+            return (
+              <TotalsQuestion
+                key={item.key}
+                item={item}
+                answered={answered}
+                reading={reading}
+                sheet={sheet}
+                sheetNamed={sheetNamed}
+                settled={settled}
+                choices={file.choices}
+                onSay={onSay}
+                onShow={onShow}
+              />
+            );
           return item.is === 'kind' ? (
             <KindQuestion
               key={item.key}
@@ -626,7 +703,7 @@ export function SettleSection({
           );
         })}
         {problems === 0 ? null : (
-          <ProblemRows reading={reading} rows={problems} onShow={onShowProblems} />
+          <ProblemRows reading={reading} rows={problems} onShow={() => onShow('problem')} />
         )}
       </ul>
       {shown.length < questions.length ? (

@@ -18,7 +18,8 @@ import { fmtDate } from '../common/dates.js';
  */
 
 export type Text = string | null;
-export type PartyKind = 'vehicle' | 'sponsor' | 'fund' | 'company' | 'client';
+export const PARTY_KINDS = ['vehicle', 'sponsor', 'fund', 'company', 'client'] as const;
+export type PartyKind = (typeof PARTY_KINDS)[number];
 
 /** The kinds that say a figure of a position. Its form may name another position for it. */
 export const POSITION_FIGURES: ReadonlySet<BookKind> = new Set([
@@ -481,7 +482,7 @@ export interface DraftRow {
   readonly done: boolean;
   readonly findings: BookFinding[];
   /** What was said of the row before it was linked: kept apart, because the rest is worked out again at approval. */
-  readonly read: readonly BookFinding[];
+  readonly read: BookFinding[];
   readonly links: BookLink[];
   /** The record each name of the row was linked to, by the field that gives it. */
   readonly named: Map<string, Party>;

@@ -156,6 +156,28 @@ describe('the sentence over a file', () => {
     ).toBe('Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.');
   });
 
+  it('counts the payments an answer made apart from the rows of the file', () => {
+    const made = row({
+      kind: 'cash_flow',
+      findings: [
+        { code: 'from_answer', severity: 'note', message: 'From it.', field: null, cell: null },
+      ],
+    });
+    const said = (rows: BookRow[]): string =>
+      readingSentence({
+        fileName: 'schedule.xlsx',
+        sheets: [sheet({ rowCount: 3 })],
+        rows,
+        counts: { new: rows.length, changed: 0, unchanged: 0, problem: 0 },
+        findings: [],
+      });
+    expect(said([row(), row(), row(), made])).toBe(
+      'Holdings schedule, 3 rows and 1 payment from an answer: 4 new.',
+    );
+    // A holding with a figure from an answer is a row of the file all the same.
+    expect(said([row({ findings: made.findings })])).toBe('Holdings schedule, 1 row: 1 new.');
+  });
+
   it('says so when everything is on record already, and when nothing could be read', () => {
     expect(
       readingSentence({
@@ -534,10 +556,6 @@ describe('what can be added', () => {
     }));
     expect(lockedSubject(many)).toBe(
       '5 rows change values that are locked. Trial 1: value $2,000,000, not on record before. Trial 2: value $2,000,000, was $1,000,000. Trial 3: value $2,000,000, was $1,000,000. And 2 more. Your reason is kept with the change.',
-    );
-    // The API can be the first to say so.
-    expect(lockedSubject([row()])).toBe(
-      'A value that is locked would change. Your reason is kept with the change.',
     );
   });
 

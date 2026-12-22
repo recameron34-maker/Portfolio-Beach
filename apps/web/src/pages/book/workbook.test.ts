@@ -47,7 +47,7 @@ const READ_NEXT = ' The portal reads this sheet next.';
 const ONE_OF_ITS_FIGURES =
   ', Period end and one of Revenue, last twelve months, EBITDA, last twelve months or Net debt.';
 
-describe('the blank workbook', () => {
+describe('the sheets of records', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
     expect((await read({})).map((sheet) => sheet.name)).toEqual(
       BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural),

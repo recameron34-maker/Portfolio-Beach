@@ -438,7 +438,17 @@ export const fieldOfHeading = (kind: BookKind, heading: Heading): HeadingMatch |
 
 /* ---- What a sheet is called ---- */
 
-let sheetNames: ReadonlyMap<string, BookKind> | undefined;
+let namesOfSheets: ReadonlyMap<string, BookKind> | undefined;
+const sheetNames = (): ReadonlyMap<string, BookKind> =>
+  (namesOfSheets ??= new Map(
+    (Object.entries(SHEET_NAMES) as [BookKind, string][]).flatMap(([kind, words]) =>
+      words.split('|').map((word): [string, BookKind] => [headingKey(word), kind]),
+    ),
+  ));
+
+/** What a sheet of exactly this name holds, or null: "Fund commitments", and not "New commitments". */
+export const kindOfWholeName = (name: string): BookKind | null =>
+  sheetNames().get(headingKey(name)) ?? null;
 
 /** Words of a sheet's name that say nothing of what it holds. */
 const PASSING =
@@ -449,12 +459,7 @@ const PASSING =
  * each part of it: "Trial Fund II - Holdings", "Holdings by sector", "Deal pipeline Q3".
  */
 export function kindOfSheetName(name: string): BookKind | null {
-  sheetNames ??= new Map(
-    (Object.entries(SHEET_NAMES) as [BookKind, string][]).flatMap(([kind, words]) =>
-      words.split('|').map((word): [string, BookKind] => [headingKey(word), kind]),
-    ),
-  );
-  const names = sheetNames;
+  const names = sheetNames();
   const look = (words: readonly string[]): BookKind | null => names.get(keyOf(words)) ?? null;
   const cut = (text: string): string[] => {
     const words = piecesOf(text).map(({ word }) => word);

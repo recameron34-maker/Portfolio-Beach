@@ -19,7 +19,7 @@ export const HELD_FIGURES: ReadonlySet<string> = new Set(['cost', 'value', 'owne
 export function compareHeld(plan: Plan, row: DraftRow): void {
   const holding = row.subject;
   if (holding?.kind !== 'fund_holding') return;
-  const asOf = dateOfFigures(row);
+  const asOf = dateOfFigures(plan, row);
   if (asOf === null) return emptiedWithoutDate(row, holding);
   const on = fmtDate(asOf);
   const replaces = holding.dated.find((held) => held.asOf === asOf) ?? null;

@@ -39,7 +39,7 @@ import {
   MISSING,
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
-import { answersTo, listAsked, mayBeEmpty } from './answers.js';
+import { answersTo, isAboutTotals, listAsked, mayBeEmpty } from './answers.js';
 import { asTyped } from './form-values.js';
 
 /*
@@ -66,6 +66,8 @@ export const BOOK_ROLES = {
   list: rolesOf('GET', '/intake/files', ['operations', 'deal_team', 'approver', 'auditor']),
   /** Add the rows of a file taken in to the book, or turn them down. */
   decide: rolesOf('POST', '/book/files/{id}/commands', ['operations', 'deal_team', 'approver']),
+  /** Say what totals of a file taken in should be. */
+  total: rolesOf('POST', '/book/files/{id}/totals', ['operations', 'deal_team', 'approver']),
   /** Add or change one record in a form. */
   enter: rolesOf('POST', '/book/entries', ['operations', 'deal_team', 'approver']),
   /** See what is on record. */
@@ -103,6 +105,15 @@ export function sentence(text: string): string {
 
 /** "1 row", "2,000 rows". */
 export const rowsText = (n: number): string => `${count(n)} ${n === 1 ? 'row' : 'rows'}`;
+export const paymentsText = (n: number): string =>
+  `${count(n)} ${n === 1 ? 'payment' : 'payments'}`;
+
+/**
+ * A payment that an answer about a sheet's totals made (decision 0041, D23). It has the sheet and
+ * the row of its holding, and no line of its own in the file.
+ */
+export const isFromAnswer = ({ kind, findings }: Pick<BookRow, 'kind' | 'findings'>): boolean =>
+  kind === 'cash_flow' && findings.some(({ code }) => code === 'from_answer');
 
 /** What the records of a kind are counted as, where that is not what the kind is called. */
 const COUNTED: Partial<Record<BookKind, readonly [string, string]>> = {
@@ -275,11 +286,13 @@ export const whyNoRows = (
     : reading.findings.find((finding) => finding.severity === 'error');
 
 /** "Holdings schedule, 42 rows", or "Capital account statement": what a file is and what it holds. */
-export function whatAndHowMany(
-  file: Pick<BookReading, 'fileName' | 'sheets'> & { rows: readonly unknown[] },
-): string {
+export function whatAndHowMany(file: Pick<BookReading, 'fileName' | 'sheets' | 'rows'>): string {
   const { sheets, rows } = file;
-  if (!isPaper(file)) return `${whatItIs(sheets)}, ${rowsText(rows.length)}`;
+  if (!isPaper(file)) {
+    const made = rows.filter(isFromAnswer).length;
+    const besides = made === 0 ? '' : ` and ${paymentsText(made)} from an answer`;
+    return `${whatItIs(sheets)}, ${rowsText(rows.length - made)}${besides}`;
+  }
   const papers = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0).length;
   // A paper is one record, unless it lists several: its rows are said only then.
   const many = rows.length === papers ? '' : `, ${rowsText(rows.length)}`;
@@ -661,6 +674,8 @@ export interface NeedItem {
   column?: string;
   /** What the rows that do give it say, when that is one thing: the others may share it. */
   same?: string;
+  /** The rows it is about, when it is not about all of them. */
+  rows?: number[] | undefined;
 }
 
 /** What a sheet needs of the person: what the reading asks, and what these pages ask of a column. */
@@ -695,9 +710,11 @@ export function withMisreadColumns(reading: BookReading): BookReading {
   const misfits = new Map<string, { first: string; cells: Set<string> }>();
   const keyOf = (sheet: string, letter: string): string => `${letter}|${sheet}`;
   for (const { sheet, findings } of reading.rows)
-    for (const { severity, field, cell, message } of findings) {
+    for (const { code, severity, field, cell, message } of findings) {
       const letter = letterOf(cell);
       if (severity !== 'error' || field === null || cell === null || letter === undefined) continue;
+      // A cell that can be read two ways waits for the question about that, which the sheet has.
+      if (code === 'asked') continue;
       const known = misfits.get(keyOf(sheet, letter)) ?? { first: message, cells: new Set() };
       known.cells.add(cell);
       misfits.set(keyOf(sheet, letter), known);
@@ -919,12 +936,14 @@ export function thingsToSettle(reading: BookReading, choices: BookChoices): numb
 
 /**
  * How many open questions hold no row back: a sheet nobody has said the rows of is not read, two
- * new names that are close are opened as two, and a word that is in no list is left empty.
+ * new names that are close are opened as two, a word that is in no list is left empty, and a
+ * holding is added without what its totals leave open.
  */
 export const openAnyway = (reading: BookReading, choices: BookChoices): number =>
   stillAsked(reading, choices).filter((item) => {
     if (item.is === 'kind') return true;
     if (item.is === 'name') return item.candidates.length === 0;
+    if (isAboutTotals(item.field)) return true;
     const list = listAsked(item.field);
     return list !== null && mayBeEmpty(list);
   }).length;
@@ -947,10 +966,9 @@ const MOST_NAMED = 3;
 
 /**
  * Said over the reason locked values change for: each, with what it is and was, so that nobody
- * gives a reason for a change they have not seen. None is named where the API is the first to say
- * that a value is locked.
+ * gives a reason for a change they have not seen.
  */
-export function lockedSubject(rows: readonly BookRow[]): string {
+export function lockedWords(rows: readonly BookRow[]): string {
   const locked = rows.filter(changesLocked);
   const n = locked.length;
   const named = locked.slice(0, MOST_NAMED).map((row) => {
@@ -961,14 +979,14 @@ export function lockedSubject(rows: readonly BookRow[]): string {
     return `${row.title}: ${changes.join('; ')}.`;
   });
   return [
-    n === 0
-      ? 'A value that is locked would change.'
-      : `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}.`,
+    `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}.`,
     ...named,
     ...(n > MOST_NAMED ? [`And ${count(n - MOST_NAMED)} more.`] : []),
-    'Your reason is kept with the change.',
   ].join(' ');
 }
+
+export const lockedSubject = (rows: readonly BookRow[]): string =>
+  `${lockedWords(rows)} Your reason is kept with the change.`;
 
 export interface Addable {
   /** The rows that would be added now, by someone with these roles. */

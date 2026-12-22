@@ -5,7 +5,7 @@ import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { setCredential } from '../../app/session.js';
 import { takenWords } from './book.js';
-import { takeIn, whatIsLeft } from './take-in.js';
+import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
 import { STAND_IN_FILES } from './test-api.js';
 
 let api: BookApi;
@@ -228,8 +228,8 @@ describe('taking a file in', () => {
 });
 
 describe('what a reading leaves', () => {
-  const reading = (name: string): BookReading =>
-    api.answer('POST', '/api/v1/book/readings', bodyOf(name))?.body as BookReading;
+  const reading = (name: string, choices: BookChoices = {}): BookReading =>
+    api.answer('POST', '/api/v1/book/readings', bodyOf(name, choices))?.body as BookReading;
 
   it('says in one line which rows wait and for whom', () => {
     expect(whatIsLeft(reading(STAND_IN_FILES.holdings), ['operations'])).toBe(
@@ -243,5 +243,31 @@ describe('what a reading leaves', () => {
       '4 rows of base cases are left for the deal team.',
     );
     expect(whatIsLeft(reading(STAND_IN_FILES.baseCases), ['operations', 'deal_team'])).toBeNull();
+  });
+
+  /** The holdings of the file that is asked about its totals, with both answers. */
+  const answered = (once: string): BookChoices => ({
+    sheets: [{ sheet: 'Holdings', use: true, fixed: { noneReceived: 'yes', paidOnce: once } }],
+  });
+
+  it('counts what is asked about totals as open, and leaves no row waiting for it', () => {
+    const asked = reading(STAND_IN_FILES.once);
+    expect(whatIsLeft(asked, ['operations'])).toBeNull();
+    expect(whatStaysOpen(asked, {})).toBe(
+      '1 question below is still open. What is added now is added without its answer.',
+    );
+    const said = answered('no');
+    expect(whatStaysOpen(reading(STAND_IN_FILES.once, said), said)).toBeNull();
+  });
+
+  it('does not take a payment made from an answer for the holding that was added before', async () => {
+    const { file } = await take(STAND_IN_FILES.once);
+    expect(takenWords(file.rows)).toBe('7 added');
+    // The holdings are on record now, so only the seven payments are new.
+    const now = reading(STAND_IN_FILES.once, answered('yes'));
+    expect(now.counts).toMatchObject({ new: 7 });
+    expect(addedBefore(now.rows, file.rows)).toBe(0);
+    const again = await take(STAND_IN_FILES.once, { choices: answered('yes') });
+    expect(addedBefore(now.rows, again.file.rows)).toBe(7);
   });
 });

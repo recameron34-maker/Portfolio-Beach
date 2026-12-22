@@ -27,6 +27,7 @@ import {
   fixedFrom,
   isAskedAbove,
   isFigure,
+  isFromAnswer,
   isNearInFile,
   isUnplaced,
   isWordAsked,
@@ -205,6 +206,10 @@ interface LineProps {
   onOpen: (key: string) => void;
 }
 
+/** The number of a row in the file. A payment made from an answer has that of its holding. */
+const numberWords = (row: BookRow): string =>
+  isFromAnswer(row) ? `From row ${row.row}` : `Row ${row.row}`;
+
 /** A row's name, which opens everything it holds. */
 function RowName({ entry, stop, onOpen }: Pick<LineProps, 'entry' | 'stop' | 'onOpen'>): ReactNode {
   return (
@@ -264,7 +269,7 @@ const CardLine = memo(function CardLine({
   return (
     <li className="pb-book-row-card">
       <span className="pb-book-row-card-head">
-        <span className="pb-meta">{numbered ? `Row ${row.row}` : paperWord(row.kind)}</span>
+        <span className="pb-meta">{numbered ? numberWords(row) : paperWord(row.kind)}</span>
         <RowState row={row} by={by} />
       </span>
       <RowName entry={entry} stop={stop} onOpen={onOpen} />
@@ -328,8 +333,14 @@ interface Group {
   columns: BookField[];
   said: Said;
   numbered: boolean;
+  /** Payments an answer made: they have the numbers of their holdings. */
+  made: boolean;
   rows: NamedRow[];
 }
+
+/** What stands over payments that no line of the file holds. */
+const madeWords = (by: By): string =>
+  by === 'effect' ? 'Payments from your answer' : 'Payments from an answer';
 
 function GroupRows({
   group,
@@ -346,11 +357,13 @@ function GroupRows({
   onOpen: (key: string) => void;
 }): ReactNode {
   const narrow = useNarrowScreen();
-  const { rows, columns, said, numbered } = group;
+  const { rows, columns, said, numbered, made } = group;
   const { shown, grow, end } = useGrowing(rows.length, narrow ? CARD_STEPS : TABLE_STEPS);
   const visible = rows.slice(0, shown);
   const { list, onFocus, onKeyDown, stop, goOn } = useRowKeys(visible.map((entry) => entry.key));
-  const label = `${group.sheet}: ${lowerFirst(BOOK_KIND_SPECS[group.kind].plural)}`;
+  const label = made
+    ? `${madeWords(by)}: ${group.sheet}`
+    : `${group.sheet}: ${lowerFirst(BOOK_KIND_SPECS[group.kind].plural)}`;
   const line = (entry: NamedRow): LineProps => ({
     entry,
     columns,
@@ -365,9 +378,13 @@ function GroupRows({
     <div className="pb-book-group" ref={list} onFocus={onFocus} onKeyDown={onKeyDown}>
       {heading ? (
         <h3 className="pb-subhead">
-          {group.sheet}{' '}
+          {made ? madeWords(by) : group.sheet}{' '}
           <span className="pb-meta">
-            {numbered ? rowsText(rows.length) : paperWord(group.kind)}
+            {made
+              ? `${count(rows.length)} for rows of ${group.sheet}`
+              : numbered
+                ? rowsText(rows.length)
+                : paperWord(group.kind)}
           </span>
         </h3>
       ) : null}
@@ -391,7 +408,7 @@ function GroupRows({
               <tr>
                 {numbered ? (
                   <th scope="col" className="num">
-                    Row
+                    {made ? 'From row' : 'Row'}
                   </th>
                 ) : null}
                 <th scope="col">{BOOK_KIND_SPECS[group.kind].label}</th>
@@ -455,17 +472,31 @@ function linkWords(link: BookLink, taken: boolean): string {
 const isOneRecord = (paper: boolean, sheet: BookSheet | undefined): boolean =>
   paper && sheet?.rowCount === 1;
 
+/**
+ * Where a payment made from an answer has a value from: the field of its holding that gives it, or
+ * null for what only the answer says.
+ */
+function givenAs(field: string, holding: BookRow | undefined): string | null {
+  if (field === 'flowType' || field === 'note') return null;
+  if (field === 'date') return 'entryDate';
+  if (field !== 'amount') return field;
+  return typeof holding?.values.paidIn === 'string' ? 'paidIn' : 'cost';
+}
+
 /** Everything a row holds: what is wrong first, then each value with its place and what it names. */
 function RowDetails({
   row,
   sheets,
   paper,
   by,
+  holding,
 }: {
   row: BookRow;
   sheets: readonly BookSheet[];
   paper: boolean;
   by: By;
+  /** The row that a payment made from an answer is of. */
+  holding?: BookRow | undefined;
 }): ReactNode {
   const sheet = sheetOf(sheets, row);
   const taken = by === 'standing';
@@ -477,8 +508,21 @@ function RowDetails({
       !(finding.severity === 'error' && isAskedAbove(finding, needs, row)) &&
       !(paper && isUnplaced(finding)),
   );
-  const placeOf = (field: string): string | null =>
-    (paper ? wordsOnPaper(sheet, field) : cellOf(sheet, row, field)) ?? fixedFrom(sheet, field);
+  const answered = taken ? 'An answer' : 'Your answer';
+  const isMade = isFromAnswer(row);
+  const placeOf = (field: string): string | null => {
+    if (findings.some((one) => one.code === 'from_answer' && one.field === field)) return answered;
+    if (!isMade)
+      return (
+        (paper ? wordsOnPaper(sheet, field) : cellOf(sheet, row, field)) ?? fixedFrom(sheet, field)
+      );
+    const own = givenAs(field, holding);
+    if (own === null) return answered;
+    // What its row leaves empty is known from the record.
+    return typeof holding?.values[own] === 'string'
+      ? (cellOf(sheet, row, own) ?? fixedFrom(sheet, own))
+      : 'On record';
+  };
   const fields = BOOK_KIND_SPECS[row.kind].fields.filter(({ key }) => key in row.values);
   const isGiven = ({ key }: BookField): boolean =>
     typeof row.values[key] === 'string' ||
@@ -486,7 +530,7 @@ function RowDetails({
     row.changes.some((change) => change.field === key);
   const given = fields.filter(isGiven);
   // Only named: a line for each would bury what the file does give.
-  const nothingFor = fields.filter((field) => !isGiven(field));
+  const nothingFor = isMade ? [] : fields.filter((field) => !isGiven(field));
   // What was typed into a form has no place in a file to point at.
   const placed = given.some(({ key }) => placeOf(key) !== null);
   const noPlace = taken
@@ -614,7 +658,7 @@ export function RowsSection({
   const groups = useMemo(() => {
     const bySheet = new Map<string, NamedRow[]>();
     for (const entry of all) {
-      const key = `${entry.row.sheet}|${entry.row.kind}`;
+      const key = `${entry.row.sheet}|${entry.row.kind}|${isFromAnswer(entry.row)}`;
       const list = bySheet.get(key);
       if (list === undefined) bySheet.set(key, [entry]);
       else list.push(entry);
@@ -629,7 +673,8 @@ export function RowsSection({
       const said = { needs, once: saidOnce(own, needs) };
       const numbered = !isOneRecord(paper, sheet);
       const columns = columnsFor(kind, own);
-      return [{ key, sheet: name, kind, columns, said, numbered, rows: entries }];
+      const made = isFromAnswer(first.row);
+      return [{ key, sheet: name, kind, columns, said, numbered, made, rows: entries }];
     });
   }, [all, by, paper, sheets]);
   const counted = useMemo(
@@ -735,7 +780,7 @@ export function RowsSection({
               <span>
                 {isOneRecord(paper, sheetOf(sheets, current.row))
                   ? paperWord(current.row.kind)
-                  : `${BOOK_KIND_SPECS[current.row.kind].label}, row ${current.row.row}`}
+                  : `${BOOK_KIND_SPECS[current.row.kind].label}, ${lowerFirst(numberWords(current.row))}`}
                 {current.row.sheet === '' ? '' : ` of ${current.row.sheet}`}
               </span>
               <RowState row={current.row} by={by} />
@@ -765,7 +810,18 @@ export function RowsSection({
           onClosed={() => setOpen(null)}
           onFocusLost={() => section.current?.focus()}
         >
-          <RowDetails row={current.row} sheets={sheets} paper={paper} by={by} />
+          <RowDetails
+            row={current.row}
+            sheets={sheets}
+            paper={paper}
+            by={by}
+            holding={rows.find(
+              (one) =>
+                one.sheet === current.row.sheet &&
+                one.row === current.row.row &&
+                !isFromAnswer(one),
+            )}
+          />
         </SidePanel>
       )}
     </Card>

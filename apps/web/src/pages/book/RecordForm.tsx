@@ -156,6 +156,30 @@ function RecordField({
   );
 }
 
+/** What each field is, with an example, folded away: the words of the entry workbook's field guide. */
+function FieldMeanings({ fields }: { fields: readonly BookField[] }): ReactNode {
+  return (
+    <details className="pb-details pb-book-means">
+      <summary>What each field means</summary>
+      <dl>
+        {fields.map(({ key, label, means, example }) =>
+          means === undefined ? null : (
+            <div key={key}>
+              <dt>{label}</dt>
+              <dd>
+                {means}
+                {example === undefined ? null : (
+                  <span className="pb-meta"> For example: {example}</span>
+                )}
+              </dd>
+            </div>
+          ),
+        )}
+      </dl>
+    </details>
+  );
+}
+
 /** Moves only what the panel shows of itself: the panel is still sliding in while the form begins. */
 function bringIntoView(field: HTMLElement): void {
   const body = field.closest('.pb-book-panel-body');
@@ -316,6 +340,7 @@ export function RecordForm({
           );
         })
       )}
+      <FieldMeanings fields={shown} />
     </form>
   );
 }

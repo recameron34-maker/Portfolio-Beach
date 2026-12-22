@@ -34,6 +34,8 @@ const lastReading = (): BookUploadBody =>
   sentPosts()
     .filter(([path]) => path.endsWith('/book/readings'))
     .at(-1)?.[1] as BookUploadBody;
+/** What was sent to an address that ends so, the first time. */
+const sentTo = (end: string): unknown => sentPosts().find(([path]) => path.endsWith(end))?.[1];
 /** Has a file read as the stand-in reads it, but for one change. */
 function readAs(name: string, change: (reading: BookReading) => BookReading): void {
   const body = { fileName: name, contentBase64: 'AAAA' };
@@ -458,6 +460,18 @@ describe('What was read', () => {
     );
   });
 
+  it('says of the type and the amount of a cash flow what a file has to say', async () => {
+    await open(STAND_IN_FILES.flows);
+    const how = card('how-read');
+    fireEvent.click(within(how).getByText(/^Read as cash flows/));
+    await waitFor(() =>
+      expect(how).toHaveTextContent(
+        'With a type, the sign is not needed. Without one, money out is negative.',
+      ),
+    );
+    expect(how).toHaveTextContent('Needed when one column holds every amount.');
+  });
+
   it('reads the file again with a column that holds something else', async () => {
     await open(STAND_IN_FILES.tracker);
     const column = screen.getByRole('combobox', { name: 'What column F, Comment, holds' });
@@ -566,6 +580,50 @@ describe('What was read', () => {
     });
   });
 
+  it('holds the file against a total that is typed, and asks why before it adds rows that differ', async () => {
+    await open(STAND_IN_FILES.holdings);
+    const total = within(card('control-totals')).getByRole('textbox', {
+      name: 'Holdings, Cost, USD should be',
+    });
+    await userEvent.type(total, '855.75m{Enter}');
+    expect(card('control-totals')).toHaveTextContent('$27,500,000 less here');
+    expect(bar()).toHaveTextContent('1 total differs: you are asked why before anything is added.');
+    // What is typed is held against the file here: nothing is read again for it.
+    expect(sentPosts().filter(([path]) => path.endsWith('/book/readings'))).toHaveLength(1);
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add 41 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'A total differs from what it should be. Holdings, Cost, USD should be 855.75m and is $828,250,000. Your reason is kept with the total and with what you add.',
+    );
+    await userEvent.type(within(dialog).getByRole('textbox'), 'One fund is settled later');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect((sentTo('/book/files') as BookUploadBody).expected).toEqual([
+      { sheet: 'Holdings', measure: 'cost', currency: 'USD', given: '855.75m' },
+    ]);
+    expect(sentTo('/commands')).toEqual({
+      command: 'approve',
+      reason: 'One fund is settled later',
+    });
+  });
+
+  it('asks for no reason while every total agrees', async () => {
+    await open(STAND_IN_FILES.holdings);
+    await userEvent.type(
+      within(card('control-totals')).getByRole('textbox', { name: 'Holdings, Rows should be' }),
+      '41{Enter}',
+    );
+    expect(bar()).not.toHaveTextContent('differs');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sentTo('/commands')).toEqual({ command: 'approve' });
+  });
+
+  it('adds up no paper: it shows its figures one by one', async () => {
+    await open(STAND_IN_FILES.statement);
+    expect(screen.queryByTestId('control-totals')).toBeNull();
+  });
+
   it('lets the deal team see what a file holds, and says who can add it', async () => {
     api.signIn(['deal_team']);
     await open(STAND_IN_FILES.holdings);
@@ -573,6 +631,158 @@ describe('What was read', () => {
     expect(add).toHaveAttribute('aria-disabled', 'true');
     expect(bar()).toHaveTextContent('Needs operations');
     expect(within(bar()).queryByRole('button', { name: 'Send for review' })).toBeNull();
+  });
+
+  describe('asked about the totals of its holdings', () => {
+    const question = (words: RegExp): HTMLElement => {
+      const item = within(card('to-settle')).getByText(words).closest('li');
+      if (item === null) throw new Error('the question stands in the list');
+      return item;
+    };
+    const lines = (of: HTMLElement): string[] =>
+      within(within(of).getByRole('list', { name: 'What it is asked about' }))
+        .getAllByRole('listitem')
+        .map((line) => line.textContent ?? '');
+    const answer = async (name: string): Promise<void> => {
+      await userEvent.click(within(card('to-settle')).getByRole('button', { name }));
+      await settled();
+    };
+    const NONE = /no distribution for any of them/;
+    const ONCE = /no payment with a date/;
+
+    it('asks whether nothing came back, then whether each was paid in once, and shows what a yes makes', async () => {
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      await open(STAND_IN_FILES.once);
+      expect(lines(question(NONE))).toEqual([
+        'Sample Atrium Bakery in Sample Beach Co-Invest I $4,000,000 paid in by Sep 30, 2026',
+        'Trial Beacon Optics in Example Shore Income Fund $4,500,000 paid in by Sep 30, 2026',
+        'Example Canal Freight in Sample Beach Co-Invest I $5,000,000 paid in by Sep 30, 2026',
+        'Sample Delta Clinics in Example Shore Income Fund $5,500,000 paid in by Sep 30, 2026',
+        'Trial Ember Kitchens in Sample Beach Co-Invest I $6,000,000 paid in by Sep 30, 2026',
+      ]);
+      await userEvent.click(within(question(NONE)).getByRole('button', { name: 'Show all 7' }));
+      expect(lines(question(NONE))).toHaveLength(7);
+      expect(within(card('to-settle')).queryByText(ONCE)).toBeNull();
+      await answer('There were none so far');
+      expect(question(NONE)).toHaveTextContent('7 are read with nothing received.');
+      expect(lines(question(ONCE))[1]).toBe(
+        'Trial Beacon Optics in Example Shore Income Fund $4,500,000 on Feb 15, 2022',
+      );
+      await answer('Yes, each in one payment');
+      expect(question(ONCE)).toHaveTextContent(
+        '7 payments are made from it, among the rows below.',
+      );
+      expect(
+        screen.getByText('Holdings schedule, 7 rows and 7 payments from an answer: 14 new.'),
+      ).toBeInTheDocument();
+      expect(card('control-totals')).toHaveTextContent(
+        '7 payments made from an answer are not in these sums: the file does not hold them.',
+      );
+      const rows = card('rows');
+      expect(within(rows).getByRole('table', { name: 'Holdings: holdings' })).toBeInTheDocument();
+      await userEvent.click(within(question(ONCE)).getByRole('button', { name: 'Show them' }));
+      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ block: 'start' }));
+      expect(within(rows).getByRole('button', { name: 'From your answer 7' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const made = within(rows).getByRole('table', { name: 'Payments from your answer: Holdings' });
+      expect(within(rows).getAllByRole('table')).toEqual([made]);
+      expect(within(made).getAllByRole('row')[1]).toHaveTextContent(
+        /^4Sample Atrium Bakery in Sample Beach Co-Invest I, Jan 15, 2021.*\$4,000,000.*New$/,
+      );
+      await userEvent.click(within(bar()).getByRole('button', { name: 'Add to the book' }));
+      await waitFor(() => expect(navigate).toHaveBeenCalled());
+      expect((sentTo('/book/files') as BookUploadBody).choices?.sheets).toEqual([
+        { sheet: 'Holdings', use: true, fixed: { noneReceived: 'yes', paidOnce: 'yes' } },
+      ]);
+    });
+
+    it('takes a yes back for one holding, beside the question or from its payment', async () => {
+      await open(STAND_IN_FILES.once);
+      await answer('There were none so far');
+      await answer('Yes, each in one payment');
+      const box = (name: RegExp): HTMLElement =>
+        within(question(ONCE)).getByRole('checkbox', { name });
+      expect(box(/^Trial Beacon Optics/)).toBeChecked();
+      await userEvent.click(box(/^Trial Beacon Optics/));
+      await settled();
+      expect(box(/^Trial Beacon Optics/)).not.toBeChecked();
+      expect(question(ONCE)).toHaveTextContent(
+        '6 payments are made from it, among the rows below. The other stays without an IRR until its payments are on record.',
+      );
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: 'Sample Atrium Bakery in Sample Beach Co-Invest I, Jan 15, 2021',
+        }),
+      );
+      const panel = await screen.findByRole('dialog');
+      expect(panel).toHaveTextContent('Cash flow, from row 4 of Holdings');
+      expect(panel).toHaveTextContent('From the answer given for this sheet.');
+      const value = (name: RegExp): HTMLElement => within(panel).getByRole('row', { name });
+      // Each value with the cell of the holding it is from, or the answer that gave it.
+      expect(value(/^Date/)).toHaveTextContent('Jan 15, 2021D4');
+      expect(value(/^Amount/)).toHaveTextContent('$4,000,000E4');
+      expect(value(/^Type/)).toHaveTextContent('ContributionYour answer');
+      expect(value(/^Currency/)).toHaveTextContent('USDThe title in A1');
+      expect(value(/^Note/)).toHaveTextContent(/for the file\.Your answer$/);
+      expect(panel).not.toHaveTextContent('Nothing in the file for');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Leave this payment out' }));
+      await settled();
+      expect(box(/^Sample Atrium Bakery/)).not.toBeChecked();
+      expect(lastReading().choices?.sheets?.[0]).toMatchObject({
+        except: { paidOnce: [5, 4] },
+      });
+      // Its holding is added all the same.
+      expect(
+        screen.getByText('Holdings schedule, 7 rows and 5 payments from an answer: 12 new.'),
+      ).toBeInTheDocument();
+    });
+
+    it('speaks of one holding as one, and makes its payment again after it was left out', async () => {
+      await open(STAND_IN_FILES.once);
+      await userEvent.click(within(question(NONE)).getByRole('button', { name: 'Show all 7' }));
+      for (const box of within(question(NONE)).getAllByRole('checkbox').slice(1))
+        await userEvent.click(box);
+      await answer('There were none so far');
+      expect(question(NONE)).toHaveTextContent(
+        '1 is read with nothing received. The others stay without a multiple until their distributions are on record.',
+      );
+      await answer('Yes, each in one payment');
+      expect(question(ONCE)).toHaveTextContent('1 payment is made from it, among the rows below.');
+      // Nothing to choose from: a yes or a no is about the one there is.
+      expect(within(question(ONCE)).queryByRole('checkbox')).toBeNull();
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: 'Sample Atrium Bakery in Sample Beach Co-Invest I, Jan 15, 2021',
+        }),
+      );
+      const panel = await screen.findByRole('dialog');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Leave this payment out' }));
+      await settled();
+      expect(question(ONCE)).toHaveTextContent(
+        'No payment is made from it. It stays without an IRR until its payments are on record.',
+      );
+      const box = within(question(ONCE)).getByRole('checkbox', { name: /^Sample Atrium Bakery/ });
+      expect(box).not.toBeChecked();
+      await userEvent.click(box);
+      await settled();
+      expect(question(ONCE)).toHaveTextContent('1 payment is made from it, among the rows below.');
+    });
+
+    it('leaves them as they are after a no, and says what they lack', async () => {
+      await open(STAND_IN_FILES.once);
+      await answer('There were none so far');
+      expect(bar()).toHaveTextContent('1 question below is still open.');
+      await answer('No, leave them as they are');
+      expect(question(ONCE)).toHaveTextContent(
+        'They stay without an IRR until their payments are on record. Once they are added, this is not asked about them again.',
+      );
+      expect(within(question(ONCE)).queryByRole('checkbox')).toBeNull();
+      expect(card('to-settle')).toHaveTextContent('All settled');
+      expect(screen.getByText('Holdings schedule, 7 rows: 7 new.')).toBeInTheDocument();
+    });
   });
 
   it('offers to start over when the answers cannot be read', async () => {

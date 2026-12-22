@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fileBase64 } from './schemas.js';
+import { fileBase64, isoDate, pooledMetrics } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -89,6 +89,11 @@ export const bookSheetChoice = z
     scale: bookScale.optional(),
     /** Rows to leave out, as the spreadsheet counts rows. */
     leaveOut: z.array(z.number().int().min(1)).max(10_000).optional(),
+    /**
+     * Rows that an answer given once for the sheet does not hold for, by the question: thirty-seven
+     * of forty holdings were paid in once.
+     */
+    except: z.record(z.string().max(60), z.array(z.number().int().min(1)).max(10_000)).optional(),
   })
   .strict();
 export type BookSheetChoice = z.infer<typeof bookSheetChoice>;
@@ -113,17 +118,71 @@ export const bookChoices = z
   .strict();
 export type BookChoices = z.infer<typeof bookChoices>;
 
+/**
+ * One line of a file's control totals (decision 0041, D23): a sheet, what is counted or added up,
+ * and the part of it. A part that is left out is not told apart; an empty one is of the rows that
+ * give none.
+ */
+const totalPlace = {
+  /** As the file has it, with a space before or after it too. */
+  sheet: z.string().min(1).max(200),
+  /** "rows", or the amount field that is added up. */
+  measure: words(60),
+  currency: z.string().max(10).optional(),
+  type: z.string().max(100).optional(),
+  /** A day, or the year of a movement. */
+  date: z
+    .string()
+    .regex(/^(?:\d{4}(?:-\d{2}-\d{2})?)?$/)
+    .optional(),
+  vehicle: z.string().max(300).optional(),
+};
+/** What a line should be, from the person's own source, as they typed it: "412m", "412,000,000". */
+export const bookTotalGiven = z.object({ ...totalPlace, given: words(60) }).strict();
+export type BookTotalGiven = z.infer<typeof bookTotalGiven>;
+/** The most lines that are held against something: more than an entry workbook has by date and vehicle. */
+const MOST_TOTALS = 1000;
+export const bookTotalsGiven = z.array(bookTotalGiven).max(MOST_TOTALS);
+
+/** What lines of a file taken in should be. What is not named stays; null takes what was given away. */
+export const bookTotalsBody = z
+  .object({
+    totals: z
+      .array(z.object({ ...totalPlace, given: words(60).nullable() }).strict())
+      .min(1)
+      .max(MOST_TOTALS),
+  })
+  .strict();
+export type BookTotalsBody = z.infer<typeof bookTotalsBody>;
+
+/** What a line should be, as the file keeps it for everyone who opens it. */
+export const bookTotalKept = z.object({
+  ...totalPlace,
+  given: z.string(),
+  /** Who gave it, and when. */
+  by: z.string().nullable(),
+  at: z.string(),
+  /** Why rows were approved although it differs, and the sum it was said of. */
+  reason: z
+    .object({ text: z.string(), by: z.string().nullable(), at: z.string(), inBook: z.string() })
+    .nullable(),
+});
+export type BookTotalKept = z.infer<typeof bookTotalKept>;
+
 /** A file and what the person said about it. The limit is config, so the body is built with it. */
 export function bookUploadBody(maxBase64Chars?: number): z.ZodObject<{
   fileName: z.ZodString;
   contentBase64: z.ZodString;
   choices: z.ZodOptional<typeof bookChoices>;
+  expected: z.ZodOptional<typeof bookTotalsGiven>;
 }> {
   return z
     .object({
       fileName: words(200),
       contentBase64: fileBase64(maxBase64Chars),
       choices: bookChoices.optional(),
+      /** What its totals should be. They are no part of the file: the same file stays the same. */
+      expected: bookTotalsGiven.optional(),
     })
     .strict();
 }
@@ -217,9 +276,25 @@ export const bookSheet = z.object({
   /** Facts taken for every row, by field key, with where they came from. */
   fixed: z.array(z.object({ field: z.string(), value: z.string(), from: z.string() })),
   /** What the sheet needs and does not say: the person gives it once for the sheet. */
-  needs: z.array(z.object({ field: z.string(), label: z.string(), reason: z.string() })),
+  needs: z.array(
+    z.object({
+      field: z.string(),
+      label: z.string(),
+      reason: z.string(),
+      /** The rows it is about, when it is not about all of them. */
+      rows: z.array(z.number().int()).optional(),
+    }),
+  ),
   /** Rows not read as records, with the reason in plain words. */
-  skipped: z.array(z.object({ row: z.number().int(), reason: z.string(), text: z.string() })),
+  skipped: z.array(
+    z.object({
+      row: z.number().int(),
+      reason: z.string(),
+      text: z.string(),
+      /** Of a record that is left out: its amounts and what they are of, so the sheet's sums hold it. */
+      says: z.array(bookValues).optional(),
+    }),
+  ),
   /** A stated total against the rows it covers. */
   totals: z.array(
     z.object({
@@ -261,6 +336,46 @@ export type BookReading = z.infer<typeof bookReading>;
 
 /* ---- A file taken in ---- */
 
+/** Positions pooled as every page pools them (docs/08 section 2), at one moment; without an IRR. */
+const bookPool = pooledMetrics
+  .pick({
+    count: true,
+    invested: true,
+    distributions: true,
+    nav: true,
+    grossMoic: true,
+    coverage: true,
+  })
+  .extend({
+    /** Those of the count held on the day: the others have ended. */
+    held: z.number().int(),
+  });
+export type BookPool = z.infer<typeof bookPool>;
+const bookPools = z.object({ before: bookPool, after: bookPool });
+export type BookPools = z.infer<typeof bookPools>;
+/** When rows of the file were added, and the day the figures are as of. */
+const bookMoment = z.object({ at: z.string(), asOf: isoDate });
+
+/**
+ * What the book says once rows of a file are in it (decision 0041, D23), beside what it said
+ * before the first of them: over the positions the reader may see, as their own pages pool them.
+ */
+export const bookFigures = z.object({
+  before: bookMoment,
+  after: bookMoment,
+  /** The book moved between the first and the last of its rows: that is in the difference too. */
+  between: z.boolean(),
+  /** The vehicles in which a figure moved, by name. */
+  vehicles: z.array(bookPools.extend({ id: uuid, name: z.string() })),
+  /** How many other vehicles hold a position. */
+  unchanged: z.number().int(),
+  /** Every position of every vehicle, as Analytics counts them. */
+  all: bookPools,
+  /** Those held on the day, as Home counts them. */
+  held: bookPools,
+});
+export type BookFigures = z.infer<typeof bookFigures>;
+
 export const bookFile = z.object({
   id: uuid,
   source: z.enum(['book', 'entry']),
@@ -275,6 +390,10 @@ export const bookFile = z.object({
   duplicate: z.boolean(),
   /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
   documentId: uuid.optional(),
+  /** What its totals should be, for a reader of every row of it. */
+  expected: z.array(bookTotalKept).optional(),
+  /** Once rows of it that can move a figure of the vehicles are in the book. */
+  figures: bookFigures.optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 
@@ -283,7 +402,7 @@ export const bookCommandBody = z
     command: z.enum(['approve', 'reject']),
     /** The rows it is for; every row that can take the command when left out. */
     rowIds: z.array(uuid).min(1).max(10_000).optional(),
-    /** Required to reject, and to change a figure that is locked. */
+    /** Required to reject, to change a figure that is locked, and while a total given differs. */
     reason: words(500).optional(),
   })
   .strict();

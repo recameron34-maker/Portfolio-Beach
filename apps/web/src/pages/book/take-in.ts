@@ -8,6 +8,7 @@ import {
   addedWords,
   approveBody,
   count,
+  isFromAnswer,
   isWaiting,
   openAnyway,
   readyRows,
@@ -151,10 +152,11 @@ export function whatStaysOpen(reading: BookReading, choices: BookChoices): strin
 /**
  * How many rows that are new as the file is read now stand in the book already, as it was read
  * when it was taken in before. A cash flow is known by its own date, type and amount: read in
- * thousands this time, it would stand in the book beside itself.
+ * thousands this time, it would stand in the book beside itself. A payment that an answer makes
+ * now is not the holding it is of, which was added then.
  */
 export function addedBefore(now: readonly BookRow[], then: readonly BookRow[]): number {
-  const placeOf = ({ sheet, row }: BookRow): string => `${row}|${sheet}`;
+  const placeOf = (row: BookRow): string => `${row.row}|${isFromAnswer(row)}|${row.sheet}`;
   const inBook = new Set(
     then.filter((row) => row.status === 'promoted' || row.effect === 'unchanged').map(placeOf),
   );

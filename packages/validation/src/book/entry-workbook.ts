@@ -1,5 +1,7 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { columnLetters } from '@pb/xlsx';
+import { LATER_COLUMNS, LATER_SHEETS } from './guide.js';
+import type { LaterColumn, LaterSheet } from './guide.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from './kinds.js';
 import type { BookField } from './kinds.js';
 import type { BookGrid } from './reading.js';
@@ -27,15 +29,20 @@ export const SECOND_WAY: Readonly<Partial<Record<BookKind, readonly string[]>>> 
   cash_flow: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
 };
 
-const EXPLAINS = ['Read me', 'Field guide', 'Lists'];
-/** Columns of a workbook given out that no kind has a field for yet. Those of 2026-12-22 all have one. */
-const LATER_COLUMNS: Readonly<Partial<Record<BookKind, readonly string[]>>> = {};
-const INVESTMENT = 'Investment number|Company|Vehicle';
-/** Its sheets that no kind stands for yet, with their headings. */
-const LATER_SHEETS: Readonly<Record<string, string>> = {
-  'Exchange rates': 'Date|Currency|US dollars for one unit|Note',
-};
+/** The sheets that explain the others, in the order they stand in: the first leads, the others close. */
+export const ENTRY_EXPLAINS = ['Read me', 'Field guide', 'Lists'] as const;
 export const NOT_KEPT_YET = 'this portal does not keep it yet';
+
+/** The columns of a kind's sheet that no field takes yet. They close the sheet. */
+export const laterColumnsOf = (kind: BookKind): readonly LaterColumn[] =>
+  (LATER_COLUMNS[kind] ?? []).filter(
+    ({ label }) => !BOOK_KIND_SPECS[kind].fields.some((field) => field.label === label),
+  );
+/** The sheets that no kind stands for yet. They come after the sheets of the kinds. */
+export const laterSheets = (): readonly LaterSheet[] =>
+  LATER_SHEETS.filter(
+    ({ name }) => !BOOK_KIND_ORDER.some((kind) => BOOK_KIND_SPECS[kind].plural === name),
+  );
 
 /** One sheet of the workbook. */
 export interface EntrySheet {
@@ -65,31 +72,31 @@ interface Known {
   size: number;
 }
 function sheetOfKind(kind: BookKind): Known {
-  const later = LATER_COLUMNS[kind] ?? [];
+  const later = laterColumnsOf(kind);
   const { plural, fields } = BOOK_KIND_SPECS[kind];
   return {
     name: plural,
     kind,
     headings: new Map([
-      ...later.map((heading) => [keyOf(heading), null] as const),
+      ...later.map(({ label }) => [keyOf(label), null] as const),
       ...fields.map((field) => [keyOf(entryHeading(kind, field)), field.key] as const),
     ]),
     size: later.length + fields.length - (SECOND_WAY[kind]?.length ?? 0),
   };
 }
-function laterSheet([name, line]: [string, string]): Known {
-  const headings = line.split('|');
+function laterSheet({ name, columns }: LaterSheet): Known {
   return {
     name,
     kind: null,
-    headings: new Map(headings.map((one) => [keyOf(one), null])),
-    size: headings.length,
+    headings: new Map(columns.map(({ label }) => [keyOf(label), null])),
+    size: columns.length,
   };
 }
 const KNOWN: ReadonlyMap<string, Known> = new Map(
-  [...BOOK_KIND_ORDER.map(sheetOfKind), ...Object.entries(LATER_SHEETS).map(laterSheet)].map(
-    (known) => [keyOf(known.name), known],
-  ),
+  [...BOOK_KIND_ORDER.map(sheetOfKind), ...laterSheets().map(laterSheet)].map((known) => [
+    keyOf(known.name),
+    known,
+  ]),
 );
 
 /** What the rows of the workbook's sheet of this name are; null when it has none. */
@@ -173,11 +180,11 @@ export function entryByHeadings(grid: BookGrid): EntrySheet | null {
 /** The sheets of a file that are the entry workbook's. A file of a team's own has none. */
 export function entrySheetsOf(grids: readonly BookGrid[]): ReadonlyMap<BookGrid, EntrySheet> {
   const names = new Set(grids.map(({ name }) => keyOf(name)));
-  const isWorkbook = EXPLAINS.filter((name) => names.has(keyOf(name))).length >= 2;
+  const isWorkbook = ENTRY_EXPLAINS.filter((name) => names.has(keyOf(name))).length >= 2;
   const found = new Map<BookGrid, EntrySheet>();
   for (const grid of grids) {
     const name = keyOf(grid.name);
-    const explains = isWorkbook ? EXPLAINS.find((one) => keyOf(one) === name) : undefined;
+    const explains = isWorkbook ? ENTRY_EXPLAINS.find((one) => keyOf(one) === name) : undefined;
     if (explains !== undefined) {
       const reason = say('no_records', 'note', 'It explains the workbook and holds no records.');
       const none = { kind: null, header: null, columns: {}, isTold: false };

@@ -23,10 +23,10 @@ vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
 );
 
-const downloads = vi.hoisted(() => [] as { name: string; bytes: Uint8Array }[]);
+const downloads = vi.hoisted(() => [] as { name: string; content: Uint8Array | string }[]);
 vi.mock('../../lib/download.js', async (original) => ({
   ...(await original<typeof Download>()),
-  downloadBytes: (name: string, bytes: Uint8Array) => downloads.push({ name, bytes }),
+  downloadBytes: (name: string, content: Uint8Array | string) => downloads.push({ name, content }),
 }));
 
 /** Home as it opens for someone, with no position in sight unless said otherwise. */
@@ -117,23 +117,49 @@ describe('Home with nothing on record', () => {
     expect(screen.queryByText('Data health', { selector: 'h2' })).toBeNull();
   });
 
-  it('hands over a blank workbook with a sheet for each kind of record, and says so', async () => {
+  it('hands over the blank workbook with a sheet for each kind of record, and says so', async () => {
     show();
     const card = await start();
-    await userEvent.click(within(card).getByRole('button', { name: 'Download a blank workbook' }));
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Download the blank workbook' }),
+    );
     await waitFor(() => expect(downloads).toHaveLength(1));
-    const { sheets } = await readWorkbook(downloads[0]?.bytes ?? new Uint8Array(), {
+    const { sheets } = await readWorkbook(downloads[0]?.content as Uint8Array, {
       inflateRaw: nodeInflateRaw,
     });
-    expect(sheets.map(({ name, rows }) => [name, rows.length])).toEqual(
+    const kinds = BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural);
+    expect(
+      sheets
+        .filter(({ name }) => kinds.includes(name))
+        .map(({ name, rows }) => [name, rows.length]),
       // A line on what goes in it and the headings, with nothing under them.
-      BOOK_KIND_ORDER.map((kind) => [BOOK_KIND_SPECS[kind].plural, 2]),
+    ).toEqual(kinds.map((name) => [name, 2]));
+    expect(sheets[0]?.name).toBe('Read me');
+    // The lists are those on record.
+    expect(sheets.find(({ name }) => name === 'Lists')?.rows.flat()).toContain('Co-invest fund');
+    await waitFor(() =>
+      expect(screen.getByTestId('start-status')).toHaveTextContent(
+        'Download started: Portfolio Beach entry workbook.xlsx.',
+      ),
+    );
+  });
+
+  it("hands over the page of instructions for the team's own AI beside it", async () => {
+    show();
+    const card = await start();
+    expect(card).toHaveTextContent(
+      "Fill it in by hand, or give it to your team's own AI with the instructions and your files.",
+    );
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Download the AI instructions' }),
     );
     await waitFor(() =>
       expect(screen.getByTestId('start-status')).toHaveTextContent(
-        'Download started: blank-workbook.xlsx.',
+        'Download started: Instructions for your AI.md.',
       ),
     );
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]?.content).toContain('# Fill the Portfolio Beach entry workbook');
   });
 
   it('tells an approver who adds the files, and that a record can be added by hand', async () => {

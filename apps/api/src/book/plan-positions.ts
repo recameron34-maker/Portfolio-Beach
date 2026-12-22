@@ -86,7 +86,7 @@ function linkHeld(plan: Plan, row: DraftRow): void {
 
 /** The investments the vehicle has in a company of this name, when one is on record. */
 function heldUnder(plan: Plan, name: Text, vehicle: Party | null): readonly Position[] {
-  const company = name === null ? undefined : plan.parties.exact('company', name)[0];
+  const company = name === null ? undefined : plan.parties.known('company', name)[0];
   if (company === undefined || vehicle === null) return [];
   return plan.positions.heldIn(company, vehicle).filter((p) => p.commitment === null);
 }
@@ -114,8 +114,8 @@ function namesFund(
   if (numbered !== null) return numbered.commitment !== null;
   if (held.length > 0 || company === null) return false;
   const { parties, positions } = plan;
-  const funds = parties.exact('fund', company);
-  if (funds.length > 0 && parties.exact('company', company).length === 0) return true;
+  const funds = parties.known('fund', company);
+  if (funds.length > 0 && parties.known('company', company).length === 0) return true;
   if (vehicle === null) return false;
   return (
     funds.some((known) => positions.hasAccount(known, vehicle)) ||
@@ -308,7 +308,7 @@ function compareHolding(plan: Plan, row: DraftRow): void {
   else compareInvestment(plan, stating, holder);
   stating.done();
   plan.share(row, 'ownership');
-  const asOf = dateOfFigures(row);
+  const asOf = dateOfFigures(plan, row);
   if (asOf === null) return;
   beforeItBegan(row, holder, asOf, 'asOf');
   afterItEnded(row, holder, { date: asOf, field: 'asOf', what: 'value' });
@@ -565,7 +565,7 @@ function compareCommitment(plan: Plan, row: DraftRow): void {
     if (plan.speaks(row, field)) stating.fact(commitment.fund, field);
   stating.done();
   if (row.opens.has(commitment)) otherAccount(plan, row, commitment);
-  const asOf = dateOfFigures(row, ['committed']);
+  const asOf = dateOfFigures(plan, row, ['committed']);
   if (asOf !== null) {
     beforeItBegan(row, commitment, asOf, 'asOf');
     compareStated(plan, row, { holder: commitment, kind: 'schedule', asOf, except: ['committed'] });

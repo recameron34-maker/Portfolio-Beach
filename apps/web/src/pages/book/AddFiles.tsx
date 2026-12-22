@@ -15,8 +15,10 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
 import { MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { useActionLog } from '../../lib/workflow.js';
 import { dayOf } from '../intake/intake.js';
 import { takenInQuery } from './api.js';
 import type { TakenInFile } from './api.js';
@@ -31,6 +33,7 @@ import {
   thingsToSettle,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
+import { ENTRY_DOWNLOADS, EntryDownloads } from './EntryDownloads.js';
 import { useFileDrop } from './file-drop.js';
 import {
   holdFiles,
@@ -378,6 +381,21 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
   );
 }
 
+/** For what nobody keeps in a file. It steps aside once a file is on the page. */
+function NotInAFile(): ReactNode {
+  const log = useActionLog();
+  return (
+    <Card testId="not-in-a-file">
+      <SectionHeader>Not kept in a file?</SectionHeader>
+      <p className="pb-note">{ENTRY_DOWNLOADS}</p>
+      <div className="pb-actions">
+        <EntryDownloads onSaid={log.record} />
+      </div>
+      <ActionStatus latest={log.latest} testId="entry-status" />
+    </Card>
+  );
+}
+
 function AddFiles(): ReactNode {
   const me = useQuery(meQuery);
   const files = useHeldFiles();
@@ -411,6 +429,7 @@ function AddFiles(): ReactNode {
         </Suspense>
       )}
       {canUse(roles, 'list') ? <TakenInBefore roles={roles} /> : null}
+      {mayRead && files.length === 0 ? <NotInAFile /> : null}
     </>
   );
 }

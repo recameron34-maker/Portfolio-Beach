@@ -201,6 +201,22 @@ describe('the form for a new record', () => {
     expect(under('Investment number')).toBe(`Investment number${words}`);
   });
 
+  it('asks for a payment in the words of a form, and says what each field means at its foot', async () => {
+    await open({ kind: 'cash_flow' });
+    // What a file needs to say of the two is said where a file is read.
+    expect(under('Type')).toContain(
+      'Contribution is money we paid, distribution money we received.',
+    );
+    expect(under('Amount')).toContain('No sign is needed: the type says which way it went.');
+    const means = screen.getByText('What each field means').closest('details');
+    expect(means).not.toHaveAttribute('open');
+    expect(means).toHaveTextContent(
+      /Amount\s*The amount\. The type says which way it went, so it needs no sign\. For example: 2500000/,
+    );
+    // Only of the fields the form has.
+    expect(means).not.toHaveTextContent('in a file with a column for each type');
+  });
+
   it('says that a name is not on record yet, and nothing about one that is', async () => {
     await open({ kind: 'fund' });
     const sponsor = input('Sponsor');

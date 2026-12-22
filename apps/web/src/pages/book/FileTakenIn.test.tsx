@@ -26,10 +26,15 @@ type Roles = Parameters<BookApi['signIn']>[0];
 /** Operations takes a file in and leaves its rows waiting; then someone opens its page. */
 async function open(
   name: string,
-  { as = ['operations'], first }: { as?: Roles; first?: (file: BookFile) => void } = {},
+  {
+    as = ['operations'],
+    first,
+    choices,
+  }: { as?: Roles; first?: (file: BookFile) => void; choices?: BookChoices } = {},
 ): Promise<BookFile> {
   api.signIn(['operations']);
-  const body = { fileName: name, contentBase64: 'AAAA' };
+  const said = choices === undefined ? {} : { choices };
+  const body = { fileName: name, contentBase64: 'AAAA', ...said };
   const file = api.answer('POST', '/api/v1/book/files', body)?.body as BookFile;
   first?.(file);
   api.signIn(as);
@@ -124,6 +129,28 @@ describe('A file taken in', () => {
     await waitFor(() => expect(location.replace).toHaveBeenCalledWith('blob:paper'));
   });
 
+  it('shows the payments an answer made by themselves, and says where each value is from', async () => {
+    await open(STAND_IN_FILES.once, {
+      choices: {
+        sheets: [{ sheet: 'Holdings', use: true, fixed: { noneReceived: 'yes', paidOnce: 'yes' } }],
+      },
+    });
+    expect(
+      screen.getByText(/^Holdings schedule, 7 rows and 7 payments from an answer: 14 waiting\./),
+    ).toBeInTheDocument();
+    const rows = screen.getByTestId('rows');
+    await userEvent.click(within(rows).getByRole('button', { name: 'From an answer 7' }));
+    const made = within(rows).getByRole('table', { name: 'Payments from an answer: Holdings' });
+    expect(within(made).getAllByRole('row')).toHaveLength(8);
+    await userEvent.click(within(made).getByRole('button', { name: /^Trial Beacon Optics/ }));
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByRole('row', { name: /^Type/ })).toHaveTextContent(
+      'ContributionAn answer',
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
+    expect(await screen.findByText('1 row added to the book.')).toBeInTheDocument();
+  });
+
   it('has no paper to open for a workbook, which is not kept as one', async () => {
     await open(STAND_IN_FILES.holdings);
     expect(screen.queryByRole('button', { name: 'Open the file' })).toBeNull();
@@ -177,7 +204,9 @@ describe('A file taken in', () => {
     }));
     await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('A value that is locked would change.');
+    expect(dialog).toHaveTextContent(
+      'Row 5 of Holdings changes a value that is locked. Your reason is kept with what you add.',
+    );
     await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
     expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
@@ -278,6 +307,76 @@ describe('A file taken in', () => {
     });
     expect(await screen.findByTestId('cases-to-confirm')).toHaveTextContent(
       '1 base case waits for a second person to confirm it',
+    );
+  });
+
+  it('keeps a total that is typed, and asks why before rows are added while it differs', async () => {
+    const file = await open(STAND_IN_FILES.holdings);
+    const release = api.hold(/\/totals$/);
+    const rows = screen.getByRole('textbox', { name: 'Holdings, Rows should be' });
+    await userEvent.type(rows, '42{Enter}');
+    // Held against the file at once, while it is on its way.
+    expect(screen.getByTestId('control-totals')).toHaveTextContent('1 row less here');
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Holdings, Rows should be 42 and is 41.');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'One is settled later');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
+    // The approval waits until the total is kept: the portal holds the rows against it.
+    expect(commands()).toEqual([]);
+    await release();
+    expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
+    expect(commands()).toEqual([{ command: 'approve', reason: 'One is settled later' }]);
+    expect(sentPosts().find(([path]) => path.endsWith('/totals'))).toEqual([
+      `/api/v1/book/files/${file.id}/totals`,
+      { totals: [{ sheet: 'Holdings', measure: 'rows', given: '42' }] },
+    ]);
+    const card = screen.getByTestId('control-totals');
+    expect(card).toHaveTextContent('Given by Operations One on Dec 21, 2026.');
+    expect(card).toHaveTextContent(
+      'Added all the same by Head One on Dec 21, 2026: One is settled later',
+    );
+  });
+
+  it('says that a total is not kept, and puts back what was there', async () => {
+    await open(STAND_IN_FILES.holdings);
+    api.once(/\/totals$/, () => ({
+      status: 503,
+      body: { type: 'about:blank', title: 'Unavailable', status: 503, request_id: 'test' },
+    }));
+    const rows = screen.getByRole('textbox', { name: 'Holdings, Rows should be' });
+    await userEvent.type(rows, '42{Enter}');
+    expect(await screen.findByTestId('totals-not-kept')).toHaveTextContent(/^It was not kept\./);
+    expect(rows).toHaveValue('');
+    await userEvent.type(rows, '41{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('totals-not-kept')).toBeNull());
+    expect(screen.getByTestId('control-totals')).toHaveTextContent('The total you gave agrees.');
+  });
+
+  it('shows what was given to someone who only reads, without a place to type', async () => {
+    await open(STAND_IN_FILES.holdings, {
+      as: ['auditor'],
+      first: ({ id }) =>
+        api.answer('POST', `/api/v1/book/files/${id}/totals`, {
+          totals: [{ sheet: 'Holdings', measure: 'rows', given: '42' }],
+        }),
+    });
+    const card = screen.getByTestId('control-totals');
+    expect(within(card).queryByRole('textbox')).toBeNull();
+    expect(card).toHaveTextContent('1 row less here');
+  });
+
+  it('says what the vehicles hold before and after it, once its rows are in the book', async () => {
+    await open(STAND_IN_FILES.holdings, { as: ['approver'] });
+    expect(screen.queryByTestId('figures')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Add \d+ rows$/ }));
+    const card = within(await screen.findByTestId('figures'));
+    expect(card.getByRole('heading')).toHaveTextContent('The book before and after this file');
+    // Three positions of last quarter and one commitment were there before.
+    expect(card.getByRole('row', { name: /^All vehicles, as on Home/ })).toHaveTextContent('was 4');
+    // One row of the file is still to be settled.
+    expect(card.getByText(/^As of Dec 21, 2026/)).toHaveTextContent(
+      'The rows that still wait are not in it.',
     );
   });
 

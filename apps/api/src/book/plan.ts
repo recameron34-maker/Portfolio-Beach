@@ -8,14 +8,17 @@ import type {
   BookValues,
   UnderwritingRevenueBounds,
 } from '@pb/contracts';
-import { BOOK_KIND_ORDER } from '@pb/validation';
+import { BOOK_KIND_ORDER, bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
+import { Asked } from './asked.js';
+import type { Asking } from './asked.js';
 import { NO_FIGURES } from './figures.js';
 import type { FiguresOnRecord } from './figures.js';
 import { finishRows } from './finish.js';
 import type { Planned } from './finish.js';
 import { PartyLinks } from './links.js';
 import {
+  PARTY_KINDS,
   beginning,
   entityName,
   finding,
@@ -26,6 +29,7 @@ import {
   rowWords,
 } from './model.js';
 import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
 import { COMMITMENT_PLAN_PLANNERS } from './plan-commitment-plan.js';
@@ -93,7 +97,11 @@ export interface PlanInput {
   unusualTerms: UnusualTerms;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
+  /** What was said last beside each record a form gives another note, by the record's id (notes.ts). */
+  notes: ReadonlyMap<string, Text>;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
+  /** What a file is asked about its totals, while it is read and taken in: nobody is asked twice. */
+  asking?: Asking;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts
    * while a file is read and staged.
@@ -150,12 +158,22 @@ export interface SaidOf {
   hint?: string;
 }
 
+/** The names of parties the rows give, each with what it is a name of. */
+function* namesIn(rows: readonly DraftRow[]): Generator<{ kind: PartyKind; name: string }> {
+  for (const row of rows)
+    for (const { key, party } of bookFieldsOf(row.kind)) {
+      const name = row.values[key] ?? null;
+      const kind = PARTY_KINDS.find((one) => one === party);
+      if (name !== null && kind !== undefined) yield { kind, name };
+    }
+}
+
 /** What the planners of the kinds share. */
 export class Plan {
   readonly parties: PartyLinks;
   readonly positions: PositionLinks;
   /** Every row, in the order a new book is filled. */
-  readonly rows: readonly DraftRow[];
+  rows: readonly DraftRow[];
   figures: FiguresOnRecord = NO_FIGURES;
   /** New records that are neither a party nor a position, by what they are known by. */
   readonly newPairs = new Map<string, Entity>();
@@ -168,7 +186,7 @@ export class Plan {
 
   constructor(readonly input: PlanInput) {
     this.rows = inFillOrder(input.rows).map(draftOf);
-    this.parties = new PartyLinks(input.record, input.sees, input.names);
+    this.parties = new PartyLinks(input.record, input.sees, input.names, namesIn(this.rows));
     this.positions = new PositionLinks(
       input.record,
       input.sees,
@@ -180,6 +198,27 @@ export class Plan {
         }),
       ),
     );
+  }
+
+  /** Links a row to the record, and to what the rows before it open. */
+  link(row: DraftRow): void {
+    const planner = PLANNERS[row.kind];
+    if (planner === undefined)
+      finding(row, 'error', 'kind', 'Records of this kind cannot be taken in yet.');
+    else planner.link(this, row);
+  }
+
+  /** Adds rows that no row of the file gives, and links them: what an answer stands for (asked.ts). */
+  add(inputs: readonly RowInput[]): void {
+    if (inputs.length === 0) return;
+    const added = inputs.map(draftOf);
+    this.rows = inFillOrder([...this.rows, ...added]);
+    for (const row of added) this.link(row);
+  }
+
+  /** The planners of the kinds there are rows of. */
+  planners(): KindPlanner[] {
+    return [...new Set(this.rows.map((row) => row.kind))].flatMap((kind) => PLANNERS[kind] ?? []);
   }
 
   /**
@@ -198,7 +237,9 @@ export class Plan {
       own !== null && own.name === name
         ? this.parties.implied(row, own)
         : this.parties.link(row, kind, field, name);
-    if (party !== null) row.named.set(field, party);
+    if (party === null) return null;
+    row.named.set(field, party);
+    if (party.onRecord) nameIsKnown(row, field);
     return party;
   }
 
@@ -208,6 +249,14 @@ export class Plan {
    */
   speaks(row: DraftRow, field: string): boolean {
     return (row.values[field] ?? null) !== null || (row.recordId !== null && row.given.has(field));
+  }
+
+  /** A note stands on the row that gave it, so the form of a record changes it by its own row (notes.ts). */
+  noteOf(row: DraftRow): void {
+    if (row.recordId === null || !this.input.notes.has(row.recordId)) return;
+    const before = this.input.notes.get(row.recordId) ?? null;
+    const after = row.values.note ?? null;
+    if (before !== after) row.changes.push({ label: 'Note', field: 'note', before, after });
   }
 
   /**
@@ -412,7 +461,8 @@ function draftOf(input: RowInput): DraftRow {
     cells: input.cells,
     done: input.done === true,
     findings: input.findings.map((f) => ({ ...f })),
-    read: input.findings,
+    // A copy: what an answer says is added to it, and the same rows are read again.
+    read: [...input.findings],
     links: [],
     named: new Map(),
     title: '',
@@ -441,23 +491,21 @@ export const inFillOrder = <T extends { kind: BookKind; no: number }>(rows: read
 
 export async function planBook(input: PlanInput): Promise<Planned> {
   const plan = new Plan(input);
-  for (const row of plan.rows) {
-    const planner = PLANNERS[row.kind];
-    if (planner === undefined)
-      finding(row, 'error', 'kind', 'Records of this kind cannot be taken in yet.');
-    else planner.link(plan, row);
-  }
+  for (const row of plan.rows) plan.link(row);
   plan.positions.settleNumbers();
-  const planners = [...new Set(plan.rows.map((row) => row.kind))].map((kind) => PLANNERS[kind]);
+  const asked = input.asking === undefined ? null : new Asked(plan, input.asking);
   plan.figures = await input.figuresOf(
     new Set([
       ...plan.rows.flatMap((row) => row.holders),
-      ...planners.flatMap((planner) => planner?.alsoRead?.(plan) ?? []),
+      ...plan.planners().flatMap((planner) => planner.alsoRead?.(plan) ?? []),
+      ...(asked?.alsoRead() ?? []),
     ]),
   );
+  await asked?.take();
   // Rows already taken in go first: what is on record because of them is theirs.
   for (const done of [true, false])
     for (const row of plan.rows) if (row.done === done) PLANNERS[row.kind]?.compare?.(plan, row);
-  for (const planner of planners) planner?.settle?.(plan);
-  return finishRows(plan);
+  for (const planner of plan.planners()) planner.settle?.(plan);
+  const planned = finishRows(plan);
+  return asked === null ? planned : { ...planned, asks: asked.questions() };
 }

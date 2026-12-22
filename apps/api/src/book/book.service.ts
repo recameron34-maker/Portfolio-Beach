@@ -13,6 +13,7 @@ import type {
   BookRecordCounts,
   BookRecordList,
   BookSheet,
+  BookTotalsBody,
   BookUploadBody,
   DiligenceTemplates,
   IntakeFile,
@@ -48,9 +49,10 @@ import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
 import { requireAsShown, rowOfForm, toCorrect } from './form.js';
+import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
-import { filingOf, notKept } from './paper.js';
+import { filingOf, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
@@ -72,6 +74,9 @@ import {
   statusOf,
 } from './staged.js';
 import type { LoadedBookFile, StagedBookRow } from './staged.js';
+import { keepFigures, movesFigures, standingsOn } from './standing.js';
+import { giveTotals, holdTotals, requireNumbers } from './totals.js';
+import type { HeldTotals } from './totals.js';
 import type { Approval } from './work.js';
 import { checkValues, legible, missingFrom } from './values.js';
 
@@ -196,6 +201,7 @@ export class BookService {
       const planned = await compareRows(tx, {
         rows: read.rows,
         names: body.choices?.names ?? [],
+        sheets: body.choices?.sheets ?? [],
         ...this.against(sees),
       });
       const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
@@ -204,7 +210,7 @@ export class BookService {
         fileName: body.fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
-        sheets: read.sheets,
+        sheets: withQuestions(withKnownNames(read.sheets, shown), planned.asks),
         rows: shown.map((row) => ({
           id: null,
           sheet: row.sheet,
@@ -234,9 +240,12 @@ export class BookService {
    * choices (stage.ts). The same file with other choices is another taking in, because its rows
    * read otherwise. Added again as it was, its rows with a problem are compared again: what they
    * lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
-   * day it is taken in: whoever approves its figures can open it (paper.ts).
+   * day it is taken in: whoever approves its figures can open it (paper.ts). What its totals should
+   * be is kept beside it, also when the file is there already (totals.ts).
    */
   async take(principal: Principal, requestId: string, body: BookUploadBody): Promise<BookFile> {
+    const { expected = [] } = body;
+    requireNumbers(expected, 'expected');
     const known = await this.known(principal, requestId);
     const bytes = Buffer.from(body.contentBase64, 'base64');
     const fileHash = contentHashOf(bytes);
@@ -263,6 +272,7 @@ export class BookService {
               planned = await compareRows(tx, {
                 rows: read.rows,
                 names,
+                sheets: body.choices?.sheets ?? [],
                 ...this.against(known.sees),
               });
               if (isPaper) filing = filingOf(planned.rows, planned.behindWalls, isThere);
@@ -271,7 +281,10 @@ export class BookService {
             reading: () =>
               readingToKeep(
                 fileHash,
-                read.sheets,
+                // Everyone who opens the file reads this: a row behind a wall settles nothing in it.
+                planned.behindWalls.size > 0
+                  ? read.sheets
+                  : withKnownNames(read.sheets, planned.rows),
                 [
                   ...read.findings,
                   ...planned.findings,
@@ -306,9 +319,31 @@ export class BookService {
         },
       },
     );
-    const { book, duplicate, counts } = received;
-    if (!duplicate || counts.flagged === 0) return { ...book, duplicate };
-    return { ...(await this.compareAgain(principal, requestId, book.id)), duplicate };
+    const { duplicate, counts } = received;
+    let { book } = received;
+    // Given by whoever sees every row, or not at all: the page offers it to nobody else.
+    if (expected.length > 0 && book.rows.length === received.rowCount)
+      book = await this.totals(principal, requestId, book.id, { totals: expected });
+    if (duplicate && counts.flagged > 0)
+      book = await this.compareAgain(principal, requestId, book.id);
+    return { ...book, duplicate };
+  }
+
+  /** Keeps what totals of a file should be, for everyone who opens it. */
+  async totals(
+    principal: Principal,
+    requestId: string,
+    fileId: string,
+    { totals }: BookTotalsBody,
+  ): Promise<BookFile> {
+    requireUuid(fileId, NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      await lockBook(tx);
+      const loaded = await mustLoad(tx, fileId);
+      const at = new Date(this.adapters.clock.now());
+      await giveTotals(tx, audit, principal, loaded, totals, at);
+      return (await mustLoad(tx, fileId)).book;
+    });
   }
 
   /** A file taken in, with every row the caller may read. */
@@ -338,17 +373,17 @@ export class BookService {
         await lockBook(tx);
         const loaded = await mustLoad(tx, fileId);
         const at = new Date(this.adapters.clock.now());
-        const rows =
+        const { rows, details = {} } =
           body.command === 'approve'
             ? await this.approve(tx, audit, principal, loaded, body, at)
-            : await rejectRows(tx, principal, loaded.rows, body, at);
+            : { rows: await rejectRows(tx, principal, loaded.rows, body, at) };
         if (rows > 0) await refreshStatus(tx, principal, fileId);
         await audit({
           action: `intake.${body.command}`,
           entity: 'stg.intake_file',
           entityId: fileId,
           ...(body.reason === undefined ? {} : { reason: body.reason }),
-          details: { fileName: loaded.book.fileName, rows },
+          details: { fileName: loaded.book.fileName, rows, ...details },
         });
         return (await mustLoad(tx, fileId)).book;
       });
@@ -365,7 +400,7 @@ export class BookService {
     loaded: LoadedBookFile,
     body: BookCommandBody,
     at: Date,
-  ): Promise<number> {
+  ): Promise<{ rows: number; details?: HeldTotals['details'] }> {
     const approver = principal.roles.includes('approver');
     const taking = rowsFor(
       loaded.rows,
@@ -377,10 +412,18 @@ export class BookService {
         (approver || !row.payload.needsApprover) &&
         mayRecordKind(row.payload.kind, principal.roles),
     );
-    if (taking.length === 0) return 0;
+    if (taking.length === 0) return { rows: 0 };
+    const held = holdTotals(loaded, body.reason, principal, at);
     const { fileHash } = loaded;
     const documentId = fileHash === null ? null : await this.documents.holding(tx, fileHash);
     const file = { ...loaded.header.file, documentId };
+    const against = this.against(await whatReaderSees(tx));
+    const { today: asOf } = against;
+    // A form shows its one record as it is now; what a file did to the book is kept with the file.
+    const before =
+      loaded.source === 'book' && movesFigures(taking.map((row) => row.payload.kind))
+        ? await standingsOn(tx, asOf)
+        : null;
     const every = await loadEveryRow(tx, file.id);
     const taken = await approveRows(tx, audit, {
       principal,
@@ -393,7 +436,7 @@ export class BookService {
       suggestions: this.suggestions,
       settlement: this.settings().settlement,
       templates: this.templates,
-      against: this.against(await whatReaderSees(tx)),
+      against,
     });
     // A paper may be for a position its own rows open: it belongs to that one from now on.
     if (fileHash !== null && documentId !== null && taking.length === every.length) {
@@ -403,7 +446,14 @@ export class BookService {
           intakeFileId: file.id,
         });
     }
-    return taking.length;
+    const keep = (part: 'expected' | 'figures', value: object): Promise<void> =>
+      keepWithFile(tx, principal, file.id, part, value);
+    if (held.totals !== null) await keep('expected', held.totals);
+    if (before !== null) {
+      const now = { at: at.toISOString(), asOf };
+      await keep('figures', keepFigures(loaded.figures, before, await standingsOn(tx, asOf), now));
+    }
+    return { rows: taking.length, details: held.details };
   }
 
   /**
@@ -595,7 +645,26 @@ const NO_ROWS: BookFinding = {
   cell: null,
 };
 
-const NOTHING_PLANNED: Planned = { rows: [], opens: [], findings: [], behindWalls: new Map() };
+const NOTHING_PLANNED: Planned = {
+  rows: [],
+  opens: [],
+  findings: [],
+  asks: [],
+  behindWalls: new Map(),
+};
+
+/**
+ * What the comparison asks about each sheet, after what the reader asks. It is asked while the file
+ * is read and not kept with it: left open, it is asked with the next file.
+ */
+const withQuestions = (sheets: readonly BookSheet[], asks: Planned['asks']): BookSheet[] =>
+  sheets.map((sheet) => ({
+    ...sheet,
+    needs: [
+      ...sheet.needs,
+      ...asks.flatMap(({ sheet: name, ...need }) => (name === sheet.name ? [need] : [])),
+    ],
+  }));
 
 const isThere = (record: { onRecord: boolean }): boolean => record.onRecord;
 
