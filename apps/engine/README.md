@@ -26,14 +26,14 @@ const answer = await engine.request({
 
 - The address is `worker` of `manifest.json`. Open the worker as soon as the page does: it loads its own files while the book is still on its way.
 - The credential is `seat`, or `second-look` for the second seat of an owner. Nothing else is accepted, and the role comes from the seat given at the start.
-- `book()` gives the whole record as a file, once everything asked before it is answered. Reading is recorded too, so a book saved only after writes leaves out who read what since then.
+- `book()` gives the whole record as a file, once everything asked before it is answered. The same book gives the same bytes, so a page can tell that there is nothing to save. Reading is recorded too: a book saved only after writes leaves out who read what since then.
 - `reopen(book)` puts another version in place of the open one. One that is refused changes nothing.
-- An error carries the worker's own words, and `reason` when a book was refused: `damaged`, `format`, `newer`, `different` or `upgrade`. After such a refusal `start` can be called again. A worker that fails rejects everything that waits for it, and then only a reload helps.
+- An error carries the worker's own words, and `reason` when a book was refused: `damaged`, `format`, `newer`, `different` or `upgrade`. After such a refusal `start` can be called again. A worker that fails rejects everything that waits for it, and nothing more can be asked of it: open another one with the last saved book, or reload the page.
 
 ## What the site has to do
 - Serve the files of `dist-browser` from one folder of its own origin. Every name but `manifest.json` carries a hash of the content, so they may be kept for good.
 - Send the policy with the worker's file too, not only with the page: a worker goes by the policy of its own response. It runs under `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'`.
-- Answer `GET` and `PUT` at `<filesUrl>/<SHA-256 of the file>`: 404 for one that is not there, 401 when the session has ended, 413 for one that is too large. The hash of what comes back is checked before it is shown.
+- Answer `GET` and `PUT` at `<filesUrl>/<SHA-256 of the file>`: 404 for one that is not there, 401 when the session has ended, 413 for one that is too large. A refusal may bring its own sentence, as `{ "error": "..." }`: the person is shown that. The hash of what comes back is checked before it is shown.
 
 ## What differs from the API on a server
 - **Bank details** are not kept (D11). Every wire route answers 409, the same for everyone, before the request is read, and nothing can be sealed or opened. So a trade ticket cannot be approved here: that needs a verified wire instruction.
@@ -50,7 +50,9 @@ const answer = await engine.request({
 | `src/engine.ts`, `src/serve.ts`, `src/worker.ts` | The engine, the conversation with the page, the program of the worker |
 | `src/stand-ins/` | What the API uses of Node, for a browser. Each is tested against Node's own |
 
-A new use of Node anywhere under the API ends `build:browser` with the name of the module. Add what is needed to its stand-in, with a test beside Node's own; what nobody needs stays absent and says so when it is called. There is no stand-in that only looks right: a cipher refuses.
+A module or a function of Node that the API did not use before ends `build:browser` with its name. Add it to its stand-in, with a test beside Node's own; what nobody needs stays absent. There is no stand-in that only looks right: a cipher refuses.
+
+What the build cannot see is a new method asked of a `Buffer`, because the API is compiled against Node's types. The stand-in fails when it is called with something it does not have or would answer otherwise, so a new route that reads bytes belongs in `scripts/check-browser.mjs` too.
 
 A new migration needs nothing here. A book saved before it is opened as it was and then brought forward, which takes about two seconds more until it is saved again.
 
