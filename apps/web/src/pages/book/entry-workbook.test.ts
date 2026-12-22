@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Taxonomy } from '@pb/contracts';
+import type { BookKind, Taxonomy } from '@pb/contracts';
 import {
   BOOK_FILE_LIMITS,
   BOOK_KIND_ORDER,
   BOOK_KIND_SPECS,
+  bookFieldsOf,
   readBookFile,
   workbookGrids,
 } from '@pb/validation';
@@ -11,6 +12,7 @@ import type { BookGrid } from '@pb/validation';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import definitions from '../../../../../config/definitions.json';
 import {
+  lineNow,
   SENT_SHEETS,
   sentWorkbook,
 } from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
@@ -20,7 +22,9 @@ import { ENTRY_WORKBOOK_NAME, instructions } from './entry-words.js';
 /*
  * The portal's own blank workbook is the file teams were given on 2026-12-22 (decision 0041, D23):
  * the same sheets in the same order, the same words, and a reader that finds nothing in it to ask
- * about. The lists here are the ones that file was given out with.
+ * about. What came since says that a sheet is read by now, and stands behind what was there: a
+ * column behind the columns of its sheet, a list behind the lists. The lists here are the ones that
+ * file was given out with.
  */
 
 const grid = (name: string): BookGrid => {
@@ -83,14 +87,25 @@ const opened = (taxonomy = sentTaxonomy()): Promise<BookGrid[]> =>
   });
 const trimmed = (rows: readonly (readonly string[])[]): string[][] =>
   rows.map((row) => row.slice(0, row.findLastIndex((text) => text !== '') + 1));
+/** The kind of record that a sheet is read as by now; null for one that waits. */
+const kindOf = (name: string): BookKind | null =>
+  BOOK_KIND_ORDER.find((kind) => BOOK_KIND_SPECS[kind].plural === name) ?? null;
+/** The headings of a sheet: the ones it was given out with, then the ones added since. */
+const headingsOf = ({ name, headings }: (typeof SENT_SHEETS)[number]): string[] => {
+  const kind = kindOf(name);
+  const added = kind === null ? [] : bookFieldsOf(kind).filter((field) => field.added === true);
+  return [...headings, ...added.map(({ label }) => label)];
+};
 
 describe('the blank workbook', () => {
   it('has the sheets of the one teams were given, in its order, each with its line and headings', async () => {
     const sheets = await opened();
     expect(sheets.map(({ name }) => name)).toEqual(sentWorkbook().map(({ name }) => name));
-    for (const { name, over, headings } of SENT_SHEETS) {
+    for (const sent of SENT_SHEETS) {
+      const { name, over } = sent;
       const sheet = sheets.find((one) => one.name === name);
-      expect(trimmed(textsOf(sheet ?? { rows: [] })), name).toEqual([[over], headings]);
+      const line = kindOf(name) === null ? over : lineNow(sent);
+      expect(trimmed(textsOf(sheet ?? { rows: [] })), name).toEqual([[line], headingsOf(sent)]);
     }
   });
 
@@ -106,10 +121,13 @@ describe('the blank workbook', () => {
     );
     const [headings, ...sent] = textsOf(grid('Field guide'));
     expect(guide[0]).toEqual(headings);
-    for (const line of sent) expect(guide, `${line[0]}, ${line[1]}`).toContainEqual(line);
+    for (const [sheet = '', ...rest] of sent) {
+      const read = kindOf(sheet) === null ? 'Next' : 'Now';
+      expect(guide, `${sheet}, ${rest[0]}`).toContainEqual([sheet, ...rest.slice(0, -1), read]);
+    }
     // One line for each column of each sheet, in their order.
     expect(guide.slice(1).map(([sheet, column]) => [sheet, column])).toEqual(
-      SENT_SHEETS.flatMap(({ name, headings: columns }) => columns.map((column) => [name, column])),
+      SENT_SHEETS.flatMap((one) => headingsOf(one).map((column) => [one.name, column])),
     );
     for (const [sheet, column, , means, how] of guide.slice(1)) {
       expect(means, `${sheet}, ${column}`).toMatch(/\.$/);
@@ -124,9 +142,11 @@ describe('the blank workbook', () => {
   it('names the values of every list, and offers them under the columns that take them', async () => {
     const lists = textsOf((await opened()).find(({ name }) => name === 'Lists') ?? { rows: [] });
     const sent = textsOf(grid('Lists'));
-    expect(lists[0]).toEqual(sent[0]);
-    // The file itself has more lines than are kept here of it.
-    expect(trimmed(lists).slice(0, sent.length)).toEqual(trimmed(sent));
+    const size = sent[0]?.length ?? 0;
+    // The file itself has more lines than are kept here of it, and a list added since stands behind.
+    const first = lists.slice(0, sent.length).map((row) => row.slice(0, size));
+    expect(trimmed(first)).toEqual(trimmed(sent));
+    expect(lists[0]?.slice(size)).toEqual(['Cap basis', 'Day count']);
 
     const sheets = entrySheets(sentTaxonomy());
     const holdings = sheets.find(({ name }) => name === 'Holdings');
@@ -180,12 +200,11 @@ describe('the blank workbook', () => {
     expect(reading.sheets.flatMap(({ needs }) => needs)).toEqual([]);
     for (const { name, kind, columns } of reading.sheets) {
       if (kind === null) continue;
-      const later = SENT_SHEETS.find((sheet) => sheet.name === name)?.headings.slice(
-        columns.filter(({ field }) => field !== null).length,
-      );
-      expect(columns.filter(({ field }) => field === null).map(({ heading }) => heading)).toEqual(
-        later,
-      );
+      const sent = SENT_SHEETS.find((sheet) => sheet.name === name);
+      expect(
+        columns.map(({ heading }) => heading),
+        name,
+      ).toEqual(sent === undefined ? [] : headingsOf(sent));
     }
   });
 });

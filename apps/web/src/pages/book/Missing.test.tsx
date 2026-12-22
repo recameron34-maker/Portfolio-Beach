@@ -143,7 +143,7 @@ describe('what the book holds', () => {
   it('says so too when what is left is useful and not needed, and keeps that below', async () => {
     await show(missingFixture(['securities']));
     expect(screen.getByTestId('nothing-missing')).toHaveTextContent(
-      'Nothing is missing. All that is needed is on record for each position, commitment and client share, as of Sep 30, 2026. What stands below is useful and not needed.',
+      'Nothing is missing. Every position, commitment and client share you can see has all it needs of the above, as of Sep 30, 2026. What stands below is useful and not needed.',
     );
     expect(isOpen('securities')).toBe(false);
     expect(group('securities').querySelector('summary')).toHaveTextContent(
@@ -413,14 +413,14 @@ describe('the gaps as a workbook', () => {
     expect(file?.name).toMatch(/^what-is-missing-\d{4}-\d{2}-\d{2}\.xlsx$/);
     await waitFor(() =>
       expect(screen.getByTestId('missing-status')).toHaveTextContent(
-        `Download started: ${file?.name ?? ''}, 14 rows to fill in.`,
+        `Download started: ${file?.name ?? ''}, 12 rows to fill in.`,
       ),
     );
     const { sheets } = await readWorkbook(file?.bytes ?? new Uint8Array(), {
       inflateRaw: nodeInflateRaw,
     });
+    // What is useful and not needed has no row: one that nobody fills in would come back as a problem.
     expect(sheets.map((sheet) => sheet.name)).toEqual([
-      'Sponsor funds',
       'Companies',
       'Client commitments',
       'Fund commitments',
@@ -428,7 +428,6 @@ describe('the gaps as a workbook', () => {
       'Cash flows',
       'Capital account statements',
       'Company quarters',
-      'Base cases',
     ]);
   });
 

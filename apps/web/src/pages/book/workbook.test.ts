@@ -12,7 +12,12 @@ import type { BookCell, BookFileReading, BookGrid } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
 import type { StyledCell, WorkbookSheet } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
-import { SENT_SHEETS } from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
+import {
+  lineNow,
+  READ_NEXT,
+  SAID_ANEW,
+  SENT_SHEETS,
+} from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { bookTaxonomy } from '../../test/book-api.js';
 import { missingFixture } from '../../test/fixtures-missing.js';
@@ -41,18 +46,6 @@ const NO_COLUMN: Partial<Record<BookKind, readonly string[]>> = {
   deal: ['note'],
 };
 
-/** Said at the end of a sheet's line in that workbook, where the portal did not read it yet. */
-const READ_NEXT = ' The portal reads this sheet next.';
-/** The lines of such a sheet that say more now: what its rows hold, and what each of them needs. */
-const SAID_ANEW: Readonly<Record<string, string>> = {
-  'Base case years':
-    'One date of a base case: what the company was planned to earn and owe by then. Needed: Company, Case date, Period end and one of Revenue, last twelve months, EBITDA, last twelve months or Net debt.',
-  Securities:
-    'One class of shares or notes of a company, what we hold of it and what it entitles to. Needed: Class, Type and one of Investment number or Company.',
-  'Security rights':
-    'One right that comes with a class of shares, in the words of the document. Needed: Class, Right, Summary and one of Investment number or Company.',
-};
-
 describe('the sheets of records', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
     expect((await read({})).map((sheet) => sheet.name)).toEqual(
@@ -65,8 +58,6 @@ describe('the sheets of records', () => {
     const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
     expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
-    const lineOf = ({ name, over }: (typeof sent)[number]): string =>
-      SAID_ANEW[name] ?? over.replace(READ_NEXT, '');
     // No other line is another one than teams were given.
     expect(
       Object.keys(SAID_ANEW).every((name) =>
@@ -81,7 +72,7 @@ describe('the sheets of records', () => {
     expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
       sent.map((sheet, at) => [
         sheet.name,
-        [lineOf(sheet)],
+        [lineNow(sheet)],
         [...sheet.headings, ...addedTo(BOOK_KIND_ORDER[at])],
       ]),
     );

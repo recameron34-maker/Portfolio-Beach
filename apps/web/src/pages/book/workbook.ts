@@ -153,7 +153,10 @@ export const sheetOfKind = (
   );
 
 /** The fields of that workbook where they stand in it, so a row copied from it fits, then the ones added since. */
-function fieldsGiven(kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] {
+export function fieldsGiven(
+  kind: BookKind,
+  records: readonly Pick<BookRecord, 'values'>[],
+): BookField[] {
   const fields = fieldsUsed(kind, records).filter(
     ({ key }) =>
       NOT_ASKED[kind]?.includes(key) !== true ||

@@ -5,12 +5,12 @@ import {
   BOOK_KIND_SPECS,
   ENTRY_EXPLAINS,
   LATER_LISTS,
+  LATER_SHEETS,
   laterSheets,
 } from '@pb/validation';
 import { writeStyledWorkbook } from '@pb/xlsx';
 import type { ColumnChoices, StyledCell, StyledSheetInput } from '@pb/xlsx';
 import { joinList } from '../../lib/format.js';
-import { fieldsUsed } from './book.js';
 import {
   HELPS_MOST,
   HOW_TO_WRITE,
@@ -21,7 +21,7 @@ import {
   TITLE,
   WHERE_NEXT,
 } from './entry-words.js';
-import { columnsOf, HEADING_SHADES, recordSheet, sheetOfKind } from './workbook.js';
+import { columnsOf, fieldsGiven, HEADING_SHADES, recordSheet, sheetOfKind } from './workbook.js';
 import type { Column } from './workbook.js';
 
 /*
@@ -109,9 +109,12 @@ interface Sheet {
 
 const [READ_ME, FIELD_GUIDE, LISTS] = ENTRY_EXPLAINS;
 
+/** Where a sheet stands that came after the first ones; -1 for one of those, which lead. */
+const placeOf = ({ name }: Sheet): number => LATER_SHEETS.findIndex((sheet) => sheet.name === name);
+
 function sheetsOfRecords(): Sheet[] {
   const kinds = BOOK_KIND_ORDER.map((kind): Sheet => {
-    const fields = fieldsUsed(kind, []);
+    const fields = fieldsGiven(kind, []);
     const { plural: name } = BOOK_KIND_SPECS[kind];
     return {
       name,
@@ -129,7 +132,8 @@ function sheetsOfRecords(): Sheet[] {
     const over = `${says} Needed: ${needed}. The portal reads this sheet next.`;
     return { name, columns, isRead: false, styled: recordSheet(name, over, columns) };
   });
-  return [...kinds, ...later];
+  // In the order of that workbook, whether a kind reads a later sheet by now or not.
+  return [...kinds, ...later].sort((a, b) => placeOf(a) - placeOf(b));
 }
 
 /** The rows a list is offered in, under the headings: as many as a team fills in by hand. */

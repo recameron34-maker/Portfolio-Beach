@@ -14,7 +14,6 @@ const linesOf = (...needs: BookNeed[]): string[] =>
 describe('the rows that close the gaps', () => {
   it('are one for each record, in the order of the sheets, with what has to be filled in', () => {
     expect(linesOf()).toEqual([
-      'fund Example Growth Partners III: managementFee, carriedInterest, preferredReturn, investmentPeriodEnd, termEnd',
       'company Trial Willow Health: sector, geography',
       'client_commitment Example Pension Plan: ownership',
       'commitment Example Growth Partners III: commitmentDate',
@@ -27,18 +26,18 @@ describe('the rows that close the gaps', () => {
       'quarter MI-005: periodEnd, revenueLtm, ebitdaLtm, ev, netDebt',
       'quarter MI-006: netDebt',
       'quarter MI-005: periodEnd, revenueLtm, ebitdaLtm, ev, netDebt',
-      'base_case MI-005: caseDate, plannedExit, exitMultiple, moic, irr',
     ]);
   });
 
   it('leave out what no record of the book closes', () => {
-    // Of two base cases one is on record and waits: the other is asked for.
-    expect(linesOf('base_case')).toHaveLength(1);
-    expect(linesOf('value')).toHaveLength(2);
+    const items = missingFixture(['value']).gaps.flatMap((gap) => gap.items);
+    const closed = items.filter(({ record }) => record !== null);
+    expect(closed.length).toBeLessThan(items.length);
+    expect(linesOf('value')).toHaveLength(closed.length);
   });
 
   it('leave out what is useful and not needed: a row nobody fills in comes back as a problem', () => {
-    expect(linesOf('securities')).toEqual([]);
+    expect(linesOf('securities', 'fund_terms', 'base_case')).toEqual([]);
   });
 
   it('are one for a company that two positions hold', () => {

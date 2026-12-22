@@ -30,13 +30,11 @@ const inFull = (party: BookParty, record: BookRecord): string => {
 };
 
 /** What a field holds, where the list of fields says it for another kind or for a file. */
-const helpOf = (kind: BookKind, field: BookField): string | undefined => {
+const helpOf = (kind: BookKind, field: BookField): string | undefined =>
   // Only a holding gives an investment its number: elsewhere it names one.
-  if (field.key === 'investmentNumber' && kind !== 'holding')
-    return 'The number of an investment that is on record.';
-  // It says when a file's columns need a type; beside one amount, the amount says it.
-  return field.key === 'flowType' ? undefined : field.help;
-};
+  field.key === 'investmentNumber' && kind !== 'holding'
+    ? 'The number of an investment that is on record.'
+    : field.help;
 
 interface RecordFieldProps {
   kind: BookKind;
