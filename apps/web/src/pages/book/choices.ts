@@ -7,6 +7,7 @@ import type {
   BookSheetChoice,
 } from '@pb/contracts';
 import { bookField } from '@pb/validation';
+import { answersTo, listAsked } from './answers.js';
 
 /*
  * What a person says about a file, added to what they said before. Every function gives a new
@@ -33,12 +34,18 @@ export const saySheetUsed = (choices: BookChoices, sheet: SheetNow, use: boolean
 
 /**
  * What the rows of a sheet are. What was said about its columns was said of another kind, whose
- * fields are not this one's, so it goes; a fact that holds for both kinds stays.
+ * fields are not this one's, so it goes; a fact that holds for both kinds stays, and so does how
+ * the sheet is written and what its words mean.
  */
 export const saySheetKind = (choices: BookChoices, sheet: SheetNow, kind: BookKind): BookChoices =>
   withSheet(choices, sheet, (said) => {
     const { columns: _columns, fixed, ...rest } = said;
-    const kept = Object.entries(fixed ?? {}).filter(([key]) => bookField(kind, key) !== undefined);
+    const kept = Object.entries(fixed ?? {}).filter(
+      ([key]) =>
+        bookField(kind, key) !== undefined ||
+        answersTo(key) !== undefined ||
+        listAsked(key) !== null,
+    );
     return {
       ...rest,
       use: true,

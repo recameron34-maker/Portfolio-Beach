@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookUploadBody } from '@pb/contracts';
+import { bookReading } from '@pb/contracts';
+import type { BookFinding, BookReading, BookUploadBody } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -33,6 +34,20 @@ const lastReading = (): BookUploadBody =>
   sentPosts()
     .filter(([path]) => path.endsWith('/book/readings'))
     .at(-1)?.[1] as BookUploadBody;
+/** Has a file read as the stand-in reads it, but for one change. */
+function readAs(name: string, change: (reading: BookReading) => BookReading): void {
+  const body = { fileName: name, contentBase64: 'AAAA' };
+  const read = bookReading.parse(api.answer('POST', '/api/v1/book/readings', body)?.body);
+  api.once(/\/book\/readings$/, () => ({ status: 200, body: change(read) }));
+}
+/** What a row says that cannot be added. */
+const wrong = (code: string, message: string): BookFinding => ({
+  code,
+  severity: 'error',
+  message,
+  field: null,
+  cell: null,
+});
 /** The reading that holds the last answer is on the page. */
 const settled = (): Promise<void> =>
   waitFor(() => expect(bar()).not.toHaveTextContent('Reading the file again'), { timeout: 3000 });
@@ -164,6 +179,63 @@ describe('What was read', () => {
     ]);
   });
 
+  it('offers the values of a list for a word the list does not have', async () => {
+    await open(STAND_IN_FILES.words);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('3 left');
+    // The list to choose from says what it has; the words do not list it a second time.
+    expect(asked).toHaveTextContent(
+      '2 rows say "Fintech" for the sector, and the list has no such value. Which is it? It is left empty until you choose.',
+    );
+    expect(asked).toHaveTextContent(
+      '2 rows say "Wire" for the type, and the list has no such value. Which is it? The rows wait until you choose.',
+    );
+    expect(asked).not.toHaveTextContent('Say "none"');
+    // The answer holds wherever the file has the word, so no one sheet is named.
+    expect(asked).not.toHaveTextContent('Companies');
+    // Asked above, so it is not said again of each row.
+    expect(card('rows')).not.toHaveTextContent('is not on the list');
+    expect(card('rows')).toHaveTextContent('Waits for Type, asked above.');
+    // A short list stands side by side; a longer one is a list to choose from.
+    const fintech = await within(asked).findByRole('group', { name: 'Sector "Fintech"' });
+    expect(
+      within(fintech)
+        .getAllByRole('button')
+        .map((one) => one.textContent),
+    ).toEqual(['Software', 'Industrials', 'Leave it empty']);
+    await userEvent.click(within(fintech).getByRole('button', { name: 'Software' }));
+    await waitFor(() => expect(asked).toHaveTextContent('2 left'), { timeout: 3000 });
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          { sheet: 'Companies', use: true, fixed: { 'sector:fintech': 'sector.software' } },
+        ]),
+      { timeout: 3000 },
+    );
+    const energy = within(asked).getByRole('group', { name: 'Sector "Energy"' });
+    await userEvent.click(within(energy).getByRole('button', { name: 'Leave it empty' }));
+    // What a payment is has to be said, so leaving it empty is not offered.
+    await userEvent.click(within(asked).getByRole('combobox', { name: 'Type "Wire"' }));
+    expect(screen.getAllByRole('option').map((one) => one.textContent)).not.toContain(
+      'Leave it empty',
+    );
+    await userEvent.click(screen.getByRole('option', { name: 'Contribution' }));
+    await waitFor(() => expect(asked).toHaveTextContent('All settled'), { timeout: 3000 });
+    // It says what was chosen, and can be chosen again.
+    expect(within(asked).getByRole('combobox', { name: 'Type "Wire"' })).toHaveTextContent(
+      'Contribution',
+    );
+    expect(await screen.findByText('Companies and cash flows, 8 rows: 8 new.')).toBeInTheDocument();
+  });
+
+  it('says in the panel of a row what its word is', async () => {
+    await open(STAND_IN_FILES.words);
+    await userEvent.click(screen.getByRole('button', { name: 'Trial Quarry Power' }));
+    expect(screen.getByRole('list', { name: 'What to look at' })).toHaveTextContent(
+      'B5"Energy" is not on the list for this field',
+    );
+  });
+
   it('points at a total that its rows do not add up to, and says by how much', async () => {
     await open(STAND_IN_FILES.tracker);
     expect(card('totals-apart')).toHaveTextContent(
@@ -183,6 +255,37 @@ describe('What was read', () => {
       'true',
     );
     expect(card('rows')).toHaveTextContent('A10"31 Feb 2026" is not a date.');
+  });
+
+  it('tells a record to add from a cell to correct, and from what neither helps', async () => {
+    const say = async (...findings: BookFinding[]): Promise<HTMLElement> => {
+      readAs(STAND_IN_FILES.flows, (reading) => ({
+        ...reading,
+        rows: reading.rows.map((row, at) =>
+          at < 2
+            ? { ...row, effect: 'problem', findings }
+            : { ...row, effect: 'new', findings: [] },
+        ),
+      }));
+      await open(STAND_IN_FILES.flows);
+      return card('to-settle');
+    };
+    const missing = wrong('no_investment', 'It is not on record.');
+    expect(await say(missing)).toHaveTextContent(
+      'This file waits here while you add what is missing under Records, and is read again when you come back.',
+    );
+    cleanup();
+    forgetHeldFiles();
+    expect(await say(missing, wrong('not_date', 'It has no date.'))).toHaveTextContent(
+      'What is not on record can be added under Records while this file waits here. Correct the rest in the file and add the file again, or leave the rows out.',
+    );
+    cleanup();
+    forgetHeldFiles();
+    const euro = await say(wrong('currency', 'This is in EUR. The book holds USD only for now.'));
+    expect(euro).toHaveTextContent(
+      'Nothing in the file is wrong: leave the rows out for now, or let them wait.',
+    );
+    expect(euro).not.toHaveTextContent('Correct');
   });
 
   it('folds how a sheet was read when it is sure, and opens it when it is not', async () => {
@@ -417,6 +520,28 @@ describe('What was read of a PDF', () => {
       '/data/records',
     );
     expect(asked).not.toHaveTextContent('Correct it in the file');
+  });
+
+  it('gives each reason of one paper without counting rows, and leads to the record it lacks', async () => {
+    readAs(STAND_IN_FILES.statement, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row) => ({
+        ...row,
+        effect: 'problem',
+        findings: [
+          wrong('no_commitment', 'No commitment to this fund is on record.'),
+          wrong('not_date', 'The date it is at cannot be read.'),
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.statement);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('It cannot be added as it is.');
+    expect(asked).toHaveTextContent('No commitment to this fund is on record.');
+    expect(asked).not.toHaveTextContent('1 row');
+    expect(asked).toHaveTextContent(
+      'This file waits here while you add what is missing under Records, and is read again when you come back.',
+    );
   });
 
   it('asks what a paper is among the papers that are read, and takes its figures by hand', async () => {

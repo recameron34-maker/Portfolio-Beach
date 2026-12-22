@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import type { BookRow, BookSheet } from '@pb/contracts';
+import { bookField } from '@pb/validation';
 import { joinList } from '../../lib/format.js';
 import { answersTo } from './answers.js';
 import {
@@ -7,6 +8,7 @@ import {
   EFFECT_WORDS,
   isAskedAbove,
   isAskedBy,
+  isWordAsked,
   rowsText,
   STANDING_WORDS,
   standingOf,
@@ -49,7 +51,7 @@ export function waitsFor(
   needs: BookSheet['needs'],
 ): string | null {
   const asked = row.findings.filter(
-    (finding) => finding.severity === 'error' && isAskedAbove(finding, needs, row.kind),
+    (finding) => finding.severity === 'error' && isAskedAbove(finding, needs, row),
   );
   if (asked.length === 0) return null;
   const facts = needs.filter(
@@ -57,7 +59,14 @@ export function waitsFor(
       answersTo(need.field) === undefined &&
       asked.some((finding) => isAskedBy(finding, need, row.kind)),
   );
-  return facts.length === 0 ? 'an answer' : joinList(facts.map((need) => need.label));
+  // The question names the word; the row, whose word it may be, names the field.
+  const words = asked.flatMap((finding) =>
+    finding.field !== null && isWordAsked(finding, needs, row)
+      ? [bookField(row.kind, finding.field)?.label ?? 'an answer']
+      : [],
+  );
+  const waits = [...new Set([...facts.map((need) => need.label), ...words])];
+  return waits.length === 0 ? 'an answer' : joinList(waits);
 }
 
 /** From this many rows on, the same thing is said over them and not under each. */
@@ -81,8 +90,9 @@ export function saidOnce(rows: readonly BookRow[], needs: BookSheet['needs'] = [
   for (const row of rows) {
     const wait = waitsFor(row, needs);
     if (wait !== null) waits.set(wait, (waits.get(wait) ?? 0) + 1);
-    for (const { code, severity, message } of row.findings) {
-      if (severity !== 'warning') continue;
+    for (const finding of row.findings) {
+      const { code, severity, message } = finding;
+      if (severity !== 'warning' || isWordAsked(finding, needs, row)) continue;
       const known = seen.get(code);
       if (known === undefined) seen.set(code, { first: row, words: message, alike: true, rows: 1 });
       else {

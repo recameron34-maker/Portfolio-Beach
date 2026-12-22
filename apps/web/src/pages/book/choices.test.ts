@@ -72,6 +72,13 @@ describe('what a person says about a file', () => {
     expect(choices.sheets).toEqual([
       { sheet: 'Positions', use: true, kind: 'commitment', fixed: { currency: 'USD' } },
     ]);
+    // What a word of the file means, and how the sheet is written, holds for rows of any kind.
+    let written = sayFact({}, sheet, 'sector:fintech', 'sector.software');
+    written = sayFact(written, sheet, 'dateOrder', 'day first');
+    expect(saySheetKind(written, sheet, 'commitment').sheets?.[0]?.fixed).toEqual({
+      'sector:fintech': 'sector.software',
+      dateOrder: 'day first',
+    });
     // A sheet that was left out is read once the person says what it holds.
     expect(saySheetKind({}, { ...sheet, use: false }, 'contact').sheets?.[0]?.use).toBe(true);
   });

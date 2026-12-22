@@ -82,16 +82,24 @@ export function questionsNow(
 export const rowsWithProblems = (reading: BookReading): number =>
   reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
 
+/** What helps: adding a record that is missing, correcting the file, or neither of them for now. */
+export type Help = 'record' | 'file' | 'nothing';
+
 export interface ProblemReason {
   rows: number;
   /** What is said of the first row it holds. */
   words: string;
-  /** What the row is about is not on record: no correction in the file helps, only a record. */
-  lacksRecord: boolean;
+  help: Help;
 }
 
-/** The codes under which the reading says that an investment or a commitment is not on record. */
-const LACKS_RECORD: ReadonlySet<string> = new Set(['no_investment', 'no_commitment']);
+/** The codes no correction in the file helps against. */
+const HELP: Readonly<Record<string, Help>> = {
+  no_investment: 'record',
+  no_commitment: 'record',
+  // The book holds one currency for now, and does not take in every kind of record yet.
+  currency: 'nothing',
+  kind: 'nothing',
+};
 
 /**
  * Why rows cannot be added, the reason that holds most of them first. The same thing on two
@@ -108,10 +116,6 @@ export function problemReasons(reading: BookReading): ProblemReason[] {
     }
   });
   return [...reasons.values()]
-    .map(({ code, words, rows }) => ({
-      words,
-      rows: rows.size,
-      lacksRecord: LACKS_RECORD.has(code),
-    }))
+    .map(({ code, words, rows }) => ({ words, rows: rows.size, help: HELP[code] ?? 'file' }))
     .sort((a, b) => b.rows - a.rows);
 }

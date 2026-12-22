@@ -46,6 +46,33 @@ export const answersTo = (question: string): readonly BookAnswer[] | undefined =
     : undefined;
 
 /**
+ * The list a question is answered from when it asks what a word of the file is: "sector:fintech"
+ * asks which sector "fintech" is, and "sector:*" what the others are. Null for any other question.
+ * The file reader makes these keys (packages/validation/src/book/terms.ts, askedOfList).
+ */
+export function listAsked(question: string): string | null {
+  const at = question.indexOf(':');
+  return at < 1 ? null : question.slice(0, at);
+}
+
+/** Money without a direction is no record, so what it is cannot be left empty. */
+const NEVER_EMPTY: ReadonlySet<string> = new Set(['flow_type', 'notice_type']);
+/** What the reader takes for a word that is no value of its list. */
+const LEFT_EMPTY: BookAnswer = { value: 'none', words: 'Leave it empty' };
+
+/** Whether a word can go without a value of its list, which leaves the field empty. */
+export const mayBeEmpty = (domain: string): boolean => !NEVER_EMPTY.has(domain);
+
+/** What can be said of a word a list does not have: one of its values, or that it is left empty. */
+export const answersOfList = (
+  domain: string,
+  terms: readonly { code: string; label: string }[],
+): BookAnswer[] => [
+  ...terms.map(({ code, label }) => ({ value: code, words: label })),
+  ...(mayBeEmpty(domain) ? [LEFT_EMPTY] : []),
+];
+
+/**
  * What was answered to it. The unit of the amounts is said in one place only, whether the file
  * asks for it or the person changes it under "How it was read".
  */

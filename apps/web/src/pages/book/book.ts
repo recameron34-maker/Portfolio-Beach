@@ -30,7 +30,7 @@ import {
   MISSING,
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
-import { answersTo } from './answers.js';
+import { answersTo, listAsked } from './answers.js';
 
 /*
  * What the pages of the team's own files and records say, worked out from the answers of the API
@@ -746,17 +746,52 @@ export const isAskedBy = (
     finding.field === null &&
     (BOOK_KIND_SPECS[kind].oneOf ?? []).some((group) => group.includes(need.field)));
 
+type RowSays = Pick<BookRow, 'kind' | 'findings'>;
+
+/** A word of the row that is not in the list its field takes its values from. */
+const isUnlisted = ({ code }: Pick<BookFinding, 'code'>): boolean => code === 'unknown_term';
+
+/** Whether a finding is about a word of the row that a question asks the meaning of. */
+export function isWordAsked(
+  { field }: Pick<BookFinding, 'field'>,
+  needs: BookSheet['needs'],
+  { kind, findings }: RowSays,
+): boolean {
+  const domain = field === null ? undefined : bookField(kind, field)?.domain;
+  return (
+    domain !== undefined &&
+    needs.some((need) => listAsked(need.field) === domain) &&
+    findings.some((one) => isUnlisted(one) && one.field === field)
+  );
+}
+
 /**
- * Whether a finding is behind a question asked once over the rows: a fact its sheet needs, or how
- * the sheet writes its dates and figures, which the reading puts on every cell it holds.
+ * Whether a finding is behind a question asked once over the rows: a fact its sheet needs, what a
+ * word means, or how the sheet writes its dates and figures, which the reading puts on every cell
+ * it holds.
  */
 export const isAskedAbove = (
   finding: BookFinding,
   needs: BookSheet['needs'],
-  kind: BookKind,
+  row: RowSays,
 ): boolean =>
-  needs.some((need) => isAskedBy(finding, need, kind)) ||
+  needs.some((need) => isAskedBy(finding, need, row.kind)) ||
+  isWordAsked(finding, needs, row) ||
   (finding.code === 'asked' && needs.some((need) => answersTo(need.field) !== undefined));
+
+/**
+ * What is asked that the rows of a sheet can wait for: what the sheet itself needs, and what the
+ * words of the file mean, which is asked once under the first sheet that has them.
+ */
+export function needsOver(
+  sheets: readonly BookSheet[],
+  sheet: BookSheet | undefined,
+): BookSheet['needs'] {
+  const words = sheets
+    .filter((one) => one !== sheet && one.use)
+    .flatMap((one) => one.needs.filter((need) => listAsked(need.field) !== null));
+  return [...(sheet?.needs ?? []), ...words];
+}
 
 /**
  * What holds a row for a reason of its own, a cell or a link only it has, rather than for a
@@ -764,11 +799,11 @@ export const isAskedAbove = (
  */
 export function ownProblems(row: BookRow, sheets: readonly BookSheet[]): BookFinding[] {
   if (row.effect !== 'problem') return [];
-  const needs = sheetOf(sheets, row)?.needs ?? [];
+  const needs = needsOver(sheets, sheetOf(sheets, row));
   return row.findings.filter(
     (finding) =>
       finding.severity === 'error' &&
-      !isAskedAbove(finding, needs, row.kind) &&
+      !isAskedAbove(finding, needs, row) &&
       !isAboutNearName(finding, row),
   );
 }
@@ -777,7 +812,7 @@ export function ownProblems(row: BookRow, sheets: readonly BookSheet[]): BookFin
 export function hasOwnProblem(row: BookRow, sheets: readonly BookSheet[]): boolean {
   if (row.effect !== 'problem') return false;
   const asked =
-    (sheetOf(sheets, row)?.needs ?? []).length > 0 ||
+    needsOver(sheets, sheetOf(sheets, row)).length > 0 ||
     row.links.some((link) => link.state === 'near');
   return ownProblems(row, sheets).length > 0 || !asked;
 }

@@ -21,8 +21,10 @@ import {
   isFigure,
   isNearInFile,
   isUnplaced,
+  isWordAsked,
   lowerFirst,
   matchesText,
+  needsOver,
   paperWord,
   partyWord,
   sheetOf,
@@ -142,7 +144,8 @@ function UnderName({
       // A lock is behind it once the row is added.
       !(row.status === 'promoted' && finding.code.includes('locked')) &&
       !(finding.severity === 'warning' && once.some((one) => one.about === finding.code)) &&
-      !(finding.severity === 'error' && isAskedAbove(finding, needs, row.kind)) &&
+      !(finding.severity === 'error' && isAskedAbove(finding, needs, row)) &&
+      !isWordAsked(finding, needs, row) &&
       !(row.status === 'new' && isNearInFile(finding)),
   );
   const wait = waitsFor(row, needs);
@@ -418,23 +421,24 @@ const isOneRecord = (paper: boolean, sheet: BookSheet | undefined): boolean =>
 /** Everything a row holds: what is wrong first, then each value with its place and what it names. */
 function RowDetails({
   row,
-  sheet,
+  sheets,
   paper,
   by,
 }: {
   row: BookRow;
-  sheet: BookSheet | undefined;
+  sheets: readonly BookSheet[];
   paper: boolean;
   by: By;
 }): ReactNode {
   const currency = currencyOf(row);
+  const sheet = sheetOf(sheets, row);
   const taken = by === 'standing';
-  const needs = taken ? NO_NEEDS : (sheet?.needs ?? NO_NEEDS);
+  const needs = taken ? NO_NEEDS : needsOver(sheets, sheet);
   // What a question asks is named by it, and what a paper gives besides stands under Left out.
   const waits = waitsFor(row, needs);
   const findings = findingsInOrder(row).filter(
     (finding) =>
-      !(finding.severity === 'error' && isAskedAbove(finding, needs, row.kind)) &&
+      !(finding.severity === 'error' && isAskedAbove(finding, needs, row)) &&
       !(paper && isUnplaced(finding)),
   );
   const placeOf = (field: string): string | null =>
@@ -587,7 +591,7 @@ export function RowsSection({
       const { sheet: name, kind } = first.row;
       const own = entries.map((entry) => entry.row);
       const sheet = sheetOf(sheets, first.row);
-      const needs = by === 'effect' ? (sheet?.needs ?? NO_NEEDS) : NO_NEEDS;
+      const needs = by === 'effect' ? needsOver(sheets, sheet) : NO_NEEDS;
       const said = { needs, once: saidOnce(own, needs) };
       const numbered = !isOneRecord(paper, sheet);
       const columns = columnsFor(kind, own);
@@ -623,7 +627,7 @@ export function RowsSection({
             <strong>{only.title}</strong>
             <RowState row={only} by={by} />
           </p>
-          <RowDetails row={only} sheet={sheetOf(sheets, only)} paper={paper} by={by} />
+          <RowDetails row={only} sheets={sheets} paper={paper} by={by} />
         </div>
       </Card>
     );
@@ -727,12 +731,7 @@ export function RowsSection({
           onClosed={() => setOpen(null)}
           onFocusLost={() => section.current?.focus()}
         >
-          <RowDetails
-            row={current.row}
-            sheet={sheetOf(sheets, current.row)}
-            paper={paper}
-            by={by}
-          />
+          <RowDetails row={current.row} sheets={sheets} paper={paper} by={by} />
         </SidePanel>
       )}
     </Card>

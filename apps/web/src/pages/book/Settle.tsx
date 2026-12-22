@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
 import { Link } from '@tanstack/react-router';
 import { bookScale } from '@pb/contracts';
 import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
+import { taxonomyQuery } from '../../app/queries.js';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
+import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons } from './AnswerButtons.js';
-import { answersTo, saidAnswer } from './answers.js';
+import { answersOfList, answersTo, listAsked, mayBeEmpty, saidAnswer } from './answers.js';
 import type { BookAnswer } from './answers.js';
 import { count, isPaper, partyWord, rowsText, sheetFindings } from './book.js';
 import type { NameItem, NeedItem } from './book.js';
@@ -117,6 +120,21 @@ function Question({
       </span>
     </li>
   );
+}
+
+/** Where the reader's words about a word of the file start to list the values it could be. */
+const VALUES_FOLLOW = [' Which is it: ', ' Which are they: '];
+
+/** The question about a word, without the list of values: the answer beside it offers those. */
+function wordsBeforeList(reason: string, domain: string): string {
+  const [one = '', others = ''] = VALUES_FOLLOW;
+  const at = Math.max(reason.indexOf(one), reason.indexOf(others));
+  if (at < 0) return reason;
+  const several = reason.includes(others);
+  const then = mayBeEmpty(domain)
+    ? `${several ? 'They are' : 'It is'} left empty until you choose.`
+    : 'The rows wait until you choose.';
+  return `${reason.slice(0, at)} ${several ? 'Which are they' : 'Which is it'}? ${then}`;
 }
 
 /** A fact typed or chosen once for a sheet. It is said as soon as it can be read. */
@@ -276,7 +294,11 @@ function NeedQuestion({
 }): ReactNode {
   const said = saidFact(choices, item.sheet, item.field);
   const column = saidColumn(choices, item.sheet, item.field);
-  const written = answersTo(item.field);
+  const domain = listAsked(item.field);
+  const taxonomy = useQuery({ ...taxonomyQuery, enabled: domain !== null });
+  const terms = domain === null ? [] : termsOf(taxonomy.data, domain);
+  const written =
+    domain === null || terms.length === 0 ? answersTo(item.field) : answersOfList(domain, terms);
   const known = sheet.kind === null ? undefined : bookField(sheet.kind, item.field);
   // A question that is about no field of ours is still asked: its answer goes back as typed.
   const field: BookField = known ?? { key: item.field, label: item.label, type: 'text' };
@@ -341,10 +363,13 @@ function NeedQuestion({
         ) : null}
       </>
     );
-  const about = [
-    ...(sheetNamed ? [sheet.name] : []),
-    ...(paper ? [] : [rowsText(sheet.rowCount)]),
-  ].join(', ');
+  // What a word means holds wherever the file has it, and its question counts those rows itself.
+  const about =
+    domain !== null
+      ? ''
+      : [...(sheetNamed ? [sheet.name] : []), ...(paper ? [] : [rowsText(sheet.rowCount)])].join(
+          ', ',
+        );
   return (
     <Question answered={answered} meta={about === '' ? undefined : about} answer={answer}>
       {/* "The paper does not state it" needs its subject. */}
@@ -353,7 +378,7 @@ function NeedQuestion({
           <strong>{item.label}</strong>.{' '}
         </>
       ) : null}
-      {item.reason}
+      {domain === null || terms.length === 0 ? item.reason : wordsBeforeList(item.reason, domain)}
     </Question>
   );
 }
@@ -428,15 +453,27 @@ const REASONS_SHOWN = 4;
 
 /** What to do about rows that cannot be added: a record that is missing is added, a cell corrected. */
 function whatToDo(reasons: readonly ProblemReason[], one: boolean, paper: boolean): ReactNode {
-  if (reasons.length > 0 && reasons.every((reason) => reason.lacksRecord))
+  const helps = new Set(reasons.map((reason) => reason.help));
+  const only = helps.size === 1;
+  const records = <Link to="/data/records">Records</Link>;
+  // A paper is what its sender printed: nothing in it is there to be corrected.
+  if (helps.has('record') && (only || paper))
     return (
       <>
-        This file waits here while you add it under <Link to="/data/records">Records</Link>, and is
-        read again when you come back.
+        This file waits here while you add {one && only ? 'it' : 'what is missing'} under {records},
+        and is read again when you come back.
       </>
     );
-  // A paper is what its sender printed: nothing in it is there to be corrected.
   if (paper) return 'This file waits here until you remove it or close the tab.';
+  if (helps.has('record'))
+    return (
+      <>
+        What is not on record can be added under {records} while this file waits here. Correct the
+        rest in the file and add the file again, or leave the rows out.
+      </>
+    );
+  if (helps.has('nothing') && only)
+    return `Nothing in the file is wrong: leave the ${one ? 'row' : 'rows'} out for now, or let ${one ? 'it' : 'them'} wait.`;
   return one
     ? 'Correct it in the file and add the file again, or leave the row out.'
     : 'Correct them in the file and add the file again, or leave the rows out.';
@@ -456,6 +493,8 @@ function ProblemRows({
   const [first] = reasons;
   const one = rows === 1;
   const paper = isPaper(reading);
+  // A paper that is one record is not a row of anything.
+  const isOneRecord = paper && reading.rows.length === 1;
   return (
     <Question
       answered={false}
@@ -466,9 +505,7 @@ function ProblemRows({
         </button>
       }
     >
-      {/* A paper that is one record is not a row of anything. */}
-      {paper && reading.rows.length === 1 ? 'It' : rowsText(rows)} cannot be added as{' '}
-      {one ? 'it is' : 'they are'}
+      {isOneRecord ? 'It' : rowsText(rows)} cannot be added as {one ? 'it is' : 'they are'}
       {reasons.length === 1 && first !== undefined ? (
         `: ${first.words}`
       ) : (
@@ -477,7 +514,8 @@ function ProblemRows({
           <span className="pb-book-reasons">
             {reasons.slice(0, REASONS_SHOWN).map((reason) => (
               <span key={reason.words}>
-                {rowsText(reason.rows)}: {reason.words}
+                {isOneRecord ? null : `${rowsText(reason.rows)}: `}
+                {reason.words}
               </span>
             ))}
             {reasons.length > REASONS_SHOWN ? (

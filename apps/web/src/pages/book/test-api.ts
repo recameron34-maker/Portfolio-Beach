@@ -90,6 +90,8 @@ export const STAND_IN_FILES = {
   bundle: 'two-statements.pdf',
   /** A capital call that says where to pay. */
   call: 'capital-call.pdf',
+  /** Two sheets with words that no list has: two sectors, and what a cash flow is. */
+  words: 'company-list.xlsx',
 } as const;
 
 /* ---- Made-up names and lists ---- */
@@ -127,7 +129,13 @@ const TERMS: Readonly<Record<string, string>> = {
   distribution: 'flow_type.distribution',
   buyout: 'strategy.buyout',
   growth: 'strategy.growth',
+  software: 'sector.software',
+  industrials: 'sector.industrials',
+  'north america': 'geography.north_america',
+  europe: 'geography.europe',
 };
+/** Money without a direction is no record, so what it is cannot be left empty. */
+const NEVER_EMPTY: ReadonlySet<string> = new Set(['flow_type', 'notice_type']);
 
 const id = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -377,6 +385,42 @@ const flowsSheet: StandInSheet = {
   fields: ['date', 'company', 'vehicle', 'flowType', 'amount', 'currency'],
 };
 
+/** Companies whose sector is a word of the team's own, and flows of a type nobody else would know. */
+const wordsSheets: readonly StandInSheet[] = [
+  {
+    name: 'Companies',
+    kind: 'company',
+    confidence: 'sure',
+    headerRow: 1,
+    rows: [
+      ['Company', 'Sector', 'Region'],
+      ['Trial Quarry Payments', 'Fintech', 'North America'],
+      ['Sample Quarry Tools', 'Industrials', 'Europe'],
+      ['Example Quarry Lending', 'Fintech', 'Europe'],
+      ['Trial Quarry Power', 'Energy', 'North America'],
+    ],
+    fields: ['company', 'sector', 'geography'],
+  },
+  {
+    name: 'Payments',
+    kind: 'cash_flow',
+    confidence: 'sure',
+    headerRow: 1,
+    rows: [
+      ['Date', 'Company', 'Vehicle', 'Type', 'Amount', 'Currency'],
+      ...['Capital call', 'Wire', 'Wire', 'Distribution'].map((type, i): string[] => [
+        `2026-0${i + 2}-15`,
+        companyName(0),
+        VEHICLES[0],
+        type,
+        grouped(250_000 + i * 50_000),
+        'USD',
+      ]),
+    ],
+    fields: ['date', 'company', 'vehicle', 'flowType', 'amount', 'currency'],
+  },
+];
+
 const valuesSheet: StandInSheet = {
   name: STAND_IN_FILES.values,
   kind: 'mark',
@@ -561,6 +605,7 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
   [STAND_IN_FILES.report]: () => [reportPaper],
   [STAND_IN_FILES.letter]: () => [letterPaper],
   [STAND_IN_FILES.call]: () => [callPaper],
+  [STAND_IN_FILES.words]: () => wordsSheets,
   [STAND_IN_FILES.bundle]: () => [
     { ...statementPaper, name: 'two-statements, page 1' },
     {
@@ -616,6 +661,71 @@ function readCell(
     case 'flag':
     case 'email':
       return { value: text };
+  }
+}
+
+/* ---- Words that no list has ---- */
+
+/**
+ * Asks about each such word once for the whole file, under the first sheet that has it, and reads
+ * it as the person said wherever it stands. The question's key names the list: "sector:fintech".
+ */
+class UnlistedWords {
+  private readonly met = new Map<
+    string,
+    { sheet: string; label: string; domain: string; text: string; rows: number }
+  >();
+
+  constructor(private readonly sheets: readonly BookSheetChoice[]) {}
+
+  /** What a word was said to mean, or that it is asked about; null for a word its list has. */
+  read(
+    field: BookField,
+    cell: string,
+    sheet: string,
+  ): { means: string } | { asked: Pick<BookFinding, 'code' | 'severity' | 'message'> } | null {
+    const text = cell.trim();
+    const { domain, label } = field;
+    if (domain === undefined || text.includes('.') || GAPS.has(text.toLowerCase())) return null;
+    if (Object.hasOwn(TERMS, text.toLowerCase())) return null;
+    const question = `${domain}:${normalizeName(text)}`;
+    const said = this.sheets.flatMap(({ fixed }) => fixed?.[question] ?? [])[0];
+    if (said === 'none' && !NEVER_EMPTY.has(domain)) return { means: '' };
+    if (said?.startsWith(`${domain}.`) === true) return { means: said };
+    const known = this.met.get(question) ?? { sheet, label, domain, text, rows: 0 };
+    this.met.set(question, { ...known, rows: known.rows + 1 });
+    return {
+      asked: {
+        code: 'unknown_term',
+        severity: NEVER_EMPTY.has(domain) ? 'error' : 'warning',
+        message: `"${text}" is not on the list for this field, so it is left empty. The list has: ${this.listOf(domain).join(', ')}.`,
+      },
+    };
+  }
+
+  /** What a sheet is asked because of them. */
+  needs(of: string): BookSheet['needs'] {
+    return [...this.met].flatMap(([field, { sheet, label, domain, text, rows }]) => {
+      if (sheet !== of) return [];
+      const list = this.listOf(domain);
+      const which = `${list.slice(0, -1).join(', ')} or ${list.at(-1) ?? ''}`;
+      const none = NEVER_EMPTY.has(domain) ? '' : ' Say "none" to leave it empty.';
+      return [
+        {
+          field,
+          label: `${label} "${text}"`,
+          reason: `${rows === 1 ? '1 row says' : `${rows} rows say`} "${text}" for the ${label.toLowerCase()}, and the list has no such value. Which is it: ${which}?${none}`,
+        },
+      ];
+    });
+  }
+
+  private listOf(domain: string): string[] {
+    const codes = new Set(Object.values(TERMS).filter((code) => code.startsWith(`${domain}.`)));
+    return [...codes].map((code) => {
+      const words = code.slice(domain.length + 1).replace(/_/g, ' ');
+      return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+    });
   }
 }
 
@@ -945,6 +1055,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     sheet: StandInSheet,
     said: BookSheetChoice | undefined,
     names: readonly BookNameChoice[],
+    words: UnlistedWords,
   ): { sheet: BookSheet; rows: BookRow[] } => {
     const kind = said?.kind ?? sheet.kind;
     const use = (said?.use ?? sheet.kind !== null) && kind !== null && sheet.rows.length > 0;
@@ -1047,7 +1158,13 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         const take = (key: string, cell: string, where: string | null): void => {
           const field = bookField(kind, key);
           if (field === undefined) return;
-          const read = readCell(field, cell, scale);
+          const word = words.read(field, cell, sheet.name);
+          if (word !== null && 'asked' in word) {
+            values[key] = null;
+            findings.push({ ...word.asked, field: key, cell: where });
+            return;
+          }
+          const read = readCell(field, word === null ? cell : word.means, scale);
           if ('value' in read) values[key] = read.value;
           else {
             values[key] = null;
@@ -1191,13 +1308,20 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         `This made-up API reads ${Object.keys(FILES).join(', ')} and no other file.`,
       );
     const choices: BookChoices = body.choices ?? {};
-    const read = sheets.map((sheet) =>
-      readSheet(
-        sheet,
-        choices.sheets?.find((said) => said.sheet === sheet.name),
-        choices.names ?? [],
-      ),
-    );
+    const words = new UnlistedWords(choices.sheets ?? []);
+    const read = sheets
+      .map((sheet) =>
+        readSheet(
+          sheet,
+          choices.sheets?.find((said) => said.sheet === sheet.name),
+          choices.names ?? [],
+          words,
+        ),
+      )
+      .map(({ sheet, rows }) => ({
+        rows,
+        sheet: { ...sheet, needs: [...sheet.needs, ...words.needs(sheet.name)] },
+      }));
     const rows = read.flatMap((one) => one.rows);
     closeInFile(rows, choices.names ?? []);
     const opens: BookReading['opens'] = [];
