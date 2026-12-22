@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
 import { team, serveTeam } from './team/routes.mjs';
+import { namesPrivateFolder } from '../../apps/site/src/private/portal-routes.ts';
 import { configuration, patterns, sample } from './config.mjs';
 import {
   authorized,
@@ -158,7 +159,13 @@ export function createHandler(publicFetch, files) {
     const u = new URL(req.url),
       p = u.pathname;
     if (u.protocol !== 'https:' || (p !== start && !p.startsWith(start + '/')))
-      return publicFetch(req, env, ctx);
+      // The full portal's files are in the site's folder. Asked for from outside, they are not
+      // there: the answer is the site's own for an address that names no page.
+      return publicFetch(
+        namesPrivateFolder(p) ? new Request(new URL('/no-such-page', u), req) : req,
+        env,
+        ctx,
+      );
     const nonce = crypto.randomUUID().replaceAll('-', '');
     let company = null,
       misconfigured = false;
@@ -192,8 +199,11 @@ export function createHandler(publicFetch, files) {
     const json = (value, status = 200) => reply(JSON.stringify(value), status, 'application/json');
     const text = (message, status) => reply(message, status, 'text/plain; charset=utf-8');
     if (u.origin !== origin) return text('Unavailable on this host.', 404);
-    if (!['GET', 'HEAD', 'POST'].includes(req.method)) return text('Method unavailable.', 405);
-    if (req.method === 'POST' && req.headers.get('origin') !== origin)
+    // PUT is an uploaded file of the full portal; every other address refuses it below.
+    const upload = req.method === 'PUT' && p.startsWith(team + '/files/');
+    if (!['GET', 'HEAD', 'POST'].includes(req.method) && !upload)
+      return text('Method unavailable.', 405);
+    if ((req.method === 'POST' || upload) && req.headers.get('origin') !== origin)
       return text('Origin rejected.', 403);
     const verifier = env.PE_OWNER_PUBLIC_KEY ?? files.verifier;
     const header = req.headers.get('cookie');

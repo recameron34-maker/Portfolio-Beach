@@ -1,0 +1,265 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import {
+  BASE_HEADER,
+  BOOKS_BUDGET,
+  BookShelf,
+  KEEP_ALWAYS,
+  KEEP_LAST,
+  NOTE_HEADER,
+  SHELF_ORIGIN,
+  VERSION_HEADER,
+  serveShelf,
+  versionsToKeep,
+} from './book-shelf.js';
+import type { SavedBook, SeatRole, ShelfSeat, ShelfStorage } from './book-shelf.js';
+
+const NOW = Date.UTC(2026, 11, 22, 12);
+const DAY = 86_400_000;
+
+/**
+ * The store's own SQL over Node's SQLite; a refused transaction leaves nothing behind. The store
+ * takes and gives a blob as an ArrayBuffer, Node takes a view of one.
+ */
+function storage(): ShelfStorage {
+  const db = new DatabaseSync(':memory:');
+  return {
+    sql: {
+      exec(query, ...values) {
+        if (values.length === 0 && query.includes(';')) {
+          db.exec(query);
+          return { toArray: () => [] };
+        }
+        const bound = values.map((value) =>
+          value instanceof ArrayBuffer ? new Uint8Array(value) : (value as string | number),
+        );
+        const rows = db.prepare(query).all(...bound);
+        return { toArray: () => rows.map((row) => ({ ...row })) };
+      },
+    },
+    transactionSync(work) {
+      db.exec('BEGIN');
+      try {
+        const result = work();
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+const seat = (role: SeatRole = 'editor', name = 'Alex Example', id = name): ShelfSeat => ({
+  id,
+  name,
+  role,
+  organization: 'Example Capital',
+  remaining: 1000,
+});
+const book = (words: string): Uint8Array => new Uint8Array(gzipSync(words));
+const shaOf = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex');
+
+function asker(
+  shelf: BookShelf,
+): (
+  who: ShelfSeat,
+  method: string,
+  path: string,
+  init?: { body?: Uint8Array; headers?: Record<string, string>; now?: number },
+) => Promise<Response> {
+  return (who, method, path, init = {}) =>
+    serveShelf(
+      new Request(SHELF_ORIGIN + path, {
+        method,
+        headers: init.headers ?? {},
+        ...(init.body === undefined ? {} : { body: init.body as Uint8Array<ArrayBuffer> }),
+      }),
+      shelf,
+      who,
+      init.now ?? NOW,
+    );
+}
+const save = (
+  ask: ReturnType<typeof asker>,
+  who: ShelfSeat,
+  base: number,
+  words: string,
+): Promise<Response> =>
+  ask(who, 'POST', '/book', {
+    body: book(words),
+    headers: { [BASE_HEADER]: String(base), [NOTE_HEADER]: encodeURIComponent('Société, 3 rows') },
+  });
+
+describe('the shelf of the private store', () => {
+  it('starts empty, and gives back each version byte for byte', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    expect((await ask(seat(), 'GET', '/book')).status).toBe(204);
+    expect(await (await ask(seat(), 'GET', '/state')).json()).toMatchObject({
+      seat: { name: 'Alex Example', role: 'editor' },
+      organization: 'Example Capital',
+      book: null,
+    });
+    // Larger than two parts, and nothing compression would make small.
+    const large = new Uint8Array(gzipSync(randomBytes(2_400_000)));
+    const first = await ask(seat(), 'POST', '/book', {
+      body: large,
+      headers: { [BASE_HEADER]: '0' },
+    });
+    expect(await first.json()).toMatchObject({
+      saved: { version: 1, base: 0, bytes: large.length },
+    });
+    expect((await save(ask, seat(), 1, 'second')).status).toBe(200);
+    const newest = await ask(seat('reader'), 'GET', '/book');
+    expect(newest.headers.get(VERSION_HEADER)).toBe('2');
+    expect(new Uint8Array(await newest.arrayBuffer())).toEqual(book('second'));
+    const earlier = await ask(seat(), 'GET', '/book?version=1');
+    expect(shaOf(new Uint8Array(await earlier.arrayBuffer()))).toBe(shaOf(large));
+    const { versions } = (await (await ask(seat(), 'GET', '/versions')).json()) as {
+      versions: SavedBook[];
+    };
+    expect(versions.map((v) => [v.version, v.by, v.note])).toEqual([
+      [2, 'Alex Example', 'Société, 3 rows'],
+      [1, 'Alex Example', ''],
+    ]);
+  });
+
+  it('refuses a save made from an older version and names the newest, keeping nothing', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    await save(ask, seat('editor', 'Alex Example'), 0, 'one');
+    await save(ask, seat('reviewer', 'Robin Sample'), 1, 'two');
+    const late = await save(ask, seat('editor', 'Alex Example'), 1, 'also from one');
+    expect(late.status).toBe(409);
+    expect(await late.json()).toMatchObject({ newest: { version: 2, by: 'Robin Sample' } });
+    expect(shelf.versions()).toHaveLength(2);
+  });
+
+  it('keeps a save once when its answer was lost and it is sent again', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    await save(ask, seat(), 0, 'one');
+    const again = await save(ask, seat(), 0, 'one');
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ saved: { version: 1 } });
+    expect(shelf.versions()).toHaveLength(1);
+    // The same bytes from someone else are someone else's save.
+    expect((await save(ask, seat('editor', 'Robin Sample'), 0, 'one')).status).toBe(409);
+  });
+
+  it('refuses what is not a book, an empty one and one over the limit, and keeps what was there', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    await save(ask, seat(), 0, 'one');
+    const send = (body: Uint8Array, headers: Record<string, string> = {}): Promise<Response> =>
+      ask(seat(), 'POST', '/book', { body, headers: { [BASE_HEADER]: '1', ...headers } });
+    expect((await send(new TextEncoder().encode('{"rows":[]}'))).status).toBe(422);
+    expect((await send(new Uint8Array())).status).toBe(422);
+    expect((await send(new Uint8Array(40_000_001))).status).toBe(413);
+    expect((await ask(seat(), 'POST', '/book', { body: book('no base') })).status).toBe(400);
+    expect(shelf.newest()).toMatchObject({ version: 1 });
+  });
+
+  it('goes back to an earlier version as a new one, for the owner only', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    const owner = seat('owner', 'Sam Owner');
+    await save(ask, owner, 0, 'one');
+    await save(ask, owner, 1, 'two');
+    const back = (who: ShelfSeat, version: string, base: string): Promise<Response> =>
+      ask(who, 'POST', `/restore?version=${version}`, { headers: { [BASE_HEADER]: base } });
+    expect((await back(seat('editor'), '1', '2')).status).toBe(403);
+    expect((await back(owner, '1', '1')).status).toBe(409);
+    expect((await back(owner, '9', '2')).status).toBe(404);
+    expect(await (await back(owner, '1', '2')).json()).toMatchObject({
+      saved: { version: 3, note: 'Went back to version 1' },
+    });
+    expect(shelf.book()?.body).toEqual(book('one'));
+    expect(shelf.book(2)?.body).toEqual(book('two'));
+  });
+
+  it('lets a reader read the newest book and nothing else', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    await save(ask, seat(), 0, 'one');
+    const reader = seat('reader', 'Kim Reader');
+    expect((await ask(reader, 'GET', '/book')).status).toBe(200);
+    expect((await save(ask, reader, 1, 'two')).status).toBe(403);
+    expect((await ask(reader, 'GET', '/versions')).status).toBe(403);
+    expect((await ask(reader, 'GET', '/book?version=1')).status).toBe(403);
+    const pdf = new TextEncoder().encode('%PDF-1.7 made up');
+    expect((await ask(reader, 'PUT', `/files/${shaOf(pdf)}`, { body: pdf })).status).toBe(403);
+  });
+
+  it('keeps a file once under its own hash and refuses one that did not arrive whole', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    const pdf = new Uint8Array(randomBytes(1_500_000));
+    const address = `/files/${shaOf(pdf)}`;
+    expect((await ask(seat(), 'GET', address)).status).toBe(404);
+    expect((await ask(seat(), 'PUT', address, { body: pdf })).status).toBe(200);
+    expect((await ask(seat(), 'PUT', address, { body: pdf })).status).toBe(200);
+    expect(shelf.used()).toEqual({ books: 0, files: pdf.length });
+    const read = await ask(seat('reader'), 'GET', address);
+    expect(shaOf(new Uint8Array(await read.arrayBuffer()))).toBe(shaOf(pdf));
+    expect((await ask(seat(), 'PUT', address, { body: pdf.slice(1) })).status).toBe(422);
+    expect((await ask(seat(), 'PUT', '/files/..%2fbook', { body: pdf })).status).toBe(404);
+    expect((await ask(seat(), 'DELETE', address)).status).toBe(404);
+  });
+});
+
+describe('the versions kept', () => {
+  const versions = (count: number, at: (index: number) => number, bytes = 1000): SavedBook[] =>
+    Array.from({ length: count }, (_, index) => ({
+      version: count - index,
+      base: count - index - 1,
+      at: at(index),
+      by: 'Alex Example',
+      note: '',
+      bytes,
+    }));
+
+  it('keeps the last fifty, then the last of each day for ninety days', () => {
+    // Four saves a day, six hours apart, for 120 days.
+    const all = versions(480, (index) => NOW - index * (DAY / 4));
+    const kept = versionsToKeep(all, NOW);
+    for (const saved of all.slice(0, KEEP_LAST)) expect(kept.has(saved.version)).toBe(true);
+    const later = all.slice(KEEP_LAST).filter((saved) => kept.has(saved.version));
+    expect(new Set(later.map((s) => Math.floor(s.at / DAY))).size).toBe(later.length);
+    expect(Math.max(...later.map((s) => NOW - s.at))).toBeLessThanOrEqual(90 * DAY);
+    expect(kept.size).toBeGreaterThan(120);
+    expect(kept.size).toBeLessThan(132);
+  });
+
+  it('keeps fewer when they are large, and never fewer than the last ten', () => {
+    const large = versions(60, (index) => NOW - index * 60_000, BOOKS_BUDGET / 20);
+    expect(versionsToKeep(large, NOW).size).toBe(20);
+    const huge = versions(60, (index) => NOW - index * 60_000, BOOKS_BUDGET);
+    expect([...versionsToKeep(huge, NOW)]).toEqual(
+      huge.slice(0, KEEP_ALWAYS).map((saved) => saved.version),
+    );
+  });
+
+  it('removes the others from the store, body and all', () => {
+    const port = storage();
+    const shelf = new BookShelf(port);
+    for (let n = 0; n < KEEP_LAST + 5; n += 1)
+      shelf.save({
+        base: n,
+        body: book(`version ${String(n + 1)}`),
+        sha: String(n),
+        note: '',
+        seat: seat(),
+        now: NOW + n,
+      });
+    expect(shelf.versions()).toHaveLength(KEEP_LAST);
+    expect(shelf.book(5)).toBeNull();
+    expect(port.sql.exec('SELECT count(DISTINCT version) AS n FROM book_parts').toArray()).toEqual([
+      { n: KEEP_LAST },
+    ]);
+    expect(shelf.book()?.body).toEqual(book(`version ${String(KEEP_LAST + 5)}`));
+  });
+});

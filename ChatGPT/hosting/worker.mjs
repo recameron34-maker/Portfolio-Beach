@@ -30,8 +30,8 @@ import stamp from './stamp.txt';
 import lake from './lake.txt';
 import brand from '../../config/brand.json';
 
-// Add a login beside the existing demo actions only on the public home page.
-// The actual portfolio, assets and data endpoints stay behind the team gate.
+// Add a login beside the existing demo actions only on the public home page. It opens the full
+// portal; its page, its files and the team's data stay behind the team's sign-in.
 async function site(request, env, ctx) {
   const address = new URL(request.url);
   if (
@@ -60,14 +60,14 @@ async function site(request, env, ctx) {
     .on('.site-header-actions a[href="demo/index.html"]', {
       element(el) {
         el.after(
-          ' <a class="button button-small button-quiet pe-login" href="/secret/team/portal">Login</a>',
+          ' <a class="button button-small button-quiet pe-login" href="/secret/team/app/">Login</a>',
           { html: true },
         );
       },
     })
     .on('.hero .actions a[href="demo/index.html"], .demo-text a[href="demo/index.html"]', {
       element(el) {
-        el.after(' <a class="button button-quiet" href="/secret/team/portal">Login</a>', {
+        el.after(' <a class="button button-quiet" href="/secret/team/app/">Login</a>', {
           html: true,
         });
       },

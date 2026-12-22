@@ -1,0 +1,436 @@
+/*
+ * The shelf of the private store (decision 0041, D3): every saved version of the book and every
+ * uploaded file. It lives in the Durable Object that already holds the seats (TeamBook in
+ * ChatGPT/hosting/team/store.mjs), adds four tables and changes none of those that are there.
+ *
+ * It keeps bytes and never reads them: what a book says is the engine's business. A body is kept
+ * in parts of 1 MB (one value may hold at most 8 MB, Cloudflare's limits page of 2026-11-13).
+ *
+ * This file is read by the Worker, by Node's own test runner and by Vitest, so it imports nothing
+ * and uses no TypeScript that needs compiling.
+ */
+
+export interface ShelfSql {
+  exec(query: string, ...values: unknown[]): { toArray(): Record<string, unknown>[] };
+}
+export interface ShelfStorage {
+  sql: ShelfSql;
+  transactionSync<T>(work: () => T): T;
+}
+
+export type SeatRole = 'owner' | 'editor' | 'reviewer' | 'reader';
+export interface ShelfSeat {
+  id: string;
+  name: string;
+  role: SeatRole;
+  organization: string | null;
+  /** Milliseconds until the sign-in ends. */
+  remaining: number;
+}
+
+/** One saved version of the book. */
+export interface SavedBook {
+  version: number;
+  /** The version it was made from; 0 for the first. */
+  base: number;
+  /** When, in milliseconds since 1970. */
+  at: number;
+  by: string;
+  note: string;
+  bytes: number;
+}
+
+export type SaveAnswer = { saved: SavedBook } | { newest: SavedBook | null };
+
+const MB = 1_000_000;
+const PART = MB;
+/** A compressed book. A made-up one of 60 positions is 0.2 MB. */
+export const BOOK_LIMIT = 40 * MB;
+export const FILE_LIMIT = 25 * MB;
+/** The store holds 1 GB on the host's free plan; the shelf stays well inside it. */
+export const BOOKS_BUDGET = 300 * MB;
+export const FILES_BUDGET = 600 * MB;
+/** The versions kept: the last ones, then the last of each day, and never fewer than ALWAYS. */
+export const KEEP_LAST = 50;
+export const KEEP_DAYS = 90;
+export const KEEP_ALWAYS = 10;
+const DAY = 86_400_000;
+
+/** A refusal the person reads, with the status it is answered with. */
+export class ShelfError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const number = (value: unknown): number => Number(value);
+
+function savedBook(row: Record<string, unknown>): SavedBook {
+  return {
+    version: number(row.version),
+    base: number(row.base),
+    at: number(row.at),
+    by: text(row.actor),
+    note: text(row.note),
+    bytes: number(row.bytes),
+  };
+}
+
+/** The parts of a body, each its own buffer, as the store takes them. */
+function* partsOf(body: Uint8Array): Generator<[number, ArrayBuffer]> {
+  for (let part = 0; part * PART < body.length; part += 1) {
+    const slice = body.slice(part * PART, (part + 1) * PART);
+    yield [part, slice.buffer];
+  }
+}
+
+function joined(rows: Record<string, unknown>[], bytes: number): Uint8Array {
+  const body = new Uint8Array(bytes);
+  let at = 0;
+  for (const row of rows) {
+    const part = new Uint8Array(row.body as ArrayBuffer);
+    body.set(part, at);
+    at += part.length;
+  }
+  if (at !== bytes) throw new ShelfError(503, 'The store did not give the whole file. Try again.');
+  return body;
+}
+
+/** The versions to keep, newest first in and out (decision 0041, D3). */
+export function versionsToKeep(newestFirst: readonly SavedBook[], now: number): Set<number> {
+  const kept = new Set<number>();
+  const days = new Set<number>();
+  let bytes = 0;
+  for (const [index, book] of newestFirst.entries()) {
+    const day = Math.floor(book.at / DAY);
+    const wanted = index < KEEP_LAST || (!days.has(day) && now - book.at <= KEEP_DAYS * DAY);
+    days.add(day);
+    if (!wanted) continue;
+    bytes += book.bytes;
+    if (kept.size >= KEEP_ALWAYS && bytes > BOOKS_BUDGET) break;
+    kept.add(book.version);
+  }
+  return kept;
+}
+
+export class BookShelf {
+  private readonly storage: ShelfStorage;
+  constructor(storage: ShelfStorage) {
+    this.storage = storage;
+    storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT); ' +
+        'CREATE TABLE IF NOT EXISTS book_parts(version INTEGER, part INTEGER, body BLOB, PRIMARY KEY(version,part)); ' +
+        'CREATE TABLE IF NOT EXISTS files(sha TEXT PRIMARY KEY, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT); ' +
+        'CREATE TABLE IF NOT EXISTS file_parts(sha TEXT, part INTEGER, body BLOB, PRIMARY KEY(sha,part));',
+    );
+  }
+  private all(query: string, ...values: unknown[]): Record<string, unknown>[] {
+    return this.storage.sql.exec(query, ...values).toArray();
+  }
+
+  /** Every version kept, newest first. */
+  versions(): SavedBook[] {
+    return this.all('SELECT version,base,at,actor,note,bytes FROM books ORDER BY version DESC').map(
+      savedBook,
+    );
+  }
+  newest(): SavedBook | null {
+    const [row] = this.all(
+      'SELECT version,base,at,actor,note,bytes FROM books ORDER BY version DESC LIMIT 1',
+    );
+    return row === undefined ? null : savedBook(row);
+  }
+  /** One version with its body; the newest when no version is named. */
+  book(version?: number): { book: SavedBook; body: Uint8Array } | null {
+    const book =
+      version === undefined
+        ? this.newest()
+        : (this.all(
+            'SELECT version,base,at,actor,note,bytes FROM books WHERE version=?',
+            version,
+          ).map(savedBook)[0] ?? null);
+    if (book === null) return null;
+    const rows = this.all(
+      'SELECT body FROM book_parts WHERE version=? ORDER BY part',
+      book.version,
+    );
+    return { book, body: joined(rows, book.bytes) };
+  }
+
+  /**
+   * Keeps a new version made from `base`. When someone else saved since, nothing is kept and the
+   * newest version is named instead. A save sent twice (its answer was lost) is kept once.
+   */
+  save(input: {
+    base: number;
+    body: Uint8Array;
+    sha: string;
+    note: string;
+    seat: ShelfSeat;
+    now: number;
+  }): SaveAnswer {
+    const { body } = input;
+    if (body.length === 0) throw new ShelfError(422, 'The book arrived empty and was not saved.');
+    if (body[0] !== 0x1f || body[1] !== 0x8b)
+      throw new ShelfError(422, 'This is not a saved book, so nothing was changed.');
+    return this.storage.transactionSync(() => {
+      const newest = this.newest();
+      const current = newest?.version ?? 0;
+      if (input.base !== current) {
+        const [same] = this.all(
+          'SELECT version,base,at,actor,note,bytes FROM books WHERE version=? AND base=? AND sha=? AND seat=?',
+          current,
+          input.base,
+          input.sha,
+          input.seat.id,
+        );
+        return same === undefined ? { newest } : { saved: savedBook(same) };
+      }
+      const version = current + 1;
+      this.keep(version, input, body.length, input.sha);
+      for (const [part, bytes] of partsOf(body))
+        this.storage.sql.exec('INSERT INTO book_parts VALUES(?,?,?)', version, part, bytes);
+      this.prune(input.now);
+      return { saved: this.newest()! };
+    });
+  }
+
+  /** Makes an earlier version the newest one again, as a version of its own, so it can be undone. */
+  restore(input: { version: number; base: number; seat: ShelfSeat; now: number }): SaveAnswer {
+    return this.storage.transactionSync(() => {
+      const newest = this.newest();
+      if (input.base !== (newest?.version ?? 0)) return { newest };
+      const [row] = this.all('SELECT bytes,sha,at FROM books WHERE version=?', input.version);
+      if (row === undefined) throw new ShelfError(404, 'That version is no longer kept.');
+      const version = input.base + 1;
+      this.keep(
+        version,
+        { ...input, note: `Went back to version ${input.version}` },
+        number(row.bytes),
+        text(row.sha),
+      );
+      this.storage.sql.exec(
+        'INSERT INTO book_parts SELECT ?,part,body FROM book_parts WHERE version=?',
+        version,
+        input.version,
+      );
+      this.prune(input.now);
+      return { saved: this.newest()! };
+    });
+  }
+
+  private keep(
+    version: number,
+    input: { base: number; note: string; seat: ShelfSeat; now: number },
+    bytes: number,
+    sha: string,
+  ): void {
+    this.storage.sql.exec(
+      'INSERT INTO books VALUES(?,?,?,?,?,?,?,?)',
+      version,
+      input.base,
+      input.now,
+      input.seat.id,
+      input.seat.name,
+      input.note,
+      bytes,
+      sha,
+    );
+  }
+  private prune(now: number): void {
+    const versions = this.versions();
+    const kept = versionsToKeep(versions, now);
+    for (const { version } of versions) {
+      if (kept.has(version)) continue;
+      this.storage.sql.exec('DELETE FROM book_parts WHERE version=?', version);
+      this.storage.sql.exec('DELETE FROM books WHERE version=?', version);
+    }
+  }
+
+  /** Keeps an uploaded file once, under the SHA-256 of its bytes. */
+  putFile(input: { sha: string; body: Uint8Array; seat: ShelfSeat; now: number }): void {
+    if (input.body.length === 0) throw new ShelfError(422, 'The file is empty.');
+    this.storage.transactionSync(() => {
+      if (this.all('SELECT 1 AS found FROM files WHERE sha=?', input.sha).length > 0) return;
+      if (this.used().files + input.body.length > FILES_BUDGET)
+        throw new ShelfError(
+          507,
+          'The private store has no room for more files. The owner can see what is used under Saved versions.',
+        );
+      this.storage.sql.exec(
+        'INSERT INTO files VALUES(?,?,?,?,?)',
+        input.sha,
+        input.body.length,
+        input.now,
+        input.seat.id,
+        input.seat.name,
+      );
+      for (const [part, bytes] of partsOf(input.body))
+        this.storage.sql.exec('INSERT INTO file_parts VALUES(?,?,?)', input.sha, part, bytes);
+    });
+  }
+  file(sha: string): Uint8Array | null {
+    const [row] = this.all('SELECT bytes FROM files WHERE sha=?', sha);
+    if (row === undefined) return null;
+    return joined(
+      this.all('SELECT body FROM file_parts WHERE sha=? ORDER BY part', sha),
+      number(row.bytes),
+    );
+  }
+
+  /** The bytes the shelf holds. */
+  used(): { books: number; files: number } {
+    const total = (table: 'books' | 'files'): number =>
+      number(this.all(`SELECT coalesce(sum(bytes),0) AS total FROM ${table}`)[0]?.total ?? 0);
+    return { books: total('books'), files: total('files') };
+  }
+}
+
+/* ---- What the Worker asks of the store, over its internal address ---- */
+
+export const SHELF_ORIGIN = 'https://book.internal';
+/** The headers a save travels with. */
+export const BASE_HEADER = 'x-pb-base';
+export const NOTE_HEADER = 'x-pb-note';
+export const VERSION_HEADER = 'x-pb-version';
+
+const SHA = /^[0-9a-f]{64}$/;
+
+async function sha256(body: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', body as Uint8Array<ArrayBuffer>);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The whole body, or a refusal as soon as it is longer than allowed. */
+async function bodyWithin(request: Request, limit: number, tooLong: string): Promise<Uint8Array> {
+  if (Number(request.headers.get('content-length') ?? '0') > limit)
+    throw new ShelfError(413, tooLong);
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  if (request.body !== null) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = (await reader.read()) as { done: boolean; value?: Uint8Array };
+      if (done || value === undefined) break;
+      length += value.length;
+      if (length > limit) {
+        await reader.cancel();
+        throw new ShelfError(413, tooLong);
+      }
+      parts.push(value);
+    }
+  }
+  const body = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) {
+    body.set(part, at);
+    at += part.length;
+  }
+  return body;
+}
+
+function whole(value: string | null, what: string): number {
+  if (value === null || !/^\d{1,9}$/.test(value)) throw new ShelfError(400, `Name the ${what}.`);
+  return Number(value);
+}
+
+const bytesAnswer = (body: Uint8Array, headers: Record<string, string> = {}): Response =>
+  new Response(body as Uint8Array<ArrayBuffer>, {
+    headers: { 'content-type': 'application/octet-stream', ...headers },
+  });
+const saveAnswer = (answer: SaveAnswer): Response =>
+  Response.json(answer, { status: 'saved' in answer ? 200 : 409 });
+
+const mayChange = (seat: ShelfSeat): void => {
+  if (seat.role === 'reader') throw new ShelfError(403, 'Your access is to read only.');
+};
+
+/** Answers one request about the book or a file for a person whose sign-in was just checked. */
+export async function serveShelf(
+  request: Request,
+  shelf: BookShelf,
+  seat: ShelfSeat,
+  now: number,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const asked = `${request.method} ${url.pathname}`;
+  try {
+    if (asked === 'GET /state')
+      return Response.json({
+        seat: { id: seat.id, name: seat.name, role: seat.role },
+        organization: seat.organization,
+        remaining: seat.remaining,
+        book: shelf.newest(),
+      });
+    if (asked === 'GET /book') {
+      const named = url.searchParams.get('version');
+      if (named !== null) mayChange(seat);
+      const found = shelf.book(named === null ? undefined : whole(named, 'version'));
+      if (found === null)
+        return named === null
+          ? new Response(null, { status: 204 })
+          : Response.json({ error: 'That version is no longer kept.' }, { status: 404 });
+      return bytesAnswer(found.body, { [VERSION_HEADER]: String(found.book.version) });
+    }
+    if (asked === 'POST /book') {
+      mayChange(seat);
+      const base = whole(request.headers.get(BASE_HEADER), 'version it was made from');
+      const note = decodeURIComponent(request.headers.get(NOTE_HEADER) ?? '').slice(0, 200);
+      const body = await bodyWithin(
+        request,
+        BOOK_LIMIT,
+        'The book is larger than the private store takes (40 MB). Nothing was saved.',
+      );
+      return saveAnswer(shelf.save({ base, body, sha: await sha256(body), note, seat, now }));
+    }
+    if (asked === 'GET /versions') {
+      mayChange(seat);
+      return Response.json({
+        versions: shelf.versions(),
+        used: shelf.used(),
+        room: { books: BOOKS_BUDGET, files: FILES_BUDGET },
+      });
+    }
+    if (asked === 'POST /restore') {
+      if (seat.role !== 'owner')
+        throw new ShelfError(403, 'Only the owner can go back to an earlier version.');
+      return saveAnswer(
+        shelf.restore({
+          version: whole(url.searchParams.get('version'), 'version to go back to'),
+          base: whole(request.headers.get(BASE_HEADER), 'version it was made from'),
+          seat,
+          now,
+        }),
+      );
+    }
+    const sha = url.pathname.startsWith('/files/') ? url.pathname.slice('/files/'.length) : null;
+    if (sha !== null && SHA.test(sha)) {
+      if (request.method === 'GET') {
+        const body = shelf.file(sha);
+        return body === null
+          ? Response.json({ error: 'The file is not in the private store.' }, { status: 404 })
+          : bytesAnswer(body);
+      }
+      if (request.method === 'PUT') {
+        mayChange(seat);
+        const body = await bodyWithin(
+          request,
+          FILE_LIMIT,
+          'The file is larger than the private store takes (25 MB).',
+        );
+        if ((await sha256(body)) !== sha)
+          throw new ShelfError(422, 'The file did not arrive whole. Try again.');
+        shelf.putFile({ sha, body, seat, now });
+        return Response.json({ sha, bytes: body.length });
+      }
+    }
+    return Response.json({ error: 'There is nothing at this address.' }, { status: 404 });
+  } catch (error) {
+    if (error instanceof ShelfError)
+      return Response.json({ error: error.message }, { status: error.status });
+    throw error;
+  }
+}

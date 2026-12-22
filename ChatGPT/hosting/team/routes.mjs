@@ -16,11 +16,22 @@ import {
   teamPage,
   teamGate,
 } from '../pages.mjs';
+import { servePortal } from '../../../apps/site/src/private/portal-routes.ts';
 
 export const team = '/secret/team';
 const cookie = '__Secure-pb_pe_team';
 const attributes = '; Path=/secret/team; Secure; HttpOnly; SameSite=Strict';
-const actions = new Set(['invite', 'revoke', 'save', 'submit', 'return', 'approve', 'restart']);
+const actions = new Set([
+  'invite',
+  'revoke',
+  'extend',
+  'rename',
+  'save',
+  'submit',
+  'return',
+  'approve',
+  'restart',
+]);
 const reads = new Set(['state', 'published', 'members', 'pulse', 'activity']);
 const limit = 8 * 1024 * 1024;
 
@@ -46,6 +57,8 @@ export async function serveTeam(
     ?.slice(name.length + 1);
   const portal = route === '/portal' || route === '/portal/';
   const entering = route === '/portal/unlock';
+  // The full portal (decision 0041); the earlier one keeps its own address until it is removed.
+  const enteringApp = route === '/app/unlock';
   const redirect = (setting) =>
     reply(null, 303, 'text/plain', {
       location: entering ? team + '/portal' : team,
@@ -121,11 +134,29 @@ export async function serveTeam(
         Math.floor((result.remaining || 0) / 1000),
     });
   try {
+    const full = await servePortal({
+      request: req,
+      route,
+      session,
+      adminDigest: env.PE_ADMIN_DIGEST ?? files.adminDigest,
+      store: stub,
+      files: env.ASSETS,
+      reply,
+      signIn: () => reply(portalGate(false, false, 'app'), 401),
+    });
+    if (full) return full;
     if (post && route === '/logout') {
       await call('logout');
-      return go('/portal');
+      return go('/app/');
     }
-    if (post && (route === '/unlock' || entering || route === '/verify' || route === '/shortcut')) {
+    if (
+      post &&
+      (route === '/unlock' ||
+        entering ||
+        enteringApp ||
+        route === '/verify' ||
+        route === '/shortcut')
+    ) {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);
       let values;
@@ -150,27 +181,35 @@ export async function serveTeam(
             otp: values.get('otp')?.trim(),
             organization: values.get('organization'),
           })
-        : await call('login', { portal: entering }, values.get('code')?.trim());
-      if (result.enrollmentRequired) return reply(portalGate(false, false, entering, true));
+        : await call(
+            'login',
+            { portal: enteringApp ? 2 : entering ? 1 : 0 },
+            values.get('code')?.trim(),
+          );
+      const door = entering ? 'portal' : enteringApp || verifying ? 'app' : '';
+      if (result.enrollmentRequired) return reply(portalGate(false, false, door, true));
       if (result.retry)
-        return reply(portalGate(true, true, entering), 429, 'text/html; charset=utf-8', {
+        return reply(portalGate(true, true, door), 429, 'text/html; charset=utf-8', {
           'Retry-After': String(result.retry),
         });
       if (status === 422 && verifying) return reply(verifyGate(result), 422);
       if (status !== 200)
         return status === 401 || status === 429
-          ? reply(portalGate(true, status === 429, entering || verifying), status)
+          ? reply(portalGate(true, status === 429, door), status)
           : json(result, status);
-      return go(verifying ? (result.portal ? '/portal' : '') : '/verify', result);
+      return go(
+        verifying ? (result.app ? '/app/' : result.portal ? '/portal' : '') : '/verify',
+        result,
+      );
     }
     if (!post && route === '/verify') {
       const { status, result } = await call('challenge');
       return status === 200
         ? reply(verifyGate(result))
-        : reply(portalGate(true, status === 429), status);
+        : reply(portalGate(true, status === 429, 'app'), status);
     }
     const page = portal || route === '' || route === '/';
-    const lockedPage = () => reply(portalGate(false, false, portal), 401);
+    const lockedPage = () => reply(portalGate(false, false, portal ? 'portal' : ''), 401);
     if (!session)
       return page && !post ? lockedPage() : json({ error: 'Sign in to the team book.' }, 401);
     if (
