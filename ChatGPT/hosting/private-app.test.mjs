@@ -5,22 +5,12 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { digest, files, office, site } from './fixtures/office.mjs';
+import { digest, files, office, pageOf, site } from './fixtures/office.mjs';
 import { createHandler } from './routes.mjs';
 import { APP_POLICY } from '../../apps/site/src/private/portal-routes.ts';
 import { handleRequest } from '../../apps/site/src/worker/handler.ts';
-// The page's own half, as the browser runs it.
-import { PrivateServer, RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
+import { RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
 
-/** The page's calls as a browser sends them: with the sign-in it holds at that moment. */
-const pageOf = (at, browser) =>
-  new PrivateServer(site + '/secret/team/', (url, { method = 'GET', headers, body } = {}) =>
-    at.ask(method, new URL(url).pathname + new URL(url).search, {
-      cookie: browser.cookie,
-      headers,
-      body,
-    }),
-  );
 const book = (words) => gzipSync(words);
 const save = (at, cookie, base, words) =>
   at.ask('POST', '/secret/team/book', {

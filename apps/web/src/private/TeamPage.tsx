@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   Button,
@@ -31,7 +31,8 @@ import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { SignedOutError } from './server.js';
-import type { ActivityEvent, Member, PrivateServer, SavedBook } from './server.js';
+import type { ActivityEvent, Member, SavedBook } from './server.js';
+import { useStore } from './use-store.js';
 import {
   activityDetail,
   dayOf,
@@ -54,29 +55,6 @@ function wordsOf(error: unknown): string {
   return error instanceof Error && error.message !== ''
     ? error.message
     : 'This did not work. Try again.';
-}
-
-/** A read of the private store. An ended sign-in locks the page, as it does while saving. */
-function useStore<T>(
-  key: readonly unknown[],
-  read: (server: PrivateServer) => Promise<T>,
-  enabled = true,
-): UseQueryResult<T> {
-  const desk = useDesk();
-  return useQuery({
-    queryKey: ['private', ...key],
-    enabled,
-    // The list stays, and the keyboard with it, until the next one is there.
-    placeholderData: keepPreviousData,
-    queryFn: async () => {
-      try {
-        return await read(desk.server);
-      } catch (error) {
-        if (error instanceof SignedOutError) void desk.check();
-        throw error;
-      }
-    },
-  });
 }
 
 /** What an action came to, in words. A card says it in one place, so the last one is what is read. */

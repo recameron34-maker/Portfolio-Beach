@@ -1,9 +1,9 @@
-import { useCallback, useRef } from 'react';
+import { lazy, Suspense, useCallback, useRef } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
-import { previewMode } from '../../app/env.js';
+import { previewMode, privateMode } from '../../app/env.js';
 import { LIST_LIMIT, meQuery } from '../../app/queries.js';
 import {
   Badge,
@@ -43,6 +43,11 @@ import {
 import type { HeldFile, ReadingNow } from './held-files.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import './book.css';
+
+/** The rows of the portal before this one (decision 0041); no other build has them. */
+const EarlierPortal = privateMode
+  ? lazy(async () => ({ default: (await import('../../private/EarlierPortal.js')).EarlierPortal }))
+  : null;
 
 /** What the file window offers. The older Excel files are among them so that they are told what to do. */
 const ACCEPT = '.xlsx,.xlsm,.xls,.xlsb,.csv,.tsv,.txt,.pdf';
@@ -384,6 +389,11 @@ function AddFiles(): ReactNode {
       {mayRead && files.length > 0 ? (
         <FilesToAdd files={files} roles={roles} onGone={() => choose.current?.focus()} />
       ) : null}
+      {EarlierPortal === null ? null : (
+        <Suspense fallback={null}>
+          <EarlierPortal roles={roles} />
+        </Suspense>
+      )}
       {canUse(roles, 'list') ? <TakenInBefore roles={roles} /> : null}
     </>
   );

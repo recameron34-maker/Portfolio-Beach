@@ -10,6 +10,7 @@ const PARTS = [
   'private/PrivateBar',
   'private/TeamPage',
   'private/leave',
+  'private/EarlierPortal',
   'pages/analytics/value-creation-tabs',
   'pages/analytics/map/MapTab',
   'pages/book/workbook',

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { office } from './fixtures/office.mjs';
+import { office, pageOf } from './fixtures/office.mjs';
 import { keys, readSchedule, suggest, workbookRows } from './portfolio/book.mjs';
 import { unseal } from './portfolio/device.mjs';
 import { checkTables, countTables } from './portal/tables.mjs';
@@ -115,9 +115,38 @@ test('a book of the first format, positions alone, opens as well', async (t) => 
   const { rows } = answers.state;
   const body = { base64: Buffer.from(JSON.stringify(rows)).toString('base64') };
   const at = open(t, { records: { ...tables.records, rows: [['work', 0, body]] } });
-  const { cookie } = await inPortal(at, signIn.ownerCode);
-  const book = await get(at, 'state', cookie);
+  const browser = await inPortal(at, signIn.ownerCode);
+  const book = await get(at, 'state', browser.cookie);
   assert.deepEqual([book.rows, book.tables, book.savedAt], [rows, {}, null]);
+  const { savedAt, tables: none } = await pageOf(at, browser).earlier();
+  assert.deepEqual([savedAt, none], [null, {}]);
+});
+
+test('the full portal reads the rows here as they are saved, and writes nothing', async (t) => {
+  const at = open(t);
+  const browser = await inPortal(at, signIn.codes['Editor A']);
+  const written = () =>
+    ['meta', 'records', 'history'].map((name) =>
+      at.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all(),
+    );
+  const before = written();
+  const { version, phase, approved, savedAt, rows, tables: registers } = answers.state;
+  assert.deepEqual(await pageOf(at, browser).earlier(), {
+    version,
+    phase,
+    approved,
+    savedAt,
+    rows,
+    tables: registers,
+  });
+  assert.deepEqual(written(), before);
+});
+
+test('a portal nobody used yet holds nothing for the full one', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const { rows, tables: none, version } = await pageOf(at, await at.signIn(at.owner)).earlier();
+  assert.deepEqual([rows, none, version], [[], {}, 0]);
 });
 
 test('a copy kept in a browser opens with its passphrase', async () => {

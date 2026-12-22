@@ -45,6 +45,7 @@ async function bootstrap(): Promise<void> {
         import('./private/PrivateBar.js'),
         import('./private/TeamPage.js'),
         import('./private/leave.js'),
+        import('./private/EarlierPortal.js'),
         import('./pages/analytics/value-creation-tabs.js'),
         import('./pages/analytics/map/MapTab.js'),
         import('./pages/book/workbook.js'),

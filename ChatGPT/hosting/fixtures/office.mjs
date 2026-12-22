@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+// The page's own half, as the browser runs it.
+import { PrivateServer } from '../../../apps/web/src/private/server.ts';
 import { createHandler } from '../routes.mjs';
 import { timeCode } from '../team/auth.mjs';
 import { TeamBook } from '../team/store.mjs';
@@ -161,3 +163,13 @@ export function office({ held } = {}) {
   const close = () => sqlite.close();
   return { ask, form, post, signIn, owner, outside, line, sqlite, close };
 }
+
+/** The full portal's calls as a browser sends them: with the sign-in it holds at that moment. */
+export const pageOf = (at, browser) =>
+  new PrivateServer(site + '/secret/team/', (url, { method = 'GET', headers, body } = {}) =>
+    at.ask(method, new URL(url).pathname + new URL(url).search, {
+      cookie: browser.cookie,
+      headers,
+      body,
+    }),
+  );

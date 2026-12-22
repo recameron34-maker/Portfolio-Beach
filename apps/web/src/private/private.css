@@ -128,6 +128,12 @@
   margin-left: 0;
 }
 
+/* On Add files: what of the earlier portal's rows is not read here, a line for each reason. */
+.pb-earlier-stays {
+  margin: var(--pb-space-4) 0 var(--pb-space-2);
+  color: var(--pb-muted-strong);
+}
+
 /* The lock screen: a modal dialog as large as the window, with nothing of the page behind it. */
 .pb-lock {
   width: 100%;
