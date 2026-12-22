@@ -14,10 +14,11 @@ import type { SuggestionDerivationService } from '../suggestions/derivation.serv
  * promotion safety), the entry snapshot is written by nothing that does not say it is about the
  * entry snapshot (docs/18 section 2), the promoter's own check runs before anything is written,
  * and the figures replace the matched quarter or create the quarter the record lacked, with the
- * approver, the time, the reason and the lineage columns. The audit event carries the figures before and after
- * as the record now holds them, read back from the row written, never from the file or the model.
- * The Open valuation suggestions of the position are derived again in the same transaction
- * (docs/18 section 14), so a suggestion never outlives the figures it was worked out from.
+ * approver, the time, the reason and the lineage columns. The audit event carries the figures
+ * before and after as the record now holds them, read back from the row written, never from the
+ * file or the model. The Open valuation suggestions of the position are derived again in the same
+ * transaction (docs/18 section 14), so a suggestion never outlives the figures it was worked out
+ * from.
  */
 
 const quarter = schema.quarterlyPerformance;

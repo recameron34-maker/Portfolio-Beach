@@ -9,9 +9,10 @@ import type * as Download from '../../lib/download.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { LACKING, missingFixture, nothingHeldFixture } from '../../test/fixtures-missing.js';
-import { sentPosts } from '../../test/fixtures-valuations.js';
+import { rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { MissingPage } from './Missing.js';
+import type { StandInAnswer } from './test-api.js';
 
 /* What is missing (docs/04 M1, decision 0041 D17): one page for what the record still lacks. */
 
@@ -359,16 +360,31 @@ describe('the gaps as a workbook', () => {
 
   it('is not offered when no record closes any of them', async () => {
     await show(missingFixture(['base_case']));
-    await screen.findAllByRole('link', { name: /^Open/ });
-    await waitFor(() =>
-      expect(screen.queryByText(/Operations, the deal team and approvers/)).toBeNull(),
-    );
+    expect(await screen.findAllByRole('link', { name: /^Open/ })).toHaveLength(2);
+    expect(screen.queryByTestId('how-to-add')).toBeNull();
     expect(screen.queryByRole('button', { name: /Download/ })).toBeNull();
   });
 });
 
 describe('who adds what is missing', () => {
   const HOW = 'how-to-add';
+
+  it('is not said before the page knows who reads it', async () => {
+    const api = mockBookApi({ others: { [AT]: missingFixture() } });
+    let arrive: (answer: StandInAnswer) => void = () => undefined;
+    api.once(
+      /\/auth\/me$/,
+      () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+    );
+    renderWithQuery(<MissingPage />);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByTestId(HOW)).toBeNull();
+    arrive({ status: 200, body: rolePrincipal(['operations']) });
+    expect(await screen.findByTestId(HOW)).toHaveTextContent('Add them here one at a time');
+  });
 
   it('is told how: operations add the filled workbook themselves', async () => {
     await show(missingFixture());

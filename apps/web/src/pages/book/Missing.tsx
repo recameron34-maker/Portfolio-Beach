@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { BookNeed, HeldBack, MissingData, MissingGap, MissingItem } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
-import { missingQuery } from '../../app/queries.js';
+import { meQuery, missingQuery } from '../../app/queries.js';
 import {
   Card,
   CheckList,
@@ -226,8 +226,10 @@ function WhatToAdd({ asOf, gaps }: Pick<MissingData, 'asOf' | 'gaps'>): ReactNod
  * What is missing, and what it holds back, is the API's to say, by the rules the figures go by.
  */
 export function MissingPage(): ReactNode {
+  // Who adds what is missing goes by the roles of the person who reads it.
+  const me = useQuery(meQuery);
   const missing = useQuery(missingQuery);
-  if (missing.isPending) return <PageSkeleton rows={8} />;
+  if (me.isPending || missing.isPending) return <PageSkeleton rows={8} />;
   if (missing.isError)
     return (
       <>
