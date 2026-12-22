@@ -244,10 +244,10 @@ const latest = (dates: readonly string[]): string | null =>
  * is the latest dated of those (lockedNear): the rule of the valuation board and the weekly
  * report, so a sponsor that closes its books a few days early or late is marked for the quarter
  * here as it is there. A mark holds the flows up to the date it is counted from (section 2: its
- * own, or that of the first payment for a mark given before it), so the flows of a line are those
- * after that date of the mark it starts from and on or before that date of the mark it ends on,
- * and the calendar quarter end stands in on a side that has no mark. Every flow is therefore in
- * one line, once: one between a sponsor's close and the calendar quarter end is in the next
+ * own, or that of the first payment for a mark given before it), so a quarter ends for a position
+ * on that date of its mark, and on the calendar quarter end with none. The flows of a line are
+ * those after the end of the quarter before and on or before the end of its own, so every flow is
+ * in one line, once: one between a sponsor's close and the calendar quarter end is in the next
  * quarter's.
  */
 function lineOf(
@@ -264,19 +264,31 @@ function lineOf(
     state: 'Locked',
     reportsFor: alignedQuarterEnd(m.periodEnd, toleranceDays),
   }));
+  type Mark = (typeof marks)[number];
   const startMark = lockedNear(marks, quarterStart, toleranceDays);
   const current = lockedNear(marks, periodEnd, toleranceDays);
   const recorded = startMark === null ? null : D(startMark.nav);
   const begin = enteredInPeriod ? null : recorded;
 
-  // The window of the line: from the date the mark it starts from is counted from, to that of the
-  // quarter's own.
-  const onDate = (mark: { periodEnd: string; nav: string }, date: string) =>
+  const onDate = (mark: Mark, date: string) =>
     valueOnDate({ periodEnd: mark.periodEnd, fairValue: mark.nav }, position.flows, date);
-  const countedFrom = (mark: { periodEnd: string; nav: string }): string =>
-    onDate(mark, asOf).reported.countedFrom;
-  const from = startMark === null || enteredInPeriod ? quarterStart : countedFrom(startMark);
-  const to = current === null ? periodEnd : countedFrom(current);
+  // The mark a quarter with none of its own is carried at: the latest one for an earlier date.
+  const carriedTo = (quarterEnd: string): Mark | null =>
+    marks.reduce<Mark | null>(
+      (last, m) =>
+        m.reportsFor < quarterEnd && (last === null || m.periodEnd > last.periodEnd) ? m : last,
+      null,
+    );
+  // The day a quarter ends on for the position. A deal closed and valued in mid quarter and paid
+  // for after the quarter end is paid for in the quarter it closed in, as its mark says.
+  const lastDayOf = (quarterEnd: string, own: Mark | null): string => {
+    const mark = own ?? carriedTo(quarterEnd);
+    if (mark === null) return quarterEnd;
+    const { countedFrom } = onDate(mark, asOf).reported;
+    return own !== null || countedFrom > quarterEnd ? countedFrom : quarterEnd;
+  };
+  const from = enteredInPeriod ? quarterStart : lastDayOf(quarterStart, startMark);
+  const to = lastDayOf(periodEnd, current);
   const inQuarter = position.flows.filter((f) => f.date > from && f.date <= to);
   const quarter = summarizeFlows(inQuarter);
 
@@ -293,13 +305,10 @@ function lineOf(
     end = ZERO;
     endPeriod = periodEnd;
   } else {
-    // No mark for the period: the latest one for an earlier period, brought to the quarter end by
-    // the cash since.
-    let last: (typeof marks)[number] | null = null;
-    for (const m of marks)
-      if (m.reportsFor < periodEnd && (last === null || m.periodEnd > last.periodEnd)) last = m;
+    // No mark for the period: the one it is carried at, with the cash since.
+    const last = carriedTo(periodEnd);
     if (last !== null) {
-      end = onDate(last, periodEnd).value;
+      end = onDate(last, to).value;
       endPeriod = last.reportsFor;
       endMarkDate = last.periodEnd;
     }

@@ -658,6 +658,24 @@ describe('package snapshot: a mark given before the first payment, and one the c
     });
   });
 
+  it('holds that payment in the quarter of a closing that reports for no quarter end', () => {
+    // Closed and valued on March the 15th, paid for on April the 3rd, and no mark for March.
+    const mid = position('INV-C', {
+      entryDate: '2025-03-15',
+      marks: [
+        { periodEnd: '2025-03-15', nav: '40' },
+        { periodEnd: PERIOD, nav: '42' },
+      ],
+      flows: [{ date: '2025-04-03', kind: 'contribution', amount: '-40' }],
+    });
+    // The March package carries the closing's mark: 0 + 40 - 0 + 0 = 40, no gain.
+    expect(
+      lineOf([mid], 'INV-C', { periodEnd: START, asOf: '2025-05-15', label: 'preliminary' }),
+    ).toMatchObject({ contributions: '40', gainLoss: '0', endNav: '40' });
+    // The June package: the payment was in the quarter before, so it is counted once.
+    expect(lineOf([mid], 'INV-C')).toMatchObject({ contributions: '0', endNav: '42' });
+  });
+
   it('leaves nothing, never less than nothing, once more came back than the last mark', () => {
     // No mark for June, and 130 received since the March mark of 100: 100 + 0 - 130 + 30 = 0.
     const usedUp = position('INV-E', {
