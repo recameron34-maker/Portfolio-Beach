@@ -3,9 +3,13 @@ import type { ReactNode, RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
 import type { UnderwritingCaseBody, UnderwritingCaseVersion } from '@pb/contracts';
+import { previewMode } from '../../app/env.js';
 import { documentsOfInvestmentQuery } from '../../app/queries.js';
 import { KeyValueTable, NumCell, SimulatedBadge, TableWrap } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
+import { AddFile } from '../documents/AddFile.js';
+import type { FileSaid } from '../documents/AddFile.js';
+import { addedLine } from '../documents/documents.js';
 import { sourcePlace } from './underwriting.js';
 import {
   bodyOf,
@@ -204,6 +208,9 @@ export function UnderwritingForm({
   const [asked, setAsked] = useState(false);
   const [reviewing, setReviewing] = useState<UnderwritingCaseBody | null>(null);
   const documents = useQuery(documentsOfInvestmentQuery(investmentId));
+  /** A document added from this form, named here until the list holds it. */
+  const [added, setAdded] = useState<{ id: string; title: string } | null>(null);
+  const [fileSaid, setFileSaid] = useState<FileSaid | null>(null);
   const save = useSaveUnderwritingCase(investmentId);
   const set = (patch: Partial<CaseDraft>): void => setDraft((d) => ({ ...d, ...patch }));
   const setRow = (index: number, patch: Partial<PlanRowDraft>): void =>
@@ -223,7 +230,9 @@ export function UnderwritingForm({
   const checked = bodyOf(draft, { needsReason, form });
   const errors: DraftErrors = asked && !checked.ok ? checked.errors : {};
   const listed = documents.data?.items ?? [];
-  const chosen = listed.find((doc) => doc.id === draft.sourceDocumentId);
+  const chosen = [...listed, ...(added === null ? [] : [added])].find(
+    (doc) => doc.id === draft.sourceDocumentId,
+  );
   const documentName =
     draft.sourceDocumentId === '' ? null : (chosen?.title ?? sourceDocumentName ?? null);
   const last = draft.rows.length - 1;
@@ -479,42 +488,69 @@ export function UnderwritingForm({
       )}
 
       <div className="pb-deal-form-grid">
-        <FluentField
-          label="Source document"
-          hint={documentHint(
-            documents.isPending
-              ? 'loading'
-              : documents.isError
-                ? 'failed'
-                : listed.length === 0
-                  ? 'empty'
-                  : 'listed',
-          )}
-          {...invalid(errors, 'sourceDocument')}
-        >
-          <Dropdown
-            className="pb-deal-form-control"
-            placeholder="None"
-            disabled={listed.length === 0 && draft.sourceDocumentId === ''}
-            value={documentName ?? ''}
-            selectedOptions={draft.sourceDocumentId === '' ? [] : [draft.sourceDocumentId]}
-            onOptionSelect={(_e, d) => {
-              const id = d.optionValue ?? '';
-              set(
-                id === ''
-                  ? { sourceDocumentId: '', sourcePage: '', sourceLocator: '' }
-                  : { sourceDocumentId: id },
-              );
-            }}
+        <div className="pb-document-field">
+          <FluentField
+            label="Source document"
+            hint={documentHint(
+              documents.isPending
+                ? 'loading'
+                : documents.isError
+                  ? 'failed'
+                  : listed.length === 0
+                    ? 'empty'
+                    : 'listed',
+            )}
+            {...(fileSaid === null
+              ? {}
+              : { validationState: fileSaid.tone, validationMessage: fileSaid.words })}
+            {...invalid(errors, 'sourceDocument')}
           >
-            <Option value="">None</Option>
-            {listed.map((doc) => (
-              <Option key={doc.id} value={doc.id} text={doc.title}>
-                {doc.title}
-              </Option>
-            ))}
-          </Dropdown>
-        </FluentField>
+            <Dropdown
+              className="pb-deal-form-control"
+              placeholder="None"
+              disabled={listed.length === 0 && draft.sourceDocumentId === ''}
+              value={documentName ?? ''}
+              selectedOptions={draft.sourceDocumentId === '' ? [] : [draft.sourceDocumentId]}
+              onOptionSelect={(_e, d) => {
+                const id = d.optionValue ?? '';
+                setFileSaid(null);
+                set(
+                  id === ''
+                    ? { sourceDocumentId: '', sourcePage: '', sourceLocator: '' }
+                    : { sourceDocumentId: id },
+                );
+              }}
+            >
+              <Option value="">None</Option>
+              {listed.map((doc) => (
+                <Option key={doc.id} value={doc.id} text={doc.title}>
+                  {doc.title}
+                </Option>
+              ))}
+            </Dropdown>
+          </FluentField>
+          {previewMode ? null : (
+            <AddFile
+              label="Add the model"
+              facts={{ docType: 'doc_type.other', investmentId }}
+              onSaid={setFileSaid}
+              onAdded={(result) => {
+                const { document } = result;
+                if (document?.investmentId !== investmentId)
+                  return setFileSaid({
+                    tone: 'error',
+                    words:
+                      document === null
+                        ? `${addedLine(result)} Say where the model is held instead.`
+                        : 'This file was here already, and is not filed for this position. Say where the model is held instead.',
+                  });
+                setAdded({ id: document.id, title: document.title });
+                set({ sourceDocumentId: document.id });
+                setFileSaid(null);
+              }}
+            />
+          )}
+        </div>
         <FluentField label="Page" {...invalid(errors, 'sourcePage')}>
           <Input
             className="pb-deal-form-control"

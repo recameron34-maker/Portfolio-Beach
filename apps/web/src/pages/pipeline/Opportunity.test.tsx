@@ -20,6 +20,7 @@ import {
   PIPE_PATHS,
   taxonomyFixture,
 } from '../../test/fixtures-pipeline.js';
+import { DEAL_DOCUMENT_ID, dealDocumentPageFixture } from '../../test/fixtures-deal.js';
 import {
   refusalFixture,
   rolePrincipal,
@@ -33,7 +34,7 @@ import { OpportunityPage } from './Opportunity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: params.id }),
@@ -367,6 +368,7 @@ describe('opportunity page', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     });
     const state = stateful(approved);
@@ -421,14 +423,16 @@ describe('opportunity page', () => {
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(after('done')),
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskCommercial)]: ok(reopened),
       [PIPE_PATHS.tasks(OPP_ID.diligence)]: ok(opportunityDetailFixture()),
+      '/api/v1/documents': ok(dealDocumentPageFixture()),
     });
     await screen.findByTestId('opportunity-detail');
     await userEvent.click(button('Complete, Legal due diligence summary'));
     const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/Evidence document id/), 'not-a-uuid');
-    expect(within(dialog).getByRole('button', { name: 'Complete' })).toBeDisabled();
-    await userEvent.clear(within(dialog).getByLabelText(/Evidence document id/));
-    await userEvent.type(within(dialog).getByLabelText(/Evidence document id/), PIPE_ID.document);
+    expect(dialog).toHaveTextContent('Optional: the document that shows the task is done.');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Evidence' }));
+    await userEvent.click(
+      await screen.findByRole('option', { name: /^Meridian Data Partners quarterly/ }, TIMEOUT),
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Complete' }));
     await dialogClosed();
     expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
@@ -459,7 +463,7 @@ describe('opportunity page', () => {
     expect(sentPosts()).toEqual([
       [
         PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal),
-        { command: 'complete', evidenceDocumentId: PIPE_ID.document },
+        { command: 'complete', evidenceDocumentId: DEAL_DOCUMENT_ID.report },
       ],
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskCommercial), { command: 'reopen' }],
       [
@@ -515,6 +519,7 @@ describe('opportunity page', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     });
     const state = stateful(atIc);
@@ -963,6 +968,7 @@ describe('opportunity page', () => {
             confirmed: false,
             ok: false,
           },
+          fundCommitment: null,
         },
       }),
     );
@@ -989,7 +995,21 @@ describe('opportunity page', () => {
       [PIPE_PATHS.opportunity(OPP_ID.closing)]: state.get,
       [PIPE_PATHS.commands(OPP_ID.closing)]: () =>
         state.set(
-          confirmedOpportunityFixture({ stage: 'Closed', investmentId: PIPE_ID.investment }),
+          confirmedOpportunityFixture({
+            stage: 'Closed',
+            investmentId: PIPE_ID.investment,
+            positions: [
+              {
+                investmentId: PIPE_ID.investment,
+                investmentNumber: 'INV-0040',
+                commitmentId: null,
+                vehicle: { id: VS_ID.vehicleCoInvest, name: 'Sample Beach Co-Invest I' },
+                amount: '20000000.00',
+                hasPayments: false,
+                hasValue: false,
+              },
+            ],
+          }),
         ),
     });
     await screen.findByTestId('opportunity-detail');
@@ -1007,7 +1027,7 @@ describe('opportunity page', () => {
     expect(live).not.toHaveAttribute('title');
     await userEvent.click(live);
     expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
-      'Project Cove is now Closed and converted into a position',
+      'Project Cove is now Closed and opened 1 position',
     );
     expect(sentPosts()).toEqual([[PIPE_PATHS.commands(OPP_ID.closing), { command: 'advance' }]]);
   }, 30_000);
@@ -1060,6 +1080,7 @@ describe('opportunity page', () => {
         diligence: { requiredOpen: 1, ok: false, carriedOver: 2 },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: false, confirmed: true, ok: false },
+        fundCommitment: null,
       },
     });
     open(['deal_team'], reopened);

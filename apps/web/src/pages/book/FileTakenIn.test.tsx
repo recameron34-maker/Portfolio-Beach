@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookFile } from '@pb/contracts';
+import type { BookFile, BookRow } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -102,6 +102,30 @@ describe('A file taken in', () => {
     );
     expect(buttons()).toEqual(['Add 1 row', 'Turn down 1 row']);
     expect(screen.getByTestId('left-out')).toHaveTextContent('Other figures');
+  });
+
+  it('opens the paper its figures were read from, and leads to it among the documents', async () => {
+    const { documentId } = await open(STAND_IN_FILES.statement);
+    expect(documentId).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Kept among the documents' })).toHaveAttribute(
+      'href',
+      `/documents/${documentId}`,
+    );
+    const location = { replace: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue({ document: { body: {} }, location } as never);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:paper');
+    api.once(new RegExp(`/api/v1/documents/${documentId}/file$`), () => ({
+      status: 200,
+      body: 'the paper',
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Open the file' }));
+    await waitFor(() => expect(location.replace).toHaveBeenCalledWith('blob:paper'));
+  });
+
+  it('has no paper to open for a workbook, which is not kept as one', async () => {
+    await open(STAND_IN_FILES.holdings);
+    expect(screen.queryByRole('button', { name: 'Open the file' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Kept among the documents' })).toBeNull();
   });
 
   it('turns rows down only with a reason', async () => {
@@ -206,6 +230,127 @@ describe('A file taken in', () => {
     expect(await screen.findByText('1 row added to the book.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(commands().at(-1)).toEqual({ command: 'approve', rowIds: [first.id] });
+  });
+
+  /** Opens one row of a file and adds it over a slow connection. */
+  async function addSlowly(): Promise<{
+    first: BookRow;
+    second: BookRow;
+    answer: () => Promise<void>;
+  }> {
+    const { rows } = await open(STAND_IN_FILES.holdings);
+    const [first, second] = rows;
+    if (first === undefined || second === undefined) throw new Error('the file has rows');
+    await userEvent.click(screen.getByRole('button', { name: first.title }));
+    const answer = api.hold(/\/commands$/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add this row' }));
+    return { first, second, answer };
+  }
+  const refuse = (detail: string): void =>
+    api.once(/\/commands$/, () => ({
+      status: 409,
+      body: { type: 'about:blank', title: 'Conflict', status: 409, detail, request_id: 'test' },
+    }));
+  const status = (): HTMLElement => screen.getByTestId('book-file-status');
+
+  it('says on the page that a row was not added when its panel was closed meanwhile', async () => {
+    refuse('This row no longer matches the record.');
+    const { first, answer } = await addSlowly();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(answer);
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        `${first.title}: nothing was added. Not allowed from the current state. This row no longer matches the record.`,
+      ),
+    );
+  });
+
+  it('leaves the panel on the next row when the one before is added, and counts each once', async () => {
+    const { second, answer } = await addSlowly();
+    const panel = screen.getByRole('dialog');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Next row' }));
+    expect(within(panel).getByRole('heading', { name: second.title })).toBeInTheDocument();
+    // The second is added first: the answer about the first holds both.
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
+    await waitFor(() => expect(status()).toHaveTextContent('1 row added to the book.'));
+    await userEvent.click(screen.getByRole('button', { name: second.title, hidden: true }));
+    await act(answer);
+    await waitFor(() => expect(status()).toHaveTextContent('1 row added to the book.'));
+    expect(status()).not.toHaveTextContent('2 rows');
+    expect(
+      within(screen.getByRole('dialog')).getByRole('heading', { name: second.title }),
+    ).toBeInTheDocument();
+  });
+
+  it('says what came of a command the next time the file is opened, when the page was left', async () => {
+    await open(STAND_IN_FILES.holdings);
+    refuse('A row no longer matches the record.');
+    const answer = api.hold(/\/commands$/);
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    cleanup();
+    await act(answer);
+    renderWithQuery(<FileTakenInPage />);
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        'Nothing was added. Not allowed from the current state. A row no longer matches the record.',
+      ),
+    );
+  });
+
+  it('says what was added when only the answer was lost, and that it is not known when nobody can tell', async () => {
+    await open(STAND_IN_FILES.holdings);
+    api.lose(/\/commands$/);
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(status()).toHaveTextContent('41 rows added to the book.'));
+    api.connect(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Turn down 1 row' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'The fund was named by mistake');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Turn down 1 row' }));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        'No answer came back, so it is not known whether that was done.',
+      ),
+    );
+    expect(screen.getByTestId('rows')).toBeInTheDocument();
+  });
+
+  it('leads on from what was left to settle to the file as it was taken in later', async () => {
+    const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
+    expect(screen.getByTestId('left-to-settle')).toHaveTextContent('Add the file again');
+    cleanup();
+    const later = api.answer('POST', '/api/v1/book/files', {
+      fileName: STAND_IN_FILES.holdings,
+      contentBase64: 'AAAA',
+      choices: { names: [{ party: 'fund', name: 'Example Growth Prtnrs III', recordId: null }] },
+    })?.body as BookFile;
+    renderWithQuery(<FileTakenInPage />);
+    const left = await screen.findByTestId('left-to-settle');
+    await waitFor(() => expect(left).toHaveTextContent('A file of this name was taken in later.'));
+    expect(left).not.toHaveTextContent('Add the file again');
+    expect(within(left).getByRole('link', { name: 'Open the later one' })).toHaveAttribute(
+      'href',
+      `/data/files/${later.id}`,
+    );
+    expect(later.id).not.toBe(file.id);
+    // The later one itself leads nowhere else.
+    cleanup();
+    at.id = later.id;
+    renderWithQuery(<FileTakenInPage />);
+    await screen.findByTestId('rows');
+    expect(screen.queryByText(/taken in later/)).toBeNull();
+  });
+
+  it('keeps its rows in sight when it cannot be brought up to date, and says so', async () => {
+    await open(STAND_IN_FILES.holdings);
+    api.fail(/\/book\/files\/[^/]+$/, 'The service is down');
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    const behind = await screen.findByTestId('may-be-behind');
+    expect(status()).toHaveTextContent('41 rows added to the book.');
+    expect(screen.getByTestId('rows')).toBeInTheDocument();
+    await userEvent.click(within(behind).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByTestId('may-be-behind')).toBeNull());
   });
 
   it('shows what was left out, for the person who looks second', async () => {

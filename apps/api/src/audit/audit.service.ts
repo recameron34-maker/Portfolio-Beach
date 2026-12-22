@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, notLike, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import type { AuditPage, auditQuery } from '@pb/contracts';
@@ -12,11 +12,15 @@ import {
   encodeCursor,
 } from '../common/cursor.js';
 import { DbService } from '../db/db.service.js';
+import { changesIn, recordsOf } from './records.js';
 
 export type AuditListOptions = z.infer<typeof auditQuery>;
 
 /** The event time as the response shows it (milliseconds); the cursor carries the exact time (common/cursor.ts). */
 const AT_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
+
+/** The actions that only opened something: every one is named so (`investment.read`). */
+const OPENED = '%.read';
 
 @Injectable()
 export class AuditService {
@@ -25,7 +29,8 @@ export class AuditService {
   /**
    * The audit trail, newest first, as who did what and when (SEC-11.1). RLS limits the rows to
    * operations, approver, auditor and platform_admin; the controller adds a 403 for other roles.
-   * The details payload and the before and after hashes never leave the database (SEC-11.4).
+   * A reader who may open the record is told its name and what was written over, old and new
+   * (CLAUDE.md rule 6). The rest of the details and the two hashes stay in the database.
    */
   async events(
     principal: Principal,
@@ -43,6 +48,7 @@ export class AuditService {
       if (opts.entity !== undefined) conditions.push(eq(e.entity, opts.entity));
       if (opts.entityId !== undefined) conditions.push(eq(e.entityId, opts.entityId));
       if (opts.action !== undefined) conditions.push(eq(e.action, opts.action));
+      if (opts.show === 'changes') conditions.push(notLike(e.action, OPENED));
       const rows = await tx
         .select({
           event: {
@@ -56,6 +62,7 @@ export class AuditService {
             reason: e.reason,
             requestId: e.requestId,
           },
+          details: e.details,
           exactAt: sql<string>`to_char(${e.at} at time zone 'UTC', ${EXACT_AT_FORMAT})`,
         })
         .from(e)
@@ -65,8 +72,14 @@ export class AuditService {
         .limit(opts.limit + 1);
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
+      const named = await recordsOf(tx, [
+        ...new Set(page.flatMap(({ event }) => event.entityId ?? [])),
+      ]);
       return {
-        items: page.map((row) => row.event),
+        items: page.map(({ event, details }) => {
+          const record = named.get(event.entityId ?? '') ?? null;
+          return { ...event, record, changes: record === null ? [] : changesIn(details) };
+        }),
         nextCursor:
           rows.length > opts.limit && last !== undefined
             ? encodeCursor([last.exactAt, last.event.id])

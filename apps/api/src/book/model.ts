@@ -105,7 +105,7 @@ export interface Contact extends Kept {
 
 export interface Deal extends Kept {
   readonly kind: 'deal';
-  readonly sponsor: Party;
+  sponsor: Party;
   fund: Party | null;
   /** Its stage: a deal that is closed or passed is not opened again by a file. */
   readonly stage: Text;
@@ -206,8 +206,10 @@ export interface FlowOnRecord {
   date: string;
   type: string;
   amount: string;
-  /** The capital notice that booked it. */
+  /** The capital notice it is the cash flow of. */
   noticeId: Text;
+  /** It settled that notice (docs/18 section 3), which is open again once the two do not agree. */
+  settles: boolean;
 }
 
 export interface StatementOnRecord {
@@ -246,6 +248,8 @@ export interface NoticeOnRecord {
   amount: string;
   /** How far its workflow has taken it (docs/18 section 3). */
   state: string;
+  /** It was paid through its trade ticket, so it is never open again. */
+  fundedHere: boolean;
   /** Its amount is split into parts, which add up to it. */
   inParts: boolean;
 }
@@ -385,7 +389,7 @@ export function entityName(entity: Entity): string {
 /** The record a name field of another record points at. */
 export function pointedAt(entity: Entity, field: string): Party | null {
   if (entity.kind === 'fund' && field === 'sponsor') return entity.sponsor;
-  if (entity.kind === 'deal' && field === 'fund') return entity.fund;
+  if (entity.kind === 'deal') return field === 'sponsor' || field === 'fund' ? entity[field] : null;
   if (entity.kind !== 'investment') return null;
   if (field === 'company' || field === 'vehicle') return entity[field];
   return field === 'sponsor' || field === 'fund' ? entity[field] : null;

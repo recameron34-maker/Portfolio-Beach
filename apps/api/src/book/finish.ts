@@ -44,8 +44,11 @@ export interface Planned {
   opens: { party: BookParty; name: string }[];
   /** About the file as a whole. */
   findings: BookFinding[];
-  /** A row is about a record behind a wall, so not everyone who opens the file may read all of it. */
-  walled: boolean;
+  /**
+   * The records behind walls that rows are about, each with the position it is, if it is one. With
+   * any, not everyone who opens the file may read all of it.
+   */
+  behindWalls: ReadonlyMap<string, Position | null>;
 }
 
 type Counts = (row: DraftRow) => boolean;
@@ -76,8 +79,9 @@ export function finishRows(plan: Plan): Planned {
   beginnings(plan, rows, counts);
   waitForOthers(rows, counts, taking);
   completeNew(plan, rows, counts);
+  for (const row of rows) gatherWalls(plan, row);
+  shareWalls(rows);
   const planned = rows.map((row): PlannedRow => {
-    gatherWalls(plan, row);
     row.title = titleOf(row, record.lists);
     return Object.assign(row, { effect: effectOf(row), needsApprover: changesLocked(row) });
   });
@@ -85,7 +89,12 @@ export function finishRows(plan: Plan): Planned {
     rows: planned,
     opens: opensOf(planned.filter((row) => counts(row) && readsAll(row.about, sees))),
     findings: currencyTaken(plan, rows),
-    walled: planned.some((row) => [...row.about.keys()].some((id) => record.walled.has(id))),
+    behindWalls: new Map(
+      planned
+        .flatMap((row) => [...row.about.keys()])
+        .filter((id) => record.walled.has(id))
+        .map((id) => [id, record.positions.find((position) => position.id === id) ?? null]),
+    ),
   };
 }
 
@@ -209,14 +218,15 @@ const firstKnown = (holder: Holder, stated: ReadonlySet<Holder>): string | null 
 };
 
 /** Every date the record knows something of a position for, but for one flow. */
-function datesOnRecord(plan: Plan, holder: Holder, except: string): string[] {
+export function datesOnRecord(plan: Plan, holder: Holder, except = ''): string[] {
   const { flows, statements, values } = plan.figures;
   const position = positionOf(holder);
+  const ended = position?.facts.exitDate ?? null;
   return [
     ...(flows.get(holder.id) ?? []).flatMap((f) => (f.id === except ? [] : f.date)),
     ...(statements.get(holder.id) ?? []).map((s) => s.asOf),
     ...((position === null ? undefined : values.get(position.id)) ?? []).map((v) => v.asOf),
-    ...(position?.facts.exitDate ?? []),
+    ...(ended === null ? [] : [ended]),
   ];
 }
 
@@ -461,4 +471,19 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
     const found = link.recordId === null ? undefined : plan.parties.find(link.recordId);
     if (found !== undefined) about(found);
   }
+}
+
+/**
+ * Who a new investment or commitment is held with is said by the row that opens it, also by one
+ * with a problem: every other row about it stands behind the same walls.
+ */
+function shareWalls(rows: readonly DraftRow[]): void {
+  const walls = new Map<Entity, DraftRow['about']>();
+  for (const row of rows)
+    for (const entity of row.opens)
+      if (isHolder(entity))
+        walls.set(entity, new Map([...(walls.get(entity) ?? []), ...row.about]));
+  for (const row of rows)
+    for (const entity of [...row.opens, ...row.needs])
+      for (const [id, what] of walls.get(entity) ?? []) row.about.set(id, what);
 }

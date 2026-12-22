@@ -1,8 +1,9 @@
 import type { Principal } from '@pb/adapters';
-import type { BookNameChoice } from '@pb/contracts';
+import type { BookLink, BookNameChoice } from '@pb/contracts';
 import { SYSTEM_USER_ID } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { attempt, stagingMachine } from '@pb/workflows';
+import type { SettlementRule } from '@pb/workflows';
 import { isUniqueViolation } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
@@ -38,6 +39,8 @@ export interface ApproveInput {
   at: Date;
   against: Against;
   suggestions: SuggestionDerivationService;
+  /** Which payment on record answers a capital notice. */
+  settlement: SettlementRule;
   /** The comparison, when it was made a moment ago in the same transaction. */
   planned?: Planned;
 }
@@ -79,7 +82,12 @@ export const choicesOf = (rows: readonly StagedBookRow[]): BookNameChoice[] => {
   return [...all.values()];
 };
 
-export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInput): Promise<void> {
+/** Writes the rows approved, and answers how the file stood when they were. */
+export async function approveRows(
+  tx: Tx,
+  audit: AuditWriter,
+  input: ApproveInput,
+): Promise<Planned> {
   const { principal, every, taking, against } = input;
   const approver = principal.roles.includes('approver');
   for (const status of new Set(taking.map((row) => row.status))) {
@@ -126,9 +134,11 @@ export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInpu
       today: against.today,
       clientIds: against.sees.clientIds,
       suggestions: input.suggestions,
+      settlement: input.settlement,
       // As they are written, not as the file has them: a record is opened by the row that is about it.
       rows: inFillOrder(approvedRows),
     });
+    return planned;
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     throw new ProblemError(
@@ -138,6 +148,17 @@ export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInpu
     );
   }
 }
+
+/** What a row says when, by what is on record, its figure would count beside the same money or not at all. */
+const WHAT_COUNTS: ReadonlySet<string> = new Set([
+  'same_money',
+  'taken_out',
+  'left_out_of_sheet',
+  'other_account',
+  'also_held',
+  'after_it_ended',
+  'before_it_began',
+]);
 
 /** A row does now what it was shown to do, or less; anything else is shown again first. */
 function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
@@ -150,7 +171,10 @@ function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
     );
   if (now.needsApprover && !shown.payload.needsApprover) throw new ComparedAgain(shown);
   if (now.effect === 'new' && shown.payload.effect !== 'new') throw new ComparedAgain(shown);
-  if (now.kind === 'quarter' && !everyVehicleShown(shown, now)) throw new ComparedAgain(shown);
+  if (!staysWhereShown(shown, now)) throw new ComparedAgain(shown);
+  const told = new Set(shown.findings.map((f) => f.message));
+  if (now.findings.some((f) => WHAT_COUNTS.has(f.code) && !told.has(f.message)))
+    throw new ComparedAgain(shown);
   for (const change of now.changes) {
     if (change.derived === true) continue;
     const seen = shown.changes.some(
@@ -165,9 +189,27 @@ function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
   }
 }
 
+/**
+ * A row goes to the investment or the fund account the person was shown, and to no other: a number
+ * given to another investment, an exit, or a commitment added since may lead the same words
+ * elsewhere. One that was not on record then is known by the name the row was shown under.
+ */
+function staysWhereShown(shown: StagedBookRow, now: PlannedRow): boolean {
+  if (now.kind === 'quarter' && now.holders.length > 1) return everyVehicleShown(shown, now);
+  const before = heldBy(shown.payload.links);
+  if (before.length === 0) return now.title === shown.payload.title;
+  const after = heldBy(now.links);
+  return after.length > 0 && after.every((id) => before.includes(id));
+}
+
+/** The investments and fund accounts on record that a row is linked to. */
+const heldBy = (links: readonly BookLink[]): string[] =>
+  links.flatMap(({ party, recordId }) =>
+    (party === 'investment' || party === 'commitment') && recordId !== null ? [recordId] : [],
+  );
+
 /** A company quarter goes to every vehicle that holds it: to none the person was not shown. */
 function everyVehicleShown(shown: StagedBookRow, now: PlannedRow): boolean {
-  if (now.holders.length < 2) return true;
   const names = new Set(
     shown.payload.links.flatMap((link) =>
       link.party === 'vehicle' ? [link.recordName ?? link.name] : [],

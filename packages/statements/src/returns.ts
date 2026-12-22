@@ -55,12 +55,19 @@ export function readReturns(strips: readonly Strip[], draft: Draft, ofWhole = fa
   );
   if (gross !== null && 'gross_irr' in figures) figures.gross_irr = gross.figure;
   const chosen = MULTIPLES.map((key) => {
-    const answer = choose(candidates(key, ['multiple', 'plain']), 'multiple');
+    const answer = choose(
+      candidates(key, ['multiple', 'plain']).filter(({ fact }) => isMultiple(fact)),
+      'multiple',
+    );
     if (answer !== null) figures[key] = answer.figure;
     return answer?.fact ?? null;
   });
   checkMultiples(chosen, draft);
 }
+
+/** A hundred times what was paid in and more is an amount that stands under another's name. */
+const isMultiple = ({ kind, value }: Fact): boolean =>
+  kind === 'multiple' || !/^-?\d{3}/.test(value ?? '');
 
 /** What was paid out and what is left, each over what was paid in, make the whole multiple. */
 function checkMultiples([tvpi, dpi, rvpi]: readonly (Fact | null)[], draft: Draft): void {
@@ -102,6 +109,8 @@ function roomOf({ value, amount }: ReadFigure): DecimalValue {
 export function holdToAmounts(
   keys: { called: string; distributed: string; left: string },
   draft: Draft,
+  /** Those whose lines say no time: where a multiple does not come out, they are the ones to doubt. */
+  silent: readonly string[] = [],
 ): string[] {
   const { figures } = draft;
   const [called, distributed, left] = [keys.called, keys.distributed, keys.left].map((key) => {
@@ -139,12 +148,17 @@ export function holdToAmounts(
       },
     ];
   });
-  if (made.length === 0) return [];
-  const odd = made.filter(({ agrees }) => !agrees);
+  const untimed = made
+    .filter(({ agrees }) => !agrees)
+    .flatMap(({ used }) => used.filter((key) => silent.includes(key)));
+  doubt(draft, [...new Set(untimed)], NOT_SINCE);
+  const told = made.filter(({ used }) => !used.some((key) => untimed.includes(key)));
+  if (told.length === 0) return untimed;
+  const odd = told.filter(({ agrees }) => !agrees);
   draft.checks.push({
     name: 'Multiples from the amounts',
     agrees: odd.length === 0,
-    says: `${(odd.length === 0 ? made : odd).map(({ says }) => says).join('; ')}.`,
+    says: `${(odd.length === 0 ? told : odd).map(({ says }) => says).join('; ')}.`,
   });
   if (odd.length > 0)
     doubt(
@@ -152,5 +166,8 @@ export function holdToAmounts(
       [...new Set(odd.flatMap(({ used }) => used))],
       'The amounts do not make the multiple the paper prints.',
     );
-  return odd.length > 0 ? [] : made.flatMap(({ used }) => used);
+  return [...untimed, ...(odd.length > 0 ? [] : told.flatMap(({ used }) => used))];
 }
+
+const NOT_SINCE =
+  'The paper does not say whether it is for the period or since inception, and the multiples it prints do not come out with it.';

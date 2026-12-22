@@ -17,7 +17,7 @@ import type {
   BookUploadBody,
 } from '@pb/contracts';
 import { api, ApiError } from '../../api/client.js';
-import { post } from '../../app/mutations.js';
+import { describeActionError, post } from '../../app/mutations.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
@@ -39,12 +39,66 @@ export const commandBook = (id: string, body: BookCommandBody): Promise<BookFile
 export const enterRecord = (body: BookEntryBody): Promise<BookFile> =>
   post('/api/v1/book/entries', bookFile, body);
 
+/**
+ * Asked for even when the browser says that there is no connection. The query library would wait
+ * for one and say nothing; this way the page says at once that nothing answers, and asks again by
+ * itself when the connection is back.
+ */
+export const ASKED_AT_ONCE = { networkMode: 'always', refetchOnReconnect: true } as const;
+
+const askBookFile = (id: string): Promise<BookFile> =>
+  api(`/api/v1/book/files/${encodeURIComponent(id)}`, bookFile);
+
 export function bookFileQuery(id: string) {
   return queryOptions({
+    ...ASKED_AT_ONCE,
     queryKey: ['book-file', id],
-    queryFn: () => api(`/api/v1/book/files/${encodeURIComponent(id)}`, bookFile),
+    queryFn: () => askBookFile(id),
     retry: retryUnlessUnavailable,
   });
+}
+
+/**
+ * Whether the portal said no, and so did nothing. A failure on the way, or no answer at all, says
+ * nothing of that: what was asked may have been done.
+ */
+export const isRefused = (error: unknown): boolean =>
+  error instanceof ApiError && error.status < 500;
+
+/** No answer came back, and there is no asking what became of it. */
+export class OutcomeUnknownError extends Error {
+  constructor() {
+    super(
+      'No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.',
+    );
+    this.name = 'OutcomeUnknownError';
+  }
+}
+
+/** What a person is told when what they asked for was not done: how it stands, then why. */
+export const whyNotDone = (error: unknown, stands: string): string =>
+  error instanceof OutcomeUnknownError ? error.message : `${stands} ${describeActionError(error)}`;
+
+const standings = (file: Pick<BookFile, 'rows'>): string =>
+  JSON.stringify(file.rows.map(({ id, status }) => [id, status]));
+
+/**
+ * Adds or turns down rows of a file taken in. When the answer is lost it may have been done all the
+ * same, so the file itself is asked: "Nothing was added" is only said when nothing was.
+ */
+export async function commandFile(
+  file: Pick<BookFile, 'id' | 'rows'>,
+  body: BookCommandBody,
+): Promise<BookFile> {
+  try {
+    return await commandBook(file.id, body);
+  } catch (error) {
+    if (isRefused(error)) throw error;
+    const now = await askBookFile(file.id).catch(() => null);
+    if (now === null) throw new OutcomeUnknownError();
+    if (standings(now) === standings(file)) throw error;
+    return now;
+  }
 }
 
 /**
@@ -58,6 +112,7 @@ const takenInPage = z.object({
 export type TakenInFile = z.infer<typeof takenInPage>['items'][number];
 
 export const takenInQuery = queryOptions({
+  ...ASKED_AT_ONCE,
   queryKey: ['intake-files', 'book'],
   queryFn: () => api(`/api/v1/intake/files?limit=${LIST_LIMIT}&source=book`, takenInPage),
   retry: retryUnlessUnavailable,
@@ -79,6 +134,7 @@ export const RECORDS_SHOWN = 100;
 /** What is on record of a kind, by name, page by page. */
 export function recordsQuery(kind: BookKind, q: string) {
   return infiniteQueryOptions({
+    ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'list', q],
     queryFn: ({ pageParam }) => api(recordsPath(kind, q, pageParam, RECORDS_SHOWN), bookRecordList),
     initialPageParam: null as string | null,
@@ -90,6 +146,7 @@ export function recordsQuery(kind: BookKind, q: string) {
 /** Whether anything of a kind is on record. */
 export function anyRecordQuery(kind: BookKind) {
   return queryOptions({
+    ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'any'],
     queryFn: async () =>
       (await api(recordsPath(kind, '', null, 1), bookRecordList)).items.length > 0,
@@ -119,6 +176,7 @@ export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]>
 /** Every record of a kind: the count on the Records page, the names a form suggests, the download. */
 export function everyRecordQuery(kind: BookKind) {
   return queryOptions({
+    ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'all'],
     queryFn: () => everyRecord(kind),
     retry: retryUnlessUnavailable,
@@ -131,6 +189,7 @@ export function everyRecordQuery(kind: BookKind) {
  */
 export function oneRecordQuery(kind: BookKind, id: string, name: string) {
   return queryOptions({
+    ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'one', id],
     queryFn: async () => (await everyRecord(kind, name)).find((one) => one.id === id) ?? null,
     retry: retryUnlessUnavailable,
@@ -146,29 +205,43 @@ export function useBookWrite<V, R>(
 ): UseMutationResult<R, Error, V> {
   const queryClient = useQueryClient();
   return useMutation({
+    networkMode: 'always',
     mutationFn: write,
-    // Not awaited: the result is said at once, and the lists follow.
-    onSettled: () => void queryClient.invalidateQueries(),
+    // Not awaited: the result is said at once, and the lists follow. When nothing answers they
+    // would fail as well, and take down the page with the form on it and all that was typed: they
+    // are asked for the next time they are looked at.
+    onSettled: (_result, error) =>
+      void queryClient.invalidateQueries({
+        refetchType: error === null || isRefused(error) ? 'active' : 'none',
+      }),
   });
 }
 
+/** Keeps one record from a form. When no answer comes back, nobody knows whether it was kept. */
 export const useEnterRecord = (): UseMutationResult<BookFile, Error, BookEntryBody> =>
-  useBookWrite(enterRecord);
+  useBookWrite(async (body: BookEntryBody) => {
+    try {
+      return await enterRecord(body);
+    } catch (error) {
+      throw isRefused(error) ? error : new OutcomeUnknownError();
+    }
+  });
 
 /** Whether a write was refused only because it did not say why: a value that is locked would change. */
 export const wantsReason = (error: unknown): boolean =>
   error instanceof ApiError && (error.problem?.errors ?? []).some((one) => one.path === 'reason');
 
 export interface FileCommand {
-  id: string;
+  /** The file as the person sees it. */
+  file: Pick<BookFile, 'id' | 'rows'>;
   body: BookCommandBody;
 }
 /** The answer is the file as it now stands, so its page shows it at once and offers nothing twice. */
 export function useFileCommand(): UseMutationResult<BookFile, Error, FileCommand> {
   const queryClient = useQueryClient();
-  return useBookWrite(async ({ id, body }: FileCommand) => {
-    const file = await commandBook(id, body);
-    queryClient.setQueryData(bookFileQuery(id).queryKey, file);
-    return file;
+  return useBookWrite(async ({ file, body }: FileCommand) => {
+    const now = await commandFile(file, body);
+    queryClient.setQueryData(bookFileQuery(file.id).queryKey, now);
+    return now;
   });
 }

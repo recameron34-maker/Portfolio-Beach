@@ -94,6 +94,7 @@ say({ when: 'opening' }, [
   'start of quarter',
   'start of year',
   'brought forward',
+  'forward',
   'b/f',
   'bf',
   'bop',
@@ -133,6 +134,7 @@ say({ when: 'opening', prior: 'period' }, [
   'prior quarter',
   'previous quarter',
   'last quarter',
+  'last period',
   'prior',
   'previous',
   'previously',
@@ -204,6 +206,7 @@ say({ when: 'to_date' }, [
   'cumulative since inception',
   'aggregate',
   'life to date',
+  'ltd',
   'lifetime',
   'inception',
   'from inception',
@@ -663,13 +666,20 @@ const withoutAmounts = (text: string): string =>
     sign.length === 1 || CURRENCY_CODES.has(sign) ? ' ' : amount,
   );
 
+/** What leads from a name to its day: "Amount due by July 15, 2026", "payable on or before 15 July 2026". */
+const TO_A_DAY = /\b(?:by|on or (?:before|about|around)|(?:no|not) later than)[ :]*$/i;
+
 /** A label taken apart: its name, and what its other words say about it. */
 export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
   const note = moneyNote(text);
   const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
-  const undated = withoutAmounts(withoutDates(plain, placesOf(dates, period)));
+  const places = placesOf(dates, period).map(({ from, end }) => {
+    const lead = TO_A_DAY.exec(plain.slice(0, from))?.[0].length ?? 0;
+    return { from: from - lead, end };
+  });
+  const undated = withoutAmounts(withoutDates(plain, places));
   const words = plainWords(undated);
   const known = nameIn(words, vocabulary);
   const part = known === null ? partIn(undated, vocabulary) : null;

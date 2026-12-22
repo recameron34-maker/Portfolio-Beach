@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { problemDetails } from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
+import { settlementRuleOf } from '../capital/settlement.js';
 import {
   configDecimal,
   configInteger,
@@ -153,6 +154,12 @@ describe('the Phase 3 control settings in config (decision 0013)', () => {
     expect(configInteger(capital.wireChangeHoldDays, 'capitalActivity.wireChangeHoldDays')).toBe(
       30,
     );
+    // Which payment on record answers a notice (docs/18 section 3, decision 0041 D14).
+    expect(settlementRuleOf(definitions)).toEqual({ daysAfterDue: 45, clearDays: 7 });
+    for (const missing of ['settlementDaysAfterDue', 'settlementClearDays'])
+      expect(() =>
+        settlementRuleOf({ capitalActivity: { ...capital, [missing]: undefined } }),
+      ).toThrow(`capitalActivity.${missing}`);
   });
 
   it('definitions.json gives an aging in days for every live pipeline stage, and only those', () => {

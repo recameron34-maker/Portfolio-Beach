@@ -301,6 +301,32 @@ describe('a capital call', () => {
     },
   );
 
+  it.each([
+    'Amount due July 15, 2026',
+    'Total amount due on July 15, 2026',
+    'TOTAL DUE BY JULY 15, 2026',
+    'Capital call payable by 15 July 2026',
+  ])('reads the amount and its day from "%s"', async (label) => {
+    const read = await told([
+      slipOf(
+        ['Capital Call Notice', 'Investor: Sample Beach Co-Invest I, L.P.'],
+        [
+          ['Investments', '$400,000'],
+          ['Management fees', '$100,000'],
+          [label, '$500,000'],
+          ['Capital call, April 15, 2026', '$300,000'],
+        ],
+      ),
+    ]);
+    expect(read.figures.slice(0, 2)).toEqual([
+      `due_date = 2026-07-15 DATE, p1 "${label}"`,
+      `amount = 500000 USD, p1 "${label} $500,000"`,
+    ]);
+    expect(read.checks).toEqual([
+      'yes Parts of the call: 400,000 for investments + 100,000 for management fees = 500,000, as the amount says.',
+    ]);
+  });
+
   describe('that gives the whole call and our part of it in one column', () => {
     const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
       slipOf(['Capital Call Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
@@ -442,6 +468,45 @@ describe('a capital call', () => {
         `total_commitment ?= 5000000 USD, p1 "Commitment $5,000,000". ${why}`,
       ]);
     });
+  });
+
+  it.each(['Notice date: July 1, 2026', 'Date: July 1, 2026', 'Dated: July 1, 2026'])(
+    'takes the day beside "%s" for no day the money is due',
+    async (written) => {
+      const { figures } = await told([
+        page((p) => {
+          p.text('Capital Call Notice', { size: 14, leading: 20 });
+          p.text('Example Growth Partners III, L.P.');
+          p.text('Investor: Sample Beach Co-Invest I, L.P.');
+          p.text(written);
+          p.text('Due date: July 15, 2026', { leading: 24 });
+          p.row('Amount due', '$100,000');
+        }),
+      ]);
+      expect(figures).toEqual([
+        `notice_date = 2026-07-01 DATE, p1 "${written}"`,
+        'due_date = 2026-07-15 DATE, p1 "Due date: July 15, 2026"',
+        'amount = 100000 USD, p1 "Amount due $100,000"',
+      ]);
+    },
+  );
+
+  it('is not sure of the parts of a call when another page has a call that nothing parts from it', async () => {
+    const one = (investments: string, total: string): PaperPage =>
+      page((p) => {
+        p.text('Capital Call Notice', { size: 14, leading: 20 });
+        p.text('Example Growth Partners III, L.P.', { leading: 24 });
+        p.row('Investments', investments);
+        p.row('Management fees', '10,000');
+        p.row('Total amount due', total);
+      });
+    const { figures } = await told([one('$90,000', '$100,000'), one('$190,000', '$200,000')]);
+    const why = 'Page 2 has another amount, and nothing says which of the two is ours.';
+    expect(figures).toEqual([
+      'amount ?= 100000 USD, p1 "Total amount due $100,000". The paper also has "Total amount due $200,000" on page 2.',
+      `investments ?= 90000 USD, p1 "Investments $90,000". ${why}`,
+      `management_fees ?= 10000 USD, p1 "Management fees 10,000". ${why}`,
+    ]);
   });
 
   it('says by how much the parts miss the amount, and that the days are the wrong way round', async () => {
@@ -640,10 +705,31 @@ describe('a distribution', () => {
     ]);
   });
 
-  it('takes capital that may be called again for a line of its own where the sum needs it', async () => {
-    const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
-      slipOf(['Distribution Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
+  const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
+    slipOf(['Distribution Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
+  ];
+
+  it('answers a gross amount only where the parts prove that nothing is taken off', async () => {
+    const parts: [string, string][] = [
+      ['Return of capital', '$400,000'],
+      ['Realized gain', '$100,000'],
     ];
+    const whole = await told(slip([...parts, ['Gross distribution', '$500,000']]));
+    expect(whole.figures[0]).toBe('amount = 500000 USD, p1 "Gross distribution $500,000"');
+    expect(whole.checks).toEqual([
+      'yes Parts of the payment: 400,000 of capital returned + 100,000 of gain = 500,000, as the amount says.',
+    ]);
+    const GROSS =
+      'The paper gives an amount before what is taken off, and not what is paid in the end.';
+    const less = await told(
+      slip([...parts, ['Gross distribution', '$500,000'], ['Withholding tax', '$(20,000)']]),
+    );
+    expect(less.figures[0]).toBe(`amount: none, p1 "Gross distribution $500,000". ${GROSS}`);
+    const sale = await told(slip([...parts, ['Sale proceeds', '$12,000,000']]));
+    expect(sale.figures[0]).toBe(`amount: none, p1 "Sale proceeds $12,000,000". ${GROSS}`);
+  });
+
+  it('takes capital that may be called again for a line of its own where the sum needs it', async () => {
     const apart = await told(
       slip([
         ['Recallable return of capital', '$100,000'],

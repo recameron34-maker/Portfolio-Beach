@@ -7,6 +7,7 @@ import {
   IDEMPOTENCY_KEY_REUSE,
   IF_MATCH_ISSUE,
   capitalNoticeRow,
+  documentAddResult,
   documentDetail,
   documentIndexResult,
   expectedDocumentGenerateResult,
@@ -20,10 +21,13 @@ import {
   valuationRow,
 } from '@pb/contracts';
 import type {
-  CapitalNoticeCommand,
+  CapitalNoticeCommandBody,
   CapitalNoticeRow,
+  DocumentAddBody,
+  DocumentAddResult,
   DocumentCommandBody,
   DocumentDetail,
+  DocumentFacts,
   DocumentIndexResult,
   ExpectedDocumentGenerateBody,
   ExpectedDocumentGenerateResult,
@@ -44,8 +48,10 @@ import type {
 import type { z as zod } from 'zod';
 import { api, ApiError } from '../api/client.js';
 import { MACHINES } from '@pb/workflows';
+import { base64Of, bytesOf } from '../lib/file-bytes.js';
 import { commandLabel, humanizeState } from '../lib/states.js';
 import { withoutReferences } from '../lib/references.js';
+import { whyFailed } from '../lib/unavailable.js';
 
 /**
  * Workflow writes (docs/18). The API serves them (packages/contracts/src/routes-controls.ts); the
@@ -88,7 +94,7 @@ export function postValuationCommand(
 
 export function postCapitalNoticeCommand(
   id: string,
-  body: CommandBody<CapitalNoticeCommand>,
+  body: CapitalNoticeCommandBody,
 ): Promise<CapitalNoticeRow> {
   return post(`/api/v1/capital-notices/${encodeURIComponent(id)}/commands`, capitalNoticeRow, body);
 }
@@ -314,8 +320,7 @@ export function describeActionError(
   error: unknown,
   label?: (path: string) => string | null,
 ): string {
-  if (!(error instanceof ApiError))
-    return error instanceof Error ? error.message : 'The action failed.';
+  if (!(error instanceof ApiError)) return whyFailed(error) ?? 'The action failed.';
   const { problem } = error;
   if (error.code === IDEMPOTENCY_KEY_IN_PROGRESS.code) return STILL_RUNNING;
   if (error.code === IDEMPOTENCY_KEY_REUSE.code) return KEY_REUSED;
@@ -426,15 +431,19 @@ export function useCreateValuation(): UseMutationResult<ValuationRow, Error, Val
   });
 }
 
+export interface NoticeCommandVariables {
+  id: string;
+  body: CapitalNoticeCommandBody;
+}
+
 export function useCapitalNoticeCommand(): UseMutationResult<
   CapitalNoticeRow,
   Error,
-  CommandVariables<CapitalNoticeCommand>
+  NoticeCommandVariables
 > {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: CommandVariables<CapitalNoticeCommand>) =>
-      postCapitalNoticeCommand(id, body),
+    mutationFn: ({ id, body }: NoticeCommandVariables) => postCapitalNoticeCommand(id, body),
     onSuccess: () => invalidate(queryClient, NOTICE_KEYS),
   });
 }
@@ -478,6 +487,14 @@ export function postIndexDocuments(): Promise<DocumentIndexResult> {
   return post('/api/v1/documents/index', documentIndexResult);
 }
 
+/**
+ * POST /api/v1/documents: keep a file as a document (deal team, operations), with what the person
+ * says it is. The same content is the same document, so adding it again answers the one on record.
+ */
+export function postDocument(body: DocumentAddBody): Promise<DocumentAddResult> {
+  return post('/api/v1/documents', documentAddResult, body);
+}
+
 /** POST /api/v1/documents/{id}/commands: classify a NeedsReview document by hand (deal team, operations); audited. */
 export function postDocumentCommand(
   id: string,
@@ -513,6 +530,24 @@ export function useIndexDocuments(): UseMutationResult<DocumentIndexResult, Erro
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => postIndexDocuments(),
+    onSuccess: () => invalidate(queryClient, DOCUMENT_KEYS),
+  });
+}
+
+/** Keeps a file as a document. Its bytes are read only when it is sent, so nothing holds them. */
+export function useAddDocument(): UseMutationResult<
+  DocumentAddResult,
+  Error,
+  { file: File; filedAs?: DocumentFacts | undefined }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ file, filedAs }) =>
+      postDocument({
+        fileName: file.name,
+        contentBase64: base64Of(await bytesOf(file)),
+        ...(filedAs === undefined ? {} : { filedAs }),
+      }),
     onSuccess: () => invalidate(queryClient, DOCUMENT_KEYS),
   });
 }

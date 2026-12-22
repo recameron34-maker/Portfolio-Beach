@@ -78,6 +78,18 @@ describe('deal workspace', () => {
     vi.restoreAllMocks();
   });
 
+  it('gives no investment date where the record has only the first day it knows of', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({ entryDate: '2025-06-30', entryDateKnown: false }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    expect(banner).toHaveTextContent('No investment date on record');
+    expect(banner).not.toHaveTextContent('Investment date June 2025');
+  });
+
   it('shows the banner, the shared tiles and every tab of the workspace', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
     renderWithQuery(<DealWorkspace />);
@@ -711,6 +723,15 @@ describe('overview tab (the one-pager body)', () => {
     expect(screen.queryByTestId('deal-tiles')).not.toBeInTheDocument();
   });
 
+  it('says that no valuation and no cash flow is on record, never a table with nothing in it', async () => {
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ valuations: [], cashFlows: [] })) });
+    renderWithQuery(<InvestmentDetailPage />);
+    expect(await screen.findByText('No cash flows on record')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Cash flows' })).not.toBeInTheDocument();
+    expect(screen.getByText('No valuation on record')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Valuations' })).not.toBeInTheDocument();
+  });
+
   it('shows a fund position with its fund, manager and strategy, and no company or loan section', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(fundDetailFixture()) });
     renderWithQuery(<InvestmentDetailPage />);
@@ -754,6 +775,30 @@ describe('overview tab (the one-pager body)', () => {
     ).toEqual(['Sponsor', 'Sponsor fund', 'Sector', 'Geography', 'Investment number']);
     expect(screen.getByRole('table', { name: 'Financial performance' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
+  });
+
+  it('says why growth is not calculable when the quarter a year earlier is not on record', async () => {
+    const { operating } = dealDetailFixture();
+    if (operating === null) throw new Error('the fixture has figures');
+    const why =
+      'Year on year growth is not calculable: the same quarter a year earlier is not on record.';
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          operating: { ...operating, revenueYoy: null, ebitdaYoy: null, priorYear: null },
+        }),
+      ),
+    });
+    renderWithQuery(<InvestmentDetailPage />);
+    const financials = await screen.findByRole('table', { name: 'Financial performance' });
+    expect(financials).toHaveTextContent('Prior year (not on record)');
+    expect(screen.getByText(why)).toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    renderWithQuery(<InvestmentDetailPage />);
+    await screen.findByRole('table', { name: 'Financial performance' });
+    expect(screen.queryByText(why)).not.toBeInTheDocument();
   });
 
   it('shows the credit terms in place of financial performance for a credit position', async () => {

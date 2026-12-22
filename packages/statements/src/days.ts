@@ -32,9 +32,12 @@ export function readDays(sheet: Sheet, amounts: readonly Fact[], draft: Draft): 
       ? dayFigure(own)
       : dayFigure([head], 'It stands at the head of the paper without a label.');
   const due = labelled('due');
+  // "Notice date: July 1, 2026" under a title is a field, and ends no sentence of the lines over it.
+  const fields = new Set(dated.map(({ at }) => at));
+  const sentences = lines.filter(({ at, prose }) => prose || !fields.has(at));
   figures.due_date = dayFigure([
     ...(due.length > 0 ? due : dueInLabels(amounts)),
-    ...dueInProse(lines, manner).map(({ date, found }): Day => ({ date, ...found })),
+    ...dueInProse(sentences, manner).map(({ date, found }): Day => ({ date, ...found })),
   ]);
   checkOrder(draft);
 }

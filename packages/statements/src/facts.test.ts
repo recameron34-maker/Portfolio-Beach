@@ -206,6 +206,22 @@ describe('factsOf', () => {
     ]);
   });
 
+  it('leaves out what stands in a column without words beside columns of a time', async () => {
+    expect(
+      await read((p) => {
+        p.text('Amounts in USD');
+        p.row('', '', 'Q2 2026', 'Year to date');
+        p.row('Contributions', '12', '100,000', '180,000');
+        p.row('Distributions', '14', '40,000', '60,000');
+      }),
+    ).toEqual([
+      'contributions quarter 100000 USD',
+      'contributions year 180000 USD',
+      'distributions quarter 40000 USD',
+      'distributions year 60000 USD',
+    ]);
+  });
+
   it('never takes a percentage, a multiple or a plan for an amount', async () => {
     expect(
       await read((p) => {
@@ -228,6 +244,22 @@ describe('factsOf', () => {
         p.row('TVPI', '1.35x');
       }),
     ).toEqual(['net_irr 0.142 percent', 'tvpi 1.35 multiple']);
+  });
+
+  it('takes no amount of thousands for a percentage, whatever stands over it', async () => {
+    expect(
+      await read((p) => {
+        p.text('Amounts in USD');
+        p.row('', 'Total fund', '% of commitment');
+        p.row('Commitment', '425,000,000', '4.0');
+        p.row('Contributions since inception', '163,725,000', '6,549,000');
+      }),
+    ).toEqual([
+      'commitment fund 425000000 USD',
+      'commitment 0.040 percent',
+      'contributions to_date fund 163725000 USD',
+      'contributions to_date 6549000 USD',
+    ]);
   });
 
   it('takes the scale from the nearest note, above first and then below', async () => {

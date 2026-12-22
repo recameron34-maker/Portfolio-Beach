@@ -11,7 +11,6 @@ import {
   EmptyLine,
   KeyValueTable,
   PageHeader,
-  PageSkeleton,
   RowsSkeleton,
   TableWrap,
   Toolbar,
@@ -32,6 +31,7 @@ import {
   toldColumns,
   valueText,
 } from './book.js';
+import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
 import { PAUSE_MS, usePaused } from './held-files.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
@@ -215,7 +215,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
       {list.isPending ? (
         <RowsSkeleton rows={8} label={`Loading the ${lowerFirst(plural)}`} />
       ) : list.isError && !list.isFetchNextPageError ? (
-        <UnavailableState error={list.error} subject={plural} />
+        <CouldNotLoad query={list} subject={plural} />
       ) : isEmpty ? null : shown === 0 ? (
         <EmptyLine
           title={`No ${lowerFirst(label)} matches "${sought}"`}
@@ -266,7 +266,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
 function KindInAddress(): ReactNode {
   const { kind } = useParams({ from: '/app/data/records/$kind' });
   const me = useQuery(meQuery);
-  if (me.isPending) return <PageSkeleton rows={8} />;
+  if (me.data === undefined) return <UntilKnown me={me} rows={8} />;
   if (!isBookKind(kind))
     return (
       <>
@@ -277,7 +277,7 @@ function KindInAddress(): ReactNode {
         </p>
       </>
     );
-  const roles = me.data?.roles ?? [];
+  const { roles } = me.data;
   if (canUse(roles, 'records')) return <RecordList key={kind} kind={kind} roles={roles} />;
   return (
     <>

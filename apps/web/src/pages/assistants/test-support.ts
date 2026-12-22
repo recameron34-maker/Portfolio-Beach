@@ -241,6 +241,8 @@ export const clientListFixture = (over: Partial<ClientList> = {}): ClientList =>
           distributions: '1250000.00',
           nav: '10000000.00',
           grossMoic: '1.5',
+          positions: 2,
+          coverage: null,
         },
         {
           vehicleId: uuid(12),
@@ -254,6 +256,8 @@ export const clientListFixture = (over: Partial<ClientList> = {}): ClientList =>
           distributions: null,
           nav: null,
           grossMoic: null,
+          positions: 0,
+          coverage: null,
         },
       ],
       // The credit vehicle's share is not calculable yet, so neither is any total but the commitment.
@@ -277,9 +281,11 @@ export const auditPageFixture = (over: Partial<AuditPage> = {}): AuditPage => ({
       at: '2025-06-30T12:00:00.000Z',
       actorName: 'Admin One',
       actorType: 'user',
-      action: 'flag.update',
+      action: 'feature_flag.set',
       entity: 'ops.feature_flag',
       entityId: null,
+      record: null,
+      changes: [],
       reason: 'Enable the assistant for the demo',
       requestId: 'req-0042',
     },
@@ -288,9 +294,11 @@ export const auditPageFixture = (over: Partial<AuditPage> = {}): AuditPage => ({
       at: '2025-06-29T08:15:30.000Z',
       actorName: null,
       actorType: 'system',
-      action: 'seed.load',
-      entity: 'core.investment',
+      action: 'closing_item.receive',
+      entity: 'deal.closing_item',
       entityId: uuid(31),
+      record: null,
+      changes: [],
       reason: null,
       requestId: null,
     },
@@ -416,6 +424,8 @@ export const analyticsFixture = (over: Partial<AnalyticsSummary> = {}): Analytic
         invested: '20000000.00',
         nav: '30000000.00',
         navShare: '0.75',
+        withoutValue: 0,
+        withoutPayments: 0,
       },
       {
         key: 'sector.software',
@@ -424,6 +434,8 @@ export const analyticsFixture = (over: Partial<AnalyticsSummary> = {}): Analytic
         invested: '10000000.00',
         nav: '10000000.00',
         navShare: '0.25',
+        withoutValue: 0,
+        withoutPayments: 0,
       },
     ],
     geography: [],
@@ -447,6 +459,9 @@ export const analyticsFixture = (over: Partial<AnalyticsSummary> = {}): Analytic
       nav: '11200000.00',
       navShare: '0.28',
       grossMoic: '1.6',
+      invested: '10000000.00',
+      distributions: '4800000.00',
+      payments: 'dated',
     },
     {
       id: uuid(32),
@@ -456,15 +471,22 @@ export const analyticsFixture = (over: Partial<AnalyticsSummary> = {}): Analytic
       nav: '7360000.00',
       navShare: '0.184',
       grossMoic: '1.1',
+      invested: '8000000.00',
+      distributions: '1440000.00',
+      payments: 'dated',
     },
   ],
   calcVersion: '0.1.0',
   ...over,
 });
 
+/** The quarter that is due on AS_OF, from 75 days after it ended. */
+const QUARTER_DUE = { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 };
+
 export const watchlistFixture = (over: Partial<Watchlist> = {}): Watchlist => ({
   asOf: AS_OF,
   thresholds: { netDebtToEbitdaMax: 6 },
+  due: { valuation: QUARTER_DUE, financials: QUARTER_DUE },
   items: [
     {
       investmentId: uuid(32),
@@ -481,17 +503,18 @@ export const watchlistFixture = (over: Partial<Watchlist> = {}): Watchlist => ({
           threshold: '0.2',
         },
         {
-          code: 'missing_prior_year',
+          code: 'late_financials',
           severity: 'watch',
           message:
-            'No approved quarter one year before 2025-06-30 (within 7 days), so year-on-year growth is not calculable',
+            'The figures for Mar 31, 2025 have been due since Jun 14, 2025, 75 days after the quarter ended; the newest approved ones are for Dec 31, 2024',
           value: null,
           threshold: null,
         },
       ],
     },
   ],
-  counts: { watch: 0, bad: 1, clear: 2 },
+  withoutFigures: [],
+  counts: { watch: 0, bad: 1, clear: 2, unknown: 0 },
   calcVersion: '0.1.0',
   ...over,
 });
@@ -506,6 +529,7 @@ export const capitalNoticesFixture = (
   nextCursor: null,
   asOf: AS_OF,
   attention: [notice()],
+  toConfirm: [],
   alertDaysBeforeDue: 3,
   ...over,
 });

@@ -53,6 +53,10 @@ function asPart(fact: Fact): Fact {
   return isPart ? { ...fact, name: UNKNOWN, across: false, account: null } : fact;
 }
 
+/** "Amount due by July 15, 2026" is this payment, and "Capital call, April 15, 2026" is one of a list. */
+const isDue = ({ name, label }: Fact): boolean =>
+  name.concept === 'amount' && /\b(?:due|payable)\b/i.test(label.text);
+
 /** "Commitment status after this distribution": a title that says it of every balance under it. */
 const AFTER =
   /(?<!\bnot )\b(?:after(?: giving effect to)?|following|including|inclusive of|reflecting|as a result of|post)[- ](?:this|the|current|the current|present)[- ](?:capital |cash )?(?:call|drawdown|distribution|notice|transaction|contribution|payment)\b/i;
@@ -81,13 +85,13 @@ export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
   const { label } = sheet;
   const leads = leadsOf(sheet);
   // "Prior contributions" and "Capital previously called" are what was called before this notice.
-  const callIn = ({ call, when }: Label): Label['call'] =>
+  const callIn = ({ call, when }: Pick<Label, 'call' | 'when'>): Label['call'] =>
     call ?? (when === 'opening' ? 'before' : null);
   const stageOf = (
     { label: own, heading, section, name, span }: Fact,
     lead: string | null = null,
   ): Stated['stage'] => {
-    const call = callIn(own) ?? callIn(label(heading.text));
+    const call = callIn(own) ?? callIn(heading);
     if (call !== null) return call === 'this' ? null : call;
     if (!isStock(name.concept) && span !== 'to_date') return null;
     return stageOver(section.texts) ?? stageOver([lead ?? '']);
@@ -108,7 +112,9 @@ export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
   const bank = bankLines(sheet.lines);
   return [...tabled, ...written].filter(
     ({ fact }) =>
-      fact.kind === 'plain' && !fact.single && !(fact.name === UNKNOWN && bank.has(fact.at)),
+      fact.kind === 'plain' &&
+      (!fact.single || isDue(fact)) &&
+      !(fact.name === UNKNOWN && bank.has(fact.at)),
   );
 }
 

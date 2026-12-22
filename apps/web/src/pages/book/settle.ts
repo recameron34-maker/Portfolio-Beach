@@ -1,7 +1,7 @@
 import type { BookChoices, BookReading } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { saidAnswer } from './answers.js';
-import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems } from './book.js';
+import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems, RECORD_LACKED } from './book.js';
 import type { NameItem, SettleItem } from './book.js';
 import { isColumnSaid, saidColumn, saidKind, saidName } from './choices.js';
 
@@ -49,24 +49,25 @@ function saidOfName(reading: BookReading, { party, name }: NameItem): string | u
 
 /**
  * The questions a file has asked that still stand, and those answered. One that another answer made
- * needless is gone. `settled` is whether the reading holds every answer: until it does, an answer
- * counts, and once it does, a question asked again was not answered by it.
+ * needless is gone. `readWith` is what had been said when the file was read so: an answer given
+ * since counts until it is read, one taken back since is asked for again at once, and a question
+ * that is asked although its answer was read was not settled by it.
  */
 export function questionsNow(
   asked: readonly SettleItem[],
   choices: BookChoices,
   reading: BookReading,
-  settled: boolean,
+  readWith: BookChoices,
 ): QuestionNow[] {
   const open = new Set(askedBy(reading).map((item) => item.key));
   const read = new Set(reading.sheets.filter((sheet) => sheet.use).map((sheet) => sheet.name));
   return asked.flatMap((item): QuestionNow[] => {
     const said = isSaid(item, choices);
     if (item.is === 'need' && !read.has(item.sheet)) return [];
-    if (!open.has(item.key) && !said) return [];
+    if (!open.has(item.key) && !said && !isSaid(item, readWith)) return [];
     // A sheet left out is settled, whatever the reader still makes of it.
     const leftOut = item.is === 'kind' && isSheetLeftOut(choices, item.sheet);
-    const again = said && settled && open.has(item.key);
+    const again = said && readWith === choices && open.has(item.key);
     const notTaken = again && item.is === 'name' ? saidOfName(reading, item) : undefined;
     return [
       {
@@ -92,14 +93,12 @@ export interface ProblemReason {
   help: Help;
 }
 
-/** The codes no correction in the file helps against. */
-const HELP: Readonly<Record<string, Help>> = {
-  no_investment: 'record',
-  no_commitment: 'record',
-  // The book holds one currency for now, and does not take in every kind of record yet.
-  currency: 'nothing',
-  kind: 'nothing',
-};
+/** The book holds one currency for now, and does not take in every kind of record yet. */
+const NOT_TAKEN_YET: ReadonlySet<string> = new Set(['currency', 'kind']);
+
+/** What helps, by the code of what is wrong. */
+const helpOf = (code: string): Help =>
+  Object.hasOwn(RECORD_LACKED, code) ? 'record' : NOT_TAKEN_YET.has(code) ? 'nothing' : 'file';
 
 /**
  * Why rows cannot be added, the reason that holds most of them first. The same thing on two
@@ -116,6 +115,6 @@ export function problemReasons(reading: BookReading): ProblemReason[] {
     }
   });
   return [...reasons.values()]
-    .map(({ code, words, rows }) => ({ words, rows: rows.size, help: HELP[code] ?? 'file' }))
+    .map(({ code, words, rows }) => ({ words, rows: rows.size, help: helpOf(code) }))
     .sort((a, b) => b.rows - a.rows);
 }

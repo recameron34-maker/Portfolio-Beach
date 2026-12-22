@@ -222,6 +222,18 @@ export function ErrorState({
   );
 }
 
+/** At an address no page has, inside the frame: a mistyped or an outdated one. */
+export function PageNotFound(): ReactNode {
+  return (
+    <Card testId="page-not-found">
+      <SectionHeader>There is no page at this address</SectionHeader>
+      <p>
+        It may have been mistyped, or be from an earlier version. <Link to="/">Go to Home</Link>
+      </p>
+    </Card>
+  );
+}
+
 /** In place of a page that fails, inside the frame. */
 export function PageFailed(): ReactNode {
   return (

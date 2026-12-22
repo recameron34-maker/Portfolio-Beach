@@ -41,6 +41,7 @@ import {
 } from '../../../lib/format.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
+import { WayToCite } from '../WayToCite.js';
 import { reportPackageQuery } from './api.js';
 import { DistributionCard } from './Distributions.js';
 import { KeptFiles } from './KeptFiles.js';
@@ -714,7 +715,7 @@ function ExplanationsCard({
         <>
           <p className="pb-meta pb-pkg-note">
             {content.priorRelease === null
-              ? 'No earlier package was released to this client on this basis, so there is nothing to tie to.'
+              ? 'No package of an earlier quarter was released to this client on this basis, so there is nothing to tie to.'
               : 'Each begin NAV is tied to the end NAV of the last package released to this client on this basis. A difference needs an explanation.'}
           </p>
           {rows.length > 0 ? null : content.priorRelease === null ? null : (
@@ -904,6 +905,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
         </p>
       ) : null}
       <ActionStatus latest={log.latest} testId="package-action-status" id={statusId} />
+      <WayToCite latest={log.latest} then="generate the package again" />
       <ReleaseGateCard
         detail={detail}
         canStart={(me.data?.roles ?? []).some((role) => START_ROLES.includes(role))}

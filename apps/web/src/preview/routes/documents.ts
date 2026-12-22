@@ -775,19 +775,19 @@ export const indexDocumentsRoute = defineSimRoute({
 
 /* ---- The lists, the detail and the pages ---- */
 
-/** The words of a text as `plainto_tsquery('simple')` would see them: lower case, split on anything that is not a letter or a digit. */
+/** The words of a text as the database's `simple` search sees them: lower case, split on anything that is not a letter or a digit. */
 const wordsOf = (text: string): string[] =>
   text
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== '');
 
-/** Every word of the query must be a word of the title, the file name or the text excerpt (the API's search_text). */
+/** Every word of the query must begin a word of the title, the file name or the text excerpt (the API's search_text). */
 function matchesQuery(doc: SimDocument, q: string): boolean {
   const wanted = wordsOf(q);
-  if (wanted.length === 0) return true;
-  const words = new Set(wordsOf(`${doc.title} ${doc.fileName} ${doc.textExcerpt ?? ''}`));
-  return wanted.every((w) => words.has(w));
+  if (wanted.length === 0) return false;
+  const words = wordsOf(`${doc.title} ${doc.fileName} ${doc.textExcerpt ?? ''}`);
+  return wanted.every((w) => words.some((word) => word.startsWith(w)));
 }
 
 function documentPageOf(

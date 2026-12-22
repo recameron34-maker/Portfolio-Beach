@@ -226,7 +226,7 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
     expect(window.__pbPreviewMisses).toEqual([]);
   });
 
-  it('filters by type, status, period, investment and fund, searches whole words, and pages on a cursor', async () => {
+  it('filters by type, status, period, investment and fund, searches by how words begin, and pages on a cursor', async () => {
     const { f } = setup();
     await index(f);
     const all = await hub(f, 'deal.three');
@@ -248,11 +248,15 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
     expect(ofInvestment.every((d) => d.investmentId === inv?.investmentId)).toBe(true);
     const ofFund = await hub(f, 'deal.three', `&sponsorFundId=${inv?.sponsorFundId ?? ''}`);
     expect(ofFund.every((d) => d.sponsorFundId === inv?.sponsorFundId)).toBe(true);
-    // A search matches whole words of the title, the file name and the excerpt, every word required.
-    expect((await hub(f, 'deal.three', '&q=Quarterly%20Report')).length).toBe(
-      all.filter((d) => d.title.startsWith('Quarterly Report')).length,
+    // A search takes the words of the title, the file name and the excerpt by how they begin,
+    // every word required, as the API's does.
+    const reports = all.filter((d) => d.title.startsWith('Quarterly Report'));
+    expect((await hub(f, 'deal.three', '&q=Quarterly%20Report')).length).toBe(reports.length);
+    expect(await hub(f, 'deal.three', '&q=repo%20Quarterl')).toEqual(
+      expect.arrayContaining(reports),
     );
-    expect(await hub(f, 'deal.three', '&q=Quarterl')).toEqual([]);
+    expect(await hub(f, 'deal.three', '&q=uarterly')).toEqual([]);
+    expect(await hub(f, 'deal.three', '&q=...')).toEqual([]);
     // Newest first, then a cursor to the rest.
     const page1 = await send(f, 'deal.three', 'GET', '/api/v1/documents?limit=10');
     const first = documentPage.parse(page1.json);

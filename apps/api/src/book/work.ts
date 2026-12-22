@@ -1,11 +1,14 @@
 import type { Principal } from '@pb/adapters';
+import type { IntakeFile } from '@pb/contracts';
 import type { Tx } from '@pb/db';
+import type { SettlementRule } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import type { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { locatorOf } from './staged.js';
 import { FIGURE_KINDS } from './model.js';
+import { pageOf } from './paper.js';
 import type {
   DraftRow,
   Entity,
@@ -34,7 +37,8 @@ export interface Approval {
   audit: AuditWriter;
   /** The person who approves. */
   principal: Principal;
-  file: { id: string; source: string; fileName: string };
+  /** `documentId` is the document that keeps it, whoever may open that; null for a form and most workbooks. */
+  file: Pick<IntakeFile, 'id' | 'source' | 'fileName'> & { documentId: Text };
   /** What the person said, or the file the rows came from. */
   reason: string;
   /** What the person said, when they said anything: a figure that is locked is changed for a reason. */
@@ -44,6 +48,7 @@ export interface Approval {
   today: string;
   clientIds: readonly string[];
   suggestions: SuggestionDerivationService;
+  settlement: SettlementRule;
   rows: readonly ApprovedRow[];
 }
 
@@ -69,6 +74,8 @@ export class Work {
   readonly events: AuditEntry[] = [];
   /** The figure a row became, when it is about one: a flow, a value, a statement. */
   readonly figures = new Map<ApprovedRow, string>();
+  /** The row that wrote each record last, by the record's id. */
+  readonly writtenBy = new Map<string, ApprovedRow>();
 
   constructor(readonly approval: Approval) {
     for (const row of approval.rows) {
@@ -124,9 +131,18 @@ export class Work {
     };
   }
 
-  /** The place in the file, as the lineage column of a table keeps it. */
-  locator(row: DraftRow): string {
-    return locatorOf(this.approval.file.id, row.no);
+  /** The document, the page and the row a figure came from, as the lineage columns of a table keep them. */
+  lineage(row: DraftRow): {
+    sourceDocumentId: Text;
+    sourcePage: number | null;
+    sourceLocator: string;
+  } {
+    const { id, documentId } = this.approval.file;
+    return {
+      sourceDocumentId: documentId,
+      sourcePage: documentId === null ? null : pageOf(row.kind, row.cells),
+      sourceLocator: locatorOf(id, row.no),
+    };
   }
 
   event(
@@ -135,12 +151,14 @@ export class Work {
     entityId: string,
     row: ApprovedRow,
     details: Record<string, unknown>,
+    reason = this.approval.reason,
   ): void {
+    this.writtenBy.set(entityId, row);
     this.events.push({
       action,
       entity,
       entityId,
-      reason: this.approval.reason,
+      reason,
       details: { ...details, ...this.source(row) },
     });
   }

@@ -22,8 +22,7 @@ import { PAPER_KINDS } from './figures.js';
 import type { FigureKind, PaperKind } from './figures.js';
 import { titlesOf } from './kind.js';
 import type { Paper } from './paper.js';
-import { papersIn } from './papers.js';
-import { blankNotes, readPaper } from './read.js';
+import { blankNotes, papersIn, readPaper } from './read.js';
 import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { grouped, listed } from './say.js';
@@ -53,8 +52,8 @@ export function readBookPaper(input: BookPaperInput): BookFileReading {
   const papers = papersIn(input.paper);
   // A sheet's name is what the person's choices go by, and may have 200 letters.
   const file = input.fileName.replace(/\.[a-z0-9]{1,5}$/i, '').slice(0, 160);
-  const read = papers.map(({ pages, paper }) => {
-    const name = papers.length === 1 ? file : `${file}, ${pageWords(pages)}`;
+  const read = papers.map((paper) => {
+    const name = papers.length === 1 ? file : `${file}, ${pageWords(pagesOf(paper))}`;
     const choice = input.choices?.sheets?.find(({ sheet }) => sheet === name);
     return readOne({ ...input, name, paper, choice });
   });
@@ -64,6 +63,10 @@ export function readBookPaper(input: BookPaperInput): BookFileReading {
     findings: [],
   };
 }
+
+/** The pages a paper has in its file, in order. */
+const pagesOf = ({ lines, blankPages }: Paper): number[] =>
+  [...new Set([...lines.map(({ page }) => page), ...blankPages])].toSorted((a, b) => a - b);
 
 /** "page 3", "pages 3 to 5". The pages of a paper that is interrupted by another are listed. */
 function pageWords(pages: readonly number[]): string {

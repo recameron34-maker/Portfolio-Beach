@@ -1,12 +1,13 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose, sameFigure } from './answers.js';
+import type { Candidate } from './answers.js';
 import { meets, sumOf } from './balances.js';
 import { readDays } from './days.js';
 import { doubt, draftOf, note } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
-import { answerParts, checkParts, keysBeside, partsIn, sumOfParts } from './notice-parts.js';
+import { answerParts, checkParts, keysBeside, makes, partsIn, sumOfParts } from './notice-parts.js';
 import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
 import { listed, shownFor } from './say.js';
@@ -40,7 +41,8 @@ export function readNotice(
     answerParts(parts, draft);
     if (amount !== null) {
       checkParts(parts, amount, draft);
-      if (hasRival(amount, stated)) doubt(draft, keysBeside(parts, amount), TWO_AMOUNTS);
+      const rival = rivalOf(amount, stated);
+      if (rival !== null) doubt(draft, keysBeside(parts, amount), rival);
     }
     readStanding(stated, amount, against, draft, payment);
   }
@@ -124,14 +126,25 @@ function readAmount(
     against === null ? { gross: able, net: [] } : halves(able, stated, against.value, payment);
   // "Distribution of proceeds from Trial Cedar Holdings" is the amount where no line sums it up.
   const lines = payment ? stated.filter((one) => of('distributions')(one) && isCurrent(one)) : [];
-  const gross = own.length > 0 ? own : lines;
+  // So is "Gross distribution", where its parts come to it: nothing is taken off then.
+  const steps = stated.filter(
+    (one) => of('gross')(one) && isCurrent(one) && one.owner !== 'whole' && against === null,
+  );
+  const proven = steps.filter(({ fact }) => makes(partsIn(stated, fact, payment), fact));
+  const gross = [own, lines, proven].find((some) => some.length > 0) ?? [];
   if (against !== null) saySetOff(gross, net, against, draft, payment);
   if (gross.length === 0 && net.length > 0) return null;
   // After tax and other money kept back, what is paid is the net amount.
   const kept = against === null && gross.some(saysNet) && keepsBack(stated);
-  const candidates = ranked(gross, stated, (one) => (kept && !saysNet(one) ? 1 : 0));
+  const candidates = withoutSteps(ranked(gross, stated, (one) => (kept && !saysNet(one) ? 1 : 0)));
   const best = bestRank(candidates);
   const answer = choose(candidates);
+  const [step] = steps;
+  if (answer === null && step !== undefined)
+    draft.figures.amount = gap(
+      `The paper gives an amount before what is taken off, and not what is ${payment ? 'paid' : 'due'} in the end.`,
+      step.fact.found,
+    );
   if (answer === null) return null;
   if (best >= WHOLE) {
     draft.figures.amount = gap(OF_THE_WHOLE, answer.fact.found);
@@ -141,19 +154,33 @@ function readAmount(
   return answer.fact;
 }
 
-const TWO_AMOUNTS = 'Two columns have an amount of their own, and nothing says which is ours.';
-/** Another column with another amount, which could be ours as well as this one. */
-function hasRival(amount: Fact, stated: readonly Stated[]): boolean {
+/**
+ * "Less: this capital call 250,000-" on the way from what was left to what is left now is the
+ * amount taken off, and the line that prints it above nought is the one its parts stand with.
+ */
+function withoutSteps(candidates: readonly Candidate[]): Candidate[] {
+  const isStep = ({ fact }: Candidate): boolean => fact.value?.startsWith('-') === true;
+  const [steps, plain] = [candidates.filter(isStep), candidates.filter((one) => !isStep(one))];
+  const same = (a: Candidate) => (b: Candidate) => sameFigure(a.fact, b.fact);
+  const lone = steps.filter((step) => !plain.some(same(step)));
+  return [
+    ...plain.map((one) => ({ ...one, rank: bestRank([one, ...steps.filter(same(one))]) })),
+    ...lone,
+  ];
+}
+
+/** Another column or page with another amount, which could be ours as well as this one. */
+function rivalOf(amount: Fact, stated: readonly Stated[]): string | null {
   const owner = stated.find(({ fact }) => fact === amount)?.owner;
-  return stated.some(
+  const others = stated.filter(
     (one) =>
-      of('amount')(one) &&
-      isCurrent(one) &&
-      one.owner === owner &&
-      one.fact.table === amount.table &&
-      one.fact.column !== amount.column &&
-      !sameFigure(one.fact, amount),
+      of('amount')(one) && isCurrent(one) && one.owner === owner && !sameFigure(one.fact, amount),
   );
+  if (others.some(({ fact }) => fact.table === amount.table && fact.column !== amount.column))
+    return 'Two columns have an amount of their own, and nothing says which is ours.';
+  const page = others.find(({ fact }) => fact.found.page !== amount.found.page)?.fact.found.page;
+  if (page === undefined) return null;
+  return `Page ${String(page)} has another amount, and nothing says which of the two is ours.`;
 }
 
 const keepsBack = (stated: readonly Stated[]): boolean =>

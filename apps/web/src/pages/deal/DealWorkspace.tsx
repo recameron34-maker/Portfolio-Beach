@@ -27,7 +27,9 @@ import { useActionLog } from '../../lib/workflow.js';
 import { InvestmentActions } from '../book/InvestmentActions.js';
 import { RecordResult } from '../book/RecordButton.js';
 import {
+  entryDay,
   irrBasis,
+  NO_INVESTMENT_DATE,
   noMoicReason,
   paidInBasis,
   paymentsBasis,
@@ -51,6 +53,7 @@ function DealBanner({
   detail: InvestmentDetail;
   actions: ReactNode;
 }): ReactNode {
+  const bought = entryDay(d);
   return (
     <PageHeader
       testId="detail-banner"
@@ -68,7 +71,9 @@ function DealBanner({
       meta={
         <span className="pb-meta-list">
           <span>{labelOf(d.dealType)}</span>
-          <span>Investment date {formatMonthYear(d.entryDate)}</span>
+          <span>
+            {bought === null ? NO_INVESTMENT_DATE : `Investment date ${formatMonthYear(bought)}`}
+          </span>
           <span>
             {d.navDate === null
               ? `As of ${formatDate(d.latestPeriodEnd)}`

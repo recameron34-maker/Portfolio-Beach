@@ -260,6 +260,8 @@ export const bookFile = z.object({
   counts: bookCounts,
   findings: z.array(bookFinding),
   duplicate: z.boolean(),
+  /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
+  documentId: uuid.optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 

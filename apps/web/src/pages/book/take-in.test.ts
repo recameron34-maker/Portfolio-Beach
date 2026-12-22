@@ -4,6 +4,7 @@ import { sentPosts } from '../../test/fixtures-valuations.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { setCredential } from '../../app/session.js';
+import { takenWords } from './book.js';
 import { takeIn, whatIsLeft } from './take-in.js';
 import { STAND_IN_FILES } from './test-api.js';
 
@@ -67,8 +68,7 @@ describe('taking a file in', () => {
       tone: 'good',
       words: '41 rows added to the book.',
     });
-    expect(taken.leftToSettle).toBe(true);
-    expect(taken.words).toBe('41 added, 1 to settle');
+    expect(takenWords(taken.file.rows)).toBe('41 added, 1 to settle');
     // Everything that can be added is asked for at once, without naming forty-one rows.
     expect(commands()).toEqual([{ command: 'approve' }]);
     expect(api.records('holding').length).toBe(41);
@@ -87,7 +87,7 @@ describe('taking a file in', () => {
   it('leaves a change of a locked value for an approver, and closes a row on record with the rest', async () => {
     const taken = await take(STAND_IN_FILES.values);
     expect(taken.arrival.words).toBe('2 rows added to the book.');
-    expect(taken.words).toBe('2 added, 1 already on record, 1 waiting');
+    expect(takenWords(taken.file.rows)).toBe('2 added, 1 already on record, 1 waiting');
     expect(commands()).toEqual([{ command: 'approve' }]);
   });
 
@@ -106,6 +106,20 @@ describe('taking a file in', () => {
     expect(commands()).toEqual([]);
     const taken = await take(STAND_IN_FILES.takenIn);
     expect(taken.arrival.words).toBe('This file was taken in before. Nothing was added again.');
+  });
+
+  it('says that the rows of a file were turned down when it is added again', async () => {
+    const first = await take(STAND_IN_FILES.flows, { review: true });
+    api.answer('POST', `/api/v1/book/files/${first.file.id}/commands`, {
+      command: 'reject',
+      reason: 'Sent by mistake',
+    });
+    const again = await take(STAND_IN_FILES.flows);
+    expect(again.arrival).toMatchObject({
+      tone: 'bad',
+      words:
+        'This file was taken in before. Nothing was added again: 200 of its rows were turned down then.',
+    });
   });
 
   it('adds nothing the person has not seen when the record moved on since the reading', async () => {
@@ -127,7 +141,7 @@ describe('taking a file in', () => {
         'Nothing was added yet: the record changed after this file was read. The rows below are compared with it as it is now. Look them over, then add them.',
     });
     expect(commands()).toEqual([]);
-    expect(taken.words).toBe('41 waiting, 1 to settle');
+    expect(takenWords(taken.file.rows)).toBe('41 waiting, 1 to settle');
   });
 
   it('says so when the file is in and its rows could not be added', async () => {
@@ -148,6 +162,54 @@ describe('taking a file in', () => {
         'The file was taken in, but its rows are not added yet. Not allowed from the current state. A row no longer matches the record.',
     });
     expect(api.records('holding').length).toBe(3);
+  });
+
+  it('says what was added when only the answer was lost', async () => {
+    api.lose(/\/commands$/);
+    const taken = await take(STAND_IN_FILES.holdings);
+    expect(taken.arrival).toMatchObject({ tone: 'good', words: '41 rows added to the book.' });
+    expect(takenWords(taken.file.rows)).toBe('41 added, 1 to settle');
+  });
+
+  it('says that nothing was added when the command never arrived', async () => {
+    api.once(/\/commands$/, () => Promise.reject(new TypeError('Failed to fetch')));
+    const taken = await take(STAND_IN_FILES.holdings);
+    expect(taken.arrival).toMatchObject({
+      tone: 'bad',
+      words:
+        'The file was taken in, but its rows are not added yet. The portal did not answer. Check your connection, then try again.',
+    });
+  });
+
+  it('does not say that nothing was added when nobody can tell', async () => {
+    api.lose(/\/commands$/);
+    api.once(/\/book\/files\/[^/]+$/, () => Promise.reject(new TypeError('Failed to fetch')));
+    const taken = take(STAND_IN_FILES.holdings);
+    await expect(taken).rejects.toThrow('it is not known whether that was done');
+    // Tried again, it says that it is there, and nothing is added twice.
+    const again = await take(STAND_IN_FILES.holdings);
+    expect(again.arrival.words).toBe('This file was taken in before. Nothing was added again.');
+    expect(api.records('holding').length).toBe(41);
+  });
+
+  it('says that nobody can tell whether a file went for review when no answer came', async () => {
+    api.lose(/\/book\/files$/);
+    await expect(take(STAND_IN_FILES.holdings, { review: true })).rejects.toThrow(
+      'it is not known whether that was done',
+    );
+    api.once(/\/book\/files$/, () => ({
+      status: 422,
+      body: {
+        type: 'about:blank',
+        title: 'Not accepted',
+        status: 422,
+        detail: 'The file is damaged.',
+        request_id: 'test',
+      },
+    }));
+    await expect(take(STAND_IN_FILES.holdings, { review: true })).rejects.toThrow(
+      'The file is damaged.',
+    );
   });
 
   it('fails as a whole when the file itself is refused', async () => {

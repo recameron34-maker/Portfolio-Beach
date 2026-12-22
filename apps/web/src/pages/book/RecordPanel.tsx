@@ -9,12 +9,14 @@ import { formatDate } from '../../lib/format.js';
 import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
 import { oneRecordQuery, useEnterRecord } from './api.js';
 import { lowerFirst, nameKey } from './book.js';
+import { useIsHere } from './is-here.js';
 import { usePanelClose } from './panel-close.js';
 import {
   enteredWords,
   fieldsShown,
   isTouched,
   namesSaid,
+  notEnteredWords,
   readForm,
   refusalOf,
   shownIn,
@@ -101,17 +103,23 @@ function PanelForm({
  */
 export function RecordPanel({
   kind,
+  title: name,
   record: opened = null,
   fixed = NO_FACTS,
+  begin = NOTHING_TYPED,
   about,
   onSaid,
   onClosed,
 }: {
   kind: BookKind;
+  /** What adding this one is called where it opens from, in the place of "Add cash flow". */
+  title?: string | undefined;
   /** The record to change; left out for a new one. */
   record?: BookRecord | null | undefined;
   /** What the page it opens from has settled for a new record: not asked, and sent with the rest. */
   fixed?: Facts | undefined;
+  /** What a new record most likely holds: it stands in the form, to be left or changed. */
+  begin?: Typed | undefined;
   /** What a new record is for, in the place of what the kind says of itself. */
   about?: ReactNode;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
@@ -122,7 +130,7 @@ export function RecordPanel({
   const enter = useEnterRecord();
   const queryClient = useQueryClient();
   const [record, setRecord] = useState(opened);
-  const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
+  const [typed, setTyped] = useState<Typed>(begin);
   const [said, setSaid] = useState<SaidNames>({});
   const [reason, setReason] = useState('');
   /** Why a reason is needed, once the API has said so. */
@@ -132,17 +140,11 @@ export function RecordPanel({
   const [refused, setRefused] = useState<{ refusal: Refusal; typed: Typed } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const cameFrom = useRef<Element | null>(null);
-  const isOpen = useRef(false);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
+  const isOpen = useIsHere();
 
   const spec = BOOK_KIND_SPECS[kind];
   const what = lowerFirst(spec.label);
-  const title = record === null ? `Add ${what}` : record.title;
+  const title = record === null ? (name ?? `Add ${what}`) : record.title;
   const standing = standingAt(kind, record, typed);
   const start = startOf(kind, standing);
   const read = readForm({ kind, record, fixed, typed });
@@ -165,7 +167,7 @@ export function RecordPanel({
   }, [tries, refused, formId, reasonId]);
 
   const mayClose = (): boolean => {
-    if (enter.isPending || !isTouched(start, typed)) return true;
+    if (enter.isPending || !isTouched({ ...start, ...begin }, typed)) return true;
     if (!leaving) cameFrom.current = document.activeElement;
     setLeaving(true);
     return false;
@@ -204,8 +206,7 @@ export function RecordPanel({
         async (error: unknown) => {
           const refusal = refusalOf(error, fieldsShown(kind, fixed, record));
           if (!isOpen.current) {
-            const all = [...Object.values(refusal.fields), refusal.reason ?? '', ...refusal.rest];
-            onSaid('bad', `${title}: nothing was saved. ${all.join(' ').trim()}`);
+            onSaid('bad', notEnteredWords(title, error, refusal));
             return;
           }
           if (refusal.reason !== null) setWhy(refusal.reason);

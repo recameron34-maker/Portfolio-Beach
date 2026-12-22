@@ -4,11 +4,13 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
 import type { OpportunityCreateBody } from '@pb/contracts';
+import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery, sponsorQuery, sponsorsQuery, taxonomyQuery } from '../../app/queries.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { Card, Notice, PageHeader, PageSkeleton, SectionHeader } from '../../components/ui.js';
 import { formatMoneyM, labelOf } from '../../lib/format.js';
+import { offered } from '../../lib/offered.js';
 import { blockedTitle, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import { useCreateOpportunity } from './api.js';
 import { isIsoDate, isPositiveAmount, mayUse, PIPELINE_ROLES, termsOf } from './pipeline.js';
@@ -40,10 +42,16 @@ const EMPTY: Draft = {
   source: '',
 };
 
-/** The body as the contract takes it, or null while a required field is missing or malformed. */
-function bodyOf(d: Draft): OpportunityCreateBody | null {
+const isFundDeal = (d: Draft): boolean => d.dealType === FUND_COMMITMENT_DEAL_TYPE;
+
+/**
+ * The body as the contract takes it, or null while a required field is missing or malformed. A
+ * commitment to a fund is in no company: it is listed by the fund's name, or by its own until the
+ * fund is named.
+ */
+function bodyOf(d: Draft, fundName: string): OpportunityCreateBody | null {
   const name = d.name.trim();
-  const companyName = d.companyName.trim();
+  const companyName = isFundDeal(d) ? fundName || name : d.companyName.trim();
   const commitment = d.targetCommitment.trim();
   if (name === '' || companyName === '' || d.sponsorId === '' || d.dealType === '') return null;
   if (!isIsoDate(d.receivedDate)) return null;
@@ -66,18 +74,27 @@ function bodyOf(d: Draft): OpportunityCreateBody | null {
 function TermPicker({
   label,
   required = false,
+  problem = null,
   terms,
   value,
   onChange,
 }: {
   label: string;
   required?: boolean;
+  /** What is wrong with it, once the person tried to send the form. */
+  problem?: string | null;
   terms: readonly { code: string; label: string }[];
   value: string;
   onChange: (code: string) => void;
 }): ReactNode {
   return (
-    <FluentField label={label} required={required}>
+    <FluentField
+      label={label}
+      required={required}
+      {...(problem === null
+        ? {}
+        : { validationState: 'error' as const, validationMessage: problem })}
+    >
       <Dropdown
         placeholder={terms.length === 0 ? 'No terms loaded' : `Choose ${label.toLowerCase()}`}
         value={value === '' ? '' : labelOf(value)}
@@ -105,7 +122,6 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
   const create = useCreateOpportunity();
   const log = useActionLog();
   const set = (patch: Partial<Draft>): void => setDraft((d) => ({ ...d, ...patch }));
-  const body = bodyOf(draft);
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
   const blocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
   const commitment = draft.targetCommitment.trim();
@@ -113,6 +129,8 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
   const sponsorName = sponsors.data?.items.find((s) => s.id === draft.sponsorId)?.name ?? '';
   const funds = sponsor.data?.funds ?? [];
   const fundName = funds.find((f) => f.id === draft.sponsorFundId)?.name ?? '';
+  const isFund = isFundDeal(draft);
+  const body = bodyOf(draft, fundName);
   const submit = (): void => {
     setTouched(true);
     if (body === null || blocked !== null) return;
@@ -153,15 +171,28 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
           >
             <Input value={draft.name} onChange={(_e, d) => set({ name: d.value })} />
           </FluentField>
-          <FluentField
-            label="Company name"
+          <TermPicker
+            label="Deal type"
             required
-            {...(touched && draft.companyName.trim() === ''
-              ? { validationState: 'error' as const, validationMessage: 'Name the company.' }
-              : {})}
-          >
-            <Input value={draft.companyName} onChange={(_e, d) => set({ companyName: d.value })} />
-          </FluentField>
+            problem={touched && draft.dealType === '' ? 'Choose the deal type.' : null}
+            terms={offered(termsOf(taxonomy.data, 'deal_type'))}
+            value={draft.dealType}
+            onChange={(dealType) => set({ dealType })}
+          />
+          {isFund ? null : (
+            <FluentField
+              label="Company name"
+              required
+              {...(touched && draft.companyName.trim() === ''
+                ? { validationState: 'error' as const, validationMessage: 'Name the company.' }
+                : {})}
+            >
+              <Input
+                value={draft.companyName}
+                onChange={(_e, d) => set({ companyName: d.value })}
+              />
+            </FluentField>
+          )}
           <FluentField
             label="Sponsor"
             required
@@ -189,7 +220,9 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
                 ? 'Choose the sponsor first.'
                 : funds.length === 0
                   ? 'This sponsor has no fund on record; leave it blank.'
-                  : 'Optional: the fund the deal sits in.'
+                  : isFund
+                    ? 'The fund this commitment is to. It can wait, and the closing opens only once it is named.'
+                    : 'Optional: the fund the deal sits in.'
             }
           >
             <Dropdown
@@ -207,13 +240,6 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
               ))}
             </Dropdown>
           </FluentField>
-          <TermPicker
-            label="Deal type"
-            required
-            terms={termsOf(taxonomy.data, 'deal_type')}
-            value={draft.dealType}
-            onChange={(dealType) => set({ dealType })}
-          />
           <TermPicker
             label="Sector"
             terms={termsOf(taxonomy.data, 'sector')}

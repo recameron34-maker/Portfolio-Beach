@@ -1,0 +1,232 @@
+import type { AuditEventRow, BookKind } from '@pb/contracts';
+import { bookField } from '@pb/validation';
+import { valueText } from '../book/book.js';
+
+/*
+ * The audit trail in words: what was done, to what, and what a figure was before. The trail keeps
+ * an action as "cash_flow.update"; a reader is told "Cash flow changed" (docs/06, Admin pages).
+ */
+
+/** What an action is about, by the longest part of its name that is listed. */
+const ABOUT: Record<string, string> = {
+  analytics: 'Analytics',
+  'analytics.value_creation': 'Value creation',
+  capital_notice: 'Capital notice',
+  cash_flow: 'Cash flow',
+  change_request: 'Change request',
+  client: 'Client',
+  closing: 'Closing',
+  closing_item: 'Closing item',
+  commitment: 'Fund commitment',
+  company: 'Company',
+  contact: 'Contact',
+  data_exception: 'Exception',
+  diligence_task: 'Diligence task',
+  disclosure: 'Disclosure',
+  distribution: 'Sending of a report',
+  document: 'Document',
+  'document.file': 'Document file',
+  'document.pages': 'Document pages',
+  documents: 'Documents',
+  expected_documents: 'List of expected documents',
+  extraction_batch: 'Reading of documents',
+  extraction_run: 'Reading of a document',
+  extraction_value: 'Figure read from a document',
+  feature_flag: 'Switch',
+  fund: 'Sponsor fund',
+  fund_holding: 'Fund holding',
+  ic_decision: 'Committee decision',
+  intake: 'File',
+  intake_file: 'File',
+  investment: 'Investment',
+  'investment.performance': 'Performance of an investment',
+  'investment.underwriting': 'Base case of an investment',
+  'investment.value_creation': 'Value creation of an investment',
+  legal_term: 'Legal term',
+  lp_commitment: 'Client commitment',
+  'monitoring.board': 'Monitoring board',
+  opportunity: 'Deal',
+  'opportunity.allocations': 'Allocation of a deal',
+  'opportunity.fit': 'Fit of a deal',
+  position_statement: 'Statement',
+  quarterly_performance: 'Company quarter',
+  realization_outlook: 'Realization outlook',
+  relationships: 'Relationship activity',
+  report_package: 'Client package',
+  sponsor: 'Sponsor',
+  statistic: 'Approved statistic',
+  trade_ticket: 'Trade ticket',
+  underwriting_case: 'Base case',
+  valuation: 'Valuation',
+  valuation_suggestion: 'Valuation suggestion',
+  vehicle: 'Vehicle',
+  watchlist: 'Watchlist',
+  weekly_report: 'Weekly report',
+  wire_instruction: 'Wire instruction',
+};
+
+/** What was done to it, by the last part of the action's name. */
+const DONE: Record<string, string> = {
+  accept: 'accepted',
+  acceptClean: 'accepted where nothing was in doubt',
+  add: 'added',
+  advance: 'moved to its next stage',
+  apply: 'applied',
+  applyToDraft: 'used for the draft',
+  approve: 'approved',
+  changeCloseDate: 'given another close date',
+  classify: 'given its type',
+  confirm: 'confirmed',
+  create: 'added',
+  create_from_template: 'added from the template',
+  create_from_weekly: 'drafted from the weekly value',
+  dealTeamApprove: 'approved by the deal team',
+  dismiss: 'dismissed',
+  draftTicket: 'given a trade ticket',
+  edit: 'changed',
+  export: 'downloaded',
+  extract: 'read',
+  fail: 'failed',
+  file_download: 'downloaded',
+  generate: 'made',
+  index: 'indexed',
+  issue: 'issued',
+  link_position: 'linked to its investment',
+  lock: 'locked',
+  open: 'opened for work',
+  overrideQa: 'passed over a failed check',
+  pass: 'passed on',
+  prepare: 'sent for approval',
+  promote: 'added',
+  propose: 'proposed',
+  quarter_end_check: 'checked at the quarter end',
+  queue: 'queued',
+  read: 'opened',
+  receive: 'received',
+  record: 'recorded',
+  regenerate: 'made again',
+  reject: 'turned down',
+  release: 'released',
+  reopen: 'reopened',
+  replace: 'replaced',
+  retire: 'retired',
+  retry: 'tried again',
+  review: 'reviewed',
+  review_copy: 'copied for review',
+  route: 'sent on',
+  scheduleRetry: 'set to be tried again',
+  sendBack: 'sent back',
+  send_back: 'sent back',
+  set: 'changed',
+  set_ticket: 'given a ticket number',
+  start: 'started',
+  submit: 'sent for review',
+  succeed: 'finished',
+  supersede: 'replaced by a newer one',
+  update: 'changed',
+  verify: 'verified',
+  waive: 'waived',
+  withdraw: 'withdrawn',
+  write: 'written',
+};
+
+/** Where the two halves would not say it. */
+const WHOLE: Record<string, string> = {
+  'capital_notice.wire_change_flag': 'Capital notice marked for changed bank details',
+  'closing.reuse': 'Closing opened again for the deal',
+  'document.link': 'Document linked to what it is about',
+  'documents.index': 'Documents looked for in the store',
+  'intake.approve': 'File added to the book',
+  'intake.enter': 'Form sent in',
+  'intake.import': 'File received',
+  'intake.reconcile': 'File compared with the book',
+  'intake.revalidate': 'File checked again',
+  'relationships.capture': 'Relationship activity taken in',
+  'relationships.opt_in': 'Capture of relationship activity switched on',
+  'relationships.opt_out': 'Capture of relationship activity switched off',
+  'relationships.remove_interaction': 'Relationship activity removed',
+};
+
+/** "keep_name", "setAside": the words in a name nobody has put in words. */
+const spelled = (name: string): string =>
+  name
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replaceAll(/[._]/g, ' ')
+    .toLowerCase();
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+export function whatWasDone(action: string): string {
+  const whole = WHOLE[action];
+  if (whole !== undefined) return whole;
+  const cut = action.lastIndexOf('.');
+  if (cut < 0) return sentence(spelled(action));
+  const [about, done] = [action.slice(0, cut), action.slice(cut + 1)];
+  const what = ABOUT[about] ?? ABOUT[about.split('.')[0] ?? ''] ?? sentence(spelled(about));
+  if (done === 'keep_name') return `${what}: another name for it kept`;
+  const words = DONE[done];
+  return words === undefined ? `${what}: ${spelled(done)}` : `${what} ${words}`;
+}
+
+/** The form whose labels and types the facts of a record have. */
+const FORM: Record<string, BookKind> = {
+  'core.vehicle': 'vehicle',
+  'core.client': 'client',
+  'core.sponsor': 'sponsor',
+  'core.sponsor_fund': 'fund',
+  'core.portfolio_company': 'company',
+  'core.lp_commitment': 'client_commitment',
+  'core.commitment': 'commitment',
+  'core.investment': 'holding',
+  'core.fund_holding': 'fund_holding',
+  'mon.cash_flow': 'cash_flow',
+  'mon.valuation': 'mark',
+  'mon.position_statement': 'statement',
+  'mon.quarterly_performance': 'quarter',
+  'mon.capital_notice': 'notice',
+  'rel.contact': 'contact',
+  'deal.opportunity': 'deal',
+};
+
+/**
+ * One line for each fact that was written over; what a new record says for the first time is on
+ * the record. The ledger keeps money paid out below zero, and the type of a flow says which way it
+ * went: its amount is shown as its form shows it, without the sign.
+ */
+export function changeLines({
+  entity,
+  changes,
+}: Pick<AuditEventRow, 'entity' | 'changes'>): string[] {
+  const kind = FORM[entity];
+  return changes
+    .filter(({ before }) => before !== null)
+    .map(({ field: key, before, after }) => {
+      const field = kind === undefined ? undefined : bookField(kind, key);
+      const unsigned = entity === 'mon.cash_flow' && key === 'amount';
+      const shown = (value: string | null): string =>
+        value === null
+          ? 'none'
+          : valueText(field, unsigned ? value.replace(/^-/, '') : value, 'USD');
+      return `${field?.label ?? sentence(spelled(key))}: ${shown(after)}, was ${shown(before)}`;
+    });
+}
+
+const PAGES: Record<string, string> = {
+  'core.investment': '/portfolio/',
+  'core.vehicle': '/portfolio/vehicles/',
+  'core.sponsor': '/sponsors/',
+  'mon.valuation': '/valuations/',
+  'mon.capital_notice': '/capital-activity/',
+  'doc.document': '/documents/',
+  'deal.opportunity': '/pipeline/',
+  'rpt.package': '/reporting/packages/',
+  'rpt.weekly_issue': '/reporting/issues/',
+};
+
+/** The page of the record itself, when it has one. */
+export function recordAddress({
+  entity,
+  entityId,
+}: Pick<AuditEventRow, 'entity' | 'entityId'>): string | null {
+  const page = PAGES[entity];
+  return page === undefined || entityId === null ? null : `${page}${entityId}`;
+}

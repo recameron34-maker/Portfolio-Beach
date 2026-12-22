@@ -2,7 +2,7 @@ import { QUARTERLY_FIGURE_KEYS, promoteQuarterlyPerformance } from '../intake/pr
 import type { QuarterlyFigures } from '../intake/promote.js';
 import { holderName } from './model.js';
 import type { Facts, QuarterWrite } from './model.js';
-import { cameFrom } from './staged.js';
+import { cameFrom, placeOf } from './staged.js';
 import { openSuggestionsOf } from './stated-value.js';
 import { notWritten } from './work.js';
 import type { ApprovedRow, Work } from './work.js';
@@ -40,18 +40,16 @@ async function writeQuarter(
   const onRecord = mine?.id ?? existing?.id ?? null;
   const said = left.includes('commentary');
   const { id } = await promoteQuarterlyPerformance(tx, work.audit, {
-    label: cameFrom(file, row.sheet, row.row),
+    label: cameFrom(file, placeOf(row)),
     investmentId: position.id,
     periodEnd,
     targetId: onRecord,
     figures: amountsOf(figures, left),
     currency,
     approval: { approvedBy: principal.userId, approvedAt: at, approvalReason: reason },
-    // The whole lineage is named, so a figure put right never keeps the citation of a document.
+    // The whole lineage is named, so a figure put right never keeps the citation of another document.
     lineage: {
-      sourceDocumentId: null,
-      sourcePage: null,
-      sourceLocator: work.locator(row),
+      ...work.lineage(row),
       extractionRunId: null,
       promptVersion: null,
       modelId: null,

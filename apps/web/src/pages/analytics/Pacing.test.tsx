@@ -40,6 +40,15 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
     expect(screen.getByText('As of Jun 30, 2025')).toBeInTheDocument();
   });
 
+  it('says which positions are in no share of the held NAV', async () => {
+    const { exposure } = pacingFixture();
+    mockApi({ [PACING]: ok(pacingFixture({ exposure: { ...exposure, withoutValue: 2 } })) });
+    renderWithQuery(<PacingTab />);
+    expect(await screen.findByText(/Actuals against plan/)).toHaveTextContent(
+      'you may read. 2 active positions have no Locked valuation, so they are in no NAV here.',
+    );
+  });
+
   it('sets each vintage beside its plan, with the flag in words and the missing plan as the placeholder', async () => {
     mockApi({ [PACING]: ok(pacingFixture()) });
     renderWithQuery(<PacingTab />);
@@ -100,6 +109,27 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
     expect(section).toHaveTextContent(
       '2 commitments in another currency than the vehicle are not added.',
     );
+  });
+
+  it('counts beside the amount placed by vintage only the commitments that are in it', async () => {
+    const view = pacingFixture();
+    const [planned, alone] = view.vehicles;
+    if (planned === undefined || alone === undefined) throw new Error('two vehicles are expected');
+    // Every fund of this one is without a vintage on record: $0.0M in 2 commitments says nothing true.
+    const unplaced = {
+      ...alone,
+      years: [],
+      committedAllYears: '0',
+      apart: { ...alone.apart, noVintage: { count: 2, amount: '28000000' } },
+    };
+    mockApi({ [PACING]: ok({ ...view, vehicles: [planned, unplaced] }) });
+    renderWithQuery(<PacingTab />);
+    const [first, second] = await screen.findAllByTestId('pacing-vehicle');
+    // 11 commitments, of which 1 is to a fund with no vintage and 2 are in another currency.
+    expect(first).toHaveTextContent('$221.0M in 8 commitments by fund vintage');
+    expect(second).toHaveTextContent('No commitment placed by fund vintage');
+    expect(second).not.toHaveTextContent('$0.0M');
+    expect(second).toHaveTextContent('2 commitments of $28.0M are to funds with no vintage');
   });
 
   it('shows a vehicle with no plan with every plan figure missing and says why', async () => {

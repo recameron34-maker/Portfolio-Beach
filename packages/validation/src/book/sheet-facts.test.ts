@@ -78,6 +78,36 @@ describe('the day of the figures', () => {
     ]);
   });
 
+  it('is only offered beside a label that says no more than "Date"', () => {
+    // The end of a month is when figures are of; any other day is when somebody wrote them down.
+    const ends = around([['Date: 30-Sep-26']]);
+    expect([value(ends.days[0]), [...ends.labelled]]).toEqual([
+      ['2026-09-30', 'the title in A1'],
+      [],
+    ]);
+    const other = around([['Date', day('2026-10-14')]]);
+    expect([other.days, value(other.otherDays[0]), [...other.labelled]]).toEqual([
+      [],
+      ['2026-10-14', 'B1, beside "Date"'],
+      [],
+    ]);
+    // Money moves on a day, whatever day that is.
+    const flows = around([['Date', day('2026-10-14')]], { kind: 'cash_flow' });
+    expect(value(flows.labelled.get('date'))).toEqual(['2026-10-14', 'B1, beside "Date"']);
+  });
+
+  it('is kept as the file words it when it is no day', () => {
+    const cases: [string[], string, string][] = [
+      [['As of: end of the summer'], 'end of the summer', 'the title in A1'],
+      [['As of', 'Q3'], 'Q3', 'B1, beside "As of"'],
+      [['Reporting date', 'latest available'], 'latest available', 'B1, beside "Reporting date"'],
+    ];
+    for (const [line, text, from] of cases) {
+      const facts = around([line]);
+      expect([facts.days, value(facts.unread.day)], line.join(' ')).toEqual([[], [text, from]]);
+    }
+  });
+
   it('is held open when it could be read two ways', () => {
     const facts = around([['As of 3/4/2026']]);
     expect(facts.days).toEqual([]);
@@ -106,6 +136,17 @@ describe('the unit and the currency', () => {
       ['Amounts in whole US dollars', '1', 'USD'],
       ['Sample Beach I (USD)', null, 'USD'],
       ['Currency: GBP', null, 'GBP'],
+      ['(USD in thousands, except multiples)', '1000', 'USD'],
+      ['(in USD thousands, unless otherwise noted; percentages as stated)', '1000', 'USD'],
+      ["All figures in US$ '000s except ownership", '1000', 'USD'],
+      ['(000s omitted)', '1000', null],
+      ['$000s omitted', '1000', '$'],
+      ['(in EUR thousands, unaudited)', '1000', 'EUR'],
+      ['Amounts in INR crores', '10000000', 'INR'],
+      ['(INR Cr)', '10000000', 'INR'],
+      ['(INR in lakhs)', '100000', 'INR'],
+      // Rounded to the thousand is not written in thousands.
+      ['Amounts in USD, rounded to the nearest thousand', null, 'USD'],
       ['Sample M Fund', null, null],
       ['Class B', null, null],
     ];
@@ -131,6 +172,43 @@ describe('the unit and the currency', () => {
       'the note in A4',
       'EUR',
     ]);
+  });
+
+  it('are kept as the file words them when they name none, or more than one', () => {
+    const cases: [string[], 'unit' | 'currency', string, string][] = [
+      [['Currency: Doubloons'], 'currency', 'Doubloons', 'the title in A1'],
+      [['Currency', 'various'], 'currency', 'various', 'B1, beside "Currency"'],
+      [['Currency:', 'USD / EUR'], 'currency', 'USD / EUR', 'B1, beside "Currency:"'],
+      [['Amounts in USD and EUR'], 'currency', 'Amounts in USD and EUR', 'the title in A1'],
+      [['Amounts in local currency'], 'currency', 'Amounts in local currency', 'the title in A1'],
+      [['Sample Beach I (local currency)'], 'currency', 'local currency', 'the title in A1'],
+      [
+        ['Units', 'as each manager gives them'],
+        'unit',
+        'as each manager gives them',
+        'B1, beside "Units"',
+      ],
+      [['Scale: 1:1000'], 'unit', '1:1000', 'the title in A1'],
+      [['(in hundreds of dollars)'], 'unit', 'in hundreds of dollars', 'the title in A1'],
+      [['In tens of thousands of USD'], 'unit', 'In tens of thousands of USD', 'the title in A1'],
+    ];
+    for (const [line, what, text, from] of cases) {
+      const facts = around([line]);
+      const read = what === 'unit' ? facts.unit : facts.currency;
+      expect([read, value(facts.unread[what])], line.join(' ')).toEqual([null, [text, from]]);
+    }
+    // What says nothing of either is left alone, and one place that names it is enough.
+    expect(around([['Figures: unaudited'], ['Sample Local Fund I']]).unread).toEqual({});
+    const both = around([['Currency: Doubloons'], ['($ in thousands)']]);
+    expect([both.currency?.value, both.unread.currency]).toEqual(['$', undefined]);
+  });
+
+  it('are none of what a rate of exchange says', () => {
+    for (const line of [['FX rate: 1.08'], ['Exchange rate EUR/USD 1.10'], ['EUR/USD', '1.0850']]) {
+      const facts = around([line]);
+      const names = facts.names.filter(({ from }) => from.startsWith('the title'));
+      expect([facts.currency, facts.unread, names], line.join(' ')).toEqual([null, {}, []]);
+    }
   });
 });
 

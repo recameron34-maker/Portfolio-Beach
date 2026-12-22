@@ -24,7 +24,7 @@ import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.j
 import type { LoadedPosition } from '../portfolio/loaders.js';
 import { lockedNavSeries, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareText, sumCalculable } from '../common/order.js';
-import { vehicleLpCommitmentTotal } from '../common/subqueries.js';
+import { vehicleClosingCount, vehicleLpCommitmentTotal } from '../common/subqueries.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
 interface Definitions {
@@ -61,18 +61,31 @@ const pooled = (positions: readonly Position[], asOf: string): PooledMetrics =>
 /**
  * A client's share of a vehicle's pooled figures: position times lp_commitment.ownership_pct,
  * computed at read time and never stored (docs/03 section 4, decision 0004). Null when the
- * percentage is not set yet or the pooled figure is not calculable.
+ * percentage is not set yet or the pooled figure is not calculable; `coverage` then says which
+ * positions leave it open and what the client's share of the others comes to (docs/08 section 18).
  */
 function shareOf(
   metrics: PooledMetrics,
   ownershipPct: string | null,
-): Pick<ClientVehicleShare, 'invested' | 'distributions' | 'nav' | 'grossMoic'> {
+): Pick<
+  ClientVehicleShare,
+  'invested' | 'distributions' | 'nav' | 'grossMoic' | 'positions' | 'coverage'
+> {
+  const positions = metrics.count;
   if (ownershipPct === null) {
-    return { invested: null, distributions: null, nav: null, grossMoic: null };
+    return {
+      invested: null,
+      distributions: null,
+      nav: null,
+      grossMoic: null,
+      positions,
+      coverage: null,
+    };
   }
   const pct = D(ownershipPct);
   const times = (value: string | null): Decimal | null =>
     value === null ? null : D(value).times(pct);
+  const over = metrics.coverage?.multiplesOver ?? null;
   const invested = times(metrics.invested);
   const distributions = times(metrics.distributions);
   const nav = times(metrics.nav);
@@ -85,6 +98,20 @@ function shareOf(
     distributions: str(distributions),
     nav: str(nav),
     grossMoic: str(grossMoic),
+    positions,
+    coverage:
+      metrics.coverage === null || over === null
+        ? metrics.coverage
+        : {
+            ...metrics.coverage,
+            // A share of each sum; the multiples of the vehicle are the client's too.
+            multiplesOver: {
+              ...over,
+              invested: str(times(over.invested)),
+              distributions: str(times(over.distributions)),
+              nav: str(times(over.nav)),
+            },
+          },
   };
 }
 
@@ -173,7 +200,7 @@ export class VehiclesService {
             vehicleType: schema.vehicle.vehicleType,
             vintage: schema.vehicle.vintage,
             currency: schema.vehicle.currency,
-            closingCount: schema.vehicle.closingCount,
+            closingCount: vehicleClosingCount,
             finalCloseDate: schema.vehicle.finalCloseDate,
             lpCommitmentsTotal: vehicleLpCommitmentTotal,
           })

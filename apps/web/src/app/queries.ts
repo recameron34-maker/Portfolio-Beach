@@ -250,14 +250,23 @@ export function capitalNoticeQuery(id: string) {
 
 export interface AuditFilters {
   entityId?: string | undefined;
+  /** changes: without what was only opened. */
+  show?: 'changes' | undefined;
 }
+/** The audit trail newest first, a page at a time on the API's cursor (GET /audit/events). */
 export function auditQuery(filters: AuditFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', '100');
-  if (filters.entityId) params.set('entityId', filters.entityId);
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: ['audit', filters],
-    queryFn: () => api(`/api/v1/audit/events?${params.toString()}`, auditPage),
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      params.set('limit', '100');
+      if (filters.entityId) params.set('entityId', filters.entityId);
+      if (filters.show) params.set('show', filters.show);
+      if (pageParam !== null) params.set('cursor', pageParam);
+      return api(`/api/v1/audit/events?${params.toString()}`, auditPage);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
     retry: false,
   });
 }
@@ -465,7 +474,7 @@ export const healthReadyQuery = queryOptions({
 /* Documents (docs/04 M3, decision 0012): the hub, one document, its pages, the review queue and the expected-document tracker. */
 
 export interface DocumentFilters {
-  /** Full-text query over title, file name and text excerpt (plainto_tsquery on the API). */
+  /** Words of the title, the file name and the text's beginning, each by how it begins. */
   q?: string | undefined;
   docType?: string | undefined;
   reviewStatus?: DocumentReviewStatus | undefined;

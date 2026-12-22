@@ -32,6 +32,7 @@ import {
   sourceReviewersOf,
   valuationMachine,
 } from '@pb/workflows';
+import { fmtDate } from '../common/dates.js';
 import { valuationLockHash } from '../common/lock.js';
 import { isUniqueViolationOn } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
@@ -251,6 +252,7 @@ export class ValuationWorkflowService {
           investmentNumber: schema.investment.investmentNumber,
           entryDate: schema.investment.entryDate,
           exitDate: schema.investment.exitDate,
+          entryDateBasis: schema.investment.entryDateBasis,
         })
         .from(schema.investment)
         .where(eq(schema.investment.id, body.investmentId))
@@ -259,7 +261,11 @@ export class ValuationWorkflowService {
     requireFairValue(body.fairValue, { periodEnd: body.periodEnd, exitDate: position.exitDate });
     await this.requireMethod(tx, body.method);
     if (body.periodEnd < position.entryDate)
-      throw precondition('valuation: the investment was not yet held at this period end');
+      throw precondition(
+        position.entryDateBasis === 'stated'
+          ? 'valuation: the investment was not yet held at this period end'
+          : `valuation: the record knows this investment only from ${fmtDate(position.entryDate)}, and nobody gave its investment date; give that date first if it was held at this period end`,
+      );
 
     const chain = await this.sameQuarter(tx, body.investmentId, quarterEnd, tolerance);
     if (chain.some((v) => v.state === 'Locked'))

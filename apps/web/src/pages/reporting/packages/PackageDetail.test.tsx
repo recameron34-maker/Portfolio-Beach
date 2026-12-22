@@ -928,7 +928,7 @@ describe('the cards of a reporting package', () => {
     open(generatedDetailFixture());
     const first = await screen.findByTestId('package-explanations');
     expect(first).toHaveTextContent(
-      'No earlier package was released to this client on this basis, so there is nothing to tie to.',
+      'No package of an earlier quarter was released to this client on this basis, so there is nothing to tie to.',
     );
     // With nothing to tie to, the sentence says why and no empty table or second line follows.
     expect(within(first).queryByRole('table')).not.toBeInTheDocument();

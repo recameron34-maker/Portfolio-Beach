@@ -30,11 +30,14 @@ import { gridThemes } from '../lib/grid.js';
 import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
 import {
+  entryDay,
   irrBasis,
   navBasis,
-  noMoicReason,
+  NO_INVESTMENT_DATE,
+  openReasons,
   paidInBasis,
   paymentsBasis,
+  rowNotes,
 } from '../lib/value-words.js';
 import {
   formatDate,
@@ -54,21 +57,26 @@ const DEAL_TYPES = [{ value: '', label: 'All deal types' }, ...POSITION_DEAL_TYP
 
 type DecimalField = 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr';
 
-/** Decimal strings compared as numbers; a figure that is not calculable sorts last either way. */
-function compareDecimals(
-  a: string | null,
-  b: string | null,
-  _nodeA: unknown,
-  _nodeB: unknown,
-  isDescending: boolean,
-): number {
-  if (a === null || b === null) {
+/** Orders the values of a column that are there; one that is open sorts last either way. */
+const openLast =
+  (compare: (a: string, b: string) => number) =>
+  (
+    a: string | null,
+    b: string | null,
+    _nodeA: unknown,
+    _nodeB: unknown,
+    isDescending: boolean,
+  ): number => {
+    if (a !== null && b !== null) return compare(a, b);
     if (a === b) return 0;
     // The grid negates the result for a descending sort, so the sign flips to keep nulls last.
     return (a === null ? 1 : -1) * (isDescending ? -1 : 1);
-  }
-  return Number(a) - Number(b);
-}
+  };
+
+/** Decimal strings compared as numbers. */
+const compareDecimals = openLast((a, b) => Number(a) - Number(b));
+/** Days as the API writes them ("2021-06-30"), which sort as text. */
+const compareDays = openLast((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 /** The number filter reads the decimal string as a number; a null stays out of every range. */
 function decimalFilterValue(p: ValueGetterParams<InvestmentSummary>): number | null {
@@ -119,11 +127,14 @@ const said = (
   words: (row: InvestmentSummary) => string | null,
 ): string | null => (row === undefined ? null : words(row));
 
-/** What a row's amounts rest on, in the words for what was paid in or for what was received. */
-const amountsBasis =
-  (basis: typeof paymentsBasis) =>
+/** Over an amount: why it is open, or whether it is the payments or the totals of a statement. */
+const amountBasis =
+  (of: 'invested' | 'distributions', basis: typeof paymentsBasis) =>
   (row: InvestmentSummary): string | null =>
-    basis(row, [row.invested, row.distributions]);
+    openReasons(row)[of] ?? basis(row, [row.invested, row.distributions]);
+
+/** The column of the file that has the words for a row's figures. */
+const NOTES = 'notes';
 
 /**
  * Identity first and pinned, then the figures, then the state, then the details: every column the
@@ -153,7 +164,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 104,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountsBasis(paidInBasis)),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('invested', paidInBasis)),
   },
   {
     field: 'distributions',
@@ -161,7 +172,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountsBasis(paymentsBasis)),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('distributions', paymentsBasis)),
   },
   {
     field: 'nav',
@@ -178,7 +189,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoic(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, noMoicReason),
+    tooltipValueGetter: (p) => said(p.data, (row) => openReasons(row).grossMoic ?? null),
   },
   {
     field: 'grossIrr',
@@ -223,12 +234,27 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     field: 'entryDate',
     headerName: 'Entry',
     width: 116,
-    valueFormatter: (p) => formatDate(p.value as string),
+    valueGetter: (p) => (p.data === undefined ? null : entryDay(p.data)),
+    comparator: compareDays,
+    valueFormatter: (p) => formatDate(p.value as string | null),
+    tooltipValueGetter: (p) =>
+      said(p.data, (row) => (entryDay(row) === null ? NO_INVESTMENT_DATE : null)),
+  },
+  {
+    // In the file alone: the grid says this over each figure.
+    colId: NOTES,
+    headerName: 'Notes',
+    hide: true,
+    valueGetter: (p) => (p.data === undefined ? '' : rowNotes(p.data)),
   },
 ];
 
-/** The export keeps the columns in the order the file has always had, whatever the grid shows. */
-const EXPORT_COLUMNS: (keyof InvestmentSummary)[] = [
+/**
+ * The export keeps the columns in the order the file has always had, whatever the grid shows, and
+ * ends with what the figures of a row rest on.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- its own test reads the file
+export const EXPORT_COLUMNS: (keyof InvestmentSummary | typeof NOTES)[] = [
   'investmentNumber',
   'companyName',
   'sponsorName',
@@ -241,6 +267,7 @@ const EXPORT_COLUMNS: (keyof InvestmentSummary)[] = [
   'grossMoic',
   'grossIrr',
   'isActive',
+  NOTES,
 ];
 
 /** "12 positions shown", or "3 of 12 positions shown" while a filter hides some of the page. */

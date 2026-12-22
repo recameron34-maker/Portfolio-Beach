@@ -1,6 +1,7 @@
 import type { BookFinding, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
 import { recognizeByFigure } from './by-figure.js';
+import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { Details, OF_THE_FIGURES } from './details.js';
@@ -23,9 +24,13 @@ import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
-import { recognizeByParty, recognizeWide } from './wide.js';
+import { recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
+import { joinYears, withYearColumn } from './year-beside.js';
+import type { YearBeside } from './year-beside.js';
+import { NO_YEARS, upToOf, withYears } from './years.js';
+import type { YearsTaken } from './years.js';
 
 /*
  * A file to rows of the kinds (decision 0041, D7). Every sheet is looked at first, so that what
@@ -45,6 +50,10 @@ interface Draft {
   recognition: Recognition | null;
   /** The table that is read in its place, when the sheet has a row for each figure. */
   turned: Turned | null;
+  /** The years of days in its headings that name none, once they are looked for. */
+  years?: YearsTaken;
+  /** A column of years that was put together with the quarters beside it. */
+  beside?: YearBeside;
   /** What it is for certain, as a sheet of the portal's own workbook. */
   entry?: EntrySheet;
 }
@@ -173,6 +182,18 @@ function entryDraft(
   ];
 }
 
+/** A draft with every day in its headings and its cells in a year, as far as the sheet and the file name one. */
+function datedDraft(draft: Draft, fileName: string): Draft {
+  const { choice, titleRows } = draft;
+  if (draft.table === null) return draft;
+  const joined = joinYears(draft.table, choice);
+  const { table, beside } = joined ?? { table: draft.table };
+  const { table: dated, ...years } = withYears(table, () =>
+    upToOf(table, factsAround(table, 'holding', fileName, titleRows), choice),
+  );
+  return { ...draft, table: dated, years, ...(beside === undefined ? {} : { beside }) };
+}
+
 /* ---- What a sheet is ---- */
 
 /** Says what a sheet holds, by the shapes a team keeps its figures in: the plain one last. */
@@ -294,6 +315,14 @@ function withoutTable(draft: Draft): BookSheet {
 
 /** A sheet read, or its entry when it is left out. */
 function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: BookReadRow[] } {
+  const { table, beside } = draft;
+  const read = readAsItIs(draft, file);
+  if (table === null || beside === undefined) return read;
+  const entry = columnOf(table, beside.year);
+  return { ...read, sheet: withYearColumn(read.sheet, beside, entry, table.columns) };
+}
+
+function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: BookReadRow[] } {
   const { table, turned, recognition, choice, titleRows } = draft;
   const only = (sheet: BookSheet): { sheet: BookSheet; rows: BookReadRow[] } => ({
     sheet,
@@ -316,7 +345,8 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
   }
   const facts =
     draft.entry === undefined ? factsAround(table, kind, file.fileName, titleRows) : NO_FACTS;
-  if (turned === null) return readTable({ table, kind, recognition, facts, choice, file });
+  const { years = NO_YEARS } = draft;
+  if (turned === null) return readTable({ table, kind, recognition, facts, years, choice, file });
   // Its rows are not the sheet's, so the rows a person left out are already out of it.
   const { leaveOut: _leaveOut, ...said } = choice ?? { sheet: draft.name, use: true };
   const { sheet, rows } = readTable({
@@ -324,6 +354,7 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
     kind,
     recognition,
     facts: turned.facts(facts),
+    years,
     choice: said,
     file,
   });
@@ -418,7 +449,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const isEntryWorkbook = isWorkbook(entries);
   const drafts = grids.flatMap(
     (grid) =>
-      entryDraft(grid, entries.get(grid), choices.get(grid.name)) ?? draftsOf(grid, choices),
+      entryDraft(grid, entries.get(grid), choices.get(grid.name)) ??
+      draftsOf(grid, choices).map((draft) => datedDraft(draft, fileName)),
   );
   const contextOf = ({ table, choice }: Draft): SheetContext => ({
     ...context,
@@ -452,9 +484,13 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null || draft.entry !== undefined) continue;
-    const byParty = draft.choice?.kind === undefined ? recognizeByParty(table, names) : null;
+    // A person who says what the rows are has the first group of several read, and is told of the rest.
+    const byGroup =
+      draft.choice?.kind === undefined
+        ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
+        : null;
     const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
-    draft.recognition = byParty ?? linkIds(table, named, names);
+    draft.recognition = byGroup ?? withDifferences(table, linkIds(table, named, names));
     if (template && draft.choice?.kind === undefined)
       draft.recognition = settled(draft.recognition);
   }

@@ -2,6 +2,7 @@ import { datedLabels } from './dated.js';
 import type { DatedLabel } from './dated.js';
 import { factsOf, isOfNow } from './facts.js';
 import type { Fact, Unnamed } from './facts.js';
+import { titlesOf } from './kind.js';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
@@ -34,11 +35,19 @@ export interface SheetOptions {
   timeless?: boolean;
 }
 
+/** The line each page is titled on. "Partner's capital account balance" is a line of a table. */
+function headsOf(paper: Paper, label: LabelReader): Set<number> {
+  const heads = new Map<number, number>();
+  for (const { page, at, text } of titlesOf(paper))
+    if (!heads.has(page) && label(text).name === null) heads.set(page, at);
+  return new Set(heads.values());
+}
+
 export function sheetOf(paper: Paper, vocabulary: Vocabulary, options: SheetOptions = {}): Sheet {
   const manner = mannerOf(paper);
   const label = labelReader(vocabulary, manner.order);
   const lines = readLines(paper, manner, label);
-  const found = tablesOf(lines, label);
+  const found = tablesOf(lines, label, headsOf(paper, label));
   const period = periodOf(paper, lines, found, manner);
   const { unnamed, timeless } = options;
   const clock = timeless === true ? { start: null, end: null } : period;

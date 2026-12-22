@@ -424,6 +424,20 @@ describe('a capital account statement', () => {
     expect(client?.effect).toBe('problem');
   });
 
+  it('asks about an IRR that was meant as a percentage, whoever states it', async () => {
+    const at = { asOf: '2024-09-30', value: '7000000.00' };
+    const { rows } = await ops.read([
+      statement({ ...ACCOUNT, ...at, statedIrr: '12.5' }),
+      statement({ ...ACCOUNT, ...at, asOf: '2024-06-30', statedIrr: '-0.4' }),
+      { kind: 'holding', values: { ...CEDAR, ...at, statedIrr: '17' } },
+    ]);
+    expect(saysOf(rows[0], 'irr_scale')).toBe(
+      'The stated IRR reads as 1250.0% a year. If 12.5% is meant, correct the figure.',
+    );
+    expect(codesOf(rows[1])).toEqual([]);
+    expect(saysOf(rows[2], 'irr_scale')).toContain('If 17% is meant');
+  });
+
   it('may write what we paid as money out: its balances, or its whole sheet, show which way', async () => {
     const at = (asOf: string, values: BookValues): GivenRow =>
       statement({ ...ACCOUNT, asOf, value: '7000000.00', ...values });

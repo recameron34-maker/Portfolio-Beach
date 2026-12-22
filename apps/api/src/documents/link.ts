@@ -85,6 +85,9 @@ export interface DocumentLinks {
   candidates: { reason: string }[];
 }
 
+/** The records a document belongs to. */
+export type RecordLinks = Pick<DocumentLinks, 'investmentId' | 'sponsorFundId' | 'sponsorId'>;
+
 /** The fund named, matched exactly (after normalization) on its name, canonical name or an alias. */
 function linkFund(
   name: string | null,

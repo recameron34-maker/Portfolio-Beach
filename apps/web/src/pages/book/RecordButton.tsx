@@ -5,12 +5,13 @@ import { Add16Regular, Edit16Regular } from '@fluentui/react-icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { describeActionError } from '../../app/mutations.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { oneRecordQuery } from './api.js';
 import { lowerFirst } from './book.js';
 import { useMay } from './may.js';
-import type { Facts } from './record-entry.js';
+import type { Facts, Typed } from './record-entry.js';
 import { RecordPanel } from './RecordPanel.js';
 
 /**
@@ -21,8 +22,10 @@ import { RecordPanel } from './RecordPanel.js';
 export function RecordButton({
   kind,
   fixed,
+  begin,
   about,
   label,
+  title,
   primary = false,
   quiet = false,
   onSaid,
@@ -30,8 +33,12 @@ export function RecordButton({
   kind: BookKind;
   /** What the page has settled for the record, by field: the form does not ask for it. */
   fixed?: Facts | undefined;
+  /** What the page expects the record to hold: the form starts with it, and it can be changed. */
+  begin?: Typed | undefined;
   about?: ReactNode;
   label?: string | undefined;
+  /** What the form is called, where that is more than "Add" and the kind. */
+  title?: string | undefined;
   primary?: boolean;
   /** Without a frame and in one word, for a button in a row of a table that says what it is for. */
   quiet?: boolean;
@@ -55,7 +62,9 @@ export function RecordButton({
       {isOpen ? (
         <RecordPanel
           kind={kind}
+          title={title}
           fixed={fixed}
+          begin={begin}
           about={about}
           onSaid={onSaid}
           onClosed={() => setIsOpen(false)}
@@ -85,6 +94,8 @@ export function EditRecordButton({
   const queryClient = useQueryClient();
   const [record, setRecord] = useState<BookRecord | null>(null);
   const find = useMutation({
+    // With no connection it fails and says so, and does not wait for one.
+    networkMode: 'always',
     // Read anew each time: the form is over what is on record now.
     mutationFn: () => queryClient.fetchQuery({ ...oneRecordQuery(kind, id, name), staleTime: 0 }),
     onSuccess: (found) => {
@@ -92,7 +103,8 @@ export function EditRecordButton({
         onSaid('bad', 'This record was not found. Look for it on the Records page.');
       setRecord(found);
     },
-    onError: (error) => onSaid('bad', `This record could not be opened. ${error.message}`),
+    onError: (error) =>
+      onSaid('bad', `This record could not be opened. ${describeActionError(error)}`),
   });
   if (!mayEnter) return null;
   return (

@@ -32,13 +32,15 @@ import { verifyDataset } from './verify.js';
 /**
  * The SHA-256 of the dataset as it was generated before the base cases existed (seed 42), taken
  * on the commit before they were added. A change to the generator that is meant to move a seeded
- * value changes these on purpose; the base cases themselves must never be the reason. Taken again,
- * from the generator as it was, without the marks of the `multiple_irr` deal from its exit on:
- * since issue 86 those are one mark of zero, which says that its sale is settled.
+ * value changes these on purpose; the base cases themselves must never be the reason. Two did: the
+ * `figures_behind` scenario takes the last two quarters of figures of one position and adds its
+ * own tag; and the marks of the `multiple_irr` deal from its exit on are left out of both sides,
+ * since they are one mark of zero now, which says that its sale is settled (issue 86). Neither
+ * moves anything else (the digests of the cases below stayed as they were).
  */
 const BEFORE_BASE_CASES = {
-  small: '76be040c3ec271f952ea79dc48de8be0e8eb7f281361ae5e3a2d76eb647eb906',
-  default: 'a05df519675640eddccf5d261f8323fbb58d767c48f8b74dab4de48f6499e655',
+  small: '453526ecf66a6f68fa8472817128eae889cfa591fc657862c1e6f092ed017d66',
+  default: '670715917369d742ddae9f1cee74373e6c517ce3db4dee0a20207d9e5b808354',
 } as const;
 
 /**

@@ -1447,8 +1447,11 @@ describe('valuation workflow (M10, docs/18 section 1)', () => {
           bad.errors?.map((e) => e.path),
           fairValue,
         ).toEqual(['fairValue']);
-        // The problem names the field, never the value sent (docs/17 section 3).
-        expect(JSON.stringify(res), fairValue).not.toContain(fairValue);
+        // The problem names the field, never the value sent (docs/17 section 3). The request's
+        // own random id is left out: it can hold "1e3" by chance.
+        expect(JSON.stringify({ ...(res as object), request_id: null }), fairValue).not.toContain(
+          fairValue,
+        );
       }
       expect(await versionsAt(chain.investmentId, chain.periodEnd)).toEqual([]);
     });

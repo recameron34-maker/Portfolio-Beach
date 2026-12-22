@@ -671,6 +671,18 @@ const source = (over: Partial<SnapshotSource> = {}): SnapshotSource => ({
   ...over,
 });
 
+/** A position of these tests as the record holds it: what a package reads of it is cut at its as-of date. */
+const onRecord = ({ marks, flows, ...p }: PositionRecord): PositionSource =>
+  stored(p.ref, {
+    ...p,
+    valuations: marks.map((m) => ({ periodEnd: m.periodEnd, state: 'Locked', fairValue: m.nav })),
+    flows: flows.map((f) => ({
+      date: f.date,
+      flowType: `flow_type.${f.kind}`,
+      amount: String(f.amount),
+    })),
+  });
+
 describe('package snapshot: a mark given before the first payment, and one the cash used up', () => {
   /** Closed on March the 31st, and paid for on April the 3rd. */
   const paidLater = (...marks: PositionRecord['marks'][number][]): PositionRecord =>
@@ -706,8 +718,12 @@ describe('package snapshot: a mark given before the first payment, and one the c
       endNavMarkDate: START,
     });
     // A package made before the payment knows nothing of it: open, and not a gain of 40.
-    const before = lineOf([paidLater(closing)], 'INV-C', { periodEnd: START, asOf: '2025-04-02' });
-    expect(before).toMatchObject({ contributions: null, gainLoss: null, endNav: '40' });
+    const before = buildPackageSnapshot(
+      snapshotRequestOf(
+        source({ positions: [onRecord(paidLater(closing))], periodEnd: START, asOf: '2025-04-02' }),
+      ),
+    );
+    expect(before.lines).toMatchObject([{ contributions: null, gainLoss: null, endNav: '40' }]);
   });
 
   it('does not add that payment to the mark when it brings the mark forward', () => {
@@ -769,7 +785,9 @@ describe.each([
     for (const { periodEnd, asOf, line, failed: stopped = [] } of packages) {
       const stale = line !== null && line[5] !== null && line[5] < periodEnd;
       const label = stale ? 'preliminary' : 'final';
-      const snapshot = buildPackageSnapshot(request([p], { periodEnd, asOf, label }));
+      const snapshot = buildPackageSnapshot(
+        snapshotRequestOf(source({ positions: [onRecord(p)], periodEnd, asOf, label })),
+      );
       const byHand = (l: (typeof snapshot.lines)[number]): LineByHand => [
         l.beginNav,
         l.contributions,

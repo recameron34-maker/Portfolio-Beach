@@ -2,10 +2,11 @@ import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
 import { BALANCE_KEYS, NO_TIME, readBalances } from './balances.js';
-import { commitmentLines, readCommitment } from './commitment.js';
-import { doubt, draftOf } from './draft.js';
+import { commitmentLines, readCommitment, sinceInception } from './commitment.js';
+import { doubt, draftOf, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
 import { wholeUnits } from './facts.js';
+import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { readReturns } from './returns.js';
 import { said } from './say.js';
@@ -31,26 +32,35 @@ export function readAccount(
   const sheet = withOwners(paper, investor);
   const strips = stripsOf(sheet);
   Object.assign(draft.figures, sheet.period.figures);
-  readBalances(sheet, strips, draft);
+  const { proven, beside } = sinceInception(strips);
+  readBalances(sheet, strips, draft, new Set([...proven, ...beside]));
   const silent = readCommitment(strips, LINES, draft);
   doubt(draft, silent, NO_TIME);
-  leaveSinceInception(draft, silent);
+  leaveSinceInception(proven, silent, draft);
   readRecallable(strips, draft);
   readReturns(strips, draft);
   doubtSize(draft);
   return draft;
 }
 
-/** What was paid in and out since inception is not what moved in the period as well. */
-function leaveSinceInception({ figures }: Draft, silent: readonly string[]): void {
+/** A line that says no time and is known to be since inception is not of the period as well. */
+function leaveSinceInception(
+  proven: ReadonlySet<Fact>,
+  silent: readonly string[],
+  draft: Draft,
+): void {
+  const { figures } = draft;
+  const quotes = new Set([...proven].map(({ found }) => found.quote));
   for (const [period, toDate] of [
     ['contributions_in_period', 'contributions_to_date'],
     ['distributions_in_period', 'distributions_to_date'],
   ] as const) {
-    const [one, other] = [figures[period], figures[toDate]];
-    if (one === undefined || one.page === null || one.quote === null) continue;
-    if (silent.includes(toDate) || one.page !== other?.page || one.quote !== other.quote) continue;
-    figures[period] = gap(SINCE_INCEPTION, { page: one.page, quote: one.quote });
+    const { page = null, quote = null } = figures[toDate] ?? {};
+    if (page === null || quote === null || silent.includes(toDate)) continue;
+    const same = figures[period]?.page === page && figures[period].quote === quote;
+    const unsaid = isUnread(draft, period) && figures[period]?.why === gap().why;
+    if (same || (unsaid && quotes.has(quote)))
+      figures[period] = gap(SINCE_INCEPTION, { page, quote });
   }
 }
 const SINCE_INCEPTION = 'The paper gives it since inception and not for the period.';
@@ -72,8 +82,11 @@ function doubtSize(draft: Draft): void {
   };
   const committed = amountOf('total_commitment');
   if (committed === null || committed.isZero()) return;
+  // Beside our share the balances are the whole fund's, and our part of them is what has to fit.
+  const share = draft.figures.investor_share_pct?.value ?? '1';
+  const wholes: readonly string[] = BALANCE_KEYS;
   for (const key of OF_AN_ACCOUNT) {
-    const amount = amountOf(key);
+    const amount = amountOf(key)?.times(wholes.includes(key) ? share : '1');
     if (amount?.gt(committed.times(TIMES)) !== true) continue;
     const times = said(amount.div(committed), 1);
     doubt(draft, [key], `It is ${times} times the commitment, so one of the two may not be ours.`);
@@ -82,24 +95,30 @@ function doubtSize(draft: Draft): void {
 
 /** What was paid out and may be called again, since inception where the paper says so. */
 function readRecallable(strips: readonly Strip[], draft: Draft): void {
+  const { proven, beside } = sinceInception(strips);
+  const isOpen = (fact: Fact): boolean => fact.span === null || beside.has(fact);
   const answer = choose(
     strips.flatMap(({ owner, facts }) =>
       owner === 'other'
         ? []
         : facts
             .filter(
-              ({ name, kind, moment, span, single }) =>
+              ({ name, kind, moment, single }) =>
                 name.concept === 'recallable' &&
                 kind === 'plain' &&
                 !single &&
-                moment !== 'opening' &&
-                (span === null || span === 'to_date'),
+                moment !== 'opening',
             )
-            .map((fact) => ({
-              fact,
-              rank: (owner === 'whole' ? 2 : 0) + (fact.span === 'to_date' ? 0 : 1),
-              adds: wholeUnits(fact)?.abs(),
-            })),
+            .filter((fact) => fact.span === 'to_date' || proven.has(fact) || isOpen(fact))
+            .map((fact) => {
+              const said = fact.span === 'to_date' || proven.has(fact);
+              return {
+                fact,
+                rank: (owner === 'whole' ? 2 : 0) + (said ? 0 : 1),
+                adds: wholeUnits(fact)?.abs(),
+                doubt: said || fact.span === null ? null : NO_TIME,
+              };
+            }),
     ),
   );
   if (answer !== null) draft.figures.recallable_to_date = answer.figure;

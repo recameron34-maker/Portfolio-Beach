@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appRole, commitmentList, investmentPage } from '@pb/contracts';
-import type { AppRole, BookKind, BookRecordList, BookValues } from '@pb/contracts';
+import { appRole, commitmentList, investmentPage, problemDetails } from '@pb/contracts';
+import type { AppRole, BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
 import {
   CLIENT_FUND,
   CONTINUATION_FUND,
@@ -12,6 +12,7 @@ import {
   bookAs,
   countOf,
   effectsOf,
+  problemsOf,
   rowsReader,
   smallBook,
   takeAndApprove,
@@ -234,6 +235,13 @@ describe('a wall around investments', () => {
     const rows: GivenRow[] = [
       mark({ investmentNumber: 'SB-001', asOf: '2025-03-31', value: '11.00' }),
       mark({ company: CEDAR, vehicle: CO_INVEST, asOf: '2024-12-31', value: '12.00' }),
+      mark({
+        investmentNumber: 'SB-950',
+        company: CEDAR,
+        vehicle: CO_INVEST,
+        asOf: '2024-06-30',
+        value: '13.00',
+      }),
       { kind: 'cash_flow', values: { company: CEDAR, date: '2025-01-31', contribution: '5.00' } },
       quarter({ company: CEDAR, periodEnd: '2025-03-31', ev: '6.00' }),
       {
@@ -251,11 +259,46 @@ describe('a wall around investments', () => {
       mark({ investmentNumber: 'SB-002', asOf: '2025-03-31', value: '4000000.00' }),
     ];
     const reading = await outside.read(rows);
-    expect(reading.rows.map((row) => row.row)).toEqual([8]);
+    expect(reading.rows.map((row) => row.row)).toEqual([9]);
     expect(reading.findings.map((f) => f.code)).toContain('rows_not_shown');
     silent(reading);
     // Whoever is inside reads them all.
     expect((await inside.read(rows)).rows).toHaveLength(rows.length);
+  });
+
+  it('is not given away by the number a commitment behind it goes by', async () => {
+    const fund = 'Trial Shelter Fund I';
+    await takeAndApprove(inside, [
+      {
+        kind: 'holding',
+        values: {
+          company: fund,
+          vehicle: PROGRAM,
+          sponsor: 'Example Growth Partners',
+          dealType: 'deal_type.primary_fund',
+          investmentNumber: 'SB-960',
+          asOf: '2024-12-31',
+          committed: '100.00',
+        },
+      },
+    ]);
+    const flow: GivenRow = {
+      kind: 'cash_flow',
+      values: {
+        investmentNumber: 'SB-961',
+        fund,
+        vehicle: PROGRAM,
+        date: '2025-03-31',
+        contribution: '1.00',
+      },
+    };
+    const said = [
+      `Sheet 1 2: Investment number SB-961 is not on record. ${fund} for ${PROGRAM} is SB-960: use that number, or leave it out.`,
+    ];
+    expect(problemsOf((await outside.read([flow])).rows)).toEqual(said);
+    await wall('Project Breakwater', 'investment', [await idOf('SB-960')]);
+    expect(problemsOf((await inside.read([flow])).rows)).toEqual(said);
+    expect((await outside.read([flow])).rows).toEqual([]);
   });
 
   it('is not given away by a name that is close to one behind it', async () => {
@@ -269,6 +312,19 @@ describe('a wall around investments', () => {
     silent({ ...told, rows: told.rows.map(({ values: _own, title: _title, ...row }) => row) });
     const asked = await inside.read([holding(near)]);
     expect(asked.rows[0]?.findings.map((f) => f.code)).toContain('near_name');
+  });
+
+  it('is not given away by a name that is taken: it says no more than that it cannot be used', async () => {
+    const form = {
+      kind: 'company' as const,
+      values: { company: 'Sample Harbor Foods', alsoKnownAs: CEDAR },
+    };
+    const told = problemDetails.parse((await outside.post('entries', form).expect(400)).body);
+    expect(told.errors?.map((e) => e.message)).toEqual([
+      `The name "${CEDAR}" cannot be used here. Leave it out.`,
+    ]);
+    const asked = problemDetails.parse((await inside.post('entries', form).expect(400)).body);
+    expect(asked.errors?.[0]?.message).toContain(`is the name of ${CEDAR}`);
   });
 
   it('leaves out the vehicle behind it when a company is held by two, and says nothing of it', async () => {
@@ -353,6 +409,29 @@ describe('a wall around investments', () => {
     expect((await inside.file(asked.id)).rows).toEqual(asked.rows);
   });
 
+  it('is not given away by a question whose every answer is behind it: the row waits for whoever is inside', async () => {
+    const values = { company: FERN, vehicle: CO_INVEST_TWO, asOf: '2024-12-31' };
+    const second: GivenRow = {
+      kind: 'holding',
+      values: { ...values, investmentNumber: 'SB-014', cost: '1.00' },
+    };
+    const notShown = async (row: GivenRow): Promise<void> => {
+      const told = await outside.read([row]);
+      expect(told.rows).toEqual([]);
+      expect(told.findings.map((f) => f.code)).toContain('rows_not_shown');
+    };
+    await notShown(second);
+    await takeAndApprove(inside, [second], {
+      names: [{ party: 'investment', name: 'SB-014', recordId: null }],
+    });
+    await wall('Project Jetty', 'investment', [await idOf('SB-014')]);
+    const which = mark({ ...values, value: '2.00' });
+    expect((await inside.read([which])).rows[0]?.findings[0]?.message).toContain(
+      'SB-004 and SB-014',
+    );
+    await notShown(which);
+  });
+
   it('is not given away by the investment that proves how a ledger writes its signs', async () => {
     const of = (investmentNumber: string, date: string, amount: string): GivenRow => ({
       kind: 'cash_flow',
@@ -371,6 +450,31 @@ describe('a wall around investments', () => {
       silent(answer);
       expect(JSON.stringify(answer)).not.toContain(CO_INVEST_TWO);
     }
+  });
+
+  it('is not given away by the same money on record under it', async () => {
+    const paid = { date: '2024-08-30', contribution: '310000.00' };
+    const call = {
+      noticeType: 'notice_type.capital_call',
+      vehicle: CO_INVEST,
+      issueDate: '2025-05-12',
+      dueDate: '2025-05-27',
+      amount: '320000.00',
+    };
+    await takeAndApprove(inside, [
+      { kind: 'cash_flow', values: { investmentNumber: 'SB-001', ...paid } },
+      { kind: 'notice', values: { company: CEDAR, ...call } },
+    ]);
+    // The two again, for an investment in the same vehicle that anyone may read.
+    const told = await outside.read([
+      { kind: 'cash_flow', values: { investmentNumber: 'SB-002', ...paid } },
+      { kind: 'notice', values: { company: 'Sample Harbor Foods', ...call } },
+    ]);
+    expect(told.rows.map((row) => [row.effect, row.findings.map((f) => f.code)])).toEqual([
+      ['new', []],
+      ['new', []],
+    ]);
+    silent(told);
   });
 
   it('leaves a form about what is behind it for whoever may read it', async () => {
@@ -395,8 +499,10 @@ describe('a wall around investments', () => {
       'quarter',
       'notice',
       'company',
+      'fund_holding',
     ];
     await takeAndApprove(inside, [
+      { kind: 'fund_holding', values: { fund: FUND_FOUR, company: CEDAR } },
       {
         kind: 'cash_flow',
         values: { investmentNumber: 'SB-001', date: '2025-01-31', contribution: '5.00' },
@@ -432,6 +538,37 @@ describe('a wall around investments', () => {
     await outside
       .post('entries', { kind: 'mark', recordId: record?.id ?? '', values: { value: '1.00' } })
       .expect(404);
+  });
+
+  it('leaves a fund with its sponsor until someone who reads its deals moves it', async () => {
+    const sponsor = 'Example Growth Partners';
+    await takeAndApprove(inside, [
+      {
+        kind: 'deal',
+        values: {
+          name: 'Project Example Lantern',
+          fund: 'Trial Beacon Fund I',
+          sponsor,
+          receivedDate: '2025-05-30',
+        },
+      },
+    ]);
+    const [deal] = (await inside.records('deal', '?q=lantern')).items;
+    await wall('Project Lamp', 'opportunity', [deal?.id ?? '']);
+    const fund = async (): Promise<BookRecord | undefined> =>
+      (await outside.records('fund', '?q=beacon')).items[0];
+    const sent = await outside.enter({
+      kind: 'fund',
+      recordId: (await fund())?.id ?? '',
+      values: { sponsor: 'Placeholder Capital' },
+    });
+    expect(sent.rows).toEqual([]);
+    expect(JSON.stringify(sent)).not.toContain('Lantern');
+    expect((await fund())?.values.sponsor).toBe(sponsor);
+    await inside.command(sent.id, { command: 'approve' });
+    expect((await fund())?.values.sponsor).toBe('Placeholder Capital');
+    const [followed] = (await inside.records('deal', '?q=lantern')).items;
+    expect(followed?.values.sponsor).toBe('Placeholder Capital');
   });
 
   it('still lets the person outside it add what is their own', async () => {
@@ -560,6 +697,48 @@ describe('a wall around a sponsor', () => {
     expect(seen.rows).toEqual([]);
     silent(seen);
   });
+
+  it('stands around every row of an investment the file opens, also when its own row has a problem', async () => {
+    const REEF = { company: 'Sample Reef Dental', vehicle: CO_INVEST };
+    const rows = (cost: string): GivenRow[] => [
+      { kind: 'holding', values: { ...REEF, sponsor: 'Placeholder Capital', cost } },
+      { kind: 'cash_flow', values: { ...REEF, date: '2024-01-31', contribution: '4000000.00' } },
+      mark({ ...REEF, asOf: '2025-03-31', value: '5000000.00' }),
+      quarter({ company: REEF.company, periodEnd: '2025-03-31', revenueLtm: '1000000.00' }),
+      // Another investment the same vehicle is given has nothing to do with it.
+      {
+        kind: 'holding',
+        values: { company: 'Sample Shell Foods', vehicle: CO_INVEST, cost: '1.00' },
+      },
+    ];
+    for (const cost of ['4000000.00', '-4000000.00']) {
+      const { id } = await inside.take(rows(cost));
+      expect((await inside.file(id)).rows).toHaveLength(5);
+      const seen = await outside.file(id);
+      expect(seen.rows.map((row) => row.title)).toEqual([`Sample Shell Foods in ${CO_INVEST}`]);
+      expect(JSON.stringify(seen)).not.toContain(REEF.company);
+    }
+  });
+
+  it('is not given away by the address of a person at a sponsor behind it', async () => {
+    const other = 'Example Growth Partners';
+    await takeAndApprove(outside, [
+      {
+        kind: 'contact',
+        values: { sponsor: other, fullName: 'Bo Trial', email: 'bo@example.test' },
+      },
+    ]);
+    const [bo] = (await outside.records('contact', '?q=trial')).items;
+    const form = {
+      kind: 'contact' as const,
+      recordId: bo?.id ?? '',
+      values: { email: 'ada@example.test' },
+    };
+    const said = async (who: BookAs): Promise<string | undefined> =>
+      problemDetails.parse((await who.post('entries', form).expect(400)).body).errors?.[0]?.message;
+    expect(await said(outside)).toBe('This email address cannot be used here.');
+    expect(await said(inside)).toBe('Another contact on record has this email address.');
+  });
 });
 
 describe('a wall put up around what a file has opened', () => {
@@ -636,6 +815,40 @@ describe('a wall put up around what a file has opened', () => {
     );
     expect(await kindsSeen()).toEqual(['sponsor']);
     expect((await inside.file(fileId)).rows).toHaveLength(rows.length);
+  });
+
+  it('leaves out a sheet none of whose rows may be read, and what stood for a whole sheet', async () => {
+    const [heath, moor] = ['Trial Heath Dental', 'Trial Moor Freight'].map(
+      (company, i): GivenRow => ({
+        kind: 'holding',
+        // Many books keep a sheet for each company, by its name.
+        sheet: company,
+        values: {
+          investmentNumber: `SB-09${i}`,
+          company,
+          vehicle: CO_INVEST,
+          sponsor: 'Sample Heath Partners',
+          dealType: 'deal_type.co_invest_equity',
+          entryDate: '2024-01-31',
+          asOf: '2025-03-31',
+          cost: '3.00',
+        },
+      }),
+    ) as [GivenRow, GivenRow];
+    const fixed = [{ field: 'company', value: 'Trial Heath Dental', from: 'cell A1' }];
+    const { id } = await outside.take({ rows: [heath, moor], fixed });
+    await outside.command(id, { command: 'approve' });
+    const sheetsFor = async (who: BookAs) =>
+      (await who.file(id)).sheets.map((sheet) => [sheet.name, sheet.fixed]);
+    const whole = [
+      [heath.sheet, fixed],
+      [moor.sheet, fixed],
+    ];
+    expect(await sheetsFor(outside)).toEqual(whole);
+    await wall('Project Lagoon', 'investment', [await idOf('SB-090')]);
+    expect(await sheetsFor(outside)).toEqual([[moor.sheet, []]]);
+    expect(JSON.stringify(await outside.file(id))).not.toContain('Heath Dental');
+    expect(await sheetsFor(inside)).toEqual(whole);
   });
 
   it('leaves no cell of the file in what its sheets were read as', async () => {

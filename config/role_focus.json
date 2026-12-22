@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "What each role sees first: the order of the main navigation, the order of the tabs inside an area, and the work the home page lists. Nothing here grants or hides access; the API decides that. A link left out of a list keeps its usual place after the listed ones. \"landing\" sends a main navigation link to another page of its area for a role.",
+  "about": "What each role sees first: the order of the main navigation, the order of the tabs inside an area, and the work the home page lists. Nothing here grants or hides access; the API decides that. A link left out of a list keeps its usual place after the listed ones. \"landing\" sends a main navigation link to another page of its area for a role. \"everyDesk\" is the focus of a person who holds every role in its \"holds\", as in a small team where one person does the work of every desk.",
   "precedence": [
     "approver",
     "operations",
@@ -10,6 +10,68 @@
     "platform_admin",
     "viewer"
   ],
+  "everyDesk": {
+    "holds": ["operations", "deal_team", "investor_relations"],
+    "focus": {
+      "area": "Portfolio team",
+      "does": "Keep the record complete, follow every position and report to your clients.",
+      "nav": [
+        "/portfolio",
+        "/analytics",
+        "/capital-activity",
+        "/valuations",
+        "/documents",
+        "/reporting",
+        "/pipeline",
+        "/sponsors"
+      ],
+      "tabs": {},
+      "home": ["tiles", "attention", "capital", "charts", "work", "dataHealth"],
+      "work": [
+        {
+          "to": "/data/add",
+          "label": "Add files",
+          "what": "Take in workbooks, statements and reports, after a look at what was read"
+        },
+        {
+          "to": "/data/records",
+          "label": "Records",
+          "what": "Add or change one record by hand, and download everything as Excel"
+        },
+        {
+          "to": "/portfolio/monitoring",
+          "label": "Monitoring board",
+          "what": "See which quarterly reports are in, read and approved for each position"
+        },
+        {
+          "to": "/valuations",
+          "label": "Valuation board",
+          "what": "Prepare the quarter's marks, have them approved and lock them"
+        },
+        {
+          "to": "/capital-activity",
+          "label": "Capital notices",
+          "what": "Follow calls and distributions until the money has moved"
+        },
+        {
+          "to": "/reporting/packages",
+          "label": "Client packages",
+          "what": "Start a client's quarterly package, run the checks and release it"
+        },
+        {
+          "to": "/pipeline",
+          "label": "Pipeline",
+          "what": "Move deals through the stages, the diligence tasks and the gates"
+        },
+        {
+          "to": "/portfolio/watchlist",
+          "label": "Watchlist",
+          "what": "The positions that need a look, and the reason for each"
+        }
+      ],
+      "landing": {}
+    }
+  },
   "roles": {
     "deal_team": {
       "area": "Deal team",
@@ -120,7 +182,7 @@
         {
           "to": "/capital-activity",
           "label": "Capital notices",
-          "what": "Review calls and distributions and draft the trade tickets"
+          "what": "Review calls and distributions and see each one through to payment"
         },
         {
           "to": "/capital-activity/wires",
@@ -172,7 +234,7 @@
     },
     "approver": {
       "area": "Approvals",
-      "does": "Give the second signature: valuations, trade tickets, changed wire instructions and committee decisions.",
+      "does": "Give the second signature on valuations, capital activity and committee decisions.",
       "nav": [
         "/valuations",
         "/capital-activity",
@@ -322,7 +384,7 @@
         {
           "to": "/data/health",
           "label": "Data health",
-          "what": "Orphans, open exceptions and stale positions"
+          "what": "Orphans, open exceptions and late figures"
         }
       ],
       "landing": {

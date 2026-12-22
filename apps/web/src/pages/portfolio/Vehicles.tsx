@@ -15,6 +15,7 @@ import { HorizontalBars } from '../../components/charts/index.js';
 import { pictureFor } from '../../components/marks/fund-picture.js';
 import { FundStamp } from '../../components/marks/Stamp.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -50,7 +51,13 @@ import {
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
-import { POOLED_IRR_BASIS, pooledNavWords, salesAmong } from '../../lib/value-words.js';
+import {
+  openReasons,
+  openTotals,
+  POOLED_IRR_BASIS,
+  pooledNavWords,
+  salesAmong,
+} from '../../lib/value-words.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -292,12 +299,8 @@ function ScheduleTable({
                 <span className="pb-vehicles-sub">{p.sponsorName}</span>
               </td>
               <td>{labelOf(p.dealType)}</td>
-              <td className="pb-nowrap">{formatDate(p.entryDate)}</td>
-              <NumCell>{formatMoneyM(p.invested)}</NumCell>
-              <NumCell>{formatMoneyM(p.distributions)}</NumCell>
-              <NumCell>{formatMoneyM(p.nav)}</NumCell>
-              <NumCell>{formatMoic(p.grossMoic)}</NumCell>
-              <NumCell>{irrDisplay(p)}</NumCell>
+              <EntryCell of={p} />
+              <FigureCells of={p} why={openReasons(p)} />
               <td>
                 <StatusBadge active={p.isActive} />
               </td>
@@ -309,11 +312,7 @@ function ScheduleTable({
             <th scope="row" colSpan={4}>
               Total
             </th>
-            <NumCell>{formatMoneyM(metrics.invested)}</NumCell>
-            <NumCell>{formatMoneyM(metrics.distributions)}</NumCell>
-            <NumCell>{formatMoneyM(metrics.nav)}</NumCell>
-            <NumCell>{formatMoic(metrics.grossMoic)}</NumCell>
-            <NumCell>{irrDisplay(metrics)}</NumCell>
+            <FigureCells of={metrics} why={openTotals(metrics)} />
             <td />
           </tr>
         </tfoot>
@@ -525,7 +524,7 @@ export function VehicleDetailPage(): ReactNode {
             <span>{labelOf(v.vehicleType)}</span>
             <span>Vintage {v.vintage ?? MISSING}</span>
             <span>{v.currency}</span>
-            <span>{closingsLabel(v.closingCount)}</span>
+            {v.closingCount === 0 ? null : <span>{closingsLabel(v.closingCount)}</span>}
             <span>{finalCloseLabel(v.finalCloseDate)}</span>
             <span>As of {formatDate(v.asOf)}</span>
           </span>

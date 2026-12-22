@@ -682,6 +682,54 @@ describe('base case card: actions', () => {
     });
   });
 
+  it('takes the model in where it is asked for, filed for the position, and names it as the source', async () => {
+    const model = documentFixture({
+      id: UW_ID.document,
+      title: 'Saltmarsh Holdings entry model',
+      investmentId: UW_INVESTMENT,
+      docType: 'doc_type.other',
+    });
+    let filed = model;
+    open('entered', readFixture(), {
+      [`POST /api/v1/documents`]: () => ({
+        status: 201,
+        body: { document: { ...filed, duplicates: [] }, alreadyHere: filed !== model },
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Revise' }));
+    await screen.findByRole('form', { name: 'Revise the base case' });
+    const add = async (): Promise<void> => {
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+      if (input === null) throw new Error('no way to choose a file');
+      await userEvent.upload(input, new File(['cells'], 'Entry model.xlsx'));
+    };
+    expect(await screen.findByRole('button', { name: 'Add the model' })).toBeEnabled();
+    // One that is on record for something else cannot be this case's source, and says so.
+    filed = { ...model, investmentId: null };
+    await add();
+    expect(
+      await screen.findByText(
+        'This file was here already, and is not filed for this position. Say where the model is held instead.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Source document/ })).not.toHaveTextContent(
+      'entry model',
+    );
+    filed = model;
+    await add();
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /^Source document/ })).toHaveTextContent(
+        'Saltmarsh Holdings entry model',
+      ),
+    );
+    expect(writes().at(-1)?.body).toEqual({
+      fileName: 'Entry model.xlsx',
+      contentBase64: btoa('cells'),
+      filedAs: { docType: 'doc_type.other', investmentId: UW_INVESTMENT },
+    });
+    expect(screen.getByLabelText(/^Page/)).toBeEnabled();
+  });
+
   it("records a loan's case with its yield and loss rate: no exit multiple and no plan to type", async () => {
     const draft = loanCaseFixture({
       state: 'Draft',

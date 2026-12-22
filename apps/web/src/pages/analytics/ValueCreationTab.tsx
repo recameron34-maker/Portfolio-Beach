@@ -32,10 +32,9 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
-import { irrFlagHint } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
-import { noMoicReason } from '../../lib/value-words.js';
+import { openReasons } from '../../lib/value-words.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { csvRowCount, downloadText, exportResult } from '../monitoring/monitoring.js';
 import { fetchValueCreationExport, valueCreationQuery } from './value-creation-queries.js';
@@ -483,6 +482,7 @@ function IdentityHeader({
 
 function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean }): ReactNode {
   const g = p.gainByDriver;
+  const why = openReasons(p);
   return (
     <tr>
       {narrow ? null : (
@@ -506,9 +506,9 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
       </NumCell>
       <NumCell>{formatMultiple(p.current?.netDebtToEbitda ?? null)}</NumCell>
       <NumCell className="is-group-start">{formatPct(p.growth.ebitdaGrowth)}</NumCell>
-      <NumCell>{formatPct(p.valuationGrowth)}</NumCell>
+      <ReasonCell text={formatPct(p.valuationGrowth)} why={why.grossMoic} />
       <NumCell>{formatPct(p.stake)}</NumCell>
-      <NumCell>{formatMoneyM(p.gain)}</NumCell>
+      <ReasonCell text={formatMoneyM(p.gain)} why={why.grossMoic} />
       {g === null ? (
         // The four parts share one cell: the placeholder, and beside it the reason in words.
         <td colSpan={4} className="is-missing pb-analytics-reason is-group-start">
@@ -523,11 +523,8 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
           <NumCell>{formatSignedMoneyM(g.other)}</NumCell>
         </>
       )}
-      <ReasonCell
-        text={formatMoic(p.grossMoic)}
-        why={noMoicReason(p) ?? (p.nav === null ? 'No Locked valuation' : undefined)}
-      />
-      <ReasonCell text={irrDisplay(p)} why={irrFlagHint(p.irrFlag)} />
+      <ReasonCell text={formatMoic(p.grossMoic)} why={why.grossMoic} />
+      <ReasonCell text={irrDisplay(p)} why={why.grossIrr} />
     </tr>
   );
 }

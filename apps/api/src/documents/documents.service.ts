@@ -42,15 +42,17 @@ import type { KeptFile } from '../common/attachment.js';
 import { AT_ID_CURSOR, decodeAtIdCursor, encodeCursor } from '../common/cursor.js';
 import type { Logger } from '../common/logging.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
+import { systemStep } from '../common/system-step.js';
 import { ADAPTERS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
+import { holdsWords } from '../common/text-search.js';
 import { DbService } from '../db/db.service.js';
-import type { AuditEntry } from '../db/db.service.js';
+import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
 import { EXCEPTION_SEVERITY } from '../intake/stage.js';
 import { matchExpectedDocument } from './expected.service.js';
 import { documentDirectory, linkDocument } from './link.js';
-import type { DocumentDirectory, DocumentLinks } from './link.js';
+import type { DocumentDirectory, DocumentLinks, RecordLinks } from './link.js';
 import {
   excerptOf,
   isPdfError,
@@ -140,8 +142,20 @@ interface Classifiable {
   pageCount: number;
 }
 
-/** The links a document carries, as the file name or the classifier resolved them. */
-type Links = Pick<DocumentLinks, 'investmentId' | 'sponsorFundId' | 'sponsorId'>;
+/** What a paper the book has read is filed as (apps/api/src/book/paper.ts). */
+export interface PaperFiling {
+  docType: string;
+  periodEnd: string | null;
+  links: RecordLinks;
+}
+
+/** A paper to file: where it is kept, what it is, and what the trail says of where it was added. */
+export interface PaperToFile {
+  file: ReceivedFile;
+  ref: DocumentRef;
+  filing: PaperFiling;
+  from: Record<string, unknown>;
+}
 
 /** What the documents of one step are read and classified with. */
 interface Reading {
@@ -155,7 +169,7 @@ interface Reading {
   filedAs: DocumentFacts | null;
 }
 
-const UNLINKED: Links = { investmentId: null, sponsorFundId: null, sponsorId: null };
+const UNLINKED: RecordLinks = { investmentId: null, sponsorFundId: null, sponsorId: null };
 
 /**
  * The links the file name alone resolves, before any model runs: `<period> <Fund> - <Type> -
@@ -184,13 +198,21 @@ interface Incoming {
   named: DocumentLinks;
 }
 
-/**
- * The links the file name resolves are written with the row on every path, so the wall of the
- * position named holds whether or not a model ever reads the document (SEC-5.3).
- */
+/** An item with the links its file name resolves. */
 function incoming(ref: DocumentRef, directory: DocumentDirectory): Incoming {
   const fromName = parseDocumentFileName(ref.name);
-  const named = linksFromName(fromName, directory);
+  return incomingWith(ref, linksFromName(fromName, directory), fromName);
+}
+
+/**
+ * The links are written with the row on every path, so the wall of the position named holds
+ * whether or not a model ever reads the document (SEC-5.3).
+ */
+function incomingWith(
+  ref: DocumentRef,
+  named: DocumentLinks,
+  fromName: DocumentFileName | null = null,
+): Incoming {
   return {
     fromName,
     named,
@@ -209,19 +231,28 @@ function incoming(ref: DocumentRef, directory: DocumentDirectory): Incoming {
   };
 }
 
-/** The document on record with this content: the earliest that is not itself a copy. */
-async function originalOf(
-  stx: Tx,
-  contentHash: string,
-): Promise<Pick<
+type Original = Pick<
   typeof d.$inferSelect,
-  'id' | 'title' | 'pageCount' | 'investmentId' | 'sponsorFundId' | 'sponsorId' | 'periodEnd'
-> | null> {
+  | 'id'
+  | 'title'
+  | 'pageCount'
+  | 'docType'
+  | 'reviewStatus'
+  | 'investmentId'
+  | 'sponsorFundId'
+  | 'sponsorId'
+  | 'periodEnd'
+>;
+
+/** The document on record with this content: the earliest that is not itself a copy. */
+async function originalOf(stx: Tx, contentHash: string): Promise<Original | null> {
   const rows = await stx
     .select({
       id: d.id,
       title: d.title,
       pageCount: d.pageCount,
+      docType: d.docType,
+      reviewStatus: d.reviewStatus,
       investmentId: d.investmentId,
       sponsorFundId: d.sponsorFundId,
       sponsorId: d.sponsorId,
@@ -276,6 +307,7 @@ function newDocumentEvent(
   action: 'document.index' | 'document.add',
   fileName: string,
   outcome: Extract<IndexOutcome, { kind: 'indexed' }>,
+  from: Record<string, unknown> = {},
 ): AuditEntry {
   return {
     action,
@@ -287,6 +319,7 @@ function newDocumentEvent(
       command: outcome.command,
       state: { before: machine.initial, after: outcome.state },
       docType: outcome.docType,
+      ...from,
     },
   };
 }
@@ -294,6 +327,17 @@ function newDocumentEvent(
 /** The problem when a command finds the document already changed by another command. */
 const conflict = (): ProblemError =>
   new ProblemError(409, 'conflict', 'document: another command changed it first; open it again');
+
+/**
+ * The documents of a position. The one that carries a fund commitment stands for our account in
+ * the fund, whose statements and notices are the fund's and name no position (decision 0023).
+ */
+const ofPosition = (investmentId: string): SQL | undefined =>
+  or(
+    eq(d.investmentId, investmentId),
+    sql`${d.investmentId} is null and ${d.sponsorFundId} in (
+      select k.sponsor_fund_id from core.commitment k where k.position_id = ${investmentId}::uuid)`,
+  );
 
 @Injectable()
 export class DocumentsService {
@@ -761,6 +805,113 @@ export class DocumentsService {
     };
   }
 
+  /** The document that keeps a file with this content, whoever may read it; null when none does. */
+  async holding(tx: Tx, contentHash: string): Promise<string | null> {
+    return (await asSystemActor(tx, (stx) => originalOf(stx, contentHash)))?.id ?? null;
+  }
+
+  /**
+   * Files a paper the book has read as the document it is (decision 0041, D10), in the caller's
+   * transaction. Its links are written with its row by the system, so the wall of the position it
+   * is about holds whoever added it (SEC-5.3). What it is, is the word of the person who took it
+   * in as that: the step is theirs, written by the system because they may stand outside that
+   * wall. One that is there already keeps what a person has said of it.
+   */
+  async filePaper(
+    tx: Tx,
+    audit: AuditWriter,
+    principal: Principal,
+    { file, ref, filing, from }: PaperToFile,
+  ): Promise<void> {
+    const { docType, periodEnd, links } = filing;
+    const facts = { docType, ...(periodEnd === null ? {} : { periodEnd }) };
+    const classify = (id: string): Promise<unknown> =>
+      systemStep(tx, principal, () => this.classifyByHand(tx, audit, principal, id, facts));
+    if ((await this.holding(tx, file.contentHash)) === null) {
+      const reading: Reading = {
+        directory: await asSystemActor(tx, documentDirectory),
+        settings: documentSettingsOf(this.definitions),
+        threshold: classifierThresholdOf(this.definitions),
+        now: new Date(this.adapters.clock.now()),
+        classifierOn: false,
+        filedAs: facts,
+      };
+      const added = await asSystemActor(tx, (stx) =>
+        this.takeIn(stx, incomingWith(ref, { ...links, candidates: [] }), file.bytes, reading),
+      );
+      if (added.kind === 'indexed') {
+        await audit(newDocumentEvent('document.add', file.name, added, from));
+        await classify(added.id);
+        return;
+      }
+    }
+    const original = await asSystemActor(tx, (stx) => originalOf(stx, file.contentHash));
+    if (original === null) throw conflict();
+    await audit({
+      action: 'document.add',
+      entity: ENTITY,
+      entityId: original.id,
+      details: { fileName: file.name, alreadyHere: true, ...from },
+    });
+    await this.completeLinks(tx, audit, original, links, from);
+    if (original.reviewStatus === 'NeedsReview') await classify(original.id);
+  }
+
+  /**
+   * Gives the document that keeps a paper the records it turned out to be about, where nobody has
+   * named any: its rows may open the position they are for.
+   */
+  async linkPaper(
+    tx: Tx,
+    audit: AuditWriter,
+    contentHash: string,
+    links: RecordLinks,
+    from: Record<string, unknown>,
+  ): Promise<void> {
+    const original = await asSystemActor(tx, (stx) => originalOf(stx, contentHash));
+    if (original !== null) await this.completeLinks(tx, audit, original, links, from);
+  }
+
+  private async completeLinks(
+    tx: Tx,
+    audit: AuditWriter,
+    original: Original,
+    links: RecordLinks,
+    from: Record<string, unknown>,
+  ): Promise<void> {
+    const { id, docType, periodEnd, reviewStatus } = original;
+    const said = original.investmentId ?? original.sponsorFundId;
+    const missing =
+      links.investmentId !== null
+        ? original.investmentId === null
+        : links.sponsorFundId !== null && said === null;
+    if (!missing) return;
+    const after: RecordLinks = {
+      investmentId: links.investmentId,
+      sponsorFundId: links.sponsorFundId ?? original.sponsorFundId,
+      sponsorId: links.sponsorId ?? original.sponsorId,
+    };
+    await asSystemActor(tx, async (stx) => {
+      await stx
+        .update(d)
+        .set(after)
+        .where(or(eq(d.id, id), eq(d.duplicateOfId, id)));
+      if (reviewStatus === 'Classified')
+        await matchExpectedDocument(stx, { id, docType, periodEnd, ...after });
+    });
+    const { investmentId, sponsorFundId } = original;
+    await audit({
+      action: 'document.link',
+      entity: ENTITY,
+      entityId: id,
+      details: {
+        before: { investmentId, sponsorFundId },
+        after: { investmentId: after.investmentId, sponsorFundId: after.sponsorFundId },
+        ...from,
+      },
+    });
+  }
+
   /** Documents newest first with the hub's filters and the full-text query; what the caller may see. */
   async list(
     principal: Principal,
@@ -768,11 +919,10 @@ export class DocumentsService {
     opts: DocumentListOptions,
   ): Promise<DocumentPage> {
     const conditions: (SQL | undefined)[] = [];
-    if (opts.q !== undefined)
-      conditions.push(sql`${d.searchText} @@ plainto_tsquery('simple', ${opts.q})`);
+    if (opts.q !== undefined) conditions.push(holdsWords(d.searchText, opts.q));
     if (opts.docType !== undefined) conditions.push(eq(d.docType, opts.docType));
     if (opts.reviewStatus !== undefined) conditions.push(eq(d.reviewStatus, opts.reviewStatus));
-    if (opts.investmentId !== undefined) conditions.push(eq(d.investmentId, opts.investmentId));
+    if (opts.investmentId !== undefined) conditions.push(ofPosition(opts.investmentId));
     if (opts.sponsorFundId !== undefined) conditions.push(eq(d.sponsorFundId, opts.sponsorFundId));
     if (opts.periodEnd !== undefined) conditions.push(eq(d.periodEnd, opts.periodEnd));
     return this.db.run(principal, requestId, (tx) => this.page(tx, opts, conditions));
@@ -1001,9 +1151,9 @@ export class DocumentsService {
   private async checkLinks(
     tx: Tx,
     body: DocumentFacts,
-    locked: Links,
+    locked: RecordLinks,
     within: '' | 'filedAs.' = '',
-  ): Promise<Links> {
+  ): Promise<RecordLinks> {
     const errors: { path: string; message: string }[] = [];
     const term = (
       await tx

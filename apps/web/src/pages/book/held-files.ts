@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
-import type { BookChoices, BookReading } from '@pb/contracts';
+import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
+import { describeActionError } from '../../app/mutations.js';
 import { getCredential } from '../../app/session.js';
 import { bytesOf } from '../../lib/file-bytes.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
-import { readBook } from './api.js';
-import { askedBy, isPaper, sentence, withMisreadColumns } from './book.js';
-import type { SettleItem } from './book.js';
+import { withSubjects } from './about-paper.js';
+import { ASKED_AT_ONCE, readBook } from './api.js';
+import {
+  askedBy,
+  isPaper,
+  sentence,
+  standingOfFile,
+  takenWords,
+  withMisreadColumns,
+} from './book.js';
+import type { FileStanding, SettleItem } from './book.js';
+import { withOtherNames } from './other-names.js';
 
 /*
  * The files added on the page, held until they are taken in or removed. They live in the memory
@@ -17,12 +27,21 @@ import type { SettleItem } from './book.js';
  * nothing of them is ever put in the browser's storage (decision 0041, D7).
  */
 
-/** What became of a file that was taken in from here. */
-export interface TakenIn {
+/** What became of a file that was taken in from here, as it stood when it was. */
+export interface TakenIn extends FileStanding {
   fileId: string;
   /** "41 added, 1 to settle". */
   words: string;
 }
+
+/** What is being done with a file: its rows are added, or left for someone else to check first. */
+export type Taking = 'add' | 'review';
+
+/** What is said of a file meanwhile. */
+export const TAKING_WORDS: Readonly<Record<Taking, string>> = {
+  add: 'Its rows are being added to the book.',
+  review: 'It is being sent for review.',
+};
 
 export interface HeldFile {
   key: string;
@@ -38,6 +57,10 @@ export interface HeldFile {
   asked: readonly SettleItem[];
   /** The last reading, shown while the file is read again. */
   reading: BookReading | null;
+  /** Set while it is being taken in, which goes on when the person leaves the page. */
+  taking: Taking | null;
+  /** Why it was not taken in when that was last tried. */
+  notTaken: string | null;
   /** Set on a file still held as well, when it was taken in with rows left to settle. */
   taken: TakenIn | null;
 }
@@ -60,8 +83,14 @@ const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+/** Has the browser ask before the tab is closed or loaded again: nothing else keeps the files. */
+const askFirst = (event: BeforeUnloadEvent): void => {
+  if (getCredential() !== null) event.preventDefault();
+};
 const publish = (next: readonly Entry[]): void => {
   entries = next;
+  if (contents.size > 0) window.addEventListener('beforeunload', askFirst);
+  else window.removeEventListener('beforeunload', askFirst);
   for (const listener of listeners) listener();
 };
 const change = (key: string, to: Partial<HeldFile>): void =>
@@ -121,6 +150,8 @@ async function hold(file: File): Promise<void> {
     choices: {},
     asked: [],
     reading: null,
+    taking: null,
+    notTaken: null,
     taken: null,
   };
   const problem = sizeProblem(file);
@@ -165,25 +196,40 @@ export function letGo(key: string): void {
 /** Adds to what the person says about a file. The file is read again once they pause. */
 export function say(key: string, next: (choices: BookChoices) => BookChoices): void {
   const entry = entries.find((one) => one.key === key);
-  if (entry !== undefined) change(key, { choices: next(entry.choices) });
+  if (entry !== undefined) change(key, { choices: next(entry.choices), notTaken: null });
 }
 
 /** Takes back everything said about a file, when it can no longer be read with it. */
 export function startAgain(key: string): void {
-  change(key, { choices: {}, asked: [] });
+  change(key, { choices: {}, asked: [], notTaken: null });
+}
+
+/*
+ * Taking a file in outlasts the page it was asked on: where it stands is kept with the file, so
+ * whoever left meanwhile finds it on its line.
+ */
+
+/** From now until it is answered, the file is not taken in a second time and not removed. */
+export function startTaking(key: string, taking: Taking): void {
+  change(key, { taking, notTaken: null });
+}
+
+export function failTaking(key: string, why: string): void {
+  change(key, { taking: null, notTaken: why });
 }
 
 /**
  * The file is in. Its line stays with a link to what became of it. Its content is let go, unless
  * rows are left to settle: then it waits on the page, with what was said, to be settled and added.
  */
-export function markTaken(key: string, taken: TakenIn, leftToSettle: boolean): void {
-  if (leftToSettle) {
-    change(key, { taken });
+export function markTaken(key: string, { id, rows }: Pick<BookFile, 'id' | 'rows'>): void {
+  const taken = { fileId: id, words: takenWords(rows), ...standingOfFile(rows) };
+  if (taken.counts.flagged > 0) {
+    change(key, { taking: null, taken });
     return;
   }
   contents.delete(key);
-  change(key, { status: 'taken', taken, reading: null, asked: [] });
+  change(key, { status: 'taken', taking: null, taken, reading: null, asked: [] });
 }
 
 /** What the API is sent for a held file, or null once its content has been let go. */
@@ -223,16 +269,19 @@ export const readingKey = (key: string): readonly unknown[] => ['book-reading', 
  */
 function readingQuery(file: HeldFile, choices: BookChoices) {
   return queryOptions({
+    ...ASKED_AT_ONCE,
     queryKey: [...readingKey(file.key), choices],
     queryFn: async () => {
       const body = bodyOf(file, choices);
       if (body === null) throw new Error('This file is no longer on the page.');
       const request = ++requests;
-      const reading = withMisreadColumns(await readBook(body));
+      const read = withSubjects(withMisreadColumns(await readBook(body)));
+      const reading = await withOtherNames(read);
       keepReading(file.key, request, reading);
       return reading;
     },
-    enabled: file.status === 'held',
+    // While it is taken in, the page keeps what the person pressed Add under.
+    enabled: file.status === 'held' && file.taking === null,
     staleTime: Infinity,
     // The last reading is kept with the file; the ones before it are large and not looked at again.
     gcTime: 30_000,
@@ -254,29 +303,38 @@ export function usePaused<T>(value: T, ms: number): T {
   return settled;
 }
 
+/** Why a file could not be read, in words that say what to do. */
+export interface NotRead {
+  words: string;
+  /** What the page offers for it: to ask again, to take the answers back, or nothing. */
+  help: 'again' | 'over' | null;
+}
+
 export interface ReadingNow {
   /** The newest reading there is, or null before the first. */
   reading: BookReading | null;
   /** The reading holds everything the person has said, so what it shows is what would be taken in. */
   settled: boolean;
-  /** Why the last attempt gave no reading, in words that say what to do. */
-  problem: { words: string; canRetry: boolean } | null;
+  /** Why the last attempt gave no reading. */
+  problem: NotRead | null;
   again: () => void;
 }
 
-/** Why a file was not read, and whether trying again could change it. */
-export function whyNotRead(error: unknown, name = ''): { words: string; canRetry: boolean } {
-  if (!(error instanceof ApiError))
-    return { words: 'The portal did not answer. Try again.', canRetry: true };
-  if (error.status === 403)
-    return { words: 'Files are read by operations and the deal team.', canRetry: false };
-  if (error.status === 413)
-    return { words: `This file is too large. ${howToCut(name)}`, canRetry: false };
+/** Refusals that are about the moment and not about the file. */
+const PASSING: ReadonlySet<number> = new Set([401, 408, 409, 429]);
+
+export function whyNotRead(error: unknown, name = ''): NotRead {
+  if (!(error instanceof ApiError)) return { words: describeActionError(error), help: 'again' };
   if (error.status >= 500)
-    return { words: 'Something went wrong while the file was read. Try again.', canRetry: true };
+    return { words: 'Something went wrong while the file was read. Try again.', help: 'again' };
+  if (PASSING.has(error.status)) return { words: describeActionError(error), help: 'again' };
+  if (error.status === 403)
+    return { words: 'Files are read by operations and the deal team.', help: null };
+  if (error.status === 413)
+    return { words: `This file is too large. ${howToCut(name)}`, help: null };
   // What was sent was not taken: the answer names the part, and says in its words what is wrong.
   const [part] = error.status === 400 ? (error.problem.errors ?? []) : [];
-  return { words: part === undefined ? error.message : sentence(part.message), canRetry: false };
+  return { words: part === undefined ? error.message : sentence(part.message), help: 'over' };
 }
 
 export function useReading(file: HeldFile): ReadingNow {

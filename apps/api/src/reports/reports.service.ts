@@ -162,11 +162,12 @@ function valueNotes(positions: readonly Position[], asOf: string): string[] {
       ? []
       : [`${name}: NAV is the ${mark}, with ${joinList(moved)} since.`];
   });
-  // The rate of a position the cash used up counts that cash alone, so it runs to no valuation.
+  // Said of a rate the report shows, so not where payments are known only as totals. The rate of
+  // a position the cash used up counts that cash alone, so it runs to no valuation.
   if (
     positions.some(
-      ({ summary: { reported } }) =>
-        reported !== null && !reported.usedUp && reported.countedFrom < asOf,
+      ({ summary: { grossIrr, reported } }) =>
+        grossIrr !== null && reported !== null && !reported.usedUp && reported.countedFrom < asOf,
     )
   )
     notes.push(
@@ -199,11 +200,19 @@ function paymentNotes(
   const numbers = (which: (figures: Position['summary']) => boolean): string[] =>
     positions.filter((p) => which(p.summary)).map((p) => p.row.investmentNumber);
   const notes: string[] = [];
-  const stated = numbers((m) => m.payments === 'stated');
+  const stated = numbers((m) => m.payments === 'stated' && m.distributions !== null);
   if (stated.length > 0)
     notes.push(
       `Invested and distributions of ${joinList(stated)} are the totals of the latest schedule or capital account statement, with the payments recorded since.`,
     );
+  // A schedule that names a cost alone says nothing of what came back.
+  const costAlone = numbers((m) => m.payments === 'stated' && m.distributions === null);
+  if (costAlone.length > 0) {
+    const [is, it, its] = costAlone.length === 1 ? ['is', 'it', 'its'] : ['are', 'them', 'their'];
+    notes.push(
+      `What was invested in ${joinList(costAlone)} ${is} the total of the latest schedule or capital account statement, with the payments recorded since. What was received from ${it} is not on record, so ${its} distributions and ${its} gross MOIC are not calculable this quarter.`,
+    );
+  }
   const missing = numbers((m) => m.payments === 'missing');
   if (missing.length > 0) {
     const [it, its] = missing.length === 1 ? ['it', 'its'] : ['them', 'their'];

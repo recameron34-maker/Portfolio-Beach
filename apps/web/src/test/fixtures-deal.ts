@@ -53,7 +53,8 @@ export const DEAL_PATHS = {
   valuations: `/api/v1/valuations?limit=200&investmentId=${DEAL_ID}`,
   notices: `/api/v1/capital-notices?limit=200&investmentId=${DEAL_ID}`,
   sponsor: `/api/v1/sponsors/${ID.sponsor1}`,
-  audit: `/api/v1/audit/events?limit=100&entityId=${DEAL_ID}`,
+  audit: `/api/v1/audit/events?limit=100&entityId=${DEAL_ID}&show=changes`,
+  auditOpened: `/api/v1/audit/events?limit=100&entityId=${DEAL_ID}`,
 } as const;
 
 const METHOD = 'valuation_method.sponsor_mark';
@@ -533,6 +534,8 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         action: 'investment.performance.read',
         entity: 'core.investment',
         entityId: DEAL_ID,
+        record: { name: 'PB-0001 Harborview Marine Holdings', date: null },
+        changes: [],
         reason: null,
         requestId: 'req-2',
       },
@@ -544,6 +547,8 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         action: 'valuation.lock',
         entity: 'mon.valuation',
         entityId: DEAL_ID,
+        record: { name: 'Harborview Marine Holdings in Beach Co-Invest', date: '2025-06-30' },
+        changes: [],
         reason: 'Quarter-end close',
         requestId: 'req-1',
       },

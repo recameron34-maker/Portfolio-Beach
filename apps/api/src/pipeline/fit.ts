@@ -190,7 +190,7 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
 
   // The sponsor, as the sponsor page has it: every position with it, pooled, and its commitments.
   const withSponsor = positions.filter((p) => p.row.sponsorId === deal.sponsorId);
-  const sponsorMoic = pooledPositionMetrics(withSponsor.map(figuresInput), asOf).grossMoic;
+  const pooled = pooledPositionMetrics(withSponsor.map(figuresInput), asOf);
   const funds = new Set(
     book.commitments.filter((c) => c.sponsorId === deal.sponsorId).map((c) => c.sponsorFundId),
   );
@@ -202,12 +202,11 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
   // would be a fund commitment is set against what we commit to funds instead, the amounts of
   // the pooled commitments that have a position: a fund position's paid-in is a part of its
   // commitment drawn so far, which is another quantity (decision 0027).
-  const sizes =
-    deal.dealType === FUND_COMMITMENT_DEAL_TYPE
-      ? book.commitments.filter((c) => c.positionId !== null).map((c) => c.amount)
-      : held
-          .filter((p) => p.row.dealType === deal.dealType && p.summary.invested !== null)
-          .map((p) => p.summary.invested ?? '0');
+  const toFund = deal.dealType === FUND_COMMITMENT_DEAL_TYPE;
+  const ofType = toFund ? [] : held.filter((p) => p.row.dealType === deal.dealType);
+  const sizes = toFund
+    ? book.commitments.filter((c) => c.positionId !== null).map((c) => c.amount)
+    : ofType.flatMap((p) => p.summary.invested ?? []);
   const typical = median(sizes);
   const medianPosition = toDecimalString(typical);
   const comparable = deal.currency === BOOK_CURRENCY ? deal.targetCommitment : null;
@@ -219,7 +218,8 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
   const inputs: OpportunityFit['inputs'] = {
     sponsorTier: book.tiers.get(deal.sponsorId) ?? null,
     sponsorPositions: withSponsor.length,
-    sponsorMoic,
+    sponsorMoic: pooled.grossMoic,
+    sponsorCoverage: pooled.coverage,
     commitment,
     sector: deal.sector,
     sectorShare: deal.sector === null ? null : shareOf((p) => p.row.sector === deal.sector),
@@ -227,9 +227,11 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
     geography: deal.geography,
     geographyShare:
       deal.geography === null ? null : shareOf((p) => p.row.geography === deal.geography),
+    withoutValue: held.filter((p) => p.summary.nav === null).length,
     targetCommitment: deal.targetCommitment,
     currency: deal.currency,
     comparablePositions: sizes.length,
+    comparableMissing: ofType.filter((p) => p.summary.payments === 'missing').length,
     medianPosition,
     sizeRatio,
   };

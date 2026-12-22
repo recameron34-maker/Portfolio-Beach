@@ -1,4 +1,4 @@
-import { normalizeName } from '@pb/validation';
+import { bookField, normalizeName } from '@pb/validation';
 import { listNames, showLink } from './links.js';
 import { NAMING, factNow, finding, holderName, mention } from './model.js';
 import type { DraftRow, Holder, Party, Position, Text } from './model.js';
@@ -38,6 +38,7 @@ function asHeld(row: DraftRow, holder: Holder): Holder {
 function namedHolder(plan: Plan, row: DraftRow, at: Text): Holder | null {
   const { positions } = plan;
   const { investmentNumber: number = null, company = null, fund = null } = row.values;
+  investorIsClient(plan, row);
   const vehicle = plan.party(row, 'vehicle');
   const field = company === null || boughtByFund(plan, row, vehicle) ? 'fund' : 'company';
   const named =
@@ -47,11 +48,36 @@ function namedHolder(plan: Plan, row: DraftRow, at: Text): Holder | null {
     (vehicle === null && (row.values.vehicle ?? null) !== null) ||
     (named === null && (company ?? fund) !== null);
   if (asked) return null;
-  if (number === null && named?.kind === 'fund') return fundAccount(plan, row, named, vehicle);
+  if (named?.kind === 'fund' && (number === null || positions.numbered(number) === null)) {
+    const account = fundAccount(plan, row, named, vehicle);
+    return account === null || number === null
+      ? account
+      : positions.accountUnder(row, number, account);
+  }
   const position = positions.position(row, { number, company: named, vehicle, at }, false);
   if (position === null) return null;
   sameFund(plan, row, position);
   return forClient(plan, row, PositionLinks.holderOf(position));
+}
+
+/**
+ * A statement or a notice names its investor, and for a client's own account that is the client,
+ * not the vehicle it is held through. A name that only a client has is the client's.
+ */
+function investorIsClient({ parties }: Plan, row: DraftRow): void {
+  const { vehicle: name = null, client = null } = row.values;
+  if (name === null || client !== null || bookField(row.kind, 'client') === undefined) return;
+  if (parties.exact('vehicle', name).length > 0 || parties.exact('client', name).length === 0)
+    return;
+  row.values.client = name;
+  row.values.vehicle = null;
+  finding(
+    row,
+    'note',
+    'read_as_client',
+    `${name} is a client, not a vehicle: read as the client\u2019s own account.`,
+    'vehicle',
+  );
 }
 
 /** What a name column means: the fund a company column names, and the other way round. */

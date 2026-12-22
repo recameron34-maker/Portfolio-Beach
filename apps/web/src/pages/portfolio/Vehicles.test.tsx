@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { vehicleDetail, vehicleList } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { AS_OF, COVERAGE_LINE, ID, openPooledFixture } from '../../test/fixtures.js';
+import {
+  AS_OF,
+  COVERAGE_LINE,
+  ID,
+  openPooledFixture,
+  openPositions,
+  reasonsIn,
+} from '../../test/fixtures.js';
 import {
   primaryProgramFixture,
   vehicleDetailFixture,
@@ -286,6 +293,17 @@ describe('vehicle detail', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('counts closings only where one is on record', async () => {
+    params.id = VS_ID.vehiclePrimary;
+    mockApi({
+      [vehiclePath(VS_ID.vehiclePrimary)]: ok({ ...primaryProgramFixture(), closingCount: 0 }),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const banner = await screen.findByTestId('vehicle-banner');
+    expect(banner).not.toHaveTextContent(/closings?/);
+    expect(within(banner).getByText('Final close not yet')).toBeInTheDocument();
+  });
+
   it('shows the primary program as fund commitments only, and who may see client data', async () => {
     params.id = VS_ID.vehiclePrimary;
     mockApi({ [vehiclePath(VS_ID.vehiclePrimary)]: ok(primaryProgramFixture()) });
@@ -423,6 +441,41 @@ describe('vehicle detail', () => {
         .compareDocumentPosition(screen.getByTestId('coverage-note')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it('says in the schedule why each open figure is open, of a position and of the total', async () => {
+    params.id = VS_ID.vehicleCv;
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok(
+        vehicleDetailFixture({ positions: openPositions(), metrics: openPooledFixture() }),
+      ),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const table = await screen.findByRole('table', { name: 'Schedule of investments' });
+    const missing = 'Payments missing from the record';
+    expect(reasonsIn(table, 'Trial Elm Software')).toEqual({
+      Entry: 'No investment date on record',
+      Invested: missing,
+      Distributed: missing,
+      'Gross MOIC': missing,
+      'Gross IRR': 'Not calculable: payments are missing from the record',
+    });
+    expect(reasonsIn(table, 'Trial Dune Foods')).toEqual({
+      Distributed: 'What was received is not on record',
+      'Gross MOIC': 'What was received is not on record',
+      'Gross IRR': 'Not calculable: what was paid in is known only as a total, without dates',
+    });
+    expect(reasonsIn(table, 'Trial Iris Tools')).toEqual({
+      NAV: 'No Locked valuation',
+      'Gross MOIC': 'No Locked valuation',
+      'Gross IRR': 'Not calculable: a position has no Locked valuation',
+    });
+    const [invested, distributed, nav, moic, irr] = [...table.querySelectorAll('tfoot td')].map(
+      (cell) => cell.getAttribute('title'),
+    );
+    const open = 'Not calculable: 1 of 2 positions has payments missing from the record';
+    expect([invested, distributed, nav, moic]).toEqual([open, open, null, open]);
+    expect(irr).toBe('Not calculable: payments are missing from the record');
   });
 
   it('says not found or not visible for a 404 and for a 403', async () => {

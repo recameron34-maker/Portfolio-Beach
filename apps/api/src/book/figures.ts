@@ -4,6 +4,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { BookKind } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { FUNDED_HERE } from '../capital/settlement.js';
 import type {
   FlowOnRecord,
   Holder,
@@ -25,6 +26,8 @@ import { plain } from './record.js';
 export interface FiguresOnRecord {
   /** Approved flows by the id of the investment or commitment that holds them. */
   flows: ReadonlyMap<string, readonly FlowOnRecord[]>;
+  /** Those that somebody took out of the record. */
+  takenOut: ReadonlyMap<string, readonly FlowOnRecord[]>;
   /** Approved statements, by holder. */
   statements: ReadonlyMap<string, readonly StatementOnRecord[]>;
   /** Every version of every value, by investment, oldest version first. */
@@ -35,6 +38,7 @@ export interface FiguresOnRecord {
 
 export const NO_FIGURES: FiguresOnRecord = {
   flows: new Map(),
+  takenOut: new Map(),
   statements: new Map(),
   values: new Map(),
   quarters: new Map(),
@@ -42,6 +46,7 @@ export const NO_FIGURES: FiguresOnRecord = {
 };
 
 const APPROVED = 'record_status.approved';
+const TAKEN_OUT = 'record_status.superseded';
 
 function grouped<R, T>(
   rows: readonly R[],
@@ -60,14 +65,15 @@ function grouped<R, T>(
 }
 
 /** The kinds that are compared with each sort of figure. */
-const COMPARED: Readonly<Record<keyof FiguresOnRecord, readonly BookKind[]>> = {
-  flows: ['cash_flow'],
-  // A flow that is corrected may have been the first date known, and then the next one is.
-  statements: ['holding', 'commitment', 'statement', 'cash_flow'],
-  values: ['holding', 'commitment', 'mark', 'statement', 'cash_flow'],
-  quarters: ['quarter'],
-  notices: ['notice'],
-};
+const COMPARED: Readonly<Record<Exclude<keyof FiguresOnRecord, 'takenOut'>, readonly BookKind[]>> =
+  {
+    flows: ['cash_flow'],
+    // A flow that is corrected may have been the first date known, and then the next one is.
+    statements: ['holding', 'commitment', 'statement', 'cash_flow'],
+    values: ['holding', 'commitment', 'mark', 'statement', 'cash_flow'],
+    quarters: ['quarter'],
+    notices: ['notice'],
+  };
 
 /**
  * Where each figure that a form changes stands: the id of its investment or commitment, by the
@@ -121,7 +127,7 @@ export function loadFigures(
   holders: ReadonlySet<Holder>,
   clientIds: readonly string[],
 ): Promise<FiguresOnRecord> {
-  const wanted = (what: keyof FiguresOnRecord): boolean =>
+  const wanted = (what: keyof typeof COMPARED): boolean =>
     COMPARED[what].some((kind) => kinds.has(kind));
   const investments = new Set<string>();
   const commitments = new Set<string>();
@@ -142,25 +148,41 @@ export function loadFigures(
     async (stx) => {
       const figures = { ...NO_FIGURES };
       const f = schema.cashFlow;
+      const n = schema.capitalNotice;
       const flowsOf = wanted('flows') ? ofHolders(f.investmentId, f.commitmentId) : null;
-      if (flowsOf !== null)
-        figures.flows = grouped(
-          await stx
-            .select({
-              id: f.id,
-              investmentId: f.investmentId,
-              commitmentId: f.commitmentId,
-              date: f.flowDate,
-              type: f.flowType,
-              amount: f.amount,
-              noticeId: f.sourceNoticeId,
-            })
-            .from(f)
-            .where(and(eq(f.status, APPROVED), flowsOf))
-            .orderBy(asc(f.flowDate), asc(f.id)),
-          (r) => r.commitmentId ?? r.investmentId,
-          ({ id, date, type, amount, noticeId }) => ({ id, date, type, amount, noticeId }),
-        );
+      if (flowsOf !== null) {
+        const flows = await stx
+          .select({
+            id: f.id,
+            investmentId: f.investmentId,
+            commitmentId: f.commitmentId,
+            date: f.flowDate,
+            type: f.flowType,
+            amount: f.amount,
+            noticeId: f.sourceNoticeId,
+            settles: sql<boolean>`coalesce(${n.state} = 'Reconciled' and not ${FUNDED_HERE}, false)`,
+            status: f.status,
+          })
+          .from(f)
+          .leftJoin(n, eq(n.id, f.sourceNoticeId))
+          .where(and(inArray(f.status, [APPROVED, TAKEN_OUT]), flowsOf))
+          .orderBy(asc(f.flowDate), asc(f.id));
+        const those = (status: string): Map<string, FlowOnRecord[]> =>
+          grouped(
+            flows.filter((r) => r.status === status),
+            (r) => r.commitmentId ?? r.investmentId,
+            ({ id, date, type, amount, noticeId, settles }) => ({
+              id,
+              date,
+              type,
+              amount,
+              noticeId,
+              settles,
+            }),
+          );
+        figures.flows = those(APPROVED);
+        figures.takenOut = those(TAKEN_OUT);
+      }
       const s = schema.positionStatement;
       const statementsOf = wanted('statements') ? ofHolders(s.investmentId, s.commitmentId) : null;
       if (statementsOf !== null)
@@ -248,7 +270,6 @@ export function loadFigures(
           }),
         );
       }
-      const n = schema.capitalNotice;
       const noticesOf = wanted('notices') ? ofHolders(n.investmentId, n.commitmentId) : null;
       if (noticesOf !== null)
         figures.notices = grouped(
@@ -262,6 +283,7 @@ export function loadFigures(
               dueDate: n.dueDate,
               amount: n.amount,
               state: n.state,
+              fundedHere: FUNDED_HERE,
               inParts: sql<boolean>`${n.split} <> '{}'::jsonb`,
             })
             .from(n)

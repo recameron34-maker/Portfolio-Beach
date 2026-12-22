@@ -11,6 +11,7 @@ import {
   Card,
   EmptyState,
   NumCell,
+  ReasonCell,
   PageContext,
   PageSkeleton,
   SectionHeader,
@@ -27,26 +28,35 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { POOLED_IRR_BASIS, pooledNavWords, salesInNav } from '../../lib/value-words.js';
+import {
+  NO_LOCKED_VALUATION,
+  NOTHING_SAID_RECEIVED,
+  openReasons,
+  POOLED_IRR_BASIS,
+  pooledNavWords,
+  salesInNav,
+} from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 
-/** Whose payments the flows by year do not hold: they are totals without dates, or missing. */
+/**
+ * Whose payments the flows by year do not hold: they are totals without dates, or missing, or
+ * only what was received is, as for a sale whose money is not on record.
+ */
 function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
   if (coverage === null) return null;
-  const { withoutDates, withoutPayments } = coverage;
+  const { withoutDates, withoutPayments, withoutDistributions } = coverage;
+  const lacking = (n: number, what: string): string[] =>
+    n === 0 ? [] : [`${plural(n, 'position')} ${n === 1 ? 'has' : 'have'} ${what}`];
   const parts = [
     ...(withoutDates === 0
       ? []
       : [
           `what was paid into ${plural(withoutDates, 'position')} is known only as a total, without dates`,
         ]),
-    ...(withoutPayments === 0
-      ? []
-      : [
-          `${plural(withoutPayments, 'position')} ${withoutPayments === 1 ? 'has' : 'have'} payments missing from the record`,
-        ]),
+    ...lacking(withoutPayments, 'payments missing from the record'),
+    ...lacking(withoutDistributions, NOTHING_SAID_RECEIVED),
   ];
   if (parts.length === 0) return null;
   const said = parts.join(', and ');
@@ -145,6 +155,15 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   );
 }
 
+/** A share is of the NAV of every position that has a value, so only a NAV of zero leaves it open. */
+const NO_SHARE = 'Not calculable: the NAV is zero';
+
+function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
+  if (first.nav === null) return 'No active position has a Locked valuation.';
+  const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of NAV`;
+  return `The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}${share}.`;
+}
+
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
@@ -173,7 +192,7 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
             }))}
             kind="money"
             valueColumn="NAV"
-            summary={`The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}, ${formatPct(first.navShare)} of NAV.`}
+            summary={largestWords(first)}
             testId="performance-top-positions"
           />
           <TableWrap label="Largest positions">
@@ -203,9 +222,15 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
                       {narrow ? <span className="pb-cell-sub">{p.investmentNumber}</span> : null}
                     </td>
                     <td className={narrow ? 'pb-col-text' : undefined}>{p.vehicleName}</td>
-                    <NumCell>{formatMoneyM(p.nav)}</NumCell>
-                    <NumCell>{formatPct(p.navShare)}</NumCell>
-                    <NumCell>{formatMoic(p.grossMoic)}</NumCell>
+                    <ReasonCell text={formatMoneyM(p.nav)} why={NO_LOCKED_VALUATION} />
+                    <ReasonCell
+                      text={formatPct(p.navShare)}
+                      why={p.nav === null ? NO_LOCKED_VALUATION : NO_SHARE}
+                    />
+                    <ReasonCell
+                      text={formatMoic(p.grossMoic)}
+                      why={openReasons({ ...p, irrFlag: null }).grossMoic}
+                    />
                   </tr>
                 ))}
               </tbody>

@@ -5,7 +5,7 @@ import type { Answer, Candidate } from './answers.js';
 import { meets, nameOn, severalAccounts, sumOf, whole } from './balances.js';
 import { doubt, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
-import { saysTime, wholeUnits } from './facts.js';
+import { ownSpan, saysTime, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { shownFor } from './say.js';
@@ -53,12 +53,7 @@ export function readCommitment(
 ): string[] {
   const owned = strips.some(({ owner }) => owner === 'ours');
   const timed = timedStripsOf(strips, { start: null, end: null });
-  // A line of the account over the period is no figure since inception.
-  const rolled = new Set(
-    timed.flatMap(({ roll, span }) =>
-      roll.opening === null || span === 'to_date' ? [] : [...roll.adds.keys()],
-    ),
-  );
+  const { rolled, proven, beside } = sinceInception(strips, timed);
   // "Contributions" beside "Commitment" and "Unfunded" is since inception, though it does not say so.
   const summed = new Set(
     strips.flatMap(({ table, facts }) =>
@@ -67,7 +62,6 @@ export function readCommitment(
         : [],
     ),
   );
-  const proven = new Set(strips.flatMap((strip) => provenIn(strip, rolled)));
   const chosen = new Map<Concept, Fact>();
   for (const { key, concept, flow, words } of lines) {
     const candidates = strips.flatMap((strip): Placed[] =>
@@ -75,13 +69,11 @@ export function readCommitment(
         ? []
         : strip.facts.flatMap((fact): Placed[] => {
             if (conceptOf(fact) !== concept || !isPlain(fact)) return [];
-            const open = fact.span === null && !rolled.has(fact);
-            const said =
-              !flow ||
-              fact.span === 'to_date' ||
-              proven.has(fact) ||
-              (open && STANDS.test(nameOn(fact)));
-            if (!said && !(open && summed.has(fact.table))) return [];
+            // "Q2 2026" over the commitments and the value of a fund is the day they stand at.
+            const untimed = fact.span === null || (ofWhole && ownSpan(fact) === null);
+            const open = (untimed || beside.has(fact)) && !rolled.has(fact);
+            const said = !flow || fact.span === 'to_date' || proven.has(fact);
+            if (!said && !(open && (ofWhole || summed.has(fact.table)))) return [];
             const rank = ofWhole
               ? 0
               : strip.owner === 'whole'
@@ -117,38 +109,84 @@ export function readCommitment(
   // Beside the commitment a line without a time is since inception, when a sum or a name says so.
   const flows = lines.flatMap(({ flow, key, concept }) => {
     const fact = chosen.get(concept);
-    return flow && fact?.span === null && !proven.has(fact) ? [{ key, fact }] : [];
+    return flow && fact && fact.span !== 'to_date' && !proven.has(fact) ? [{ key, fact }] : [];
   });
   const stands = flows.some(({ fact }) => STANDS.test(nameOn(fact)));
   return stands ? [] : flows.map(({ key }) => key);
+}
+
+interface SinceInception {
+  /** Lines of the account over the period, which are none since inception. */
+  rolled: ReadonlySet<Fact>;
+  /** What the sum of a commitment shows to be since inception, whatever time stands over it. */
+  proven: ReadonlySet<Fact>;
+  /** What stands among the lines of such a sum and says no time of its own. */
+  beside: ReadonlySet<Fact>;
 }
 
 /**
  * What was committed less what was paid in can still be called only when all of it is counted, so
  * the lines are since inception where that comes out, whatever time stands over them.
  */
-function provenIn({ facts }: Strip, rolled: ReadonlySet<Fact>): Fact[] {
-  const of = (...concepts: readonly Concept[]): Fact[] =>
-    facts.filter((fact) => concepts.includes(conceptOf(fact)) && isPlain(fact));
-  const moved = of('contributions', 'distributions').filter(
-    (fact) => !rolled.has(fact) && !saysTime(fact),
-  );
-  const [again] = of('recallable');
-  const proves = moved.some(
-    (paid) =>
-      paid.name.concept === 'contributions' &&
-      of('commitment').some((all) =>
-        of('unfunded').some((open) => {
-          const [whole, less, left] = [all, paid, open].map(wholeUnits);
-          if (!whole || !less || !left || less.isZero()) return false;
-          const rest = whole.minus(less.abs());
-          const ways = [rest, rest.plus((again && wholeUnits(again)?.abs()) ?? ZERO)];
-          return ways.some((way) => meets(way, left, [all, paid, open]));
-        }),
-      ),
-  );
-  return proves ? moved : [];
+export function sinceInception(
+  strips: readonly Strip[],
+  timed = timedStripsOf(strips, { start: null, end: null }),
+): SinceInception {
+  const rolls = timed.filter(({ roll, span }) => roll.opening !== null && span !== 'to_date');
+  const rolled = new Set(rolls.flatMap(({ roll }) => [...roll.adds.keys()]));
+  const paidOut = rolls.flatMap(({ roll }) => roll.distributions);
+  const [proven, beside] = [new Set<Fact>(), new Set<Fact>()];
+  for (const { facts } of strips) {
+    const of = (...concepts: readonly Concept[]): Fact[] =>
+      facts.filter((fact) => concepts.includes(conceptOf(fact)) && isPlain(fact));
+    const open = (fact: Fact): boolean => !rolled.has(fact) && ownSpan(fact) === null;
+    for (const fact of of('contributions').filter(open))
+      if (fact.span === null && STANDS.test(nameOn(fact))) proven.add(fact);
+    const again = of('recallable').find(({ value }) => value !== null);
+    for (const paid of of('contributions')) {
+      if (rolled.has(paid) || ![null, 'to_date'].includes(ownSpan(paid))) continue;
+      const sum = of('commitment')
+        .flatMap((all) => of('unfunded').map((left) => ({ all, paid, left })))
+        .find((lines) => comesOut(lines, again) !== null);
+      if (sum === undefined) continue;
+      const rows = [sum.all, paid, sum.left].map(({ row }) => row);
+      const near = ({ row }: Fact): boolean =>
+        row >= Math.min(...rows) - 1 && row <= Math.max(...rows) + 1;
+      if (open(paid)) proven.add(paid);
+      if (again !== undefined && comesOut(sum, again) === 'with') proven.add(again);
+      for (const fact of of('contributions', 'distributions', 'recallable').filter(open)) {
+        if (saysTime(fact) && !near(fact)) continue;
+        beside.add(fact);
+        // What the period paid out is another figure, so this one is of all of them.
+        const isOther =
+          conceptOf(fact) === 'distributions' &&
+          paidOut.length > 0 &&
+          paidOut.every((one) => !sameSize(one, fact));
+        if (conceptOf(fact) !== 'recallable' && (open(paid) || isOther)) proven.add(fact);
+      }
+    }
+  }
+  return { rolled, proven, beside };
 }
+
+/** Whether a commitment less what was paid in is what is unfunded, by itself or with what may be called again. */
+function comesOut(
+  { all, paid, left }: Record<'all' | 'paid' | 'left', Fact>,
+  again: Fact | undefined,
+): 'alone' | 'with' | null {
+  const facts = [all, paid, left];
+  const [whole, less, open] = facts.map(wholeUnits);
+  if (!whole || !less || !open || less.isZero()) return null;
+  const rest = whole.minus(less.abs());
+  if (meets(rest, open, facts)) return 'alone';
+  const more = again === undefined ? null : wholeUnits(again);
+  return more !== null && meets(rest.plus(more.abs()), open, facts) ? 'with' : null;
+}
+
+const sameSize = (one: Fact, other: Fact): boolean => {
+  const [a, b] = [one, other].map((fact) => (fact.value === null ? ZERO : wholeUnits(fact)?.abs()));
+  return a !== undefined && b !== undefined && a.eq(b);
+};
 
 type Placed = Candidate & { strip: Strip; total: boolean };
 

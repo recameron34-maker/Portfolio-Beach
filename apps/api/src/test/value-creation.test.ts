@@ -684,7 +684,7 @@ describe('value creation analytics (M13, M20)', () => {
       );
       s.positions.forEach((row, i) => expectRow(row, want[i]!, asOf));
       for (const row of s.positions) {
-        expect(row.entryDate <= asOf).toBe(true);
+        expect(row.entryDate! <= asOf).toBe(true);
         if (row.current !== null) expect(row.current.periodEnd <= asOf).toBe(true);
       }
       // A position that had entered but not yet reported a quarter: no current quarter, and the
@@ -1225,6 +1225,7 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
     paid: [string, string][],
     statements: StatedTotals[] = [],
     exitDate: string | null = null,
+    received: [string, string][] = [],
   ): string | null | undefined =>
     seriesOf(
       {
@@ -1249,17 +1250,33 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
             method: 'valuation_method.sponsor_mark',
           },
         ],
-        flows: paid.map(([flowDate, amount]) => ({
-          flowDate,
-          flowType: 'flow_type.contribution',
-          amount: `-${amount}`,
-        })),
+        flows: [
+          ...paid.map(([flowDate, amount]) => ({
+            flowDate,
+            flowType: 'flow_type.contribution',
+            amount: `-${amount}`,
+          })),
+          ...received.map(([flowDate, amount]) => ({
+            flowDate,
+            flowType: 'flow_type.distribution',
+            amount,
+          })),
+        ],
         statements,
       },
       '2025-07-20',
       7,
     )[0]?.markIndex;
   const FIRST: [string, string] = ['2024-01-15', '12000000.00'];
+  const said = (asOf: string, paidIn: string): StatedTotals => ({
+    asOf,
+    source: 'schedule',
+    paidIn,
+    cost: null,
+    distributions: '0.00',
+    recallable: null,
+    unfunded: null,
+  });
 
   it('leaves out a call after a mark dated a few days early, and counts one before a late mark', () => {
     // 14.4M given three days early on the 12.0M paid in by then; the call came the day after.
@@ -1290,15 +1307,6 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
   });
 
   it('counts what was paid in as a statement gives it, and nothing where payments are missing', () => {
-    const said = (asOf: string, paidIn: string): StatedTotals => ({
-      asOf,
-      source: 'schedule',
-      paidIn,
-      cost: null,
-      distributions: '0.00',
-      recallable: null,
-      unfunded: null,
-    });
     const mark: [string, string] = ['2025-06-30', '14400000.00'];
     expect(indexOf(mark, [], [said('2025-06-30', '12000000.00')])).toBe('120');
     // One of March, and the payment since: 14.4M on 12.0M.
@@ -1310,5 +1318,31 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
       indexOf(mark, [['2024-01-15', '2000000.00']], [said('2025-07-15', '12000000.00')]),
     ).toBeNull();
     expect(indexOf(mark, [FIRST], [said('2025-07-15', '12000000.00')])).toBe('120');
+  });
+
+  it('counts every payment the mark holds, also one only the totals of its days tell', () => {
+    // Closed two days before the quarter end the totals are given for, with 3.0M called since March:
+    // 16.9M on 13.0M, not on the 10.0M last stated by then.
+    const totals = [said('2025-03-31', '10000000.00'), said('2025-06-30', '13000000.00')];
+    expect(indexOf(['2025-06-28', '16900000.00'], [], totals)).toBe('130');
+    // Those of the day count a call paid five days after it, and so does the value beside them,
+    // whatever came back before the call.
+    expect(
+      indexOf(
+        ['2025-06-30', '15600000.00'],
+        [FIRST, ['2025-07-05', '1000000.00']],
+        [said('2025-06-30', '13000000.00')],
+        null,
+        [['2025-07-03', '1500000.00']],
+      ),
+    ).toBe('120');
+    // Between two totals months apart nobody knows on which side of the mark the 3.0M were paid.
+    expect(
+      indexOf(
+        ['2025-06-30', '16900000.00'],
+        [],
+        [said('2025-03-31', '10000000.00'), said('2025-07-15', '13000000.00')],
+      ),
+    ).toBeNull();
   });
 });

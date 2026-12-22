@@ -33,9 +33,45 @@ describe('periodOf', () => {
       '2026-06-30: Capital Account Statement: June 30, 2026',
     ],
     ['June 30, 2026', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 (Unaudited)', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 ($ in thousands, except per unit data)', '2026-06-30: June 30, 2026'],
+    [
+      '(Unaudited, in millions of US dollars) 30 June 2026',
+      '2026-06-30: (Unaudited, in millions of US dollars) 30 June 2026',
+    ],
+    ['June 30, 2026, all amounts in EUR', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 (signed)', 'gap: The paper does not say which day its period ends.'],
     [
       'For the period April 1, 2026 to June 30, 2026',
       '2026-06-30: For the period April 1, 2026 to June 30, 2026',
+    ],
+    ...[
+      'For the period from April 1, 2026 to June 30, 2026',
+      'Period from 1 April 2026 to 30 June 2026',
+      'From 01-Apr-2026 to 30-Jun-2026',
+      '04/01/2026 to 06/30/2026',
+      'April 1 to June 30, 2026',
+      'April 1 - June 30, 2026',
+      'Q2 2026: April 1 to June 30, 2026',
+      'QE June 30, 2026',
+      'Q/E June 30, 2026',
+      'As of close of business June 30, 2026',
+      'Year to date June 30, 2026',
+      'Tuesday, June 30, 2026',
+      'As of Jun-30-2026',
+      'As of date: June 30, 2026',
+      'As-of Date 06/30/2026',
+    ].map((text) => [text, `2026-06-30: ${text}`]),
+    ['June 30, 2026 (Q2 2026)', '2026-06-30: June 30, 2026'],
+    ['Q2 2026 | June 30, 2026', '2026-06-30: June 30, 2026'],
+    ['Quarter ended June 30, 2026 (Q2 2026)', '2026-06-30: Quarter ended June 30, 2026'],
+    [
+      'Management fee from July 1, 2026 to September 30, 2026',
+      'gap: The paper does not say which day its period ends.',
+    ],
+    [
+      'Investment period: April 1, 2021 to June 30, 2026',
+      'gap: The paper does not say which day its period ends.',
     ],
     ['Second Quarter 2026 Report', '2026-06-30 (not sure): Second Quarter 2026'],
     ['July 28, 2026', 'gap: The paper does not say which day its period ends.'],
@@ -114,6 +150,48 @@ describe('periodOf', () => {
     });
     expect(read.start).toBe('2026-04-01');
     expect(said(read)).toBe('2026-06-30: For the quarter ended June 30, 2026');
+  });
+
+  it('does not take the days over the columns for the day of the paper', async () => {
+    const over = await period((p) => {
+      p.text('Capital Account Statement');
+      p.text('December 31, 2025');
+      p.row(null, 'Current', 'Quarter ended');
+      p.row(null, 'quarter', 'September 30, 2025');
+      p.row('Beginning balance', '50,450,000', '48,840,000');
+      p.row('Ending balance', '51,540,000', '50,450,000');
+    });
+    expect(said(over)).toBe('2025-12-31: December 31, 2025');
+    const named = await period((p) => {
+      p.text('Capital Account Statement');
+      p.text('Q2 2026');
+      p.row(null, 'Current quarter', 'Q1 2026');
+      p.row('Beginning balance', '19,624,000', '18,812,000');
+      p.row('Ending balance', '19,226,000', '19,624,000');
+    });
+    expect(said(named)).toBe('2026-06-30 (not sure): Q2 2026');
+  });
+
+  it('does not take a day in a row of figures for a title', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.row('Capital call', 'March 15, 2026', '500,000');
+      p.row('Capital call', 'May 20, 2026', '250,000');
+    });
+    expect(said(read)).toBe('gap: The paper does not say which day its period ends.');
+  });
+
+  it('gives a label the date beside it, and none on the line below', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.rowAt([left(72), left(180)], ['Statement date', '30 September 2026']);
+      p.text('September 30, 2026');
+      p.row(null, null, 'Quarter ended');
+      p.row(null, 'Current period', 'June 30, 2026');
+      p.row('Beginning balance', '8,130,955', '7,758,336');
+      p.row('Ending balance', '8,627,034', '8,130,955');
+    });
+    expect(said(read)).toBe('2026-09-30: September 30, 2026');
   });
 
   it('falls back on the day of the closing balance', async () => {

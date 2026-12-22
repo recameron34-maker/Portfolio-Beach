@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { createGrid } from 'ag-grid-community';
 import type { ITooltipParams } from 'ag-grid-community';
+import { parseCsv } from '@pb/validation';
 import type { InvestmentSummary } from '@pb/contracts';
-import { investmentFixture } from '../test/fixtures.js';
-import { columnsFor } from './Portfolio.js';
+import { MISSING } from '../lib/format.js';
+import { investmentFixture, openPositions } from '../test/fixtures.js';
+import { columnsFor, EXPORT_COLUMNS } from './Portfolio.js';
 
 /** What the pointer is told over a figure of one position's row; null when nothing is. */
 const told = (field: keyof InvestmentSummary, row: InvestmentSummary): string | null => {
@@ -14,6 +17,17 @@ const told = (field: keyof InvestmentSummary, row: InvestmentSummary): string | 
     value: row[field],
   } as unknown as ITooltipParams<InvestmentSummary>);
   return typeof said === 'string' ? said : null;
+};
+
+/** The file of a set of positions, read back: its header and one line per position. */
+const fileOf = (rows: InvestmentSummary[]): ReturnType<typeof parseCsv> => {
+  const api = createGrid(document.createElement('div'), {
+    columnDefs: columnsFor(false),
+    rowData: rows,
+  });
+  const text = api.getDataAsCsv({ columnKeys: EXPORT_COLUMNS });
+  api.destroy();
+  return parseCsv(text ?? '');
 };
 
 describe('the positions grid', () => {
@@ -74,10 +88,132 @@ describe('the positions grid', () => {
     );
   });
 
+  it('does not call stated what the statement leaves out, and says when no value is Locked', () => {
+    const [, costAlone, neverValued] = openPositions();
+    expect(told('invested', costAlone!)).toBe('Stated for Mar 31, 2025');
+    expect(told('distributions', costAlone!)).toBe('What was received is not on record');
+    expect(told('grossMoic', costAlone!)).toBe('What was received is not on record');
+    expect(told('invested', neverValued!)).toBeNull();
+    expect(told('nav', neverValued!)).toBe('No Locked valuation');
+    expect(told('grossMoic', neverValued!)).toBe('No Locked valuation');
+  });
+
+  it('shows no investment date where none is on record, and sorts it last either way', () => {
+    const [valueAlone] = openPositions();
+    const given = investmentFixture({ entryDate: '2021-06-30' });
+    const { header, rows } = fileOf([valueAlone!, given]);
+    expect(rows.map((row) => row[header.indexOf('Entry')])).toEqual([MISSING, 'Jun 30, 2021']);
+    expect(told('entryDate', valueAlone!)).toBe('No investment date on record');
+    expect(told('entryDate', given)).toBeNull();
+    const sorted = (sort: 'asc' | 'desc'): unknown[] => {
+      const api = createGrid(document.createElement('div'), {
+        columnDefs: columnsFor(false),
+        rowData: [valueAlone!, given, investmentFixture()],
+      });
+      api.applyColumnState({ state: [{ colId: 'entryDate', sort }] });
+      const { rows: file } = parseCsv(api.getDataAsCsv({ columnKeys: ['entryDate'] }) ?? '');
+      api.destroy();
+      return file.map(([date]) => date);
+    };
+    expect(sorted('asc')).toEqual(['Nov 15, 2018', 'Jun 30, 2021', MISSING]);
+    expect(sorted('desc')).toEqual(['Jun 30, 2021', 'Nov 15, 2018', MISSING]);
+  });
+
   it('says what an IRR runs to and nothing over amounts whose payments are on record', () => {
     const dated = investmentFixture();
     for (const field of ['invested', 'distributions', 'grossMoic'] as const)
       expect(told(field, dated), field).toBeNull();
     expect(told('grossIrr', dated)).toBe('Position cash flows to Jun 30, 2025, XIRR');
+  });
+});
+
+describe('the file of the positions grid', () => {
+  it('says in its last column what the figures of a row rest on, and why one is open', () => {
+    const [valueAlone, costAlone, neverValued] = openPositions();
+    const { header, rows } = fileOf([
+      investmentFixture(),
+      investmentFixture({
+        payments: 'stated',
+        stated: { asOf: '2025-03-31', source: 'schedule', paidIn: '8000000', distributions: '0' },
+        invested: '8500000',
+        distributions: '0',
+        grossIrr: null,
+        irrFlag: 'undated_flows',
+      }),
+      investmentFixture({ irrFlag: 'short_period' }),
+      valueAlone!,
+      costAlone!,
+      neverValued!,
+    ]);
+    // The columns the file has always had, then the words a cell of it cannot carry.
+    expect(header).toEqual([
+      'Inv #',
+      'Company',
+      'Sponsor',
+      'Vehicle',
+      'Deal type',
+      'Entry',
+      'Invested',
+      'Distributed',
+      'NAV',
+      'Gross MOIC',
+      'Gross IRR',
+      'Status',
+      'Notes',
+    ]);
+    const undated =
+      'gross IRR not calculable: what was paid in is known only as a total, without dates';
+    expect(rows.map((row) => row.at(-1))).toEqual([
+      '',
+      `Stated for Mar 31, 2025, with the payments since; ${undated}`,
+      'Gross IRR not meaningful: the cash flows cover less than the minimum period',
+      'Payments missing from the record; no investment date on record',
+      `Stated for Mar 31, 2025; what was received is not on record; ${undated}`,
+      'No Locked valuation',
+    ]);
+    expect(rows[3]!.slice(6, 11)).toEqual([MISSING, MISSING, '$27.4M', MISSING, MISSING]);
+  });
+
+  it('says of a sale what is still owed, or what to add, and nothing once it is settled', () => {
+    const sale = { isActive: false, exitDate: '2023-09-28' };
+    const open = { grossMoic: null, grossIrr: null } as const;
+    const { rows } = fileOf([
+      investmentFixture({ ...sale, nav: '0', navDate: null, reported: null }),
+      investmentFixture({
+        ...sale,
+        nav: '1400000.00',
+        reported: {
+          amount: '1400000.00',
+          date: '2023-12-31',
+          countedFrom: '2023-12-31',
+          paidInSince: '0',
+          receivedSince: '0',
+          usedUp: false,
+        },
+      }),
+      investmentFixture({
+        ...sale,
+        ...open,
+        nav: '0',
+        reported: null,
+        payments: 'missing',
+        distributions: null,
+        irrFlag: 'payments_missing',
+      }),
+      investmentFixture({
+        ...sale,
+        ...open,
+        nav: null,
+        navDate: null,
+        reported: null,
+        irrFlag: 'no_valuation',
+      }),
+    ]);
+    expect(rows.map((row) => row.at(-1))).toEqual([
+      '',
+      'Sold on Sep 28, 2023. $1,400,000 is still owed, valued on Dec 31, 2023.',
+      'Sold on Sep 28, 2023. What was received is not on record: add the payment, or a value of zero if nothing was.',
+      'Sold on Sep 28, 2023. No value is on record: add the payment, or a value for what is still owed.',
+    ]);
   });
 });

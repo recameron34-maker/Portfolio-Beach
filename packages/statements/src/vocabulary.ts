@@ -1,3 +1,4 @@
+import type { Amount } from './amounts.js';
 import { plainWords } from './words.js';
 
 /*
@@ -160,6 +161,9 @@ const COMMITMENT = {
     'original capital commitment',
     'subscribed commitment',
     'subscribed capital',
+    'subscribed amount',
+    'subscribed',
+    'capital subscription',
     'subscription amount',
     'subscription commitment',
     'investment commitment',
@@ -184,6 +188,8 @@ const COMMITMENT = {
     'remaining undrawn commitment',
     'remaining uncalled commitment',
     'remaining callable capital',
+    'remaining callable commitment',
+    'remaining uncalled',
     'remaining to be called',
     'remaining to be drawn',
     'undrawn commitment',
@@ -272,6 +278,9 @@ const COMMITMENT = {
     'capital funded',
     'funded',
     'cash contributions',
+    'contributions cash',
+    'capital contributions cash',
+    'fundings',
     'contributions paid',
     'contributions received',
     'contributions made',
@@ -311,6 +320,8 @@ const COMMITMENT = {
     'distributions',
     'capital distributions',
     'cash distributions',
+    'distributions cash',
+    'capital distributions cash',
     'distributed capital',
     'capital distributed',
     'cash distributed',
@@ -467,12 +478,14 @@ const CAPITAL = {
     'members capital',
     'members equity',
     'net assets',
+    'fair value of net assets',
     'account value',
     'account balance',
     'value of capital account',
     'value of interest',
     'fair value of interest',
     'value of your interest',
+    'fair value of your interest',
     'residual nav',
     'residual net asset value',
     'residual value',
@@ -540,6 +553,8 @@ const CAPITAL = {
     'net income allocation',
     'allocated net income',
     'allocation of net income',
+    'income loss allocated',
+    'net allocation of profit',
     'allocated profit',
     'allocation of profit',
     'profit allocation',
@@ -885,8 +900,14 @@ const CAPITAL = {
   total_value: [
     'total value',
     'total value to investor',
-    'net asset value plus distributions',
-    'distributions plus net asset value',
+    ...['nav', 'net asset value'].flatMap((value) =>
+      ['plus', '+', 'and'].flatMap((sign) => [
+        `${value} ${sign} distributions`,
+        `distributions ${sign} ${value}`,
+        `total value (${value} ${sign} distributions)`,
+        `total value (distributions ${sign} ${value})`,
+      ]),
+    ),
     'total realized and unrealized value',
   ],
   share: [
@@ -922,6 +943,8 @@ const CAPITAL = {
     'pro rata percentage',
     'sharing percentage',
     'commitment percentage',
+    'participation',
+    'participation percentage',
     'interest in the fund',
     'interest in the partnership',
     'capital ownership percentage',
@@ -939,6 +962,11 @@ const RETURNS = {
     'net fund irr',
     'net lp irr',
     'net investor irr',
+    'net to lp irr',
+    'irr net of fees',
+    'irr net of fees and carry',
+    'irr net of fees and carried interest',
+    'irr net of fees and expenses',
   ],
   gross_irr: [
     'gross irr',
@@ -951,6 +979,10 @@ const RETURNS = {
     'gross investment irr',
     'investment gross irr',
     'gross irr on investments',
+    'gross deal irr',
+    'deal gross irr',
+    'irr before fees',
+    'irr gross of fees',
   ],
   irr: ['irr', 'internal rate of return'],
   tvpi: [
@@ -974,6 +1006,9 @@ const RETURNS = {
     'multiple of capital',
     'multiple on paid-in capital',
     'net total value to paid-in capital',
+    'tvpi ratio',
+    'net multiple of paid-in capital',
+    'multiple of invested capital net',
   ],
   gross_multiple: [
     'gross moic',
@@ -998,7 +1033,13 @@ const RETURNS = {
     'distributed value to paid-in capital',
     'distributions / paid-in',
     'distributions / paid-in capital',
+    'distributed / paid-in',
+    'distributed / paid-in capital',
     'realization multiple',
+    'dpi multiple',
+    'dpi ratio',
+    'distribution multiple',
+    'distributed multiple',
   ],
   rvpi: [
     'rvpi',
@@ -1012,7 +1053,13 @@ const RETURNS = {
     'residual value / paid-in',
     'residual value / paid-in capital',
     'nav to paid-in capital',
+    'nav to paid-in',
+    'unrealized value to paid-in',
+    'unrealized value to paid-in capital',
     'unrealized multiple',
+    'residual multiple',
+    'rvpi multiple',
+    'rvpi ratio',
   ],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -1059,14 +1106,23 @@ const COMPANY = {
     'total enterprise value',
     'implied enterprise value',
     'concluded enterprise value',
+    'business enterprise value',
     'firm value',
   ],
-  net_debt: ['net debt', 'net financial debt', 'net indebtedness', 'net borrowings'],
+  net_debt: [
+    'net debt',
+    'net financial debt',
+    'net indebtedness',
+    'net borrowings',
+    'net third party debt',
+    'debt net of cash',
+  ],
   cash: [
     'cash',
     'cash and cash equivalents',
     'cash and equivalents',
     'cash balance',
+    'cash position',
     'cash on hand',
     'cash on balance sheet',
     'unrestricted cash',
@@ -1082,6 +1138,7 @@ const COMPANY = {
     'implied total equity value',
     '100% equity value',
     'equity value 100%',
+    'fully diluted equity value',
     'shareholder value',
   ],
   gross_debt: [
@@ -1092,6 +1149,7 @@ const COMPANY = {
     'funded debt',
     'financial debt',
     'debt outstanding',
+    'outstanding debt',
     'long term debt',
   ],
   capex: [
@@ -1131,6 +1189,8 @@ const COMPANY = {
     'fund ownership',
     'fund ownership percentage',
     'fd ownership',
+    'gp ownership',
+    'shareholding',
     'economic ownership',
     'fund ownership fully diluted',
     'fund ownership percentage fully diluted',
@@ -1152,8 +1212,10 @@ const COMPANY = {
     'reported value',
     'holding value',
     'value of investment',
+    'value of fund investment',
     'investment value',
     'net asset value',
+    'net asset value of investment',
     'nav',
     'value',
     'market value',
@@ -1171,6 +1233,7 @@ const COMPANY = {
     'invested cost',
     'investment cost',
     'cost of investment',
+    'cost of fund investment',
     'original cost',
     'invested',
     'amount invested',
@@ -1294,6 +1357,7 @@ const CALL = {
     'this capital call',
     'current capital call',
     'capital call due',
+    'capital call payable',
     'net capital call',
     'total call',
     'current call',
@@ -1322,6 +1386,7 @@ const CALL = {
     'capital contribution called',
     'required capital contribution',
     'contribution due',
+    'contribution payable',
     'contribution called',
     'contribution amount',
     'current contribution',
@@ -1338,6 +1403,11 @@ const CALL = {
     'amount to be contributed',
     'cash to be contributed',
     'amount to be paid',
+    'to be wired',
+    'to be funded',
+    'to be paid',
+    'requested',
+    'net due',
     'required contribution',
     'funding required',
     'payable',
@@ -1548,6 +1618,10 @@ const PAYMENT = {
     'return of invested capital',
     'return of cost',
     'return of capital contributions',
+    'capital returned',
+    'contributed capital returned',
+    'invested capital returned',
+    'returned capital',
     'capital',
     'cost',
     'return of excess capital called',
@@ -1565,20 +1639,22 @@ const PAYMENT = {
     'return of partnership expenses',
   ],
   realized_gain: [
-    'realized gain',
-    'net realized gain',
-    'realized capital gain',
-    'capital gain',
-    'long-term capital gain',
-    'long-term gain',
-    'short-term capital gain',
-    'short-term gain',
-    'gain',
-    'net gain',
-    'profit',
+    ...onInvestments([
+      'realized gain',
+      'net realized gain',
+      'realized capital gain',
+      'capital gain',
+      'net capital gain',
+      'long-term capital gain',
+      'long-term gain',
+      'short-term capital gain',
+      'short-term gain',
+      'gain',
+      'net gain',
+      'profit',
+      'realized profit',
+    ]),
     'gain on sale',
-    'gain on investment',
-    'realized profit',
     'lt capital gain',
     'st capital gain',
     'section 1231 gain',
@@ -1630,6 +1706,9 @@ const PAYMENT = {
   other: [
     'other',
     'other proceeds',
+    'other distributions',
+    'other amounts',
+    'other items',
     'escrow release',
     'release of escrow',
     'fees and expenses',
@@ -1671,6 +1750,35 @@ export type Concept =
   | keyof typeof EFFECTS
   | keyof typeof CALL
   | keyof typeof PAYMENT;
+
+/** What is a share, a multiple or a count, and no amount of money though it may be printed like one. */
+const NO_MONEY: ReadonlySet<string> = new Set([
+  ...Object.keys(RETURNS),
+  'share',
+  'ownership',
+  'headcount',
+  'ebitda_margin',
+  'adjusted_ebitda_margin',
+]);
+export const isMoney = (concept: Concept): boolean => !NO_MONEY.has(concept);
+
+const RATES: ReadonlySet<Concept> = new Set<Concept>([
+  'net_irr',
+  'gross_irr',
+  'irr',
+  'share',
+  'ownership',
+  'ebitda_margin',
+  'adjusted_ebitda_margin',
+]);
+
+/** Whether a figure is printed as one of its name can be: "1.20x" is no commitment, and "$1,250" no multiple. */
+export function canBe(concept: Concept, { kind, value, currency }: Amount): boolean {
+  if (isMoney(concept)) return kind === 'plain';
+  if (concept === 'headcount') return kind === 'plain' && currency === null;
+  if (kind === 'plain') return currency === null && !/^-?\d{3}/.test(value ?? '');
+  return (kind === 'percent') === RATES.has(concept);
+}
 
 /** Names that say a loss: a figure printed plain under one of them is below nought. */
 const LOSS_NAMES = new Set(

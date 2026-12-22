@@ -44,14 +44,7 @@ export const MAX_WORKBOOK_BYTES: number = Math.floor(
   (definitions.intake.maxWorkbookBase64Chars * 3) / 4,
 );
 
-/** The file as base64 for the upload body, encoded in slices so a large workbook never overflows the call stack. */
-export function base64Of(bytes: Uint8Array): string {
-  const SLICE = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += SLICE)
-    binary += String.fromCharCode(...bytes.subarray(i, i + SLICE));
-  return btoa(binary);
-}
+export { base64Of } from '../../lib/file-bytes.js';
 
 /** Where a file came from, in the words the list and the banner use (docs/04 M2). */
 export const SOURCE_WORDS: Readonly<Record<IntakeSource, string>> = {

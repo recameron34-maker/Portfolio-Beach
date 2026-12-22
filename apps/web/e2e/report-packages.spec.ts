@@ -923,10 +923,18 @@ test('the packages journey: a failing package is started, overridden with a reas
       .toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1280, height: 720 });
     // The status slide holds the realization box of each position, the override's value for
-    // the break position, and never the override's reason (decision 0031, S24).
-    await slides.getByRole('tab', { name: 'Slide 3', exact: true }).click();
-    const statusSlide = slides.getByRole('group', { name: `Slide 3 of ${deck.fileName}` });
-    await expect(statusSlide).toContainText('Realization');
+    // the break position, and never the override's reason (decision 0031, S24). It follows as
+    // many slides of End NAV as the client's positions need, so it is found by its heading.
+    const slide = (n: number): Locator =>
+      slides.getByRole('group', { name: `Slide ${n} of ${deck.fileName}`, exact: true });
+    let at = 3;
+    for (; ; at += 1) {
+      await slides.getByRole('tab', { name: `Slide ${at}`, exact: true }).click();
+      await expect(slide(at)).toBeVisible();
+      if (((await slide(at).textContent()) ?? '').includes('Realization')) break;
+    }
+    const statusSlide = slide(at);
+    await expect(statusSlide).toContainText(positionNumber);
     await expect(statusSlide).toContainText(BOX_WORDS[box.value]);
     await expect(statusSlide).not.toContainText(BOX_REASON);
     await deckRow.getByRole('button', { name: 'Look inside' }).click();
@@ -1095,12 +1103,13 @@ test('the packages journey: a failing package is started, overridden with a reas
   await page.goto('/admin/audit');
   const events = page.getByRole('table', { name: 'Audit events' }).getByRole('row');
   // One override for each round of checks, both with the approver's reason.
-  const overrideEvent = events.filter({ hasText: 'report_package.overrideQa' });
+  const overrideEvent = events
+    .filter({ has: page.locator(`a[href="/reporting/packages/${id}"]`) })
+    .filter({ hasText: 'Client package passed over a failed check' });
   await expect(overrideEvent).toHaveCount(2);
   for (const event of await overrideEvent.all()) {
     await expect(event).toContainText(userName(APPROVER));
     await expect(event).toContainText(REASON);
-    await expect(event).toContainText(id.slice(0, 8));
   }
   // The auditor reads the released package as it was approved, and is offered nothing.
   await page.goto(`/reporting/packages/${id}`);

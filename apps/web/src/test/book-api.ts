@@ -1,4 +1,3 @@
-import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
@@ -6,12 +5,6 @@ import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
 import { rolePrincipal } from './fixtures-valuations.js';
-
-// The tests of these pages press and type their way through whole forms. Beside other suites on a
-// busy machine one takes several times what it takes alone, so it is given longer before it is
-// called stuck.
-vi.setConfig({ testTimeout: 20_000 });
-configure({ asyncUtilTimeout: 5_000 });
 
 /** The lists of the taxonomy fixture, and those only the forms of the book choose from. */
 export function bookTaxonomy(): Taxonomy {
@@ -49,10 +42,26 @@ export interface BookApi extends StandInBook {
   signIn: (roles: Principal['roles']) => void;
   /** Answers the next request to an address in its own way, once: a refusal, a slow answer, a failure. */
   once: (path: RegExp, answer: () => StandInAnswer | Promise<StandInAnswer>) => void;
+  /** Holds the next request to an address back, as a slow connection does, until it is let go within act. */
+  hold: (path: RegExp) => () => Promise<void>;
+  /** Does what is next asked of an address, and loses the answer on its way back. */
+  lose: (path: RegExp) => void;
   /** Fails a read as a service does that is down, the second time it is asked for as well. */
   fail: (path: RegExp, why: string) => void;
   /** Puts a record in the book beside the page, as somebody else would. */
   add: (kind: BookKind, values: BookValues) => void;
+  /** Cuts the connection, or brings it back: without one no request is answered. */
+  connect: (is: boolean) => void;
+}
+
+/** Something kept for the next request to an address. */
+interface Own<T> {
+  path: RegExp;
+  own: T;
+}
+function takeFor<T>(kept: Own<T>[], url: string): T | undefined {
+  const at = kept.findIndex((one) => one.path.test(url));
+  return at < 0 ? undefined : kept.splice(at, 1)[0]?.own;
 }
 
 /**
@@ -69,8 +78,11 @@ export function mockBookApi({
   others?: Record<string, unknown>;
 } = {}): BookApi {
   let signedIn = roles;
+  let connected = true;
   const book = standInBook({ empty, roles: () => signedIn });
-  const special: { path: RegExp; answer: () => StandInAnswer | Promise<StandInAnswer> }[] = [];
+  const special: Own<() => StandInAnswer | Promise<StandInAnswer>>[] = [];
+  const held: Own<Promise<void>>[] = [];
+  const lost: Own<true>[] = [];
   const answerTo = (method: string, url: string, body: unknown): StandInAnswer | null => {
     const { pathname } = new URL(url, 'http://test.local');
     if (pathname === '/api/v1/auth/me') return { status: 200, body: rolePrincipal(signedIn) };
@@ -79,15 +91,18 @@ export function mockBookApi({
     return book.answer(method, url, body);
   };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (!connected) throw new TypeError('Failed to fetch');
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const at = special.findIndex((one) => one.path.test(url));
-    const own = at < 0 ? undefined : special.splice(at, 1)[0];
+    await takeFor(held, url);
+    const own = takeFor(special, url);
+    const isLost = takeFor(lost, url) !== undefined;
     const sent: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    const answer = (await own?.answer()) ??
+    const answer = (await own?.()) ??
       answerTo((init?.method ?? 'GET').toUpperCase(), url, sent) ?? {
         status: 404,
         body: { type: 'about:blank', title: 'Not found', status: 404, request_id: 'test' },
       };
+    if (isLost) throw new TypeError('Failed to fetch');
     return new Response(JSON.stringify(answer.body), {
       status: answer.status,
       headers: {
@@ -95,13 +110,27 @@ export function mockBookApi({
       },
     });
   });
-  const once: BookApi['once'] = (path, answer) => special.push({ path, answer });
+  const once: BookApi['once'] = (path, answer) => special.push({ path, own: answer });
   return {
     ...book,
     signIn: (next) => {
       signedIn = next;
     },
     once,
+    hold: (path) => {
+      let letGo: () => void = () => undefined;
+      held.push({ path, own: new Promise((resolve) => (letGo = resolve)) });
+      return async () => {
+        letGo();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      };
+    },
+    lose: (path) => {
+      lost.push({ path, own: true });
+    },
+    connect: (is) => {
+      connected = is;
+    },
     fail: (path, why) => {
       const answer = (): StandInAnswer => ({
         status: 500,

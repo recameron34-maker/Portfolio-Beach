@@ -6,7 +6,7 @@ Open [the Lab](https://cameroncastle.com/secret) with the owner code. The intera
 
 [Login](https://cameroncastle.com/secret/team/app/) beside **Try the demo** opens the full portal ([decision 0041](../../docs/decisions/0041-the-full-portal-on-own-files.md)). The app and its database run in the browser, and what the team records is saved by itself to the private store. It has the same accounts, codes and roles as the team book below. The earlier portal stays at `/secret/team/portal` and the team book at `/secret/team` until the full portal holds what they hold.
 
-- Every save is a version of the whole book, of at most 40 MB. The last 50 are kept, and the last of each day for 90 days. When these take more than 300 MB, the newest five are kept first, then the last of each day, then the others, and never fewer than ten. Going back to a version makes a new one of it.
+- Every save is a version of the whole book, of at most 40 MB. The last 50 are kept, the last of each hour for a week, and the last of each day for 90 days. When these take more than 300 MB, the newest five are kept first, then the last of each day, then the last of each hour, then the others, and never fewer than ten. Going back to a version makes a new one of it.
 - A document is at most 25 MB and is kept once, under the SHA-256 of its content. There is room for 450 MB of them. Nothing removes one yet.
 - The host's free plan gives the store 1 GB. The limits stay inside that, because a full store cannot sign anyone in either.
 - `node apps/site/scripts/check-private-store.mjs` checks the store in Cloudflare's own runtime, on this machine only. The rules are tested by `node --test ChatGPT/hosting/private-app.test.mjs` and `pnpm exec vitest run apps/site/src/private`.

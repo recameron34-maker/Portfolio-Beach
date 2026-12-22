@@ -1,10 +1,9 @@
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { AuditEventRow, WallList } from '@pb/contracts';
+import type { WallList } from '@pb/contracts';
 import { ADMIN_TABS } from '../../app/nav.js';
 import {
-  auditQuery,
   flagsQuery,
   healthReadyQuery,
   meQuery,
@@ -24,80 +23,35 @@ import {
   TabNav,
 } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
-import { formatDateTime, plural } from '../../lib/format.js';
+import { plural } from '../../lib/format.js';
 import { withoutReferences } from '../../lib/references.js';
 import { checkWords } from '../data-display.js';
+import { AuditEvents, OpenedSwitch } from './AuditTrail.js';
 import { ROLE_ROWS, ROLE_SOURCE } from './roles.js';
+import { eventCount, useAuditTrail } from './use-audit-trail.js';
 
 /* ---- Audit trail (SEC-11) ---- */
 
-function AuditTable({ items }: { items: AuditEventRow[] }): ReactNode {
-  return (
-    <TableWrap label="Audit events">
-      <table className="pb-table" aria-label="Audit events">
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Actor</th>
-            <th>Action</th>
-            <th>Entity</th>
-            <th>Entity id</th>
-            <th>Reason</th>
-            <th>Request</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((e) => (
-            <tr key={e.id}>
-              <td className="pb-nowrap">{formatDateTime(e.at)}</td>
-              <td>
-                {e.actorName ?? (
-                  <Badge plain tone="neutral">
-                    {e.actorType}
-                  </Badge>
-                )}
-              </td>
-              <td>
-                <span className="pb-key">{e.action}</span>
-              </td>
-              <td>{e.entity}</td>
-              <td>
-                {e.entityId === null ? (
-                  <span className="pb-meta">none</span>
-                ) : (
-                  <span className="pb-meta pb-truncated-id" title={e.entityId}>
-                    {e.entityId.slice(0, 8)}
-                  </span>
-                )}
-              </td>
-              <td>{e.reason ?? <span className="pb-meta">none given</span>}</td>
-              <td>
-                <span className="pb-meta">{e.requestId ?? 'none'}</span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
-  );
-}
-
-/** The append-only audit trail: who, what, when and why. Values and hashes never leave the database (SEC-11.4). */
+/**
+ * The append-only audit trail in words: who did what to which record, when and why, with the old
+ * value and the new where the reader may open the record (CLAUDE.md rule 6).
+ */
 export function AuditPage(): ReactNode {
-  const q = useQuery(auditQuery({}));
+  const events = useAuditTrail();
+  const { trail, items } = events;
   return (
     <>
       <PageHeader
         title="Audit trail"
-        meta="Who did what and when, newest first. Appended on every business change; never edited or deleted."
+        meta="Who did what and when, newest first. Every change is added to it, and nothing in it is ever edited or deleted."
       />
       <TabNav label="Admin" items={ADMIN_TABS} />
-      {q.isPending ? <PageSkeleton rows={8} /> : null}
-      {q.isError ? (
+      {trail.isPending ? <PageSkeleton rows={8} /> : null}
+      {trail.isLoadingError ? (
         <UnavailableState
           card
           subject="The audit trail"
-          error={q.error}
+          error={trail.error}
           forbidden={{
             title:
               'The audit trail is available to operations, approvers, auditors and platform admins',
@@ -108,29 +62,23 @@ export function AuditPage(): ReactNode {
           testId="audit-unavailable"
         />
       ) : null}
-      {q.data !== undefined ? (
+      {items !== undefined ? (
         <Card>
-          <SectionHeader
-            aside={
-              q.data.nextCursor === null
-                ? plural(q.data.items.length, 'event')
-                : `latest ${plural(q.data.items.length, 'event')}; older events exist`
-            }
-          >
+          <SectionHeader aside={eventCount(events)} actions={<OpenedSwitch {...events} />}>
             Events
           </SectionHeader>
-          {q.data.items.length === 0 ? (
+          {items.length === 0 ? (
             <EmptyState
               title="No events yet"
               detail="Events appear here as soon as a business record, approval, export or flag changes."
               testId="audit-empty"
             />
           ) : (
-            <AuditTable items={q.data.items} />
+            <AuditEvents trail={events} label="Audit events" named />
           )}
           <p className="pb-meta" data-testid="audit-note">
-            The details payload and the before and after hashes are never shown here; they stay in
-            the database for auditors with direct access.
+            A record is named, and a value that was written over is shown, only to a reader who may
+            open that record.
           </p>
         </Card>
       ) : null}

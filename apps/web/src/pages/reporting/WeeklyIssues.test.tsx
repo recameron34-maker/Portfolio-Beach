@@ -178,6 +178,25 @@ describe('the issued reports of the weekly report page', () => {
     expect(screen.getByTestId('issues-empty')).toBeVisible();
   });
 
+  it('leads an issue refused for a disclosure that is not in effect to where it is approved', async () => {
+    open(
+      ['operations'],
+      listAnd(() => [], {
+        status: 422,
+        body: refusalFixture(
+          422,
+          'No Approved version of weekly_classification is in effect on Jun 30, 2025, so the weekly report cannot cite it. An approver approves one in the disclosure library first.',
+        ),
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Issue this report' }));
+    const way = await screen.findByTestId('way-to-cite');
+    expect(way).toHaveTextContent(
+      'Settle it under Disclosures and statistics, then issue the report again.',
+    );
+    expect(within(way).getByRole('link')).toHaveAttribute('href', '/reporting/disclosures');
+  });
+
   it('says so when the issued reports cannot be read, and still shows the report', async () => {
     open(['viewer'], { status: 500, body: refusalFixture(409, 'x') });
     await screen.findByTestId('weekly-tiles');

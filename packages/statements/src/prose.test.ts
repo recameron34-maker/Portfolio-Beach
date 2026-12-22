@@ -128,6 +128,14 @@ describe('what a letter says in sentences', () => {
     expect(due).toEqual(['2026-08-04 "Funds will be wired on or about Tuesday, August 4, 2026"']);
   });
 
+  it('knows a day that is only expected', async () => {
+    const { due } = await letter(
+      true,
+      'We expect to pay the distribution on or around July 15, 2026.',
+    );
+    expect(due.map((one) => one.slice(0, 10))).toEqual(['2026-07-15']);
+  });
+
   it('takes no other day for the day money is due', async () => {
     const { due } = await letter(
       false,
@@ -135,5 +143,41 @@ describe('what a letter says in sentences', () => {
       '5:00 p.m. Eastern time on Wednesday, July 15, 2026. This notice speaks of the account as of June 30, 2026.',
     );
     expect(due.map((one) => one.slice(0, 10))).toEqual(['2026-07-15']);
+  });
+
+  it('reads what is neither for investments nor for fees, and a day broken over two lines', async () => {
+    const { says, due } = await letter(
+      false,
+      'Your share of this capital call is $1,750,000, of which $1,500,000 is for investments, $50,000 is for working capital',
+      'and $200,000 is for repayment of the credit facility. Payment is due on or before 20',
+      'September 2026.',
+    );
+    expect(says.map((one) => one.split(' "')[0])).toEqual([
+      'amount 1750000 ours',
+      'investments 1500000 ours',
+      'other 50000 ours',
+      'other 200000 ours',
+    ]);
+    expect(due).toEqual(['2026-09-20 "Payment is due on or before 20 September 2026"']);
+    // A line that ends on a figure is no row of a table when it says what the others are for.
+    const broken = await letter(
+      false,
+      'Your share of this capital call is $4,034,661.00, of which $3,675,196.00 is for an investment in Example Fern',
+      'Clinics, $120,229.00 is for management fees, $29,021.00 is for partnership expenses and $210,215.00',
+      'is for repayment of the credit facility. Please remit payment by March 15, 2026.',
+    );
+    expect(broken.says.map((one) => one.split(' "')[0])).toEqual([
+      'amount 4034661.00 ours',
+      'investments 3675196.00 ours',
+      'management_fees 120229.00 ours',
+      'partnership_expenses 29021.00 ours',
+      'other 210215.00 ours',
+    ]);
+    const next = await letter(
+      false,
+      'Your share of this capital call is $2,797,391.00. Please remit your payment by',
+      'March 13, 2026.',
+    );
+    expect(next.due).toEqual(['2026-03-13 "Please remit your payment by March 13, 2026"']);
   });
 });

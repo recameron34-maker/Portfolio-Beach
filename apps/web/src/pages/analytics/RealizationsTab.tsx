@@ -4,11 +4,11 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
 import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
   EmptyState,
-  NumCell,
   PageContext,
   PageSkeleton,
   ReasonCell,
@@ -24,7 +24,7 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { noMoicReason, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
+import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { REALIZED_POSITIONS } from './constants.js';
@@ -62,15 +62,22 @@ function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: nu
  * reason, and so does what is still owed where nobody says what the sale brought.
  */
 function SaleFigures({ sale, owed }: { sale: InvestmentSummary; owed: boolean }): ReactNode {
-  const noPayments = noMoicReason(sale) ?? undefined;
+  const why = openReasons(sale);
   return (
     <>
-      <NumCell>{formatYears(sale.holdingPeriodYears)}</NumCell>
-      <NumCell>{formatMoneyM(sale.invested)}</NumCell>
-      <ReasonCell text={formatMoneyM(sale.distributions)} why={noPayments} />
+      <ReasonCell
+        text={formatYears(sale.holdingPeriodYears)}
+        why={
+          sale.payments === 'dated'
+            ? why.invested
+            : 'Not all payments are on record, and no investment date was given'
+        }
+      />
+      <ReasonCell text={formatMoneyM(sale.invested)} why={why.invested} />
+      <ReasonCell text={formatMoneyM(sale.distributions)} why={why.distributions} />
       {owed ? <ReasonCell text={formatMoneyM(owedOn(sale))} why={saleBasis(sale)} /> : null}
-      <ReasonCell text={formatMoic(sale.grossMoic)} why={noPayments} />
-      <ReasonCell text={irrDisplay(sale)} why={irrFlagHint(sale.irrFlag)} />
+      <ReasonCell text={formatMoic(sale.grossMoic)} why={why.grossMoic} />
+      <ReasonCell text={irrDisplay(sale)} why={why.grossIrr} />
     </>
   );
 }
@@ -124,7 +131,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
               </td>
               <td className="pb-col-text">{i.vehicleName}</td>
               <td className="pb-col-text">{labelOf(i.dealType)}</td>
-              <td className="pb-nowrap">{formatDate(i.entryDate)}</td>
+              <EntryCell of={i} />
               <td className="pb-nowrap">{formatDate(i.exitDate)}</td>
               <SaleFigures sale={i} owed={owed} />
             </tr>
@@ -150,12 +157,12 @@ export function RealizationsTab(): ReactNode {
         <PageContext
           heading="Realized positions"
           items={[`As of ${formatDate(asOf)}`, 'Realized positions visible to you']}
-          note="Holding period runs from the first contribution to the exit, in 365-day years."
+          note="A holding period runs to the exit from the first contribution, or from the investment date where payments are not all on record, in 365-day years."
         />
       )}
       {analytics.isError ? (
         <UnavailableState error={analytics.error} subject="Portfolio analytics" />
-      ) : (
+      ) : analytics.data.realizedInvestments === 0 ? null : (
         <RealizedTiles
           realized={analytics.data.realized}
           count={analytics.data.realizedInvestments}

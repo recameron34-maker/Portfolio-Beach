@@ -511,7 +511,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
     });
 
     it('the watchlist', async () => {
-      // Clear today; a quarter end with no mark of its own raises the stale mark flag on it.
+      // Clear today. On Dec 31, 2024 the September quarter was the one due, and its newest mark
+      // was for June: a fund commitment owes a value every quarter, and no figures of a company.
       expect(after.watchClear).toBe(before.watchClear + 1);
       const stale = watchlist.parse(
         (await get('deal.three', '/api/v1/monitoring/watchlist?asOf=2024-12-31').expect(200)).body,
@@ -681,6 +682,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
           invested: C.paidIn,
           nav: C.nav,
           navShare: toDecimalString(D(C.nav).div(after.analytics.active.nav!)),
+          withoutValue: 0,
+          withoutPayments: 0,
         });
         // Every other bucket holds what it held; only its share of the larger total moved.
         expect(bucketOf(is, 'unknown')).toEqual(bucketOf(was, 'unknown'));
@@ -802,24 +805,30 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
         // The day before the sale it is held, at the latest Locked mark by then.
         await both('2025-06-19', { isActive: true, nav: '22420000', navDate: '2025-03-31' });
 
-        // Sold in July 2024 with 310,000.00 received in the 106 days since and nothing else said:
-        // it holds nothing, and what the sale brought is missing. What was called stays known.
+        // Sold in July 2024 with 310,000.00 received in the 106 days since. The values of later
+        // quarters say that something was still owed, so the last one before the sale stands.
         await sell('2024-07-01');
-        const at = '2024-10-15';
+        await both('2024-10-15', { isActive: false, nav: '18410000', navDate: '2024-06-30' });
+
+        // Sold the day after its last value, with nothing received or said in the 106 days since:
+        // it holds nothing, and what the sale brought is missing. What was called stays known, and
+        // with it what may still be.
+        await sell('2025-07-01');
+        const at = '2025-10-15';
         await both(at, {
           isActive: false,
           nav: '0',
           navDate: null,
           payments: 'missing',
-          invested: '19000000',
+          invested: C.paidIn,
           distributions: null,
           grossMoic: null,
           irrFlag: 'payments_missing',
         });
         expect(await row(at)).toMatchObject({
-          called: '19000000',
+          called: C.paidIn,
           distributed: null,
-          unfunded: null,
+          unfunded: C.unfunded,
           tvpi: null,
           irrFlag: 'payments_missing',
         });

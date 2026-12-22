@@ -59,7 +59,7 @@ describe('capital activity board', () => {
     const attention = screen.getByRole('table', { name: 'Notices in flight or due soon' });
     expect(firstColumn(attention)).toEqual([
       'Jun 25, 2025',
-      'Jun 27, 2025Overdue by 3 days',
+      'Jun 27, 2025Overdue by 3 daysNo payment on record',
       'Jul 2, 2025Due in 2 days',
       'Jul 12, 2025Due in 12 days',
       'Jul 20, 2025Due in 20 days',
@@ -84,13 +84,32 @@ describe('capital activity board', () => {
       'Jul 20, 2025Due in 20 days',
       'Jul 12, 2025Due in 12 days',
       'Jul 2, 2025Due in 2 days',
-      'Jun 27, 2025Overdue by 3 days',
+      'Jun 27, 2025Overdue by 3 daysNo payment on record',
       'Jun 25, 2025',
       'Jan 15, 2025',
     ]);
     const funded = within(table).getByText('Funded').closest('tr')!;
     expect(within(funded).getAllByText('$0.2M')).toHaveLength(2);
     expect(screen.getByTestId('notice-count')).toHaveTextContent('6 notices shown');
+  });
+
+  it('says beside the due date what is on record of the payment', async () => {
+    // One overdue, one not due yet: a payment on record may answer each, and a person says so.
+    const toConfirm = [NOTICE_ID.reviewed, NOTICE_ID.extracted];
+    mockApi({ [NOTICES]: ok({ ...noticePageFixture(), toConfirm }) });
+    renderWithQuery(<CapitalActivityPage />);
+    const table = await screen.findByRole('table', { name: 'Capital notices' });
+    expect(firstColumn(table)).toEqual([
+      'Jul 20, 2025Due in 20 days',
+      'Jul 12, 2025Due in 12 daysPayment to confirm',
+      'Jul 2, 2025Due in 2 days',
+      'Jun 27, 2025Overdue by 3 daysPayment to confirm',
+      'Jun 25, 2025',
+      'Jan 15, 2025',
+    ]);
+    // Quiet words, not a second mark: the overdue date stays the one thing in red.
+    const said = within(table).getAllByText('Payment to confirm');
+    for (const words of said) expect(words).toHaveClass('pb-meta');
   });
 
   it('filters the one unfiltered list in the browser', { timeout: 15_000 }, async () => {
@@ -162,6 +181,7 @@ describe('capital activity board', () => {
     mockApi({ [NOTICES]: ok({ ...noticePageFixture(), attention: [] }) });
     renderWithQuery(<CapitalActivityPage />);
     expect(await screen.findByText('Nothing in flight or due soon')).toBeInTheDocument();
+    expect(screen.getByText('Every notice is reconciled as of Jun 30, 2025.')).toBeInTheDocument();
   });
 
   it('degrades while the endpoint answers 501, and names the role on a 403', async () => {

@@ -59,6 +59,9 @@ const isAt = (table: { investmentId: PgColumn; commitmentId: PgColumn }): SQL =>
 const sortBy = (date: PgColumn): SQL =>
   sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${date}::text`;
 
+/** Read by the extraction of the document hub: a paper of the book says which file and which page. */
+const FROM_DOCUMENT = 'Read from a document';
+
 export const FIGURE_RECORDS = {
   cash_flow: async (tx, ask) => {
     const list = ask({ sort: sortBy(cf.flowDate), id: cf.id, names: NAMES });
@@ -86,7 +89,8 @@ export const FIGURE_RECORDS = {
       sort,
       updatedAt,
       locator,
-      ...(noticeId === null ? {} : { source: 'Booked from a capital notice' }),
+      // One that settled a notice came from its own file or form, and says so (docs/18 section 3).
+      ...(noticeId === null || locator !== null ? {} : { source: 'Booked from a capital notice' }),
       values,
     }));
   },
@@ -204,7 +208,7 @@ export const FIGURE_RECORDS = {
         ...(isEntrySnapshot
           ? { source: 'The quarter the investment is measured from' }
           : fromDocument
-            ? { source: 'Read from a document' }
+            ? { otherwise: FROM_DOCUMENT }
             : {}),
         values,
       }),
@@ -235,7 +239,7 @@ export const FIGURE_RECORDS = {
       id,
       sort,
       updatedAt,
-      ...(fromDocument ? { source: 'Read from a document' } : {}),
+      ...(fromDocument ? { otherwise: FROM_DOCUMENT } : {}),
       values,
     }));
   },

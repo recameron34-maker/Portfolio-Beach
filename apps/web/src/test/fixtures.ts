@@ -20,6 +20,7 @@ export const ID = {
   inv1: '00000000-0000-4000-8000-000000000001',
   inv2: '00000000-0000-4000-8000-000000000002',
   inv3: '00000000-0000-4000-8000-000000000003',
+  inv4: '00000000-0000-4000-8000-000000000004',
   user: '00000000-0000-4000-8000-0000000000aa',
   vehicle1: '00000000-0000-4000-8000-0000000000b1',
   vehicle2: '00000000-0000-4000-8000-0000000000b2',
@@ -134,6 +135,7 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
     hq: { city: 'Austin', country: 'US', latitude: 30.2672, longitude: -97.7431 },
     vintage: 2018,
     entryDate: '2018-11-15',
+    entryDateKnown: true,
     exitDate: null,
     isActive: true,
     holdingPeriodYears: '6.6273972603',
@@ -154,6 +156,61 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
   return { ...row, reported: overrides.reported ?? markBehind(row) };
 }
 
+/** Three positions the record does not hold whole (docs/08 section 18), each its own company. */
+export const openPositions = (): InvestmentSummary[] => {
+  const open = { grossMoic: null, grossIrr: null } as const;
+  return [
+    // A value alone: neither what was paid in is on record nor when. Its date is the value's.
+    investmentFixture({
+      ...open,
+      id: ID.inv1,
+      investmentNumber: 'INV-0021',
+      companyName: 'Trial Elm Software',
+      entryDate: AS_OF,
+      entryDateKnown: false,
+      payments: 'missing',
+      invested: null,
+      distributions: null,
+      holdingPeriodYears: null,
+      irrFlag: 'payments_missing',
+    }),
+    // A cost alone: nobody says what came back.
+    investmentFixture({
+      ...open,
+      id: ID.inv2,
+      investmentNumber: 'INV-0022',
+      companyName: 'Trial Dune Foods',
+      payments: 'stated',
+      stated: { asOf: '2025-03-31', source: 'schedule', paidIn: '4000000', distributions: null },
+      invested: '4000000',
+      distributions: null,
+      irrFlag: 'undated_flows',
+    }),
+    // Paid from the start, and never valued.
+    investmentFixture({
+      ...open,
+      id: ID.inv3,
+      investmentNumber: 'INV-0023',
+      companyName: 'Trial Iris Tools',
+      nav: null,
+      navDate: null,
+      irrFlag: 'no_valuation',
+    }),
+  ];
+};
+
+/** The reason under the pointer in each open cell of the row that names a company, by column. */
+export function reasonsIn(table: HTMLElement, company: string): Record<string, string | null> {
+  const columns = [...table.querySelectorAll('thead th')].map((th) => th.textContent);
+  const row = [...table.querySelectorAll('tr')].find((tr) => tr.textContent.includes(company));
+  if (row === undefined) throw new Error(`no row names ${company}`);
+  return Object.fromEntries(
+    [...row.children].flatMap((cell, i) =>
+      cell.classList.contains('is-missing') ? [[columns[i] ?? '', cell.getAttribute('title')]] : [],
+    ),
+  );
+}
+
 export function investmentPageFixture(
   items: InvestmentSummary[],
   nextCursor: string | null = null,
@@ -168,7 +225,16 @@ const bucket = (
   invested: string,
   nav: string,
   navShare: string,
-): ExposureBucket => ({ key, label, count, invested, nav, navShare });
+): ExposureBucket => ({
+  key,
+  label,
+  count,
+  invested,
+  nav,
+  navShare,
+  withoutValue: 0,
+  withoutPayments: 0,
+});
 
 /** The two active positions behind the analytics fixture, one per vehicle and deal type. */
 export const CV_BUCKET = bucket(
@@ -293,6 +359,9 @@ export function analyticsFixture(overrides: Partial<AnalyticsSummary> = {}): Ana
         nav: '79062720.52',
         navShare: '0.1702754099',
         grossMoic: '1.4136082327',
+        invested: '55929725.57',
+        distributions: '0',
+        payments: 'dated',
       },
       {
         id: ID.inv1,
@@ -302,12 +371,18 @@ export function analyticsFixture(overrides: Partial<AnalyticsSummary> = {}): Ana
         nav: '27400000.00',
         navShare: '0.059',
         grossMoic: '4.2898550725',
+        invested: '6900000.00',
+        distributions: '2200000.00',
+        payments: 'dated',
       },
     ],
     calcVersion: '0.1.0',
     ...overrides,
   };
 }
+
+/** The quarter that is due on AS_OF: the March quarter, from 75 days after it ended. */
+const QUARTER_DUE = { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 };
 
 export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist {
   return {
@@ -317,8 +392,10 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
       ebitdaYoYDeclinePct: 0.15,
       markdownPct: 0.2,
       missingFinancialsDays: 75,
+      missingValuationDays: 75,
       maturityWithinMonths: 12,
     },
+    due: { valuation: QUARTER_DUE, financials: QUARTER_DUE },
     items: [
       {
         investmentId: ID.inv1,
@@ -337,7 +414,8 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
           {
             code: 'ebitda_decline',
             severity: 'watch',
-            message: 'EBITDA LTM fell 117.9% against the same quarter last year (limit 15.0%)',
+            message:
+              'EBITDA LTM for Jun 30, 2025 fell 117.9% against the same quarter last year (limit 15.0%)',
             value: '-1.179',
             threshold: '-0.15',
           },
@@ -353,17 +431,39 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
           {
             code: 'stale_valuation',
             severity: 'watch',
-            message: 'Latest Locked valuation is for 2025-03-31; no Locked mark for 2025-06-30',
+            message:
+              'The value for Mar 31, 2025 has been due since Jun 14, 2025, 75 days after the quarter ended; the latest Locked valuation is for Dec 31, 2024',
             value: null,
             threshold: null,
           },
         ],
       },
     ],
-    counts: { watch: 1, bad: 1, clear: 3 },
+    withoutFigures: [],
+    counts: { watch: 1, bad: 1, clear: 3, unknown: 0 },
     calcVersion: '0.1.0',
     ...overrides,
   };
+}
+
+/** A company and a loan that have given no quarter since entry, as the watchlist names them. */
+export function withoutFiguresFixture(): Watchlist['withoutFigures'] {
+  return [
+    {
+      investmentId: ID.inv3,
+      investmentNumber: 'INV-0011',
+      companyName: 'Sample Juniper Clinics',
+      vehicleName: 'Beach Co-Invest Fund I',
+      dealType: 'deal_type.co_invest_equity',
+    },
+    {
+      investmentId: ID.inv4,
+      investmentNumber: 'INV-0015',
+      companyName: 'Trial Cedar Holdings',
+      vehicleName: 'Beach Private Credit I',
+      dealType: 'deal_type.private_credit',
+    },
+  ];
 }
 
 export function dataHealthFixture(): DataHealth {
@@ -372,7 +472,7 @@ export function dataHealthFixture(): DataHealth {
     orphanInvestments: 0,
     openExceptions: 0,
     staleInvestments: 1,
-    staleAfterDays: 75,
+    financialsDue: QUARTER_DUE,
     vehiclesWithOwnershipGap: [],
     latestValuationQuarter: '2025-06-30',
     lockedValuationsLatestQuarter: 14,
@@ -406,7 +506,14 @@ export function noticeFixture(overrides: Partial<CapitalNoticeRow> = {}): Capita
 }
 
 export function capitalNoticePageFixture(attention: CapitalNoticeRow[]): CapitalNoticePage {
-  return { items: attention, nextCursor: null, asOf: AS_OF, attention, alertDaysBeforeDue: 3 };
+  return {
+    items: attention,
+    nextCursor: null,
+    asOf: AS_OF,
+    attention,
+    toConfirm: [],
+    alertDaysBeforeDue: 3,
+  };
 }
 
 const creditQuarter = (

@@ -285,13 +285,23 @@ describe('value creation fixtures and helpers', () => {
         dune(),
       ]),
     ).toEqual([
-      '1 position has no Locked valuation and 2 have payments missing from the record: a band that holds one has no MOIC and no IRR.',
-      '1 position has what was paid in only as a total, without dates: a band that holds one has no IRR.',
+      '1 of 5 positions has no Locked valuation and 2 have payments missing from the record: a band that holds one has no MOIC and no IRR.',
+      '1 of 5 positions has what was paid in only as a total, without dates: a band that holds one has no IRR.',
     ]);
     expect(
       openBandNotes([saltmarsh({ payments: 'stated' }), kelp({ payments: 'stated' })]),
     ).toEqual([
-      '2 positions have what was paid in only as a total, without dates: a band that holds one has no IRR.',
+      '2 of 2 positions have what was paid in only as a total, without dates: a band that holds one has no IRR.',
+    ]);
+    // A statement that gives only a cost: what came back is not known, so there is no MOIC either.
+    expect(
+      openBandNotes([
+        saltmarsh({ payments: 'stated', distributions: null, grossMoic: null }),
+        kelp(),
+      ]),
+    ).toEqual([
+      '1 of 2 positions has no figure for what was received: a band that holds one has no MOIC and no IRR.',
+      '1 of 2 positions has what was paid in only as a total, without dates: a band that holds one has no IRR.',
     ]);
   });
 
@@ -387,6 +397,9 @@ describe('value creation filters and the roll-up of a filtered view', () => {
     ]);
     // A book with no realized position does not offer the status that would empty it.
     expect(filterOptions([saltmarsh()]).status).toEqual([{ value: 'active', label: 'Active' }]);
+    // A position nobody gave an investment date for is under no year.
+    const unknown = { ...saltmarsh(), entryDate: null, entryYear: null };
+    expect(filterOptions([unknown]).entryYear).toEqual([]);
   });
 
   it('rolls the unfiltered rows up to the answer of the API, field for field', () => {
@@ -769,6 +782,11 @@ describe('Analytics: Value creation tab', () => {
     expect(missing).toHaveTextContent(`${MISSING} Payments missing from the record`);
     const [moic, irr] = within(missing).getAllByRole('cell').slice(-2);
     expect(moic).toHaveAttribute('title', 'Payments missing from the record');
+    // The growth of its mark and its gain are open for the same reason, and say so in their cells.
+    const said = within(missing)
+      .getAllByRole('cell')
+      .filter((cell) => cell.title === 'Payments missing from the record');
+    expect(said).toHaveLength(3);
     expect(irr).toHaveAttribute('title', 'Not calculable: payments are missing from the record');
     const stated = within(rowOf(table, 'Kelp Forest Foods')).getAllByRole('cell').slice(-2);
     expect(stated[0]).toHaveTextContent('1.05x');
@@ -1243,8 +1261,29 @@ describe('Analytics: Entry metrics tab', () => {
     renderWithQuery(<EntryMetricsTab />);
     for (const testId of ['entry-multiple', 'entry-leverage'])
       expect(within(await screen.findByTestId(testId)).getByTestId('band-notes')).toHaveTextContent(
-        '1 position has no Locked valuation: a band that holds one has no MOIC and no IRR.',
+        '1 of 2 positions has no Locked valuation: a band that holds one has no MOIC and no IRR.',
       );
+  });
+
+  it('says how many positions of a band its EBITDA growth covers, where not all have both figures', async () => {
+    mockApi({
+      [VIEW]: ok(
+        valueCreationFixture({
+          positions: [
+            saltmarsh(),
+            kelp({ payments: 'missing', invested: null, distributions: null }),
+          ],
+        }),
+      ),
+    });
+    renderWithQuery(<EntryMetricsTab />);
+    const table = await screen.findByRole('table', {
+      name: 'Performance by entry purchase multiple',
+    });
+    // Saltmarsh alone: what Kelp cost is not known, so its growth weighs nothing here.
+    expect(within(rowOf(table, '9.0x to 11.0x')).getAllByRole('cell').at(-1)).toHaveTextContent(
+      '62.5%1 of 2 positions',
+    );
   });
 
   it('shows performance by entry net leverage band the same way', async () => {

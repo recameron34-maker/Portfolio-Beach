@@ -5,8 +5,9 @@ import { readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import type { BookCell } from './reading.js';
 import { spans } from './say.js';
+import { IN_THE_HEADINGS } from './table.js';
 import type { GridTable, Place, TableColumn } from './table.js';
-import { isGap } from './values.js';
+import { isGap, isUnplaced } from './values.js';
 
 /*
  * Figures that have a row each, put side by side (decision 0041, D7): one row for each
@@ -105,7 +106,10 @@ class Unfolder {
   private dayOf({ column }: ValueColumn, onRow: Place | null): Building['day'] {
     const { period, text } = column.heading;
     if (period !== null) {
-      const cell: BookCell = { text: period, kind: 'date', percent: false };
+      // One whose year is asked for is what the heading says, and no day yet.
+      const cell: BookCell = isUnplaced(period)
+        ? { text, kind: 'text', percent: false }
+        : { text: period, kind: 'date', percent: false };
       return { cell, at: this.placeOfHeading(column), ofAYear: isOfAYear(text) };
     }
     const cell = onRow === null ? undefined : this.cellOf(onRow);
@@ -225,7 +229,7 @@ class Unfolder {
               letter: '',
               heading: readHeading('Period end'),
               cell: first.column.cell,
-              place: 'the headings',
+              place: IN_THE_HEADINGS,
             }
           : null;
     const figures = [...this.figures.values()].map((figure): TableColumn => {

@@ -54,7 +54,7 @@ async function addFlows(work: Work, flows: readonly FlowToWrite[]): Promise<void
         approvedBy: principal.userId,
         approvedAt: at,
         approvalReason: reason,
-        sourceLocator: work.locator(row),
+        ...work.lineage(row),
       })),
     );
   for (const { id, write, row } of all) {
@@ -74,23 +74,25 @@ async function correctFlows(work: Work, flows: readonly Correction[]): Promise<v
   const { tx, principal, at, reason } = work.approval;
   const changed = await updateEach(
     tx,
-    // What a document gave is not what the flow says any more: it comes from the form.
+    // What another document gave is not what the flow says any more: it comes from this row.
     (list) => sql`
       update mon.cash_flow f
          set investment_id = x.investment_id, commitment_id = x.commitment_id,
              flow_date = x.flow_date, flow_type = x.flow_type, amount = x.amount, status = x.status,
              approved_by = ${principal.userId}::uuid, approved_at = ${at.toISOString()}::timestamptz,
              approval_reason = ${reason}, source_locator = x.source_locator,
-             source_document_id = null, source_page = null,
+             source_document_id = x.source_document_id, source_page = x.source_page,
              extraction_run_id = null, prompt_version = null, model_id = null
         from jsonb_to_recordset(${list})
           as x(id uuid, investment_id uuid, commitment_id uuid, flow_date date, flow_type text,
-               amount numeric, status text, source_locator text)
+               amount numeric, status text, source_locator text, source_document_id uuid,
+               source_page integer)
        where f.id = x.id and f.status = 'record_status.approved'
       returning f.id`,
     flows.map(({ write, row, corrects }) => {
       const out = D(write.amount).isZero();
       const key = keyOf(write.holder);
+      const from = work.lineage(row);
       return {
         id: corrects.id,
         investment_id: key.investmentId,
@@ -100,7 +102,9 @@ async function correctFlows(work: Work, flows: readonly Correction[]): Promise<v
         // What was taken out is read as it stood.
         amount: out ? corrects.amount : write.amount,
         status: out ? 'record_status.superseded' : 'record_status.approved',
-        source_locator: work.locator(row),
+        source_locator: from.sourceLocator,
+        source_document_id: from.sourceDocumentId,
+        source_page: from.sourcePage,
       };
     }),
   );

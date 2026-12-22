@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { blockedTitle, isReason, resultSuffix, useActionLog } from './workflow.js';
 
-const env = vi.hoisted(() => ({ previewMode: false }));
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
 vi.mock('../app/env.js', () => env);
 
 describe('workflow action rules (docs/18)', () => {

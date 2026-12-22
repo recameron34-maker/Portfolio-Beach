@@ -10,7 +10,8 @@ sold what is left of it is a claim on whoever bought it ("After a sale"). The Ty
 
 from __future__ import annotations
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any
@@ -30,6 +31,9 @@ DAYS_TO_PAY = 30
 OF_ONE_SIZE = 2
 # A buyer pays within the quarter: for so many days a sold position is still worth its last value.
 DAYS_TO_PAY_OUT = 90
+# It has paid once half of that value is back, or a tenth of what was left came from the sale on.
+MOST_OF_IT = Fraction(1, 2)
+A_PRICE = Fraction(1, 10)
 
 
 def _decimal(value: Fraction) -> Decimal:
@@ -46,112 +50,256 @@ def latest_locked(marks: list[Row], as_of: str) -> Row | None:
     return next(m for m in counts if _day(m["periodEnd"]) == last)
 
 
-def _opens_on(mark: Row, known: list[Row], paid: Row) -> str:
-    """The day the account a mark opens is opened on: its own, or that of a payment it holds."""
-    opening, own = Fraction(mark["fairValue"]), str(mark["periodEnd"])
-    if opening <= 0 or paid["basis"] == "stated":
-        return own
-    # The value on a statement that had already counted a payment made days later holds it too.
-    held_from = paid["heldFrom"]
-    if held_from is not None and paid["statement"]["asOf"] == own and _day(held_from) > _day(own):
-        return str(held_from)
+def _paid_by(flows: list[Row], as_of: str) -> list[Row]:
+    return [f for f in flows if _day(f["date"]) <= _day(as_of)]
+
+
+def _that_moved(flows: list[Row]) -> list[Row]:
+    """The payments on record, without the lines of zero: nothing moved on their dates."""
+    return [f for f in flows if _size(f) != 0]
+
+
+def _bought(mark: Row, known: list[Row]) -> date:
+    """The day of the first payment, when it bought what a mark above zero shows; else its own."""
+    opening, own = Fraction(mark["fairValue"]), _day(mark["periodEnd"])
     moved = sorted(_day(f["date"]) for f in known if f["kind"] not in BESIDE)
     calls = sorted(_day(f["date"]) for f in known if f["kind"] in PAID_IN)
-    # A mark above zero with no money in or out before it is what the first payment bought, when
-    # that payment follows within the month and is of one size with it. Otherwise it rests on
-    # payments nobody recorded.
-    if not calls or moved[0] <= _day(own) or (calls[0] - _day(own)).days > DAYS_TO_PAY:
+    # With no money in or out before it, a mark is what the first payment bought when that payment
+    # follows within the month and is of one size with it. Otherwise it rests on payments nobody
+    # recorded.
+    if not calls or moved[0] <= own or (calls[0] - own).days > DAYS_TO_PAY:
         return own
-    first = calls[0].isoformat()
-    bought = sum(_size(f) for f in known if f["date"] == first and f["kind"] in PAID_IN)
+    first = calls[0]
+    bought = sum(_size(f) for f in known if _day(f["date"]) == first and f["kind"] in PAID_IN)
     small, large = sorted((opening, Fraction(bought)))
     return first if large <= OF_ONE_SIZE * small else own
 
 
-def value_on_date(
+def _holds_to(mark: Row, known: list[Row], statements: list[Row], paid: Row) -> tuple[date, date]:
+    """The last days whose payments in, and whose payments out, the account of a mark holds."""
+    own = _day(mark["periodEnd"])
+    if Fraction(mark["fairValue"]) <= 0:
+        return own, own
+    # The value on a statement that had already counted a payment made days later holds it too,
+    # whatever is stated after it.
+    in_to, back_to = payments.held_by_a_value(statements, known, mark["periodEnd"])
+    if paid["basis"] == "stated":
+        return in_to, back_to
+    bought = _bought(mark, known)
+    return max(in_to, bought), max(back_to, bought)
+
+
+@dataclass(frozen=True)
+class Worth:
+    """What a position is worth on a day, and what that rests on."""
+
+    # None with no value to go by.
+    amount: Fraction | None
+    # The mark behind it and what moved since; None with none, and once nothing is owed.
+    account: Row | None
+    # Whether a rate can end in it: not while the totals have no dates, nor where no day has just
+    # what the mark holds of both sums.
+    has_an_end: bool
+    # The last days whose payments in, and whose payments out, it holds.
+    held_to: tuple[date, date]
+    # It was sold, nobody ever saw the price, and nobody says what is still owed.
+    price_missing: bool = False
+
+
+def _one_day(held: tuple[date, date], known: list[Row]) -> date | None:
+    """A day by which just what a value holds of both sums had moved; None where none is."""
+    for on in (max(held), min(held)):
+        went_in, came_back = (
+            payments.account(known, max(on, to), after=min(on, to)) for to in held
+        )
+        if went_in.paid_in == 0 and came_back.received == 0:
+            return on
+    return None
+
+
+def _account_of(
     mark: Row,
     flows: list[Row],
     as_of: str,
-    statements: list[Row] | None = None,
-    opens: str | None = None,
-) -> tuple[Fraction, Row]:
-    """What a mark is worth on a later day, and the account it was worked out on."""
-    opening = Fraction(mark["fairValue"])
-    known = [f for f in flows if _day(f["date"]) <= _day(as_of)]
-    said = statements or []
-    paid = payments.totals(known, said, as_of)
-    opens = opens or _opens_on(mark, known, paid)
-    paid_in, received = payments.moved(known, said, paid, opens, as_of)
-    balance = opening + paid_in - received
-    return max(balance, Fraction(0)), {
+    statements: list[Row],
+    sold: str | None = None,
+    at_closing: bool = False,
+) -> tuple[Worth, Fraction]:
+    """What a mark is worth on a later day, and the most that can have come back since it.
+
+    A mark given at the closing of a sale (`at_closing`) is what was sold: the money of that day
+    comes out of it. Of money nobody can place, what comes to most of the mark is that money.
+    """
+    opening, own = Fraction(mark["fairValue"]), _day(mark["periodEnd"])
+
+    def held_by(day: str) -> tuple[date, date]:
+        known = _paid_by(flows, day)
+        paid = payments.totals(flows, statements, day)
+        in_to, back_to = _holds_to(mark, known, statements, paid)
+        return (in_to, own - timedelta(days=1)) if at_closing else (in_to, back_to)
+
+    held, known = held_by(as_of), _paid_by(flows, as_of)
+    paid = payments.totals(flows, statements, as_of)
+    end = None if sold is None else _day(sold)
+    since = payments.moved(flows, statements, paid, mark["periodEnd"], held, as_of, end)
+    received = since.received
+    if at_closing and since.most_received >= MOST_OF_IT * opening:
+        received = since.most_received
+    balance = opening + since.paid_in - received
+    on = _one_day(held, known) if paid["basis"] == "dated" else None
+    # Before a month is over a payment the mark had counted may be yet to come.
+    a_month_on = own + timedelta(days=payments.DAYS_AHEAD)
+    ahead = held if _day(as_of) >= a_month_on else held_by(a_month_on.isoformat())
+    behind = {
         "amount": opening,
-        "date": mark["periodEnd"],
-        "countedFrom": opens,
-        "paidInSince": paid_in,
+        "date": str(mark["periodEnd"]),
+        "countedFrom": (on or own).isoformat(),
+        "paidInSince": since.paid_in,
         "receivedSince": received,
         "usedUp": balance < 0,
     }
+    # Money that used the value up is the whole of the return, on whatever day.
+    worth = Worth(
+        max(balance, Fraction(0)),
+        behind,
+        on is not None or balance < 0,
+        (max(since.up_to[0], ahead[0]), max(since.up_to[1], ahead[1])),
+    )
+    return worth, since.most_received
 
 
-Claim = tuple[Fraction | None, Row | None, bool]
+def value_on_date(
+    mark: Row, flows: list[Row], as_of: str, statements: list[Row] | None = None
+) -> tuple[Fraction, Row]:
+    """What a mark is worth on a later day, and the account it was worked out on."""
+    worth, _ = _account_of(mark, _that_moved(flows), as_of, statements or [])
+    assert worth.amount is not None and worth.account is not None
+    return worth.amount, worth.account
 
 
-def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], known: Row) -> Claim:
-    """What is left of a sold position: its worth, the account behind that worth, and whether the
-    price was never seen.
+def of_the_position(
+    mark: Row, sold: str | None, flows: list[Row], statements: list[Row], as_of: str
+) -> bool:
+    """Whether a mark is of the position itself, rather than of what a buyer still owes for it.
 
-    Whoever values it after the sale says what the claim is worth. Until somebody does it is worth
-    what the position was, until the price is there or the time to pay it has run out.
+    On the day of the sale it may be either: it is the position's while the money of that day is
+    no more than twice of it, and what was left after the money otherwise.
+    """
+    own, worth = _day(mark["periodEnd"]), Fraction(mark["fairValue"])
+    if sold is None or own < _day(sold):
+        return True
+    if own > _day(sold) or worth <= 0:
+        return False
+    moving = _that_moved(flows)
+    paid = payments.totals(moving, statements, as_of)
+    held = (own, own - timedelta(days=1))
+    since = payments.moved(moving, statements, paid, mark["periodEnd"], held, as_of, _day(sold))
+    later = payments.account(moving, _day(as_of), after=own).received
+    return since.most_received - later <= OF_ONE_SIZE * worth
+
+
+def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid: Row) -> Worth:
+    """What a sold position is still worth: a claim on whoever bought it.
+
+    Whoever values it from the sale on says what the claim is worth. Until somebody does it is
+    worth what the position was, until the price is there or the time to pay it has run out: a
+    quarter, or longer when something of a later day shows that it was still open then.
     """
     sold, as_of = str(inp["exitDate"]), str(inp["asOf"])
-    settled: Claim = (Fraction(0), None, False)
-    the_day_before = (_day(sold) - timedelta(days=1)).isoformat()
+    settled = Worth(Fraction(0), None, True, payments.known_to(paid, flows, as_of))
+    locked = [m for m in inp["marks"] if m["state"] == "Locked"]
 
-    given = latest_locked([m for m in inp["marks"] if _day(m["periodEnd"]) >= _day(sold)], as_of)
+    given = latest_locked([m for m in locked if _day(m["periodEnd"]) >= _day(sold)], as_of)
     if given is not None:
-        opens = None
-        if _day(given["periodEnd"]) == _day(sold):
-            at_closing = payments.account(flows, _day(sold), after=_day(the_day_before)).received
-            # A value of that very day that could hold what came in was put on the whole of it.
-            if 0 < at_closing <= OF_ONE_SIZE * Fraction(given["fairValue"]):
-                opens = the_day_before
-        worth, behind = value_on_date(given, flows, as_of, statements, opens)
-        return (worth, behind, False) if worth > 0 else settled
+        whole = of_the_position(given, sold, flows, statements, as_of)
+        claim, _ = _account_of(
+            given, flows, as_of, statements, sold if whole else None, at_closing=whole
+        )
+        return claim if claim.amount else settled
 
-    last = latest_locked([m for m in inp["marks"] if _day(m["periodEnd"]) < _day(sold)], as_of)
-    still: tuple[Fraction | None, Row | None] = (None, None)
-    whole, since = Fraction(known["paidIn"]), None
-    if last is not None:
-        worth, behind = value_on_date(last, flows, as_of, statements)
-        still = (worth, behind)
-        whole, since = behind["amount"] + behind["paidInSince"], behind["countedFrom"]
-    back = payments.most_back(flows, statements, known, since, as_of)
-    price = payments.account(flows, _day(as_of), after=_day(the_day_before)).received
-    # The price came in parts before the day of the sale, or what came from that day on is a price.
-    if 2 * back >= whole or 10 * price >= whole - (back - price):
+    last = latest_locked([m for m in locked if _day(m["periodEnd"]) < _day(sold)], as_of)
+    until, the_day_before = _day(as_of), _day(sold) - timedelta(days=1)
+    on_record = payments.account(flows, until).received
+    ever: Fraction = on_record if paid["received"] is None else paid["received"]
+    if last is None:
+        # With no value to go by, what was paid in stands in for one to tell whether it was paid.
+        still = Worth(None, None, True, settled.held_to)
+        whole_of_it, back = Fraction(paid["paidIn"]), ever
+    else:
+        still, back = _account_of(last, flows, as_of, statements, sold)
+        assert still.account is not None
+        whole_of_it = still.account["amount"] + still.account["paidInSince"]
+    price = payments.account(flows, until, after=the_day_before).received
+
+    def paid_with(more: Fraction) -> bool:
+        in_parts = back + more >= MOST_OF_IT * whole_of_it
+        return in_parts or price + more >= A_PRICE * (whole_of_it - (back - price))
+
+    if paid_with(Fraction(0)):
         return settled
-    if (_day(as_of) - _day(sold)).days <= DAYS_TO_PAY_OUT:
-        return (*still, False)
-    said = known["statement"]
-    told = said is not None and said["distributions"] is not None
-    late_enough = told and (_day(said["asOf"]) - _day(sold)).days > DAYS_TO_PAY_OUT
-    return (Fraction(0), None, not late_enough)
+    yet_to_come = [
+        payments.account(flows, date.max, after=until).received,
+        *(
+            Fraction(s["distributions"]) - ever
+            for s in statements
+            if s["distributions"] is not None and _day(s["asOf"]) > until
+        ),
+    ]
+    in_time = (until - _day(sold)).days <= DAYS_TO_PAY_OUT
+    valued_later = any(_day(m["periodEnd"]) > until for m in locked)
+    if in_time or valued_later or paid_with(max(yet_to_come)):
+        return still
+    said = paid["statement"]
+    late_enough = (
+        said is not None
+        and said["distributions"] is not None
+        and (_day(said["asOf"]) - _day(sold)).days > DAYS_TO_PAY_OUT
+    )
+    return Worth(Fraction(0), None, True, settled.held_to, price_missing=not late_enough)
 
 
-def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> Row | None:
-    """The first money back, or the first value above zero, that no payment on record came before:
-    what of the two it is and its day; None when neither is there.
+def worth_on_date(inp: Row) -> Worth:
+    """What a position is worth on a day: held by its last mark, sold by what is still owed."""
+    flows, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+    paid = payments.totals(flows, statements, inp["asOf"])
+    if inp["exitDate"] is not None and _day(inp["exitDate"]) <= _day(inp["asOf"]):
+        return _claim_on_the_buyer(inp, flows, statements, paid)
+    mark = latest_locked(inp["marks"], inp["asOf"])
+    if mark is None:
+        return Worth(None, None, True, payments.known_to(paid, flows, inp["asOf"]))
+    return _account_of(mark, flows, inp["asOf"], statements, inp["exitDate"])[0]
 
-    What was paid before either is missing from the record for good: no later payment, value or
-    sale puts it there. Only somebody who states the totals does; and somebody who first states
-    them on a later day may show that they are short on this one too.
+
+def _gap(inp: Row, known: Row) -> Row | None:
+    """What shows that some payment is neither on record nor stated, and its day; None with none.
+
+    The first money back, or the first value above zero, that no payment on record came before:
+    what was paid before either is missing for good, and no later payment, value or sale puts it
+    there. Only somebody who states the totals does; and somebody who first states them on a later
+    day may show that they are short on this one too. One who leaves out what was paid in is heard
+    last: more came back than we know of, or more is left at cost than ever went in.
     """
+    everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+
+    def shown(by: str, on: str | None) -> Row | None:
+        return None if on is None else {"shownBy": by, "date": on}
+
+    at_cost = shown(
+        "statement", payments.more_left_at_cost(everything, statements, known, inp["asOf"])
+    )
     if known["statement"] is not None:
-        return None
-    short = payments.next_falls_short(inp["flows"], inp.get("statements") or [], inp["asOf"])
-    if short is not None:
-        return {"shownBy": "statement", "date": short}
-    begins = [_day(f["date"]) for f in flows if f["kind"] in RECEIVED and _size(f) > 0]
+        return at_cost
+    first_told = payments.next_falls_short(everything, statements, inp["asOf"])
+    if first_told is not None:
+        return shown("statement", first_told)
+    flows = _paid_by(everything, inp["asOf"])
+
+    def unpaid(by: date) -> bool:
+        return payments.account(flows, by).paid_in == 0
+
+    back = min((f["date"] for f in flows if f["kind"] in RECEIVED), key=_day, default=None)
+    if back is not None and unpaid(_day(back)):
+        return shown("receipt", back)
     worth = [
         m
         for m in inp["marks"]
@@ -159,71 +307,96 @@ def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> Row | None:
         and _day(m["periodEnd"]) <= _day(inp["asOf"])
         and Fraction(m["fairValue"]) > 0
     ]
-    if begins and payments.account(flows, min(begins)).paid_in == 0:
-        return {"shownBy": "receipt", "date": min(begins).isoformat()}
-    if worth:
-        earliest = min(worth, key=lambda m: _day(m["periodEnd"]))
-        if payments.account(flows, _day(_opens_on(earliest, flows, known))).paid_in == 0:
-            return {"shownBy": "mark", "date": earliest["periodEnd"]}
-    return None
+    earliest = min(worth, key=lambda m: _day(m["periodEnd"]), default=None)
+    if earliest is not None and unpaid(_holds_to(earliest, flows, statements, known)[0]):
+        return shown("mark", earliest["periodEnd"])
+    return shown("statement", known["moreBack"]) or at_cost
 
 
 def position_on_date(inp: Row) -> Row:
     """What a position has paid in, received and is worth on a day, and what its IRR runs over."""
-    flows = [f for f in inp["flows"] if _day(f["date"]) <= _day(inp["asOf"])]
+    everything = _that_moved(inp["flows"])
+    flows = _paid_by(everything, inp["asOf"])
     statements = inp.get("statements") or []
     signed: list[Flow] = [
         (f["date"], _decimal(_size(f) if f["kind"] in RECEIVED else -_size(f))) for f in flows
     ]
-    known = payments.totals(flows, statements, inp["asOf"])
-    nav: Fraction | None = None
-    reported: Row | None = None
-    price_missing = False
-    mark = latest_locked(inp["marks"], inp["asOf"])
-    if inp["exitDate"] is not None and _day(inp["exitDate"]) <= _day(inp["asOf"]):
-        nav, reported, price_missing = _claim_on_the_buyer(inp, flows, statements, known)
-    elif mark is not None:
-        nav, reported = value_on_date(mark, flows, inp["asOf"], statements)
+    worth = worth_on_date(inp)
+    reported = worth.account
     runs_over = signed
     if reported is not None and not reported["usedUp"]:
         opens = reported["countedFrom"]
         runs_over = [f for f in signed if _day(f[0]) <= _day(opens)]
         runs_over.append((opens, _decimal(reported["amount"])))
+    known = payments.totals(everything, statements, inp["asOf"])
     # What went in is known unless something shows a payment in that nobody recorded; what came
-    # back is not known either while the price of a sale has not been seen.
-    into = _begins_part_way(inp, flows, known)
-    missing = into or ({"shownBy": "sale", "date": inp["exitDate"]} if price_missing else None)
+    # back is not known either while the price of a sale was never seen.
+    into = _gap(inp, known)
+    unseen = {"shownBy": "sale", "date": inp["exitDate"]} if worth.price_missing else None
+    gap = into or unseen
+    # Somebody else says that more came back: how much did, nobody can say then.
+    told_all = gap is None and known["moreBack"] is None
+    dated = into is None and known["moreBack"] is None and known["basis"] == "dated"
+    whole = dated and worth.has_an_end
+    paid_on = [f["date"] for f in flows if f["kind"] in PAID_IN]
     return {
-        "payments": known["basis"] if missing is None else "missing",
-        "missing": missing,
+        "payments": "missing" if gap is not None else ("dated" if whole else "stated"),
+        "missing": gap,
         "paidIn": known["paidIn"] if into is None else None,
-        "received": known["received"] if missing is None else None,
-        "recallable": known["recallable"] if missing is None else None,
+        "received": known["received"] if told_all else None,
+        "recallable": known["recallable"] if told_all else None,
+        "firstPaidOn": min(paid_on, key=_day, default=None) if whole else None,
         "stated": known["statement"],
-        "nav": nav,
+        "addedAfter": known["addedAfter"] if into is None else None,
+        "nav": worth.amount,
         "reported": reported,
         "returnFlows": runs_over,
     }
 
 
 def moved_between(inp: Row, start: str | None, end: str) -> Row:
-    """Rule 18.10: what was paid in and received after one day (from the first of all, with none)
-    and up to another, as it travels; None for what nobody can say."""
-    ours = position_on_date({**inp, "asOf": end})
-    flows, statements = inp["flows"], inp.get("statements") or []
-    unseen = ours["missing"] is not None and ours["missing"]["shownBy"] == "sale"
-    whole = ours["missing"] is None or unseen
-    until_end = [f for f in flows if _day(f["date"]) <= _day(end)]
-    now = payments.totals(until_end, statements, end)
-    if start is not None:
-        went_in, came_back = payments.between(flows, statements, now, whole, start, end)
-    else:
-        went_in, came_back = (now["paidIn"], now["received"]) if whole else (None, None)
+    """Rule 18.10: what was paid in and received between the values of two days, or up to the
+    second with no first, as it travels; None for what nobody can say.
 
-    def amount(value: Fraction | None) -> Decimal | None:
-        return None if value is None or value < 0 else travels(value)
+    Each sum runs from the last payment the first value holds to the last one the second does. Our
+    own payments come first while every one of them has its day, and what the sources tell first
+    where some have none.
+    """
+    flows, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+    first = None if start is None else worth_on_date({**inp, "asOf": start})
+    second = worth_on_date({**inp, "asOf": end})
+    by = max(second.held_to).isoformat()
+    now = payments.totals(flows, statements, by)
+    gap = _gap({**inp, "asOf": by}, now) is not None
+    sold = None if inp["exitDate"] is None else _day(inp["exitDate"])
 
-    return {"paidIn": amount(went_in), "received": None if unseen else amount(came_back)}
+    def between(what: str, side: int) -> Fraction | None:
+        if side == 1 and second.price_missing:
+            return None
+        # More is left at cost than the statement that counts says went in.
+        if side == 0 and gap and now["statement"] is not None:
+            return None
+        after, until = None if first is None else first.held_to[side], second.held_to[side]
+        ours = payments.account(flows, until, after=after or date.min)
+        own = [ours.paid_in if side == 0 else ours.received]
+        # Totals that count and are silent on what came back leave it open, whatever we have of it.
+        silent = side == 1 and now["received"] is None
+        if gap or silent or not payments.all_ours(what, flows, statements, by):
+            own = []
+        read = payments.told(what, (after, until), flows, statements, now["statement"], sold)
+        told = [amount for amount, _ in read]
+        may_be = [a for a in (own + told if now["basis"] == "dated" else told + own) if a >= 0]
+        begins, ends = None if first is None else first.account, second.account
+        if begins is not None and ends is not None and begins["date"] == ends["date"]:
+            # One mark stands behind both values, and by itself it earns nothing.
+            key = "paidInSince" if side == 0 else "receivedSince"
+            may_be = [a for a in may_be if a == ends[key] - begins[key]]
+        return may_be[0] if may_be else None
+
+    return {
+        "paidIn": travels(between("paidIn", 0)),
+        "received": travels(between("distributions", 1)),
+    }
 
 
 def stated_as_it_travels(statement: Row | None) -> Row | None:
@@ -282,9 +455,9 @@ def coverage(positions: list[Row]) -> Row | None:
     over, rate = rest(multiples), rest(dated)
     return {
         "withoutValue": len(positions) - len(worth),
-        "withoutPayments": sum(1 for p in positions if p["payments"] == "missing"),
+        "withoutPayments": sum(1 for p in positions if p["paidIn"] is None),
         "withoutDistributions": sum(
-            1 for p in positions if p["payments"] != "missing" and p["received"] is None
+            1 for p in positions if p["paidIn"] is not None and p["received"] is None
         ),
         "withoutDates": sum(1 for p in positions if p["payments"] == "stated"),
         "multiplesOver": None
@@ -294,10 +467,10 @@ def coverage(positions: list[Row]) -> Row | None:
     }
 
 
-def answers(inp: Row, stated: bool = False, sales: bool = False) -> Row:
+def answers(inp: Row, stated: bool = False) -> Row:
     """Each position on its day, and each pool, as the fixtures and the cross-check state them;
-    with how their payments are known when statements are among them (section 18), and with what
-    shows that some are missing where positions are sold."""
+    with how their payments are known, and what shows that some are missing, when statements are
+    among them (section 18)."""
 
     def on(name: str, as_of: str) -> Row:
         return position_on_date({**inp["positions"][name], "asOf": as_of})
@@ -306,9 +479,9 @@ def answers(inp: Row, stated: bool = False, sales: bool = False) -> Row:
         answer = {**pooled_figures([p]), "reported": reported_as_it_travels(p["reported"])}
         if stated:
             answer["payments"] = p["payments"]
-            answer["stated"] = stated_as_it_travels(p["stated"])
-        if sales:
             answer["missing"] = p["missing"]
+            answer["firstContributionDate"] = p["firstPaidOn"]
+            answer["stated"] = stated_as_it_travels(p["stated"])
         return answer
 
     def pool(positions: list[Row]) -> Row:

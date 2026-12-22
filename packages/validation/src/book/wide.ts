@@ -1,6 +1,6 @@
-import { isQuarterEnd } from '@pb/calc';
+import { dateWords, isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
-import { contentsOf, isVehicleLike } from './contents.js';
+import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import {
   DATED_KINDS,
@@ -14,17 +14,18 @@ import {
   wordsAround,
 } from './figures.js';
 import type { Named, Words } from './figures.js';
-import { fieldsOfHeading, knownHeading, readHeading, wordsBeside } from './headings.js';
+import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
-import type { FileNames } from './names.js';
+import type { BookField } from './kinds.js';
 import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
-import { listed, say } from './say.js';
+import { say } from './say.js';
 import { DAY_OF } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
+import { isUnplaced } from './values.js';
 
 /*
  * A sheet with a column for each date (decision 0041, D7): one figure, or a few, of many
@@ -50,14 +51,23 @@ export const ENDS_NO_QUARTER =
   'it ends no quarter, and a company quarter is kept at the end of March, June, September or December';
 export const ONE_QUARTER = 'it covers one quarter, and the record keeps the last twelve months';
 
-/** Whether a heading names an amount for certain: "Cost", "Commitment". */
-const isAmount = (heading: Heading): boolean =>
+/** Whether a heading names for certain a field that is as described. */
+const namesField = (heading: Heading, is: (field: BookField) => boolean): boolean =>
   DATED_KINDS.some((kind) =>
-    fieldsOfHeading(kind, heading).some(({ field, strength }) => {
-      const type = field === null ? undefined : bookField(kind, field)?.type;
-      return strength === 'strong' && (type === 'amount' || type === 'signed');
+    fieldsOfHeading(kind, heading).some(({ field: key, strength }) => {
+      const field = key === null ? undefined : bookField(kind, key);
+      return strength === 'strong' && field !== undefined && is(field);
     }),
   );
+/** "Cost", "Commitment". */
+const isAmount = (heading: Heading): boolean =>
+  namesField(heading, ({ type }) => type === 'amount' || type === 'signed');
+/** "MOIC", "Net IRR": it changes with the value, so it is of one date like an amount. */
+const isReturn = (heading: Heading): boolean =>
+  namesField(heading, ({ key }) => key === 'statedMultiple' || key === 'statedIrr');
+
+/** The value of now with the one before is a schedule with something to compare. More are a history. */
+const DATES_COMPARED = 2;
 
 /** A sheet that is known and holds nothing to record. */
 export const notRead = (
@@ -74,39 +84,6 @@ export const notRead = (
   dated: null,
   finding,
 });
-
-/**
- * A sheet with a column for each vehicle, or each client: what a figure is then stands in its
- * heading's place, and one row holds the figures of several positions. It is known by the names,
- * from the rest of the file or by their form, and not read.
- */
-export function recognizeByParty(table: GridTable, names: FileNames): Recognition | null {
-  const contents = contentsOf(table);
-  for (const [party, isLike] of [
-    ['vehicle', isVehicleLike],
-    ['client', () => false],
-  ] as const) {
-    const own = table.columns.filter(({ heading, index }) => {
-      const { filled = 0, numbers = 0 } = contents.get(index) ?? {};
-      if (heading.text === '' || heading.period !== null || numbers * 2 <= filled) return false;
-      const name = wordsBeside(heading);
-      return names.has(party, name) || (knownHeading(heading) === null && isLike(name));
-    });
-    if (own.length < 2) continue;
-    const shown = own.slice(0, 3).map(({ letter, heading }) => `${letter} "${heading.text}"`);
-    const which = own.length > 3 ? `${shown.join(', ')} and ${own.length - 3} more` : listed(shown);
-    return notRead(
-      table,
-      null,
-      say(
-        'by_party',
-        'warning',
-        `It has a column for each ${party} (${which}), and is not read yet: this portal takes one row for each ${party === 'vehicle' ? 'investment in a vehicle' : 'commitment of a client'}. Give each ${party} its own rows, with a column that names the ${party}.`,
-      ),
-    );
-  }
-  return null;
-}
 
 /** The entry of a sheet whose figures are sums over a period of what happens on a day. */
 export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitments'): Recognition {
@@ -153,6 +130,9 @@ function areRatios(table: GridTable, columns: readonly TableColumn[]): boolean {
   return ratios * 2 > all;
 }
 
+const labelOf = (named: Named | null): string | null =>
+  named?.is === 'figure' ? named.label : null;
+
 class Wide {
   private readonly contents: ReadonlyMap<number, Contents>;
   private readonly around: readonly Words[];
@@ -160,6 +140,8 @@ class Wide {
   private readonly kept: readonly TableColumn[];
   private readonly reasons: ReadonlyMap<TableColumn, string>;
   private readonly plain: readonly TableColumn[];
+  /** The amounts among the plain ones, which are given once. */
+  private readonly once: readonly TableColumn[];
 
   constructor(
     private readonly table: GridTable,
@@ -169,7 +151,12 @@ class Wide {
     this.around = wordsAround(table, context.fileName, context.only);
     ({ kept: this.kept, reasons: this.reasons } = datedColumns(table.columns));
     this.plain = table.columns.filter(({ heading }) => heading.period === null);
+    this.once = this.plain.filter(({ heading }) => isAmount(heading));
   }
+
+  /** Whether a person said what a column is. */
+  private readonly isGiven = ({ letter }: TableColumn): boolean =>
+    (this.context.given?.[letter] ?? null) !== null;
 
   /** The heading over the names that says what the figures are: "NAV ($mm)". */
   private corner(): { heading: Heading; from: Words } | null {
@@ -192,25 +179,35 @@ class Wide {
     const corner = this.corner();
     const named = corner === null ? null : figureOf(corner.heading);
     if (corner !== null && named !== null) return { named, from: corner.from };
-    return figureAround(this.around);
+    // Beside a column "Cost" the figures of each date are another one, whatever the tab is called.
+    const own = new Set(this.once.map(({ heading }) => labelOf(figureOf(heading))));
+    const isOther = (words: Words): boolean => {
+      const label = labelOf(figureAround([words])?.named ?? null);
+      return label === null || !own.has(label);
+    };
+    return figureAround(this.around.filter(isOther));
   }
 
   read(): Recognition | null {
-    const { table, context } = this;
-    const { kept } = this;
+    const { table, kept } = this;
     if (kept.length === 0) return null;
     const cores = new Set(kept.map(({ heading }) => (isOnlyDay(heading) ? '' : heading.core)));
-    const once = this.plain.filter(({ heading }) => isAmount(heading));
+    const dates = new Set(kept.map(({ heading: { period } }) => period));
+    const isOneFigure = cores.size === 1 && !cores.has('');
     // "Cost" with the value of this quarter and the last is a schedule, and its latest value is read.
-    if (once.length > 0 && cores.size === 1 && !cores.has('')) return null;
+    if (
+      this.once.length > 0 &&
+      isOneFigure &&
+      dates.size <= DATES_COMPARED &&
+      !kept.some((column) => this.isGiven(column))
+    )
+      return null;
     const all = kept.map(({ heading }) => figureOf(heading));
     const moved = all.find((named) => named?.is === 'moved');
     if (moved?.is === 'moved' && all.every((named) => named?.is === 'moved'))
       return movedByPeriod(table, moved.what);
 
-    const bare = kept.filter(
-      (column) => isOnlyDay(column.heading) && (context.given?.[column.letter] ?? null) === null,
-    );
+    const bare = kept.filter((column) => isOnlyDay(column.heading) && !this.isGiven(column));
     const figure = bare.length === 0 ? null : this.figure();
     if (figure?.named.is === 'moved') return movedByPeriod(table, figure.named.what);
     if (figure?.named.is === 'left out')
@@ -221,7 +218,7 @@ class Wide {
         null,
         this.leftOutByDate('its figures are percentages or multiples, which are worked out'),
       );
-    return this.readWith(figure?.named ?? null, figure?.from ?? null, once, bare.length > 0);
+    return this.readWith(figure?.named ?? null, figure?.from ?? null, bare.length > 0);
   }
 
   private leftOutByDate(reason: string): BookFinding {
@@ -235,16 +232,22 @@ class Wide {
   private readWith(
     named: Extract<Named, { is: 'figure' }> | null,
     from: Words | null,
-    once: readonly TableColumn[],
     asks: boolean,
   ): Recognition | null {
     const { table, context, kept } = this;
+    const once = this.plain.filter(
+      (column) => this.once.includes(column) || isReturn(column.heading),
+    );
     const heading = named?.heading ?? readHeading(FIGURE_WORDS[this.placeholder()] ?? '');
     const days = [...new Set(kept.map(({ heading: { period } }) => period ?? ''))].sort();
     const plain = this.plain
       .filter((column) => !once.includes(column))
       .map((column) => this.nameOnly(column));
-    const on = (day: string, kind: BookKind | undefined): Recognition =>
+    const on = (
+      day: string,
+      kind: BookKind | undefined,
+      more: readonly TableColumn[] = [],
+    ): Recognition =>
       recognize(
         {
           ...table,
@@ -253,11 +256,26 @@ class Wide {
             ...kept
               .filter((column) => column.heading.period === day)
               .map((column) => withFigure(column, heading)),
+            ...more,
           ],
         },
         { ...context, dates: true, kind },
       );
-    const base = on(days.at(-1) ?? '', context.kind);
+    const latest = days.at(-1) ?? '';
+    const alone = on(latest, context.kind);
+    const whole = once.length === 0 ? alone : on(latest, context.kind, once);
+    // What was committed, given once, makes a list of commitments with how each stood at a date.
+    const isList =
+      whole.kind === 'statement' &&
+      context.kind === undefined &&
+      whole.columns.some(
+        ({ column: { index }, field }) =>
+          field === 'committed' && once.some((one) => one.index === index),
+      );
+    const asList = isList
+      ? { ...on(latest, 'commitment', once), confidence: whole.confidence }
+      : whole;
+    const base = [asList, whole].find((one) => readsAllOf(alone, one)) ?? alone;
     const { kind } = base;
     if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
     const day = bookField(kind, DAY_OF[kind] ?? '');
@@ -270,9 +288,10 @@ class Wide {
       )
         uses.set(use.column.index, use);
     for (const period of days) {
-      const found = period === days.at(-1) ? base : on(period, kind);
+      const found = period === latest ? base : on(period, kind);
       for (const use of found.columns) {
-        if (uses.has(use.column.index)) continue;
+        if (uses.has(use.column.index) || once.some(({ index }) => index === use.column.index))
+          continue;
         const fitting = day?.type !== 'quarter_end' || isQuarterEnd(period);
         uses.set(
           use.column.index,
@@ -282,8 +301,8 @@ class Wide {
         );
       }
     }
-    for (const column of once)
-      uses.set(column.index, { ...unread(column, GIVEN_ONCE), unknown: true });
+    const given = this.givenOnce(once, base, latest);
+    for (const use of given) uses.set(use.column.index, use);
     for (const [column, reason] of this.reasons) uses.set(column.index, unread(column, reason));
 
     const columns = table.columns.map((column) => uses.get(column.index) ?? unread(column, ''));
@@ -304,9 +323,26 @@ class Wide {
         ...(from?.loose === true && named !== null ? [...figures] : []),
       ],
       dated: null,
-      notes: [this.sayByDate(named, from)],
+      notes: [this.sayByDate(named, from), ...given.flatMap((use) => sayLatest(use, latest))],
       asked,
     };
+  }
+
+  /**
+   * The amounts that stand beside the figures of each date and have none. What was committed is so
+   * at every date. A cost is the one of now, so it goes with the latest date and with no other.
+   */
+  private givenOnce(
+    once: readonly TableColumn[],
+    { kind, columns }: Recognition,
+    latest: string,
+  ): ColumnUse[] {
+    return once.map((column) => {
+      const use = columns.find(({ column: { index } }) => index === column.index);
+      if (kind === null || use === undefined || use.field === null)
+        return { ...unread(column, GIVEN_ONCE), unknown: true };
+      return use.field === 'committed' ? use : { ...use, of: latest, undated: true };
+    });
   }
 
   /** A field of the kind a person gave, or a value, for a figure nothing names yet. */
@@ -381,6 +417,24 @@ class Wide {
     return notRead(this.table, 'quarter', singleQuarters());
   }
 }
+
+/** Whether a reading of some columns still reads every one that another reads, as the same figure. */
+const readsAllOf = ({ columns }: Recognition, more: Recognition): boolean =>
+  more.kind !== null &&
+  more.use &&
+  columns.every(
+    ({ column: { index }, field }) =>
+      field === null ||
+      more.columns.some((use) => use.column.index === index && use.field === field),
+  );
+
+/** Says that an amount without a date is read as of the latest one. */
+const sayLatest = ({ column, field, undated }: ColumnUse, latest: string): BookFinding[] => {
+  if (undated !== true) return [];
+  const day = isUnplaced(latest) ? '' : `, ${dateWords(latest)}`;
+  const message = `Column ${column.letter}, "${column.heading.text}", names no date, and is read as of the latest one${day}.`;
+  return [say('once_latest', 'note', message, field, column.cell)];
+};
 
 export const singleQuarters = (): BookFinding =>
   say(

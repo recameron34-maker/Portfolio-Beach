@@ -1,18 +1,12 @@
 import type { BookKind } from '@pb/contracts';
-import { cellReference } from '@pb/xlsx';
 import { isMoney } from './columns.js';
-import {
-  FLAG_REASONS,
-  datesAmong,
-  fieldsOfHeading,
-  headingKey,
-  piecesOf,
-  readHeading,
-} from './headings.js';
+import { FLAG_REASONS, OF_ONE_PERIOD } from './heading-words.js';
+import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import { inSentence } from './say.js';
 import { tabAndFile } from './sheet-facts.js';
+import { titlesOver } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 
 /*
@@ -63,6 +57,10 @@ export function figureOf(heading: Heading): Named | null {
   for (const kind of DATED_KINDS) {
     for (const match of fieldsOfHeading(kind, heading)) {
       const field = match.field === null ? undefined : bookField(kind, match.field);
+      // "Contributions by quarter" are cash flows added up, whoever looks for them.
+      const isFlow =
+        match.pieced === true && /^(?:contributions|distributions)/.test(match.field ?? '');
+      if (match.reason === OF_ONE_PERIOD || isFlow) return { is: 'moved', what: 'cash flows' };
       if (field === undefined) reason ??= match.reason ?? null;
       else if (match.strength === 'near') continue;
       else if (field.type === 'multiple' || field.type === 'percent')
@@ -106,12 +104,11 @@ export interface Words {
 
 /** The words around a table that say what its figures are: its titles, its tab, and its file when it is the only sheet. */
 export function wordsAround(table: GridTable, fileName: string, only: boolean): Words[] {
-  const words: Words[] = [];
-  for (let row = table.top; row < table.headerTop; row += 1)
-    (table.grid.rows[row] ?? []).forEach(({ kind, text }, column) => {
-      const from = `the title in ${cellReference({ row, column })}`;
-      if (kind === 'text') words.push({ text, from, loose: false });
-    });
+  const words = titlesOver(table)
+    .flat()
+    .flatMap(({ cell: { kind, text }, at }): Words[] =>
+      kind === 'text' ? [{ text, from: `the title in ${at}`, loose: false }] : [],
+    );
   for (const { text, from, where } of tabAndFile(table, fileName))
     if (where === 'sheet' || only) words.push({ text, from, loose: true });
   return words;
@@ -153,7 +150,7 @@ export const isOnlyDay = ({ core, period }: Heading): boolean =>
 
 /** Why a heading's figures are not the ones on record whatever they are: a forecast, a change; or null. */
 export function whyNotOnRecord({ flags }: Heading): string | null {
-  for (const flag of flags) if (flag !== 'local') return FLAG_REASONS[flag];
+  for (const flag of flags) if (flag !== 'local' && flag !== 'base') return FLAG_REASONS[flag];
   return null;
 }
 

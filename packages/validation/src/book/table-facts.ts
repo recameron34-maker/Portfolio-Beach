@@ -13,13 +13,15 @@ import { answerTo } from './questions.js';
 import type { Recognition } from './recognize.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
-import { tabAndFile, titlesOf } from './sheet-facts.js';
+import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
 import type { Unlisted } from './unlisted.js';
-import { PLAIN_STYLE, readCell } from './values.js';
+import { PLAIN_STYLE, isUnplaced, readCell } from './values.js';
 import type { ValueContext } from './values.js';
+import { whyNoYear } from './years.js';
+import type { YearsTaken } from './years.js';
 
 /*
  * What holds for every row of a sheet where no column gives it (decision 0041, D7): the day of
@@ -46,6 +48,8 @@ export interface FactsInput {
   kind: BookKind;
   recognition: Recognition;
   facts: SheetFacts;
+  /** The years of days in the headings that name none, and the headings whose year nothing gives. */
+  years: YearsTaken;
   choice: BookSheetChoice | undefined;
   file: FileContext;
   /** Whether a column, a heading over a group or the person gives a field. */
@@ -72,10 +76,9 @@ const WANTED_WHEN_NEW: Partial<Record<BookKind, string>> = {
 const LONGEST_NAME = 60;
 
 const quoted = (text: string): string => `"${text}"`;
-
-/** A title is written with care, a tab in a hurry, and a file is often a copy of another. */
-const trustOf = ({ from }: Fact): number =>
-  from === 'the name of the file' ? 2 : from === 'the name of the sheet' ? 1 : 0;
+/** What the day of some figures is called. */
+export const dayOrQuarter = ({ type }: BookField): string =>
+  type === 'quarter_end' ? 'quarter' : 'day';
 
 const wordsOf = (name: string): string[] =>
   foldAccents(name)
@@ -132,9 +135,14 @@ class Taker {
   /* ---- The day of the figures ---- */
 
   private takeDay(field: BookField): void {
-    const { kind, recognition, facts, file, hasColumn } = this.input;
+    const { kind, recognition, facts, file, years, hasColumn } = this.input;
     if (kind === 'commitment' && !FIGURES_OF_A_DAY.some(hasColumn)) return;
     const { dated } = recognition;
+    // The figures are of the day over them, whatever the titles say.
+    if (dated !== null && years.open !== null && isUnplaced(dated.value)) {
+      this.need(field, whyNoYear(years.open, dayOrQuarter(field)));
+      return;
+    }
     const days: Fact[] = [
       ...(dated === null ? [] : [{ value: dated.value, from: `the heading in ${dated.cell}` }]),
       ...facts.days,
@@ -168,14 +176,17 @@ class Taker {
   }
 
   /** What the file does say, for the question about the day. */
-  private whyNoDay({ type }: BookField): string {
+  private whyNoDay(field: BookField): string {
     const { facts } = this.input;
     const [open] = facts.open;
     if (open !== undefined) {
       const either = listed([dateWords(open.dayFirst), dateWords(open.monthFirst)], 'or');
       return `${upper(open.from)} says ${quoted(open.text)}, which could be ${either}.`;
     }
-    const none = `Nothing in the file says which ${type === 'quarter_end' ? 'quarter' : 'day'} the figures are of.`;
+    const none = `Nothing in the file says which ${dayOrQuarter(field)} the figures are of.`;
+    const { day } = facts.unread;
+    if (day !== undefined)
+      return `${none} ${upper(day.from)} says ${quoted(day.value)} and gives no full date.`;
     const column = this.undatedColumn();
     if (column !== null) return `${none} ${upper(column)} holds dates, and nothing says of what.`;
     const [other] = facts.otherDays;
@@ -208,12 +219,14 @@ class Taker {
   /* ---- Labels and names ---- */
 
   private takeLabelled(): void {
-    const { facts, file } = this.input;
+    const { facts, file, table } = this.input;
     for (const field of this.open) {
       const labelled = facts.labelled.get(field.key);
       if (labelled === undefined || field.type === 'currency') continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
       if (value !== null) this.out.taken.set(field.key, { value, from: labelled.from });
+      else if (problem?.code === 'unknown_term')
+        file.unlisted.meet(field, labelled.value, table.name, labelled.from);
       else if (problem !== undefined)
         this.out.findings.push(
           say('label_unread', 'warning', `${upper(labelled.from)}: ${problem.message}`, field.key),

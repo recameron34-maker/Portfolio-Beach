@@ -290,8 +290,9 @@ function Versions(): ReactNode {
         Saved versions
       </SectionHeader>
       <p className="pb-meta">
-        Every change is saved by itself. The last 50 versions are kept, and the last one of each day
-        for 90 days.
+        Every change is saved by itself. The last 50 versions are kept, the last one of each hour
+        for a week, and the last one of each day for 90 days. When they need more room than there
+        is, the newest five and the last one of each day stay longest.
       </p>
       <Unread query={list} what="the saved versions" />
       {list.data !== undefined && versions.length === 0 ? (

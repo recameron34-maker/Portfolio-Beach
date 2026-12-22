@@ -4,14 +4,19 @@ import userEvent from '@testing-library/user-event';
 import type { CapitalNoticeDetail, CapitalNoticeRow } from '@pb/contracts';
 import { mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
-import { NOTICE_ID, noticeDetailFixture, noticeRows } from '../../test/fixtures-capital.js';
+import {
+  NOTICE_ID,
+  noticeDetailFixture,
+  noticeRows,
+  settledDetailFixture,
+} from '../../test/fixtures-capital.js';
 import { refusalFixture, rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { CapitalNoticePage } from './CapitalActivity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: params.id }),
@@ -192,6 +197,49 @@ describe('capital notice detail (preview)', () => {
         { command: 'wireChanged', reason: 'Changed account in a letter received by post' },
       ],
     ]);
+  });
+
+  it('offers the payment on record, and no form: the demo keeps no records of its own', async () => {
+    const id = '00000000-0000-4000-8000-000000000751';
+    open(
+      NOTICE_ID.reviewed,
+      ['operations'],
+      detailOf(NOTICE_ID.reviewed, {
+        ticket: null,
+        payments: [
+          {
+            date: '2025-06-26',
+            daysFromDue: -1,
+            cashFlows: [{ id, flowType: 'flow_type.distribution', amount: '3776500.00' }],
+          },
+        ],
+      }),
+      {
+        [commandsPath(NOTICE_ID.reviewed)]: ok({
+          ...rowOf(NOTICE_ID.reviewed),
+          state: 'Reconciled',
+        }),
+      },
+    );
+    const settle = await screen.findByRole('button', { name: /^This is the payment, / });
+    expect(screen.queryByRole('button', { name: 'Record the payment' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('paid-already')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Simulated')).toHaveLength(1);
+    await userEvent.click(settle);
+    expect(
+      await within(screen.getByRole('status')).findByText(
+        `Distribution for Kelpwood Fund I is now Reconciled ${SUFFIX}`,
+      ),
+    ).toHaveClass('pb-notice-good');
+    expect(sentPosts()).toEqual([
+      [commandsPath(NOTICE_ID.reviewed), { command: 'settle', cashFlowIds: [id] }],
+    ]);
+  });
+
+  it('marks the way back from a payment as simulated too', async () => {
+    open(NOTICE_ID.reconciled, ['operations'], { ...settledDetailFixture(), ticket: null });
+    expect(await screen.findByRole('button', { name: 'Not its payment' })).toBeEnabled();
+    expect(screen.getByText('Simulated')).toBeInTheDocument();
   });
 
   it('shows a refusal through describeActionError', async () => {

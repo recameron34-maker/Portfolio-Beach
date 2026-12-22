@@ -9,10 +9,12 @@ const EVENT_KEYS = [
   'actorName',
   'actorType',
   'at',
+  'changes',
   'entity',
   'entityId',
   'id',
   'reason',
+  'record',
   'requestId',
 ];
 
@@ -98,6 +100,52 @@ describe('audit trail (SEC-11)', () => {
       );
       expect(other.items.some((e) => e.requestId === 'req-audit-open-1')).toBe(true);
     }
+  });
+
+  it('names the record to a reader who may open it, and to nobody else', async () => {
+    const walled = h.dataset.scenarios.walled_deal![0]!;
+    const plain = h.dataset.investments.find(
+      (i) => !(h.dataset.scenarios.walled_deal ?? []).includes(i.id) && i.isActive,
+    )!;
+    await open('deal.three', walled, 'req-audit-name-1');
+    await open('ops.one', plain.id, 'req-audit-name-2');
+    const recordOf = async (who: string, id: string): Promise<unknown> =>
+      auditPage.parse(
+        (
+          await h
+            .http()
+            .get(`/api/v1/audit/events?action=investment.read&entityId=${id}`)
+            .set('authorization', h.as(who))
+            .expect(200)
+        ).body,
+      ).items[0]?.record;
+    const company = h.dataset.portfolioCompanies.find((c) => c.id === plain.portfolioCompanyId)!;
+    expect(await recordOf('ops.one', plain.id)).toEqual({
+      name: `${plain.investmentNumber} ${company.name}`,
+      date: null,
+    });
+    // The event itself is there for every audit reader; what it is about stays behind the wall.
+    expect(await recordOf('ops.one', walled)).toBeNull();
+  });
+
+  it('leaves out what was only opened when asked for changes', async () => {
+    const inv = h.dataset.investments[0]!;
+    await open('deal.three', inv.id, 'req-audit-changes-1');
+    const page = auditPage.parse(
+      (
+        await h
+          .http()
+          .get('/api/v1/audit/events?show=changes&limit=200')
+          .set('authorization', h.as('operations'))
+          .expect(200)
+      ).body,
+    );
+    expect(page.items.filter((e) => e.action.endsWith('.read'))).toEqual([]);
+    await h
+      .http()
+      .get('/api/v1/audit/events?show=anything')
+      .set('authorization', h.as('operations'))
+      .expect(400);
   });
 
   it('pages newest first with an opaque cursor, filters by equality and rejects a bad cursor', async () => {

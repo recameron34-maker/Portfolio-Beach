@@ -17,11 +17,15 @@ interface Run {
 
 export function withoutStrays(
   tables: readonly Table[],
-  isNow: (heading: Heading) => boolean,
+  isOfNow: (heading: Heading) => boolean,
 ): Table[] {
   return tables.flatMap((table) => {
     const { headings, rows } = table;
-    if (!headings.some(isNow) || headings.every(isNow)) return [table];
+    if (!headings.some(isOfNow) || headings.every(isOfNow)) return [table];
+    // A column without a word over it, though one beside it reaches there, says nothing of now.
+    const said = headings.filter(({ text, name }) => text !== '' || name !== null);
+    const isNow = (heading: Heading): boolean =>
+      isOfNow(heading) && (said.includes(heading) || !said.some(isOfNow));
     const runs = runsOf(rows, isNow);
     if (runs.length === 0) return [table];
     const within = (index: number): boolean =>

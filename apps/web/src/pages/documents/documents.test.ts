@@ -17,6 +17,7 @@ import {
   defaultQuarterEnd,
   docTypeLabel,
   docTypeOptions,
+  ADD_ROLES,
   EXPECTED_STATUSES,
   expectedWord,
   folderText,
@@ -29,6 +30,7 @@ import {
   isPdf,
   isReviewStatus,
   keywordsText,
+  mayAdd,
   mayClassify,
   mayGenerate,
   mayIndex,
@@ -198,6 +200,9 @@ describe('documents helpers', () => {
     expect(GENERATE_ROLES).toEqual(['operations']);
     expect(mayIndex(['operations', 'viewer'])).toBe(true);
     expect(mayIndex(['deal_team'])).toBe(false);
+    expect(ADD_ROLES).toEqual(['deal_team', 'operations']);
+    expect(mayAdd(['deal_team', 'approver'])).toBe(true);
+    expect(mayAdd(['viewer'])).toBe(false);
     expect(mayClassify(['deal_team'])).toBe(true);
     expect(mayClassify(['viewer'])).toBe(false);
     expect(mayGenerate(['operations'])).toBe(true);

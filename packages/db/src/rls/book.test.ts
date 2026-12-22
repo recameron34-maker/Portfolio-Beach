@@ -238,6 +238,23 @@ describe('the book: statements, other names and staged rows (migration 0055)', (
     });
   });
 
+  describe('core.company_alias', () => {
+    const alias = (company: string, name: string): string =>
+      `insert into core.company_alias (portfolio_company_id, alias) values ('${company}', '${name}')`;
+
+    it('may be written in any script, and two such names stay two', async () => {
+      await allowed('owner', alias(ids.company1, 'Πρώτο A'), alias(ids.company2, 'Δεύτερο A'));
+    });
+
+    it('is still unique across companies, whatever its case and punctuation', async () => {
+      await refused(
+        'owner',
+        /company_alias_normalized_key/,
+        alias(ids.company2, 'SALTMARSH-group'),
+      );
+    });
+  });
+
   describe('how a first date is known', () => {
     it('is stated unless the record says it is the first date on record', async () => {
       const rows = await handle.query<{ entity: string; basis: string }>(

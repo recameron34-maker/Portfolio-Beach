@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { DATA_LINKS, NAV_GROUPS } from '../app/nav.js';
+import { BOOK_LINKS, DATA_LINKS, NAV_GROUPS } from '../app/nav.js';
 import { clearCredential, getCredential, setCredential } from '../app/session.js';
 import { AppShell } from './AppShell.js';
 
@@ -73,7 +73,7 @@ describe('the main navigation', () => {
       </QueryClientProvider>,
     );
     const nav = within(container).getByRole('navigation', { name: 'Main' });
-    for (const link of [...NAV_GROUPS, ...DATA_LINKS]) {
+    for (const link of [...NAV_GROUPS, ...BOOK_LINKS, ...DATA_LINKS]) {
       const item = within(nav).getByText(link.label).closest('a');
       expect(item, link.to).not.toBeNull();
       expect(item?.querySelector('.pb-nav-icon svg'), link.to).not.toBeNull();
@@ -148,7 +148,7 @@ describe('the main navigation for a role (config/role_focus.json)', () => {
     expect(data).toContain('Data dictionary');
     // Nothing is left out, and every link keeps its icon.
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    for (const link of [...NAV_GROUPS, ...DATA_LINKS]) {
+    for (const link of [...NAV_GROUPS, ...BOOK_LINKS, ...DATA_LINKS]) {
       const item = within(nav).getByText(link.label).closest('a');
       expect(item?.querySelector('.pb-nav-icon svg'), link.to).not.toBeNull();
     }

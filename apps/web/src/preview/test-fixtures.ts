@@ -15,6 +15,7 @@ import type {
   InvestmentDetail,
   InvestmentPerformance,
   LegalTerm,
+  NoticePayment,
   OpportunityDetail,
   OpportunityFit,
   OpportunityRow,
@@ -40,7 +41,7 @@ import {
   statisticUnit,
   valuationLockText,
 } from '@pb/contracts';
-import { allocationTotals, latestQuarterMarks, totalsForReader } from '@pb/workflows';
+import { allocationTotals, latestQuarterMarks, maySettle, totalsForReader } from '@pb/workflows';
 import checklistConfig from '../../../../config/closing_checklist.json';
 import templatesConfig from '../../../../config/diligence_templates.json';
 import { parseBook } from './book.js';
@@ -173,6 +174,8 @@ export const IDS = {
     wireChange: uuid(208),
     walled: uuid(209),
   },
+  /** Cash flows of the notices: one that names its notice, and two on record that name none yet. */
+  noticeFlow: { reconciled: uuid(221), loose: uuid(222), ofWireChange: uuid(223) },
   wire: {
     Superseded: uuid(301),
     Verified: uuid(302),
@@ -360,7 +363,7 @@ export function generatedWorld(
       orphanInvestments: 0,
       openExceptions: 0,
       staleInvestments: 0,
-      staleAfterDays: 75,
+      financialsDue: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
       vehiclesWithOwnershipGap: [],
       latestValuationQuarter: marks.quarterEnd,
       lockedValuationsLatestQuarter: marks.locked,
@@ -463,6 +466,7 @@ export function investmentFixture(
     hq: null,
     vintage: 2023,
     entryDate: '2023-01-15',
+    entryDateKnown: true,
     closeDate: '2023-01-15',
     opportunityId: null,
     closingId: null,
@@ -1193,6 +1197,25 @@ export function buildWorld(
     }),
   ];
 
+  /** What is on record for a notice: one payment two notices could mean, and one of the wire change call. */
+  const paymentsOf = ({ id, amount, dueDate }: CapitalNoticeRow): NoticePayment[] => {
+    const flowId =
+      id === n.wireChange
+        ? IDS.noticeFlow.ofWireChange
+        : id === n.Extracted || id === n.Reviewed
+          ? IDS.noticeFlow.loose
+          : null;
+    return flowId === null
+      ? []
+      : [
+          {
+            date: dueDate,
+            daysFromDue: 0,
+            cashFlows: [{ id: flowId, flowType: 'flow_type.contribution', amount: `-${amount}` }],
+          },
+        ];
+  };
+
   const wires = wireFixtures();
   const registerOfFund = (fundId: string): RegisterView => {
     const versions = wires
@@ -1482,7 +1505,7 @@ export function buildWorld(
   const o = IDS.opportunity;
   // Every recorded deal holds vehicle lines only, so each reader is shown every line: the totals
   // are those of the lines, with none hidden.
-  const recordedDeals: Omit<OpportunityDetail, 'allocationTotals'>[] = [
+  const recordedDeals: Omit<OpportunityDetail, 'allocationTotals' | 'positions'>[] = [
     {
       ...opportunityRow(o.sourced, 'Sourced'),
       source: 'Sponsor introduction',
@@ -1501,6 +1524,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1521,6 +1545,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1549,6 +1574,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1569,6 +1595,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1594,6 +1621,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1624,6 +1652,7 @@ export function buildWorld(
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
+        fundCommitment: null,
       },
     },
     {
@@ -1658,12 +1687,27 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
   ];
   const opportunities: OpportunityDetail[] = recordedDeals.map((d) => ({
     ...d,
     allocationTotals: totalsForReader(allocationTotals(d.allocations), d.allocations.length),
+    positions:
+      d.investmentId === null
+        ? []
+        : [
+            {
+              investmentId: d.investmentId,
+              investmentNumber: 'INV-0001',
+              commitmentId: null,
+              vehicle: { id: IDS.vehicle, name: 'Test Vehicle I' },
+              amount: allocationTotals(d.allocations).received,
+              hasPayments: true,
+              hasValue: true,
+            },
+          ],
   }));
   const rowOf = (d: OpportunityDetail): OpportunityRow => {
     const {
@@ -1676,6 +1720,7 @@ export function buildWorld(
       allocationTotals: _at,
       closing: _c,
       gates: _g,
+      positions: _pos,
       ...row
     } = d;
     return row;
@@ -1702,15 +1747,18 @@ export function buildWorld(
       sponsorTier: 'sponsor_tier.active',
       sponsorPositions: 3,
       sponsorMoic: '1.6',
+      sponsorCoverage: null,
       commitment: 'fund',
       sector: d.sector,
       sectorShare: '0.2',
       sponsorShare: '0.05',
       geography: d.geography,
       geographyShare: '0.35',
+      withoutValue: 0,
       targetCommitment: null,
       currency: d.currency,
       comparablePositions: 12,
+      comparableMissing: 0,
       medianPosition: '12000000',
       sizeRatio: null,
     },
@@ -1886,6 +1934,9 @@ export function buildWorld(
       nextCursor: null,
       asOf: AS_OF,
       attention: visibleNotices.filter((r) => r.state !== 'Reconciled'),
+      toConfirm: visibleNotices
+        .filter((r) => maySettle(r.state) && paymentsOf(r).length > 0)
+        .map((r) => r.id),
       alertDaysBeforeDue: 3,
     };
     b.add(c, noticeList, noticePage);
@@ -1903,6 +1954,7 @@ export function buildWorld(
       const cashFlows: CapitalNoticeControlDetail['cashFlows'] = settled
         ? [
             {
+              id: IDS.noticeFlow.reconciled,
               date: '2025-06-15',
               flowType: 'flow_type.contribution',
               amount: `-${notice.amount}`,
@@ -1920,7 +1972,10 @@ export function buildWorld(
       const wireChange = notice.scenarioTag === 'wire_change';
       const detail: CapitalNoticeControlDetail = {
         ...notice,
+        clientName: null,
+        positionId: notice.investmentId,
         cashFlows,
+        payments: maySettle(notice.state) ? paymentsOf(notice) : [],
         wireChangeHold: until === null ? null : { until, holdDays: HOLD_DAYS },
         notes,
         ticket: ticket === undefined ? null : ticketFor(ticket, user),

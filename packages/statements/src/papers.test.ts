@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paperOfPdf } from './paper.js';
-import { papersIn } from './papers.js';
+import { papersIn } from './read.js';
 import { NOTICES } from './test/notices.js';
 import { page, pdfOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
@@ -8,7 +8,11 @@ import { REPORTS } from './test/reports.js';
 import { STATEMENTS } from './test/statements.js';
 
 const pagesOf = async (...pages: readonly PaperPage[]): Promise<string[]> =>
-  papersIn(paperOfPdf(await pdfOf(...pages))).map((one) => one.pages.join(' '));
+  papersIn(paperOfPdf(await pdfOf(...pages))).map(({ lines, blankPages }) =>
+    [...new Set([...lines.map((line) => line.page), ...blankPages])]
+      .toSorted((a, b) => a - b)
+      .join(' '),
+  );
 
 /** One statement: whose, of which fund, for which quarter, and what it ends at. */
 const statement = (over: {

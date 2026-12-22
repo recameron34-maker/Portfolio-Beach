@@ -221,7 +221,7 @@ export function SponsorTab(): ReactNode {
     <>
       <SponsorCard sponsor={s} />
       <MetricsCard sponsor={s} />
-      <SponsorRelationships sponsorId={s.id} brief />
+      <SponsorRelationships sponsor={s} brief />
       <FundsCard sponsor={s} detail={d} />
       <OtherPositionsCard sponsor={s} detail={d} />
     </>

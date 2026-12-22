@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
+import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
@@ -8,9 +9,10 @@ import { REPORTS } from './test/reports.js';
 import { tell } from './test/telling.js';
 import type { Told } from './test/telling.js';
 
-const read = async (pages: readonly PaperPage[]): Promise<PaperReading> =>
-  readPaper(paperOfPdf(await pdfOf(...pages)));
-const told = async (pages: readonly PaperPage[]): Promise<Told> => tell(await read(pages));
+const read = async (pages: readonly PaperPage[], options?: ReadOptions): Promise<PaperReading> =>
+  readPaper(paperOfPdf(await pdfOf(...pages)), options);
+const told = async (pages: readonly PaperPage[], options?: ReadOptions): Promise<Told> =>
+  tell(await read(pages, options));
 
 const HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
 const DEBT = 'Debt less cash is another figure than the net debt.';
@@ -192,7 +194,7 @@ describe('a quarterly report on a fund', () => {
       kind: 'fund_report in USD: Quarterly Report to Limited Partners | Capital commitments | Unfunded capital commitments | Net IRR since inception',
       names: ['fund = SAMPLE OAK BUYOUT FUND IV, L.P., p1 "SAMPLE OAK BUYOUT FUND IV, L.P."'],
       figures: [
-        'period_end = 2026-06-30 DATE, p1 "Partners\u2019 capital, June 30, 2026"',
+        'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
         'net_asset_value = 439600000 USD, p1 "Partners\u2019 capital, June 30, 2026 439,600,000"',
         'total_commitments = 600000000 USD, p1 "Capital commitments $ 600,000,000"',
         'unfunded = 165000000 USD, p1 "Unfunded capital commitments 165,000,000"',
@@ -291,6 +293,38 @@ describe('a quarterly report on a fund', () => {
       ],
       notes: [],
     });
+  });
+
+  it.each([
+    ['Example Growth Partners III', 'Fund', []],
+    ['Example Growth Partners III, L.P.', 'Fund name', []],
+    ['Growth Partners III', 'Fund', ['Sample Harbor Fund IV', '$250,000,000', '$290,504,812']],
+    ['Example Growth Partners III, L.P.', '', ['Total', '$1,500,000,000', '$1,581,009,624']],
+  ])('reads the row of %s in a list under "%s"', async (name, head, other) => {
+    const { figures, names } = await told([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Quarterly Report');
+        p.text('June 30, 2026 (amounts in USD)');
+        p.skip(8);
+        const stops = [left(72), right(330), right(490)];
+        const from = head === '' ? 1 : 0;
+        p.rowAt(stops.slice(from), [head, 'Fund size', 'NAV'].slice(from));
+        p.rowAt(stops, [name, '$1,250,000,000', '$1,290,504,812']);
+        if (other.length > 0) p.rowAt(stops, other);
+        // Under the list of this fund alone a return is its own; under a list of several it is nobody's.
+        p.rowAt(stops, ['Net IRR', '18.1%']);
+      }),
+    ]);
+    expect(names).toEqual([
+      'fund = Example Growth Partners III, L.P., p1 "Example Growth Partners III, L.P."',
+    ]);
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      `net_asset_value = 1290504812 USD, p1 "${name} $1,250,000,000 $1,290,504,812"`,
+      `total_commitments = 1250000000 USD, p1 "${name} $1,250,000,000"`,
+      ...(other.length > 0 ? [] : ['net_irr = 0.181 PCT, p1 "Net IRR 18.1%"']),
+    ]);
   });
 
   it('says that a schedule was seen when its rows do not make its total', async () => {
@@ -441,6 +475,23 @@ describe('a report that gives our own part as well', () => {
       'tvpi = 1.27, p1 "TVPI 1.27x"',
     ]);
     expect(notes).toEqual([HALVES]);
+  });
+
+  it('gives ours when it is read as a capital account statement, as the note says', async () => {
+    const { kind, figures } = await told(report(['Total fund', 'Your share'], ROWS), {
+      as: 'capital_account',
+    });
+    expect(kind).toBe(`capital_account in USD: ${TITLE}`);
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Commitments $200,000,000 $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Contributions to date $120,000,000 $3,000,000"',
+      'distributions_to_date = 500000 USD, p1 "Distributions to date $20,000,000 $500,000"',
+      'unfunded_commitment = 2000000 USD, p1 "Unfunded commitment $80,000,000 $2,000,000"',
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $132,000,000 $3,300,000"',
+      'net_irr = 0.121 PCT, p1 "Net IRR 12.5% 12.1%"',
+      'tvpi = 1.27, p1 "TVPI 1.27x 1.27x"',
+    ]);
   });
 
   it('is our account when every figure in it is ours', async () => {

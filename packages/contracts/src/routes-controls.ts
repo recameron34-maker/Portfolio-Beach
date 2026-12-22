@@ -142,7 +142,7 @@ export const CONTROL_ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/capital-notices/{id}/commands`,
     summary:
-      'Move a capital notice through docs/18 section 3: review, draft and approve the ticket under dual control (SEC-12.3), confirm funding, reconcile',
+      'Move a capital notice through docs/18 section 3: review, draft and approve the ticket under dual control (SEC-12.3), confirm funding, reconcile; or settle it by the cash flows on record that were its payment, and open it again when they were not',
     tags: ['capital'],
     roles: ['operations', 'approver', 'service'],
     auth: true,

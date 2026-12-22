@@ -4,20 +4,23 @@
 -- Everything the team records, from a file or a form, is staged in stg.intake_row with the source
 -- 'book' or 'entry', approved by a person and then written. The source of a staged file is text
 -- with no list in the database, so the two new ones need no change here.
--- Nothing existing is renamed, dropped or retyped.
--- Rollback note: recreate pb.intake_row_visible(jsonb) as migration 0009 wrote it; drop the policy
--- system_keeps_name on core.company_alias; drop the column reading of stg.intake_file, the column
--- entry_date_basis of core.investment and the column date_basis of core.commitment; drop
--- core.record_alias_history and core.record_alias, then mon.position_statement_history and
--- mon.position_statement, then function mon.guard_position_statement(). What was recorded from
--- schedules and statements, and every name kept, is lost with the tables.
+-- No table and no column that exists is renamed, dropped or retyped. One index is made again to let
+-- more in: company_alias_normalized_key.
+-- Rollback note: recreate pb.intake_row_visible(jsonb) as migration 0009 wrote it and the index
+-- company_alias_normalized_key as migration 0010 did; drop the policy system_keeps_name on
+-- core.company_alias; drop the column reading of stg.intake_file, the column entry_date_basis of
+-- core.investment and the column date_basis of core.commitment; drop core.record_alias_history and
+-- core.record_alias, then mon.position_statement_history and mon.position_statement, then function
+-- mon.guard_position_statement(). What was recorded from schedules and statements, and every name
+-- kept, is lost with the tables.
 
 ----------------------------------------------------------------------------------------------
 -- mon.position_statement: a position as someone else states it at a date (decision 0041 D8). A
 -- schedule of holdings and a capital account statement give totals to a date, not dated flows, so
--- they are kept as stated and never turned into flows. With dated, approved flows on record those
--- are the source of paid in and distributions; with none, the latest approved statement is
--- (docs/08 section 18). Paid in, distributions and the amounts of a period are positive as stated;
+-- they are kept as stated and never turned into flows. The dated flows on record are the source of
+-- paid in and distributions while they hold what the latest approved statement says; where they
+-- fall short of it, its totals are, with the flows since (docs/08 section 18). Paid in,
+-- distributions and the amounts of a period are positive as stated;
 -- a gain and a value are signed, and so is an unfunded amount, which a statement may show as
 -- negative when more was called than committed. A figure nobody stated is null, never zero.
 ----------------------------------------------------------------------------------------------
@@ -167,6 +170,13 @@ create policy history_read on core.record_alias_history for select to pb_app
 -- rights change: operations and platform admins maintain the list as before (migration 0010).
 create policy system_keeps_name on core.company_alias for insert to pb_app
   with check (pb.has_role('service'));
+
+-- The index of migration 0010 took every letter outside a to z out before it compared, so two names
+-- in another script were one name to it. It keeps its name and its purpose, and tells them apart as
+-- the indexes above do.
+drop index core.company_alias_normalized_key;
+create unique index company_alias_normalized_key
+  on core.company_alias (lower(regexp_replace(alias, '[[:space:][:punct:]]+', '', 'g')));
 
 ----------------------------------------------------------------------------------------------
 -- How a first date is known. A schedule often gives no entry date and the column takes no null, so

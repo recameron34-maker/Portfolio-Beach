@@ -28,10 +28,11 @@
     "ebitdaYoYDeclinePct": 0.15,
     "markdownPct": 0.2,
     "missingFinancialsDays": 75,
+    "missingValuationDays": 75,
     "maturityWithinMonths": 12
   },
   "capitalActivity": {
-    "_note": "Capital activity (docs/04 M16, docs/18 section 3, SEC-12). alertDaysBeforeDue are the reminder days before a due date; wireChangeHoldDays is how long after a wire instruction change a ticket needs a second approval (SEC-12.3); urgencyPhrases are matched case-insensitively in the notice text to raise the urgency alert (SEC-12.4); dueSoonBusinessDays is the due-date alert window in business days (SEC-12.4).",
+    "_note": "Capital activity (docs/04 M16, docs/18 section 3, SEC-12). alertDaysBeforeDue are the reminder days before a due date; wireChangeHoldDays is how long after a wire instruction change a ticket needs a second approval (SEC-12.3); urgencyPhrases are matched case-insensitively in the notice text to raise the urgency alert (SEC-12.4); dueSoonBusinessDays is the due-date alert window in business days (SEC-12.4). A notice is settled by a payment on record (docs/18 section 3): settlementDaysAfterDue is how many days after its due date a payment may still be the one that answers it, and settlementClearDays is how many days nearer to the due date it has to be than every other that could, or than to every other notice it could answer; anything closer is left to a person.",
     "alertDaysBeforeDue": [3, 1, 0],
     "wireChangeHoldDays": 30,
     "urgencyPhrases": [
@@ -42,7 +43,9 @@
       "as soon as possible",
       "time sensitive"
     ],
-    "dueSoonBusinessDays": 2
+    "dueSoonBusinessDays": 2,
+    "settlementDaysAfterDue": 45,
+    "settlementClearDays": 7
   },
   "dealFit": {
     "_note": "Deal fit measures on an opportunity (docs/08 section 8, decision 0018): a draft set, with every threshold here and none in code. tierScores is the score, 0 to 100, of each sponsor tier; a tier left out has no score. trackRecord is the pooled MOIC of our positions with the sponsor that scores 0 and the one that scores 100. fundRelationship is the score when the firm has a commitment to the deal's own sponsor fund, only to another fund of the sponsor, or to none. caps are the shares of held NAV at which a sector, a sponsor or a geography has no room left. size: a target commitment from low to high times the median held position of the deal's type scores 100, and 0 at nothing and at limit. flagAtOrBelow has its own note.",
@@ -166,7 +169,7 @@
     "workbookMaxPartBytes": 16777216
   },
   "book": {
-    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about: a ledger that comes back with a date put right would otherwise count the money twice.",
+    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice.",
     "currency": "USD",
     "sameFlowDays": 7,
     "maxRowsPerFile": 10000

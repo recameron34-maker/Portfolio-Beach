@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { problemDetails, sponsorDetail, vehicleList } from '@pb/contracts';
+import { problemDetails, sponsorDetail, vehicleDetail, vehicleList } from '@pb/contracts';
 import {
   bookAs,
   changesOf,
@@ -195,6 +195,17 @@ describe('a file of who and what there is', () => {
         .body,
     );
     expect(vehicles.items.map((v) => v.name)).toEqual(['Sample Beach Co-Invest I']);
+    // A client has committed, so a closing was held, though no file says how many there were.
+    const itsPage = vehicleDetail.parse(
+      (
+        await h
+          .http()
+          .get(`/api/v1/vehicles/${vehicles.items[0]?.id ?? ''}`)
+          .set('authorization', h.as('ops.one'))
+          .expect(200)
+      ).body,
+    );
+    expect(itsPage.closingCount).toBe(1);
     const [sponsor] = (await ops.records('sponsor')).items;
     const page = sponsorDetail.parse(
       (

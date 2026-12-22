@@ -8,15 +8,15 @@ import {
   addDays,
   addMonths,
   alignedQuarterEnd,
-  daysBetween,
   latestLocked,
   latestPeriod,
   latestQuarterEndOnOrBefore,
   lockedNear,
   positionOnDate,
   valueChange,
+  yearOf,
 } from '@pb/calc';
-import type { Decimal, MissingPayments, StatedTotals } from '@pb/calc';
+import type { Decimal, MissingPayments, PeriodRow, StatedTotals } from '@pb/calc';
 import type {
   AnalyticsSummary,
   ExposureBucket,
@@ -26,9 +26,12 @@ import type {
   ValueCreationFilters,
   Watchlist,
   WatchlistItem,
+  WatchlistPosition,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { dueQuarter, quarterlyStanding } from '@pb/workflows';
+import type { DueQuarter, QuarterlyRecord, QuarterlyStanding } from '@pb/workflows';
 import { configDecimal, configError, configInteger } from '../common/definitions.js';
 import { DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
@@ -47,13 +50,14 @@ import {
   lockedNavSeries,
   operatingView,
   pooledPositionMetrics,
+  statedEntryDate,
   str,
   typedFlows,
 } from '../portfolio/metrics.js';
-import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
+import type { FlowRow, OperatingRow, OperatingView, ValuationRow } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
 import { fmtDate } from '../common/dates.js';
-import { fmtMoneyM } from '../common/format.js';
+import { fmtMoneyM, plural } from '../common/format.js';
 import {
   VALUE_CREATION_DEAL_TYPES,
   computePosition,
@@ -96,7 +100,10 @@ export interface Thresholds {
   netDebtToEbitdaMax: Decimal;
   ebitdaYoYDeclinePct: Decimal;
   markdownPct: Decimal;
+  /** Days after a quarter ends by which a company's or a loan's figures for it are expected. */
   missingFinancialsDays: number;
+  /** The same for the value of a holding. */
+  missingValuationDays: number;
   maturityWithinMonths: number;
   priorYearToleranceDays: number;
 }
@@ -114,6 +121,9 @@ export interface CreditInputs {
 }
 
 export interface WatchInputs {
+  dealType: string;
+  /** The day the position was entered; null while nobody has stated it. */
+  entryDate: string | null;
   /** The approved cash flows: what moved since the latest mark, and what the mark rests on. */
   flows: readonly FlowRow[];
   /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
@@ -122,6 +132,9 @@ export interface WatchInputs {
   operating: readonly OperatingRow[];
   credit: CreditInputs | null;
 }
+
+/** What late figures are judged by: what a position is, since when, and the quarters of its company or loan. */
+export type QuarterlyInputs = Pick<WatchInputs, 'dealType' | 'entryDate' | 'operating' | 'credit'>;
 
 const OUTFLOW_TYPES = new Set(['flow_type.contribution', 'flow_type.fee', 'flow_type.expense']);
 
@@ -141,9 +154,9 @@ function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
 const pct = (rate: Decimal): string => rate.times(100).toFixed(1);
 
 /**
- * Buckets over the positions the value is in, with each NAV's share of the total. The count and
- * what was invested are of the active positions, as the figures beside them are: a sold one adds
- * what is still owed for it, and nothing else.
+ * Buckets over the positions the value is in, with each NAV's share of the total. The count, what
+ * was invested and how many positions each sum leaves out (docs/08 section 18) are of the active
+ * ones, as the figures beside them are: a sold one adds what is still owed for it, nothing else.
  */
 function exposures(
   positions: readonly Position[],
@@ -167,6 +180,8 @@ function exposures(
         // With only money of sales still to come nothing is invested: zero, and not unknown.
         invested: active.length === 0 ? ZERO : sumCalculable(active, (p) => p.summary.invested),
         nav: sumCalculable(members, navOf),
+        withoutValue: active.filter((p) => p.summary.nav === null).length,
+        withoutPayments: active.filter((p) => p.summary.payments === 'missing').length,
       };
     })
     .sort((a, b) => compareDecimalDesc(a.nav, b.nav) || compareText(a.label, b.label))
@@ -178,13 +193,21 @@ function exposures(
     }));
 }
 
+/** The bucket of the positions whose value in a cut nobody recorded. */
+const NOT_RECORDED = { key: 'unknown', label: 'Not recorded' } as const;
+
 /** The bucket of a taxonomy code with its label; a code nobody recorded is its own bucket. */
 const taxonomyBucket =
   (labels: ReadonlyMap<string, string>) =>
   (code: string | null): { key: string; label: string } =>
-    code === null
-      ? { key: 'unknown', label: 'Not recorded' }
-      : { key: code, label: labels.get(code) ?? code };
+    code === null ? NOT_RECORDED : { key: code, label: labels.get(code) ?? code };
+
+/** The bucket of the year a position was bought in. */
+function entryYearBucket({ summary }: Position): { key: string; label: string } {
+  if (!summary.entryDateKnown) return NOT_RECORDED;
+  const year = String(yearOf(summary.entryDate));
+  return { key: year, label: year };
+}
 
 /**
  * The cut of the NAV by a company's sector or geography: the Exposure tab's buckets,
@@ -213,6 +236,8 @@ export async function loadCompanyExposures(
   asOf: string,
 ): Promise<{
   activePositions: number;
+  /** Those of them with no Locked mark, which are in neither the NAV nor a share of it. */
+  withoutValue: number;
   heldNav: string | null;
   labels: ReadonlyMap<string, string>;
   cuts: Record<'sector' | 'geography', ExposureBucket[]>;
@@ -222,6 +247,7 @@ export async function loadCompanyExposures(
   const nav = sumCalculable(positions, navOf);
   return {
     activePositions: positions.filter((p) => p.row.isActive).length,
+    withoutValue: positions.filter((p) => p.summary.nav === null).length,
     heldNav: str(nav),
     labels,
     cuts: {
@@ -265,7 +291,10 @@ export function vehicleByDealType(
     .map(({ key, label, segments }) => ({ key, label, segments }));
 }
 
-/** Approved investment-level flows by calendar year: absolute sums, net and the running net. */
+/**
+ * Approved investment-level flows by calendar year: absolute sums, net and the running net. A year
+ * between two others in which nothing moved is there with nothing in it, so no chart skips it.
+ */
 function flowsByYear(
   positions: readonly Position[],
   asOf: string,
@@ -282,20 +311,23 @@ function flowsByYear(
       years.set(period, y);
     }
   }
+  const held = [...years.keys()].map(Number);
+  const from = Math.min(...held);
   let cumulative = ZERO;
-  return [...years.entries()]
-    .sort(([a], [b]) => compareText(a, b))
-    .map(([period, y]) => {
-      const net = y.distributions.minus(y.contributions);
-      cumulative = cumulative.plus(net);
-      return {
-        period,
-        contributions: str(y.contributions)!,
-        distributions: str(y.distributions)!,
-        net: str(net)!,
-        cumulativeNet: str(cumulative)!,
-      };
-    });
+  return Array.from({ length: held.length === 0 ? 0 : Math.max(...held) - from + 1 }, (_y, i) =>
+    String(from + i),
+  ).map((period) => {
+    const y = years.get(period) ?? { contributions: ZERO, distributions: ZERO };
+    const net = y.distributions.minus(y.contributions);
+    cumulative = cumulative.plus(net);
+    return {
+      period,
+      contributions: str(y.contributions)!,
+      distributions: str(y.distributions)!,
+      net: str(net)!,
+      cumulativeNet: str(cumulative)!,
+    };
+  });
 }
 
 function topPositions(
@@ -319,6 +351,9 @@ function topPositions(
       nav: p.summary.nav,
       navShare: navShareOf(nav, totalNav),
       grossMoic: p.summary.grossMoic,
+      invested: p.summary.invested,
+      distributions: p.summary.distributions,
+      payments: p.summary.payments,
     }));
 }
 
@@ -372,9 +407,97 @@ function cashFlags(
   return flags;
 }
 
+type QuarterlyItem = QuarterlyRecord['item'];
+
+/** The quarter that is due on a day, for values and for figures: each has its own number of days. */
+const dueOn = (asOf: string, t: Thresholds): Record<QuarterlyItem, DueQuarter> => ({
+  valuation: dueQuarter(asOf, t.missingValuationDays),
+  financials: dueQuarter(asOf, t.missingFinancialsDays),
+});
+
+/** What a late value and late figures are called, and how each names the newest on record. */
+const LATE: Record<
+  QuarterlyItem,
+  { code: WatchFlag['code']; owed: (quarterEnd: string) => string; newest: string }
+> = {
+  valuation: {
+    code: 'stale_valuation',
+    owed: (quarterEnd) => `The value for ${quarterEnd} has been due`,
+    newest: 'the latest Locked valuation is for',
+  },
+  financials: {
+    code: 'late_financials',
+    owed: (quarterEnd) => `The figures for ${quarterEnd} have been due`,
+    newest: 'the newest approved ones are for',
+  },
+};
+
+/** Quarters as the calculation library reads them: a status without its domain. */
+const asPeriods = <Row extends { status: string }>(rows: readonly Row[]): Row[] =>
+  rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
+
+/** The quarters a company has given figures for: one approved with its commentary alone has not come. */
+const withFigures = (rows: readonly OperatingRow[]): OperatingRow[] =>
+  rows.filter((r) => [r.revenueLtm, r.ebitdaLtm, r.ev, r.netDebt].some((v) => v !== null));
+
+/** The quarters that give every one of these figures. */
+const giving = <Row extends object>(rows: readonly Row[], ...figures: (keyof Row)[]): Row[] =>
+  rows.filter((row) => figures.every((figure) => row[figure] !== null));
+
+/** The newest approved quarter with figures by a day, of the company or of the loan. */
+const newestFigures = (
+  { operating, credit }: Pick<WatchInputs, 'operating' | 'credit'>,
+  asOf: string,
+): string | null =>
+  latestPeriod(asPeriods<PeriodRow>([...withFigures(operating), ...(credit?.rows ?? [])]), asOf)
+    ?.periodEnd ?? null;
+
+/** How a position stands to the quarter whose figures are due: asked here by the watchlist and by Data health. */
+export function figuresStanding(
+  input: QuarterlyInputs,
+  asOf: string,
+  due: DueQuarter,
+  toleranceDays: number,
+): QuarterlyStanding {
+  const { dealType, entryDate } = input;
+  const newest = newestFigures(input, asOf);
+  return quarterlyStanding({ item: 'financials', dealType, entryDate, newest }, due, toleranceDays);
+}
+
 /**
- * Monitoring flags for one active position (docs/04 M9). Every threshold comes from config. A
- * figure that is not calculable never raises a flag on its own; only an explicit data gap does.
+ * The flag of a value or of figures that are late (docs/04 M9, decision 0041 D15): the newest on
+ * record is for an older quarter than the one that is due. The sentence names both quarters and
+ * since when. With nothing on record at all there is no delay to report, only a gap.
+ */
+function lateFlag(
+  item: QuarterlyItem,
+  newest: string | null,
+  input: Pick<WatchInputs, 'dealType' | 'entryDate'>,
+  asOf: string,
+  t: Thresholds,
+): WatchFlag[] {
+  const due = dueOn(asOf, t)[item];
+  const record = { item, newest, dealType: input.dealType, entryDate: input.entryDate };
+  if (newest === null || quarterlyStanding(record, due, t.priorYearToleranceDays) !== 'late')
+    return [];
+  const { code, owed, newest: onRecord } = LATE[item];
+  return [
+    {
+      code,
+      severity: 'watch',
+      message: `${owed(fmtDate(due.quarterEnd))} since ${fmtDate(due.since)}, ${plural(due.days, 'day')} after the quarter ended; ${onRecord} ${fmtDate(newest)}`,
+      value: null,
+      threshold: null,
+    },
+  ];
+}
+
+/**
+ * Monitoring flags for one active position (docs/04 M9): what a person should look at. Every
+ * threshold comes from config. A figure that is not calculable raises no flag of its own, and
+ * neither does a quarter nobody gave us: the pages that show the figure say why it is missing.
+ * Each limit is judged by the newest quarter that gives its figures, and the sentence names that
+ * quarter: a newer one that leaves a figure out does not clear what the last one said of it.
  */
 export function evaluateFlags(
   input: WatchInputs,
@@ -384,7 +507,6 @@ export function evaluateFlags(
 ): WatchFlag[] {
   const flags: WatchFlag[] = [];
   const labelOf = (code: string): string => labels.get(code) ?? code;
-  const quarterEnd = latestQuarterEndOnOrBefore(asOf);
 
   const locked = latestLocked(input.valuations, asOf);
   if (locked === null) {
@@ -395,29 +517,15 @@ export function evaluateFlags(
       value: null,
       threshold: null,
     });
-  } else if (daysBetween(locked.periodEnd, quarterEnd) > t.priorYearToleranceDays) {
-    // A sponsor reporting a few days off the calendar quarter end is within tolerance, not stale.
-    flags.push({
-      code: 'stale_valuation',
-      severity: 'watch',
-      message: `Latest Locked valuation is for ${fmtDate(locked.periodEnd)}; no Locked mark for ${fmtDate(quarterEnd)}`,
-      value: null,
-      threshold: null,
-    });
   }
+  flags.push(...lateFlag('valuation', locked?.periodEnd ?? null, input, asOf, t));
   flags.push(...cashFlags(input, asOf));
 
-  const operating = operatingView(input.operating, asOf, t.priorYearToleranceDays);
+  const newestGiving = (...figures: (keyof OperatingRow)[]): OperatingView | null =>
+    operatingView(giving(input.operating, ...figures), asOf, t.priorYearToleranceDays);
+  const operating = newestGiving('ebitdaLtm');
+  const indebted = newestGiving('ebitdaLtm', 'netDebt');
   if (operating !== null) {
-    if (operating.priorYear === null) {
-      flags.push({
-        code: 'missing_prior_year',
-        severity: 'watch',
-        message: `No approved quarter one year before ${fmtDate(operating.periodEnd)} (within ${t.priorYearToleranceDays} days), so year-on-year growth is not calculable`,
-        value: null,
-        threshold: String(t.priorYearToleranceDays),
-      });
-    }
     if (operating.ebitdaLtm !== null && D(operating.ebitdaLtm).lte(0)) {
       flags.push({
         code: 'negative_ebitda',
@@ -427,8 +535,8 @@ export function evaluateFlags(
         threshold: '0',
       });
     }
-    if (operating.netDebtToEbitda !== null) {
-      const leverage = D(operating.netDebtToEbitda);
+    if (indebted !== null && indebted.netDebtToEbitda !== null) {
+      const leverage = D(indebted.netDebtToEbitda);
       if (leverage.gt(t.netDebtToEbitdaMax)) {
         // Two decimals unless the figure rounds onto the limit, when the message would read as equal.
         const limit = t.netDebtToEbitdaMax.toFixed(2);
@@ -436,8 +544,8 @@ export function evaluateFlags(
         flags.push({
           code: 'leverage_above_max',
           severity: 'bad',
-          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(operating.periodEnd)} is above the ${limit}x limit`,
-          value: operating.netDebtToEbitda,
+          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(indebted.periodEnd)} is above the ${limit}x limit`,
+          value: indebted.netDebtToEbitda,
           threshold: str(t.netDebtToEbitdaMax),
         });
       }
@@ -449,7 +557,7 @@ export function evaluateFlags(
         flags.push({
           code: 'ebitda_decline',
           severity: 'watch',
-          message: `EBITDA LTM fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
+          message: `EBITDA LTM for ${fmtDate(operating.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
           value: operating.ebitdaYoy,
           threshold: str(limit),
         });
@@ -483,41 +591,35 @@ export function evaluateFlags(
     }
   }
 
-  let latestFinancials = operating?.periodEnd ?? null;
   if (input.credit !== null) {
-    const latest = latestPeriod(
-      input.credit.rows.map((r) => ({ ...r, status: r.status.replace('record_status.', '') })),
-      asOf,
-    );
-    if (latest !== null) {
-      if (latestFinancials === null || latest.periodEnd > latestFinancials)
-        latestFinancials = latest.periodEnd;
-      if (latest.covenantStatus === 'covenant_status.breach') {
-        flags.push({
-          code: 'covenant_breach',
-          severity: 'bad',
-          message: `Covenant status is ${labelOf(latest.covenantStatus)} for ${fmtDate(latest.periodEnd)}`,
-          value: null,
-          threshold: null,
-        });
-      } else if (latest.covenantStatus === 'covenant_status.waiver') {
-        flags.push({
-          code: 'covenant_waiver',
-          severity: 'watch',
-          message: `Covenant status is ${labelOf(latest.covenantStatus)} for ${fmtDate(latest.periodEnd)}`,
-          value: null,
-          threshold: null,
-        });
-      }
-      if (latest.paymentStatus !== null && latest.paymentStatus !== 'payment_status.current') {
-        flags.push({
-          code: 'payment_not_current',
-          severity: 'bad',
-          message: `Payment status is ${labelOf(latest.paymentStatus)} for ${fmtDate(latest.periodEnd)}`,
-          value: null,
-          threshold: null,
-        });
-      }
+    const quarters = asPeriods(input.credit.rows);
+    const covenants = latestPeriod(giving(quarters, 'covenantStatus'), asOf);
+    if (covenants?.covenantStatus === 'covenant_status.breach') {
+      flags.push({
+        code: 'covenant_breach',
+        severity: 'bad',
+        message: `Covenant status is ${labelOf(covenants.covenantStatus)} for ${fmtDate(covenants.periodEnd)}`,
+        value: null,
+        threshold: null,
+      });
+    } else if (covenants?.covenantStatus === 'covenant_status.waiver') {
+      flags.push({
+        code: 'covenant_waiver',
+        severity: 'watch',
+        message: `Covenant status is ${labelOf(covenants.covenantStatus)} for ${fmtDate(covenants.periodEnd)}`,
+        value: null,
+        threshold: null,
+      });
+    }
+    const payments = latestPeriod(giving(quarters, 'paymentStatus'), asOf);
+    if (payments !== null && payments.paymentStatus !== 'payment_status.current') {
+      flags.push({
+        code: 'payment_not_current',
+        severity: 'bad',
+        message: `Payment status is ${labelOf(payments.paymentStatus!)} for ${fmtDate(payments.periodEnd)}`,
+        value: null,
+        threshold: null,
+      });
     }
     const maturity = input.credit.maturityDate;
     if (maturity !== null) {
@@ -541,19 +643,7 @@ export function evaluateFlags(
     }
   }
 
-  // Financials older than the configured gap share the stale code; no separate code is invented.
-  if (latestFinancials !== null && !flags.some((f) => f.code === 'stale_valuation')) {
-    const days = daysBetween(latestFinancials, asOf);
-    if (days > t.missingFinancialsDays) {
-      flags.push({
-        code: 'stale_valuation',
-        severity: 'watch',
-        message: `Latest approved financials are for ${fmtDate(latestFinancials)}, ${days} days before ${fmtDate(asOf)} (limit ${t.missingFinancialsDays} days)`,
-        value: String(days),
-        threshold: String(t.missingFinancialsDays),
-      });
-    }
-  }
+  flags.push(...lateFlag('financials', newestFigures(input, asOf), input, asOf, t));
   return flags;
 }
 
@@ -632,6 +722,27 @@ async function loadCreditInputs(
   return out;
 }
 
+/** What late figures are judged by for a set of positions, by position. */
+export async function loadQuarterly(
+  tx: Tx,
+  rows: readonly InvestmentBaseRow[],
+): Promise<Map<string, QuarterlyInputs>> {
+  const ids = rows.map((row) => row.id);
+  const operating = await loadOperatingRows(tx, ids);
+  const credit = await loadCreditInputs(tx, ids);
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        dealType: row.dealType,
+        entryDate: statedEntryDate(row),
+        operating: operating.get(row.id) ?? [],
+        credit: credit.get(row.id) ?? null,
+      },
+    ]),
+  );
+}
+
 @Injectable()
 export class AnalyticsService {
   constructor(
@@ -650,6 +761,10 @@ export class AnalyticsService {
       missingFinancialsDays: configInteger(
         raw.missingFinancialsDays,
         'watchlist.missingFinancialsDays',
+      ),
+      missingValuationDays: configInteger(
+        raw.missingValuationDays,
+        'watchlist.missingValuationDays',
       ),
       maturityWithinMonths: configInteger(
         raw.maturityWithinMonths,
@@ -707,10 +822,7 @@ export class AnalyticsService {
             key: p.row.sponsorId,
             label: p.row.sponsorName,
           })),
-          vintage: exposures(valued, nav, (p) => {
-            const year = p.row.entryDate.slice(0, 4);
-            return { key: year, label: year };
-          }),
+          vintage: exposures(valued, nav, entryYearBucket),
           vehicleByDealType: vehicleByDealType(valued, nav, dealTypes, dealTypeOf),
         },
         // Every position, not only those held today: one sold since still had its value at the
@@ -846,43 +958,47 @@ export class AnalyticsService {
 
   /**
    * Monitoring watchlist (docs/04 M9): every visible active position evaluated against the
-   * thresholds in config/definitions.json. Only flagged positions are listed, bad before watch.
+   * thresholds in config/definitions.json. Only flagged positions are listed, bad before watch;
+   * those that owe figures and have never given any are named apart, for a position nobody could
+   * look at is not a clear one.
    */
   async watchlist(principal: Principal, requestId: string, asOf: string): Promise<Watchlist> {
     const thresholds = this.thresholds();
+    const due = dueOn(asOf, thresholds);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
-      const ids = positions.map((p) => p.row.id);
       const labels = await loadLabels(tx);
-      const operating = await loadOperatingRows(tx, ids);
-      const credit = await loadCreditInputs(tx, ids);
+      const quarterly = await loadQuarterly(
+        tx,
+        positions.map((p) => p.row),
+      );
       const items: WatchlistItem[] = [];
-      let bad = 0;
-      let watch = 0;
+      const withoutFigures: WatchlistPosition[] = [];
+      const counts = { watch: 0, bad: 0, clear: 0, unknown: 0 };
       for (const p of positions) {
-        const flags = evaluateFlags(
-          {
-            flows: p.flows,
-            statements: p.statements,
-            valuations: p.valuations,
-            operating: operating.get(p.row.id) ?? [],
-            credit: credit.get(p.row.id) ?? null,
-          },
-          asOf,
-          thresholds,
-          labels,
-        );
-        if (flags.length === 0) continue;
-        const item: WatchlistItem = {
+        const { flows, statements, valuations } = p;
+        const input = { ...quarterly.get(p.row.id)!, flows, statements, valuations };
+        const position: WatchlistPosition = {
           investmentId: p.row.id,
           investmentNumber: p.row.investmentNumber,
           companyName: p.row.companyName,
           vehicleName: p.row.vehicleName,
           dealType: p.row.dealType,
-          flags,
         };
-        if (severityRank(item) === 0) bad += 1;
-        else watch += 1;
+        const standing = figuresStanding(
+          input,
+          asOf,
+          due.financials,
+          thresholds.priorYearToleranceDays,
+        );
+        if (standing === 'none_on_record') withoutFigures.push(position);
+        const flags = evaluateFlags(input, asOf, thresholds, labels);
+        if (flags.length === 0) {
+          counts[standing === 'none_on_record' ? 'unknown' : 'clear'] += 1;
+          continue;
+        }
+        const item = { ...position, flags };
+        counts[severityRank(item) === 0 ? 'bad' : 'watch'] += 1;
         items.push(item);
       }
       items.sort(
@@ -893,8 +1009,10 @@ export class AnalyticsService {
       return {
         asOf,
         thresholds: thresholds.raw,
+        due,
         items,
-        counts: { watch, bad, clear: positions.length - items.length },
+        withoutFigures,
+        counts,
         calcVersion: CALC_VERSION,
       };
     });

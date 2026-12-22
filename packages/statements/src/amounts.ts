@@ -412,12 +412,69 @@ export function tailAmount(text: string, mark: DecimalMark): TailAmount | null {
     const label = text.slice(0, at).trim();
     if (amount !== null && label !== '') found = { label, amount, at };
   }
-  return found;
+  if (found === null) return gluedAmount(text, words[words.length - 1]?.index ?? 0, mark);
+  // "Sample Maple Logistics$ 147,164,050": the sign touches the label, and is the figure's.
+  const sign = GLUED_SIGN.exec(found.label);
+  const signed = sign === null ? null : amountOf(text.slice(sign.index), mark);
+  if (sign === null || signed === null) return found;
+  return { label: found.label.slice(0, sign.index).trim(), amount: signed, at: sign.index };
+}
+const GLUED_SIGN = /(?:\bUS)?[$\u20ac\u00a3]$/;
+
+/**
+ * The amount in a last word that begins with letters: a label as wide as its column runs into its
+ * figure, "(depreciation)(113,050)". Only its thousands mark tells such a figure from a name.
+ */
+function gluedAmount(text: string, word: number, mark: DecimalMark): TailAmount | null {
+  for (let at = word + 1; at < text.length; at += 1) {
+    const [before = '', first = ''] = [text[at - 1], text[at]];
+    // "Holdings, Inc.57,181,680": the stop is the short form's, but a number's in "No.57,181".
+    const isStop = before === '.' && !/\bno\.$/i.test(text.slice(0, at));
+    if (!/[\p{L})]/u.test(before) && !(isStop && /[$\u20ac\u00a3\d]/.test(first))) continue;
+    // "Foods LLC$192,409,720": the capital before the sign is the last of the company's own.
+    if (/\p{Lu}/u.test(before) && isLetter(first)) continue;
+    const rest = text.slice(at);
+    const amount = /\d[.,]\d{3}/.test(rest) ? amountOf(rest, mark) : null;
+    if (amount !== null) return { label: text.slice(0, at), amount, at };
+  }
+  return null;
 }
 
 /** Whether a whole text is a figure and could be nothing else, a dash for one included. */
 export function isStrongAmount(text: string): boolean {
   return (amountOf(text, '.') ?? amountOf(text, ','))?.strong === true;
+}
+
+/**
+ * Where amounts that touch are parted: "$1,300.00$1,158.00" before a sign that leads its amount,
+ * "1.300,00€1.158,00€" behind one that ends it, "(1,234)(5,678)" between the brackets. Nowhere
+ * unless every part is an amount.
+ */
+export function seamsOf(word: string): number[] {
+  const steps: { at: number; as: 'digit' | 'sign' | 'opens' | 'closes' | 'other' }[] = [];
+  for (let at = 0; at < word.length;) {
+    const char = word[at] ?? '';
+    const sign = currencyAt(word, at);
+    if (sign !== null) steps.push({ at, as: 'sign' });
+    else if (isDigit(char)) steps.push({ at, as: 'digit' });
+    else if (char === '(') steps.push({ at, as: 'opens' });
+    else if (/[)%x]/.test(char)) steps.push({ at, as: 'closes' });
+    else if (!/[.,'\u2019]/.test(char)) steps.push({ at, as: 'other' });
+    at = sign?.end ?? at + 1;
+  }
+  const leads = steps[steps.length - 1]?.as !== 'sign';
+  const seams = steps.flatMap(({ at, as }, index) => {
+    const before = steps[index - 1]?.as;
+    const begins = as === 'opens' || as === 'digit' || (as === 'sign' && leads);
+    const ended =
+      before === 'closes' ||
+      (before === 'digit' && as !== 'digit') ||
+      (before === 'sign' && !leads);
+    return begins && ended ? [at] : [];
+  });
+  const parts = [0, ...seams].map((from, index) => word.slice(from, seams[index]));
+  const all = parts.every((part) => isStrongAmount(part) && !NOTE.test(part));
+  return all ? seams : [];
 }
 
 /** Whether a word begins a new figure beside the figure before it, rather than ending that one. */

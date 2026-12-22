@@ -7,16 +7,16 @@ import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
-import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
-import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { rolesLabel } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { FileActions } from '../documents/FileActions.js';
 import { dayOf } from '../intake/intake.js';
-import { bookFileQuery, useFileCommand, wantsReason } from './api.js';
-import { useArrival } from './arrival.js';
+import { bookFileQuery, takenInQuery, useFileCommand, wantsReason, whyNotDone } from './api.js';
+import { arriveWith, useArrival } from './arrival.js';
+import type { Arrival } from './arrival.js';
 import {
   addable,
   addedSince,
@@ -27,14 +27,17 @@ import {
   changesLocked,
   isPaper,
   isWaiting,
+  lowerFirst,
   noticeTone,
   rowsText,
   takenWords,
   turnedDownBy,
   whatAndHowMany,
 } from './book.js';
+import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import { useHeldFiles } from './held-files.js';
+import { useIsHere } from './is-here.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
@@ -55,18 +58,20 @@ const lockedSubject = (rows: readonly BookRow[]): string => {
   return `${what}. Your reason is kept with the change.`;
 };
 
-/** What a command did, from the answer: counted from the rows, never from what was asked. */
-function resultWords(before: readonly BookRow[], after: BookFile, body: BookCommandBody): string {
+/** What a command did, from the answer: counted from the rows it was for, never from what was asked. */
+function resultWords(before: BookFile, after: BookFile, body: BookCommandBody): string {
+  const its = ({ rows }: BookFile): BookRow[] =>
+    rows.filter(({ id }) => body.rowIds === undefined || (id !== null && body.rowIds.includes(id)));
   if (body.command === 'approve') {
-    const added = addedSince(before, after.rows);
+    const added = addedSince(its(before), its(after));
     const waits = after.rows.some((row) => isWaiting(row) && row.effect !== 'unchanged');
     return added === 0 && waits
       ? 'Nothing was added: what still waits here is added by someone else.'
       : addedWords(added);
   }
-  const down = (rows: readonly BookRow[]): number =>
-    rows.filter((row) => row.status === 'rejected').length;
-  return `${rowsText(down(after.rows) - down(before))} turned down.`;
+  const down = (file: BookFile): number =>
+    its(file).filter((row) => row.status === 'rejected').length;
+  return `${rowsText(down(after) - down(before))} turned down.`;
 }
 
 interface Outcome {
@@ -76,27 +81,27 @@ interface Outcome {
   ask: () => void;
 }
 
-/** Issues commands on one file and says what each did. */
+/** Issues commands on one file and says what each did, also when what issued it has gone by then. */
 function useCommands(file: BookFile): {
   pending: boolean;
   issue: (body: BookCommandBody, outcome: Outcome) => void;
 } {
   const command = useFileCommand();
+  const isHere = useIsHere();
   return {
     pending: command.isPending,
     issue: (body, { done, failed, ask }) => {
-      const before = file.rows;
-      command.mutate(
-        { id: file.id, body },
-        {
-          onSuccess: (after) => done(resultWords(before, after, body)),
-          onError: (error) => {
-            if (body.reason === undefined && wantsReason(error)) ask();
-            else
-              failed(
-                `${body.command === 'approve' ? 'Nothing was added.' : 'Nothing was turned down.'} ${describeActionError(error)}`,
-              );
-          },
+      command.mutateAsync({ file, body }).then(
+        (after) => done(resultWords(file, after, body)),
+        (error: unknown) => {
+          if (isHere.current && body.reason === undefined && wantsReason(error)) ask();
+          else
+            failed(
+              whyNotDone(
+                error,
+                body.command === 'approve' ? 'Nothing was added.' : 'Nothing was turned down.',
+              ),
+            );
         },
       );
     },
@@ -200,17 +205,21 @@ function RowCommands({
   row,
   roles,
   onDone,
+  onFailed,
 }: {
   file: BookFile;
   row: BookRow;
   roles: readonly string[];
   onDone: (words: string) => void;
+  /** Said on the page, once the panel is closed or shows another row. */
+  onFailed: (words: string) => void;
 }): ReactNode {
   const [asking, setAsking] = useState<'add' | 'turn down' | null>(null);
   // Said here, beside the button, and not only at the top of the page behind the panel.
   const [failed, setFailed] = useState<string | null>(null);
   const { pending, issue } = useCommands(file);
   const close = usePanelClose();
+  const isHere = useIsHere();
   const { id } = row;
   const waiting = isWaiting(row) && row.effect !== 'unchanged';
   const ready = waiting && addable([row], roles).rows.length > 0 && canUse(roles, 'decide');
@@ -219,11 +228,20 @@ function RowCommands({
   const run = (body: BookCommandBody): void => {
     setAsking(null);
     setFailed(null);
-    const done = (words: string): void => {
-      onDone(words);
-      close();
-    };
-    issue({ ...body, rowIds: [id] }, { done, failed: setFailed, ask: () => setAsking('add') });
+    issue(
+      { ...body, rowIds: [id] },
+      {
+        done: (words) => {
+          onDone(words);
+          if (isHere.current) close();
+        },
+        failed: (words) => {
+          if (isHere.current) setFailed(words);
+          else onFailed(`${row.title}: ${lowerFirst(words)}`);
+        },
+        ask: () => setAsking('add'),
+      },
+    );
   };
   return (
     <>
@@ -277,6 +295,14 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
   const { forApprover } = addable(file.rows.filter(isWaiting), roles);
   const toSettle = file.rows.filter((row) => row.status === 'flagged').length;
   const one = toSettle === 1;
+  // What is settled is added from the file as it is taken in then: the rows here stay as they were.
+  const files = useQuery({
+    ...takenInQuery,
+    enabled: toSettle > 0 && canUse(roles, 'list'),
+  });
+  const later = files.data?.items.find(
+    ({ fileName, receivedAt }) => fileName === file.fileName && receivedAt > file.receivedAt,
+  );
   return (
     <>
       {forApprover.length === 0 ? null : (
@@ -291,16 +317,25 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
       {toSettle === 0 ? null : (
         <Notice tone="watch" testId="left-to-settle">
           {rowsText(toSettle)} {one ? 'is' : 'are'} left to settle.{' '}
-          {!canUse(roles, 'take') ? null : held === undefined ? (
+          {held !== undefined ? (
+            <Link to="/data/add/$key" params={{ key: held.key }}>
+              Settle {one ? 'it' : 'them'}
+            </Link>
+          ) : later !== undefined ? (
+            <>
+              A file of this name was taken in later. What was settled there is added there and
+              stays open here
+              {canUse(roles, 'turnDownUnsettled') ? ': turn it down here once it is' : ''}.{' '}
+              <Link to="/data/files/$id" params={{ id: later.id }}>
+                Open the later one
+              </Link>
+            </>
+          ) : canUse(roles, 'take') ? (
             <>
               Add the file again, answer what it asks, and {one ? 'it is' : 'they are'} added.{' '}
               <Link to="/data/add">Go to Add files</Link>
             </>
-          ) : (
-            <Link to="/data/add/$key" params={{ key: held.key }}>
-              Settle {one ? 'it' : 'them'}
-            </Link>
-          )}
+          ) : null}
         </Notice>
       )}
     </>
@@ -318,7 +353,16 @@ function fileSentence(file: BookFile): string {
   return `${whatAndHowMany(file)}: ${takenWords(file.rows)}. Taken in ${by}.`;
 }
 
-function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[] }): ReactNode {
+function TakenInFile({
+  file,
+  roles,
+  onAgain,
+}: {
+  file: BookFile;
+  roles: readonly string[];
+  /** Asks for it again; null while what is shown is as it stands. */
+  onAgain: (() => void) | null;
+}): ReactNode {
   const arrival = useArrival(file.id);
   const log = useActionLog();
   const [view, setView] = useState('all');
@@ -336,10 +380,17 @@ function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[]
     acted.current = false;
     document.getElementById(STATUS_ID)?.focus();
   }, [open]);
+  const isHere = useIsHere();
+  /** Said here, or when the page is opened again if the person has left it meanwhile. */
+  const say = (tone: Arrival['tone'], words: string): void => {
+    if (isHere.current) log.record(tone, words);
+    else arriveWith({ fileId: file.id, tone, words });
+  };
   const onDone = (words: string): void => {
     acted.current = true;
-    log.record('good', words);
+    say('good', words);
   };
+  const onFailed = (words: string): void => say('bad', words);
   return (
     <>
       <PageHeader
@@ -349,15 +400,37 @@ function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[]
             : [{ label: 'Add files', to: '/data/add' }]
         }
         title={<span className="pb-book-title">{file.fileName}</span>}
-        meta={fileSentence(file)}
+        meta={
+          file.documentId === undefined ? (
+            fileSentence(file)
+          ) : (
+            <>
+              {fileSentence(file)}{' '}
+              <Link to="/documents/$id" params={{ id: file.documentId }}>
+                Kept among the documents
+              </Link>
+            </>
+          )
+        }
+        actions={
+          file.documentId === undefined ? undefined : (
+            <FileActions
+              id={file.documentId}
+              fileName={file.fileName}
+              pdf={isPaper(file)}
+              log={log}
+            />
+          )
+        }
       />
-      <FileCommands
-        file={file}
-        roles={roles}
-        onDone={onDone}
-        onFailed={(words) => log.record('bad', words)}
-      />
+      <FileCommands file={file} roles={roles} onDone={onDone} onFailed={onFailed} />
       <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
+      {onAgain === null ? null : (
+        <MayBeBehind onAgain={onAgain}>
+          The portal did not answer when this file was looked at again, so its rows may stand
+          otherwise by now.
+        </MayBeBehind>
+      )}
       <WhatIsLeft file={file} roles={roles} />
       {file.findings.map((finding, at) => (
         <Notice key={at} tone={noticeTone(finding)}>
@@ -381,7 +454,14 @@ function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[]
           turned_down: 'No row was turned down',
         }}
         foot={(row) => (
-          <RowCommands key={row.id} file={file} row={row} roles={roles} onDone={onDone} />
+          <RowCommands
+            key={row.id}
+            file={file}
+            row={row}
+            roles={roles}
+            onDone={onDone}
+            onFailed={onFailed}
+          />
         )}
       />
       {file.sheets.length === 0 ? null : (
@@ -396,8 +476,10 @@ function FileTakenIn(): ReactNode {
   const me = useQuery(meQuery);
   const file = useQuery(bookFileQuery(id));
   useFileDrop(null);
-  if (file.isPending || me.isPending) return <PageSkeleton rows={6} />;
-  if (file.isError)
+  if (me.data === undefined) return <UntilKnown me={me} rows={6} />;
+  if (file.isPending) return <PageSkeleton rows={6} />;
+  // Rows that were read once stay in sight when they cannot be read again.
+  if (file.data === undefined)
     return (
       <>
         <PageHeader crumbs={[{ label: 'Add files', to: '/data/add' }]} title="File taken in" />
@@ -413,8 +495,8 @@ function FileTakenIn(): ReactNode {
             </p>
           </>
         ) : (
-          <UnavailableState
-            error={file.error}
+          <CouldNotLoad
+            query={file}
             subject="File"
             forbidden={{
               title: 'You cannot open this file',
@@ -424,7 +506,14 @@ function FileTakenIn(): ReactNode {
         )}
       </>
     );
-  return <TakenInFile key={file.data.id} file={file.data} roles={me.data?.roles ?? []} />;
+  return (
+    <TakenInFile
+      key={file.data.id}
+      file={file.data}
+      roles={me.data.roles}
+      onAgain={file.isError ? () => void file.refetch() : null}
+    />
+  );
 }
 
 /**

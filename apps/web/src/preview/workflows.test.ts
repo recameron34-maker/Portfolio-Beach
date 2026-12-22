@@ -203,6 +203,14 @@ describe('valuation commands follow docs/18 section 1 through the transition tab
   });
 });
 
+/** The body of a notice command; two of them say more than their name. */
+const noticeBody = (cmd: string): Record<string, unknown> =>
+  cmd === 'settle'
+    ? { command: cmd, cashFlowIds: [IDS.noticeFlow.loose] }
+    : cmd === 'reopen'
+      ? { command: cmd, reason: 'not the payment of this notice' }
+      : { command: cmd };
+
 describe('capital notice commands follow docs/18 section 3 through the transition table', () => {
   it('refuses every forbidden (state, command) pair with 409, even for a user holding every role', async () => {
     const { f } = setup();
@@ -212,9 +220,7 @@ describe('capital notice commands follow docs/18 section 3 through the transitio
         USERS.all.externalId,
         'POST',
         command('capital-notices', IDS.notice[from]),
-        {
-          command: cmd,
-        },
+        noticeBody(cmd),
       );
       expect(answer.status, `${cmd} from ${from}`).toBe(409);
       expect(problemOf(answer)).toEqual({
@@ -232,9 +238,7 @@ describe('capital notice commands follow docs/18 section 3 through the transitio
         USERS.viewer.externalId,
         'POST',
         command('capital-notices', IDS.notice[t.from]),
-        {
-          command: t.command,
-        },
+        noticeBody(t.command),
       );
       expect(answer.status, `${t.command} from ${t.from}`).toBe(403);
       expect(problemOf(answer).code).toBe('forbidden');

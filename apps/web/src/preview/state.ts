@@ -20,6 +20,7 @@ import type {
   ClosingItem,
   ClosingState,
   DataExceptionState,
+  DealPosition,
   DiligenceTask,
   DisclosureVersion,
   DocumentReviewStatus,
@@ -122,6 +123,11 @@ export interface SimNotice {
   flags: SimNoticeFlags | null;
   /** The approved cash flow a simulated reconcile wrote (mon.cash_flow), none until then. */
   cashFlows: CapitalNoticeDetail['cashFlows'];
+  /**
+   * The payment that names the notice since a person settled it, none once it was opened again;
+   * null while that is as recorded. It was on record before, so it is no new money (`cashFlows` is).
+   */
+  payment: CapitalNoticeDetail['cashFlows'] | null;
   /** Who confirmed funding, once a simulated confirmFunding did. */
   fundedBy: string | null;
 }
@@ -249,6 +255,8 @@ export interface SimOpportunity {
    */
   recordedTotals: AllocationTotals | null;
   closingId: string | null;
+  /** What the deal became when it closed: as recorded, or as this session opened them. */
+  positions: DealPosition[];
   /** When each stage move, task change and decision happened, relative to one another. */
   order: SimEventOrder;
   origin: 'recorded' | 'created';
@@ -1032,7 +1040,14 @@ export function seedNotices(recordings: Recordings): Map<string, SimNotice> {
   for (const list of lists) {
     for (const row of [...list.items, ...list.attention]) {
       if (!seeded.has(row.id))
-        seeded.set(row.id, { row, changed: false, flags: null, cashFlows: [], fundedBy: null });
+        seeded.set(row.id, {
+          row,
+          changed: false,
+          flags: null,
+          cashFlows: [],
+          payment: null,
+          fundedBy: null,
+        });
     }
   }
   return seeded;
@@ -1173,6 +1188,7 @@ export function seedOpportunities(recordings: Recordings): Map<string, SimOpport
                 missingReceived: detail.allocationTotals.missingReceived,
               },
         closingId: detail?.closing?.id ?? null,
+        positions: detail?.positions ?? [],
         order: seedEventOrder(detail),
         origin: 'recorded',
         changed: false,

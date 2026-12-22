@@ -71,6 +71,9 @@ export interface DatedPosition extends PositionInput {
 }
 
 export interface PositionMetrics {
+  /** The day the position was bought where that is known, otherwise the first day the record knows of it. */
+  entryDate: string;
+  entryDateKnown: boolean;
   invested: string | null;
   distributions: string | null;
   /** How the payments behind the figures are known (docs/08 section 18). */
@@ -113,17 +116,32 @@ const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
     exitDate: p.exitDate,
   });
 
+/** The entry date as a person or a file gave it; null while it is only the first date known. */
+export const statedEntryDate = ({
+  entryDate,
+  entryDateBasis,
+}: Pick<DatedPosition, 'entryDate' | 'entryDateBasis'>): string | null =>
+  entryDateBasis === 'stated' ? entryDate : null;
+
 /**
  * The day a holding period starts: the first contribution, while every payment is on record.
  * Where some are not, the first one on record is not the first there was, and the entry date
- * counts if a person or a file gave it (never one that is itself only the first date known).
+ * counts if somebody stated it.
  */
 const heldSince = (p: DatedPosition, held: PositionOnDate): string | null =>
-  held.payments === 'dated'
-    ? held.totals.firstContributionDate
-    : p.entryDateBasis === 'stated'
-      ? p.entryDate
-      : null;
+  held.payments === 'dated' ? held.totals.firstContributionDate : statedEntryDate(p);
+
+/**
+ * The day a position was bought (docs/08 rule 18.8): as a person or a file gave it, otherwise the
+ * day of the first contribution, which the record shows only while every payment is on it.
+ */
+function entryOf(
+  p: DatedPosition,
+  held: PositionOnDate,
+): Pick<PositionMetrics, 'entryDate' | 'entryDateKnown'> {
+  const known = p.entryDateBasis === 'stated' ? p.entryDate : held.totals.firstContributionDate;
+  return { entryDate: known ?? p.entryDate, entryDateKnown: known !== null };
+}
 
 /**
  * Gross deal-level metrics from what was paid in and received and the latest Locked valuation
@@ -136,6 +154,7 @@ export function positionMetrics(position: DatedPosition, asOf: string): Position
     pooledOnDate([held]),
   );
   return {
+    ...entryOf(position, held),
     invested,
     distributions,
     payments: held.payments,

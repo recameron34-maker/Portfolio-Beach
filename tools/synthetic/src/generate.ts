@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { D, addDays, addMonths, compareIso, containingQuarterEnd, nextQuarterEnd } from '@pb/calc';
+import {
+  D,
+  addDays,
+  addMonths,
+  compareIso,
+  containingQuarterEnd,
+  latestQuarterEndOnOrBefore,
+  nextQuarterEnd,
+  previousQuarterEnd,
+} from '@pb/calc';
 import { valuationLockText } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
 import { companyAliasesFor } from './aliases.js';
@@ -1236,6 +1245,28 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
       });
       void pay;
     }
+  }
+
+  // figures_behind: the sponsor has sent no figures of the company for two quarters, so on the
+  // as-of date they are late for the quarter that is due (docs/04 M9). Its statements came, so
+  // the marks are on record. It is the position whose call carries changed bank details, or else
+  // the last that reported before and carries no scenario read from its newest quarters. Nothing
+  // is drawn, so no other row moves.
+  {
+    const unsentFrom = previousQuarterEnd(latestQuarterEndOnOrBefore(asOf));
+    const free = ['wire_change', 'near_miss_names', 'forward_entry_snapshot'];
+    const hosts = activeEquity.filter(
+      (i) =>
+        i.scenarioTags.every((t) => free.includes(t)) &&
+        rowsOf(i).some((q) => compareIso(q.periodEnd, unsentFrom) < 0),
+    );
+    const inv = hosts.find((i) => i.scenarioTags.includes('wire_change')) ?? hosts.at(-1);
+    if (!inv) throw new Error('no investment available for scenario figures_behind');
+    inv.scenarioTags.push('figures_behind');
+    tag('figures_behind', inv.id);
+    for (const row of rowsOf(inv))
+      if (compareIso(row.periodEnd, unsentFrom) >= 0)
+        quarterlyPerformance.splice(quarterlyPerformance.indexOf(row), 1);
   }
 
   // ---- Company aliases (docs/03 section 5) ---------------------------------------------------

@@ -16,6 +16,9 @@ describe('labels', () => {
     expect(watchFlagLabel('no_locked_valuation')).toBe('No Locked valuation');
     expect(watchFlagLabel('value_used_up')).toBe('No value left');
     expect(watchFlagLabel('payments_missing')).toBe('Payments missing');
+    // A late value and late figures of a company are two things, each with a name of its own.
+    expect(watchFlagLabel('stale_valuation')).toBe('Stale valuation');
+    expect(watchFlagLabel('late_financials')).toBe('Quarterly figures late');
     expect(watchFlagLabel('something_new')).toBe('Something new');
   });
 

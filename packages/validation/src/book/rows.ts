@@ -4,7 +4,7 @@ import { foldAccents, normalizeName } from '../linking.js';
 import { isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
-import { datesAmong, headingKey, piecesOf } from './headings.js';
+import { datesAmong, headingKey, onlyDay, piecesOf } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { FlowSums, ledgerLineOf } from './ledger-lines.js';
@@ -12,14 +12,17 @@ import type { Flows } from './ledger-lines.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { inSentence, spans } from './say.js';
-import { IDENTITY, fieldsOfSections, isHowFar, sectionName } from './sections.js';
+import { DAY_OF, IDENTITY, fieldsOfSections, isHowFar, sectionName } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow } from './sections.js';
 import { cellAt, mergedRanges, rowAt } from './table.js';
 import type { GridTable } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
-import { dateParts, isGap, numberParts, unitNamed } from './values.js';
+import { dateParts, dayInYear, isGap, numberParts, unitNamed } from './values.js';
+import type { UpTo } from './values.js';
+import { datesOf, sayYears } from './years.js';
+import type { DayStop, YearsOpen } from './years.js';
 
 /*
  * Which rows of a table are records (decision 0041, D7). Every other row is set aside with its
@@ -58,6 +61,8 @@ export interface SortedRows {
   totals: TotalRow[];
   /** Headings over groups that could name anything. */
   unnamed: { row: number; text: string }[];
+  /** Quarters and days alone over groups whose year nothing gives. */
+  open: YearsOpen | null;
   findings: BookFinding[];
 }
 
@@ -72,6 +77,10 @@ export interface SortInput {
   known: (party: BookParty, name: string) => boolean;
   /** What a person said the headings over groups name. */
   answer: string | null;
+  /** The day that a quarter without its year is counted back from. */
+  upTo: UpTo | null;
+  /** The day the headings or the titles give the figures. */
+  day: string | null;
   context: TermLists;
   /** An amount before it is rounded, or null when the cell holds none. */
   exactOf: (row: number, column: ReadColumn) => string | null;
@@ -227,7 +236,9 @@ type Sort =
     }
   | { is: 'alone'; at: number; text: string }
   /** A year, a quarter, a month or a day and nothing else. */
-  | { is: 'when'; at: number; text: string; isDay: boolean }
+  | ({ is: 'when'; at: number; isDay: boolean } & Pick<DayStop, 'text' | 'day' | 'isYear'> & {
+        yearless: string | null;
+      })
   | { is: 'record' };
 /** What a line alone over some rows is, and what it says of them. */
 interface Heading {
@@ -236,6 +247,12 @@ interface Heading {
   fact: SectionFact | null;
   /** It could name anything, so a person is asked. */
   isOpen?: true;
+}
+/** A line that names when the rows under it are of, and the first record it stands over. */
+interface WhenLine {
+  row: number;
+  next: number;
+  sort: Extract<Sort, { is: 'when' }>;
 }
 const NO_TYPES: ReadonlySet<string> = new Set();
 /** Over the whole list, and not over the rows since the last total. */
@@ -247,6 +264,7 @@ class Sorter {
     skipped: [],
     totals: [],
     unnamed: [],
+    open: null,
     findings: [],
   };
   private readonly rows: readonly (readonly BookCell[])[];
@@ -353,6 +371,8 @@ class Sorter {
     }
     const label = filled.find((column) => this.holdsWords(row, column));
     if (label === undefined) return this.withoutWords(row, filled);
+    const when = filled.length === 1 ? this.whenOf(row, label) : null;
+    if (when !== null) return when;
     const text = this.textOf(row, label);
     if (filled.length === 1 && COUNT_OF_ROWS.test(text))
       return { is: 'skip', reason: REASONS.counts };
@@ -393,13 +413,28 @@ class Sorter {
     if (!filled.some((index) => this.says(row, { index })))
       return { is: 'skip', reason: REASONS.empty };
     if (more !== undefined || this.money.some(({ index }) => index === at)) return { is: 'record' };
+    return this.whenOf(row, at) ?? { is: 'record' };
+  }
+
+  /** What the one cell of a row says that holds a day, a quarter or a year and nothing else. */
+  private whenOf(row: number, at: number): Sort | null {
     const { kind = 'empty', text = '' } = this.cell(row, at) ?? {};
-    if (kind === 'date') return { is: 'when', at, text, isDay: true };
-    const parts = dateParts(text);
+    if (kind === 'date')
+      return {
+        is: 'when',
+        at,
+        text,
+        day: text,
+        yearless: text.slice(5),
+        isYear: false,
+        isDay: true,
+      };
     // The number 2,021 is a year only when it stands alone, over rows.
-    if (parts === null || (kind === 'number' && !/^(?:19|20)\d\d$/.test(text)))
-      return { is: 'record' };
-    return { is: 'when', at, text, isDay: parts.period === null };
+    if (kind === 'number' && !/^(?:19|20)\d\d$/.test(text)) return null;
+    const said = onlyDay(text);
+    if (said === null) return null;
+    const { day, yearless, isYear, spans } = said;
+    return { is: 'when', at, text: text.trim(), day, yearless, isYear, isDay: !spans };
   }
 
   /** What a line of a ledger is when it is no flow, by the words in place of a type or the first on the row. */
@@ -503,7 +538,9 @@ class Sorter {
         // called and one of what came back close the same section.
         const again = sort.types !== undefined && since === count;
         if (named >= 0) open = open.slice(0, named);
-        else if (sort.rest === '' && !again) open = open.slice(0, -1);
+        // A quarter over several vehicles goes on after the total of one of them.
+        else if (sort.rest === '' && !again && open.at(-1)?.field !== DAY_OF[this.input.kind])
+          open = open.slice(0, -1);
         if (since < count) this.closed = { from: since, to: count };
         since = count;
         opened = false;
@@ -761,6 +798,7 @@ class Sorter {
       mergedRanges(table.grid).flatMap(({ top, left, right }) => (right > left ? [top] : [])),
     );
     const headings: AloneRow[] = [];
+    const lines: WhenLine[] = [];
     const found = new Map<number, Heading>();
     /** The first record under a line, or null when no record comes before the end or a total. */
     let next: number | null = null;
@@ -778,6 +816,7 @@ class Sorter {
               : givesTheir(inSentence(field.label));
         found.set(row, { text, reason, fact: null });
         if (field !== undefined) this.dayHeadings.set(row, at);
+        else if (next !== null) lines.unshift({ row, next, sort });
       }
       if (sort.is !== 'alone') continue;
       const { at, text } = sort;
@@ -811,8 +850,90 @@ class Sorter {
       else if (isHowFar(name)) found.set(index, { text: name, reason: REASONS.howFar, fact: null });
       else found.set(index, { text: name, reason: NOT_KNOWN, fact: null, isOpen: true });
     });
+    this.dateGroups(lines, sorts, found);
     this.sayOnlyNames(sorts, found);
     return found;
+  }
+
+  /* ---- Days alone over a group ---- */
+
+  /** Gives the rows under a quarter or a day that stands alone over them that day, where no column does. */
+  private dateGroups(
+    lines: readonly WhenLine[],
+    sorts: readonly { row: number; sort: Sort }[],
+    found: Map<number, Heading>,
+  ): void {
+    const { table, kind, columns, upTo } = this.input;
+    const field = bookField(kind, DAY_OF[kind] ?? '');
+    const records = sorts.flatMap(({ row, sort }) => (sort.is === 'record' ? [row] : []));
+    const isGiven = columns.some(
+      (column) =>
+        column.use.of !== undefined ||
+        (column.field === field && records.some((row) => this.says(row, column))),
+    );
+    if (field === undefined || isGiven) return;
+    const groups: { line: WhenLine; stop: DayStop; year: number | null }[] = [];
+    let year: number | null = null;
+    lines.forEach((line, i) => {
+      const { row, next, sort } = line;
+      const { at, text, day, yearless, isYear } = sort;
+      if (isYear) year = day === null ? null : Number(day.slice(0, 4));
+      // "2025" right over "Q3" is the year of it. By itself it is the year of a company's figures,
+      // and over anything else as likely the one the investments were made in.
+      const isOver = lines[i + 1]?.next === next;
+      if (yearless === null || (isYear && (isOver || kind !== 'quarter'))) return;
+      const own = day ?? (year === null ? null : dayInYear(yearless, year));
+      const stop = { text, cell: cellAt(table, row, at), day: own, yearless, isYear };
+      groups.push({ line, stop, year });
+    });
+    if (!this.areOfFigures(groups, records)) return;
+    const stops = groups.map(({ stop }) => stop);
+    const lacking = stops.filter(({ day }) => day === null);
+    const dated = lacking.length === 0 ? null : datesOf(stops, upTo);
+    if (lacking.length > 0 && dated === null) this.out.open = { stops: lacking, upTo };
+    if (dated !== null) {
+      const { days, because, isLoose = false } = dated;
+      const taken = stops.flatMap(({ text, cell, day }, i) =>
+        day === null ? [{ text, cell, day: days[i] ?? '', because, isLoose }] : [],
+      );
+      this.out.findings.push(...sayYears(taken));
+    }
+    const reason = givesTheir(inSentence(field.label));
+    groups.forEach(({ line: { row, sort }, stop: { day, cell } }, i) => {
+      const { text } = sort;
+      const fact = { field: field.key, text: day ?? dated?.days[i] ?? text, cell };
+      found.set(row, { text, reason, fact });
+    });
+  }
+
+  /**
+   * Whether the quarters and days over groups of rows are the ones their figures are of. A
+   * company's always are. Over a schedule they can be when its investments were made, so there they
+   * say it themselves ("as of"), come back over the same names, or one stands over all the rows.
+   */
+  private areOfFigures(
+    groups: readonly { line: WhenLine; stop: DayStop }[],
+    records: readonly number[],
+  ): boolean {
+    const [first, second] = groups;
+    if (first === undefined) return false;
+    if (this.input.kind === 'quarter') return true;
+    if (groups.every(({ line }) => SAYS_OF_WHEN.test(line.sort.text))) return true;
+    if (second === undefined) {
+      const { day } = this.input;
+      const isOverAll = records.every((row) => row > first.line.row);
+      return isOverAll && (day === null || day === first.stop.day || first.stop.day === null);
+    }
+    const seen = new Map<string, number>();
+    return records.some((row) => {
+      const group = groups.findLastIndex(({ line }) => line.row < row);
+      const name = this.identity
+        .map(({ index }) => normalizeName(this.textOf(row, index)))
+        .join('|');
+      const before = seen.get(name) ?? group;
+      seen.set(name, group);
+      return group >= 0 && before !== group && name.replaceAll('|', '') !== '';
+    });
   }
 
   /** The date that a day alone gives the rows under it, when they leave the column it stands in blank. */
@@ -1034,6 +1155,9 @@ class Sorter {
     return isNeeded && !BOOK_KIND_SPECS[kind].figures ? 'seldom' : null;
   }
 }
+
+/** What a line alone says that is over the day of the figures under it, and of nothing else. */
+const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
 
 /** Dates that go with a row, not with what it is of. */
 const PASSING_DATES = new Set(['entryDate', 'exitDate', 'commitmentDate', 'finalCloseDate']);

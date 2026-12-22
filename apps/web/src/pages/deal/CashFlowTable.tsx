@@ -1,0 +1,40 @@
+import type { ReactNode } from 'react';
+import type { InvestmentDetail } from '@pb/contracts';
+import { EmptyState, NumCell, TableWrap } from '../../components/ui.js';
+import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
+
+/**
+ * A position's approved cash flows in the order given, or the words for none: a position known
+ * only by its totals has no dated one (docs/08 section 18).
+ */
+export function CashFlowTable({ flows }: { flows: InvestmentDetail['cashFlows'] }): ReactNode {
+  if (flows.length === 0)
+    return (
+      <EmptyState
+        title="No cash flows on record"
+        detail="Contributions and distributions appear here once they are approved."
+      />
+    );
+  return (
+    <TableWrap label="Cash flows">
+      <table className="pb-table" aria-label="Cash flows">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Type</th>
+            <th className="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {flows.map((f, i) => (
+            <tr key={`${f.date}-${i}`}>
+              <td className="pb-nowrap">{formatDate(f.date)}</td>
+              <td>{labelOf(f.flowType)}</td>
+              <NumCell>{formatMoneyM(f.amount)}</NumCell>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}

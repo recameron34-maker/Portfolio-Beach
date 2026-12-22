@@ -6,6 +6,8 @@ import {
   NAV_BASIS,
   navBasis,
   noMoicReason,
+  openReasons,
+  openTotals,
   owedOn,
   paidInBasis,
   paymentsBasis,
@@ -307,6 +309,79 @@ describe('why a position has no MOIC', () => {
     expect(
       noMoicReason({ ...held, payments: 'missing', distributions: null, grossMoic: null }),
     ).toBe('What was received is not on record');
+  });
+});
+
+describe('why each figure of a row is open', () => {
+  const whole = {
+    payments: 'dated',
+    invested: '10000000',
+    distributions: '0',
+    nav: '12000000',
+    grossMoic: '1.2',
+    irrFlag: null,
+  } as const;
+  const nothing = {
+    invested: undefined,
+    distributions: undefined,
+    nav: undefined,
+    grossMoic: undefined,
+    grossIrr: undefined,
+  };
+
+  it('says nothing over a figure that is there', () => {
+    expect(openReasons(whole)).toEqual(nothing);
+    expect(openTotals({ count: 40, coverage: null, irrFlag: null })).toEqual(nothing);
+  });
+
+  it('names what a position lacks, and for its multiple the first thing that keeps it from one', () => {
+    const open = { ...whole, invested: null, distributions: null, grossMoic: null } as const;
+    expect(openReasons({ ...open, payments: 'missing', irrFlag: 'payments_missing' })).toEqual({
+      invested: 'Payments missing from the record',
+      distributions: 'Payments missing from the record',
+      nav: undefined,
+      grossMoic: 'Payments missing from the record',
+      grossIrr: 'Not calculable: payments are missing from the record',
+    });
+    // Nothing paid in yet is not a payment that is missing.
+    expect(openReasons({ ...open, nav: null, irrFlag: 'no_valuation' })).toMatchObject({
+      invested: 'No payment on record',
+      grossMoic: 'No payment on record',
+      nav: 'No Locked valuation',
+    });
+    expect(
+      openReasons({ ...whole, payments: 'stated', distributions: null, grossMoic: null }),
+    ).toMatchObject({
+      invested: undefined,
+      distributions: 'What was received is not on record',
+      grossMoic: 'What was received is not on record',
+    });
+    expect(openReasons({ ...whole, nav: null, grossMoic: null }).grossMoic).toBe(
+      'No Locked valuation',
+    );
+    expect(openReasons({ ...whole, invested: '0', grossMoic: null }).grossMoic).toBe(
+      'Nothing was paid in',
+    );
+  });
+
+  it('counts for a total only the positions that leave that figure open', () => {
+    const coverage = {
+      withoutValue: 2,
+      withoutPayments: 1,
+      withoutDistributions: 3,
+      withoutDates: 5,
+      multiplesOver: null,
+      irrOver: null,
+    };
+    expect(openTotals({ count: 40, coverage, irrFlag: 'no_valuation' })).toEqual({
+      invested: 'Not calculable: 1 of 40 positions has payments missing from the record',
+      distributions:
+        'Not calculable: 1 of 40 positions has payments missing from the record and 3 have no figure for what was received',
+      nav: 'Not calculable: 2 of 40 positions have no Locked valuation',
+      grossMoic:
+        'Not calculable: 2 of 40 positions have no Locked valuation, 1 has payments missing from the record and 3 have no figure for what was received',
+      grossIrr: 'Not calculable: a position has no Locked valuation',
+    });
   });
 });
 

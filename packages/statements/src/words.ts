@@ -109,7 +109,7 @@ export function plainWords(text: string): string[] {
   let out = text
     .replace(MARKS, ' ')
     .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
+    .replace(/[\p{M}\u00ad]/gu, '')
     .toLowerCase()
     .replace(/['\u2018\u2019`\u00b4]/g, '')
     .replace(REFERENCES, (part) => (REFERENCE.test(part) ? ' ' : part))
@@ -129,3 +129,10 @@ export function plainWords(text: string): string[] {
     words.shift();
   return oneOfPair(words);
 }
+
+/** Whether words go on from the line above: they start small, or with a bracket or a joining word. */
+export const goesOn = (text: string): boolean =>
+  /^(?:[a-z(&/]|And\b|Or\b|Of\b|From\b|In\b|To\b)/.test(text);
+/** Whether words ask for the next line. */
+export const unfinished = (text: string): boolean =>
+  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the))$/i.test(text);

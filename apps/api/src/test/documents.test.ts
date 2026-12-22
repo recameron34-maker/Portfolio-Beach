@@ -308,6 +308,26 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
     await get('viewer', `/api/v1/documents/${NO_SUCH_ID}/pages`).expect(404);
   });
 
+  it('finds a word by how it begins, every word of the search required', async () => {
+    const report = titled().find(
+      (d) => d.truth.docType === QF && d.truth.investmentId !== walledId(),
+    )!;
+    const search = async (q: string): Promise<string[]> =>
+      (await list('viewer', `&q=${encodeURIComponent(q)}`)).map((d) => d.fileName);
+    const [first = '', second = ''] = report.truth.companyName!.split(' ');
+    const named = await search(`${first} ${second}`);
+    expect(named).toContain(report.fileName);
+    // Half typed, in any order and either case: the same documents at least.
+    expect(await search(`${second.slice(0, 3)} ${first.slice(0, 5).toUpperCase()}`)).toEqual(
+      expect.arrayContaining(named),
+    );
+    // The middle of a word finds nothing, and neither does a search with no word in it. A sign the
+    // database would read as "or" or "not" is only a sign.
+    expect(await search(first.slice(2))).toEqual([]);
+    for (const q of ['...', "'", '\\', `${first} | nosuchword`, '!nosuchword', "nosuchword:* '"])
+      expect(await search(q), q).toEqual([]);
+  });
+
   it('pages by (indexedAt, id) without a gap or a repeat', async () => {
     const seen: string[] = [];
     let cursor: string | null = null;

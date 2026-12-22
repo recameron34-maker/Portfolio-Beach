@@ -16,6 +16,9 @@ describe('plainWords', () => {
     ['Distributions (non-recallable)', 'distribution nonrecallable'],
     ['Re-callable distributions', 'recallable distribution'],
     ['Contribution(s)', 'contribution'],
+    // A hyphen a word processor keeps for the end of a line, and letters drawn as one.
+    ['Unfunded commit\u00adment', 'unfunded commitment'],
+    ['Net pro\ufb01t', 'net profit'],
     ['Management fees (1)', 'management fee'],
     ['Management fees [a]*', 'management fee'],
     ['Capital contributions (see note 4)', 'capital contribution'],

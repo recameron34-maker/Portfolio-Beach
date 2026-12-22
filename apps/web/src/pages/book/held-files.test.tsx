@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { setCredential } from '../../app/session.js';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ApiError } from '../../api/client.js';
+import { clearCredential, setCredential } from '../../app/session.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
@@ -11,14 +12,17 @@ import { readingSentence } from './book.js';
 import { sayFact, sayName } from './choices.js';
 import {
   bodyOf,
+  failTaking,
   forgetHeldFiles,
   holdFiles,
   LARGEST_FILE_BYTES,
   letGo,
   markTaken,
   say,
+  startTaking,
   useHeldFiles,
   useReading,
+  whyNotRead,
 } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { STAND_IN_FILES } from './test-api.js';
@@ -239,6 +243,40 @@ describe('files held in the page', () => {
     await waitFor(() => expect(readings()).toHaveLength(2));
   });
 
+  it('says at once that nothing answers, and reads the file by itself when the connection is back', async () => {
+    api.connect(false);
+    onlineManager.setOnline(false);
+    show();
+    drop(fileNamed(STAND_IN_FILES.holdings));
+    const item = await line(STAND_IN_FILES.holdings);
+    await waitFor(() =>
+      expect(item).toHaveTextContent(
+        'The portal did not answer. Check your connection, then try again.',
+      ),
+    );
+    api.connect(true);
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(item).toHaveTextContent('38 new, 3 changed, 1 to settle.'));
+  });
+
+  it('is not read again while it is taken in, and is once that has failed', async () => {
+    show();
+    drop(fileNamed(STAND_IN_FILES.holdings));
+    const item = await line(STAND_IN_FILES.holdings);
+    await waitFor(() => expect(item).toHaveAttribute('data-settled', 'true'));
+    const key = held.files[0]?.key ?? '';
+    act(() => startTaking(key, 'add'));
+    await act(() => client.invalidateQueries());
+    expect(readings()).toHaveLength(1);
+    expect(item).toHaveTextContent('38 new, 3 changed, 1 to settle.');
+    act(() => failTaking(key, 'Nothing was added.'));
+    await waitFor(() => expect(readings()).toHaveLength(2));
+    // What went wrong is said until the person does something about it.
+    expect(held.files[0]?.notTaken).toBe('Nothing was added.');
+    act(() => say(key, (choices) => choices));
+    expect(held.files[0]?.notTaken).toBeNull();
+  });
+
   it("shows a person's files to that person only", async () => {
     const first = show();
     drop(fileNamed('statement.pdf'));
@@ -261,7 +299,7 @@ describe('files held in the page', () => {
     if (one === undefined || two === undefined) throw new Error('two files are held');
     expect(bodyOf(one, {})?.contentBase64).toBe(btoa(`the content of ${STAND_IN_FILES.holdings}`));
     act(() => letGo(one.key));
-    act(() => markTaken(two.key, { fileId: 'x', words: '198 added' }, false));
+    act(() => markTaken(two.key, { id: 'x', rows: [] }));
     expect([bodyOf(one, {}), bodyOf(two, {})]).toEqual([null, null]);
     expect(held.files.map((file) => [file.name, file.status, file.reading])).toEqual([
       [STAND_IN_FILES.flows, 'taken', null],
@@ -270,15 +308,73 @@ describe('files held in the page', () => {
     expect(Object.keys(window.localStorage)).toEqual([]);
   });
 
+  it('asks before the tab is closed with a file in it, and only then', async () => {
+    /** Whether the browser asks before it closes the tab or loads it again. */
+    const asks = (): boolean =>
+      !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    show();
+    expect(asks()).toBe(false);
+    drop(fileNamed(STAND_IN_FILES.holdings));
+    await line(STAND_IN_FILES.holdings);
+    await waitFor(() => expect(asks()).toBe(true));
+    // Whoever has signed out leaves without being asked.
+    clearCredential();
+    expect(asks()).toBe(false);
+    setCredential('ops.one');
+    expect(asks()).toBe(true);
+    act(() => letGo(held.files[0]?.key ?? ''));
+    expect(asks()).toBe(false);
+  });
+
   it('keeps a file that was taken in with rows left to settle, so they can be settled and added', async () => {
     show();
     drop(fileNamed(STAND_IN_FILES.holdings));
     await waitFor(() => expect(held.files[0]?.reading?.rows).toHaveLength(42));
     const file = held.files[0];
     if (file === undefined) throw new Error('a file is held');
-    act(() => markTaken(file.key, { fileId: 'x', words: '41 added, 1 to settle' }, true));
-    expect(held.files[0]).toMatchObject({ status: 'held', taken: { fileId: 'x' } });
+    const rows = (file.reading?.rows ?? []).map((row) => ({
+      ...row,
+      status: row.effect === 'problem' ? ('flagged' as const) : ('promoted' as const),
+    }));
+    act(() => markTaken(file.key, { id: 'x', rows }));
+    expect(held.files[0]).toMatchObject({
+      status: 'held',
+      taken: { fileId: 'x', words: '41 added, 1 to settle' },
+    });
     expect(bodyOf(file, {})).not.toBeNull();
     expect(held.files[0]?.asked).toHaveLength(1);
+  });
+});
+
+describe('why a file was not read', () => {
+  const refused = (status: number, detail: string): ApiError =>
+    new ApiError({ type: 'about:blank', title: 'Not now', status, detail, request_id: 'r' });
+
+  it('offers to ask again when the file is not to blame', () => {
+    expect(whyNotRead(new TypeError('Failed to fetch'))).toEqual({
+      words: 'The portal did not answer. Check your connection, then try again.',
+      help: 'again',
+    });
+    expect(whyNotRead(refused(401, 'expired'))).toEqual({
+      words: 'Your session is no longer valid. Sign in again.',
+      help: 'again',
+    });
+    expect(whyNotRead(refused(429, 'Too many requests. Wait a minute.'))).toEqual({
+      words: 'Too many requests. Wait a minute.',
+      help: 'again',
+    });
+    expect(whyNotRead(refused(503, 'pool exhausted'))).toEqual({
+      words: 'Something went wrong while the file was read. Try again.',
+      help: 'again',
+    });
+  });
+
+  it('offers to take the answers back when they or the file are what was refused', () => {
+    expect(whyNotRead(refused(422, 'The file is damaged.'))).toEqual({
+      words: 'The file is damaged.',
+      help: 'over',
+    });
+    expect(whyNotRead(refused(403, 'no')).help).toBeNull();
+    expect(whyNotRead(refused(413, 'too large'), 'book.xlsx').help).toBeNull();
   });
 });

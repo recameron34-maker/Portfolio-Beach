@@ -22,8 +22,8 @@ const sheet = (name: string) => {
   if (found === undefined) throw new Error(`the file has a sheet ${name}`);
   return found;
 };
-const now = (choices: BookChoices, reading = read(choices), settled = true): string[] =>
-  questionsNow(asked, choices, reading, settled).map(
+const now = (choices: BookChoices, reading = read(choices), readWith = choices): string[] =>
+  questionsNow(asked, choices, reading, readWith).map(
     ({ item, answered }) => `${item.key}${answered ? ', settled' : ''}`,
   );
 
@@ -40,10 +40,18 @@ describe('what a file still asks', () => {
 
   it('keeps an answered question where it was, and counts the answer before it is read', () => {
     const choices = sayFact({}, sheet('Commitments'), 'asOf', '2026-09-30');
-    const before = now(choices, first, false);
+    const before = now(choices, first, {});
     expect(before[0]).toBe('need|Commitments|asOf, settled');
     expect(now(choices)).toEqual(before);
     expect(now(choices)).toHaveLength(5);
+  });
+
+  it('asks again at once when an answer is taken back, before the file is read without it', () => {
+    const choices = sayFact({}, sheet('Commitments'), 'asOf', '2026-09-30');
+    // The person clears the field to type another day: the field stays under their hands.
+    const cleared = sayFact(choices, sheet('Commitments'), 'asOf', null);
+    expect(now(cleared, read(choices), choices)).toEqual(now({}, first));
+    expect(now(cleared)).toEqual(now({}, first));
   });
 
   it('asks again when the answer did not settle it', () => {
@@ -52,9 +60,21 @@ describe('what a file still asks', () => {
     expect(now(choices, first)[1]).toBe('need|Commitments|currency');
   });
 
+  it('knows what the other rows give for a fact that some lack, when that is one thing', () => {
+    const asOf = (...given: string[]) => {
+      const rows = first.rows
+        .filter((row) => row.sheet === 'Commitments')
+        .map((row, at) => ({ ...row, values: { ...row.values, asOf: given[at] ?? null } }));
+      return askedBy({ ...first, rows }).find((item) => item.key === 'need|Commitments|asOf');
+    };
+    expect(asOf('2026-09-30', '2026-09-30')).toHaveProperty('same', '2026-09-30');
+    expect(asOf('2026-09-30', '2026-06-30')).not.toHaveProperty('same');
+    expect(asOf()).not.toHaveProperty('same');
+  });
+
   it('takes a column as the answer to what a sheet lacks', () => {
     const choices = sayColumn({}, sheet('Commitments'), 'J', 'asOf');
-    expect(now(choices, first, false)[0]).toBe('need|Commitments|asOf, settled');
+    expect(now(choices, first, {})[0]).toBe('need|Commitments|asOf, settled');
   });
 
   it('drops what a sheet needed once the sheet is left out', () => {
@@ -148,10 +168,10 @@ describe('a column that was read as what it is not', () => {
   it('is settled by what the column holds, once the reading agrees', () => {
     const reading = withMisreadColumns(raw);
     const asks = askedBy(reading);
-    const answered = (settled: boolean): boolean | undefined =>
-      questionsNow(asks, choices, reading, settled)[0]?.answered;
-    expect(answered(false)).toBe(true);
-    expect(answered(true)).toBe(false);
+    const answered = (readWith: BookChoices): boolean | undefined =>
+      questionsNow(asks, choices, reading, readWith)[0]?.answered;
+    expect(answered({})).toBe(true);
+    expect(answered(choices)).toBe(false);
   });
 
   it('is not asked about when most of its cells fit, or when one does not', () => {
@@ -176,9 +196,8 @@ describe('what a file asks about how it is written', () => {
     const reading = asking('scale', { code: 'unit_unsure', field: 'scale', cell: null });
     const questions = askedBy(reading);
     const state = (choices: BookChoices): boolean | undefined =>
-      questionsNow(questions, choices, reading, false).find(({ item }) =>
-        item.key.endsWith('scale'),
-      )?.answered;
+      questionsNow(questions, choices, reading, {}).find(({ item }) => item.key.endsWith('scale'))
+        ?.answered;
     expect(state({})).toBe(false);
     expect(state(sayScale({}, sheet('Cash flows 2026'), '1000'))).toBe(true);
     expect(rowsWithProblems(reading)).toBe(1);
@@ -262,7 +281,7 @@ describe('a word that no list has', () => {
     );
     expect(sectors).toEqual(['sector.software', 'sector.industrials', 'sector.software', null]);
     expect(
-      questionsNow(askedBy(wordsOf()), choices, reading, true).map(({ answered }) => answered),
+      questionsNow(askedBy(wordsOf()), choices, reading, choices).map(({ answered }) => answered),
     ).toEqual([true, true, false]);
   });
 });
@@ -303,11 +322,11 @@ describe('an answer the reading does not take', () => {
         ),
       })),
     };
-    const of = (settled: boolean) =>
-      questionsNow(asked, choices, refused, settled).find((one) => one.item.key.endsWith(name));
-    expect(of(true)).toMatchObject({ answered: false, notTaken: kept });
+    const of = (readWith: BookChoices) =>
+      questionsNow(asked, choices, refused, readWith).find((one) => one.item.key.endsWith(name));
+    expect(of(choices)).toMatchObject({ answered: false, notTaken: kept });
     // Until it is read again the answer counts, and nothing is said against it.
-    expect(of(false)).toEqual({ item: expect.anything(), answered: true });
+    expect(of({})).toEqual({ item: expect.anything(), answered: true });
   });
 });
 

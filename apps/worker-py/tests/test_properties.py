@@ -58,6 +58,85 @@ def test_npv_at_irr_is_zero(fs: list[Flow]) -> None:
         assert abs(npv(fs, r.value)) <= Decimal("1e-8")
 
 
+@settings(max_examples=40, deadline=None)
+@given(
+    flows(),
+    st.lists(st.tuples(st.integers(1, 7300), st.integers(0, 5_000_000)), min_size=1, max_size=3),
+)
+def test_days_that_come_to_nothing_move_no_irr(
+    fs: list[Flow], settled: list[tuple[int, int]]
+) -> None:
+    # A zero, or a payment out and back in one day, up to twenty years before the first money.
+    early: list[Flow] = []
+    for days, amount in settled:
+        day = (date(2015, 1, 1) - timedelta(days=days)).isoformat()
+        early += [(day, Decimal(-amount)), (day, Decimal(amount))]
+    alone, beside = xirr(fs), xirr([*early, *fs])
+    assert (beside.value, beside.reason) == (alone.value, alone.reason)
+
+
+def test_a_zero_long_before_a_loss_makes_no_gain_of_it() -> None:
+    held: list[Flow] = [("2020-01-01", Decimal(-100)), ("2021-12-31", Decimal(90))]
+    r = xirr([("2012-01-01", Decimal(0)), *held])
+    assert r.value is not None and abs((1 + r.value) ** 2 - Decimal("0.9")) < Decimal("1e-9")
+
+
+def test_an_irr_that_the_search_looks_at_is_found_and_not_the_next_one() -> None:
+    # At 20.01% these come to nothing to the last bit of a floating point number.
+    r = xirr(
+        [
+            ("2019-01-01", Decimal("-10000000000")),
+            ("2020-01-01", Decimal("3000000000")),
+            ("2020-12-31", Decimal("-2000000000")),
+            ("2021-12-31", Decimal("15363800330.01")),
+        ]
+    )
+    assert r.value is not None and abs(r.value - Decimal("0.2001")) < Decimal("1e-12")
+
+
+def _meeting(apart: int, *rates: str) -> list[Flow]:
+    """Flows so many days apart that come to nothing at each of the rates, and at no other."""
+    zero = Decimal(0)
+    with localcontext(prec=80):
+        # The product of (factor - factor at the rate), multiplied out by the powers of the factor.
+        powers = [Decimal(1_000_000)]
+        for rate in rates:
+            at = (1 + Decimal(rate)) ** (Decimal(-apart) / 365)
+            pairs = zip([zero, *powers], [*powers, zero], strict=True)
+            powers = [lower - at * own for lower, own in pairs]
+    first = date(2020, 1, 1)
+    return [((first + timedelta(days=i * apart)).isoformat(), x) for i, x in enumerate(powers)]
+
+
+def test_irrs_close_together_are_told_apart_and_one_alone_is_given_to_twelve_places() -> None:
+    # The value is so flat here that a float's last bit has its sign, and the tolerance its rate.
+    assert xirr(_meeting(1, "-0.02", "0.0005", "0.02")).reason == "multiple_irr"
+    assert xirr(_meeting(1, "0.1", "0.10015", "0.1012")).reason == "multiple_irr"
+    alone = xirr(_meeting(1, "0.8452", "0.8472", "0.8473"))
+    assert alone.value is not None and abs(alone.value - Decimal("0.8452")) < Decimal("1e-12")
+
+
+def test_an_irr_that_the_search_looks_at_has_no_sign_there_and_the_next_rate_decides() -> None:
+    # On either side of two rates the value has one sign, so neither is seen, wherever they lie.
+    for looked in range(-7999, 20_000, 1000):
+        for beside in (looked - 4, looked + 4):
+            assert xirr(_meeting(365, f"{looked}e-4", f"{beside}e-4")).reason == "no_root"
+
+
+def test_a_day_comes_to_nothing_to_the_last_digit_however_many_its_payments_have() -> None:
+    # Fifty digits before the point: a total rounded on the way would keep some of them as money.
+    much = "7" * 50 + ".77"
+    held: list[Flow] = [("2020-01-02", Decimal(-100)), ("2022-01-02", Decimal(90))]
+    settled: list[Flow] = [("2010-01-04", Decimal(f"-{much}")), ("2010-01-04", Decimal(much))]
+    assert xirr(settled + held).value == xirr(held).value
+
+
+def test_days_that_all_come_to_nothing_have_no_irr() -> None:
+    settled: list[Flow] = [("2020-01-01", Decimal(-100)), ("2020-01-01", Decimal(100))]
+    r = xirr([*settled, ("2022-01-01", Decimal(0))])
+    assert (r.value, r.reason) == (None, "no_root")
+
+
 @given(st.integers(1, 1_000_000), st.integers(0, 1_000_000), st.integers(0, 1_000_000))
 def test_tvpi_is_dpi_plus_rvpi(pi: int, dist: int, nav: int) -> None:
     t = multiples.tvpi(Decimal(dist), Decimal(nav), Decimal(pi))
@@ -1058,6 +1137,31 @@ def test_a_first_payment_is_in_the_mark_only_when_the_mark_was_given_for_it(
     assert read(flows, Decimal("0"))["nav"] == Fraction(paid)
 
 
+@settings(max_examples=60, deadline=None)
+@given(
+    st.integers(-60, 31),
+    cents(1_000_000, 40_000_000),
+    dated_flows(1, 83),
+    cents(0, 40_000_000),
+    st.lists(
+        st.tuples(st.integers(-90, 83), st.sampled_from([*payments.PAID_IN, *payments.RECEIVED])),
+        min_size=1,
+        max_size=3,
+    ),
+)
+def test_a_line_of_zero_moves_nothing(
+    day: int,
+    paid: Decimal,
+    after: list[dict[str, str]],
+    mark: Decimal,
+    lines: list[tuple[int, str]],
+) -> None:
+    """No figure of a position reads a line of zero: not its date, and not its kind."""
+    first = {"date": shifted(MARKED_ON, day), "kind": "contribution", "amount": str(-paid)}
+    zeros = [{"date": shifted(MARKED_ON, d), "kind": kind, "amount": "0.00"} for d, kind in lines]
+    assert read([*zeros, first, *after], mark) == read([first, *after], mark)
+
+
 @settings(max_examples=40, deadline=None)
 @given(
     st.integers(-30, 60),
@@ -1173,6 +1277,269 @@ def test_stated_totals_and_the_payments_since_are_the_multiple_and_no_rate(
 
 
 @settings(max_examples=60, deadline=None)
+@given(
+    cents(5_000_000, 30_000_000),
+    cents(1_000_000, 5_000_000),
+    cents(5_000_000, 30_000_000),
+    cents(20_000_000, 60_000_000),
+    st.integers(1, 30),
+    st.booleans(),
+)
+def test_a_payment_in_a_stated_total_is_counted_once(
+    on_record: Decimal, ahead: Decimal, unseen: Decimal, mark: Decimal, days: int, call: bool
+) -> None:
+    """A statement counts a payment made days after it, and its other total is not on record."""
+    day = shifted(MARKED_ON, days)
+    kind, sign = ("contribution", -1) if call else ("distribution", 1)
+    flows = [
+        {"date": "2020-01-15", "kind": kind, "amount": str(sign * on_record)},
+        {"date": day, "kind": kind, "amount": str(sign * ahead)},
+    ]
+    whole = on_record + ahead
+    stated = said(MARKED_ON, whole, unseen) if call else said(MARKED_ON, unseen, whole)
+    then = read(flows, mark, shifted(day, -1), statements=[stated])
+    now = read(flows, mark, statements=[stated])
+    assert (then["payments"], now["payments"]) == ("stated", "stated")
+    assert now["paidIn" if call else "received"] == Fraction(whole)
+    for key in ("paidIn", "received", "nav"):
+        assert now[key] == then[key]
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    cents(5_000_000, 30_000_000),
+    cents(1_000_000, 5_000_000),
+    cents(10_000_000, 60_000_000),
+    st.integers(1, 30),
+    st.sampled_from(["first call", "call", "receipt"]),
+    st.booleans(),
+    st.sampled_from(["one", "one beside a balance", "two"]),
+    st.sampled_from(["nothing", "the same", "more than is on record"]),
+    st.sampled_from(payments.SOURCES),
+)
+def test_a_value_holds_what_a_statement_of_its_day_counted_ahead(
+    first: Decimal,
+    size: Decimal,
+    mark: Decimal,
+    days: int,
+    ahead: str,
+    at_cost: bool,
+    told: str,
+    then_says: str,
+    source: str,
+) -> None:
+    """The next statement comes before the next value, and the old value holds what it held."""
+    call = ahead != "receipt"
+    kind, sign = ("contribution", -1) if call else ("distribution", 1)
+    if ahead == "first call":
+        first = Decimal(0)
+    flows = [
+        {"date": "2020-01-15", "kind": "contribution", "amount": str(-first)},
+        {"date": shifted(MARKED_ON, days), "kind": kind, "amount": str(sign * size)},
+    ]
+    paid, back = (first + size, Decimal(0)) if call else (first, size)
+    # A schedule may leave out what was paid in. A statement of the same day may give no more than
+    # a balance, or what the schedule leaves out.
+    gives_back = told != "two" and not (at_cost and call)
+    own = [
+        said(
+            MARKED_ON,
+            None if at_cost else paid,
+            back if gives_back else None,
+            source="schedule",
+            cost=paid if at_cost else None,
+        ),
+        *([] if told == "one" else [said(MARKED_ON, None, back if told == "two" else None)]),
+    ]
+    later = {
+        "nothing": [],
+        "the same": [said("2023-12-15", paid, back, source=source)],
+        "more than is on record": [
+            said("2023-12-15", paid if call else paid * 2, size if call else back, source=source)
+        ],
+    }[then_says]
+    now = read(flows, mark, statements=[*own, *later])
+    more = then_says.startswith("more")
+    assert now["payments"] == ("stated" if more else "dated")
+    # More of the other total moves the value from what anyone had said it was on its day.
+    told_then = more and (not at_cost or (call and told == "two"))
+    moved = Fraction(0) if not told_then else -Fraction(size) if call else Fraction(paid)
+    assert now["nav"] == Fraction(mark) + moved
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    cents(5_000_000, 30_000_000),
+    cents(1_000_000, 5_000_000),
+    cents(1_000_000, 5_000_000),
+    cents(20_000_000, 60_000_000),
+    st.lists(st.integers(1, 30), min_size=2, max_size=2, unique=True).map(sorted),
+    st.booleans(),
+    st.sampled_from(["stated", "silent", "at cost"]),
+    st.sampled_from([None, *payments.SOURCES]),
+)
+def test_a_payment_made_before_the_one_counted_ahead_moves_the_value(
+    first: Decimal,
+    between: Decimal,
+    size: Decimal,
+    mark: Decimal,
+    days: list[int],
+    call: bool,
+    other: str,
+    then_says: str | None,
+) -> None:
+    """The value holds the later of the two and not the earlier one: no day has both, and no IRR."""
+    signs = {"contribution": -1, "distribution": 1}
+    kinds = ["distribution", "contribution"] if call else ["contribution", "distribution"]
+    paid_ahead = [
+        {"date": shifted(MARKED_ON, day), "kind": kind, "amount": str(signs[kind] * amount)}
+        for day, kind, amount in zip(days, kinds, (between, size), strict=True)
+    ]
+    flows = [{"date": "2020-01-15", "kind": "contribution", "amount": str(-first)}, *paid_ahead]
+    paid, back = (first + size, between) if call else (first + between, size)
+    # What the statement of the day says of the payment made in between: that it was not made yet,
+    # or nothing at all.
+    told = first + size if call else first
+    own = {
+        "stated": said(MARKED_ON, told, 0 if call else size),
+        "silent": said(MARKED_ON, told if call else None, None if call else size),
+        "at cost": said(MARKED_ON, None, None if call else size, cost=told),
+    }[other]
+    later = [] if then_says is None else [said("2023-12-15", paid, back, source=then_says)]
+    now = read(flows, mark, statements=[own, *later])
+    worth = Fraction(mark) - Fraction(between) if call else Fraction(mark) + Fraction(between)
+    assert (now["payments"], now["paidIn"], now["received"], now["nav"]) == (
+        "stated",
+        Fraction(paid),
+        Fraction(back),
+        worth,
+    )
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    cents(10_000_000, 40_000_000),
+    cents(1_000_000, 9_000_000),
+    cents(20_000_000, 60_000_000),
+    st.integers(-19, 100),
+    st.booleans(),
+    cents(2_000_000, 9_000_000),
+    cents(0, 9_000_000),
+    st.booleans(),
+)
+def test_a_value_moves_by_what_the_source_said_both_times(
+    paid: Decimal,
+    back: Decimal,
+    mark: Decimal,
+    thousandths: int,
+    in_fees: bool,
+    more_paid: Decimal,
+    more_back: Decimal,
+    at_cost: bool,
+) -> None:
+    """Our own record may count fees apart or come a little short: the source's word is its own."""
+    day = shifted(MARKED_ON, -92)
+
+    def part(of: int) -> str:
+        return str(cents_of(Fraction(paid) * of / 1000))
+
+    calls = "940" if in_fees else str(1000 + thousandths)
+    flows = [{"date": "2020-01-15", "kind": "contribution", "amount": f"-{part(int(calls))}"}]
+    if in_fees:
+        fees = part(60 + thousandths)
+        flows.append({"date": "2021-03-31", "kind": "fee", "amount": f"-{fees}"})
+    first = [said(day, paid, back)]
+    if at_cost:
+        # What came back by then is told by the statement of that day, which is silent on the rest.
+        first = [said(shifted(day, -92), paid, 0), said(day, None, back, cost=paid)]
+    last = said(MARKED_ON, paid + more_paid, back + more_back)
+    inp = {"exitDate": None, "asOf": "2023-12-22", "flows": flows, "statements": [*first, last]}
+    marks = [{"periodEnd": day, "state": "Locked", "fairValue": str(mark)}]
+    now = on_date.position_on_date({**inp, "marks": marks})
+    assert now["payments"] == "stated"
+    since = (now["reported"]["paidInSince"], now["reported"]["receivedSince"])
+    assert since == (Fraction(more_paid), Fraction(more_back))
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    cents(10_000_000, 40_000_000),
+    cents(0, 20_000_000),
+    cents(40_000_000, 60_000_000),
+    cents(2_000_000, 9_000_000),
+    cents(2_000_000, 9_000_000),
+    cents(1, 9_000_000),
+    st.integers(-91, 83),
+    st.sampled_from(["nobody else", "the same source, short of it", "the same source as well"]),
+    st.sampled_from(["schedule", "capital_account"]),
+)
+def test_later_totals_are_set_against_the_last_word_on_them_by_the_day_of_the_value(
+    paid: Decimal,
+    back: Decimal,
+    mark: Decimal,
+    unseen: Decimal,
+    more_back: Decimal,
+    size: Decimal,
+    days: int,
+    beside: str,
+    source: str,
+) -> None:
+    """What was gained by then stays what it was, whichever of the two sources speaks later."""
+    june = shifted(MARKED_ON, -92)
+    other = "capital_account" if source == "schedule" else "schedule"
+    flows = [{"date": shifted(MARKED_ON, days), "kind": "contribution", "amount": str(-size)}]
+    more_paid = unseen + (size if days <= 0 else 0)
+    # Beside the word of the same source for that day, another count of it is not read.
+    apart = Decimal(300_000) if beside == "the same source as well" else Decimal(0)
+    statements = [
+        said(MARKED_ON, paid + more_paid, back + more_back, source=source),
+        said(june, paid + apart, back + apart, source=other),
+    ]
+    if beside == "the same source as well":
+        statements.append(said(june, paid, back, source=source))
+    elif beside == "the same source, short of it":
+        statements.append(said(shifted(june, -92), paid * 2 / 5, 0, source=source))
+    marks = [{"periodEnd": june, "state": "Locked", "fairValue": str(mark)}]
+    inp = {"exitDate": None, "asOf": READ_ON, "flows": flows, "statements": statements}
+    now = on_date.position_on_date({**inp, "marks": marks})
+    assert now["payments"] == "stated"
+    since = more_paid + (size if days > 0 else 0)
+    assert now["reported"]["paidInSince"] == Fraction(since)
+    gain = now["received"] + now["nav"] - now["paidIn"]
+    assert gain == Fraction(mark) + Fraction(back) - Fraction(paid)
+
+
+def test_two_sources_that_count_a_little_apart_move_a_value_by_what_is_on_record() -> None:
+    """11.0m now, of which 1.0m is on record as paid in July: was it in the word of June?"""
+    june = shifted(MARKED_ON, -92)
+    flows = [{"date": "2023-07-20", "kind": "contribution", "amount": "-1000000"}]
+    marks = [{"periodEnd": june, "state": "Locked", "fairValue": "12000000"}]
+    for before, worth in (
+        # Fees, or a rounded figure: within 2% only the payment on record moved.
+        (9_950_000, 13_000_000),
+        (10_100_000, 13_000_000),
+        (8_000_000, 15_000_000),
+        # As much or more had been said by then.
+        (11_000_000, 12_000_000),
+        (11_500_000, 12_000_000),
+    ):
+        statements = [said(MARKED_ON, 11_000_000, 0), said(june, before, 0, source="schedule")]
+        inp = {"exitDate": None, "asOf": READ_ON, "flows": flows, "statements": statements}
+        assert on_date.position_on_date({**inp, "marks": marks})["nav"] == worth
+
+
+def test_a_first_call_the_source_had_counted_is_not_added_to_what_it_said() -> None:
+    """Made ten days after the statement of June: by the day of either value 10.0m was paid in."""
+    june = "2023-06-30"
+    flows = [{"date": "2023-07-10", "kind": "contribution", "amount": "-10000000"}]
+    statements = [said(june, 10_000_000, 0), said("2023-12-15", 10_000_000, 1_000_000)]
+    inp = {"exitDate": None, "asOf": "2023-12-22", "flows": flows, "statements": statements}
+    for marked_on in (june, MARKED_ON):
+        marks = [{"periodEnd": marked_on, "state": "Locked", "fairValue": "12000000"}]
+        assert on_date.position_on_date({**inp, "marks": marks})["nav"] == 11_000_000
+
+
+@settings(max_examples=60, deadline=None)
 @given(cents(1, 40_000_000), cents(1, 40_000_000), cents(1, 9_000_000), st.integers(31, 83))
 def test_a_value_with_no_payment_before_it_has_no_multiple_in_any_pool(
     mark: Decimal, other: Decimal, later: Decimal, days: int
@@ -1249,6 +1616,149 @@ def test_before_the_first_statement_the_record_counts_only_where_it_holds_it(
     assert early["stated"] is None
     if early["payments"] == "dated":
         assert early == alone
+
+
+def test_nothing_is_missing_while_each_total_of_the_first_statement_is_on_record() -> None:
+    """Money back before the call it counted ahead: no day has both totals, and both are ours."""
+    flows = [
+        {"date": "2020-01-15", "kind": "contribution", "amount": "-9000000"},
+        {"date": "2023-10-03", "kind": "distribution", "amount": "1500000"},
+        {"date": "2023-10-05", "kind": "contribution", "amount": "-1000000"},
+    ]
+    marks = [{"periodEnd": "2023-06-30", "state": "Locked", "fairValue": "12000000"}]
+    inp = {"exitDate": None, "flows": flows, "marks": marks, "asOf": "2023-08-01"}
+
+    def beside(paid: int, back: int) -> dict[str, Any]:
+        return on_date.position_on_date({**inp, "statements": [said(MARKED_ON, paid, back)]})
+
+    assert beside(10_000_000, 0) == on_date.position_on_date(inp)
+    assert beside(10_000_000, 3_000_000)["payments"] == "missing"
+    assert beside(12_000_000, 0)["payments"] == "missing"
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    cents(10_000_000, 40_000_000),
+    cents(1_000_000, 9_000_000),
+    st.sampled_from([0, 50, 100, 102, 103, 200]),
+    st.sampled_from([0, 50, 100, 102, 103, 200]),
+    st.sampled_from([None, "held", "short"]),
+    st.sampled_from([READ_ON, "2023-08-15"]),
+)
+def test_a_statement_silent_on_what_was_paid_in_is_set_against_what_is_known(
+    paid: Decimal, back: Decimal, left: int, returned: int, in_force: str | None, as_of: str
+) -> None:
+    """More left at cost than was paid in, or more returned than was received: something is missing.
+
+    A statement the record holds, or falls short of, may tell what was paid in and received up to
+    a day before it; and a statement of a later day shows it as well where none tells it by then.
+    """
+    flows = [
+        {"date": "2021-01-15", "kind": "contribution", "amount": str(-paid)},
+        {"date": "2022-06-30", "kind": "distribution", "amount": str(back)},
+    ]
+    before = {
+        None: [],
+        "held": [said("2023-06-30", paid, back)],
+        "short": [said("2023-06-30", paid * 2, back * 2)],
+    }[in_force]
+    size = 2 if in_force == "short" else 1
+
+    def of(total: Decimal, percent: int) -> Decimal:
+        return (total * size * percent / 100).quantize(Decimal("0.01"))
+
+    silent = said(MARKED_ON, None, of(back, returned) or None, cost=of(paid, left))
+    alone = read(flows, Decimal("7"), as_of, statements=before)
+    beside = read(flows, Decimal("7"), as_of, statements=[*before, silent])
+    # A later day adds nothing to what somebody told by this one.
+    speaks = in_force is None or as_of == READ_ON
+    if speaks and left > 102:
+        assert (beside["payments"], beside["paidIn"], beside["received"]) == ("missing", None, None)
+        assert beside["missing"] == {"shownBy": "statement", "date": MARKED_ON}
+    elif speaks and returned > 102 and in_force is None:
+        assert beside["missing"] == {"shownBy": "statement", "date": MARKED_ON}
+    elif speaks and returned > 102:
+        assert (beside["payments"], beside["received"]) == ("stated", None)
+        assert beside["paidIn"] == alone["paidIn"]
+    else:
+        assert beside == alone
+    assert beside["nav"] == alone["nav"]
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    cents(10_000_000, 30_000_000),
+    cents(1_000_000, 5_000_000),
+    st.integers(0, 100),
+    cents(1_000_000, 9_000_000),
+    st.integers(1, payments.DAYS_AHEAD),
+    st.booleans(),
+    st.booleans(),
+)
+def test_what_is_left_at_cost_after_a_return_holds_a_call_it_counted_ahead(
+    paid: Decimal,
+    back: Decimal,
+    of_capital: int,
+    call: Decimal,
+    days: int,
+    gives_back: bool,
+    in_force: bool,
+) -> None:
+    """Less than went in is left, by some of what came back, and more than went in without it."""
+    due = shifted(MARKED_ON, days)
+    flows = [
+        {"date": "2021-01-15", "kind": "contribution", "amount": str(-paid)},
+        {"date": "2022-06-30", "kind": "distribution", "amount": str(back)},
+        {"date": due, "kind": "contribution", "amount": str(-call)},
+    ]
+    left = (paid + call - back * of_capital / 100).quantize(Decimal("0.01"))
+    assume(left * Decimal("0.98") > paid)
+    statements = [said(MARKED_ON, None, back if gives_back else None, cost=left)]
+    if in_force:
+        statements.append(said("2023-06-30", paid, back))
+    now = read(flows, Decimal(50_000_000), statements=statements)
+    assert (now["payments"], now["missing"], now["nav"]) == ("dated", None, 50_000_000)
+    before = read(flows, Decimal(50_000_000), shifted(due, -1), statements=statements)
+    assert before["missing"] == {"shownBy": "statement", "date": MARKED_ON}
+    assert before["nav"] == 50_000_000
+
+
+def test_each_silent_statement_is_asked_what_it_has_left_at_cost() -> None:
+    """It falls with each return, so what June had left shows more than what September has."""
+    flows = [{"date": "2023-03-15", "kind": "contribution", "amount": "-2000000"}]
+    fell = said(MARKED_ON, None, None, cost=1_500_000)
+    for left, gap in (
+        (8_000_000, {"shownBy": "statement", "date": "2023-06-30"}),
+        (2_000_000, None),
+    ):
+        june = said("2023-06-30", None, None, cost=left)
+        assert read(flows, Decimal(7), statements=[june, fell])["missing"] == gap
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    cents(10_000_000, 40_000_000),
+    cents(1_000_000, 9_000_000),
+    st.integers(1, 45),
+    st.sampled_from(["2023-06-30", MARKED_ON, "2023-12-31"]),
+)
+def test_what_came_back_is_open_while_another_statement_says_that_more_did(
+    paid: Decimal, back: Decimal, days: int, told_on: str
+) -> None:
+    """The totals that count are silent on it: whoever is not is heard, before them or after."""
+    call = {"date": "2021-01-15", "kind": "contribution", "amount": str(-paid)}
+    late = {"date": shifted(told_on, days), "kind": "distribution", "amount": str(back)}
+    silent = said(MARKED_ON, paid, None)
+    told = said(told_on, paid if told_on > READ_ON else None, back, source="schedule")
+    now = read([call, late], paid, statements=[silent, told])
+    if days > payments.DAYS_AHEAD:
+        assert (now["payments"], now["received"], now["paidIn"]) == ("stated", None, paid)
+    else:
+        assert now["payments"] == "dated"
+        assert now["received"] == (Fraction(back) if late["date"] <= READ_ON else 0)
+    in_time = [call, {**late, "date": told_on}]
+    held = read(in_time, paid, statements=[silent, told])
+    assert held == {**read(in_time, paid), "stated": held["stated"]}
 
 
 def test_every_flow_on_one_date_has_no_rate() -> None:

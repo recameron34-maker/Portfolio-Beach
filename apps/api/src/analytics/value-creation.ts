@@ -12,8 +12,8 @@ import {
   indexedLevel,
   latestPeriod,
   lockedNear,
+  movedBetween,
   netDebtToEbitda,
-  positionOnDate,
   sinceEntryMeasures,
   statesInvestment,
   toSignedFlows,
@@ -22,7 +22,7 @@ import {
   valueChange,
   valueCreationBridge,
   valueCreationRollup,
-  valueOnDate,
+  yearOf,
 } from '@pb/calc';
 import type { Decimal, PositionOnDateInput, StatedTotals, ValueCreationBridge } from '@pb/calc';
 import { matchesValueCreationFilters } from '@pb/contracts';
@@ -210,6 +210,7 @@ export function computePosition(
   bands: EntryBands,
 ): ValueCreationPosition {
   const { row, summary } = inputs;
+  const bought = summary.entryDateKnown ? summary.entryDate : null;
   const { entry, current, forwardDated } = entryAndCurrent(inputs.operating, asOf, row.exitDate);
   const measures =
     entry === null || current === null
@@ -240,8 +241,8 @@ export function computePosition(
     sponsorName: row.sponsorName,
     sector: row.sector,
     dealType: row.dealType,
-    entryDate: row.entryDate,
-    entryYear: Number(row.entryDate.slice(0, 4)),
+    entryDate: bought,
+    entryYear: bought === null ? null : yearOf(bought),
     exitDate: row.exitDate,
     isActive: row.isActive,
     status: row.isActive ? 'active' : 'realized',
@@ -342,23 +343,19 @@ export function leftOutOf(
 }
 
 /**
- * A mark per 100 of the capital it was given for: what was paid in by the date the mark is counted
- * from (docs/08 section 2), which a sponsor closing its books a few days early or late, or a deal
- * valued at its closing and paid after it, puts off the quarter end. Null where what was paid in by
- * then is neither on record nor stated (section 18).
+ * A mark per 100 of the capital it was given for: everything paid in that the mark holds, by the
+ * rule a client package's line goes by (docs/08 rule 18.10). A sponsor closing its books a few days
+ * early or late, a deal valued at its closing and paid after it, and totals that count a call before
+ * it is paid all put the last of it off the quarter end. Null where neither the payments on record
+ * nor a statement tells what was paid in by then.
  */
 function markIndexOf(
   mark: ValuationRow,
   position: Pick<PositionOnDateInput, 'flows' | 'statements' | 'marks'>,
-  asOf: string,
 ): string | null {
-  const { flows, statements } = position;
-  const { countedFrom } = valueOnDate(mark, flows, asOf, statements).reported;
-  // Only what was paid in by then is read, and an exit changes nothing of that.
-  const { totals } = positionOnDate({ ...position, asOf: countedFrom, exitDate: null });
-  return totals.contributions === null
-    ? null
-    : str(indexedLevel(mark.fairValue, totals.contributions));
+  // An exit changes nothing of what was paid in.
+  const { paidIn } = movedBetween({ ...position, exitDate: null }, null, mark.periodEnd);
+  return paidIn === null ? null : str(indexedLevel(mark.fairValue, paidIn));
 }
 
 /**
@@ -395,11 +392,13 @@ export function seriesOf(
   if (entry !== null)
     points.push({ periodEnd: entry.periodEnd, isEntry: true, ...company(entry), markIndex: null });
   const flows = typedFlows(inputs.flows);
+  const { statements } = inputs;
   // What is still owed after a sale is no value of the company, nor is the zero that settles it.
   const marks = inputs.valuations.filter(
-    (v) => v.periodEnd <= asOf && statesInvestment(v, inputs.row.exitDate, flows),
+    (v) =>
+      v.periodEnd <= asOf && statesInvestment(v, inputs.row.exitDate, { flows, statements, asOf }),
   );
-  const position = { flows, statements: inputs.statements, marks };
+  const position = { flows, statements, marks };
   const quarters = withCalcStatus(inputs.operating)
     .filter(
       (r) =>
@@ -419,13 +418,17 @@ export function seriesOf(
       periodEnd: quarter.periodEnd,
       isEntry: false,
       ...company(quarter),
-      markIndex: mark === null ? null : markIndexOf(mark, position, asOf),
+      markIndex: mark === null ? null : markIndexOf(mark, position),
     });
   }
   return points;
 }
 
-/** The export's columns, in order: identity, the company at entry and now, the bridge, then ours. */
+/**
+ * The export's columns, in order: identity, the company at entry and now, the bridge, then ours.
+ * How the payments of a position are known (docs/08 section 18) came last, so that the others
+ * stay where a reader of the file has them.
+ */
 export const VALUE_CREATION_CSV_COLUMNS = [
   'investmentNumber',
   'companyName',
@@ -489,6 +492,7 @@ export const VALUE_CREATION_CSV_COLUMNS = [
   'entryMultipleBand',
   'entryLeverageBand',
   'investmentId',
+  'payments',
 ] as const;
 type CsvColumn = (typeof VALUE_CREATION_CSV_COLUMNS)[number];
 
@@ -506,7 +510,7 @@ function csvCells(
     sector: p.sector,
     dealType: p.dealType,
     entryDate: p.entryDate,
-    entryYear: String(p.entryYear),
+    entryYear: p.entryYear === null ? null : String(p.entryYear),
     exitDate: p.exitDate,
     status: p.status,
     entryPeriodEnd: p.entry?.periodEnd ?? null,
@@ -561,6 +565,7 @@ function csvCells(
     entryMultipleBand: multipleLabels.get(p.entryMultipleBand) ?? p.entryMultipleBand,
     entryLeverageBand: leverageLabels.get(p.entryLeverageBand) ?? p.entryLeverageBand,
     investmentId: p.id,
+    payments: p.payments,
   };
 }
 

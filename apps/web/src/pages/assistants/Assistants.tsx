@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Label } from '@fluentui/react-components';
 import { ChevronRight16Regular, Send20Regular } from '@fluentui/react-icons';
+import { privateMode } from '../../app/env.js';
 import {
   analyticsQuery,
   capitalNoticesQuery,
@@ -39,10 +40,16 @@ const TEMPLATE_LINE = 'Answered by a fixed template from the recorded figures, n
 /** The off state in one line; the header's dot says Off, and the meta says no model is called. */
 const FLAG_OFF = 'Switched off. A platform admin turns it on under Admin, Flags.';
 
+/** The private portal has no information walls, so it does not offer to say who is behind one. */
+const OFFERED = privateMode ? QUESTIONS.filter((q) => q.id !== 'walls') : QUESTIONS;
+
 /**
- * Ask Portfolio Beach, honest by construction: eight fixed questions answered by templates in
+ * Ask Portfolio Beach, honest by construction: fixed questions answered by templates in
  * src/lib/assistant.ts from the figures the current user's own queries return (SEC-8.5), behind
  * the ai.assistant kill switch (SEC-8.10). Nothing here calls a model.
+ *
+ * The switch is there for the day a model answers. The private portal has none and no page to turn
+ * a switch on: its questions are always open, and an answer carries no "AI draft".
  */
 export function AssistantsPage(): ReactNode {
   const flags = useQuery(flagsQuery);
@@ -58,7 +65,8 @@ export function AssistantsPage(): ReactNode {
   if (flags.isPending) return <PageSkeleton rows={6} />;
   if (flags.isError)
     return <ErrorState title="Assistant unavailable" detail={flags.error.message} />;
-  const enabled = flags.data.flags.find((f) => f.key === 'ai.assistant')?.enabled ?? false;
+  const enabled =
+    privateMode || (flags.data.flags.find((f) => f.key === 'ai.assistant')?.enabled ?? false);
   const gathering = [analytics, watchlist, notices, weekly, walls].some((q) => q.isPending);
   const inputs: AssistantInputs = {
     analytics: analytics.data ?? null,
@@ -77,7 +85,7 @@ export function AssistantsPage(): ReactNode {
     e.preventDefault();
     const question = text.trim();
     if (question === '') return;
-    const match = matchQuestion(question);
+    const match = matchQuestion(question, OFFERED);
     if (match === null) {
       setAsked(null);
       setUnmatched(question);
@@ -91,7 +99,11 @@ export function AssistantsPage(): ReactNode {
       <PageHeader
         title="Ask Portfolio Beach"
         meta="Answers are assembled from figures you can already see; nothing is sent to a model."
-        actions={<Badge tone={enabled ? 'good' : 'watch'}>{enabled ? 'On' : 'Off'}</Badge>}
+        actions={
+          privateMode ? undefined : (
+            <Badge tone={enabled ? 'good' : 'watch'}>{enabled ? 'On' : 'Off'}</Badge>
+          )
+        }
       />
       {enabled ? null : (
         <div className="pb-assistant-off">
@@ -101,10 +113,10 @@ export function AssistantsPage(): ReactNode {
       )}
       <div className="pb-assistant">
         <Card>
-          <SectionHeader aside={`${QUESTIONS.length} fixed questions`}>Questions</SectionHeader>
+          <SectionHeader aside={`${OFFERED.length} fixed questions`}>Questions</SectionHeader>
           {/* Readable while the assistant is off: marked unavailable, never greyed out of reach. */}
           <ul className="pb-questions" data-testid="assistant-questions" aria-label="Questions">
-            {QUESTIONS.map((q) => (
+            {OFFERED.map((q) => (
               <li key={q.id}>
                 <button
                   type="button"
@@ -154,7 +166,7 @@ export function AssistantsPage(): ReactNode {
         </Card>
         {asked !== null ? (
           <Card testId="assistant-answer">
-            <SectionHeader aside={<AiDraftBadge />}>
+            <SectionHeader aside={privateMode ? undefined : <AiDraftBadge />}>
               {QUESTIONS.find((q) => q.id === asked.id)?.text ?? 'Answer'}
             </SectionHeader>
             {asked.typed !== null ? (

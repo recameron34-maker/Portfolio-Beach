@@ -340,7 +340,13 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     // inside and no mark of what is left out, on this date or an earlier one.
     const keysOf = (body: unknown): string[] =>
       Object.keys((body as { exposure: Record<string, unknown> }).exposure).sort();
-    expect(keysOf(outside.body)).toEqual(['activePositions', 'base', 'dimensions', 'heldNav']);
+    expect(keysOf(outside.body)).toEqual([
+      'activePositions',
+      'base',
+      'dimensions',
+      'heldNav',
+      'withoutValue',
+    ]);
     expect(keysOf(outside.body)).toEqual(keysOf(inside.body));
     expect(JSON.stringify(outside.body)).not.toContain('partial');
     const earlier = await h

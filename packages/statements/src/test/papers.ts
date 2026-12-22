@@ -123,6 +123,19 @@ export async function pdfOf(...pages: PaperPage[]): Promise<PdfDocument> {
   return readPdf(writePdf({ pages }), { inflate: nodeInflate });
 }
 
+/**
+ * The pages with drawing operators set before what each of them draws: a turn of the whole sheet,
+ * a stamp across it. The writer itself draws only text that reads left to right.
+ */
+export async function pdfAfter(operators: string, ...pages: PaperPage[]): Promise<PdfDocument> {
+  const file = Array.from(writePdf({ pages }), (byte) => String.fromCharCode(byte)).join('');
+  const drawn = file.replaceAll('>>\nstream\n', `>>\nstream\n${operators}\n`);
+  return readPdf(
+    Uint8Array.from(drawn, (letter) => letter.charCodeAt(0)),
+    { inflate: nodeInflate },
+  );
+}
+
 /** A sheet from plain values: text as typed, a number given as `#1234.5`, a share as `%0.125`, a date as `@2026-06-30`. */
 export function gridOf(name: string, rows: readonly (readonly string[])[]): BookGrid {
   const cell = (value: string): BookCell => {

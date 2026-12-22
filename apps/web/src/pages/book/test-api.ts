@@ -976,6 +976,14 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     return out;
   };
 
+  /** The investment a figure names by its number, which says alone which one that is. */
+  const investmentOf = (kind: BookKind, values: BookValues): BookRecord | undefined => {
+    const number = values.investmentNumber ?? null;
+    return number === null || kind === 'holding'
+      ? undefined
+      : of('holding').find((one) => one.values.investmentNumber === number);
+  };
+
   const isSame = (field: BookField, a: string | null, b: string | null): boolean =>
     a === null || b === null ? a === b : FIGURES.has(field.type) ? D(a).eq(D(b)) : a === b;
 
@@ -1007,7 +1015,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           cell: null,
         });
     const before = onRecord(row.kind, values);
-    if (row.kind === 'statement' && onRecord('commitment', values) === undefined)
+    if (
+      row.kind === 'statement' &&
+      investmentOf(row.kind, values) === undefined &&
+      onRecord('commitment', values) === undefined
+    )
       all.push({
         code: 'no_commitment',
         severity: 'error',
@@ -1338,7 +1350,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       if (row.kind === 'commitment' && row.effect === 'new') open('commitment', row.title);
     }
     const contentHash = `hash-of-${body.fileName}`;
-    const before = [...files.values()].find((file) => file.contentHash === contentHash);
+    // Read another way it is another taking in: the newest is the one that is named.
+    const before = [...files.values()].filter((file) => file.contentHash === contentHash).at(-1);
     return {
       fileName: body.fileName,
       contentHash,
@@ -1388,7 +1401,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       source,
       fileName: reading.fileName,
       contentHash,
-      receivedAt: '2026-12-21T09:15:00.000Z',
+      // Each a minute after the one before.
+      receivedAt: new Date(Date.UTC(2026, 11, 21, 9, 15 + files.size)).toISOString(),
       receivedBy: 'Operations One',
       status: 'validated' as const,
       rows: reading.rows.map((row): BookRow => ({
@@ -1400,6 +1414,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       counts: reading.counts,
       findings: reading.findings,
       duplicate: false,
+      // A paper is kept as the document it is; a workbook is not.
+      ...(reading.fileName.endsWith('.pdf') ? { documentId: newId() } : {}),
     };
     refresh(file);
     files.set(source === 'book' ? key : file.id, file);
@@ -1481,12 +1497,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     };
     const values: BookValues = { ...before, ...body.values };
     const lacks = (key: string): boolean => (values[key] ?? null) === null;
-    // A number names an investment alone: the record of a figure says which one that is.
-    const number = values.investmentNumber ?? null;
-    const numbered =
-      number === null || body.kind === 'holding'
-        ? undefined
-        : of('holding').find((one) => one.values.investmentNumber === number);
+    const numbered = investmentOf(body.kind, values);
     for (const key of ['company', 'vehicle'])
       if (numbered !== undefined && lacks(key)) values[key] = numbered.values[key] ?? null;
     const errors = spec.fields

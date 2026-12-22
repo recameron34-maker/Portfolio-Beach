@@ -3,16 +3,16 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
-import type { Watchlist, WatchlistItem } from '@pb/contracts';
+import type { Watchlist, WatchlistItem, WatchlistPosition } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import { watchlistQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { WatchLimits } from '../../components/WatchLimits.js';
 import {
   Badge,
   Card,
   EmptyState,
   Field,
-  KeyValueTable,
   PageHeader,
   PageSkeleton,
   SectionHeader,
@@ -21,10 +21,11 @@ import {
   TabNav,
   Toolbar,
 } from '../../components/ui.js';
-import { formatDate, formatMultiple, formatPct, labelOf, plural } from '../../lib/format.js';
+import { formatDate, labelOf, plural } from '../../lib/format.js';
 import { watchFlagLabel } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../../lib/watch-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 
@@ -36,39 +37,15 @@ const SEVERITY_LABELS: Record<Severity, string> = {
   watch: 'Watch',
 };
 
-/** Readable names for the thresholds; an unknown one shows as it came. */
-const THRESHOLD_LABELS: Record<string, string> = {
-  netDebtToEbitdaMax: 'Net debt / EBITDA, maximum',
-  ebitdaYoYDeclinePct: 'EBITDA decline year on year',
-  markdownPct: 'Markdown against the prior Locked mark',
-  missingFinancialsDays: 'Without approved financials for',
-  maturityWithinMonths: 'Maturity within',
-};
-
-/** The decimals a plain decimal carries ("6.25" has two); null for any other spelling. */
-function decimalsOf(text: string): number | null {
-  const m = /^\d+(?:\.(\d+))?$/.exec(text);
-  return m === null ? null : (m[1]?.length ?? 0);
-}
-
 /**
- * A threshold in the reader's units, from the unit its name carries: a share as a percentage,
- * months and days as words, the leverage limit as a multiple. Any other value shows as recorded.
- * A limit is never rounded: the flags were tested against the value as configured, so 6.25 reads
- * "6.25x" and 0.1275 reads "12.75%". One decimal is the least shown ("6.0x", "15.0%").
+ * What raises a flag with no limit to set. With it, and with where a limit is tested at all, the
+ * page says everything a clean list was checked for.
  */
-function thresholdText(key: string, value: number | string): string {
-  const text = String(value);
-  const decimals = decimalsOf(text);
-  if (key.endsWith('Pct'))
-    return decimals === null ? text : formatPct(text, Math.max(1, decimals - 2));
-  if (key === 'netDebtToEbitdaMax')
-    return decimals === null ? text : decimals <= 1 ? formatMultiple(text) : `${text}x`;
-  const n = typeof value === 'number' ? value : Number.NaN;
-  if (Number.isInteger(n) && key.endsWith('Months')) return plural(n, 'month');
-  if (Number.isInteger(n) && key.endsWith('Days')) return plural(n, 'day');
-  return text;
-}
+const CHECKED_WITHOUT_A_LIMIT =
+  'Also flagged: no value on record or none left, payments missing from the record, EBITDA at or below zero, and for a loan a covenant breached or waived, a payment not current or a maturity passed.';
+
+/** A loan's quarters have no way in yet: the book turns them away with the same words (is_loan). */
+const LOAN = 'deal_type.private_credit';
 
 const needsAction = (item: WatchlistItem): boolean => item.flags.some((f) => f.severity === 'bad');
 
@@ -76,7 +53,7 @@ function isSeverity(value: string): value is Severity {
   return value === 'all' || value === 'bad' || value === 'watch';
 }
 
-function PositionCell({ item }: { item: WatchlistItem }): ReactNode {
+function PositionCell({ item }: { item: WatchlistPosition }): ReactNode {
   return (
     <>
       <Link to="/portfolio/$id" params={{ id: item.investmentId }}>
@@ -150,89 +127,148 @@ function FlaggedTable({ items }: { items: WatchlistItem[] }): ReactNode {
   );
 }
 
+/**
+ * The positions that owe the figures of their company or loan and have given none since entry,
+ * flagged for something else or not. No figure is late there that was ever on record, so it is no
+ * flag; and nobody could look at what they report, so they are named.
+ */
+function WithoutFigures({ list }: { list: Watchlist }): ReactNode {
+  const { withoutFigures: positions, counts, due } = list;
+  const flagged = positions.length - counts.unknown;
+  const loans = positions.filter((p) => p.dealType === LOAN).length;
+  return (
+    <Card>
+      <SectionHeader
+        aside={`${plural(positions.length, 'position')}${flagged > 0 ? `, ${flagged} of them flagged above` : ''}`}
+      >
+        Positions without figures
+      </SectionHeader>
+      <TableWrap label="Positions without figures">
+        <table className="pb-table" aria-label="Positions without figures">
+          <thead>
+            <tr>
+              <th>Position</th>
+            </tr>
+          </thead>
+          <tbody>
+            {positions.map((p) => (
+              <tr key={p.investmentId}>
+                <td>
+                  <PositionCell item={p} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      <p className="pb-meta">
+        No quarter since entry is on record here, so what these companies report could not be
+        checked. The figures due now are those for {formatDate(due.financials.quarterEnd)}.
+        {loans > 0 ? ' The quarters of a loan cannot be put in from a file or a form yet.' : ''}
+      </p>
+      {loans < positions.length ? <AddFilesLine purpose="with their quarters" /> : null}
+    </Card>
+  );
+}
+
 function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
   const [severity, setSeverity] = useState<Severity>('all');
   const shown =
     severity === 'all'
       ? data.items
       : data.items.filter((i) => (severity === 'bad' ? needsAction(i) : !needsAction(i)));
-  const total = data.items.length + data.counts.clear;
+  const checked = checkedCount(data);
+  const { bad, watch, clear, unknown } = data.counts;
+  const none = data.items.length === 0;
+  const outOf = none
+    ? `None of ${plural(checked, 'position')}`
+    : `${shown.length} of ${data.items.length} flagged`;
   return (
     <>
+      {/* How many positions were looked at comes first: the counts after it add up to it. Under a
+          zero the words say that there is none: what a tile counts would read as found. */}
       <div ref={balanceTiles} className="pb-tiles" data-testid="watchlist-tiles">
         <StatTile
+          label="Positions checked"
+          value={String(checked)}
+          hint={`Held on ${formatDate(data.asOf)}`}
+        />
+        <StatTile
           label="Needs action"
-          value={String(data.counts.bad)}
-          hint="At least one flag needs action"
-          tone={data.counts.bad > 0 ? 'bad' : undefined}
+          value={String(bad)}
+          hint={bad > 0 ? 'At least one flag needs action' : 'No position needs action'}
+          tone={bad > 0 ? 'bad' : undefined}
         />
         <StatTile
           label="Watch"
-          value={String(data.counts.watch)}
-          hint="Watch-level flags only"
-          tone={data.counts.watch > 0 ? 'watch' : undefined}
+          value={String(watch)}
+          hint={watch > 0 ? 'Watch-level flags only' : 'No position at watch level'}
+          tone={watch > 0 ? 'watch' : undefined}
         />
-        <StatTile label="Clear" value={String(data.counts.clear)} hint="No flags" tone="good" />
-        {/* The hint is the only place the page says how many active positions were tested. */}
         <StatTile
-          label="Flagged positions"
-          value={String(data.items.length)}
-          hint={`of ${plural(total, 'active position')}`}
+          label="Clear"
+          value={String(clear)}
+          hint={clear === 0 && checked > 0 ? 'No position is clear' : 'No flags'}
+          tone={clear > 0 ? 'good' : undefined}
         />
+        {unknown > 0 ? (
+          <StatTile
+            label="No figures"
+            value={String(unknown)}
+            hint="No flags, and no quarterly figures to check"
+          />
+        ) : null}
       </div>
       <Card>
-        <SectionHeader aside={`${shown.length} of ${data.items.length} flagged`}>
-          Flagged positions
-        </SectionHeader>
-        <Toolbar>
-          <Field>
-            <Label htmlFor="watchlist-severity">Severity</Label>
-            <Dropdown
-              id="watchlist-severity"
-              value={SEVERITY_LABELS[severity]}
-              selectedOptions={[severity]}
-              onOptionSelect={(_e, d) => {
-                if (d.optionValue !== undefined && isSeverity(d.optionValue)) {
-                  setSeverity(d.optionValue);
-                }
-              }}
-            >
-              {(Object.keys(SEVERITY_LABELS) as Severity[]).map((key) => (
-                <Option key={key} value={key}>
-                  {SEVERITY_LABELS[key]}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
-        </Toolbar>
-        {data.items.length === 0 ? (
+        <SectionHeader aside={checked === 0 ? undefined : outOf}>Flagged positions</SectionHeader>
+        {none ? (
           <>
-            <EmptyState
-              title="Nothing flagged"
-              detail="No active position breaches a monitoring threshold."
-            />
-            {total === 0 ? <AddFilesLine without={POSITIONS} /> : null}
+            <EmptyState title={cleanTitle(data)} detail={cleanWords(data, true)} />
+            {checked === 0 ? <AddFilesLine without={POSITIONS} /> : null}
           </>
-        ) : shown.length === 0 ? (
-          <EmptyState
-            title="Nothing at this severity"
-            detail="Choose another severity to see the other flagged positions."
-          />
         ) : (
-          <FlaggedTable items={shown} />
+          <>
+            <Toolbar>
+              <Field>
+                <Label htmlFor="watchlist-severity">Severity</Label>
+                <Dropdown
+                  id="watchlist-severity"
+                  value={SEVERITY_LABELS[severity]}
+                  selectedOptions={[severity]}
+                  onOptionSelect={(_e, d) => {
+                    if (d.optionValue !== undefined && isSeverity(d.optionValue)) {
+                      setSeverity(d.optionValue);
+                    }
+                  }}
+                >
+                  {(Object.keys(SEVERITY_LABELS) as Severity[]).map((key) => (
+                    <Option key={key} value={key}>
+                      {SEVERITY_LABELS[key]}
+                    </Option>
+                  ))}
+                </Dropdown>
+              </Field>
+            </Toolbar>
+            {shown.length === 0 ? (
+              <EmptyState
+                title="Nothing at this severity"
+                detail="Choose another severity to see the other flagged positions."
+              />
+            ) : (
+              <FlaggedTable items={shown} />
+            )}
+          </>
         )}
       </Card>
       <Card>
         <SectionHeader>Monitoring thresholds</SectionHeader>
-        <KeyValueTable
-          label="Monitoring thresholds"
-          rows={Object.entries(data.thresholds).map(([key, value]) => ({
-            label: THRESHOLD_LABELS[key] ?? key,
-            value: thresholdText(key, value),
-          }))}
-        />
-        <p className="pb-meta">Each flag above names the limit it was tested against.</p>
+        <WatchLimits list={data} />
+        <p className="pb-meta">
+          {none ? '' : 'Each flag above names the limit it was tested against. '}
+          {WHERE_ON_RECORD} {CHECKED_WITHOUT_A_LIMIT}
+        </p>
       </Card>
+      {data.withoutFigures.length > 0 ? <WithoutFigures list={data} /> : null}
     </>
   );
 }

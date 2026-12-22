@@ -1,6 +1,8 @@
 import { and, eq, notInArray, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
+import type { Tx } from '@pb/db';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { NOT_STATED, namedSponsor } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
@@ -28,6 +30,12 @@ const lp = schema.lpCommitment;
 const h = schema.fundHolding;
 const ct = schema.contact;
 const o = schema.opportunity;
+
+/** Leaves out a company the reader may not know is held, in whatever list it is named. */
+async function mayBeNamed(tx: Tx): Promise<SQL | undefined> {
+  const hidden = [...(await companiesPastWalls(tx))];
+  return hidden.length === 0 ? undefined : notInArray(c.id, hidden);
+}
 
 export const PARTY_RECORDS = {
   vehicle: async (tx, ask) => {
@@ -102,7 +110,6 @@ export const PARTY_RECORDS = {
       string | null
     >`(select string_agg(a.alias, '; ' order by a.alias) from core.company_alias a where a.portfolio_company_id = ${sql.raw('"core"."portfolio_company"."id"')})`;
     const list = ask({ sort: sql`lower(${c.name})`, id: c.id, names: [c.name, alsoKnownAs] });
-    const hidden = [...(await companiesPastWalls(tx))];
     const rows = await tx
       .select({
         id: c.id,
@@ -119,7 +126,7 @@ export const PARTY_RECORDS = {
         and(
           list.where,
           sql`${c.description} is distinct from ${FUND_STAND_IN_DESCRIPTION}`,
-          hidden.length === 0 ? undefined : notInArray(c.id, hidden),
+          await mayBeNamed(tx),
         ),
       )
       .orderBy(...list.orderBy)
@@ -187,7 +194,7 @@ export const PARTY_RECORDS = {
       .innerJoin(f, eq(f.id, h.sponsorFundId))
       .innerJoin(c, eq(c.id, h.portfolioCompanyId))
       .innerJoin(s, eq(s.id, f.sponsorId))
-      .where(list.where)
+      .where(and(list.where, await mayBeNamed(tx)))
       .orderBy(...list.orderBy)
       .limit(list.limit);
     return rows.map((row) => rowOf(row, (g) => ({ ...g, sponsor: namedSponsor(g.sponsor) })));

@@ -1,7 +1,7 @@
 {
   "id": "54_value_and_cash_on_one_date",
   "function": "position_on_date",
-  "note": "A position's value and its cash on one date, by hand (docs/08 section 2, Value on a date, worked examples 1 to 4). Every position but one pays in 10,000,000.00 on 2021-09-30, 730 days before 2023-09-30, so a mark of 14,400,000.00 at 2023-09-30 is an IRR of exactly 20% ((1 + r)^2 = 1.44). received_since: 2,400,000.00 comes back on 2023-11-15; the value falls to 12,000,000.00 and MOIC (1.44) and IRR (20%) do not move; a day before the mark the June mark of 13,000,000.00 counts (638 days, 1.3^(365/638) - 1); a Draft never counts. paid_in_since: a call of 5,000,000.00 after the mark is held at what was paid (19,400,000.00, 1.2933333333) and a fee after it waits for the next mark. on_the_day: a mark holds the flows of its own date. fee_before: a fee is in the IRR and in no multiple (14,544,000 / 10,100,000 = 1.44; MOIC 1.4544). every_kind: interest 100,000, principal 200,000, recallable 300,000 and a distribution of 400,000 are received since (1,000,000), an expense is in neither, a call of 600,000 is paid in since: 14,400,000 + 600,000 - 1,000,000 = 14,000,000.00, MOIC 15,000,000 / 10,600,000. used_up: 14,400,000.00 received against a mark of 14,000,000.00 leaves no value below zero: 0, the mark used up, and the IRR over the cash alone, 20% over 730 days, the same on every later day. exactly_used: as much as the mark is 0 and not used up. written_off: a mark of zero has no IRR (every flow paid out), and 100,000.00 recovered 730 days on gives (1 + r)^2 = 0.01, -90%. marked_at_closing: a mark of 10,000,000.00 dated five days before the first contribution was given for it, so it is counted from 2023-10-05 and only the later call of 2,000,000.00 is added; before that payment nothing is on record that was paid in, so there is no multiple and no IRR (payments_missing, section 18). zero_before_payment: a mark of zero before the first contribution holds nothing, so the payment is added. paid_on_day_30: 30 days after the mark is the last day on which the first payment is the one it was given for. history_part_way: 31 days after it is not, so the payments the mark rests on are not on record: the 2,000,000.00 is added to the value, and neither invested nor a multiple of it is worked out (section 18). received_before: money that came back before the mark says the same, however soon the first contribution on record follows. With every flow and the value on one date there is no IRR (insufficient_flows). not_marked: a Draft and a mark dated after the date are no value. realized: nothing is held, whatever the last mark said. two_versions: of two Locked marks on one date the first listed counts. next_mark: the next mark holds the cash before it, and its IRR is solved by bisection over -10,000,000.00, 2,400,000.00 at 776 days and 12,600,000.00 at 822 days. Pools: every position with an IRR of 20% on its own dates pools to 20%, whatever the dates of the marks: the net present value of each at 20% is zero, so theirs together is. One position with no mark leaves the pool with no value, and a pool of one is the position.",
+  "note": "A position's value and its cash on one date, by hand (docs/08 section 2, Value on a date, worked examples 1 to 4). Every position but one pays in 10,000,000.00 on 2021-09-30, 730 days before 2023-09-30, so a mark of 14,400,000.00 at 2023-09-30 is an IRR of exactly 20% ((1 + r)^2 = 1.44). received_since: 2,400,000.00 comes back on 2023-11-15; the value falls to 12,000,000.00 and MOIC (1.44) and IRR (20%) do not move; a day before the mark the June mark of 13,000,000.00 counts (638 days, 1.3^(365/638) - 1); a Draft never counts. paid_in_since: a call of 5,000,000.00 after the mark is held at what was paid (19,400,000.00, 1.2933333333) and a fee after it waits for the next mark. on_the_day: a mark holds the flows of its own date. fee_before: a fee is in the IRR and in no multiple (14,544,000 / 10,100,000 = 1.44; MOIC 1.4544). every_kind: interest 100,000, principal 200,000, recallable 300,000 and a distribution of 400,000 are received since (1,000,000), an expense is in neither, a call of 600,000 is paid in since: 14,400,000 + 600,000 - 1,000,000 = 14,000,000.00, MOIC 15,000,000 / 10,600,000. used_up: 14,400,000.00 received against a mark of 14,000,000.00 leaves no value below zero: 0, the mark used up, and the IRR over the cash alone, 20% over 730 days, the same on every later day. exactly_used: as much as the mark is 0 and not used up. written_off: a mark of zero has no IRR (every flow paid out), and 100,000.00 recovered 730 days on gives (1 + r)^2 = 0.01, -90%. marked_at_closing: a mark of 10,000,000.00 dated five days before the first contribution was given for it, so it is counted from 2023-10-05 and only the later call of 2,000,000.00 is added; before that payment nothing is on record that was paid in, so there is no multiple and no IRR (payments_missing, section 18). line_of_zero: money back of 0.00 and a contribution of 0.00 on record before that payment moved nothing, so the first payment is still the one of 2023-10-05, the mark was given for it and every payment is of one day. zero_before_payment: a mark of zero before the first contribution holds nothing, so the payment is added. paid_on_day_30: 30 days after the mark is the last day on which the first payment is the one it was given for. history_part_way: 31 days after it is not, so the payments the mark rests on are not on record: the 2,000,000.00 is added to the value, and neither invested nor a multiple of it is worked out (section 18). received_before: money that came back before the mark says the same, however soon the first contribution on record follows. With every flow and the value on one date there is no IRR (insufficient_flows). not_marked: a Draft and a mark dated after the date are no value. realized: nothing is held, whatever the last mark said. two_versions: of two Locked marks on one date the first listed counts. next_mark: the next mark holds the cash before it, and its IRR is solved by bisection over -10,000,000.00, 2,400,000.00 at 776 days and 12,600,000.00 at 822 days. Pools: every position with an IRR of 20% on its own dates pools to 20%, whatever the dates of the marks: the net present value of each at 20% is zero, so theirs together is. One position with no mark leaves the pool with no value, and a pool of one is the position.",
   "tolerance": "0",
   "input": {
     "positions": {
@@ -441,6 +441,33 @@
             "fairValue": "14400000.00"
           }
         ]
+      },
+      "line_of_zero": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-08-15",
+            "kind": "distribution",
+            "amount": "0.00"
+          },
+          {
+            "date": "2023-08-20",
+            "kind": "contribution",
+            "amount": "-0.00"
+          },
+          {
+            "date": "2023-10-05",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "10000000.00"
+          }
+        ]
       }
     },
     "cases": [
@@ -510,6 +537,10 @@
       },
       {
         "position": "marked_at_closing",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "line_of_zero",
         "asOf": "2023-12-22"
       },
       {
@@ -914,6 +945,26 @@
           "date": "2023-09-30",
           "countedFrom": "2023-10-05",
           "paidInSince": "2000000",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "10000000",
+        "dpi": "0",
+        "rvpi": "1",
+        "tvpi": "1",
+        "grossMoic": "1",
+        "grossIrr": null,
+        "irrFlag": "insufficient_flows",
+        "reported": {
+          "amount": "10000000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-10-05",
+          "paidInSince": "0",
           "receivedSince": "0",
           "usedUp": false
         }

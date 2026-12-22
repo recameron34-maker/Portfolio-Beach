@@ -83,6 +83,39 @@ describe('focusOf', () => {
   });
 });
 
+describe('a person who works every desk', () => {
+  const EVERY_DESK = ['operations', 'deal_team', 'investor_relations'];
+  const { holds, focus: whole } = ROLE_FOCUS.everyDesk;
+
+  it('has the whole portfolio in focus, whatever else they hold', () => {
+    expect([...holds].sort()).toEqual([...EVERY_DESK].sort());
+    for (const roles of [EVERY_DESK, [...EVERY_DESK, 'approver', 'platform_admin', 'auditor']]) {
+      const focus = focusOf(roles);
+      expect(focus?.area).toBe('Portfolio team');
+      expect(focus?.does).toBe(whole.does);
+      expect(focus?.work).toEqual(whole.work);
+    }
+    // One desk less and the first configured role leads, as for everyone.
+    expect(focusOf(['operations', 'deal_team'])?.area).toBe('Operations');
+    expect(focusOf(['deal_team', 'approver'])?.area).toBe('Approvals');
+  });
+
+  it('starts with the figures, then what needs attention, and keeps every section', () => {
+    expect(whole.home[0]).toBe('tiles');
+    expect([...whole.home].sort()).toEqual([...HOME_SECTIONS].sort());
+  });
+
+  it('names only pages that exist, each once', () => {
+    const navigable = new Set(EVERY_LINK.map((item) => item.to));
+    for (const to of whole.nav) expect(navigable.has(to), to).toBe(true);
+    for (const link of whole.work) expect(KNOWN_PATHS.has(link.to), link.to).toBe(true);
+    expect(new Set(whole.nav).size).toBe(whole.nav.length);
+    expect(new Set(whole.work.map((link) => link.to)).size).toBe(whole.work.length);
+    expect(whole.work[0]?.to).toBe('/data/add');
+    for (const link of whole.work) expect(link.what, link.label).not.toMatch(/\.$/);
+  });
+});
+
 describe('navFor', () => {
   const paths = (links: { to: string }[]): string[] => links.map((link) => link.to);
 

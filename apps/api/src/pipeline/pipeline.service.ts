@@ -42,16 +42,18 @@ import { systemStep } from '../common/system-step.js';
 import { ADAPTERS, CLOSING_CHECKLIST, DEFINITIONS, DILIGENCE_TEMPLATES } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
-import type { AuditEntry } from '../db/db.service.js';
+import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import {
   allocationsOf,
   loadAllocationRows,
   loadAllocationTotals,
+  loadVehicleShares,
   replaceAllocations,
 } from './allocations.js';
-import { convertToInvestment } from './convert.js';
-import { fitFlagFloorsOf, fitOf, fitThresholdsOf, loadFitBook, loadOpportunityFit } from './fit.js';
+import { convertDeal } from './convert.js';
 import type { Conversion } from './convert.js';
+import { loadDealPositions, loadFundCommitmentGate } from './deal-positions.js';
+import { fitFlagFloorsOf, fitOf, fitThresholdsOf, loadFitBook, loadOpportunityFit } from './fit.js';
 import { createTask, createTemplateTasks, diligenceGate, taskCommand } from './diligence.js';
 import { icConditionTaskConfigOf, latestDecisionApproved, recordDecision } from './ic.js';
 import { openOpportunities } from './open.js';
@@ -81,9 +83,11 @@ import type { LockedOpportunity } from './rows.js';
  * stage history row and audits the change with the stage before and after. Advancing Approved to
  * Closing opens the closing record (docs/18 section 12) with the checklist from config, or, for a
  * deal that was passed and reopened, rewrites the record it had and returns it to Open so
- * operations confirm again; advancing Closing to Closed converts the deal into a position with the
- * data captured once and the opportunity's walls carried to it (convert.ts). Anything the caller
- * cannot see is 404 (row-level security carries the opportunity wall).
+ * operations confirm again; advancing Closing to Closed converts the deal into a position for each
+ * vehicle that took part, with the data captured once and the opportunity's walls carried to each
+ * (convert.ts). A deal into a fund must be able to become its commitments before its closing opens
+ * and when it closes (deal-positions.ts). Anything the caller cannot see is 404 (row-level security
+ * carries the opportunity wall).
  */
 
 export type OpportunityListOptions = z.infer<typeof opportunityListQuery>;
@@ -295,6 +299,11 @@ export class PipelineService {
       });
       if (!result.ok) throw workflowProblem(result);
       const to = result.to;
+      if (body.command === 'advance') {
+        const fund = await loadFundCommitmentGate(tx, locked);
+        if (fund?.ok === false)
+          throw new ProblemError(422, 'workflow-precondition', fund.reason ?? '');
+      }
 
       const patch: Partial<typeof opp.$inferInsert> = { stage: to };
       const details: Record<string, unknown> = { stage: { before: from, after: to } };
@@ -328,8 +337,12 @@ export class PipelineService {
         if (closing?.summary.state !== 'OpsConfirmed')
           throw new ProblemError(422, 'workflow-precondition', CLOSING_NOT_CONFIRMED_REFUSAL);
         const created = await this.convert(tx, audit, locked, closing);
-        patch.investmentId = created.investmentId;
-        details.created = created;
+        patch.investmentId = created.lead.investmentId;
+        details.created = {
+          ...created.lead,
+          entryDate: created.entryDate,
+          positions: created.positions,
+        };
       }
       if (to === 'Diligence')
         details.diligenceTasksCreated = await createTemplateTasks(
@@ -452,6 +465,7 @@ export class PipelineService {
       diligence: gate,
       icDecision: { ok: icApproved },
       closing: closingGateOf(closing),
+      fundCommitment: await loadFundCommitmentGate(tx, row),
     };
     return {
       ...toOpportunityRow(row, this.adapters.clock.today()),
@@ -464,6 +478,7 @@ export class PipelineService {
       allocationTotals: totalsForReader(totals, allocations.length),
       closing: closing?.summary ?? null,
       gates,
+      positions: await loadDealPositions(tx, row),
     };
   }
 
@@ -606,13 +621,14 @@ export class PipelineService {
   }
 
   /**
-   * Closing > Closed: the closing is locked so a close-date change cannot slip in, the position is
-   * created from the deal as captured, and the closing, its legal terms and the allocation lines
-   * are stamped with the position so they follow it (M22).
+   * Closing > Closed: the closing is locked so a close-date change cannot slip in, the positions
+   * are created from the deal as captured, the closing and its legal terms are stamped with the
+   * largest and every allocation line with its own vehicle's, so they follow it (M22). The line of
+   * a vehicle that received nothing names no position.
    */
   private async convert(
     tx: Tx,
-    audit: (entry: AuditEntry) => Promise<void>,
+    audit: AuditWriter,
     locked: LockedOpportunity,
     view: ClosingView,
   ): Promise<Conversion> {
@@ -630,29 +646,31 @@ export class PipelineService {
     )[0];
     if (lockedClosing?.state !== 'OpsConfirmed')
       throw new ProblemError(422, 'workflow-precondition', CLOSING_NOT_CONFIRMED_REFUSAL);
-    const created = await convertToInvestment(
+    const created = await convertDeal(
       tx,
       audit,
       locked,
-      {
-        id: lockedClosing.id,
-        closeDate: lockedClosing.closeDate,
-        currency: lockedClosing.currency,
-      },
-      view.allocations,
+      lockedClosing,
+      await loadVehicleShares(tx, eq(schema.allocation.opportunityId, locked.id)),
     );
     await tx
       .update(closingTable)
-      .set({ investmentId: created.investmentId })
+      .set({ investmentId: created.lead.investmentId })
       .where(eq(closingTable.id, lockedClosing.id));
     await tx
       .update(schema.legalTerm)
-      .set({ investmentId: created.investmentId })
+      .set({ investmentId: created.lead.investmentId })
       .where(eq(schema.legalTerm.closingId, lockedClosing.id));
-    await tx
-      .update(schema.allocation)
-      .set({ investmentId: created.investmentId })
-      .where(eq(schema.allocation.opportunityId, locked.id));
+    for (const { investmentId, vehicleId } of created.positions)
+      await tx
+        .update(schema.allocation)
+        .set({ investmentId })
+        .where(
+          and(
+            eq(schema.allocation.opportunityId, locked.id),
+            eq(schema.allocation.vehicleId, vehicleId),
+          ),
+        );
     return created;
   }
 }

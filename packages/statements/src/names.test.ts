@@ -6,7 +6,7 @@ import { paperOfPdf } from './paper.js';
 import { sheetOf } from './sheet.js';
 import type { PaperKind } from './figures.js';
 import { stripsOf } from './strips.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { center, left, page, pdfOf, right } from './test/papers.js';
 import type { Page } from './test/papers.js';
 import { PAY_TO } from './test/pay-to.js';
 import { ACCOUNT_WORDS } from './vocabulary.js';
@@ -44,6 +44,65 @@ describe('the names on a paper', () => {
       'investor: Sample Beach Co-Invest I, L.P. (Limited Partner Sample Beach Co-Invest I, L.P.)',
       'manager: Example Growth GP III, LLC (General Partner: Example Growth GP III, LLC)',
     ]);
+  });
+
+  it('takes no words over a column for the end of the name above them', async () => {
+    const stops = [left(60), right(290), right(390), right(480), right(570)];
+    const small = { size: 8 };
+    expect(
+      await names((p) => {
+        for (const line of [
+          'Example Ridge Buyout Fund V, LP',
+          'Statement of Capital Account',
+          'Q4 2025',
+          '(USD in millions)',
+          'Partner: Sample Beach Fund of Funds II, L.P.',
+        ])
+          p.rowAt([center(306)], [line], small);
+        p.rowAt([center(320), center(510)], ["Investor's share", 'All partners'], small);
+        p.rowAt(stops, ['', 'This quarter', 'Year to date', 'This quarter', 'Year to date'], small);
+        p.rowAt(stops, ['Beginning NAV', '$9.4', '$8.9', '$188.0', '$178.0'], small);
+        p.rowAt(stops, ['Paid-in capital', '0.7', '1.3', '14.0', '26.0'], small);
+        p.rowAt(stops, ['Net investment gain', '0.4', '0.3', '8.0', '6.0'], small);
+        p.rowAt(stops, ['Ending NAV', '$10.5', '$10.5', '$210.0', '$210.0'], small);
+      }),
+    ).toEqual([
+      'fund: Example Ridge Buyout Fund V, LP (Example Ridge Buyout Fund V, LP)',
+      'investor: Sample Beach Fund of Funds II, L.P. (Partner: Sample Beach Fund of Funds II, L.P.)',
+    ]);
+  });
+
+  it('takes the words of a title for nobody\u2019s name', async () => {
+    for (const title of ['Investor Capital Account Statement', 'Limited Partner Statement'])
+      expect(
+        await names((p) => {
+          p.text('Example Ridge Buyout Fund V, LP');
+          p.text(title);
+          p.text('Prepared for: Sample Beach Co-Invest I, L.P.');
+        }),
+      ).toEqual([
+        'fund: Example Ridge Buyout Fund V, LP (Example Ridge Buyout Fund V, LP)',
+        'investor: Sample Beach Co-Invest I, L.P. (Prepared for: Sample Beach Co-Invest I, L.P.)',
+      ]);
+  });
+
+  it('keeps the end of a fund\u2019s name out of the title under it', async () => {
+    for (const lines of [
+      ['Example Ridge Buyout Fund V, LP', 'Statement of Capital Account'],
+      ['Example Ridge Buyout Fund V, LP Statement of Capital Account'],
+      ['Example Ridge Buyout Fund V LP - Statement of Account'],
+    ])
+      expect(
+        (
+          await names((p) => {
+            for (const line of lines) p.text(line);
+            p.text('Investor: Sample Beach Co-Invest I, L.P.');
+          })
+        ).map((name) => name.replace(/ \(.*/, '')),
+      ).toEqual([
+        `fund: ${(lines[0] ?? '').replace(/(LP).*/, '$1')}`,
+        'investor: Sample Beach Co-Invest I, L.P.',
+      ]);
   });
 
   it('cuts off what stands behind a name', async () => {
@@ -276,6 +335,31 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('names nobody from the headings of two columns', async () => {
+    expect(
+      await names((p) => {
+        p.stops([left(72), right(440), right(540)]);
+        p.row('', 'Partnership', "LP's share");
+        p.row('Beginning NAV', '955.0', '19.1');
+        p.row('', 'Fund', "Investor's share");
+        p.row('Ending NAV', '980.0', '19.6');
+      }),
+    ).toEqual([]);
+  });
+
+  it('names no company from the headings of a list of them', async () => {
+    expect(
+      await names((p) => {
+        p.text('Quarterly Report');
+        p.stops([left(72), left(240), right(440), right(540)]);
+        p.row('Company', 'Country', 'Cost', 'Fair value');
+        p.row('Trial Cedar Holdings', 'Spain', '61.2', '94.8');
+        p.row('Example Fern Clinics', 'Austria', '55.4', '71.9');
+        p.row('Total', null, '116.6', '166.7');
+      }),
+    ).toEqual([]);
+  });
+
   it('names nobody from a greeting to everybody', async () => {
     expect(
       await names((p) => {
@@ -316,6 +400,26 @@ describe('the names on a paper', () => {
         'capital_call',
       ),
     ).toEqual(['company: Trial Cedar Holdings (Investment Trial Cedar Holdings)']);
+  });
+
+  it.each([
+    'Summary financials',
+    'Operating results',
+    'Financial highlights',
+    'Key performance metrics',
+    'Capitalisation and leverage',
+    'Management discussion and analysis',
+    'Trading update',
+  ])('takes the heading "%s" for nobody\u2019s name', async (heading) => {
+    expect(
+      await names((p) => {
+        p.text('Trial Cedar Holdings, Inc.');
+        p.text('Quarterly Report');
+        p.text('March 31, 2026');
+        p.text(heading);
+        p.row('LTM revenue', '275,919,800');
+      }, 'company_report'),
+    ).toEqual(['company?: Trial Cedar Holdings, Inc. (Trial Cedar Holdings, Inc.)']);
   });
 
   it('never takes a name from the lines that say where to pay', async () => {

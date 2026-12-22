@@ -49,6 +49,8 @@ const sorted = (
     leaveOut: new Set(options.leaveOut ?? []),
     known: (party, name) => party === 'vehicle' && (options.vehicles ?? []).includes(name),
     answer: null,
+    upTo: null,
+    day: null,
     context,
     plain: false,
     exactOf: (row, column) => {

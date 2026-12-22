@@ -1,6 +1,9 @@
+import { figureUnder } from './dated.js';
 import type { PaperKind } from './figures.js';
+import { scopeOf } from './headings.js';
 import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
+import { isBareTitle } from './kind.js';
 import type { Title } from './kind.js';
 import { paragraphsOf } from './prose.js';
 import { quoteOf, shortened } from './quotes.js';
@@ -10,6 +13,7 @@ import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
+import { isSetOver } from './headings.js';
 import type { Concept } from './vocabulary.js';
 import { plainWords } from './words.js';
 
@@ -159,9 +163,14 @@ export function namesOf(input: NamesInput): PaperNames {
     ...inTitle(input),
   ])
     put(role, named(name, found, null));
-  // The rows of a fund's report are its companies, and nobody the report is made for.
+  // The rows of a fund's report are its companies or its manager's funds, and nobody it is made for.
   const about =
-    input.kind === 'fund_report' ? strips.filter(({ owner }) => owner === 'ours') : strips;
+    input.kind === 'fund_report'
+      ? strips.filter(
+          ({ owner, facts }) =>
+            owner === 'ours' && facts.some(({ across, scope }) => !across || scope === 'ours'),
+        )
+      : strips;
   const account = accountOf(about);
   if (account !== null) put('investor', account);
   const company = isNotice(input) ? movedBy(lines, input) : null;
@@ -230,6 +239,21 @@ const FIELD_WORDS = new Set(
     'country region geography currency domicile stage security instrument cost value fair invested'
   ).split(' '),
 );
+/** Words the headings inside a report are made of: "Financial highlights", "Trading update". */
+const HEADING_WORDS = new Set([
+  ...FIELD_WORDS,
+  ...(
+    'financial result operating operation operational performance highlight key metric kpi ' +
+    'capitalization capitalisation capital structure leverage valuation commentary update review ' +
+    'outlook trading business executive management discussion and analysis income balance sheet ' +
+    'cash flow selected consolidated unaudited audited portfolio market data figure statistic ' +
+    'dashboard snapshot glance return covenant liquidity debt strategy table content introduction ' +
+    'appendix disclaimer confidential strictly private presentation quarterly monthly annual ' +
+    'letter month asset liability profit loss revenue sale earning margin ebitda bridge financing ' +
+    'recent event development activity note other additional supplemental schedule comparison ' +
+    'budget actual plan variance historical condensed main our your to'
+  ).split(' '),
+]);
 /** "For Capital Calls to Finance Purchases": what money is for, in capitals or not. */
 const PURPOSE = /^(?:for|to|by|from|with|used|per|see|pursuant|due|under) /i;
 const ADDRESS =
@@ -240,13 +264,14 @@ function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
   const name = cutEnd(text.slice(0, Math.min(...cuts.filter((at) => at !== undefined))), BREAKS);
   if (name.length < 2 || name.length > 100 || name.split(' ').length > 14) return null;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(name) || !/\p{Lu}/u.test(name)) return null;
-  if (EVERYBODY.test(name) || ADDRESS.test(name)) return null;
+  if (EVERYBODY.test(name) || ADDRESS.test(name) || isBareTitle(name)) return null;
   if (PURPOSE.test(name) && !FORMS.has(wordsOf(name).at(-1) ?? '')) return null;
-  if (plainWords(name).every((word) => FIELD_WORDS.has(word))) return null;
+  if (plainWords(name).every((word) => HEADING_WORDS.has(word))) return null;
   const said = label(name);
   // A date, a period, a unit and the name of a figure are no names of anybody.
   if (said.name !== null || said.asOf !== null || said.note !== null) return null;
-  return said.when !== null || said.scope !== null || said.total ? null : name;
+  const isOwner = said.scope !== null || scopeOf(name) !== null;
+  return said.when !== null || isOwner || said.total ? null : name;
 }
 
 /** What parts a name from what stands beside it. */
@@ -353,7 +378,7 @@ function placeOf(text: string, words: string, from: number): { from: number; end
 
 // Said by a label.
 
-/** One label with a name for each of several investors, as a file with a page for each has it. */
+/** One label with a name for each of several investors, in one account or on pages nothing parts. */
 function severalInvestors(labels: readonly NameFound[]): ReadFigure | null {
   const [first, ...others] = labels.filter(({ role }) => role === 'investor');
   const plain = (name: string): string => plainWords(name).join(' ');
@@ -387,6 +412,7 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
       if (role === undefined || endsNameAbove(lines[index - 1], piece)) return [];
       const rest = piece.text.slice(run === null ? colon + 1 : run.length).trim();
       const inside = (run !== null || colon !== -1) && rest !== '';
+      if (!inside && areHeadings(lines, index, pieces.slice(place, place + 2))) return [];
       const next = pieces[place + 1];
       const beside = inside ? rest : next?.amount === null ? next.text : null;
       const start = { index, piece: inside ? piece : (next ?? piece), behind: inside };
@@ -405,6 +431,17 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
     });
   });
 }
+
+/** "Fund" set over a column of figures and our own name over the next one: no field and its answer. */
+const areHeadings = (
+  lines: readonly ReadLine[],
+  index: number,
+  pieces: readonly Piece[],
+): boolean =>
+  pieces.every((piece) => {
+    const figure = figureUnder(lines, index, piece);
+    return figure !== null && isSetOver(piece, figure);
+  });
 
 /** "Example Growth Partners III," with its "L.P." on the next line, or "III, L.P.": it labels nothing. */
 const endsNameAbove = (above: ReadLine | undefined, { left, right, text }: Piece): boolean =>
@@ -492,7 +529,8 @@ function atTheEnd(lines: readonly ReadLine[], { sheet }: NamesInput): NameFound[
 // Said by what the money is for.
 
 const ROWS = {
-  capital_call: /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? /i,
+  capital_call:
+    /^(?:(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)?|(?:acquisition|purchase) of) /i,
   distribution:
     /^(?:less:? )?(?:(?:cash )?distributions? (?:of (?:sale |exit )?proceeds )?from|(?:sale |exit )?proceeds from(?: the)?(?: sale of)?|(?:partial )?sale of|exit of|dividends? from|income from) /i,
 };
@@ -509,6 +547,10 @@ const OF_A_COMPANY: ReadonlySet<Concept> = new Set<Concept>([
 const DEAL =
   /^(?:(?:the )?(?:partial |full )?(?:sale|exit|purchase|acquisition|realization|disposal|recapitalization) (?:of|from) |(?:new |follow[- ]on )?(?:investments? )?in(?:to)? )/i;
 
+/** "Acquisition of Portfolio Companies": companies, and none by name. */
+const ANY_COMPANY =
+  /^(?:(?:new|existing|additional|other|certain|the|our|portfolio) )*(?:compan(?:y|ies)|investments?|assets?|securities|interests?|properties|loans?|businesses)$/i;
+
 /** The company a line of a notice is about, and whether the line says that it was bought or sold. */
 function companyOn(
   text: string,
@@ -524,7 +566,7 @@ function companyOn(
       : about !== null && part !== null && OF_A_COMPANY.has(part.concept)
         ? about.slice(deal?.length ?? 0)
         : null;
-  const name = words === null ? null : nameOf(words);
+  const name = words === null || ANY_COMPANY.test(words) ? null : nameOf(words);
   if (name === null || !/^[\p{Lu}\d]/u.test(name)) return null;
   if (lead !== undefined || deal !== null) return { name, deal: true };
   // "Return of capital - Cash" and "Income: Dividends" name nobody.
@@ -582,14 +624,19 @@ function nameAfter(text: string): string | null {
     const word = words[count] ?? '';
     if (!/^[\p{Lu}\d&]/u.test(word) && !(count > 0 && JOINING.has(word))) break;
     count += 1;
+    // "Trial Cedar Holdings, Inc. It is": a comma before the form of a company ends no name, and
+    // the form does.
+    const [own = '', next = ''] = [word, words[count] ?? ''].map((one) => wordsOf(one)[0] ?? '');
+    if (FORMS.has(own) && !FORMS.has(next)) break;
     if (
-      /[,;:)]$/.test(word) ||
+      (/[,;:)]$/.test(word) && !FORMS.has(next)) ||
       (/[.]$/.test(word) && !/^(?:L\.P|S\.A|Inc|Ltd|Co|Corp)\.$/.test(word))
     )
       break;
   }
   while (count > 0 && JOINING.has(words[count - 1] ?? '')) count -= 1;
-  const name = cutEnd(words.slice(0, count).join(' '), ' ,;:.)');
+  const whole = cutEnd(words.slice(0, count).join(' '), ' ,;:)');
+  const name = SHORTENED.test(whole) ? whole : cutEnd(whole, ' ,;:.)');
   return name.length > 3 && /[a-z]/.test(name) ? name : null;
 }
 
@@ -723,8 +770,12 @@ function atTheHead(
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
   const stop = lines.findIndex(({ prose, figures }) => prose || figures);
   const taken = new Set([...known.values()].map(({ value }) => value));
+  // A name set over the title and again under it is one name.
   const heads = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
-    ({ name }) => !taken.has(name) && !SERVICE.test(name),
+    ({ name }, index, found) =>
+      !taken.has(name) &&
+      !SERVICE.test(name) &&
+      found.findIndex((other) => other.name === name) === index,
   );
   const firms = heads.filter(({ name }) => FIRM.test(name) && !/\bfund\b/i.test(name));
   const others = heads.filter((head) => !firms.includes(head));

@@ -10,6 +10,7 @@ import {
   groupsAsked,
   isTouched,
   namesSaid,
+  notEnteredWords,
   readForm,
   refusalOf,
   standingAt,
@@ -151,6 +152,36 @@ describe('a new record in a form', () => {
       amount: 'This is needed.',
       investmentNumber: 'Give at least one of Investment number, Company or Sponsor fund.',
     });
+  });
+
+  it('asks a record that is new for the day it began, and one on record for nothing of the kind', () => {
+    expect([...fieldsNeeded('deal', NONE, null)]).toEqual(['name', 'sponsor', 'receivedDate']);
+    expect([...fieldsNeeded('client_commitment', NONE, null)]).toContain('commitmentDate');
+    const either = 'Give at least one of Commitment date or As of.';
+    expect(groupsAsked('commitment', NONE)).toEqual([either]);
+    const typed = {
+      vehicle: 'Sample Beach Co-Invest I',
+      fund: 'Example Growth Partners III',
+      committed: '20,000,000',
+    };
+    const commitment = { kind: 'commitment', fixed: NONE } as const;
+    expect(readForm({ ...commitment, record: null, typed }).problems).toEqual({
+      commitmentDate: either,
+    });
+    expect(
+      readForm({ ...commitment, record: null, typed: { ...typed, asOf: '2026-09-30' } }).problems,
+    ).toEqual({});
+    const undated: BookRecord = {
+      ...fund,
+      values: {
+        vehicle: 'Sample Beach Co-Invest I',
+        fund: 'Example Growth Partners III',
+        committed: '20000000.00',
+      },
+    };
+    expect(
+      readForm({ ...commitment, record: undated, typed: { committed: '22,000,000' } }),
+    ).toEqual({ values: { committed: '22000000' }, problems: {} });
   });
 
   it('keeps the column a flow is recorded in when that flow is changed', () => {
@@ -373,12 +404,36 @@ describe('a refusal', () => {
     expect(refusalOf(refused(403, 'This needs one of: operations'), shown).rest).toEqual([
       'Your role cannot do this. This needs one of: operations',
     ]);
-    expect(refusalOf(new Error('Failed to fetch'), shown).rest).toEqual(['Failed to fetch']);
+    expect(refusalOf(new TypeError('Failed to fetch'), shown).rest).toEqual([
+      'The portal did not answer. Check your connection, then try again.',
+    ]);
     const odd = refused(400, 'Invalid body', [
       { path: 'names.0.recordId', message: 'Invalid UUID' },
     ]);
     expect(refusalOf(odd, shown).rest).toHaveLength(1);
     expect(refusalOf(odd, shown).rest[0]).toMatch(/not valid/);
+  });
+});
+
+describe('what is said of a form that was closed by then', () => {
+  const of = (error: unknown): string =>
+    notEnteredWords('Trial Cedar, Inc.', error, refusalOf(error, [{ key: 'name' }]));
+
+  it('is that nothing was saved, and each reason the portal gave', () => {
+    const errors = [
+      { path: 'values.name', message: 'Name is missing' },
+      { path: 'reason', message: 'Say why the locked value changes.' },
+      { path: 'values', message: 'Give at least one of cost and value' },
+    ];
+    expect(of(refused(422, 'Some of it needs another look.', errors))).toBe(
+      'Trial Cedar, Inc.: nothing was saved. Name is missing. Say why the locked value changes. Give at least one of cost and value.',
+    );
+  });
+
+  it('is only what is known when no answer came back', () => {
+    expect(of(new Error('It is not known whether that was done.'))).toBe(
+      'Trial Cedar, Inc. It is not known whether that was done.',
+    );
   });
 });
 
@@ -405,6 +460,11 @@ describe('what a form did', () => {
   it('names what was added, and says what was filled in for it', () => {
     expect(enteredWords('fund', row('fund', {}), { fund: 'x' }, false)).toBe(
       'Sponsor fund added: Example Growth Partners III.',
+    );
+    // A name that ends in a period of its own gets no second one.
+    const own = row('fund', { title: 'Sample Quarry Credit Fund II, L.P.' });
+    expect(enteredWords('fund', own, { fund: 'x' }, false)).toBe(
+      'Sponsor fund added: Sample Quarry Credit Fund II, L.P.',
     );
     const assumed = row('vehicle', {
       findings: [

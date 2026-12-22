@@ -17,15 +17,18 @@ import {
   countsWords,
   fileWord,
   findingsInOrder,
+  fixedFrom,
   hasOwnProblem,
   matchesText,
   neededWords,
+  notInBook,
   oneOfWords,
   openedByParty,
   readingSentence,
   rowsNamed,
   sentence,
   sheetFindings,
+  standingOfFile,
   leftWords,
   takenWords,
   thingsToSettle,
@@ -318,6 +321,20 @@ describe('values as a person reads them', () => {
   });
 });
 
+describe('where a fact of a sheet came from', () => {
+  const from = (...facts: BookSheet['fixed']): (string | null)[] =>
+    ['asOf', 'currency', 'vehicle'].map((field) => fixedFrom(sheet({ fixed: facts }), field));
+
+  it('is said in the words of the reader, and an answer as an answer', () => {
+    expect(
+      from(
+        { field: 'asOf', value: '2026-09-30', from: 'the title in A2' },
+        { field: 'currency', value: 'USD', from: 'you' },
+      ),
+    ).toEqual(['The title in A2', 'Your answer', null]);
+  });
+});
+
 describe('what is asked of the person', () => {
   const need = { field: 'currency', label: 'Currency', reason: 'This sheet names no currency.' };
 
@@ -550,8 +567,13 @@ describe('a file taken in', () => {
       words: '1 to settle',
       tone: 'watch',
     });
+    // A row on record already is counted with the ones that wait: no number of them is said.
     expect(leftWords({ ...counts, validated: 1998, new: 2, flagged: 3 })).toEqual({
-      words: '2,000 waiting, 3 to settle',
+      words: 'Not added yet, 3 to settle',
+      tone: 'watch',
+    });
+    expect(leftWords({ ...counts, validated: 1, promoted: 40 })).toEqual({
+      words: 'Partly added',
       tone: 'watch',
     });
     expect(leftWords({ ...counts, promoted: 40, rejected: 2 })).toEqual({
@@ -563,6 +585,19 @@ describe('a file taken in', () => {
       tone: 'neutral',
     });
     expect(leftWords(counts)).toEqual({ words: 'No rows', tone: 'neutral' });
+  });
+
+  it('says of a file with rows nobody has added yet that they are not in the book', () => {
+    const file = (...status: BookRow['status'][]) =>
+      notInBook(standingOfFile(status.map((one) => ({ status: one }))));
+    expect(file('validated', 'validated')).toBe(
+      'Its rows are not in the book until someone adds them.',
+    );
+    expect(file('validated')).toBe('It is not in the book until someone adds it.');
+    expect(file('promoted', 'validated')).toBe(
+      'Some of its rows are not in the book until someone adds them.',
+    );
+    expect(file('promoted', 'rejected', 'flagged')).toBeNull();
   });
 });
 

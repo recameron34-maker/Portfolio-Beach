@@ -190,9 +190,6 @@
   gap: var(--pb-space-3);
   max-width: 96ch;
 }
-.pb-pipe-outcome {
-  margin: 0 0 var(--pb-space-3);
-}
 
 /* ---- Forms ----
    The fields in a grid aligned at the top, so a hint under one field never pushes its neighbour;
@@ -383,13 +380,6 @@
 /* A row's commands in a column sized to its contents stay on one line. */
 .pb-table td.pb-col-fit > .pb-command-buttons {
   flex-wrap: nowrap;
-}
-
-/* The lock-style monospace fields (ids) wrap anywhere so a card never scrolls sideways. */
-.pb-pipe-id {
-  font-family: var(--pb-font-mono);
-  font-size: var(--pb-text-sm);
-  overflow-wrap: anywhere;
 }
 
 /* Once the deal is a position, the closing panel says so once at its top; the sections under the

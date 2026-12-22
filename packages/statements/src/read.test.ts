@@ -4,7 +4,7 @@ import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { gridOf, page, pdfOf } from './test/papers.js';
+import { gridOf, page, pdfAfter, pdfOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { STATEMENTS } from './test/statements.js';
@@ -21,6 +21,67 @@ const nothing = (...notes: string[]): object => ({
   missing: '',
   checks: [],
   notes,
+});
+
+describe('a paper printed sideways', () => {
+  it('is read as the upright one', async () => {
+    const papers = [STATEMENTS, NOTICES, REPORTS].flatMap((made) => Object.values(made));
+    for (const pages of papers.map((make) => make())) {
+      const sideways = paperOfPdf(await pdfAfter('0 1 -1 0 792 0 cm', ...pages));
+      expect(tell(readPaper(sideways))).toEqual(tell(await read(pages)));
+    }
+  }, 60_000);
+
+  it('says where amounts run another way than the rest of their page', async () => {
+    const pages = REPORTS.fund().slice(0, 1);
+    const beside = 'BT /F1 6 Tf 0 1 -1 0 30 300 Tm (Fair value 1,250,000) Tj ET';
+    const told = tell(readPaper(paperOfPdf(await pdfAfter(beside, ...pages))));
+    expect(told.figures).toEqual(tell(await read(pages)).figures);
+    expect(told.notes[0]).toBe(
+      'Page 1 has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
+    );
+  });
+});
+
+describe('a scan with the words a machine recognized in it', () => {
+  const WHY =
+    'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+
+  it('is read, and nothing in it is sure', async () => {
+    const pages = REPORTS.fund();
+    const printed = await read(pages);
+    const scan = readPaper(paperOfPdf(await pdfAfter('3 Tr', ...pages)));
+    const { fund } = scan;
+    expect(fund).toEqual({ ...printed.fund, sure: false, why: WHY });
+    for (const [key, figure] of Object.entries(printed.figures))
+      expect(scan.figures[key]).toEqual(
+        figure.value === null
+          ? figure
+          : { ...figure, sure: false, why: figure.why === null ? WHY : `${figure.why} ${WHY}` },
+      );
+    expect(scan.notes).toContain(
+      'Pages 1 and 2 are pictures, and a machine recognized their words. Compare every figure with the page before you accept it.',
+    );
+  });
+
+  it('doubts only what stands on the page that is a picture', async () => {
+    const [first, second] = REPORTS.fund();
+    const mixed = await pdfOf(first!, second!);
+    const [front, back] = mixed.pages;
+    const scan = await pdfAfter('3 Tr', second!);
+    const reading = readPaper(
+      paperOfPdf({ ...mixed, pages: [front!, { ...scan.pages[0]!, number: back!.number }] }),
+    );
+    expect(reading.fund.sure).toBe(true);
+    const doubtful = Object.values(reading.figures).filter(({ why }) => why === WHY);
+    expect(doubtful.every(({ page: at }) => at === 2)).toBe(true);
+    expect(reading.holdings.flatMap(({ cost, value }) => [cost.sure, value.sure])).not.toContain(
+      true,
+    );
+    expect(reading.notes).toContain(
+      'Page 2 is a picture, and a machine recognized its words. Compare every figure with the page before you accept it.',
+    );
+  });
 });
 
 describe('a paper that cannot be read', () => {
@@ -213,5 +274,6 @@ describe('a long report', () => {
     });
     const taken = Math.min(...times);
     expect(taken).toBeLessThan(1000);
-  });
+    // Drawing the pages and reading them four times takes longer than that on a busy machine.
+  }, 60_000);
 });

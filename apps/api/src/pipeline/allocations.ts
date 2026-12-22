@@ -4,8 +4,8 @@ import { D, ZERO } from '@pb/calc';
 import type { AllocationRow, AllocationsPutBody } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { ALLOCATIONS_FIXED_REFUSAL } from '@pb/workflows';
-import type { AllocationTotals } from '@pb/workflows';
+import { ALLOCATIONS_FIXED_REFUSAL, vehicleShares } from '@pb/workflows';
+import type { AllocationTotals, VehicleShare } from '@pb/workflows';
 import { isForeignKeyViolation, pgConstraint } from '../common/pg-errors.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
@@ -98,6 +98,27 @@ export async function loadAllocationTotals(tx: Tx, where: SQL): Promise<Allocati
     received: D(row?.received ?? '0').toFixed(2),
     missingReceived: row?.missingReceived ?? 0,
   };
+}
+
+/**
+ * What each vehicle received of a deal, over every line, whoever asks: read as the system actor
+ * for the reason the totals are, since a person may be shown fewer lines than the deal has, and
+ * nothing but a vehicle and its sum is returned, never a client. Call it only for a deal the
+ * caller was already shown.
+ */
+export async function loadVehicleShares(tx: Tx, where: SQL): Promise<VehicleShare[]> {
+  return asSystemActor(tx, async (sys) =>
+    vehicleShares(
+      await sys
+        .select({
+          vehicle: { id: alloc.vehicleId, name: schema.vehicle.name },
+          received: alloc.received,
+        })
+        .from(alloc)
+        .innerJoin(schema.vehicle, eq(schema.vehicle.id, alloc.vehicleId))
+        .where(where),
+    ),
+  );
 }
 
 /** What the audit event carries about a set of lines: counts and totals, never a client name. */

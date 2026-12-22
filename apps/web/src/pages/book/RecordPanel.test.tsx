@@ -10,6 +10,7 @@ import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { fieldsNeeded, fieldsShown } from './record-entry.js';
+import { RecordButton } from './RecordButton.js';
 import { RecordPanel } from './RecordPanel.js';
 
 let api: BookApi;
@@ -37,7 +38,7 @@ const press = (name: string): Promise<void> =>
   userEvent.click(screen.getByRole('button', { name }));
 /** The control a label is of. The list under a name is labelled with it as well, and is left out. */
 const input = (label: string): HTMLElement =>
-  screen.getByLabelText(new RegExp(`^${label.replace(/[().]/g, '\\$&')}\\*?$`), {
+  screen.getByLabelText(new RegExp(`^${label.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\*?$`), {
     selector: 'input, button, textarea',
   });
 /** The words under a field: its message when something is wrong, its hint, or both. */
@@ -216,6 +217,62 @@ describe('the form for a new record', () => {
       kind: 'mark',
       values: { ...fixed, asOf: '2026-12-31', value: '6400000' },
     });
+  });
+});
+
+describe('a form that begins with what the page expects', () => {
+  const payment = {
+    kind: 'cash_flow' as const,
+    title: 'Record the payment',
+    about: 'Capital call, Trial Cedar Holdings',
+    fixed: {
+      investmentNumber: 'INV-0012',
+      company: null,
+      fund: null,
+      vehicle: null,
+      client: null,
+    },
+    begin: {
+      flowType: 'flow_type.contribution',
+      amount: '1,800,000',
+      date: '2026-12-18',
+      currency: 'USD',
+    },
+  };
+
+  it('goes by the name the page has for it, and is sent with what was not typed over', async () => {
+    const dialog = await open(payment);
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Record the payment',
+    );
+    expect(within(dialog).getByRole('form')).toHaveAccessibleName('Record the payment');
+    expect(dialog).toHaveTextContent('Capital call, Trial Cedar Holdings');
+    expect(input('Amount')).toHaveValue('1,800,000');
+    expect(input('Date')).toHaveValue('2026-12-18');
+    expect(input('Currency')).toHaveValue('USD');
+    // It is the field's own help that stands under it: nothing was on record before.
+    expect(under('Date')).not.toContain('Was');
+    fireEvent.change(input('Date'), { target: { value: '2026-12-15' } });
+    expect(under('Date')).not.toContain('Was');
+    await press('Record the payment');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toEqual({
+      kind: 'cash_flow',
+      values: {
+        investmentNumber: 'INV-0012',
+        ...payment.begin,
+        amount: '1800000',
+        date: '2026-12-15',
+      },
+    });
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
+  });
+
+  it('closes at once while nothing in it was typed over', async () => {
+    await open(payment);
+    await press('Cancel');
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
+    expect(entries()).toEqual([]);
   });
 });
 
@@ -453,17 +510,48 @@ describe('what becomes of what was typed', () => {
     expect(entries()).toEqual([]);
   });
 
-  it('keeps it when the connection fails, and says so', async () => {
-    api.once(/\/book\/entries$/, () => Promise.reject(new TypeError('Failed to fetch')));
+  it('keeps it when no answer comes back, and does not say that nothing was saved', async () => {
+    const UNKNOWN =
+      'No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.';
+    const before = api.records('client').length;
+    api.lose(/\/book\/entries$/);
     await open({ kind: 'client' });
     typeName();
     await press('Add client');
-    await waitFor(() => expect(screen.getByTestId('panel-refusal')).not.toBeEmptyDOMElement());
+    await waitFor(() => expect(screen.getByTestId('panel-refusal')).toHaveTextContent(UNKNOWN));
     expect(input('Name')).toHaveValue('Trial Dune Capital');
+    // It was saved, only nobody heard of it: sent again it is the same record.
+    expect(api.records('client')).toHaveLength(before + 1);
     await press('Add client');
-    await waitFor(() =>
-      expect(onSaid).toHaveBeenCalledWith('good', 'Client added: Trial Dune Capital.'),
-    );
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(api.records('client')).toHaveLength(before + 1);
+    // Under the same key, so the portal answers what the first one did.
+    const keys = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([url]) => url === '/api/v1/book/entries')
+      .map(([, init]) => new Headers(init?.headers).get('idempotency-key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('says so on the page when the form is closed by then', async () => {
+    const answer = api.hold(/\/book\/entries$/);
+    api.lose(/\/book\/entries$/);
+    renderWithQuery(<RecordButton kind="client" onSaid={onSaid} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add client' }));
+    const form = within(await screen.findByRole('dialog'));
+    typeName();
+    await userEvent.click(form.getByRole('button', { name: 'Add client' }));
+    await press('Cancel');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onSaid).not.toHaveBeenCalled();
+    await act(answer);
+    expect(onSaid.mock.calls).toEqual([
+      [
+        'bad',
+        'Add client. No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.',
+      ],
+    ]);
   });
 
   it('says on the page what came of it when the panel was closed before the answer', async () => {

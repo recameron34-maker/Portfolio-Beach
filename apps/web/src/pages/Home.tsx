@@ -2,7 +2,13 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
-import type { AnalyticsSummary, CapitalNoticePage, Watchlist, WatchlistItem } from '@pb/contracts';
+import type {
+  AnalyticsSummary,
+  CapitalNoticePage,
+  CapitalNoticeRow,
+  Watchlist,
+  WatchlistItem,
+} from '@pb/contracts';
 import {
   analyticsQuery,
   capitalNoticesQuery,
@@ -16,6 +22,7 @@ import { NavTrendCard } from '../components/NavTrendCard.js';
 import { roleWords } from '../components/people.js';
 import { PreviewGuide } from '../components/PreviewGuide.js';
 import { UnavailableState } from '../components/UnavailableState.js';
+import { WatchLimits } from '../components/WatchLimits.js';
 import {
   Badge,
   Card,
@@ -38,15 +45,16 @@ import {
   plural,
 } from '../lib/format.js';
 import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
-import { NAV_BASIS, POOLED_IRR_BASIS, salesInNav } from '../lib/value-words.js';
+import { isSettled, noticeState, paymentNote } from '../lib/notices.js';
+import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS, salesInNav } from '../lib/value-words.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
-import { humanizeState, noticeTone } from '../lib/states.js';
 import { balanceTiles } from '../lib/tiles.js';
+import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../lib/watch-words.js';
 
 /** What gives Home something to show: with none of it the page leads with how to fill the portal. */
 const SHOWS_FROM = [...POSITIONS, 'notice'] as const;
@@ -145,51 +153,77 @@ function AttentionRow({ item }: { item: WatchlistItem }): ReactNode {
   );
 }
 
-/** The watchlist's counts in one line of dots for the section's aside. */
-function AttentionCounts({ counts }: { counts: Watchlist['counts'] }): ReactNode {
+/**
+ * The watchlist's counts in one line of dots for the section's aside. A clean list has no zeros
+ * before its count: they would be read as something to look into. A position without figures is
+ * counted apart, for nobody knows whether it is clear.
+ */
+function AttentionCounts({ list }: { list: Watchlist }): ReactNode {
+  const { bad, watch, clear, unknown } = list.counts;
+  const flagged = list.items.length > 0;
   return (
     <span className="pb-count-dots">
-      <Badge tone={counts.bad > 0 ? 'bad' : 'neutral'}>
-        {counts.bad} {counts.bad === 1 ? 'needs' : 'need'} action
-      </Badge>
-      <Badge tone={counts.watch > 0 ? 'watch' : 'neutral'}>{counts.watch} watch</Badge>
-      <Badge tone="good">{counts.clear} clear</Badge>
+      {flagged ? (
+        <>
+          <Badge tone={bad > 0 ? 'bad' : 'neutral'}>
+            {bad} {bad === 1 ? 'needs' : 'need'} action
+          </Badge>
+          <Badge tone={watch > 0 ? 'watch' : 'neutral'}>{watch} watch</Badge>
+        </>
+      ) : null}
+      {flagged || clear > 0 ? (
+        <Badge tone={clear > 0 ? 'good' : 'neutral'}>
+          {flagged || unknown > 0 ? clear : plural(clear, 'position')} clear
+        </Badge>
+      ) : null}
+      {unknown > 0 ? <Badge>{unknown} without figures</Badge> : null}
     </span>
   );
 }
 
+/**
+ * The flagged positions, or that there are none: then how many were checked and against which
+ * limits, so a clean book is told from one nobody looked at.
+ */
 function AttentionBody({ data }: { data: Watchlist }): ReactNode {
   const shown = data.items.slice(0, ATTENTION_ROWS);
+  const checked = checkedCount(data);
+  const link = <Link to="/portfolio/watchlist">Open the watchlist</Link>;
+  if (shown.length === 0)
+    return (
+      <>
+        <EmptyState title={cleanTitle(data)} detail={cleanWords(data, true)} />
+        {checked === 0 ? null : <WatchLimits list={data} columns={1} />}
+        <p className="pb-meta">
+          {checked === 0 ? '' : `${WHERE_ON_RECORD} `}
+          {link} for everything that raises a flag
+          {data.counts.unknown === 0 ? '' : ' and the positions without figures'}.
+        </p>
+      </>
+    );
   return (
     <>
-      {shown.length === 0 ? (
-        <EmptyState
-          title="Nothing flagged"
-          detail="No active position breaches a monitoring threshold."
-        />
-      ) : (
-        <TableWrap label="Flagged positions">
-          <table className="pb-table" aria-label="Flagged positions">
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th>Flags</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((item) => (
-                <AttentionRow key={item.investmentId} item={item} />
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      )}
+      <TableWrap label="Flagged positions">
+        <table className="pb-table" aria-label="Flagged positions">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((item) => (
+              <AttentionRow key={item.investmentId} item={item} />
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
       <p className="pb-meta">
-        <Link to="/portfolio/watchlist">Open the watchlist</Link>
+        {data.items.length} of {plural(checked, 'position')} flagged as of {formatDate(data.asOf)}.{' '}
+        {link}
         {data.items.length > shown.length
-          ? ` for all ${data.items.length} flagged positions.`
-          : ' for the thresholds and every flag.'}{' '}
-        Flags as of {formatDate(data.asOf)}.
+          ? ` for all ${data.items.length} of them.`
+          : ' for the limits and every flag.'}
       </p>
     </>
   );
@@ -199,9 +233,7 @@ function AttentionCard(): ReactNode {
   const q = useQuery({ ...watchlistQuery, placeholderData: keepPreviousData });
   return (
     <Card testId="home-attention">
-      <SectionHeader
-        aside={q.data !== undefined ? <AttentionCounts counts={q.data.counts} /> : undefined}
-      >
+      <SectionHeader aside={q.data !== undefined ? <AttentionCounts list={q.data} /> : undefined}>
         Attention
       </SectionHeader>
       {q.isPending ? <RowsSkeleton rows={4} label="Loading the watchlist" /> : null}
@@ -211,13 +243,48 @@ function AttentionCard(): ReactNode {
   );
 }
 
+/** One notice still to be paid or received; `known` says beside its date what is known of its payment. */
+function NoticeRow({
+  notice: n,
+  known,
+}: {
+  notice: CapitalNoticeRow;
+  known: string | null;
+}): ReactNode {
+  const { word, tone } = noticeState(n.state);
+  const isOverdue = n.daysToDue < 0;
+  return (
+    <tr>
+      <td>
+        <Link to="/capital-activity/$id" params={{ id: n.id }}>
+          {labelOf(n.noticeType)}
+        </Link>
+        <span className="pb-cell-sub">{n.companyName ?? n.sponsorFundName ?? n.vehicleName}</span>
+      </td>
+      <td className="pb-nowrap">
+        <span className="pb-marker-row">
+          <span className={isOverdue ? 'pb-overdue-date' : undefined}>{formatDate(n.dueDate)}</span>
+          {isOverdue ? <Badge tone="bad">Overdue</Badge> : null}
+        </span>
+        {known === null ? null : <span className="pb-cell-sub">{known}</span>}
+      </td>
+      <NumCell>{formatMoneyM(n.amount)}</NumCell>
+      <td>
+        <Badge tone={tone}>{word}</Badge>
+      </td>
+    </tr>
+  );
+}
+
+/** What is still to be paid or received: a notice whose money has moved is done, and is not here. */
 function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
-  const rows = page.attention.slice(0, NOTICE_ROWS);
+  const due = page.attention.filter((n) => !isSettled(n.state));
+  const rows = due.slice(0, NOTICE_ROWS);
   if (rows.length === 0) {
     return (
       <EmptyState
         title="Nothing due"
-        detail={`No notice is open or due within ${plural(page.alertDaysBeforeDue, 'day')} of ${formatDate(page.asOf)}.`}
+        detail={`No notice waits for its payment as of ${formatDate(page.asOf)}.`}
       />
     );
   }
@@ -235,38 +302,15 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
           </thead>
           <tbody>
             {rows.map((n) => (
-              <tr key={n.id}>
-                <td>
-                  <Link to="/capital-activity/$id" params={{ id: n.id }}>
-                    {labelOf(n.noticeType)}
-                  </Link>
-                  <span className="pb-cell-sub">
-                    {n.companyName ?? n.sponsorFundName ?? n.vehicleName}
-                  </span>
-                </td>
-                <td className="pb-nowrap">
-                  {n.daysToDue < 0 ? (
-                    <span className="pb-marker-row">
-                      <span className="pb-overdue-date">{formatDate(n.dueDate)}</span>
-                      <Badge tone="bad">Overdue</Badge>
-                    </span>
-                  ) : (
-                    formatDate(n.dueDate)
-                  )}
-                </td>
-                <NumCell>{formatMoneyM(n.amount)}</NumCell>
-                <td>
-                  <Badge tone={noticeTone(n.state)}>{humanizeState(n.state)}</Badge>
-                </td>
-              </tr>
+              <NoticeRow key={n.id} notice={n} known={paymentNote(n, page.toConfirm)} />
             ))}
           </tbody>
         </table>
       </TableWrap>
       <p className="pb-meta">
         <Link to="/capital-activity">Open capital activity</Link>
-        {page.attention.length > rows.length
-          ? ` for all ${page.attention.length} notices in flight or due soon.`
+        {due.length > rows.length
+          ? ` for all ${due.length} notices in flight or due soon.`
           : ' for every notice.'}
       </p>
     </>
@@ -307,6 +351,7 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
     display: formatMoneyM(b.nav),
   }));
   const largest = vehicles[0];
+  const leftOut = leftOutNote(summary.exposures.vehicle, false);
   // Each chart's title is its section's heading: no second heading over it.
   return (
     <div className="pb-two-col">
@@ -320,16 +365,23 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
             />
           </>
         ) : (
-          <HorizontalBars
-            title="Exposure by vehicle"
-            heading
-            subtitle={NAV_BASIS}
-            data={vehicles}
-            kind="money"
-            valueColumn="NAV"
-            summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; the largest is ${largest.label} at ${largest.display}.`}
-            testId="home-exposure"
-          />
+          <>
+            <HorizontalBars
+              title="Exposure by vehicle"
+              heading
+              subtitle={NAV_BASIS}
+              data={vehicles}
+              kind="money"
+              valueColumn="NAV"
+              summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; the largest is ${largest.label} at ${largest.display}.`}
+              testId="home-exposure"
+            />
+            {leftOut !== null ? (
+              <p className="pb-meta" data-testid="home-exposure-left-out">
+                {leftOut}
+              </p>
+            ) : null}
+          </>
         )}
       </Card>
       <NavTrendCard points={summary.navSeries} testId="home-nav-series" />
@@ -409,7 +461,7 @@ const START_HERE: readonly WorkLink[] = [
   {
     to: '/data/health',
     label: 'Data health',
-    what: 'Orphans, open exceptions and stale positions',
+    what: 'Orphans, open exceptions and late figures',
   },
   {
     to: '/data/dictionary',
@@ -444,8 +496,14 @@ export function HomePage(): ReactNode {
   if (me.isPending || analytics.isPending || start.isPending)
     return <PageSkeleton tiles={7} rows={3} />;
   const name = me.data?.displayName;
-  const roles = me.data === undefined ? '' : roleWords(me.data.roles);
   const focus = focusOf(me.data?.roles);
+  // Whoever works every desk is of the team as a whole: a list of every role would say less.
+  const roles =
+    me.data === undefined
+      ? ''
+      : focus?.role === 'everyDesk'
+        ? focus.area.toLowerCase()
+        : roleWords(me.data.roles);
   // With nothing on record there are no figures, and the way to fill the portal stands in their place.
   const sections = (focus?.home ?? DEFAULT_HOME).filter((key) => !start.isNone || key === 'work');
   const section = (key: HomeSection): ReactNode => {

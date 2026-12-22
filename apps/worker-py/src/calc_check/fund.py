@@ -106,24 +106,35 @@ def distribution_parts(notice_amount: str, funded_amount: str, parts: list[Row] 
 # ---- 13.2 ----
 
 
-def _open_to_call(inp: Row, flows: list[Row], ours: Row) -> Fraction | None:
-    """What may still be called: off our own account while it is whole, else as somebody says."""
-    until = date.fromisoformat(inp["asOf"])
-    committed = Fraction(inp["commitment"])
-    if ours["payments"] == "dated" and (flows or ours["stated"] is not None):
-        return Fraction(committed - ours["paidIn"] + ours["recallable"])
-    statements = inp.get("statements") or []
-    said = ours["stated"] if ours["payments"] == "stated" else None
-    if ours["payments"] != "stated":
-        # Nothing is known of the payments; a statement may still say what is open.
-        said = payments.latest([s for s in statements if s["unfunded"] is not None], until)
-    if said is None:
-        return None
-    since = payments.account(flows, until, after=date.fromisoformat(said["asOf"]))
-    if said["unfunded"] is not None:
-        return Fraction(said["unfunded"]) - since.paid_in + since.again
-    again = since.again if ours["recallable"] is None else ours["recallable"]
-    return Fraction(committed - ours["paidIn"] + again)
+def _open_to_call(inp: Row, known: bool) -> Fraction | None:
+    """What may still be called: off our own account while it is whole, else as somebody says.
+
+    Where nothing is known of the payments a statement may still say what is open.
+    """
+    until, statements = date.fromisoformat(inp["asOf"]), inp.get("statements") or []
+
+    def since(paid_to: str, back_to: str) -> tuple[Fraction, Fraction]:
+        called = payments.account(inp["flows"], until, after=date.fromisoformat(paid_to))
+        back = payments.account(inp["flows"], until, after=date.fromisoformat(back_to))
+        return called.paid_in, back.again
+
+    if not known:
+        last = payments.latest([s for s in statements if s["unfunded"] is not None], until)
+        if last is None:
+            return None
+        called, again = since(last["asOf"], last["asOf"])
+        return Fraction(last["unfunded"]) - called + again
+    ours = payments.totals(inp["flows"], statements, inp["asOf"])
+    said = ours["statement"]
+    whole = ours["basis"] == "dated" and ours["moreBack"] is None
+    if not whole and said["unfunded"] is not None:
+        # Off the day each total holds our payments up to, a call it counted ahead among them.
+        called, again = since(*(ours["addedAfter"] or (ours["heldFrom"], ours["heldFrom"])))
+        return Fraction(said["unfunded"]) - called + again
+    again = ours["recallable"]
+    if again is None:
+        again = since(*ours["addedAfter"])[1]
+    return Fraction(inp["commitment"]) - Fraction(ours["paidIn"]) + Fraction(again)
 
 
 def commitment_account(inp: Row) -> Row:
@@ -144,7 +155,7 @@ def commitment_account(inp: Row) -> Row:
         "paidIn": travels(ours["paidIn"]) if known else None,
         "distributed": travels(distributed),
         "recallable": travels(ours["recallable"]) if known else None,
-        "unfunded": travels(_open_to_call(inp, flows, ours)),
+        "unfunded": travels(_open_to_call(inp, known and ours["paidIn"] is not None)),
         **dict.fromkeys([*_SUM_KEYS.values(), "notSplitToDate"]),
         "nav": travels(nav),
         "navDate": None if reported is None else reported["date"],
@@ -164,8 +175,8 @@ def commitment_account(inp: Row) -> Row:
         return out
     # A total somebody states was never split: only what came after it has a character.
     split_after = date.min
-    if ours["payments"] == "stated":
-        split_after = date.fromisoformat(ours["stated"]["asOf"])
+    if ours["addedAfter"] is not None:
+        split_after = date.fromisoformat(ours["addedAfter"][1])
     received = [
         f
         for f in flows
@@ -180,10 +191,10 @@ def commitment_account(inp: Row) -> Row:
     return out
 
 
-def stated_answers(inp: Row, sales: bool = False) -> Row:
+def stated_answers(inp: Row) -> Row:
     """Positions, pools and commitments with totals stated beside their payments (section 18)."""
     return {
-        **on_date.answers(inp, stated=True, sales=sales),
+        **on_date.answers(inp, stated=True),
         "accounts": [commitment_account(account) for account in inp["accounts"]],
     }
 
@@ -191,7 +202,7 @@ def stated_answers(inp: Row, sales: bool = False) -> Row:
 def after_a_sale_answers(inp: Row) -> Row:
     """The same over positions that were sold, and what moved between two days (rule 18.10)."""
     return {
-        **stated_answers(inp, sales=True),
+        **stated_answers(inp),
         "moves": [
             on_date.moved_between(inp["positions"][m["position"]], m["from"], m["to"])
             for m in inp["moves"]

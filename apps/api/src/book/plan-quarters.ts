@@ -10,6 +10,7 @@ import { linkFigure, meantBy } from './holders.js';
 import { listNames } from './links.js';
 import { NAMING, factNow, finding, holderName, mention } from './model.js';
 import type { DraftRow, Facts, Position, QuarterOnRecord, Text } from './model.js';
+import { afterItEnded } from './plan-positions.js';
 import { sameRecord } from './plan-stated.js';
 import type { KindPlanner, Plan } from './plan.js';
 import { keptAsOne } from './stated.js';
@@ -135,6 +136,9 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
   if (row.subject === null || date === null || !isQuarterEnd(date)) return;
   if (!ownQuarter(plan, row, date)) return;
   const positions = row.holders.filter((holder) => holder.kind === 'investment');
+  // Every one of them has ended when the first has (PositionLinks.running).
+  if (positions[0] !== undefined)
+    afterItEnded(row, positions[0], { date, field: 'periodEnd', what: 'figure' });
   const differs = new Map<string, Differs[]>();
   const missing: Position[] = [];
   for (const position of positions) {
