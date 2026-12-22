@@ -149,14 +149,16 @@ export function wordsOfList({ lists, terms }: TermLists, domain: string): TermWo
   return words;
 }
 
+const APART = /[/,;:|>()]| - |\n/;
 /**
  * The value a cell names, or null. A cell of several words apart by a slash, a comma, a colon or
  * a dash ("Technology / Software") is read only when every part names the same value.
  */
-export function termOf(text: string, words: TermWords): Term | null {
-  const whole = words.get(termKey(text));
+export function termOf(text: string, words: TermWords, key = termKey(text)): Term | null {
+  const whole = words.get(key);
   if (whole !== undefined) return whole;
-  const parts = text.split(/[/,;:|>()]| - |\n/).filter((part) => termKey(part) !== '');
+  if (!APART.test(text)) return null;
+  const parts = text.split(APART).filter((part) => termKey(part) !== '');
   if (parts.length < 2) return null;
   const [first, ...others] = parts.map((part) => words.get(termKey(part)));
   if (first === undefined) return null;

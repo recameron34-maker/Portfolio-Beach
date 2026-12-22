@@ -340,8 +340,8 @@ interface WhenLine {
 interface GroupsSeen {
   /** Rows that were replaced, or are left out. */
   asides: ReadonlySet<number>;
-  /** Where the next group outside them begins. */
-  begins: ReadonlySet<number>;
+  /** Whether the next group outside them begins on a row. */
+  begins: (row: number) => boolean;
   /** A total by the name closes some blank cells under it. */
   isProven: boolean;
   /** A column to the left names its groups once. */
@@ -560,11 +560,17 @@ class Sorter {
     row: number,
     filled: readonly number[],
   ): { name: string | null; words: string } | null {
-    const amounts = filled.filter((column) => this.money.some(({ index }) => index === column));
-    const [first, ...more] = filled.filter((column) => !amounts.includes(column));
-    const [words, another] = new Set(amounts.map((column) => this.textOf(row, column)));
-    if (more.length > 0 || words === undefined || another !== undefined) return null;
-    if (measureOf(words) === null) return null;
+    let first: number | undefined;
+    let words: string | undefined;
+    for (const column of filled) {
+      if (this.money.some(({ index }) => index === column)) {
+        const text = this.textOf(row, column);
+        if (words !== undefined && words !== text) return null;
+        words = text;
+      } else if (first === undefined) first = column;
+      else return null;
+    }
+    if (words === undefined || measureOf(words) === null) return null;
     const name = first === undefined ? null : this.textOf(row, first);
     return { name, words: unmarked(words, ' ()[]') };
   }
@@ -1655,7 +1661,9 @@ class Sorter {
       .sort((a, b) => a.index - b.index);
     let isOutline = false;
     for (const column of groups) {
-      const begins = this.nextOutside(column, groups, records);
+      let outside: ReadonlySet<number> | undefined;
+      const begins = (row: number): boolean =>
+        (outside ??= this.nextOutside(column, groups, records)).has(row);
       const isProven = this.isClosedByTotals(column, sorts, records);
       const how = this.isWrittenOnce(column, rows, isFilled, {
         asides,
@@ -1715,7 +1723,7 @@ class Sorter {
     column: ReadColumn,
     groups: readonly ReadColumn[],
     sorts: readonly { row: number; sort: Sort }[],
-    { records, begins }: { records: ReadonlySet<number>; begins: ReadonlySet<number> },
+    { records, begins }: { records: ReadonlySet<number>; begins: GroupsSeen['begins'] },
   ): [row: number, from: number][] {
     const own = IDENTITY[this.input.kind];
     /** Whether a total is of a group inside this one, so that this one goes on: a sector of a vehicle. */
@@ -1731,7 +1739,7 @@ class Sorter {
         if (sort.is !== 'skip' && !goesOn) from = null;
         continue;
       }
-      if (begins.has(row)) from = null;
+      if (begins(row)) from = null;
       if (this.cell(row, column.index) !== undefined) from = row;
       else if (from !== null) found.push([row, from]);
     }
@@ -1856,7 +1864,7 @@ class Sorter {
       if (text === null) blank += 1;
       else {
         // A row that was replaced is often followed by the one in its place.
-        if (text === before && !isAside && !wasAside && !begins.has(row)) return null;
+        if (text === before && !isAside && !wasAside && !begins(row)) return null;
         named.add(text);
       }
       before = text;

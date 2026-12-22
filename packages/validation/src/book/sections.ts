@@ -9,7 +9,7 @@ import type { LineOver } from './line-over.js';
 import { canBePlanned, planOf } from './plan-words.js';
 import type { BookQuestion } from './questions.js';
 import { listed, spans } from './say.js';
-import { termOf, wordsOfList } from './terms.js';
+import { termKey, termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 import { isHowFar } from './title-words.js';
 
@@ -175,13 +175,20 @@ export const GROUPED_BY: Readonly<Record<string, string>> = {
 };
 /** What a name is by the list that has it: a sector, a region, a strategy. */
 export function groupedBy(name: string, context: TermLists): string | null {
-  for (const [list, what] of Object.entries(GROUPED_BY))
-    if (isOnList(name, context, list)) return what;
-  return null;
+  const isOn = onLists(name, context);
+  return Object.entries(GROUPED_BY).find(([list]) => isOn(list))?.[1] ?? null;
 }
-function isOnList(name: string, context: TermLists, domain: string): boolean {
-  const words = wordsOfList(context, domain);
-  return (termOf(name, words) ?? termOf(singular(name), words)) !== null;
+/** Whether a name, or one of what it names, is on a list. */
+function onLists(name: string, context: TermLists): (domain: string) => boolean {
+  const one = singular(name);
+  const [key, keyOfOne] = [termKey(name), one === name ? null : termKey(one)];
+  return (domain) => {
+    const words = wordsOfList(context, domain);
+    return (
+      termOf(name, words, key) !== null ||
+      (keyOfOne !== null && termOf(one, words, keyOfOne) !== null)
+    );
+  };
 }
 
 /** What each heading over a group gives, by its label, by the rest of the file or by its form. */
@@ -216,7 +223,8 @@ export function whatSectionsGive(
     return give(field.key, own ?? textOf(line));
   };
   const byForm = (name: string, i: number): string | null => {
-    for (const { key, domain = '' } of terms) if (isOnList(name, context, domain)) return key;
+    const isOn = onLists(name, context);
+    for (const { key, domain = '' } of terms) if (isOn(domain)) return key;
     if (isHowFar(name)) return null;
     if (open.has('vehicle')) {
       const kin = families[i];

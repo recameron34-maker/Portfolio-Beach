@@ -978,7 +978,8 @@ class TableReader {
 
   /** What other sheets say of the investment of a row. */
   private detailsOf(record: RecordRow): readonly Detail[] {
-    if (this.input.kind !== 'holding' || this.input.recognition.details === true) return [];
+    const { kind, recognition, file } = this.input;
+    if (file.details.isEmpty || kind !== 'holding' || recognition.details === true) return [];
     const known = this.details.get(record);
     if (known !== undefined) return known;
     const says = (field: string): string | null => {
@@ -987,7 +988,7 @@ class TableReader {
         column === undefined ? null : (this.readingAt(record.index, column)?.value ?? null);
       return own ?? record.sections.find((section) => section.field === field)?.text ?? null;
     };
-    const details = this.input.file.details.of({
+    const details = file.details.of({
       investmentNumber: says('investmentNumber'),
       company: says('company'),
       vehicle: says('vehicle') ?? this.ofAll,

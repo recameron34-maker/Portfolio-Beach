@@ -302,7 +302,7 @@ class Outliner {
 
   /** Rows without any name right under one that has their sum: the purchases of that position. */
   private purchases(): Map<number, number> {
-    const { lines, columns } = this.input;
+    const { lines, columns, says } = this.input;
     const naming = [...this.names, ...this.needed, ...this.terms];
     const others = columns.filter(({ field }) => !isMoney(field));
     const parts = new Map<number, number>();
@@ -317,7 +317,7 @@ class Outliner {
     };
     for (const { row, is } of lines) {
       const isOne = is === 'row' && this.hasFigures(row);
-      if (isOne && this.filledOf(row, naming).length === 0) {
+      if (isOne && !naming.some(({ index }) => says(row, index))) {
         under.push(row);
         continue;
       }
@@ -533,18 +533,22 @@ class Outliner {
     beside: ReadonlySet<number>,
   ): Omit<Outline, 'leads'> | null {
     const first = stretches.flat().find((row) => !beside.has(row));
-    const main = this.money.findIndex(
+    const main = this.money.find(
       (column) => first !== undefined && this.input.exactOf(first, column) !== null,
     );
-    if (main < 0) return null;
+    if (main === undefined) return null;
     const lines = stretches.map((rows) =>
-      rows.map((row): Line => ({
-        row,
-        isBeside: beside.has(row),
-        amounts: this.money.map((column) => this.amountOf(row, column)),
-      })),
+      rows.map((row): Line => {
+        let amounts: readonly (Amount | null)[] | undefined;
+        return {
+          row,
+          isBeside: beside.has(row),
+          main: this.amountOf(row, main) ?? ZERO,
+          amounts: () => (amounts ??= this.money.map((column) => this.amountOf(row, column))),
+        };
+      }),
     );
-    const outline = outlineOf(lines, main);
+    const outline = outlineOf(lines);
     if (outline === null) return null;
     return (
       (outline.isWhole ? this.whole(own, outline) : null) ??
@@ -593,12 +597,15 @@ class Outliner {
 
 /* ---- Rows that have the sum of the rows under them ---- */
 
-/** One row as its figures have it: what stands in each column of amounts, or null. */
+/** One row as its figures have it. */
 interface Line {
   row: number;
   /** Cash and the like, which a sum can have in it. */
   isBeside: boolean;
-  amounts: readonly (Amount | null)[];
+  /** The amount that sums are looked for by. */
+  main: Amount;
+  /** What stands in each column of amounts, or null. Few rows are ever compared by all of them. */
+  amounts: () => readonly (Amount | null)[];
 }
 
 interface Summed {
@@ -616,7 +623,7 @@ interface Summed {
  * The rows that have the sum of the rows under them. In a whole outline every row is in as many
  * groups as any other; where that is not so, only the groups of two rows and more are told.
  */
-function outlineOf(stretches: readonly (readonly Line[])[], main: number): Summed | null {
+function outlineOf(stretches: readonly (readonly Line[])[]): Summed | null {
   const summed = (ends: readonly ReadonlyMap<number, number>[], isWhole: boolean): Summed => {
     const groups = stretches.flatMap((lines, i) => groupsOf(lines, ends[i] ?? new Map()));
     return { groups, isWhole, proofs: groups.reduce((sum, { proofs }) => sum + proofs, 0) };
@@ -624,12 +631,15 @@ function outlineOf(stretches: readonly (readonly Line[])[], main: number): Summe
   let some: Summed | null = null;
   // A group of one row has its figures twice, which two rows that are alike have too.
   for (const least of [2, 1]) {
-    const ends = stretches.map((lines) => leadsIn(lines, main, least));
+    const looks = stretches.map((lines) => leadsIn(lines, least));
+    const ends = looks.map((look) => look.ends);
     const depths = new Set(stretches.flatMap((lines, i) => depthsOf(lines, ends[i] ?? new Map())));
     const [depth, another] = depths;
     const isWhole = depth !== undefined && depth > 0 && another === undefined;
     if (isWhole) return summed(ends, true);
     some ??= summed(ends, false);
+    // Without a row over a group of one, a second look would find the same.
+    if (!looks.some(({ hasOfOne }) => hasOfOne)) break;
   }
   return some === null || some.groups.length === 0 ? null : some;
 }
@@ -638,20 +648,26 @@ function outlineOf(stretches: readonly (readonly Line[])[], main: number): Summe
 const MOST_ENDS = 8;
 const MOST_STEPS = 12;
 
-/** The place after the last row that each such row adds up, by its place, found from the last row up. */
-function leadsIn(lines: readonly Line[], main: number, least: number): Map<number, number> {
+interface Look {
+  /** The place after the last row that each such row adds up, by its place. */
+  ends: Map<number, number>;
+  /** How far the tries may still go. */
+  left: number;
+  /** A row was over fewer rows than were looked for. */
+  hasOfOne: boolean;
+}
+
+/** The rows that add up the ones under them, found from the last row up. */
+function leadsIn(lines: readonly Line[], least: number): Look {
   const ends = new Map<number, number>();
   /** The places from which the rows to the end add up to an amount, without the ones that are sums. */
   const from = new Map<string, number[]>([['0', [lines.length]]]);
-  const steps = { left: lines.length * MOST_STEPS };
+  const look: Look = { ends, left: lines.length * MOST_STEPS, hasOfOne: false };
   let rest = ZERO;
   for (let place = lines.length - 1; place >= 0; place -= 1) {
-    const { amounts, isBeside = false } = lines[place] ?? {};
-    const own = amounts?.[main] ?? ZERO;
-    const end =
-      own.isZero() || isBeside
-        ? null
-        : endOf({ lines, place, ends, least, steps }, from.get(rest.minus(own).toFixed()) ?? []);
+    const { main: own = ZERO, isBeside = false } = lines[place] ?? {};
+    const could = own.isZero() || isBeside ? undefined : from.get(rest.minus(own).toFixed());
+    const end = could === undefined ? null : endOf({ lines, place, least, look }, could);
     if (end === null) rest = rest.plus(own);
     else ends.set(place, end);
     const key = rest.toFixed();
@@ -659,7 +675,7 @@ function leadsIn(lines: readonly Line[], main: number, least: number): Map<numbe
     if (places === undefined) from.set(key, [place]);
     else places.push(place);
   }
-  return ends;
+  return look;
 }
 
 /** The nearest of some places up to which the rows after a row add up to it in every amount. */
@@ -667,30 +683,24 @@ function endOf(
   {
     lines,
     place,
-    ends,
     least,
-    steps,
-  }: {
-    lines: readonly Line[];
-    place: number;
-    ends: ReadonlyMap<number, number>;
-    least: number;
-    steps: { left: number };
-  },
+    look,
+  }: { lines: readonly Line[]; place: number; least: number; look: Look },
   places: readonly number[],
 ): number | null {
-  const stated = lines[place]?.amounts ?? [];
+  const stated = lines[place]?.amounts() ?? [];
   for (const end of places.slice(-MOST_ENDS).reverse()) {
     let sums = stated.map((): Amount => ZERO);
     let count = 0;
     let at = place + 1;
-    while (at < end && steps.left > 0) {
-      const { amounts = [] } = lines[at] ?? {};
+    while (at < end && look.left > 0) {
+      const amounts = lines[at]?.amounts() ?? [];
       sums = sums.map((sum, i) => sum.plus(amounts[i] ?? ZERO));
       count += 1;
-      steps.left -= 1;
-      at = ends.get(at) ?? at + 1;
+      look.left -= 1;
+      at = look.ends.get(at) ?? at + 1;
     }
+    if (at === end && count < least) look.hasOfOne = true;
     if (at !== end || count < least) continue;
     if (!stated.every((amount, i) => amount === null || amount.eq(sums[i] ?? ZERO))) continue;
     // Rows of nothing right after them are of the same group.
@@ -700,7 +710,7 @@ function endOf(
   return null;
 }
 const isNought = (line: Line | undefined): boolean =>
-  line?.amounts.every((amount) => amount === null || amount.isZero()) ?? false;
+  line?.amounts().every((amount) => amount === null || amount.isZero()) ?? false;
 
 /** In how many groups each row stands that is no sum. */
 function depthsOf(lines: readonly Line[], ends: ReadonlyMap<number, number>): number[] {
@@ -725,7 +735,7 @@ function groupsOf(lines: readonly Line[], ends: ReadonlyMap<number, number>): Su
     });
     let count = 0;
     for (let at = place + 1; at < end; at = ends.get(at) ?? at + 1) count += 1;
-    const stated = (lines[place]?.amounts ?? []).flatMap((amount) =>
+    const stated = (lines[place]?.amounts() ?? []).flatMap((amount) =>
       amount === null || amount.isZero() ? [] : [amount.toFixed()],
     );
     return { ...group, proofs: count > 1 ? new Set(stated).size : 0, isLowest };
