@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { InvestmentDetail } from '@pb/contracts';
 import { clearCredential, setCredential } from '../../app/session.js';
 import { mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
@@ -16,6 +17,7 @@ import {
   fundDetailFixture,
   statedFixture,
 } from '../../test/fixtures-deal.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { InvestmentDetailPage } from '../InvestmentDetail.js';
 import { DealWorkspace } from './DealWorkspace.js';
@@ -67,6 +69,12 @@ const requested = (): string[] =>
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     return new URL(raw, 'http://test.local').pathname;
   });
+
+/** The tabs of the workspace, by the words on them. */
+const tabNames = (): (string | null)[] =>
+  within(screen.getByRole('navigation', { name: 'Deal workspace' }))
+    .getAllByRole('link')
+    .map((link) => link.textContent);
 
 const serverError = (): MockResponse => ({
   status: 500,
@@ -137,8 +145,8 @@ describe('deal workspace', () => {
     const nav = screen.getByRole('navigation', { name: 'Deal workspace' });
     // Still the tabs' row (and so still out of the page's entrance), kept in view by the stylesheet.
     expect(nav).toHaveClass('pb-tabs', 'pb-deal-tabs');
-    const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual([
+    // All but the classes of shares, which wait for who is signed in.
+    expect(tabNames()).toEqual([
       'Overview',
       'Performance',
       'Sponsor and contacts',
@@ -162,6 +170,31 @@ describe('deal workspace', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('has the classes of shares between the closing and the valuations, for whoever reads them', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.me]: ok(rolePrincipal(['auditor'])),
+    });
+    renderWithQuery(<DealWorkspace />);
+    expect(await screen.findByRole('link', { name: 'Securities' })).toHaveAttribute(
+      'href',
+      `/portfolio/${DEAL_ID}/securities`,
+    );
+    expect(tabNames().slice(4, 7)).toEqual(['Closing', 'Securities', 'Valuations']);
+  });
+
+  it('leaves the classes of shares out for a role that does not read them', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.me]: ok(rolePrincipal(['viewer'])),
+    });
+    renderWithQuery(<DealWorkspace />);
+    await screen.findByTestId('detail-banner');
+    await waitFor(() => expect(requested()).toContain(DEAL_PATHS.me));
+    expect(tabNames()).toHaveLength(10);
+    expect(tabNames()).not.toContain('Securities');
+  });
+
   it('shows the private credit tiles from docs/06: funded, par, fair value, current yield and IRR', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(creditDetailFixture()) });
     renderWithQuery(<DealWorkspace />);
@@ -179,6 +212,7 @@ describe('deal workspace', () => {
   it('shows a fund position by its commitment: committed, called, unfunded and NAV, and no company or loan tile', async () => {
     mockApi({
       [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [DEAL_PATHS.me]: ok(rolePrincipal(['operations'])),
       [COMMITMENTS]: ok(withFundCommitment()),
     });
     renderWithQuery(<DealWorkspace />);
@@ -207,10 +241,9 @@ describe('deal workspace', () => {
       '$22.2MLocked Jun 30, 2025',
     );
     expect(requested()).toContain(COMMITMENTS);
-    // Every tab of the workspace is still there.
-    expect(
-      within(screen.getByRole('navigation', { name: 'Deal workspace' })).getAllByRole('link'),
-    ).toHaveLength(10);
+    // Every tab is there but the classes of shares: a fund position holds no company of its own.
+    expect(tabNames()).toHaveLength(10);
+    expect(tabNames()).not.toContain('Securities');
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
@@ -748,6 +781,33 @@ describe('overview tab (the one-pager body)', () => {
     ).toEqual(['Sponsor', 'Sponsor fund', 'Sector', 'Geography', 'Investment number']);
     expect(screen.getByRole('table', { name: 'Financial performance' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
+  });
+
+  it('says what a position is held as, with the way to its classes', async () => {
+    const cls = (shortName: string, securityType: string, held: string) => ({
+      classId: '5ec00000-0000-4000-8000-000000000001',
+      shortName,
+      securityType,
+      terms: null,
+      held,
+    });
+    const show = async (heldAs: InvestmentDetail['heldAs']): Promise<HTMLElement> => {
+      mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ heldAs })) });
+      renderWithQuery(<InvestmentDetailPage />);
+      const details = await screen.findByRole('table', { name: 'Deal details' });
+      return within(details).getByRole('rowheader', { name: 'Held as' })
+        .nextElementSibling as HTMLElement;
+    };
+    const line = await show([
+      cls('Common', 'security_type.common', '0'),
+      cls('Series B Preferred', 'security_type.preferred', '1250000'),
+    ]);
+    expect(
+      within(line).getByRole('link', { name: '1,250,000 Series B Preferred' }),
+    ).toHaveAttribute('href', `/portfolio/${DEAL_ID}/securities`);
+    cleanup();
+    // None on record is said, and the same link leads to where one is added.
+    expect(within(await show([])).getByRole('link')).toHaveTextContent('No class recorded yet');
   });
 
   it('says why growth is not calculable when the quarter a year earlier is not on record', async () => {

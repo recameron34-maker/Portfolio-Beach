@@ -59,6 +59,7 @@ import {
 } from '../pages/lookthrough/lookthrough-queries.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
+import { classesQuery, classHistoryQuery, saleQuery } from '../pages/securities/api.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
@@ -84,7 +85,7 @@ interface PlanModule {
   VALUATION_DETAIL_INVESTMENTS: number;
   buildPlan: (
     dataset: Record<'vehicles' | 'sponsors' | 'capitalNotices', { id: string }[]> & {
-      investments: { id: string; investmentNumber: string }[];
+      investments: { id: string; investmentNumber: string; exitDate?: string | null }[];
       valuations?: { id: string; investmentId: string }[];
       wireInstructions?: { id: string }[];
       tradeTickets?: { id: string }[];
@@ -124,6 +125,7 @@ const CLOSING = '30000000-0000-4000-8000-000000000010';
 /** A position past the first ten by number: its versions are not recorded in detail. */
 const LATER = '30000000-0000-4000-8000-000000000011';
 const CLASS = '30000000-0000-4000-8000-000000000013';
+const EXIT_DATE = '2024-12-31';
 const DEAL_TYPES = ['deal_type.co_invest_equity', 'deal_type.private_credit'];
 
 /** The positions of the planned dataset: the first, nine more inside the detailed ten, and one past them. */
@@ -133,7 +135,8 @@ const INVESTMENTS = [
     id: `30000000-0000-4000-8000-${String(100 + i).padStart(12, '0')}`,
     investmentNumber: `INV-${String(i + 2).padStart(4, '0')}`,
   })),
-  { id: LATER, investmentNumber: 'INV-0099' },
+  // One that was sold: its classes are read as of the day of its exit.
+  { id: LATER, investmentNumber: 'INV-0099', exitDate: EXIT_DATE },
 ];
 const plan = buildPlan(
   {
@@ -236,6 +239,10 @@ describe('the recording plan', () => {
       valueCreationQuery,
       investmentValueCreationQuery(INV),
       underwritingQuery(INV),
+      classesQuery(INV),
+      classesQuery(LATER, EXIT_DATE),
+      classHistoryQuery(INV, CLASS),
+      saleQuery(INV, {}),
       sponsorQuery(SPO),
       sponsorContactsQuery(SPO),
       sponsorInteractionsQuery(SPO),
@@ -312,6 +319,9 @@ describe('the recording plan', () => {
       // The comparison with the base case is worked out in the shim on every read, from the
       // recorded read of the position and its other recordings.
       `/api/v1/investments/${INV}/underwriting`,
+      // A sale of the company is recorded at the value the record starts from; the shim works
+      // out another one over the recorded stack.
+      `/api/v1/investments/${INV}/capital-structure`,
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
@@ -343,11 +353,12 @@ describe('the recording plan', () => {
       '/api/v1/reports/weekly/issues',
       `/api/v1/reports/weekly/issues/${INV}`,
     ]);
-    // The hub's empty state, each investment's documents, its outlook and its base case are
-    // recorded all the same, so the recordings hold the API's own answer before the simulation
-    // adds anything.
+    // The hub's empty state, each investment's documents, its outlook, its base case and the sale
+    // of its company are recorded all the same, so the recordings hold the API's own answer before
+    // the simulation adds anything.
     for (const path of [
       `/api/v1/investments/${INV}/underwriting`,
+      `/api/v1/investments/${INV}/capital-structure`,
       '/api/v1/documents?limit=200',
       '/api/v1/documents/review-queue?limit=200',
       '/api/v1/expected-documents?limit=200',
@@ -431,16 +442,12 @@ describe('the recording plan', () => {
     expect(paths('investment underwriting')).toEqual(
       each((id) => `/api/v1/investments/${id}/underwriting`),
     );
-    // The securities reads (decision 0035): every position, so the API's own 422, 404 and 403
+    // The Securities tab (decision 0041, D21): every position, so the API's own 422, 404 and 403
     // are what a credential replays, and every security class the dataset seeds.
     expect(paths('investment securities')).toEqual(
-      each((id) => `/api/v1/investments/${id}/securities`),
-    );
-    expect(paths('investment payoff curve')).toEqual(
-      each((id) => `/api/v1/investments/${id}/securities/payoff`),
-    );
-    expect(paths('investment waterfall at the mark')).toEqual(
-      each((id) => `/api/v1/investments/${id}/securities/at-mark`),
+      each(
+        (id) => `/api/v1/investments/${id}/securities${id === LATER ? `?asOf=${EXIT_DATE}` : ''}`,
+      ),
     );
     expect(paths('investment capital structure')).toEqual(
       each((id) => `/api/v1/investments/${id}/capital-structure`),

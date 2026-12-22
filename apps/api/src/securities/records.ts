@@ -1,4 +1,12 @@
-import { costPerShare, D, SECURITIES_TERMS, sharesOutstanding } from '@pb/calc';
+import {
+  costPerShare,
+  D,
+  figuresAsTheyTravel,
+  holdingsOnDate,
+  SECURITIES_TERMS,
+  sharesOutstanding,
+  ZERO,
+} from '@pb/calc';
 import type {
   CapitalEvent,
   CostInput,
@@ -10,6 +18,7 @@ import type {
   SecuritiesTerm,
   WaterfallStackInput,
 } from '@pb/calc';
+import type { ClassHeld } from '@pb/contracts';
 import type { CapitalTableRecord, PositionSecurityRecords, SecurityRightRow } from '@pb/db';
 import { NOTE_TYPES } from '@pb/validation';
 import { interestConverts, noteLacks, onOrBefore, termsOnDate } from './terms.js';
@@ -300,6 +309,28 @@ export function stackOn(
         return { ...row, terms: SECURITIES_TERMS.filter((term) => named.includes(term)) };
       }),
   };
+}
+
+/** What is held of each class on a date: what a line beside the position's other facts says. */
+export function classesHeld(records: PositionSecurityRecords, asOf: string): ClassHeld[] {
+  const { byUnit, classes } = stackOn(records, asOf);
+  const held = new Map(holdingsOnDate(byUnit).classes.map((row) => [row.classId, row.held]));
+  const names = new Map(records.classes.map((cls) => [cls.id, cls.shortName]));
+  return classes
+    .filter((cls) => cls.days.length > 0)
+    .map(({ id, securityType, now }) => ({
+      classId: id,
+      shortName: names.get(id) ?? '',
+      securityType,
+      terms:
+        now === null
+          ? null
+          : {
+              originalIssuePrice: now.terms.originalIssuePrice,
+              seniorityRank: now.terms.seniorityRank,
+            },
+      held: figuresAsTheyTravel(held.has(id) ? (held.get(id) ?? null) : ZERO),
+    }));
 }
 
 /** A purchase and a holding as costPerShare gives them, where a cost may not be on record. */

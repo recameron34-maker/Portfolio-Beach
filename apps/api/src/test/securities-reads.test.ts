@@ -5,6 +5,7 @@ import {
   auditPage,
   capitalStructure,
   companyClasses,
+  investmentDetail,
   positionSecurities,
   securitiesAtMark,
   securitiesPayoff,
@@ -905,6 +906,50 @@ describe('whether the classes on record are all the company has (decision 0041, 
     await say('viewer.one', { complete: true, classIds }).expect(403);
     await say('deal.one', { complete: true, classIds: [] }).expect(400);
     await say('deal.one', { complete: true, classIds: [K.walledClassId] }, walled).expect(404);
+  });
+});
+
+describe('what a position is held as, on its overview (decision 0041, D21)', () => {
+  const heldAs = async (who: string, path: string) =>
+    investmentDetail.parse((await get(who, path).expect(200)).body).heldAs;
+
+  it('gives every class on record with what we hold of it on the date', async () => {
+    const classes = (await heldAs('deal.one', `${open}?asOf=${GROWTH_DATE}`))!;
+    // The classes and the shares the tab gives, from the same records.
+    const tab = positionSecurities.parse(
+      (await get('deal.one', `${open}/securities?asOf=${GROWTH_DATE}`).expect(200)).body,
+    );
+    expect(classes.map(({ classId, shortName, held }) => [classId, shortName, held])).toEqual(
+      tab.classes.map((cls) => [cls.classId, cls.shortName, cls.holding.held]),
+    );
+    const common = classes.find((cls) => cls.classId === K.classIds.common)!;
+    expect(common).toMatchObject({ securityType: 'security_type.common' });
+    expect(Number(common.held)).toBeGreaterThan(0);
+    // Of its terms only what the line of a page needs: how a note is counted, and what is paid first.
+    expect(classes.map(({ terms }) => terms)).toEqual(
+      tab.classes.map(({ terms }) =>
+        terms === null
+          ? null
+          : { originalIssuePrice: terms.originalIssuePrice, seniorityRank: terms.seniorityRank },
+      ),
+    );
+  });
+
+  it('says none where none is on record, and nothing where a position holds none or a role reads none', async () => {
+    const written = [
+      K.positionId,
+      K.walledId,
+      SMALL_STACK.positionId,
+      ...h.dataset.walls.flatMap(({ records }) => records.map(({ entityId }) => entityId)),
+    ];
+    const of = (dealType: string) =>
+      h.dataset.investments.find((i) => i.dealType === dealType && !written.includes(i.id))!;
+    const bare = of('deal_type.co_invest_equity');
+    expect(await heldAs('deal.one', `/api/v1/investments/${bare.id}`)).toEqual([]);
+    const loan = of('deal_type.private_credit');
+    expect(await heldAs('deal.one', `/api/v1/investments/${loan.id}`)).toBeNull();
+    for (const who of ['viewer.one', 'ir.one'])
+      expect(await heldAs(who, `${open}?asOf=${GROWTH_DATE}`), who).toBeNull();
   });
 });
 

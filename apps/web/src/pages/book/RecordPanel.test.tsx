@@ -666,6 +666,13 @@ describe('a form with many fields', () => {
     expect(openParts()).toEqual(ALWAYS);
   });
 
+  it('opens the parts of the type that the page has settled, and does not ask for it', async () => {
+    const fixed = { securityClass: 'Series B Preferred', securityType: 'security_type.preferred' };
+    await open({ kind: 'security', fixed });
+    expect(screen.queryByLabelText('Type')).toBeNull();
+    expect(openParts()).toEqual(PARTS);
+  });
+
   it('keeps a part as the person left it, and one that holds something open', async () => {
     await open({ kind: 'security' });
     await userEvent.click(screen.getByText('In a sale'));

@@ -39,6 +39,7 @@ import type {
   WaterfallAllocation,
   WaterfallRole,
 } from '@pb/calc';
+import { saleMultiple } from '@pb/contracts';
 import type {
   CapitalStructure,
   ClassListBody,
@@ -301,18 +302,8 @@ function saleAt(records: PositionSecurityRecords, stack: StackOnDate, value: Dec
   }
   if (value === null) return { waterfall: null, cost, multiple: null, multipleReason: null };
   const waterfall = allocationOf(inUnits(stack, waterfallOnDate({ ...stack.input, value }))!);
-  const { ourPayout, oursReason, reason } = waterfall;
-  if (reason !== null) return { waterfall, cost, multiple: null, multipleReason: null };
-  const without = (multipleReason: 'no_cost' | 'cost_not_recorded' | 'no_vehicle_share') => ({
-    waterfall,
-    cost,
-    multiple: null,
-    multipleReason,
-  });
-  if (ourPayout === null) return without(oursReason ?? 'no_vehicle_share');
-  if (cost === null) return without('cost_not_recorded');
-  if (cost.lte(ZERO)) return without('no_cost');
-  return { waterfall, cost, multiple: ourPayout.div(cost), multipleReason: null };
+  if (waterfall.reason !== null) return { waterfall, cost, multiple: null, multipleReason: null };
+  return { waterfall, cost, ...saleMultiple(waterfall, cost) };
 }
 
 /** Whether the classes on record are the whole company, by whose word, and what is not counted. */

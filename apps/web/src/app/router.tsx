@@ -56,6 +56,7 @@ import { DealWorkspace } from '../pages/deal/DealWorkspace.js';
 import { DocumentsTab } from '../pages/deal/DocumentsTab.js';
 import { TasksTab } from '../pages/deal/TasksTab.js';
 import { PerformanceTab } from '../pages/deal/PerformanceTab.js';
+import { SecuritiesTab } from '../pages/deal/SecuritiesTab.js';
 import { SponsorTab } from '../pages/deal/SponsorTab.js';
 import { ValuationsTab } from '../pages/deal/ValuationsTab.js';
 import { DocumentDetailPage } from '../pages/documents/DocumentDetail.js';
@@ -150,6 +151,7 @@ const dealPerformanceRoute = dealTab('/performance', PerformanceTab);
 const dealSponsorRoute = dealTab('/sponsor', SponsorTab);
 const dealDiligenceRoute = dealTab('/diligence', DiligenceTab);
 const dealClosingRoute = dealTab('/closing', ClosingTab);
+const dealSecuritiesRoute = dealTab('/securities', SecuritiesTab);
 const dealValuationsRoute = dealTab('/valuations', ValuationsTab);
 const dealCapitalRoute = dealTab('/capital', CapitalTab);
 const dealDocumentsRoute = dealTab('/documents', DocumentsTab);
@@ -319,6 +321,7 @@ const routeTree = rootRoute.addChildren([
       dealSponsorRoute,
       dealDiligenceRoute,
       dealClosingRoute,
+      dealSecuritiesRoute,
       dealValuationsRoute,
       dealCapitalRoute,
       dealDocumentsRoute,

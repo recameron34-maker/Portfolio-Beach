@@ -609,6 +609,8 @@ function convert(
       credit: null,
       operating: null,
       statements: [],
+      // The preview takes no class of shares in, so it does not say whether there are any.
+      heldAs: null,
     };
     ctx.state.investments.set(detail.id, {
       detail,

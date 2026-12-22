@@ -262,7 +262,8 @@ export function RecordForm({
   const { parts, typeField } = BOOK_KIND_SPECS[kind];
   const shown = fieldsShown(kind, fixed, record);
   const holds = (key: string): string => typed[key] ?? start[key] ?? '';
-  const type = typeField === undefined ? '' : holds(typeField);
+  // A page that has settled the type does not ask for it: new terms of a class are of its own.
+  const type = typeField === undefined ? '' : (fixed[typeField] ?? holds(typeField));
   /** Whether a field is one to fill in here: the type has it, something stands in it, or it was asked for. */
   const isAsked = ({ key, forTypes }: BookField): boolean =>
     forTypes === undefined || forTypes.includes(type) || holds(key) !== '' || key === beginAt;

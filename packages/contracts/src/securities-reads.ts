@@ -12,7 +12,9 @@ import {
   TIE_OUT_REASONS,
   WATERFALL_REASONS,
   WATERFALL_ROLES,
+  ZERO,
 } from '@pb/calc';
+import type { Decimal, WaterfallAllocation } from '@pb/calc';
 import { decimalString, isoDate, person, uuid } from './schemas.js';
 
 /*
@@ -645,6 +647,24 @@ export const capitalStructure = z.object({
   calcVersion: z.string(),
 });
 export type CapitalStructure = z.infer<typeof capitalStructure>;
+
+/**
+ * What a sale brings us over what our shares cost, or why there is no such figure beside a
+ * waterfall that is there. The API works by it, and the demo for a value somebody types.
+ */
+export function saleMultiple(
+  { ourPayout, oursReason }: Pick<WaterfallAllocation, 'ourPayout' | 'oursReason'>,
+  cost: Decimal | null,
+): {
+  multiple: Decimal | null;
+  multipleReason: CapitalStructure['sale']['multipleReason'];
+} {
+  if (ourPayout === null)
+    return { multiple: null, multipleReason: oursReason ?? 'no_vehicle_share' };
+  if (cost === null) return { multiple: null, multipleReason: 'cost_not_recorded' };
+  if (cost.lte(ZERO)) return { multiple: null, multipleReason: 'no_cost' };
+  return { multiple: ourPayout.div(cost), multipleReason: null };
+}
 
 /** What every version of a securities record says of itself: its state, and who entered, changed and approved it, when and why. */
 const versionLine = {

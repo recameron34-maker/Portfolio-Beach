@@ -576,6 +576,40 @@ describe('scatter outliers', () => {
   });
 });
 
+describe('a line chart about one of its points', () => {
+  const chart = (index: number) => (
+    <LineChart
+      title="What we receive"
+      x={['$0M', '$50M', '$60M']}
+      xLabel="Equity value"
+      at={[0, 50, 60]}
+      series={[{ name: 'What we receive', values: [0, 12, 15] }]}
+      kind="money"
+      format={(v) => `$${v}M`}
+      summary="three points"
+      marked={{ index, label: '$12M here' }}
+    />
+  );
+
+  it('prints the label beside the point, and on its other side where it would leave the chart', () => {
+    measureAs(600);
+    render(chart(1));
+    const beside = within(screen.getByTestId('chart-mark')).getByText('$12M here');
+    expect(beside).toHaveAttribute('text-anchor', 'start');
+    cleanup();
+    render(chart(2));
+    const before = within(screen.getByTestId('chart-mark')).getByText('$12M here');
+    expect(before).toHaveAttribute('text-anchor', 'end');
+  });
+
+  it('heads the first column of its table with what the axis is', async () => {
+    measureAs(600);
+    render(chart(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Show table' }));
+    expect(screen.getByRole('columnheader', { name: 'Equity value' })).toBeInTheDocument();
+  });
+});
+
 describe('the chart figure', () => {
   const line = (
     <LineChart

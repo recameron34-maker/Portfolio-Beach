@@ -88,6 +88,7 @@ export function EditRecordButton({
   name,
   about,
   beginAt,
+  words = 'Edit',
   label,
   quiet = false,
   onSaid,
@@ -100,6 +101,8 @@ export function EditRecordButton({
   about?: ReactNode;
   /** The field that is asked for, by key: the form begins there. */
   beginAt?: string | undefined;
+  /** What the button says, where a page asks for more than a change. */
+  words?: string | undefined;
   /** What the button is called for someone who does not see where it stands. */
   label?: string | undefined;
   /** Without a frame, for a button in a row that says what it is for. */
@@ -133,7 +136,7 @@ export function EditRecordButton({
         onClick={() => find.mutate()}
         {...(label === undefined ? {} : { 'aria-label': label })}
       >
-        {find.isPending ? 'Opening' : 'Edit'}
+        {find.isPending ? 'Opening' : words}
       </Button>
       {record === null ? null : (
         <RecordPanel

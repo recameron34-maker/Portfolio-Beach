@@ -504,6 +504,7 @@ export function investmentFixture(
     credit: null,
     operating: null,
     statements: [],
+    heldAs: null,
     ...overrides,
   };
 }

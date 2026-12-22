@@ -1,6 +1,7 @@
 import type {
   CapitalStructure,
   PositionSecurities,
+  SecurityClassRead,
   SecurityHolding,
   SecurityRight,
   SecurityTerms,
@@ -29,7 +30,7 @@ export const NO_SOURCE: NonNullable<SecurityHolding['source']> = {
   documentId: null,
   page: null,
   locator: null,
-  note: 'Securities, row 5 of holdings.xlsx',
+  note: 'holdings.xlsx, row 5 of Securities',
   intakeRowId: idOf('5a', 1),
   extractionRunId: null,
   promptVersion: null,
@@ -238,6 +239,29 @@ export const rightOf = (over: Partial<SecurityRight> & { n?: number } = {}): Sec
   };
 };
 
+/** One movement of a class of ours: the purchase that the class's cost names, unless it is said. */
+export const movementOf = (
+  over: Partial<PositionSecurities['movements'][number]> & { n?: number } = {},
+): PositionSecurities['movements'][number] => {
+  const { n = 1, ...given } = over;
+  return {
+    id: idOf('5d', n),
+    recordKey: idOf('5b', n),
+    version: 1,
+    rowVersion: 1,
+    classId: classId(1),
+    movementDate: '2022-03-31',
+    movementKind: 'movement_kind.purchase',
+    heldVia: 'held_via.direct',
+    shares: '1250000',
+    cost: '12500000',
+    cashFlowId: null,
+    capitalEventKey: null,
+    source: { ...NO_SOURCE, note: `Opening balance. ${NO_SOURCE.note ?? ''}` },
+    ...given,
+  };
+};
+
 const SAID: PositionSecurities['company'] = {
   complete: true,
   said: {
@@ -254,7 +278,7 @@ export const securitiesFixture = (over: Partial<PositionSecurities> = {}): Posit
   investmentId: ID.inv1,
   asOf: SEC_AS_OF,
   vehicle: { share: null, asOfDate: null, reason: null, record: null },
-  movements: [],
+  movements: [movementOf()],
   ownership: {
     tableDate: '2022-03-31',
     pool: null,
@@ -278,7 +302,7 @@ export const securitiesFixture = (over: Partial<PositionSecurities> = {}): Posit
   ...over,
 });
 
-/** The same company sold for 40 million: Series B converts and shares it with the common. */
+/** The same company sold for 60 million: Series B converts and shares it with the common. */
 export const saleFixture = (over: Partial<CapitalStructure> = {}): CapitalStructure => {
   const none = {
     periodEnd: null,
@@ -471,3 +495,60 @@ export const saleFixture = (over: Partial<CapitalStructure> = {}): CapitalStruct
     ...over,
   };
 };
+
+const OPS_ONE = { id: ID.user, name: 'Sample Operations One' };
+const APPROVED_AT = '2026-01-05T09:00:00.000Z';
+
+/** Who, when and why, as every version of a record says it: entered and approved by one person. */
+const lineOf = (id: string) => ({
+  id,
+  version: 1,
+  rowVersion: 1,
+  state: 'Current' as const,
+  revisionReason: null,
+  withdrawnReason: null,
+  source: NO_SOURCE,
+  enteredBy: OPS_ONE,
+  changedBy: [],
+  approvedBy: OPS_ONE,
+  approvedAt: APPROVED_AT,
+  note: null,
+});
+
+type ClassVersion = SecurityClassRead['versions'][number];
+type RightVersion = SecurityClassRead['rights'][number];
+
+/** One version of a class's terms, with what that version states and nothing else. */
+export const versionOf = ({
+  n = 1,
+  terms = {},
+  ...given
+}: Partial<Omit<ClassVersion, 'terms'>> & {
+  n?: number;
+  terms?: Partial<SecurityTerms>;
+}): ClassVersion => ({ ...lineOf(versionId(n)), terms: { ...NO_TERMS, ...terms }, ...given });
+
+/** One version of a right; the versions of one right share its key. */
+export const rightVersionOf = ({
+  n = 1,
+  key = 1,
+  ...given
+}: Partial<RightVersion> & { n?: number; key?: number } = {}): RightVersion => ({
+  ...lineOf(rightId(n)),
+  recordKey: idOf('5d', key),
+  rightType: 'right_type.board_seat',
+  summary: 'The holders appoint one of five directors.',
+  affectsWaterfall: false,
+  ...given,
+});
+
+/** Everything recorded of the preferred class: one version of its terms, and no right. */
+export const historyFixture = (over: Partial<SecurityClassRead> = {}): SecurityClassRead => ({
+  id: classId(1),
+  investmentId: ID.inv1,
+  shortName: 'Series B Preferred',
+  securityType: SECURITY_TYPE.preferred,
+  versions: [versionOf({ terms: { originalIssuePrice: '10' } })],
+  rights: [],
+  ...over,
+});

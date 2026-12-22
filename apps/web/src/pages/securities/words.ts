@@ -1,8 +1,18 @@
 import { D } from '@pb/calc';
-import type { PositionSecurities, RecordLackingRead, SecurityHolding } from '@pb/contracts';
-import { CLAIM_TYPES, CONVERTING_TYPES, SECURITY_TYPE } from '@pb/validation';
+import type {
+  ClassHeld,
+  CompanyClasses,
+  HoldingMovementRead,
+  PositionSecurities,
+  RecordLackingRead,
+  SecurityHolding,
+  SecurityTerms,
+} from '@pb/contracts';
+import { CLAIM_TYPES, CONVERTING_TYPES, SECURITY_TYPE, TYPES_OVER_A_CLASS } from '@pb/validation';
 import {
   formatDate,
+  formatMoic,
+  formatMoneyM,
   formatPct,
   formatPerShare,
   formatPreference,
@@ -40,6 +50,23 @@ const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text
 
 /** The classes that stand in a sale: those with shares outstanding, or with no count yet. */
 const standing = (cls: SecurityHolding): boolean => !isNothing(cls.count?.outstanding);
+
+/** What places a class among the others. */
+interface Placed {
+  shortName: string;
+  securityType: string;
+  terms: Pick<SecurityTerms, 'seniorityRank'> | null;
+}
+
+/** The classes as a sale pays them: the claims by rank, the common, then what is exercised over it. */
+export function inOrder<T extends Placed>(classes: readonly T[]): T[] {
+  const place = ({ securityType }: Placed): number =>
+    CLAIM_TYPES.includes(securityType) ? 0 : TYPES_OVER_A_CLASS.includes(securityType) ? 2 : 1;
+  const rank = ({ terms }: Placed): number => terms?.seniorityRank ?? Number.MAX_SAFE_INTEGER;
+  return [...classes].sort(
+    (a, b) => place(a) - place(b) || rank(a) - rank(b) || a.shortName.localeCompare(b.shortName),
+  );
+}
 
 /** "Series A Preferred and Common", or "Series A Preferred, Series B Preferred and 4 more". */
 function named(classes: readonly SecurityHolding[]): string {
@@ -294,15 +321,54 @@ export function leadOf(cls: SecurityHolding, all: readonly SecurityHolding[]): s
   ];
 }
 
+/* ---- How it came to us, and what it is worth ---- */
+
+const BOUGHT = 'movement_kind.purchase';
+const VIA_VEHICLE = 'held_via.vehicle';
+
+/** What a share, or a dollar of a note, was bought at: "$10.00 a share", "98.00% of face value". */
+const priceWords = (cls: SecurityHolding, each: string): string =>
+  isByAmount(cls)
+    ? `${formatPct(each, 2)} of face value`
+    : `${formatPerShare(each)} ${isNote(cls) ? 'each' : 'a share'}`;
+
+/** One change to what we hold of a class: "Bought 1,250,000 for $12,500,000, $10.00 a share." */
+export function movementWords(moved: HoldingMovementRead, cls: SecurityHolding): string {
+  const count = countText(cls, moved.shares.replace(/^-/, ''));
+  const via = moved.heldVia === VIA_VEHICLE ? ', through a vehicle' : '';
+  if (moved.movementKind !== BOUGHT) return `${labelOf(moved.movementKind)}: ${count}${via}.`;
+  if (moved.cost === null)
+    return `Bought ${count}${via}. What ${isByAmount(cls) ? 'it' : 'they'} cost is not on record.`;
+  if (isNothing(moved.cost)) return `Bought ${count} for nothing${via}.`;
+  const each = cls.cost.purchases.find((one) => one.key === moved.recordKey)?.pricePaid ?? null;
+  return `Bought ${count} for ${formatWholeDollars(moved.cost)}${each === null ? '' : `, ${priceWords(cls, each)}`}${via}.`;
+}
+
+/** What a share of ours is worth at the latest approved value, or why it is not known; null for none of ours. */
+export function worthWords(cls: SecurityHolding, answer: PositionSecurities): string | null {
+  if (!isHeld(cls)) return null;
+  if (cls.valuePerShare === null)
+    return `What a share is worth is not known. ${whyNot(cls.valueReason, cls.valueMissing, answer)}`;
+  const { valueToCost, value } = cls;
+  const over = valueToCost === null ? '' : `, ${formatMoic(valueToCost)} what they cost`;
+  return `At the approved value as of ${formatDate(answer.mark.periodEnd)} a share is worth ${formatPerShare(cls.valuePerShare)} and ours ${formatMoneyM(value)} in all${over}.`;
+}
+
 /** Whether any of a class is ours. */
 export const isHeld = (cls: SecurityHolding): boolean => isSomething(cls.holding.held);
 
-/** "1,250,000 Series B Preferred and 50,000 Common Warrants"; null when we hold none of them. */
-export function heldAs(classes: readonly SecurityHolding[]): string | null {
-  const held = classes.filter(isHeld);
-  return held.length === 0
-    ? null
-    : joinList(held.map((cls) => `${countText(cls, cls.holding.held)} ${cls.shortName}`));
+/** What a position is held as, in one line: "1,250,000 Series B Preferred and 50,000 Common Warrants". */
+export function heldAs(classes: readonly ClassHeld[]): string {
+  if (classes.length === 0) return 'No class recorded yet';
+  const held = inOrder(classes).filter((cls) => !isNothing(cls.held));
+  if (held.length === 0) return 'None of the classes on record';
+  return joinList(
+    held.map((cls) =>
+      cls.held === null
+        ? cls.shortName
+        : `${countText(cls, cls.held)} ${isByAmount(cls) ? 'of the ' : ''}${cls.shortName}`,
+    ),
+  );
 }
 
 /* ---- Why a figure is not there ---- */
@@ -377,6 +443,28 @@ export function whyNot(
   }
 }
 
+/** What the record says that cannot be right; the figures beside it are worked out all the same. */
+export function findingWords({
+  ownership,
+  classes,
+}: Pick<PositionSecurities, 'ownership' | 'classes'>): string[] {
+  const said = ownership.findings.map(({ code, classId }) => {
+    const name = classId === null ? 'a class' : nameIn({ classes }, classId);
+    switch (code) {
+      case 'holding_above_outstanding':
+        return `By the record we hold more ${name} than there are: check the shares held and the shares outstanding.`;
+      case 'holding_below_zero':
+        return `By the record more ${name} went out than we had: check what was bought and sold.`;
+      case 'class_below_zero':
+        return `By the record more ${name} went out than there were: check the shares outstanding.`;
+      case 'pool_below_zero':
+      case 'split_without_companion':
+        return 'A company event on record does not add up with the shares it changed.';
+    }
+  });
+  return [...new Set(said)];
+}
+
 /* ---- The table of classes ---- */
 
 /** A cell: its figure, a second line under it, and why there is none where the figure is a gap. */
@@ -403,7 +491,9 @@ export interface ClassRow {
 const NONE: Cell = { text: 'None' };
 const gap = (why: string): Cell => ({ text: MISSING, why });
 /** A term nobody gave, named by its field: "The liquidation preference is not on record." */
-const unsaid = (field: string): Cell => gap(`${upperFirst(gapWords(field))} is not on record.`);
+export const unsaidWords = (field: string): string =>
+  `${upperFirst(gapWords(field))} is not on record.`;
+const unsaid = (field: string): Cell => gap(unsaidWords(field));
 
 function costCells(cls: SecurityHolding): Pick<ClassRow, 'cost' | 'costPerShare'> {
   const { cost, averageCost, reason } = cls.cost;
@@ -470,7 +560,7 @@ export const ownershipText = (part: string): string =>
 /** One class as a row of the table: every figure on the day, or why there is none. */
 export function classRow(cls: SecurityHolding, answer: PositionSecurities): ClassRow {
   const { ownership } = answer;
-  const uncounted = `${upperFirst(gapWords('sharesOutstanding'))} is not on record.`;
+  const uncounted = unsaidWords('sharesOutstanding');
   const part = cls.ownership?.part ?? null;
   return {
     classId: cls.classId,
@@ -503,3 +593,32 @@ export function classRow(cls: SecurityHolding, answer: PositionSecurities): Clas
           ),
   };
 }
+
+/* ---- Whether the classes on record are the whole company ---- */
+
+const sinceWords = (
+  { addedSince }: CompanyClasses,
+  classes: readonly SecurityHolding[],
+): string => {
+  const names = classes
+    .filter(({ classId }) => addedSince.includes(classId))
+    .map(({ shortName }) => shortName);
+  return `${names.length === 0 ? 'A class' : joinList(names)} ${names.length > 1 ? 'were' : 'was'} recorded since`;
+};
+
+/** What stands: somebody's word that nothing is missing, with who and when, or why it does not hold. */
+export function wholeWords(company: CompanyClasses, classes: readonly SecurityHolding[]): string {
+  const { said } = company;
+  if (said?.complete !== true)
+    return 'Nobody has said yet that these are all the classes of this company. Our ownership and what a sale brings are worked out once somebody does: a class that is not on record would be left out of both.';
+  const who = `${said.by.name} said on ${formatDate(said.at.slice(0, 10))} that these are all the classes of this company.`;
+  return company.complete
+    ? who
+    : `${who} ${sinceWords(company, classes)}, so it has to be said again.`;
+}
+
+/** The same as one line of what a figure still needs. */
+export const wordNeeded = (company: CompanyClasses, classes: readonly SecurityHolding[]): string =>
+  company.said?.complete === true
+    ? `Somebody to say again that these are all the classes of this company: ${sinceWords(company, classes)}.`
+    : 'Somebody to say that these are all the classes of this company.';

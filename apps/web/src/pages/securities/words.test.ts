@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { positionSecurities } from '@pb/contracts';
-import type { SecurityTerms } from '@pb/contracts';
+import type { ClassHeld, SecurityTerms } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import {
@@ -8,11 +8,21 @@ import {
   classId,
   classOf,
   COMMON,
+  movementOf,
   rightOf,
   securitiesFixture,
   SERIES_B,
 } from './securities.fixtures.js';
-import { classRow, heldAs, leadOf, whyNot } from './words.js';
+import {
+  classRow,
+  findingWords,
+  heldAs,
+  inOrder,
+  leadOf,
+  movementWords,
+  whyNot,
+  worthWords,
+} from './words.js';
 
 beforeAll(() =>
   registerTaxonomyLabels([
@@ -271,13 +281,32 @@ describe('what we hold, in one look', () => {
     );
   });
 
-  it('says the classes we hold in a line, for the overview', () => {
-    expect(heldAs([COMMON, SERIES_B])).toBe('1,250,000 Series B Preferred');
-    expect(heldAs([COMMON])).toBeNull();
-    const more = classOf({ n: 8, shortName: 'Common Warrants', held: '50000' });
-    expect(heldAs([COMMON, SERIES_B, more])).toBe(
+  it('says what a position is held as in a line, for the overview, in the order of a sale', () => {
+    const held = (
+      shortName: string,
+      securityType: string,
+      count: string | null,
+      terms: ClassHeld['terms'] = { originalIssuePrice: '10.0000000000', seniorityRank: null },
+    ): ClassHeld => ({ classId: classId(1), shortName, securityType, terms, held: count });
+    const common = held('Common', 'security_type.common', '0');
+    const preferred = held('Series B Preferred', 'security_type.preferred', '1250000');
+    const warrants = held('Common Warrants', 'security_type.warrant', '50000.0000000000');
+    expect(heldAs([common, preferred])).toBe('1,250,000 Series B Preferred');
+    expect(heldAs([common, warrants, preferred])).toBe(
       '1,250,000 Series B Preferred and 50,000 Common Warrants',
     );
+    // A note of a dollar each is told by what is owed on it.
+    const note = held('Loan Notes', 'security_type.shareholder_loan_note', '2000000', {
+      originalIssuePrice: '1.0000',
+      seniorityRank: 1,
+    });
+    expect(heldAs([common, preferred, note])).toBe(
+      '$2,000,000 of the Loan Notes and 1,250,000 Series B Preferred',
+    );
+    // How much of it is ours turns on our share of a vehicle that is not on record.
+    expect(heldAs([held('Common', 'security_type.common', null)])).toBe('Common');
+    expect(heldAs([common])).toBe('None of the classes on record');
+    expect(heldAs([])).toBe('No class recorded yet');
   });
 });
 
@@ -419,5 +448,108 @@ describe('why a figure is not there', () => {
       'No class of common with shares outstanding is on record.',
     );
     expect(whyNot('no_locked_mark', [], answer)).toBe('No approved value is on record.');
+  });
+});
+
+describe('the classes in the order a sale pays them', () => {
+  it('puts the claims first by rank, then the common, then what is exercised over it', () => {
+    const of = (n: number, shortName: string, securityType: string, seniorityRank: number | null) =>
+      classOf({ n, shortName, securityType, terms: { seniorityRank } });
+    const classes = [
+      COMMON,
+      of(3, 'Warrants', SECURITY_TYPE.warrant, null),
+      of(4, 'Series A Preferred', SECURITY_TYPE.preferred, 2),
+      of(5, 'Series S Preferred', SECURITY_TYPE.preferred, null),
+      of(6, 'Loan Note', SECURITY_TYPE.loanNote, 1),
+      { ...SERIES_B, terms: { ...SERIES_B.terms!, seniorityRank: 2 } },
+    ];
+    expect(inOrder(classes).map(({ shortName }) => shortName)).toEqual([
+      'Loan Note',
+      'Series A Preferred',
+      'Series B Preferred',
+      'Series S Preferred',
+      'Common',
+      'Warrants',
+    ]);
+  });
+});
+
+describe('what the record says that cannot be right', () => {
+  it('says it once, with the class it is about', () => {
+    const { ownership } = securitiesFixture();
+    const finding = {
+      code: 'holding_above_outstanding' as const,
+      classId: classId(1),
+      eventKey: null,
+      shares: '250000',
+    };
+    const answer = securitiesFixture({ ownership: { ...ownership, findings: [finding, finding] } });
+    expect(findingWords(answer)).toEqual([
+      'By the record we hold more Series B Preferred than there are: check the shares held and the shares outstanding.',
+    ]);
+    expect(findingWords(securitiesFixture())).toEqual([]);
+  });
+});
+
+describe('how what we hold came to us', () => {
+  it('says what was bought, for how much, and at what price', () => {
+    expect(movementWords(movementOf(), SERIES_B)).toBe(
+      'Bought 1,250,000 for $12,500,000, $10.00 a share.',
+    );
+    expect(movementWords(movementOf({ cost: null }), SERIES_B)).toBe(
+      'Bought 1,250,000. What they cost is not on record.',
+    );
+    expect(movementWords(movementOf({ cost: '0' }), SERIES_B)).toBe(
+      'Bought 1,250,000 for nothing.',
+    );
+  });
+
+  it('names any other change by its kind, and counts what went out without a sign', () => {
+    const sold = movementOf({ movementKind: 'movement_kind.sale', shares: '-250000', cost: null });
+    expect(movementWords(sold, SERIES_B)).toBe('Sale: 250,000.');
+    const viaFund = movementOf({ heldVia: 'held_via.vehicle' });
+    expect(movementWords(viaFund, SERIES_B)).toBe(
+      'Bought 1,250,000 for $12,500,000, $10.00 a share, through a vehicle.',
+    );
+  });
+
+  it('counts a note of a dollar each by its face amount', () => {
+    const note = classOf({
+      shortName: 'Loan Note',
+      securityType: SECURITY_TYPE.loanNote,
+      terms: { originalIssuePrice: '1' },
+      cost: boughtAt('5000000', '4900000', '0.98'),
+    });
+    expect(movementWords(movementOf({ shares: '5000000', cost: '4900000' }), note)).toBe(
+      'Bought $5,000,000 for $4,900,000, 98.00% of face value.',
+    );
+  });
+});
+
+describe('what a share is worth at the value on record', () => {
+  const at = (cls: Partial<typeof SERIES_B>, mark = {}) => {
+    const answer = securitiesFixture();
+    return worthWords(
+      { ...SERIES_B, ...cls },
+      { ...answer, mark: { ...answer.mark, periodEnd: '2024-12-31', ...mark } },
+    );
+  };
+
+  it('says the value of a share, of ours, and over what they cost', () => {
+    expect(
+      at({ valuePerShare: '12', value: '15000000', valueReason: null, valueToCost: '1.2' }),
+    ).toBe(
+      'At the approved value as of Dec 31, 2024 a share is worth $12.00 and ours $15.0M in all, 1.20x what they cost.',
+    );
+    expect(at({ valuePerShare: '12', value: '15000000', valueReason: null })).toBe(
+      'At the approved value as of Dec 31, 2024 a share is worth $12.00 and ours $15.0M in all.',
+    );
+  });
+
+  it('says what it lacks, and nothing of a class we do not hold', () => {
+    expect(at({ valueReason: 'no_locked_mark' }, { periodEnd: null })).toBe(
+      'What a share is worth is not known. No approved value is on record.',
+    );
+    expect(worthWords(COMMON, securitiesFixture())).toBeNull();
   });
 });

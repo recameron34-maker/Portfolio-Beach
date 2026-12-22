@@ -99,7 +99,7 @@ const GAP_WORDS: Readonly<Record<string, string>> = {
 export const gapWords = (field: string): string =>
   GAP_WORDS[field] ?? `the ${lowerFirst(bookField('security', field)?.label ?? field)}`;
 
-const isTerm = (key: string): key is Exclude<SecurityTermField, 'note'> =>
+export const isTerm = (key: string): key is Exclude<SecurityTermField, 'note'> =>
   key !== 'note' && Object.hasOwn(SECURITY_TERM_OF, key);
 
 /** The field of each term a rule asks for: the sheet's own, and those that another field settles. */
@@ -178,6 +178,8 @@ export interface TermRow {
   field: string;
   label: string;
   text: string;
+  /** The value of a list, by its code: the list says what it means. */
+  code?: string;
   /** Why it is known when nobody gave it, or what else is to be said of it. */
   note?: string;
   isMissing: boolean;
@@ -189,10 +191,10 @@ export interface TermGroup {
 }
 
 /** A term as text, by what its field holds; null when nobody gave it. */
-function textOf(
+export function termText(
   field: BookField,
   value: SecurityTerms[keyof SecurityTerms],
-  all: readonly SecurityHolding[],
+  all: readonly Pick<SecurityHolding, 'classId' | 'shortName'>[],
 ): string | null {
   if (value === null) return null;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
@@ -215,7 +217,7 @@ function saidIn(
   cls: SecurityHolding,
   terms: SecurityTerms,
   all: readonly SecurityHolding[],
-): { text: string | null; note?: string } {
+): Pick<TermRow, 'note' | 'code'> & { text: string | null } {
   if (field.key === 'termsFrom') return { text: formatDate(terms.effectiveFrom) };
   if (field.key === 'sharesOutstanding')
     return cls.count === null
@@ -234,9 +236,11 @@ function saidIn(
           : 'The issue price over the conversion price.',
     };
   const term = SECURITY_TERM_OF[field.key];
+  const value = terms[term];
   const settled = cls.settled.find((one) => one.term === term);
   return {
-    text: textOf(field, terms[term], all),
+    text: termText(field, value, all),
+    ...(field.type === 'term' && typeof value === 'string' ? { code: value } : {}),
     ...(settled === undefined ? {} : { note: SETTLED_WORDS[settled.by] }),
   };
 }
@@ -250,10 +254,9 @@ export function termGroups(cls: SecurityHolding, all: readonly SecurityHolding[]
       .filter(({ key }) => fields.includes(key))
       .filter(({ key }) => isTerm(key) || key === 'termsFrom' || key === 'sharesOutstanding')
       .flatMap((field): TermRow[] => {
-        const { text, note } = saidIn(field, cls, terms, all);
+        const { text, ...said } = saidIn(field, cls, terms, all);
         const row = { field: field.key, label: field.label };
-        if (text !== null)
-          return [{ ...row, text, ...(note === undefined ? {} : { note }), isMissing: false }];
+        if (text !== null) return [{ ...row, text, ...said, isMissing: false }];
         const isOfType = field.forTypes === undefined || field.forTypes.includes(securityType);
         return isOfType && isAsked(field.key, securityType, terms)
           ? [{ ...row, text: MISSING, isMissing: true }]

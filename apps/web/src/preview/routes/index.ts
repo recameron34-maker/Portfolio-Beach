@@ -13,6 +13,7 @@ import {
 } from '@pb/contracts';
 import { jsonResponse, problem, validationProblem } from '../problems.js';
 import { capitalNoticeCommandRoute } from './capitalNotices.js';
+import { capitalStructureRoute } from './capitalStructure.js';
 import {
   changeRequestCommandRoute,
   changeRequestRoute,
@@ -141,7 +142,8 @@ export type { SimContext, SimRoute } from './common.js';
  * runs, the monitoring board) or that it seeds from the recordings and changes in the session
  * (the valuation detail, the wire register, the trade tickets, the change requests, the pipeline,
  * the closings, the one-pager of a position a simulated close created, the base case of a
- * position, whose comparison is worked out here on every read, the valuation suggestions, the
+ * position, whose comparison is worked out here on every read, a sale of a company at a value
+ * somebody types, the valuation suggestions, the
  * reporting packages and the weekly issues, which are never recorded, and the disclosure library,
  * seeded from the recorded one). A literal path is listed
  * before the parameterized path it would also match (the review queue before the document, the
@@ -220,6 +222,7 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   outlookRoute,
   setOutlookRoute,
   valueCreationExportRoute,
+  capitalStructureRoute,
   underwritingReadRoute,
   createUnderwritingCaseRoute,
   editUnderwritingCaseRoute,
