@@ -7,7 +7,8 @@ The builder began from an earlier state of the next release. `pb/86-next` (a loc
 1. Look at the builder's open files, if there are any, and commit or finish them. Then `git merge pb/86-next`.
 2. Settle each conflict by understanding both sides. Keep what the release holds, its behaviour and its names, and put this part's rule on top of it. Where the two did the same thing twice, keep the release's version and drop the other. Never lose a test of either side.
 3. Type-check the packages and the app that changed, run the tests of the files in conflict, commit the merge with a sentence that says what was settled, push. GitHub then runs everything (`wave3.md` says how to read it): fix what it finds.
-4. Then review the merged state, because that is what ships. `git diff pb/86-next...HEAD` shows this part alone.
+4. Three things of the release explain the portal to the people who use it, and this part has to be in them where it changes or adds something: the guide (`apps/web/src/private/GuidePage.tsx`: what to do when, by page and button), the figures of the Data dictionary (`apps/web/src/lib/figures.ts`: how each figure is worked out and when it is left open; `lib/limits.ts` for a configured limit), and the name of each page in the browser's tab (`apps/web/src/app/page-names.ts`; a test stops without it). Read decision 0041 D45, then bring this part into them.
+5. Then review the merged state, because that is what ships. `git diff pb/86-next...HEAD` shows this part alone.
 
 If the merge shows that this part and the release disagree on a rule, decide by the brief and the docs, write the reason in the decision's section, and name it in your report.
 
