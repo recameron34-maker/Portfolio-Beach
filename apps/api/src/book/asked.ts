@@ -250,7 +250,7 @@ export class Asked {
     if (hasError(row) || asOf === null || !isGiven(distributions)) return null;
     if (amount === null || !isAbove(amount) || this.saidNo('paidOnce', position)) return null;
     const date = this.madeOn(position);
-    if (date === null || date > asOf || date > this.plan.input.today) return null;
+    if (date === null || date > this.plan.input.today) return null;
     const payment = { row, position, date, amount };
     return this.speaksAgainst(payment) || !this.isTheirs(position) ? null : payment;
   }
@@ -268,9 +268,9 @@ export class Asked {
   }
 
   /**
-   * A payment or a notice there is, a date before the investment, another total at any other date,
-   * money that may be called again, or payments in a later period: it was not paid in once, or
-   * somebody has the payments.
+   * A payment or a notice there is, a date before the investment (the one of its own total among
+   * them), another total at any other date, money that may be called again, or payments in a later
+   * period: it was not paid in once, or somebody has the payments.
    */
   private speaksAgainst({ row, position, date, amount }: Payment): boolean {
     const { plan } = this;

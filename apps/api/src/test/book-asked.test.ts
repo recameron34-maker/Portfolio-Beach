@@ -296,6 +296,20 @@ describe('holdings with a total paid in and no payment with a date', () => {
     expect(await investment('Sample Reef Yachts')).toMatchObject({ payments: 'stated' });
     expect(needsOf(await ops.read(nextQuarter(those)))).toEqual([]);
 
+    // It is a no for that holding alone: one the question was not about can still be asked about.
+    const [paid, undated] = [holding('Trial Bramble Inns'), holding('Sample Skerry Homes')];
+    const some = await ops.take(
+      [paid, { ...undated, values: { ...undated.values, entryDate: null } }],
+      ONCE,
+    );
+    await ops.command(some.id, {
+      command: 'reject',
+      rowIds: payments(some).flatMap(({ id }) => id ?? []),
+      reason: 'It was paid in two parts',
+    });
+    await ops.command(some.id, { command: 'approve' });
+    expect(askedOf(await ops.read(nextQuarter([paid, undated])))).toEqual({ paidOnce: [3] });
+
     // A file turned down as a whole says nothing of how its holdings were paid.
     const whole = [holding('Trial Elm Bakery')];
     await takeAndApprove(ops, whole);
@@ -395,6 +409,8 @@ describe('what speaks against one payment on the investment date', () => {
       holding('Trial Hickory Pumps'),
       about('mark', 'Trial Hickory Pumps', { asOf: '2022-03-31', value: '3000000.00' }),
       holding('Sample Estuary Labs', { entryDate: '2025-05-31' }),
+      // A purchase that has not been made yet has not been paid.
+      holding('Trial Osier Baskets', { entryDate: '2025-08-31', asOf: '2025-09-30' }),
       holding('Trial Sycamore Mills', { paidIn: '0.00', value: '0.00' }),
     ]);
     expect(askedOf(reading)).toEqual({ paidOnce: [2] });
