@@ -11,6 +11,9 @@ export type Send = (request: EngineRequest) => Promise<EngineResponse>;
 
 /** Listens on a free local port and sends requests to it. */
 export async function overHttp(server: Server): Promise<Send> {
+  // Both ends run in this process: while the page works out its answer the server's own limit on an
+  // idle connection runs out, and the next request would go out on one that is being closed.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   return async ({ method, path, headers, body }) => {
