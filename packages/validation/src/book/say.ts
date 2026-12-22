@@ -37,7 +37,7 @@ export const counted = (count: number, one: string, many = `${one}s`): string =>
 
 /** An amount with its thousands apart: "5,600,100.00". */
 export function moneyWords(amount: string): string {
-  const [, minus = '', whole = '', rest = ''] = /^(-?)(\d+)(.*)$/.exec(amount) ?? [];
+  const [, minus = '', whole = '', rest = ''] = /^(-?)(\d+)(\D.*)?$/.exec(amount) ?? [];
   let grouped = whole.slice(-3);
   for (let end = whole.length - 3; end > 0; end -= 3)
     grouped = `${whole.slice(Math.max(0, end - 3), end)},${grouped}`;
