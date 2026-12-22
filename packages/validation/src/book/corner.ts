@@ -11,7 +11,8 @@ import { fieldOfLabel } from './labels.js';
 import { lineOver } from './line-over.js';
 import { BOOK_KIND_ORDER } from './kinds.js';
 import { isActual, isPlanned } from './plan-words.js';
-import { isHowFar, isOfSums } from './sections.js';
+import { isOfSums } from './sections.js';
+import { isHowFar } from './title-words.js';
 
 /*
  * Words in the place where the names of a table have their heading (decision 0041, D7). Often

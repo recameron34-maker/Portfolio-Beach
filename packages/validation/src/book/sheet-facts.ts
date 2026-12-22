@@ -1,18 +1,6 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import {
-  datesIn,
-  endsAName,
-  JOINS,
-  MADE,
-  nameApart,
-  spanOf,
-  upToDay,
-  VERSION,
-  WHAT_IT_IS,
-  withoutMeasure,
-  wordsIn,
-} from './beside-name.js';
+import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
 import { isFundLike, isVehicleLike } from './contents.js';
 import {
   dayIn,
@@ -46,6 +34,7 @@ import type { Measure } from './measures.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
+import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
 
@@ -419,7 +408,7 @@ function namesIn(line: Line): string[] {
   if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
-    .map((part) => trimmed(part))
+    .map(nameAmong)
     .filter(
       (part) =>
         /\p{L}{2}/u.test(part) &&
@@ -455,32 +444,6 @@ function wholeOf(name: string, { text }: Line): { whole?: string } {
 /** What a sheet of this very name would hold; null for a name of its own. */
 const kindOfWholeName = (part: string): BookKind | null =>
   part.split(/\s+/).length <= 2 && !/[ivx\d]$/i.test(part) ? kindOfSheetName(part) : null;
-
-/** A part of a title without the words at its ends that say what the sheet is. */
-function trimmed(part: string): string {
-  let words = unmarked(part, ' ,-').split(/\s+/);
-  const says = (some: readonly string[]): boolean => {
-    const text = unmarked(some.join(' '), ',:-');
-    return WHAT_IT_IS.has(headingKey(text)) || VERSION.test(text);
-  };
-  const lengths = [4, 3, 2, 1];
-  for (;;) {
-    const unmeasured = withoutMeasure(words.join(' '));
-    if (unmeasured !== null && unmeasured !== '') {
-      words = unmeasured.split(' ');
-      continue;
-    }
-    const last = lengths.find((n) => n <= words.length && says(words.slice(-n)));
-    if (last !== undefined && !(last === 1 && endsAName(words))) {
-      words = words.slice(0, -last);
-      continue;
-    }
-    const first = lengths.find((n) => n <= words.length && says(words.slice(0, n)));
-    if (first === undefined) break;
-    words = words.slice(first + (JOINS.test(words[first] ?? '') ? 1 : 0));
-  }
-  return unmarked(words.join(' '), ' ,:-');
-}
 
 /* ---- Together ---- */
 

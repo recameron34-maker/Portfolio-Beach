@@ -11,6 +11,7 @@ import type { BookQuestion } from './questions.js';
 import { listed, spans } from './say.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
+import { isHowFar } from './title-words.js';
 
 /*
  * What a name alone over a group of rows says of them (decision 0041, D7): their vehicle, their
@@ -68,11 +69,6 @@ export function askNames(names: readonly NamedRow[]): {
     reason: `${which} over a group of rows, and nothing says what a name there is of.`,
   };
 }
-
-/** How far the investments or the deals of a group are, which is said of them elsewhere. */
-const HOW_FAR =
-  /^(?:(?:(?:fully|partially|partly) )?(?:un)?reali[sz]ed|(?:in)?active|exited|sold|current|former|legacy|live|open|closed|closing|on hold|paused|passed|declined|dead|lost|won|signed|approved|rejected|withdrawn|new|early stage|screening|due diligence|diligence|ic|investment committee|pre-ic|pending|completed|in progress|in process|in diligence|under review|pipeline|prospective|monitoring|written off|write-offs?)(?: (?:investments?|holdings?|positions?|companies|deals|funds|opportunities|projects|portfolio|stage))?$/i;
-export const isHowFar = (name: string): boolean => HOW_FAR.test(name);
 
 /** What figures are added up by: "By sector", "Geographic mix", "Vintage summary". */
 const DIMENSION =

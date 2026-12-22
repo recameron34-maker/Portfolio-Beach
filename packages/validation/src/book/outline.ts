@@ -6,7 +6,8 @@ import { isCompanyLike, isFundLike, isOurs, isVehicleLike, mostAre } from './con
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookFieldType } from './kinds.js';
 import { listed, say, spans } from './say.js';
-import { DAY_OF, GROUPED_BY, groupedBy, IDENTITY, isHowFar } from './sections.js';
+import { DAY_OF, GROUPED_BY, groupedBy, IDENTITY } from './sections.js';
+import { isHowFar } from './title-words.js';
 import type { TermLists } from './terms.js';
 import { roundingOf } from './totals.js';
 
