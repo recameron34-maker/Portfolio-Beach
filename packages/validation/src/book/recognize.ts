@@ -19,14 +19,14 @@ import {
 } from './headings.js';
 import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
+import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookQuestion } from './questions.js';
-import type { BookCell } from './reading.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
-import { dateParts, isGap, numberParts } from './values.js';
+import { dateParts } from './values.js';
 
 /*
  * What a table holds and which of its columns is what (decision 0041, D7). Every kind is tried:
@@ -204,7 +204,7 @@ const NOT_THERE = 0.6;
 const NAMED_SO = 1;
 /** "Name" over a list says nothing of what is listed, so there the sheet's own name does. */
 const NAMED_SO_ALONE = 2.5;
-const NAME = headingKey('Name');
+const [NAME, DATE] = [headingKey('Name'), headingKey('Date')];
 /** Two kinds closer than this are not told apart by their headings. */
 const CLOSE = 0.5;
 
@@ -240,16 +240,15 @@ const TO_DATE: ReadonlyMap<string, string> = new Map([
   ['contributionsInPeriod', 'paidIn'],
   ['distributionsInPeriod', 'distributions'],
 ]);
-/** The amount a cell writes, whatever its unit; null when it writes none. */
-function amountIn(cell: BookCell | undefined): string | null {
-  if (cell?.kind === 'number') return cell.text;
-  if (cell?.kind !== 'text' || isGap(cell.text)) return null;
-  const parts = numberParts(cell.text);
-  return parts?.point ?? parts?.comma ?? null;
-}
-
-/** "of which recallable", "(included in distributions)". */
-const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b/i;
+/** Of two days of a payment, how much one gives way: to when it was paid, before when it was entered. */
+const afterPayday = (key: string): number =>
+  /\b(?:posting|booking|book|accounting|gl|trade|process|entry)\b/.test(key)
+    ? 2
+    : key === DATE
+      ? 1
+      : 0;
+/** "of which recallable", "(included in distributions)", "Fees included". */
+const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b|^[^(]*\bincluded\b/i;
 
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -414,7 +413,9 @@ class Trial {
           match,
           // An ID stands for a name only where no column gives the name.
           rank: RANK[isId ? 'near' : match.strength] + unfit + ofPart + order * 0.1,
-          yields: this.yields(use.column, contents, tried.length - 1 - order),
+          yields:
+            this.yields(use.column, contents, tried.length - 1 - order) +
+            (kind === 'cash_flow' && match.field === 'date' ? afterPayday(heading.key) : 0),
         });
       }
     });
@@ -650,6 +651,20 @@ class Trial {
           reason: 'it is part of another column, which has it already',
         });
     }
+    // A fee beside the amount of the call may be in it, and then it would count twice.
+    const amount = uses.find(({ field }) => field === 'amount');
+    if (amount === undefined) return;
+    for (const use of uses) {
+      const { field, strength, column } = use;
+      if (field === null || !FLOWS.has(field) || strength === 'given') continue;
+      if (!standTogether(this.table, [amount.column.index], [column.index])) continue;
+      const where = `${placeOf(amount.column)} (${quoted(amount.column)})`;
+      Object.assign(use, {
+        field: null,
+        unknown: true,
+        reason: `${where} gives the amount of the same lines, and this can be part of it. If it comes on top, choose what it is for the column`,
+      });
+    }
   }
 
   /**
@@ -876,28 +891,6 @@ const MORE_THAN_VALUE = [
 const has = ({ columns }: Try, ...fields: string[]): boolean =>
   columns.some(({ field }) => field !== null && fields.includes(field));
 
-/**
- * Whether what is paid in and what comes back never stand on one row, and each stands alone on
- * some: a line for each payment. A row of totals to date has what was paid in on every one.
- */
-function standApart({ grid, header, end, repeats }: GridTable, { columns }: Try): boolean {
-  const at = (sort: string): number[] =>
-    columns.flatMap(({ field, column }) => (field === sort ? [column.index] : []));
-  const sorts = [at('contribution'), at('distribution')];
-  const alone = new Set<number>();
-  for (let row = header + 1; row < end; row += 1) {
-    if (repeats.has(row)) continue;
-    const cells = grid.rows[row] ?? [];
-    const said = sorts.flatMap((indexes, i) => {
-      const amounts = indexes.map((index) => amountIn(cells[index]));
-      return amounts.some((amount) => amount !== null && !D(amount).isZero()) ? [i] : [];
-    });
-    if (said.length > 1) return false;
-    for (const sort of said) alone.add(sort);
-  }
-  return alone.size === 2;
-}
-
 interface Around {
   table: GridTable;
   trial: Trial;
@@ -972,14 +965,18 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       return texts.some(isFundLike) ? 'ask' : 'holding';
     },
   ],
-  [
-    'cash_flow',
-    'statement',
-    (flow, statement, { table }) =>
-      !has(statement, 'value', 'unfunded', 'opening') && standApart(table, flow)
-        ? 'cash_flow'
-        : null,
-  ],
+  ...(['statement', 'commitment', 'holding', 'mark'] as const).map(
+    (other): readonly [BookKind, BookKind, Rule] => [
+      'cash_flow',
+      other,
+      (flow, account, { table }) => {
+        if (isLedger(table, flow.columns)) return 'cash_flow';
+        // Ends of quarters can be paydays too, as long as nothing on the lines is a balance.
+        const isBalance = has(account, 'value', 'unfunded', 'opening', 'committed', 'cost');
+        return !isBalance && standApart(table, flow.columns) ? 'cash_flow' : null;
+      },
+    ],
+  ),
   // A look through a fund lists what the fund holds, with figures that are not ours.
   [
     'fund_holding',
@@ -1007,10 +1004,16 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'cash_flow',
     'notice',
     (flow, notice, { named }) => {
-      if (has(notice, 'issueDate') && has(notice, 'dueDate')) return 'notice';
+      const of = ({ columns }: Try, key: string): ColumnUse | undefined =>
+        columns.find(({ field }) => field === key);
+      const [issued, due] = [of(notice, 'issueDate'), of(notice, 'dueDate')];
+      if (issued !== undefined && due !== undefined) {
+        // "Date" beside "Settlement date" says when the money moved, and of no notice.
+        const isPaid = !/\bdue\b/.test(due.column.heading.key) && issued.strength === 'weak';
+        return isPaid && named !== 'notice' ? 'cash_flow' : 'notice';
+      }
       // A day on which money is due is not a day on which it moved.
-      const date = flow.columns.find(({ field }) => field === 'date');
-      return named === 'notice' && date?.strength === 'weak' ? 'notice' : null;
+      return named === 'notice' && of(flow, 'date')?.strength === 'weak' ? 'notice' : null;
     },
   ],
 ];

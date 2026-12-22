@@ -184,9 +184,14 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'date|flow date|cash flow date|date of cash flow|transaction date|effective date|value date|settlement date|payment date|date paid|paid date|funding date|posting date|trade date|activity date|wire date|cf date|process date|cash date|booking date|book date|accounting date|gl date|date funded|funded date|date of payment|datum|buchungsdatum|fecha',
       'due date|call date|distribution date|notice date|period|quarter end|month end|as of date|entry date',
     ],
-    company: [COMPANY, 'name'],
-    fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name|holding|asset'],
+    company: [COMPANY, 'name|deal|deal name|project|project name'],
+    fund: [
+      `${SPONSOR_FUND}|fund|fund name|fonds`,
+      'investment|investment name|name|holding|asset|deal|deal name',
+    ],
     vehicle: [VEHICLE, OUR_VEHICLE],
+    // "Account" in a ledger is the bank's, or a line of the books.
+    client: [CLIENT, 'plan|plan name'],
     flowType: [
       'type|flow type|cash flow type|transaction type|transaction|activity|activity type|category|transaction category|cash flow category|flow category|movement type|type of transaction|type of cash flow|transaction description|event|event type|cf type|nature|entry type|transaction code|direction|classification|call distribution|call or distribution|contribution distribution|contribution or distribution|in out|c d|art|type de flux',
       'description|detail|sub type|movement|item|comment|note|memo|flow|call',
@@ -438,6 +443,8 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
 export const WORKED_OUT = 'it is worked out from other figures';
 export const COUNTS_ROWS = 'it only counts the rows';
 export const FORECAST = 'it is a forecast, not a figure on record';
+/** A total that grows down a ledger, whose lines are each recorded. */
+export const RUNNING = 'it adds up the lines so far, and each line is recorded';
 export const OF_ONE_PERIOD =
   'it is what moved in one period, and the record keeps the total to date';
 const CALCULATED =

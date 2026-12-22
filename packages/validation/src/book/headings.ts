@@ -13,6 +13,7 @@ import {
   LEFT_OUT,
   LEFT_OUT_EVERYWHERE,
   OF_ONE_PERIOD,
+  RUNNING,
   SHARED,
   SHEET_NAMES,
   WORKED_OUT,
@@ -199,6 +200,9 @@ const MEASURES: ReadonlySet<BookFieldType> = new Set([
   'quarter_end',
 ] as const);
 
+/** "Cumulative contributions" down a ledger add up lines that are each recorded. */
+const RUNS = /\b(?:cumulative|todate|running)\b/;
+
 /** What moved, where the record keeps all of it since the start. */
 const TO_DATE = new Set(['paidIn', 'distributions', 'recallable']);
 /** "Distributions this quarter" are not the distributions to date, and "Q3 2026 distributions" may not be. */
@@ -207,6 +211,8 @@ function sinceStart(
   { key, flags, spans }: Heading,
   found: readonly HeadingMatch[],
 ): readonly HeadingMatch[] {
+  if (kind === 'cash_flow' && isMoney(kind, found[0]?.field) && RUNS.test(key))
+    return [leftOut(RUNNING)];
   if (kind === 'statement' || !TO_DATE.has(found[0]?.field ?? '')) return found;
   const words = new Set(key.split(' '));
   const says = (...some: string[]): boolean => some.some((word) => words.has(word));
@@ -246,8 +252,7 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
     return says === undefined ? [] : [leftOut(FLAG_REASONS[says])];
   }
   // A share of a figure is no figure: "Cost %", "FMV % of total".
-  const type = bookField(kind, found[0]?.field ?? '')?.type;
-  if (heading.percent && (type === 'amount' || type === 'signed')) return [leftOut(WORKED_OUT)];
+  if (heading.percent && isMoney(kind, found[0]?.field)) return [leftOut(WORKED_OUT)];
   found = sinceStart(kind, heading, found);
   for (const flag of heading.flags) {
     if (flag === 'local' || flag === 'base' || found.length === 0) continue;
@@ -257,6 +262,10 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
     found = loosely(found);
   }
   return found;
+}
+function isMoney(kind: BookKind, field: string | null | undefined): boolean {
+  const type = bookField(kind, field ?? '')?.type;
+  return type === 'amount' || type === 'signed';
 }
 const leftOut = (reason: string): HeadingMatch => ({ field: null, strength: 'strong', reason });
 
@@ -352,5 +361,7 @@ export function kindOfSheetName(name: string): BookKind | null {
 
 /** Headings that name an investment of either sort: a company, or a sponsor's fund. */
 export const EITHER_INVESTMENT: ReadonlySet<string> = new Set(
-  'investment|investment name|name|holding|asset|position|description'.split('|').map(headingKey),
+  'investment|investment name|name|holding|asset|position|description|deal|deal name'
+    .split('|')
+    .map(headingKey),
 );

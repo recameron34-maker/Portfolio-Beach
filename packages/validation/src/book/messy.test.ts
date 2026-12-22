@@ -267,7 +267,7 @@ const FILES: readonly Kept[] = [
         total in row 12: distribution 0.00 agrees
         total in row 13: contribution 22535000.00 agrees
         total in row 13: distribution 1350000.00 agrees
-        note D4: Column D, "Cumulative Net", is not read: it is the net of the columns beside it.
+        note D4: Column D, "Cumulative Net", is not read: it adds up the lines so far, and each line is recorded.
         row 6 cash_flow: date 2021-03-15 A6, contribution 12500000.00 B6, distribution none, note Initial E6, company Trial Cedar Holdings A5, vehicle Sample Beach Co-Invest I, L.P., currency USD
         row 7 cash_flow: date 2023-12-29 A7, contribution none, distribution 1250000.00 C7, note Recap E7, company Trial Cedar Holdings A5, vehicle Sample Beach Co-Invest I, L.P., currency USD
         row 8 cash_flow: date 2024-06-28 A8, contribution 35000.00 B8, distribution 100000.00 C8, note Costs netted E8, company Trial Cedar Holdings A5, vehicle Sample Beach Co-Invest I, L.P., currency USD
