@@ -90,6 +90,57 @@ describe('a ledger without a type', () => {
   });
 });
 
+describe('a ledger that does not say what its lines are of', () => {
+  const NONE =
+    'No heading and no title says what the rows are of. Name the company here if it is one for them all, or say which column holds the names.';
+  const ledger = (last: string, ...cells: string[]) =>
+    gridOf('Cash flows - Beach I', [
+      ['Sample Beach Co-Invest I, L.P.'],
+      ['Date', 'Contributions', 'Distributions', last],
+      ['2021-01-15', '5000000', '', cells[0] ?? ''],
+      ['2023-06-30', '1000000', '250000', cells[1] ?? ''],
+      ['2025-03-31', '', '4000000', cells[2] ?? ''],
+    ]);
+
+  it('is asked for the names, with the column that could hold them', () => {
+    const reading = readSheets(ledger('Description', 'Trial Cedar', 'Trial Cedar', 'Trial Oak'));
+    const sheet = sheetOf(reading);
+    // The tab is a shorter way to write the vehicle of the title, and no company.
+    expect(sheet.fixed).toEqual([
+      { field: 'vehicle', value: 'Sample Beach Co-Invest I, L.P.', from: 'the title in A1' },
+      {
+        field: 'currency',
+        value: 'USD',
+        from: 'the currency of the book, because the file names none',
+      },
+    ]);
+    expect(sheet.needs).toEqual([
+      {
+        field: 'company',
+        label: 'Company',
+        reason: `${NONE} Column D, "Description", says "Trial Cedar" and "Trial Oak": if those are the names, choose Company for that column.`,
+      },
+    ]);
+    const answered = readSheets(ledger('Description', 'Trial Cedar', 'Trial Cedar', 'Trial Oak'), [
+      { sheet: 'Cash flows - Beach I', use: true, columns: { D: 'company' } },
+    ]);
+    expect(sheetOf(answered).needs).toEqual([]);
+    expect(answered.rows.map(({ row, values }) => [row, values.company, values.vehicle])).toEqual([
+      [3, 'Trial Cedar', 'Sample Beach Co-Invest I, L.P.'],
+      [4, 'Trial Cedar', 'Sample Beach Co-Invest I, L.P.'],
+      [5, 'Trial Oak', 'Sample Beach Co-Invest I, L.P.'],
+    ]);
+  });
+
+  it('is pointed at no column that says more than a name, or nothing', () => {
+    const long = 'Drawn to complete the purchase of the shares from the founders of Trial Cedar.';
+    for (const cells of [[long, 'Fee', 'Exit'], []]) {
+      const { needs } = sheetOf(readSheets(ledger('Description', ...cells)));
+      expect(needs.map(({ reason }) => reason)).toEqual([NONE]);
+    }
+  });
+});
+
 describe('a column filled on some rows only', () => {
   const rows = (first: string, second: string, third: string) =>
     gridOf('Holdings', [
