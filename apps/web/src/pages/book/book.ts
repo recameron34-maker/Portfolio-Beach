@@ -394,6 +394,17 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   fund_holding: ['fund', 'sector'],
 };
 
+/** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */
+export const toldColumns = (kind: BookKind, hasOne: (key: string) => boolean): BookField[] =>
+  TOLD_BY[kind].flatMap((key) => {
+    const field = hasOne(key) ? bookField(kind, key) : undefined;
+    return field === undefined ? [] : [field];
+  });
+
+/** A figure, which stands at the right of its column. */
+export const isFigure = (field: Pick<BookField, 'type'>): boolean =>
+  ['amount', 'signed', 'percent', 'multiple', 'count'].includes(field.type);
+
 /**
  * A flow is a type and an amount, or an amount under the heading of its type. Beside each other
  * the two read as twice the money, so the second way stands only where a record uses it.

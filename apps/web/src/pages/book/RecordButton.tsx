@@ -34,7 +34,7 @@ export function RecordButton({
   about?: ReactNode;
   label?: string | undefined;
   primary?: boolean;
-  /** Without a frame, for a button that stands in a row of a table. */
+  /** Without a frame and in one word, for a button in a row of a table that says what it is for. */
   quiet?: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
@@ -42,6 +42,8 @@ export function RecordButton({
   const [isOpen, setIsOpen] = useState(false);
   if (previewMode || !canUse(me.data?.roles ?? [], 'enter')) return null;
   const isNew = record === undefined;
+  const does = isNew ? 'Add' : 'Edit';
+  const words = label ?? (isNew ? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}` : 'Edit');
   return (
     <>
       <Button
@@ -49,8 +51,9 @@ export function RecordButton({
         size={quiet ? 'small' : 'medium'}
         icon={isNew ? <Add16Regular /> : <Edit16Regular />}
         onClick={() => setIsOpen(true)}
+        {...(quiet ? { 'aria-label': words } : {})}
       >
-        {label ?? (isNew ? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}` : 'Edit')}
+        {quiet ? does : words}
       </Button>
       {isOpen ? (
         <RecordPanel

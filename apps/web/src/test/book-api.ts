@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
-import type { Principal, Taxonomy } from '@pb/contracts';
+import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@pb/contracts';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
@@ -41,6 +42,10 @@ export interface BookApi extends StandInBook {
   signIn: (roles: Principal['roles']) => void;
   /** Answers the next request to an address in its own way, once: a refusal, a slow answer, a failure. */
   once: (path: RegExp, answer: () => StandInAnswer | Promise<StandInAnswer>) => void;
+  /** Fails a read as a service does that is down, the second time it is asked for as well. */
+  fail: (path: RegExp, why: string) => void;
+  /** Puts a record in the book beside the page, as somebody else would. */
+  add: (kind: BookKind, values: BookValues) => void;
 }
 
 /**
@@ -83,12 +88,33 @@ export function mockBookApi({
       },
     });
   });
+  const once: BookApi['once'] = (path, answer) => special.push({ path, answer });
   return {
     ...book,
     signIn: (next) => {
       signedIn = next;
     },
-    once: (path, answer) => special.push({ path, answer }),
+    once,
+    fail: (path, why) => {
+      const answer = (): StandInAnswer => ({
+        status: 500,
+        body: { type: 'about:blank', title: why, status: 500, request_id: 'test' },
+      });
+      once(path, answer);
+      once(path, answer);
+    },
+    add: (kind, values) => {
+      // Names that differ in a number alone are close to each other: each is said to be its own.
+      const names = BOOK_KIND_SPECS[kind].fields.flatMap(({ key, party }) => {
+        const name = values[key];
+        return party === undefined || typeof name !== 'string'
+          ? []
+          : [{ party, name, recordId: null }];
+      });
+      const body: BookEntryBody = { kind, values, names };
+      const { status } = book.answer('POST', '/api/v1/book/entries', body) ?? { status: 404 };
+      if (status !== 201) throw new Error(`the stand-in took no ${kind}: ${String(status)}`);
+    },
   };
 }
 
