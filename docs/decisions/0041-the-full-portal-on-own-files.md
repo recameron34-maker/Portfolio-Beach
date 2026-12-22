@@ -119,6 +119,10 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 
 Set aside: a link from a document to a deal, which would let a deal's own papers follow its wall and move to the position at the close. It needs a column and a policy of its own and follows in a later slice.
 
+**D22. Terms, base cases, the commitment plan and what our funds hold.** The entry workbook asks for all of them, and until now the portal read their columns and sheets as "not kept yet". Each has a place, is read as headed, has a form, and is seen where a person would look for it. Migrations 0057 and 0059.
+- *Terms.* A vehicle has the end of its investment period and of its term; a fund has both, and its management fee, carried interest and preferred return as shares. A term nobody gave is a gap, never zero. A term that ends before the investment period does is refused on the row that says so; an end before the final close or the vintage year is asked about, and so is a charge far above the usual (`book.askAboutTermsAbove` in `config/definitions.json`: a fee above 3%, carry above 35%, a preferred return above 15%), since 20 under "Management fee" is more often a column out of place than a fee. A column of fees that are all plain numbers below 1 is not settled by the reader when one of them is 0.1 or more: 0.5 may be half a percent or half of the fund. The pages say an end in words, with how far off it is within a year of it ("Term ends Mar 31, 2027, in 5 months"), counted from the date the page is shown for.
+- *History.* Vehicles, sponsors, funds and companies had no history table, though a change of theirs was in the audit trail with its old and new values. Each has one now, which begins with how the record stood when the migration ran.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.

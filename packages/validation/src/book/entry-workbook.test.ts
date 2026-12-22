@@ -30,14 +30,6 @@ const sentSheet = (name: string): SentSheet => {
 const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
 const LATER: Readonly<Record<string, readonly string[]>> = {
-  Vehicles: ['Investment period end', 'Term end'],
-  'Sponsor funds': [
-    'Management fee',
-    'Carried interest',
-    'Preferred return',
-    'Investment period end',
-    'Term end',
-  ],
   Companies: ['Head office city', 'Head office country'],
   'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
   Deals: ['Stage'],
@@ -115,12 +107,28 @@ describe('the entry workbook', () => {
     ]);
   });
 
+  it('reads the terms of a vehicle and of a fund, a share as a share and a blank as a blank', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Vehicles')).toEqual([
+      '3 vehicle: vehicle Example Co-Invest Fund I A3, vehicleType vehicle_type.co_invest B3, ' +
+        'vintage 2021 C3, currency USD D3, finalCloseDate 2022-03-31 E3, ' +
+        'investmentPeriodEnd 2026-03-31 F3, termEnd 2031-03-31 G3',
+      '4 vehicle: vehicle Example Primary Program A4, vehicleType vehicle_type.primary_program B4, ' +
+        'vintage 2019 C4, currency USD D4',
+    ]);
+    const [first, second] = saysOf(reading, 'Sponsor funds');
+    expect(first).toContain(
+      'managementFee 0.0175 I3, carriedInterest 0.2 J3, preferredReturn 0.08 K3',
+    );
+    expect(second).not.toMatch(/managementFee|carriedInterest|preferredReturn|PeriodEnd|termEnd/);
+    expect(saidLines(sheetOf(reading, 'Sponsor funds'))).toEqual([]);
+  });
+
   it('says of a column it has no place for yet what it holds, and nothing of an empty one', () => {
-    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Sponsor funds'));
+    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Companies'));
     expect(said).toEqual([
-      'warning I2: Column I, "Management fee", is not read: this portal does not keep it yet. It holds 1 cell.',
-      'warning J2: Column J, "Carried interest", is not read: this portal does not keep it yet. It holds 1 cell.',
-      'warning K2: Column K, "Preferred return", is not read: this portal does not keep it yet. It holds 1 cell.',
+      'warning F2: Column F, "Head office city", is not read: this portal does not keep it yet. It holds 1 cell.',
+      'warning G2: Column G, "Head office country", is not read: this portal does not keep it yet. It holds 1 cell.',
     ]);
   });
 

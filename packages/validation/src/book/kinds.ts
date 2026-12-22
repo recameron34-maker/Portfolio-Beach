@@ -97,6 +97,18 @@ const investmentNumber: BookField = {
 };
 const currency: BookField = { key: 'currency', label: 'Currency', type: 'currency' };
 const note: BookField = { key: 'note', label: 'Note', type: 'text' };
+const investmentPeriodEnd: BookField = {
+  key: 'investmentPeriodEnd',
+  label: 'Investment period end',
+  type: 'date',
+  help: 'The last day it can make new investments.',
+};
+const termEnd: BookField = {
+  key: 'termEnd',
+  label: 'Term end',
+  type: 'date',
+  help: 'The day it ends, without extensions.',
+};
 
 const need = (field: BookField): BookField => ({ ...field, required: true });
 const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...field, ...change });
@@ -327,6 +339,8 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'vintage', label: 'Vintage', type: 'year' },
       currency,
       { key: 'finalCloseDate', label: 'Final close', type: 'date' },
+      investmentPeriodEnd,
+      termEnd,
     ],
   },
   sponsor: {
@@ -357,6 +371,26 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'sizeHardCap', label: 'Hard cap', type: 'amount' },
       { key: 'sizeFinal', label: 'Final size', type: 'amount' },
       currency,
+      {
+        key: 'managementFee',
+        label: 'Management fee',
+        type: 'percent',
+        help: "Each year, as the fund's documents state it.",
+      },
+      {
+        key: 'carriedInterest',
+        label: 'Carried interest',
+        type: 'percent',
+        help: "The manager's share of the profit.",
+      },
+      {
+        key: 'preferredReturn',
+        label: 'Preferred return',
+        type: 'percent',
+        help: 'What investors earn each year before the manager shares in the profit.',
+      },
+      investmentPeriodEnd,
+      termEnd,
     ],
   },
   company: {

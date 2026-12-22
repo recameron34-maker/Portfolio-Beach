@@ -52,14 +52,6 @@ function cellOf(field: BookField, value: string | null): StyledCell {
  * nothing under them, so its columns are the same ones.
  */
 const LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  vehicle: ['Investment period end', 'Term end'],
-  fund: [
-    'Management fee',
-    'Carried interest',
-    'Preferred return',
-    'Investment period end',
-    'Term end',
-  ],
   company: ['Head office city', 'Head office country'],
   fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
   deal: ['Stage'],

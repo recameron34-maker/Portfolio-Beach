@@ -154,6 +154,8 @@ describe('a file of who and what there is', () => {
       vintage: '2024',
       currency: 'USD',
       finalCloseDate: '2024-11-30',
+      investmentPeriodEnd: null,
+      termEnd: null,
     });
     expect(vehicle?.source).toBe('holdings.xlsx, row 4 of Sheet 1');
     const [fund] = (await ops.records('fund')).items;

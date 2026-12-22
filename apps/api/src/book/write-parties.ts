@@ -29,6 +29,8 @@ const VEHICLE: To<typeof schema.vehicle> = {
   vintage: (v) => ({ vintage: year(v) }),
   currency: (v) => ({ currency: sure(v) }),
   finalCloseDate: (v) => ({ finalCloseDate: v }),
+  investmentPeriodEnd: (v) => ({ investmentPeriodEnd: v }),
+  termEnd: (v) => ({ termEnd: v }),
 };
 const SPONSOR: To<typeof schema.sponsor> = {
   sponsor: (v) => named(v),
@@ -45,6 +47,11 @@ const FUND: To<typeof schema.sponsorFund> = {
   sizeHardCap: (v) => ({ sizeHardCap: v }),
   sizeFinal: (v) => ({ sizeFinal: v }),
   currency: (v) => ({ currency: sure(v) }),
+  managementFee: (v) => ({ managementFee: v }),
+  carriedInterest: (v) => ({ carriedInterest: v }),
+  preferredReturn: (v) => ({ preferredReturn: v }),
+  investmentPeriodEnd: (v) => ({ investmentPeriodEnd: v }),
+  termEnd: (v) => ({ termEnd: v }),
 };
 const COMPANY: To<typeof schema.portfolioCompany> = {
   company: (v) => named(v),

@@ -4,7 +4,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Input, Label } from '@fluentui/react-components';
 import { Search16Regular } from '@fluentui/react-icons';
-import type { SponsorDetail, SponsorSummary } from '@pb/contracts';
+import type { FundTerms, SponsorDetail, SponsorSummary } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { sponsorQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
@@ -26,6 +26,7 @@ import {
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { chargesWords, fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
@@ -271,6 +272,23 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   );
 }
 
+/** What a fund charges, with when it stops investing and ends under it. */
+function TermsCell({ terms, asOf }: { terms: FundTerms; asOf: string }): ReactNode {
+  const charges = chargesWords(terms);
+  const ends = fundEnds(terms, asOf);
+  if (charges === null && ends.length === 0) return <td className="is-missing">{MISSING}</td>;
+  return (
+    <td className="pb-nowrap">
+      {charges}
+      {ends.map((end) => (
+        <span key={end} className="pb-sponsors-sub">
+          {end}
+        </span>
+      ))}
+    </td>
+  );
+}
+
 function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   const funds = sponsor.funds;
   return (
@@ -301,6 +319,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                 <th>Strategy</th>
                 <th className="num">Target size</th>
                 <th className="num">Final size</th>
+                <th>Terms</th>
                 <th>Aliases</th>
                 <th className="num">Holdings</th>
                 <th className="num">Our positions</th>
@@ -315,6 +334,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                   <td>{labelOf(f.strategy)}</td>
                   <NumCell>{fundSizeLabel(f.sizeTarget, f.currency)}</NumCell>
                   <NumCell>{fundSizeLabel(f.sizeFinal, f.currency)}</NumCell>
+                  <TermsCell terms={f.terms} asOf={sponsor.asOf} />
                   <td>
                     {f.aliases.length === 0 ? (
                       <span className="pb-meta">None</span>

@@ -707,6 +707,29 @@ export type AnalyticsSummary = z.infer<typeof analyticsSummary>;
 export const commitmentMarkReason = z.enum(['no_position', 'client_directed', 'no_locked_mark']);
 export type CommitmentMarkReason = z.infer<typeof commitmentMarkReason>;
 
+/**
+ * What a sponsor's fund charges and how long it runs, as its documents state it: shares as
+ * decimals (0.02 is 2%). Null is not on record, never free of charge.
+ */
+export const fundTerms = z.object({
+  managementFee: decimalString.nullable(),
+  carriedInterest: decimalString.nullable(),
+  preferredReturn: decimalString.nullable(),
+  /** The last day it can make new investments. */
+  investmentPeriodEnd: isoDate.nullable(),
+  /** The day it ends, without extensions. */
+  termEnd: isoDate.nullable(),
+});
+export type FundTerms = z.infer<typeof fundTerms>;
+/** A fund nobody has given the terms of. */
+export const NO_FUND_TERMS: FundTerms = {
+  managementFee: null,
+  carriedInterest: null,
+  preferredReturn: null,
+  investmentPeriodEnd: null,
+  termEnd: null,
+};
+
 export const fundCommitmentRow = z.object({
   id: uuid,
   vehicleId: uuid,
@@ -718,6 +741,8 @@ export const fundCommitmentRow = z.object({
   sponsorFundName: z.string(),
   vintage: z.number().int().nullable(),
   strategy: z.string().nullable(),
+  /** The fund's own terms; none on parse for an answer recorded before the field existed. */
+  terms: fundTerms.default(NO_FUND_TERMS),
   /** Set only for client-directed (separate account) commitments the caller is entitled to see. */
   clientName: z.string().nullable(),
   amount: decimalString,
@@ -786,6 +811,9 @@ export const vehicleDetail = vehicleSummary.extend({
   currency: z.string(),
   closingCount: z.number().int(),
   finalCloseDate: isoDate.nullable(),
+  /** The last day it can make new investments, and the day it ends without extensions. */
+  investmentPeriodEnd: isoDate.nullable().default(null),
+  termEnd: isoDate.nullable().default(null),
   metrics: pooledMetrics,
   positions: z.array(investmentSummary),
   fundCommitments: z.array(fundCommitmentRow),
@@ -858,6 +886,7 @@ export const sponsorFundRow = z.object({
   sizeTarget: decimalString.nullable(),
   sizeFinal: decimalString.nullable(),
   currency: z.string(),
+  terms: fundTerms.default(NO_FUND_TERMS),
   aliases: z.array(z.string()),
   holdings: z.number().int(),
   ourPositions: z.number().int(),

@@ -123,6 +123,14 @@ export const SHARED: Readonly<Record<string, Words>> = {
   ],
   vintage: [VINTAGE, 'year'],
   recallable: [RECALLABLE, 'recycled|recyclable|recycled capital|recyclable capital'],
+  investmentPeriodEnd: [
+    `${each('investment period|commitment period|investing period', 'end|end date|expiry|expiry date|expiration|expiration date|until|termination')}|last investment date`,
+    'investment period|commitment period|reinvestment period end',
+  ],
+  termEnd: [
+    `${each('term|fund term|vehicle term|fund', 'end|end date|expiry|expiry date|expiration|expiration date|maturity|maturity date|termination|termination date')}|final maturity|final maturity date|legal term end`,
+    'term|maturity|maturity date|expiry|expiry date|expiration|expiration date|termination date|end date|fund life',
+  ],
 };
 
 /** What a kind says differently, or only it says. */
@@ -370,6 +378,14 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     sizeFinal: [
       'final size|fund size|size|final fund size|size final|fund size final|final closing size|final closing amount|raised|amount raised|capital raised|total commitment|fund commitment|total fund size',
       'final closing|commitment',
+    ],
+    managementFee: ['management fee|management fee rate|annual management fee|fee rate', 'fee'],
+    carriedInterest: [
+      'carried interest|carry|carried interest rate|carry rate|performance fee|incentive fee|performance allocation',
+      'carried|promote',
+    ],
+    preferredReturn: [
+      'preferred return|pref|preferred return rate|preferred rate of return|hurdle|hurdle rate|preferred',
     ],
   },
   company: {

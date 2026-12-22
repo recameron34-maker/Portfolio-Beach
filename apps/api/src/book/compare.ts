@@ -7,7 +7,7 @@ import { planBook } from './plan.js';
 import type { RowInput } from './plan.js';
 import { loadRecord } from './record.js';
 import type { ReaderSees } from './record.js';
-import type { SanityLimits } from './settings.js';
+import type { SanityLimits, UnusualTerms } from './settings.js';
 
 /* Rows held against the record as it is in this transaction: read, staged and approved the same way. */
 
@@ -20,6 +20,7 @@ export interface Against {
   sameFlowDays: number;
   tie: TieTolerances;
   sanity: SanityLimits;
+  unusualTerms: UnusualTerms;
 }
 
 export interface Compared extends Against {

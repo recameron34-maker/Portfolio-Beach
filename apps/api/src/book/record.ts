@@ -6,6 +6,7 @@ import type { Tx } from '@pb/db';
 import { bookField } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import type { NameGuard } from './names.js';
 import { positionOf } from './model.js';
 import type {
@@ -181,17 +182,13 @@ async function loadParties(
         vintage: schema.vehicle.vintage,
         currency: schema.vehicle.currency,
         finalCloseDate: schema.vehicle.finalCloseDate,
+        investmentPeriodEnd: schema.vehicle.investmentPeriodEnd,
+        termEnd: schema.vehicle.termEnd,
       })
       .from(schema.vehicle)
       .orderBy(asc(schema.vehicle.name))
-  ).map((r) =>
-    party('vehicle', r, {
-      vehicle: r.name,
-      vehicleType: r.vehicleType,
-      vintage: year(r.vintage),
-      currency: r.currency,
-      finalCloseDate: r.finalCloseDate,
-    }),
+  ).map(({ id, name, vintage, ...facts }) =>
+    party('vehicle', { id, name }, { vehicle: name, vintage: year(vintage), ...facts }),
   );
   const sponsors = (
     await tx
@@ -219,6 +216,7 @@ async function loadParties(
         sizeHardCap: f.sizeHardCap,
         sizeFinal: f.sizeFinal,
         currency: f.currency,
+        ...FUND_TERMS,
       })
       .from(f)
       .orderBy(asc(f.name), asc(f.id))
@@ -227,7 +225,13 @@ async function loadParties(
     return party(
       'fund',
       { id, name },
-      { fund: name, sponsor: sponsor.name, vintage: year(vintage), ...facts },
+      {
+        fund: name,
+        sponsor: sponsor.name,
+        vintage: year(vintage),
+        ...facts,
+        ...fundTermsOf(facts),
+      },
       { sponsor },
     );
   });

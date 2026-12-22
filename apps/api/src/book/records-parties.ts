@@ -4,6 +4,7 @@ import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import { NOT_STATED, namedSponsor } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
 import type { RecordRow, RecordsOf } from './records.js';
@@ -50,6 +51,8 @@ export const PARTY_RECORDS = {
         vintage: v.vintage,
         currency: v.currency,
         finalCloseDate: v.finalCloseDate,
+        investmentPeriodEnd: v.investmentPeriodEnd,
+        termEnd: v.termEnd,
       })
       .from(v)
       .where(list.where)
@@ -93,6 +96,7 @@ export const PARTY_RECORDS = {
         sizeHardCap: f.sizeHardCap,
         sizeFinal: f.sizeFinal,
         currency: f.currency,
+        ...FUND_TERMS,
       })
       .from(f)
       .innerJoin(s, eq(s.id, f.sponsorId))
@@ -100,7 +104,12 @@ export const PARTY_RECORDS = {
       .orderBy(...list.orderBy)
       .limit(list.limit);
     return rows.map((row) =>
-      rowOf(row, (g) => ({ ...g, sponsor: namedSponsor(g.sponsor), vintage: year(g.vintage) })),
+      rowOf(row, (g) => ({
+        ...g,
+        ...fundTermsOf(g),
+        sponsor: namedSponsor(g.sponsor),
+        vintage: year(g.vintage),
+      })),
     );
   },
 

@@ -11,6 +11,7 @@ import type {
   WireInstructionPage,
   WireInstructionRow,
 } from '@pb/contracts';
+import { NO_FUND_TERMS } from '@pb/contracts';
 import { AS_OF, ID, markBehind, noticeFixture } from './fixtures.js';
 import { USER_ID } from './fixtures-valuations.js';
 
@@ -416,6 +417,7 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
     sponsorFundName: 'Kelpwood Fund I',
     vintage: 2015,
     strategy: 'strategy.buyout',
+    terms: NO_FUND_TERMS,
     clientName: null,
     amount: '25000000.00',
     called: '22775000',

@@ -6,6 +6,7 @@ import type {
   VehicleDetail,
   VehicleSummary,
 } from '@pb/contracts';
+import { NO_FUND_TERMS } from '@pb/contracts';
 import { AS_OF, ID, investmentFixture, pooledFixture } from './fixtures.js';
 
 /* Contract-shaped synthetic fixtures for the vehicle and sponsor pages (docs/12 section 4: synthetic data only). */
@@ -93,6 +94,7 @@ export function fundCommitmentFixture(
     sponsorFundName: 'Kelpwood Fund I',
     vintage: 2015,
     strategy: 'strategy.buyout',
+    terms: NO_FUND_TERMS,
     clientName: null,
     amount: '25000000.00',
     called: '22775000',
@@ -130,6 +132,8 @@ export function vehicleDetailFixture(overrides: Partial<VehicleDetail> = {}): Ve
     currency: 'USD',
     closingCount: 1,
     finalCloseDate: '2021-06-30',
+    investmentPeriodEnd: null,
+    termEnd: null,
     metrics: pooledFixture({
       count: 2,
       invested: '73129853.12',
@@ -305,6 +309,13 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         sizeTarget: '4000000000.00',
         sizeFinal: '3916747832.95',
         currency: 'USD',
+        terms: {
+          managementFee: '0.0175',
+          carriedInterest: '0.2',
+          preferredReturn: '0.08',
+          investmentPeriodEnd: '2020-03-31',
+          termEnd: '2025-11-30',
+        },
         aliases: ['KF I', 'Kelpwood I'],
         holdings: 3,
         ourPositions: 1,
@@ -318,6 +329,7 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         sizeTarget: '500000000.00',
         sizeFinal: null,
         currency: 'EUR',
+        terms: { ...NO_FUND_TERMS, managementFee: '0.02' },
         aliases: [],
         holdings: 4,
         ourPositions: 1,

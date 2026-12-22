@@ -27,7 +27,7 @@ import { POSITION_PLANNERS } from './plan-positions.js';
 import { QUARTER_PLANNERS } from './plan-quarters.js';
 import { STATED_PLANNERS } from './plan-stated.js';
 import type { OnRecord, ReaderSees } from './record.js';
-import type { SanityLimits } from './settings.js';
+import type { SanityLimits, UnusualTerms } from './settings.js';
 
 /*
  * What taking a file in would do (decision 0041, D6 to D9). Two passes over the rows: the first
@@ -78,6 +78,8 @@ export interface PlanInput {
   tie: TieTolerances;
   /** From where on the figures of a company cannot be in one unit. */
   sanity: SanityLimits;
+  /** From where on a fund's fee, its share of the profit or its preferred return is asked about. */
+  unusualTerms: UnusualTerms;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts

@@ -1498,7 +1498,14 @@ class Sorter {
 const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
 
 /** Dates that go with a row, not with what it is of. */
-const PASSING_DATES = new Set(['entryDate', 'exitDate', 'commitmentDate', 'finalCloseDate']);
+const PASSING_DATES = new Set([
+  'entryDate',
+  'exitDate',
+  'commitmentDate',
+  'finalCloseDate',
+  'investmentPeriodEnd',
+  'termEnd',
+]);
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'amount',
   'signed',

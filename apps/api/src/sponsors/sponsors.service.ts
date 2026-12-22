@@ -8,6 +8,7 @@ import { schema } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
+import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import {
   figuresInput,
   loadInvestmentRows,
@@ -68,6 +69,7 @@ export class SponsorsService {
           sizeTarget: f.sizeTarget,
           sizeFinal: f.sizeFinal,
           currency: f.currency,
+          ...FUND_TERMS,
           holdings: fundHoldingCount,
           ourPositions: fundPositionCount,
         })
@@ -130,6 +132,7 @@ export class SponsorsService {
           sizeTarget: r.sizeTarget,
           sizeFinal: r.sizeFinal,
           currency: r.currency,
+          terms: fundTermsOf(r),
           aliases: aliases.filter((x) => x.sponsorFundId === r.id).map((x) => x.alias),
           holdings: r.holdings,
           ourPositions: r.ourPositions,

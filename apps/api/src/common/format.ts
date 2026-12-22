@@ -36,6 +36,9 @@ export const fmtMoic = (value: string): string => `${D(value).toFixed(2)}x`;
 /** Percentage with one decimal: "0.0530" -> "5.3%". */
 export const fmtPct = (value: string): string => `${D(value).mul('100').toFixed(1)}%`;
 
+/** A share with every decimal it was given, for a sentence about one fee or one stake: "0.0175" -> "1.75%". */
+export const fmtShare = (value: string): string => `${D(value).mul('100').toFixed()}%`;
+
 /** Signed percentage with one decimal for changes: "0.1234" -> "+12.3%". */
 export function fmtSignedPct(value: string): string {
   const pct = D(value).mul('100');

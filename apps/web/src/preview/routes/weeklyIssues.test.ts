@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  NO_FUND_TERMS,
   canonicalJson,
   issuedWeeklyReport,
   weeklyIssueDetail,
@@ -217,6 +218,7 @@ const commitmentsWithAccount: CommitmentList = {
       sponsorFundName: 'Skerry Growth Fund II',
       vintage: 2022,
       strategy: null,
+      terms: NO_FUND_TERMS,
       clientName: 'Client Gamma Insurance',
       amount: '10000000.00',
       called: null,

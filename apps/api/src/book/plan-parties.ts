@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
-import { joinList } from '../common/format.js';
-import { finding, labelOf, mention } from './model.js';
+import { fmtDate } from '../common/dates.js';
+import { fmtShare, joinList } from '../common/format.js';
+import { factNow, finding, labelOf, mention } from './model.js';
 import type {
   ClientCommitment,
   Contact,
@@ -20,11 +22,31 @@ import type { KindPlanner, Plan } from './plan.js';
  * client committed, what a fund holds, people and deals.
  */
 
+/** What a fund takes, and what its investors earn first: shares, each of the whole. */
+const CHARGES = ['managementFee', 'carriedInterest', 'preferredReturn'] as const;
+
 /** The facts of a party beyond its name, by the field that gives them. */
 const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
-  vehicle: ['vehicleType', 'vintage', 'currency', 'finalCloseDate'],
+  vehicle: [
+    'vehicleType',
+    'vintage',
+    'currency',
+    'finalCloseDate',
+    'investmentPeriodEnd',
+    'termEnd',
+  ],
   sponsor: ['tier', 'geography', 'description'],
-  fund: ['vintage', 'strategy', 'sizeTarget', 'sizeHardCap', 'sizeFinal', 'currency'],
+  fund: [
+    'vintage',
+    'strategy',
+    'sizeTarget',
+    'sizeHardCap',
+    'sizeFinal',
+    'currency',
+    ...CHARGES,
+    'investmentPeriodEnd',
+    'termEnd',
+  ],
   company: ['sector', 'geography', 'description'],
   client: [],
 };
@@ -90,8 +112,73 @@ function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
   const sponsor = kind === 'fund' ? plan.party(row, 'sponsor') : null;
   if (party === null) return;
   facts(plan, row, party, FACTS[kind]);
+  if (kind === 'fund') charges(plan, row);
+  endsInOrder(plan, row, party);
   if (sponsor !== null) fundSponsor(plan, row, party, sponsor, row.recordId !== null);
   if (kind === 'company') otherNames(plan, row, party);
+}
+
+/** A share of more than all of it is refused; one far above what funds charge is asked about. */
+function charges(plan: Plan, row: DraftRow): void {
+  for (const field of CHARGES) {
+    plan.share(row, field);
+    const share = row.values[field] ?? null;
+    if (share === null || D(share).gt(1) || D(share).lte(plan.input.unusualTerms[field])) continue;
+    finding(
+      row,
+      'warning',
+      'unusual_term',
+      `A ${labelOf(row, field).toLowerCase()} of ${fmtShare(share)} is far above the usual. Check it against the fund's documents.`,
+      field,
+    );
+  }
+}
+
+/** What ends, by the field that says when. */
+const ENDS = { investmentPeriodEnd: 'investment period', termEnd: 'term' } as const;
+
+/**
+ * The day a vehicle or a fund stops investing and the day it ends, held against each other and
+ * against its beginning. Each may be in this row, in another row of the file or on record.
+ */
+function endsInOrder(plan: Plan, row: DraftRow, party: Party): void {
+  const given = (['investmentPeriodEnd', 'termEnd'] as const).filter(
+    (field) => (row.values[field] ?? null) !== null,
+  );
+  const investing = factNow(party, 'investmentPeriodEnd');
+  const term = factNow(party, 'termEnd');
+  if (given.length > 0 && investing !== null && term !== null && term < investing) {
+    finding(
+      row,
+      'error',
+      'ends_out_of_order',
+      `The term ends ${fmtDate(term)}, before the investment period does (${fmtDate(investing)}). Correct one of the two.`,
+      given.at(-1),
+    );
+    return;
+  }
+  const close = factNow(party, 'finalCloseDate');
+  const vintage = factNow(party, 'vintage');
+  for (const field of given) {
+    const end = row.values[field] ?? '';
+    const says = `The ${ENDS[field]} ends ${fmtDate(end)}, before`;
+    if (close !== null && end < close)
+      finding(
+        row,
+        'warning',
+        'ends_before_start',
+        `${says} the final close (${fmtDate(close)}). Check the two dates.`,
+        field,
+      );
+    else if (vintage !== null && end.slice(0, 4) < vintage)
+      finding(
+        row,
+        'warning',
+        'ends_before_start',
+        `${says} the vintage year ${vintage}. Check the two.`,
+        field,
+      );
+  }
 }
 
 /** The record a form changes, under its new name when the form gives one. Its old name is kept as another name. */
