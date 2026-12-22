@@ -43,9 +43,15 @@ const NO_COLUMN: Partial<Record<BookKind, readonly string[]>> = {
 
 /** Said at the end of a sheet's line in that workbook, where the portal did not read it yet. */
 const READ_NEXT = ' The portal reads this sheet next.';
-/** What the line of a year of a base case left to be found out: a year without a figure says nothing. */
-const ONE_OF_ITS_FIGURES =
-  ', Period end and one of Revenue, last twelve months, EBITDA, last twelve months or Net debt.';
+/** The lines of such a sheet that say more now: what its rows hold, and what each of them needs. */
+const SAID_ANEW: Readonly<Record<string, string>> = {
+  'Base case years':
+    'One date of a base case: what the company was planned to earn and owe by then. Needed: Company, Case date, Period end and one of Revenue, last twelve months, EBITDA, last twelve months or Net debt.',
+  Securities:
+    'One class of shares or notes of a company, what we hold of it and what it entitles to. Needed: Class, Type and one of Investment number or Company.',
+  'Security rights':
+    'One right that comes with a class of shares, in the words of the document. Needed: Class, Right, Summary and one of Investment number or Company.',
+};
 
 describe('the sheets of records', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
@@ -59,12 +65,14 @@ describe('the sheets of records', () => {
     const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
     expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
-    const lineOf = ({ name, over }: (typeof sent)[number]): string => {
-      const line = over.replace(READ_NEXT, '');
-      return name === BOOK_KIND_SPECS.base_case_year.plural
-        ? line.replace(' and Period end.', ONE_OF_ITS_FIGURES)
-        : line;
-    };
+    const lineOf = ({ name, over }: (typeof sent)[number]): string =>
+      SAID_ANEW[name] ?? over.replace(READ_NEXT, '');
+    // No other line is another one than teams were given.
+    expect(
+      Object.keys(SAID_ANEW).every((name) =>
+        sent.some((sheet) => sheet.name === name && sheet.over.endsWith(READ_NEXT)),
+      ),
+    ).toBe(true);
     // A row copied from one to the other stands under its own headings: a field added since is behind them.
     const addedTo = (kind: BookKind | undefined): string[] =>
       bookFieldsOf(kind ?? 'vehicle')
@@ -266,8 +274,8 @@ describe('the workbook of what is missing', () => {
     expect(sheets.map(({ name }) => name)).toEqual(
       kinds.map((kind) => BOOK_KIND_SPECS[kind].plural),
     );
+    // What is only useful has no row: the terms of a fund, a base case, the classes of a company.
     expect(sheets.map(({ name }) => name)).toEqual([
-      'Sponsor funds',
       'Companies',
       'Client commitments',
       'Fund commitments',
@@ -275,7 +283,6 @@ describe('the workbook of what is missing', () => {
       'Cash flows',
       'Capital account statements',
       'Company quarters',
-      'Base cases',
     ]);
     for (const { name, rows: lines } of sheets)
       expect(
