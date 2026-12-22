@@ -61,7 +61,9 @@ describe('paperOfPdf', () => {
         { text: 'ca', after: 3.5 },
         { text: 'lls', after: 0.2 },
         { text: '1,2', at: 300 },
-        { text: '34,' },
+        // A piece with nothing in it is no space.
+        { text: '', after: 0.5 },
+        { text: '34,', after: 0.5 },
         { text: '567' },
       ),
     );
@@ -114,6 +116,14 @@ describe('paperOfPdf', () => {
     );
     expect(texts(paper)).toEqual([['Contributions', '1,750,000']]);
     expect(paper.blankPages).toEqual([]);
+  });
+
+  it('drops the space a printer draws at the end of a line', async () => {
+    const paper = paperOfPdf(await pieces({ text: 'Your share is ' }, { text: ' ' }));
+    expect(paper.lines[0]).toMatchObject({
+      text: 'Your share is',
+      cells: [{ text: 'Your share is' }],
+    });
   });
 
   it('parts two amounts that stand close, and keeps an amount grouped with spaces whole', async () => {
@@ -391,6 +401,49 @@ describe('paperOfPdf', () => {
       ),
     );
     expect(texts(paper)).toEqual([['Gross', 'Net'], ['Commitment', '1,500'], ['Logistics']]);
+  });
+
+  it('puts the letters of a heading together that are set apart for looks', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.text('CAPITAL ACCOUNT', { size: 14, apart: 4 });
+          p.rowAt(
+            [left(72), right(380), right(520)],
+            ['U.S. DOLLARS', 'THIS QUARTER', 'SINCE INCEPTION'],
+            { size: 8, apart: 2 },
+          );
+          // Letters and figures that stand in columns of their own are no word.
+          p.rowAt(
+            [left(72), left(110), left(148), left(186), left(224)],
+            ['A', 'B', 'C', 'D', 'E'],
+          );
+          p.rowAt([left(72), left(92), left(112), left(132), left(152)], ['1', '2', '3', '4', '5']);
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['CAPITAL ACCOUNT'],
+      ['U.S. DOLLARS', 'THIS QUARTER', 'SINCE INCEPTION'],
+      ['A', 'B', 'C', 'D', 'E'],
+      ['1', '2', '3', '4', '5'],
+    ]);
+    // Two letters that a printer sets closer than the rest: "V," and "P.".
+    const [first = '', ...more] = 'IV, L.P.';
+    const close = await pieces(
+      { text: first },
+      ...more.map((text) => ({ text, after: /[,.]/.test(text) ? 0.8 : 2.4 })),
+    );
+    expect(texts(paperOfPdf(close))).toEqual([['IV, L.P.']]);
+    // Set apart by as much as a space is wide at the least, so that some gaps pass for one.
+    const edge = await pieces(
+      ...[...'JUNIPER GROWTH'].map((text, at) => ({ text, after: at % 3 === 0 ? 2.02 : 1.98 })),
+    );
+    expect(texts(paperOfPdf(edge))).toEqual([['JUNIPER GROWTH']]);
+    expect(paper.lines[0]).toMatchObject({
+      text: 'CAPITAL ACCOUNT',
+      printed: 'C A P I T A L A C C O U N T',
+    });
   });
 
   it('keeps a figure that stands between the two lines of its label', async () => {

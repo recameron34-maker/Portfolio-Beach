@@ -29,6 +29,8 @@ export interface PaperLine {
   line: number;
   /** The whole line as the page's text has it: a quote is cut from here. */
   text: string;
+  /** What the page's text has instead of `text`, where its letters are set apart for looks. */
+  printed?: string;
   cells: PaperCell[];
 }
 
@@ -142,14 +144,14 @@ function linesOfPage(page: PdfPage, groups: readonly (readonly PdfRun[])[]): Pap
     );
     if (first === undefined || cells.length === 0) return [];
     const said = cells.map((cell) => cell.text).join(' ');
-    const text = said.includes(LOST) ? said : (page.lines[index]?.text ?? said);
-    return [{ line: index + 1, text, cells, up: first.up, size: first.size }];
+    const own = page.lines[index]?.text.trim() ?? said;
+    const printed = LETTERS_APART.test(own) ? { printed: own } : {};
+    const text = said.includes(LOST) || printed.printed !== undefined ? said : own;
+    return [{ line: index + 1, text, ...printed, cells, up: first.up, size: first.size }];
   });
-  return withWrapped(lines).map(({ line, text, cells }) => ({
+  return withWrapped(lines).map(({ up: _, size: __, ...line }) => ({
     page: page.number,
-    line,
-    text,
-    cells,
+    ...line,
   }));
 }
 
@@ -334,7 +336,7 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
   let end = Number.NEGATIVE_INFINITY;
   let kept: PdfRun | null = null;
   for (const run of runs) {
-    if (kept !== null && drawnAgain(run, kept)) continue;
+    if (run.text === '' || (kept !== null && drawnAgain(run, kept))) continue;
     const width = widthOf(run);
     const apart = kept !== null && isLaidOver(run, kept);
     if (apart || run.x - end > Math.max(kept?.size ?? 0, run.size) * GAP_FRACTION) growing = false;
@@ -385,7 +387,81 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
     const last = words[words.length - 1];
     if (last !== undefined && growing) last.reach = end;
   }
-  return words.map((word) => (word.text.includes(LOST) ? lostWord(word) : word));
+  return closedUp(words).map((word) => (word.text.includes(LOST) ? lostWord(word) : word));
+}
+
+/** Four letters in a row that stand alone. */
+const LETTERS_APART = /(?:^| )(?:[\p{L}\d&] ){3}[\p{L}\d&](?: |$)/u;
+/** Letters set apart for looks stand between so many font sizes from one another. */
+const LETTER_GAP = { from: 0.1, to: 0.7 };
+/** A space between two words, in font sizes, with some to spare. */
+const SPACE = 0.5;
+/** A letter or a sign on its own, or with the stop or the comma behind it. */
+const isAlone = (text: string): boolean =>
+  /^(?:[\p{L}\d&(][.,:;'\u2019)/-]?|[.,:;'\u2019)/-])$/u.test(text);
+
+interface Letter {
+  text: string;
+  left: number;
+  right: number;
+  word: Word;
+}
+const lettersOf = (word: Word): Letter[] =>
+  [...word.text].map((text, at) => ({ text, ...(word.letters[at] ?? word), word }));
+/** How far each letter stands from the one before it, in font sizes. */
+const gapsOf = (letters: readonly Letter[]): number[] =>
+  letters.slice(1).map(({ left, word }, at) => (left - (letters[at]?.right ?? left)) / word.size);
+/** The gap that most have: kerning sets a comma closer than the letters of its word. */
+const usualOf = (gaps: readonly number[]): number =>
+  gaps.toSorted((a, b) => a - b)[gaps.length >> 1] ?? 0;
+
+/** "C A P I T A L   C A L L": letters set apart, each as far as the next, are put together to words. */
+function closedUp(words: readonly Word[]): Word[] {
+  const isSpread = (word: Word | undefined): boolean =>
+    word !== undefined &&
+    (isAlone(word.text) || usualOf(gapsOf(lettersOf(word))) >= LETTER_GAP.from);
+  const sets: Word[][] = [];
+  words.forEach((word, at) => {
+    if (isSpread(word) && isSpread(words[at - 1])) sets.at(-1)?.push(word);
+    else sets.push([word]);
+  });
+  return sets.flatMap(ofLetters);
+}
+
+function ofLetters(words: readonly Word[]): readonly Word[] {
+  const letters = words.flatMap(lettersOf);
+  if (words.length < 2 || letters.filter(({ text }) => /\p{L}/u.test(text)).length < 4)
+    return words;
+  const gaps = [0, ...gapsOf(letters)];
+  const usual = usualOf(gaps.slice(1));
+  const isIn = (gap: number): boolean => gap <= usual + EVEN;
+  if (usual > LETTER_GAP.to || gaps.filter(isIn).length * 2 < letters.length) return words;
+  const out: Word[] = [];
+  letters.forEach(({ text, left, right, word }, at) => {
+    const [last, gap] = [out.at(-1), gaps[at] ?? 0];
+    if (last !== undefined && isIn(gap)) {
+      last.text += text;
+      last.letters.push({ left, right });
+      last.right = right;
+      last.reach = right;
+      return;
+    }
+    // Between two words stand the space and what the letters are set apart, before and behind it.
+    const isNear = last !== undefined && gap <= 2 * usual + SPACE;
+    if (isNear) last.reach = left;
+    const spaces = isNear ? 1 : word.spaces;
+    out.push({
+      ...word,
+      text,
+      left,
+      right,
+      reach: right,
+      spaces,
+      letters: [{ left, right }],
+      joints: [],
+    });
+  });
+  return out;
 }
 
 /** A word is lost as a whole: what is left of "2,450,000" without its 4 is no figure of the paper. */

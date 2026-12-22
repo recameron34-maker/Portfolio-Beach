@@ -488,6 +488,12 @@ describe('what a letter says in sentences', () => {
       for (let wide = 40; wide <= 120; wide += 5)
         expect([wide, ...(await saysOf(false, text, wide))]).toEqual([wide, ...whole]);
     }
+    // Some printers draw the space at the end of a line as well.
+    const spaced = ['Your share of the capital call of $40,000,000 is ', '$1,000,000.'];
+    expect((await letter(false, ...spaced)).says).toEqual([
+      'amount 40000000 fund "Your share of the capital call of $40,000,000"',
+      'amount 1000000 ours "is $1,000,000"',
+    ]);
     // The last word of a sentence is no field, though it may be the name of one.
     const lines = ['After it you will have $9,500,000 of your commitment left to', 'fund.'];
     expect((await letter(false, ...lines)).says).toEqual([
