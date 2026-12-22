@@ -9,7 +9,7 @@ our own payments or what a source states of them (payments.py, section 18). The 
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any
@@ -179,7 +179,8 @@ def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     last: more came back than we know of, or more is left at cost than ever went in.
 
     With totals stated by the day it takes more paid in, or more left at cost: when only more came
-    back, that alone is open.
+    back, that alone is open. Totals of nothing paid in stand behind nothing that comes later: the
+    first money back and the first value after their own day are asked as before.
     """
     everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
 
@@ -189,32 +190,42 @@ def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     at_cost = shown(
         "statement", payments.more_left_at_cost(everything, statements, known, inp["asOf"])
     )
-    counts = known["statement"] is not None
-    if told is not None and (told["paidIn"] or (told["received"] and not counts)):
+    counts = known["statement"]
+    if told is not None and (told["paidIn"] or (told["received"] and counts is None)):
         return shown("statement", told["asOf"])
-    if counts:
+    if counts is not None and counts["paidIn"] != 0:
         return at_cost
+    until = _day(inp["asOf"])
+    begins = date.min if counts is None else _day(counts["asOf"]) + timedelta(days=1)
+
+    def asked(on: str) -> bool:
+        return begins <= _day(on) <= until
+
     flows = _paid_by(everything, inp["asOf"])
 
     def unpaid(by: date) -> bool:
         return payments.account(flows, by).paid_in == 0
 
-    back = min((f["date"] for f in flows if f["kind"] in RECEIVED), key=_day, default=None)
+    came_back = [f["date"] for f in flows if f["kind"] in RECEIVED and asked(f["date"])]
+    back = min(came_back, key=_day, default=None)
     if back is not None and unpaid(_day(back)):
         return shown("receipt", back)
     worth = [
         m
         for m in inp["marks"]
-        if m["state"] == "Locked"
-        and _day(m["periodEnd"]) <= _day(inp["asOf"])
-        and Fraction(m["fairValue"]) > 0
+        if m["state"] == "Locked" and asked(m["periodEnd"]) and Fraction(m["fairValue"]) > 0
     ]
     earliest = min(worth, key=lambda m: _day(m["periodEnd"]), default=None)
     if earliest is not None and unpaid(
         _holds_to(earliest, everything, statements, known, inp["asOf"])[0][0]
     ):
         return shown("mark", earliest["periodEnd"])
-    return shown("statement", known["moreBack"]) or at_cost
+    told_back = known["moreBack"]
+    # Beside totals of nothing paid in that is one more way to say that money came back.
+    if told_back is not None and counts is not None:
+        on = _day(told_back)
+        told_back = told_back if on >= begins and unpaid(on) else None
+    return shown("statement", told_back) or at_cost
 
 
 def position_on_date(inp: Row) -> Row:

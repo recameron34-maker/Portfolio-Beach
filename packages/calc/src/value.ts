@@ -268,9 +268,11 @@ export interface MissingPayments {
  * that are on record alone is no multiple of ours. So does the first statement there is, when it
  * comes later and says that more was paid, and one that is silent on what was paid in and has more
  * received, or more left at cost, than is known. While a statement is in force only more paid in, or
- * more left at cost, can show it: more received leaves that figure open then, and no other. `next`
- * is what the next statement tells, where it is asked, and `left` the day of the one that has more
- * left at cost.
+ * more left at cost, can show it: more received leaves that figure open then, and no other. That is
+ * while it says that something was paid in, which is there for whatever comes after it. One that
+ * says that nothing was answers up to its own day alone: the first receipt and the first mark after
+ * it decide as with no statement. `next` is what the next statement tells, where it is asked, and
+ * `left` the day of the one that has more left at cost.
  */
 function missingPayments(
   { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
@@ -282,27 +284,34 @@ function missingPayments(
   const byStatement = (date: IsoDate | null): MissingPayments | null =>
     date === null ? null : { shownBy: 'statement', date };
   const moreLeft = byStatement(left);
-  const isInForce = payments.statement !== null;
-  if (next !== null && (next.paidIn || (next.received && !isInForce)))
+  const { statement, moreReceived } = payments;
+  if (next !== null && (next.paidIn || (next.received && statement === null)))
     return byStatement(next.date);
-  if (isInForce) return moreLeft;
+  if (statement !== null && !statement.paidIn.isZero()) return moreLeft;
+  const isAsked = (day: IsoDate): boolean =>
+    day <= asOf && (statement === null || day > statement.asOf);
   const flows = all.filter((f) => f.date <= asOf);
   const nothingPaidBy = (day: IsoDate): boolean =>
     summarizeFlows(flows.filter((f) => f.date <= day)).contributions.isZero();
   let received: IsoDate | null = null;
   for (const flow of flows) {
-    if (!summarizeFlows([flow]).distributions.gt(ZERO)) continue;
+    if (!isAsked(flow.date) || !summarizeFlows([flow]).distributions.gt(ZERO)) continue;
     if (received === null || flow.date < received) received = flow.date;
   }
   if (received !== null && nothingPaidBy(received)) return { shownBy: 'receipt', date: received };
   let first: ValuedMark | null = null;
   for (const mark of marks) {
-    if (mark.state !== 'Locked' || mark.periodEnd > asOf || !D(mark.fairValue).gt(ZERO)) continue;
+    if (mark.state !== 'Locked' || !isAsked(mark.periodEnd) || !D(mark.fairValue).gt(ZERO))
+      continue;
     if (first === null || mark.periodEnd < first.periodEnd) first = mark;
   }
-  return first !== null && nothingPaidBy(heldByMark(first, record, payments).paidIn)
-    ? { shownBy: 'mark', date: first.periodEnd }
-    : (byStatement(payments.moreReceived) ?? moreLeft);
+  if (first !== null && nothingPaidBy(heldByMark(first, record, payments).paidIn))
+    return { shownBy: 'mark', date: first.periodEnd };
+  // Beside one in force, what another statement says was received is asked as a receipt is.
+  const isTold =
+    moreReceived !== null &&
+    (statement === null || (moreReceived > statement.asOf && nothingPaidBy(moreReceived)));
+  return isTold ? byStatement(moreReceived) : moreLeft;
 }
 
 /** The day of a value that holds a payment made after the as-of date, for each of the two totals. */
