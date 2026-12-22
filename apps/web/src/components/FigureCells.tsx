@@ -1,8 +1,26 @@
 import type { ReactNode } from 'react';
-import type { PooledMetrics } from '@pb/contracts';
-import { formatMoic, formatMoneyM, irrDisplay } from '../lib/format.js';
+import type { InvestmentSummary, PooledMetrics } from '@pb/contracts';
+import { formatDate, formatMoic, formatMoneyM, irrDisplay } from '../lib/format.js';
+import { entryDay, NO_INVESTMENT_DATE } from '../lib/value-words.js';
 import type { openReasons } from '../lib/value-words.js';
 import { ReasonCell } from './ui.js';
+
+/** The day a position was bought, or the placeholder with its reason where that is not known. */
+export function EntryCell({
+  of,
+}: {
+  of: Pick<InvestmentSummary, 'entryDate' | 'entryDateKnown'>;
+}): ReactNode {
+  const day = entryDay(of);
+  return day === null ? (
+    <td className="is-missing" title={NO_INVESTMENT_DATE}>
+      {formatDate(day)}
+      <span className="pb-visually-hidden"> {NO_INVESTMENT_DATE}</span>
+    </td>
+  ) : (
+    <td className="pb-nowrap">{formatDate(day)}</td>
+  );
+}
 
 /**
  * The figures of a position, or of the total under a table of them, as the last cells of its row:

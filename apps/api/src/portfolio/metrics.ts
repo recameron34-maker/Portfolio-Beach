@@ -71,6 +71,9 @@ export interface DatedPosition extends PositionInput {
 }
 
 export interface PositionMetrics {
+  /** The day the position was bought where that is known, otherwise the first day the record knows of it. */
+  entryDate: string;
+  entryDateKnown: boolean;
   invested: string | null;
   distributions: string | null;
   /** How the payments behind the figures are known (docs/08 section 18). */
@@ -125,6 +128,18 @@ const heldSince = (p: DatedPosition, held: PositionOnDate): string | null =>
       : null;
 
 /**
+ * The day a position was bought (docs/08 rule 18.8): as a person or a file gave it, otherwise the
+ * day of the first contribution, which the record shows only while every payment is on it.
+ */
+function entryOf(
+  p: DatedPosition,
+  held: PositionOnDate,
+): Pick<PositionMetrics, 'entryDate' | 'entryDateKnown'> {
+  const known = p.entryDateBasis === 'stated' ? p.entryDate : held.totals.firstContributionDate;
+  return { entryDate: known ?? p.entryDate, entryDateKnown: known !== null };
+}
+
+/**
  * Gross deal-level metrics from what was paid in and received and the latest Locked valuation
  * (docs/08 sections 2 and 18): a pool of this one position, so a position and every view that
  * pools it answer by one rule.
@@ -135,6 +150,7 @@ export function positionMetrics(position: DatedPosition, asOf: string): Position
     pooledOnDate([held]),
   );
   return {
+    ...entryOf(position, held),
     invested,
     distributions,
     payments: held.payments,

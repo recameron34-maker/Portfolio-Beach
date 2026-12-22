@@ -1,5 +1,6 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import { yearOf } from '@pb/calc';
 import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -312,13 +313,14 @@ export function summarizeInvestment(
     hqLongitude,
     ...base
   } = row;
+  const metrics = positionMetrics(figuresInput({ row, ...record }), asOf);
   return {
     ...base,
     // The fund's strategy is a fact of the position only where the position is the fund itself.
     fundStrategy: row.dealType === FUND_COMMITMENT_DEAL_TYPE ? sponsorFundStrategy : null,
     hq: headOffice(hqCity, hqCountry, hqLatitude, hqLongitude),
-    vintage: Number(row.entryDate.slice(0, 4)),
-    ...positionMetrics(figuresInput({ row, ...record }), asOf),
+    vintage: yearOf(metrics.entryDate),
+    ...metrics,
   };
 }
 

@@ -463,6 +463,7 @@ export function investmentFixture(
     hq: null,
     vintage: 2023,
     entryDate: '2023-01-15',
+    entryDateKnown: true,
     closeDate: '2023-01-15',
     opportunityId: null,
     closingId: null,

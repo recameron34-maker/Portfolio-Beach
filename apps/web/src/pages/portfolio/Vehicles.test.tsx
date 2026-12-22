@@ -436,6 +436,7 @@ describe('vehicle detail', () => {
     const table = await screen.findByRole('table', { name: 'Schedule of investments' });
     const missing = 'Payments missing from the record';
     expect(reasonsIn(table, 'Trial Elm Software')).toEqual({
+      Entry: 'No investment date on record',
       Invested: missing,
       Distributed: missing,
       'Gross MOIC': missing,

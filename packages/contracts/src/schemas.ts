@@ -247,9 +247,16 @@ export const investmentSummary = z.object({
   geography: z.string().nullable(),
   /** The company's head office; null when none is recorded (it is never placed by a guess). */
   hq: companyHq.nullable(),
-  /** Entry year, the vintage used for cohort views. */
+  /** The year of entryDate. */
   vintage: z.number().int(),
   entryDate: isoDate,
+  /**
+   * False when nobody gave the entry date and the payments on record do not show it: entryDate is
+   * then only the first day the record knows of the position, and no page may show it as the day
+   * it was bought (docs/08 rule 18.8). It defaults to true on parse so answers recorded before the
+   * field existed still read.
+   */
+  entryDateKnown: z.boolean().default(true),
   exitDate: isoDate.nullable(),
   isActive: z.boolean(),
   /**
@@ -3145,9 +3152,10 @@ export const valueCreationPosition = z
     sponsorName: z.string(),
     sector: z.string().nullable(),
     dealType: z.string(),
-    entryDate: isoDate,
+    /** The day it was bought; null when that is not known (docs/08 rule 18.8). */
+    entryDate: isoDate.nullable(),
     /** The calendar year of entryDate. */
-    entryYear: z.number().int(),
+    entryYear: z.number().int().nullable(),
     exitDate: isoDate.nullable(),
     /** Held on the as-of date; a realized position holds no NAV. */
     isActive: z.boolean(),

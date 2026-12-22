@@ -9,7 +9,7 @@ import { ApiError } from '../../api/client.js';
 import { sponsorQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
-import { FigureCells } from '../../components/FigureCells.js';
+import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -24,14 +24,7 @@ import {
   StatTile,
   TableWrap,
 } from '../../components/ui.js';
-import {
-  formatDate,
-  formatMoic,
-  formatMoneyM,
-  irrDisplay,
-  labelOf,
-  MISSING,
-} from '../../lib/format.js';
+import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -390,7 +383,7 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                     <span className="pb-sponsors-sub">{p.vehicleName}</span>
                   </td>
                   <td>{labelOf(p.dealType)}</td>
-                  <td className="pb-nowrap">{formatDate(p.entryDate)}</td>
+                  <EntryCell of={p} />
                   <FigureCells of={p} why={openReasons(p)} distributions={false} />
                   <td>
                     <StatusBadge active={p.isActive} />

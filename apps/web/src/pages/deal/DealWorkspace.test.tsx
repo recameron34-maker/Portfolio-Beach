@@ -78,6 +78,18 @@ describe('deal workspace', () => {
     vi.restoreAllMocks();
   });
 
+  it('gives no investment date where the record has only the first day it knows of', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({ entryDate: '2025-06-30', entryDateKnown: false }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    expect(banner).toHaveTextContent('No investment date on record');
+    expect(banner).not.toHaveTextContent('Investment date June 2025');
+  });
+
   it('shows the banner, the shared tiles and every tab of the workspace', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
     renderWithQuery(<DealWorkspace />);
