@@ -92,7 +92,9 @@ describe('Add files', () => {
     expect(within(damaged).queryByRole('button', { name: /Read again/ })).toBeNull();
     const empty = await line('empty.csv');
     expect(empty).toHaveTextContent('Cannot be read');
-    expect(empty).toHaveTextContent('The file is empty.');
+    expect(empty).toHaveTextContent(
+      'The file is empty. Save it again where it was made, and add that copy.',
+    );
     // A PDF has its place among them: it is read, or it says what it needs.
     expect(screen.getByText(/^Excel, CSV and PDF, up to 20 MB each\./)).toBeInTheDocument();
     await waitFor(async () =>

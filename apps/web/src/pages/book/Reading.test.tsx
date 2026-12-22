@@ -933,6 +933,9 @@ describe('What was read of a PDF', () => {
     await userEvent.click(screen.getByRole('option', { name: 'Capital account statement' }));
     await waitFor(() => expect(asked).toHaveTextContent('Closing balance'), { timeout: 3000 });
     expect(asked).toHaveTextContent('Closing balance. The paper does not state it.');
+    // Nothing was read of it: no table of headings over nothing.
+    expect(card('rows')).toHaveTextContent('Nothing on the paper for');
+    expect(within(card('rows')).queryByRole('table')).toBeNull();
     const balance = within(asked).getByRole('textbox', { name: 'Closing balance' });
     await userEvent.type(balance, '12,500,000');
     fireEvent.blur(balance);

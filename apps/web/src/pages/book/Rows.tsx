@@ -502,45 +502,49 @@ function RowDetails({
           ))}
         </ul>
       )}
-      <TableWrap label="Every value of the row">
-        <table
-          className={paper ? 'pb-table pb-book-values is-paper' : 'pb-table pb-book-values'}
-          aria-label="Every value of the row"
-        >
-          <thead>
-            <tr>
-              <th scope="col">Field</th>
-              <th scope="col">Value</th>
-              {placed ? <th scope="col">{paper ? 'On the paper' : 'Cell'}</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {given.map((field) => {
-              const value = row.values[field.key];
-              const change = row.changes.find((one) => one.field === field.key);
-              const link = row.links.find((one) => one.party === field.party && one.name === value);
-              return (
-                <tr key={field.key}>
-                  <th scope="row">{field.label}</th>
-                  <td>
-                    {change === undefined ? (
-                      valueText(field, value, currency)
-                    ) : (
-                      <Change {...changeText(change, row)} />
-                    )}
-                    {link === undefined ? null : (
-                      <span className="pb-cell-sub">{linkWords(link, taken)}</span>
-                    )}
-                  </td>
-                  {placed ? (
-                    <td className="pb-book-values-cell">{placeOf(field.key) ?? noPlace}</td>
-                  ) : null}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </TableWrap>
+      {given.length === 0 ? null : (
+        <TableWrap label="Every value of the row">
+          <table
+            className={paper ? 'pb-table pb-book-values is-paper' : 'pb-table pb-book-values'}
+            aria-label="Every value of the row"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Field</th>
+                <th scope="col">Value</th>
+                {placed ? <th scope="col">{paper ? 'On the paper' : 'Cell'}</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {given.map((field) => {
+                const value = row.values[field.key];
+                const change = row.changes.find((one) => one.field === field.key);
+                const link = row.links.find(
+                  (one) => one.party === field.party && one.name === value,
+                );
+                return (
+                  <tr key={field.key}>
+                    <th scope="row">{field.label}</th>
+                    <td>
+                      {change === undefined ? (
+                        valueText(field, value, currency)
+                      ) : (
+                        <Change {...changeText(change, row)} />
+                      )}
+                      {link === undefined ? null : (
+                        <span className="pb-cell-sub">{linkWords(link, taken)}</span>
+                      )}
+                    </td>
+                    {placed ? (
+                      <td className="pb-book-values-cell">{placeOf(field.key) ?? noPlace}</td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
       {nothingFor.length === 0 ? null : (
         <p className="pb-note">
           {sheet === undefined
