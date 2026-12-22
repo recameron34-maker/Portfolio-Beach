@@ -1,14 +1,25 @@
-import { D, isCalendarDate, isQuarterEnd } from '@pb/calc';
+import {
+  D,
+  isCalendarDate,
+  isQuarterEnd,
+  pooledFigures,
+  pooledOnDate,
+  poolCoverage,
+} from '@pb/calc';
+import type { Decimal, PositionOnDate } from '@pb/calc';
 import type {
   BookChange,
   BookChoices,
   BookCommandBody,
   BookEntryBody,
+  BookFigures,
   BookFile,
   BookFinding,
   BookKind,
   BookLink,
   BookNameChoice,
+  BookPool,
+  BookPools,
   BookParty,
   BookReading,
   BookRecord,
@@ -1493,6 +1504,81 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     return null;
   };
 
+  /** A position on record as the pools read it, with its vehicle. */
+  interface Held {
+    vehicle: string;
+    position: PositionOnDate;
+  }
+  const holdsNow = (): Held[] =>
+    [...of('holding'), ...of('commitment')].map(({ values }) => {
+      const figure = (key: string): Decimal | null => {
+        const value = values[key] ?? null;
+        return value === null ? null : D(value);
+      };
+      const paidIn = figure('paidIn') ?? figure('cost');
+      return {
+        vehicle: values.vehicle ?? '',
+        position: {
+          payments: paidIn === null ? 'missing' : 'stated',
+          missing: null,
+          totals: {
+            contributions: paidIn,
+            distributions: figure('distributions'),
+            recallable: null,
+            firstContributionDate: null,
+          },
+          stated: null,
+          addedAfter: null,
+          nav: figure('value'),
+          reported: null,
+          signed: [],
+        },
+      };
+    });
+  const poolOf = (held: readonly Held[]): BookPool => {
+    const each = held.map(({ position }) => position);
+    const { count, invested, distributions, nav, grossMoic } = pooledFigures(pooledOnDate(each));
+    const coverage = poolCoverage(each);
+    return {
+      count,
+      held: count,
+      invested,
+      distributions,
+      nav,
+      grossMoic,
+      coverage: coverage === null ? null : { ...coverage, irrOver: null },
+    };
+  };
+  /** What stood before the first rows of a file were added, by the file. */
+  const stoodBefore = new Map<string, Held[]>();
+  const figuresOf = (file: BookFile): BookFigures => {
+    const [before, after] = [stoodBefore.get(file.id) ?? [], holdsNow()];
+    const pools = (counts: (one: Held) => boolean): BookPools => ({
+      before: poolOf(before.filter(counts)),
+      after: poolOf(after.filter(counts)),
+    });
+    const names = [...new Set([...before, ...after].map(({ vehicle }) => vehicle))].sort();
+    const vehicles = names.map((name) => ({
+      id: onRecord('vehicle', { vehicle: name })?.id ?? newId(),
+      name,
+      ...pools(({ vehicle }) => vehicle === name),
+    }));
+    const moved = vehicles.filter(
+      (one) => JSON.stringify(one.before) !== JSON.stringify(one.after),
+    );
+    const all = pools(() => true);
+    const moment = { at: TODAY, asOf: TODAY.slice(0, 10) };
+    return {
+      before: moment,
+      after: moment,
+      between: false,
+      vehicles: moved,
+      unchanged: vehicles.length - moved.length,
+      all,
+      held: all,
+    };
+  };
+
   const promote = (row: BookRow, from: string): void => {
     const values = resolved(row.kind, row.values, row.links);
     openNames(row.kind, values, from);
@@ -1539,9 +1625,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     }
     const apart = heldByTotals(file, reason);
     if (apart !== null) return apart;
+    if (!stoodBefore.has(file.id)) stoodBefore.set(file.id, holdsNow());
     for (const row of chosen)
       if (row.status === 'validated')
         promote(row, `${file.fileName}, row ${row.row} of ${row.sheet}`);
+    if (chosen.some(({ kind }) => isPosition(kind))) file.figures = figuresOf(file);
     return { status: 200, body: refresh(file) };
   };
 
@@ -1766,8 +1854,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       read({ fileName: STAND_IN_FILES.takenIn, contentBase64: 'AAAA' }) as BookReading,
       '{}',
     );
-    for (const row of taken.rows) promote(row, lastQuarter(row.row));
-    refresh(taken);
+    command(taken, { command: 'approve' });
     // Two values of June, locked: the second is what the September file would change.
     [0, 1].forEach((i) => {
       const made = record(

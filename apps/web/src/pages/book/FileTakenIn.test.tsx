@@ -244,6 +244,20 @@ describe('A file taken in', () => {
     expect(card).toHaveTextContent('1 row less here');
   });
 
+  it('says what the vehicles hold before and after it, once its rows are in the book', async () => {
+    await open(STAND_IN_FILES.holdings, { as: ['approver'] });
+    expect(screen.queryByTestId('figures')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Add \d+ rows$/ }));
+    const card = within(await screen.findByTestId('figures'));
+    expect(card.getByRole('heading')).toHaveTextContent('The book before and after this file');
+    // Three positions of last quarter and one commitment were there before.
+    expect(card.getByRole('row', { name: /^All vehicles, as on Home/ })).toHaveTextContent('was 4');
+    // One row of the file is still to be settled.
+    expect(card.getByText(/^As of Dec 21, 2026/)).toHaveTextContent(
+      'The rows that still wait are not in it.',
+    );
+  });
+
   it('says so when nothing was added, since what waits is for someone else', async () => {
     const file = await open(STAND_IN_FILES.holdings);
     api.once(/\/commands$/, () => ({ status: 200, body: file }));

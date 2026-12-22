@@ -291,6 +291,23 @@
   gap: var(--pb-space-3);
 }
 
+/* ---- What the vehicles hold, before a file and after it ---- */
+
+.pb-figures th[scope='row'] {
+  min-width: 24ch;
+}
+.pb-figures tbody th[scope='row'] {
+  font-weight: 500;
+}
+/* The figure stands first in its cell and what it was under it, so the figures of a line line up. */
+.pb-figures tbody :is(th, td),
+.pb-figures tfoot :is(th, td) {
+  vertical-align: top;
+}
+.pb-figures :is(.pb-book-was, .pb-book-under) {
+  font-weight: 400;
+}
+
 /* ---- Rows ---- */
 
 .pb-book-group + .pb-book-group {

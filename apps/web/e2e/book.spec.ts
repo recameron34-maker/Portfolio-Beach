@@ -116,8 +116,31 @@ for (const width of [1280, 360]) {
       await page.goto('/data/add');
       await choose(page, [FILES.holdings, FILES.values]);
       await page.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      // What it should add up to, held against it before anything is added.
+      const totals = page.getByTestId('control-totals');
+      const cost = totals.getByRole('textbox', { name: 'Holdings, Cost, USD should be' });
+      await cost.fill('855.75m');
+      await cost.press('Enter');
+      await expect(totals).toContainText('The total you gave differs.');
+      await look(page, 'a total that differs, with why it could');
+      await totals.getByRole('button', { name: 'Paste a list' }).click();
+      await look(page, 'the place for a list of totals');
+      await totals
+        .getByRole('textbox', { name: 'The list of totals' })
+        .fill(
+          [
+            'Sheet\tColumn\tCurrency\tSource',
+            'Holdings\tCost\tUSD\t828,250,000',
+            'Loans\tCost\tUSD\t5',
+          ].join('\n'),
+        );
+      await totals.getByRole('button', { name: 'Compare' }).click();
+      await expect(totals).toContainText('The total you gave agrees.');
+      await look(page, 'a list of totals read, one line of it with no place');
+
       await page.getByRole('button', { name: 'Add 41 rows' }).click();
       await expect(page.getByText('41 rows added to the book')).toBeVisible();
+      await expect(page.getByTestId('figures')).toContainText('as on Home');
       await look(page, 'a file taken in with one row left');
       await page.getByRole('link', { name: 'Settle it' }).click();
       await page.getByTestId('taken-before').waitFor();
