@@ -106,10 +106,12 @@ def distribution_parts(notice_amount: str, funded_amount: str, parts: list[Row] 
 # ---- 13.2 ----
 
 
-def _open_to_call(inp: Row, held: Row | None) -> Fraction | None:
+def _open_to_call(inp: Row, held: Row, known: bool) -> Fraction | None:
     """What may still be called: off our own account while it is whole, else as somebody says.
 
-    Where nothing is known of the payments (`held` is None) a statement may still say what is open.
+    Where payments are missing, or none are `known`, a statement may still say what is open. Beside
+    totals that count, what is missing was paid after them: then only whoever shows it, or somebody
+    later, can still say what is left.
     """
     until, statements = date.fromisoformat(inp["asOf"]), inp.get("statements") or []
 
@@ -118,9 +120,11 @@ def _open_to_call(inp: Row, held: Row | None) -> Fraction | None:
         back = payments.account(inp["flows"], until, after=date.fromisoformat(back_to))
         return called.paid_in, back.again
 
-    if held is None:
+    gap = held["missing"]
+    if gap is not None or not known:
         last = payments.latest([s for s in statements if s["unfunded"] is not None], until)
-        if last is None:
+        overtaken = gap is not None and held["stated"] is not None
+        if last is None or (overtaken and last["asOf"] < gap["date"]):
             return None
         called, again = since(last["asOf"], last["asOf"])
         return Fraction(last["unfunded"]) - called + again
@@ -157,7 +161,7 @@ def commitment_account(inp: Row) -> Row:
         "paidIn": travels(ours["paidIn"]) if known else None,
         "distributed": travels(distributed),
         "recallable": travels(ours["recallable"]) if known else None,
-        "unfunded": travels(_open_to_call(inp, ours if known and not ours["missing"] else None)),
+        "unfunded": travels(_open_to_call(inp, ours, known)),
         **dict.fromkeys([*_SUM_KEYS.values(), "notSplitToDate"]),
         "nav": travels(nav),
         "navDate": None if reported is None else reported["date"],

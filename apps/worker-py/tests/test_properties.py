@@ -1616,6 +1616,26 @@ def test_what_may_still_be_called_is_as_stated_while_the_next_statement_says_mor
         assert (account["payments"], account["unfunded"]) == (basis, unfunded)
 
 
+def test_what_may_still_be_called_is_open_once_a_call_since_the_last_statement_is_missing() -> None:
+    """What is missing was paid after the last word on it, so that word is overtaken."""
+    june = said("2023-06-30", 10_000_000, 0, unfunded="10000000")
+    paid = {"date": "2021-09-30", "kind": "contribution", "amount": "-10000000", "character": None}
+    marks = [{"periodEnd": "2023-07-31", "state": "Locked", "fairValue": "14000000"}]
+    inp = {"commitment": "20000000", "flows": [paid], "marks": marks, "exitDate": None}
+
+    def left(later: dict[str, Any]) -> Any:
+        account = fund.commitment_account(
+            {**inp, "statements": [june, later], "asOf": "2023-08-15"}
+        )
+        assert (account["payments"], account["paidIn"]) == ("missing", None)
+        return account["unfunded"]
+
+    assert left(said(MARKED_ON, 14_000_000, 0, unfunded="6000000")) is None
+    # So it is with more left at cost than had been paid in, unless that one says what is left too.
+    assert left(said("2023-07-31", None, None, cost="14000000")) is None
+    assert left(said("2023-07-31", None, None, cost="14000000", unfunded="6000000")) == 6_000_000
+
+
 @settings(max_examples=100, deadline=None)
 @given(
     cents(10_000_000, 40_000_000),

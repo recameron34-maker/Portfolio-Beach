@@ -2885,6 +2885,92 @@
             "unfunded": null
           }
         ]
+      },
+      {
+        "commitment": "20000000.00",
+        "asOf": "2023-10-20",
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00",
+            "character": null
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "18000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": "10000000.00"
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "14000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": "6000000.00"
+          }
+        ]
+      },
+      {
+        "commitment": "20000000.00",
+        "asOf": "2023-10-20",
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-10-05",
+            "kind": "contribution",
+            "amount": "-500000.00",
+            "character": null
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "18000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": "10000000.00"
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "14000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": "6000000.00"
+          }
+        ]
       }
     ]
   },
@@ -5654,6 +5740,74 @@
           "source": "capital_account",
           "paidIn": "10000000",
           "distributions": "1000000"
+        }
+      },
+      {
+        "paidIn": null,
+        "distributed": null,
+        "recallable": null,
+        "unfunded": null,
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": "18000000",
+        "navDate": "2023-09-30",
+        "markReason": null,
+        "reported": {
+          "amount": "18000000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "stated": {
+          "asOf": "2023-06-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
+        }
+      },
+      {
+        "paidIn": null,
+        "distributed": null,
+        "recallable": null,
+        "unfunded": "5500000",
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": "18500000",
+        "navDate": "2023-09-30",
+        "markReason": null,
+        "reported": {
+          "amount": "18000000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "500000",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "stated": {
+          "asOf": "2023-06-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
         }
       }
     ]

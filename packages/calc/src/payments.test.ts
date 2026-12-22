@@ -849,6 +849,30 @@ describe('what was paid in and received, from totals stated without their dates 
     expect(told(STATED)).toMatchObject({ payments: 'dated', unfunded: '11000000' });
   });
 
+  it('what may still be called is open once a call after the statement in force is missing', () => {
+    const account = (...later: StatedTotals[]) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows: [{ ...flow('2021-09-30', 'contribution', '10000000.00'), character: null }],
+        marks: [locked('18000000.00', '2023-11-30')],
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [says('10000000.00', '0.00', { unfunded: '10000000.00' }), ...later],
+      });
+    const open = { payments: 'missing', paidIn: null, unfunded: null };
+    // 4,000,000.00 was called between the two, on this side of the day asked about or the other.
+    const next = { asOf: '2023-12-31', unfunded: '6000000.00' };
+    expect(account(says('14000000.00', '0.00', next))).toMatchObject(open);
+    // A schedule of November has more left at cost than had been paid in by September.
+    const november = { asOf: '2023-11-30', source: 'schedule', cost: '14000000.00' };
+    expect(account(says(null, null, november))).toMatchObject(open);
+    // Where that one says itself what may still be called, the call is in its word.
+    expect(account(says(null, null, { ...november, unfunded: '6000000.00' }))).toMatchObject({
+      ...open,
+      unfunded: '6000000',
+    });
+  });
+
   it('what came back is unknown when nobody states it, whatever came back since', () => {
     fc.assert(
       fc.property(stated, payments(1, 83), ([paid, , mark], later) => {
