@@ -1,4 +1,5 @@
 import type { BookFinding, BookSheet } from '@pb/contracts';
+import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import { accountsIn, innerBalances, withBalances } from './balances.js';
 import { OF_A_PERIOD } from './columns.js';
@@ -25,8 +26,9 @@ import {
   keysOf,
   whyNotOnRecord,
 } from './figures.js';
-import { PART_OF_A_YEAR, WORKED_OUT } from './heading-words.js';
+import { FORECAST, PART_OF_A_YEAR, WORKED_OUT } from './heading-words.js';
 import {
+  describesRow,
   fieldsOfHeading,
   headingKey,
   isOverFigures,
@@ -42,6 +44,9 @@ import type { LineOver } from './line-over.js';
 import { unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import type { FileNames } from './names.js';
+import { isActual, isPlanned } from './plan-words.js';
+import { SAYS_WHICH, plannedBy, plannedPeriods } from './planned.js';
+import type { PlannedRows } from './planned.js';
 import type { BookCell } from './reading.js';
 import { REASONS, isNote, isTotalName, rowText } from './rows.js';
 import type { GridTable, Place, TableColumn } from './table.js';
@@ -109,6 +114,11 @@ export interface FigureRows {
   findings: readonly BookFinding[];
 }
 
+/** The heading over all the figures of a table, where it says that they are planned: "Budget". */
+export interface OnlyPlanned {
+  onlyPlanned: { text: string; cell: string };
+}
+
 export interface FigureRowsInput {
   table: GridTable;
   /** The columns a person gave, by letter. */
@@ -138,6 +148,11 @@ const PARTS = keysOf(
     'memo|liquidity|debt|metrics|figures|overview|profitability|statistics|consolidated|pro forma|per ' +
     'share|capital account|roll forward|activity|position|last twelve months|quarterly|annual|' +
     'current|latest|most recent|today|historical|at acquisition|at closing|at close|original',
+);
+/** The parts that stand beside a budget or what was so at entry, and not inside it. */
+const PARTS_APART = keysOf(
+  'adjusted|trading|other|memo|pro forma|last twelve months|quarterly|annual|current|latest|most ' +
+    'recent|today|original',
 );
 const IS_OF_PARTS =
   /\b(?:summary|schedule|breakdown|analysis|reconciliation|calculation|details?|statement|components?) (?:of|for)\b/i;
@@ -202,9 +217,9 @@ const isBalance = (heading: Heading): boolean =>
 /** Whether a name is one of an investment: listed as one in the file, or with the form of one. */
 export const isSomebody = (name: string, names: FileNames): boolean =>
   (['company', 'fund', 'vehicle'] as const).some((party) => names.has(party, name)) ||
-  isCompanyLike(name) ||
-  isFundLike(name) ||
-  isVehicleLike(name);
+  // "Company" and "Fund" have the form of one, and head the names of them all.
+  ((isCompanyLike(name) || isFundLike(name) || isVehicleLike(name)) &&
+    !describesRow(readHeading(name)));
 
 const ROWS_LOOKED_AT = 300;
 /** Each name is looked up in the lists of several kinds, and a column of figures shows itself early. */
@@ -244,11 +259,15 @@ interface CouldBeNames {
 interface Part {
   /** Why they are not on record. */
   reason: string | null;
+  /** The heading, where it says that they are planned. */
+  plan: OnlyPlanned['onlyPlanned'] | null;
   /** They are of the last twelve months. */
   ltm: boolean;
   time: Time | null;
+  /** No other part came before it under its name, so the ones after it can be inside it. */
+  isFirst?: boolean;
 }
-const NO_PART: Part = { reason: null, ltm: false, time: null };
+const NO_PART: Part = { reason: null, plan: null, ltm: false, time: null };
 const NOBODY: Group = { key: '', who: new Map(), over: null };
 const NO_DAYS: DaysOver = { days: new Map(), lines: new Set(), findings: [] };
 
@@ -264,6 +283,8 @@ class Finder {
   private readonly isDated: boolean;
   /** The figures are those of companies, and not of an account. */
   private ofCompany = false;
+  /** The first heading that said of figures under it that they are planned. */
+  private onlyPlanned: OnlyPlanned['onlyPlanned'] | null = null;
 
   constructor(private readonly input: FigureRowsInput) {
     this.contents = contentsOf(input.table);
@@ -312,7 +333,7 @@ class Finder {
     return days * 2 > filled;
   }
 
-  run(): FigureRows | null {
+  run(): FigureRows | OnlyPlanned | null {
     const { table } = this.input;
     const found = this.labelColumn();
     if (found === null) return null;
@@ -330,12 +351,21 @@ class Finder {
     const who = rest.filter(
       (column) => column !== day && column !== unit && this.saysWho(column, label),
     );
-    const others = rest.filter(
+    const beside = rest.filter(
       (column) => column !== day && column !== unit && !who.includes(column),
     );
-    const { lines: all, title, findings } = this.lines({ label, unit, values, who, day });
+    // One that a person left out says nothing: its rows are read.
+    const planned = plannedBy(
+      table,
+      beside.filter(({ letter }) => this.input.given[letter] !== null),
+    );
+    for (const column of planned.keys()) unread.set(column, { reason: SAYS_WHICH, lost: false });
+    const others = beside.filter((column) => !planned.has(column));
+    const plans = [...planned.values(), ...(day === undefined ? [] : [plannedPeriods(table, day)])];
+    const { lines: all, title, findings } = this.lines({ label, unit, values, who, day, plans });
     const lines = ofCompany ? all : this.withoutInner(all, label);
-    if (lines.length === 0) return null;
+    if (lines.length === 0)
+      return this.onlyPlanned === null ? null : { onlyPlanned: this.onlyPlanned };
     const isTimed = values.some(({ time }) => time !== null);
     if (!this.isDated && !ofCompany && !isTimed && this.isLedger(lines, day)) return null;
     const isOfDays = this.isDated || day !== undefined || ofCompany;
@@ -536,7 +566,10 @@ class Finder {
     values,
     who,
     day,
-  }: Pick<FigureRows, 'label' | 'unit' | 'values' | 'who' | 'day'>): {
+    plans,
+  }: Pick<FigureRows, 'label' | 'unit' | 'values' | 'who' | 'day'> & {
+    plans: readonly PlannedRows[];
+  }): {
     lines: Line[];
     title: Place | null;
     findings: readonly BookFinding[];
@@ -565,12 +598,14 @@ class Finder {
     let group = title === null ? NOBODY : this.groupUnder(title);
     let over = title === null ? null : overRows(title);
     let part = NO_PART;
+    let isFirst = true;
     const findings = [...days.findings];
     for (const [row, sort] of rows) {
       if (sort.is === 'alone' && named.has(row)) {
         group = this.groupUnder(sort);
         over = overRows(sort);
         part = NO_PART;
+        isFirst = true;
         const beside = isDayGiven ? dayBesideName(sort.line, sort.at) : null;
         if (beside !== null) findings.push(dayNotRead(beside));
         this.skip(row, GIVES_NAME);
@@ -594,6 +629,7 @@ class Finder {
         group = this.groupOf(group, row, own);
         over = null;
         part = NO_PART;
+        isFirst = true;
       }
       if (sort.is === 'alone') {
         const says = own.length > 0 ? null : overRows(sort);
@@ -603,13 +639,19 @@ class Finder {
           own.length > 0 ? GIVES_NAME : says === null ? this.whyAlone(sort.text) : SAYS_UNIT,
         );
         if (own.length > 0 || sort.line.isNobody) continue;
-        part = this.partOf(sort, times.get(row) ?? null);
+        const next = this.partOf(sort, times.get(row) ?? null);
+        if (!this.isInside(sort, next, part)) part = { ...next, isFirst };
+        isFirst = false;
       } else if (sort.is === 'line') {
         const { heading } = sort;
         const moved = part.time === null ? null : inTime(heading, part.time);
+        const planned = plans.flatMap((plan) => plan.get(row) ?? [])[0];
         if (this.isTotalGroup(group)) this.skip(row, REASONS.totalApart);
-        else if (part.reason !== null) this.skip(row, sentence(part.reason));
-        else if (moved !== null && 'reason' in moved) this.skip(row, sentence(moved.reason));
+        else if (planned !== undefined) this.skip(row, planned);
+        else if (part.reason !== null) {
+          this.onlyPlanned ??= part.plan;
+          this.skip(row, sentence(part.reason));
+        } else if (moved !== null && 'reason' in moved) this.skip(row, sentence(moved.reason));
         else {
           const says = part.ltm ? this.read(`LTM ${heading.text}`) : (moved?.heading ?? heading);
           const ofDay = days.days.get(row) ?? null;
@@ -627,7 +669,16 @@ class Finder {
   private partOf(alone: Alone, time: Time | null): Part {
     const heading = this.whenOf(alone);
     const ltm = heading.key.split(' ').includes('ltm');
-    return { reason: time === null ? whyNotOnRecord(heading) : null, ltm, time };
+    const isPlan = isPlanned(alone.text);
+    const why = whyNotOnRecord(heading) ?? (isPlan ? FORECAST : null);
+    const plan = isPlan ? { text: alone.text, cell: cellReference(alone.at) } : null;
+    return { reason: time === null ? why : null, plan, ltm, time };
+  }
+  /** Whether a heading such as "Leverage" stands inside a budget, and does not end it. */
+  private isInside({ text }: Alone, next: Part, part: Part): boolean {
+    if (part.reason === null || part.isFirst !== true) return false;
+    if (next.reason !== null || next.ltm || next.time !== null) return false;
+    return !isActual(text) && !PARTS_APART.has(this.read(text).key);
   }
 
   /** The day of each row by the line that stands over it, or by what stands beside the name over it. */
@@ -848,8 +899,11 @@ class Finder {
       heading.flags.size > 0 ||
       PART_ENDS.test(text) ||
       IS_OF_PARTS.test(text) ||
+      isPlanned(text) ||
       (covers?.isSure === true && covers.name === '') ||
-      isLine(heading)
+      isLine(heading) ||
+      // "Company" over the figures of the company itself, beside "Sponsor case".
+      describesRow(heading)
     );
   }
 
@@ -878,4 +932,5 @@ class Finder {
 }
 
 /** Finds the rows of a sheet that give a figure each, or null when it is laid out another way. */
-export const figureRows = (input: FigureRowsInput): FigureRows | null => new Finder(input).run();
+export const figureRows = (input: FigureRowsInput): FigureRows | OnlyPlanned | null =>
+  new Finder(input).run();

@@ -752,6 +752,12 @@ export function recognizeByFigure(
   if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
   const rows = figureRows({ table, given, names });
   if (rows === null) return null;
+  if ('onlyPlanned' in rows) {
+    const { text, cell } = rows.onlyPlanned;
+    const message = `All its figures stand under "${text}". What is planned or expected is not on record, so nothing on it is read.`;
+    const finding = say('planned', 'warning', message, null, cell);
+    return { recognition: notRead(table, kind ?? null, finding), turned: null };
+  }
   const all = new ByFigure(table, context, names, rows);
   const read = all.run();
   const left = all.linesLeftOut;
