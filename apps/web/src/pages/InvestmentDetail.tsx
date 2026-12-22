@@ -19,6 +19,7 @@ import {
 } from '../lib/format.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
+import { PositionGaps } from './book/PositionGaps.js';
 import { AsStatedCard } from './deal/AsStatedCard.js';
 import { useDealDetail } from './deal/data.js';
 
@@ -159,6 +160,7 @@ export function InvestmentDetailPage(): ReactNode {
           }
         />
       </Card>
+      <PositionGaps key={d.id} investmentId={d.id} />
       {isFund ? null : isCredit ? (
         <CreditTerms detail={d} />
       ) : (
