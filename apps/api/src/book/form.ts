@@ -1,5 +1,6 @@
 import { STALE_ROW_VERSION_CODE } from '@pb/contracts';
 import type { BookChange, BookFinding, BookKind, BookValues } from '@pb/contracts';
+import { opensAloneInForm } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
@@ -36,11 +37,15 @@ export function rowOfForm(
 ): Pick<RowInput, 'given' | 'values' | 'findings'> {
   const checked = checkValues(kind, sent, lists);
   const given = new Set(Object.keys(sent));
+  // Only a new investment can be opened by itself: what is on record is changed by what is given.
+  const isOpenedAlone = held === null ? opensAloneInForm : (): boolean => false;
+  const lacks = (values: BookValues, said: readonly BookFinding[] = []): BookFinding[] =>
+    missingFrom(kind, values, said, isOpenedAlone);
   if (held === null)
     return {
       given,
       values: checked.values,
-      findings: [...checked.findings, ...missingFrom(kind, checked.values, checked.findings)],
+      findings: [...checked.findings, ...lacks(checked.values, checked.findings)],
     };
   const date = checked.values.asOf ?? null;
   const another = date !== null && date !== held.asOf;
@@ -53,8 +58,8 @@ export function rowOfForm(
         : value;
   if (FIGURE_KINDS.has(kind)) nameAnew(values, given);
   // What the record itself lacks is no fault of the form, unless the form is there to add it.
-  const lacked = new Set(another ? [] : missingFrom(kind, held, []).map((f) => f.message));
-  const missing = missingFrom(kind, values, checked.findings);
+  const lacked = new Set(another ? [] : lacks(held).map((f) => f.message));
+  const missing = lacks(values, checked.findings);
   return {
     given,
     values,

@@ -28,6 +28,7 @@ import {
   bookFieldsOf,
   isNearMiss,
   normalizeName,
+  opensAloneInForm,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 
@@ -1502,10 +1503,12 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const numbered = investmentOf(body.kind, values);
     for (const key of ['company', 'vehicle'])
       if (numbered !== undefined && lacks(key)) values[key] = numbered.values[key] ?? null;
+    const isAlone = known === undefined && opensAloneInForm(body.kind, (key) => !lacks(key));
     const errors = spec.fields
       .filter((field) => field.required === true && lacks(field.key))
+      .filter((field) => !isAlone || field.key !== 'asOf')
       .map((field) => ({ path: `values.${field.key}`, message: `${field.label} is missing.` }));
-    for (const group of spec.oneOf ?? [])
+    for (const group of isAlone ? [] : (spec.oneOf ?? []))
       if (group.every(lacks)) {
         const labels = group.map((key) => bookField(body.kind, key)?.label.toLowerCase() ?? key);
         errors.push({ path: 'values', message: `Give one of these: ${labels.join(', ')}.` });

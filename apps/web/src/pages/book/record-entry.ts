@@ -1,6 +1,6 @@
 import type { BookFile, BookKind, BookNameChoice, BookParty, BookRecord } from '@pb/contracts';
 import { D } from '@pb/calc';
-import { BOOK_KIND_SPECS, bookField, bookFieldsOf } from '@pb/validation';
+import { BOOK_KIND_SPECS, bookField, bookFieldsOf, opensAloneInForm } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
@@ -54,6 +54,10 @@ function groupsOpen(
 const lacks = (record: BookRecord | null, key: string): boolean =>
   record !== null && (record.values[key] ?? null) === null;
 
+/** Whether a new investment is only opened, by what was typed: payments and values follow then. */
+const isOpenedAlone = (kind: BookKind, record: BookRecord | null, typed: Typed): boolean =>
+  record === null && opensAloneInForm(kind, (key) => (typed[key] ?? '').trim() !== '');
+
 /**
  * What a form cannot be sent without: the required fields, and the last one left of a group. What
  * the record itself lacks is no fault of a change to something else.
@@ -62,14 +66,16 @@ export function fieldsNeeded(
   kind: BookKind,
   fixed: Facts,
   record: BookRecord | null,
+  typed: Typed = {},
 ): ReadonlySet<string> {
   const shown = fieldsShown(kind, fixed, record);
   const alone = groupsOpen(kind, fixed, record, shown).filter((group) => group.length === 1);
+  const without = isOpenedAlone(kind, record, typed) ? DATE_OF_FIGURES : null;
   return new Set(
     [
       ...shown.filter((field) => field.required === true).map((field) => field.key),
       ...alone.flat(),
-    ].filter((key) => !lacks(record, key)),
+    ].filter((key) => !lacks(record, key) && key !== without),
   );
 }
 
@@ -150,7 +156,7 @@ export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadF
   const record = standingAt(kind, opened, typed);
   const start = startOf(kind, record);
   const shown = fieldsShown(kind, fixed, record);
-  const needed = fieldsNeeded(kind, fixed, record);
+  const needed = fieldsNeeded(kind, fixed, record, typed);
   const values: Record<string, string | null> = Object.fromEntries(
     Object.entries(fixed).filter(([, value]) => value !== null),
   );
@@ -173,7 +179,8 @@ export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadF
     if (record === null ? read.value !== null : !isSame(field, read.value, before))
       values[key] = read.value;
   }
-  for (const group of groupsOpen(kind, fixed, opened, shown)) {
+  const groups = isOpenedAlone(kind, opened, typed) ? [] : groupsOpen(kind, fixed, opened, shown);
+  for (const group of groups) {
     const [first] = group;
     if (first === undefined || group.length === 1 || group.some((key) => given.has(key))) continue;
     if (group.every((key) => lacks(opened, key))) continue;
@@ -199,11 +206,19 @@ export function shownIn({ kind, record, typed }: FormNow, sent: readonly string[
 const atLeastOne = (kind: BookKind, group: readonly string[]): string =>
   `Give at least one of ${oneOfWords(kind, group)}.`;
 
+/** What a new investment can be added with in the place of a figure and its date. */
+const OR_ALONE =
+  ' To add its payments and values later, give its investment date or its exit date instead, and leave As of empty.';
+
 /** The groups a form still has to be given one of, in words. A field that is needed is marked instead. */
-export const groupsAsked = (kind: BookKind, fixed: Facts): string[] =>
-  groupsOpen(kind, fixed, null, fieldsShown(kind, fixed, null))
+export const groupsAsked = (kind: BookKind, fixed: Facts): string[] => {
+  const shown = fieldsShown(kind, fixed, null);
+  const canBeAlone =
+    opensAloneInForm(kind, (key) => key === 'entryDate') && !('entryDate' in fixed);
+  return groupsOpen(kind, fixed, null, shown)
     .filter((group) => group.length > 1)
-    .map((group) => atLeastOne(kind, group));
+    .map((group) => atLeastOne(kind, group) + (canBeAlone ? OR_ALONE : ''));
+};
 
 /* ---- Names that are close to one on record ---- */
 

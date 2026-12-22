@@ -16,6 +16,7 @@ import {
   standingAt,
   startOf,
 } from './record-entry.js';
+import type { Facts, Typed } from './record-entry.js';
 import { nameKey } from './book.js';
 
 const NONE = {};
@@ -94,6 +95,31 @@ describe('a new record in a form', () => {
     expect(problems).toEqual({
       cost: 'Give at least one of Cost, Paid in to date, Value or Commitment.',
     });
+  });
+
+  it('takes an investment alone, with a day it began or ended and neither a figure nor its date', () => {
+    const sold = {
+      company: 'Trial Cedar Holdings',
+      vehicle: 'Sample Beach Co-Invest I',
+      exitDate: '2024-06-28',
+    };
+    const form = (typed: Typed, fixed: Facts = NONE) =>
+      ({ kind: 'holding', record: null, fixed, typed }) as const;
+    expect(fieldsNeeded('holding', NONE, null, sold)).toEqual(new Set(['company', 'vehicle']));
+    expect(readForm(form(sold))).toEqual({ values: sold, problems: {} });
+    // With one figure it needs the date, and what the page has settled is nothing the form gives.
+    expect(readForm(form({ ...sold, distributions: '22,000,000' })).problems).toEqual({
+      asOf: 'This is needed.',
+      cost: 'Give at least one of Cost, Paid in to date, Value or Commitment.',
+    });
+    expect(readForm(form({}, { investmentNumber: 'INV-0012' })).problems).toHaveProperty('asOf');
+    // A date of figures is there for one, so the form asks for it.
+    expect(readForm(form({ ...sold, asOf: '2026-09-30' })).problems).toEqual({
+      cost: 'Give at least one of Cost, Paid in to date, Value or Commitment.',
+    });
+    expect(groupsAsked('holding', NONE)).toEqual([
+      'Give at least one of Cost, Paid in to date, Value or Commitment. To add its payments and values later, give its investment date or its exit date instead, and leave As of empty.',
+    ]);
   });
 
   it('counts what the page it opened from has settled, and sends it with the rest', () => {

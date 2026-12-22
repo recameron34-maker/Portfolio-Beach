@@ -94,8 +94,8 @@ export function gapRows(gaps: readonly MissingGap[]): GapRow[] {
         rows.push({ kind, id, holder, values: { ...values }, open: [...missing] });
       }
     }
-  // A row of an investment is taken with a day and a figure, so one without either asks for its
-  // value, and no other row asks for that again.
+  // The row of an investment that no figure is on record of asks for its value and the day of it,
+  // and no other row asks for that again.
   const valued = new Set<string>();
   for (const row of rows)
     if (row.kind === 'holding' && (row.values.asOf ?? null) === null) {
