@@ -4,9 +4,12 @@ import type { BookCommandBody, BookFile } from '@pb/contracts';
 import { BookFileRefusal } from '../book/reader.js';
 import type { BookFileReader } from '../book/reader.js';
 import {
+  CLIENT_FUND,
   CONTINUATION,
   CO_INVEST,
   CO_INVEST_TWO,
+  FUND_THREE,
+  PROGRAM,
   bookAs,
   changesOf,
   countOf,
@@ -165,6 +168,138 @@ describe('a record that moved between the reading and the approval', () => {
     ]);
     await ops.command(fern.id, { command: 'approve' });
     expect((await ops.records('quarter', '?q=fern')).items).toHaveLength(3);
+  });
+
+  it('goes to the investment or the account the person was shown, and to no other', async () => {
+    const bakery = 'Sample Dune Bakery';
+    const holds = (investmentNumber: string, company: string, entryDate: string) =>
+      ops.enter({
+        kind: 'holding',
+        values: {
+          investmentNumber,
+          company,
+          vehicle: CO_INVEST_TWO,
+          sponsor: 'Placeholder Capital',
+          dealType: 'deal_type.co_invest_equity',
+          entryDate,
+          asOf: '2025-03-31',
+          cost: '100.00',
+        },
+        names: [{ party: 'investment', name: investmentNumber, recordId: null }],
+      });
+    const edit = async (investmentNumber: string, values: Record<string, string>) =>
+      ops.enter({
+        kind: 'holding',
+        recordId:
+          (await ops.records('holding', '?q=bakery')).items.find(
+            (item) => item.values.investmentNumber === investmentNumber,
+          )?.id ?? '',
+        values,
+      });
+    /** What the row is on when it is read, and when the record has moved under it. */
+    const onAfter = async (row: GivenRow, moves: () => Promise<unknown>): Promise<unknown[]> => {
+      const on = (file: BookFile) => file.rows[0]?.links.at(-1)?.recordName;
+      const staged = await ops.take([row]);
+      await moves();
+      expect(await told(ops, staged, { command: 'approve' }, 422)).toContain('has changed since');
+      const again = await ops.file(staged.id);
+      expect(again.rows[0]?.status).toBe('validated');
+      return [on(staged), on(again)];
+    };
+    const flow = { date: '2024-07-31', flowType: 'flow_type.contribution', amount: '111.00' };
+    await holds('SB-050', bakery, '2022-01-31');
+
+    // The only account with the fund is a client's until the vehicle has its own.
+    const account = `${CLIENT_FUND} for ${PROGRAM}`;
+    expect(
+      await onAfter(
+        { kind: 'cash_flow', values: { ...flow, fund: CLIENT_FUND, vehicle: PROGRAM } },
+        () =>
+          ops.enter({
+            kind: 'commitment',
+            values: {
+              vehicle: PROGRAM,
+              fund: CLIENT_FUND,
+              committed: '5000000.00',
+              commitmentDate: '2024-06-28',
+            },
+          }),
+      ),
+    ).toEqual([`${account}, Example Pension Plan`, account]);
+    // The first investment in a company ends before the date of the row, and a second one begins.
+    const at = `${bakery} in ${CO_INVEST_TWO}`;
+    const value = { company: bakery, vehicle: CO_INVEST_TWO, asOf: '2024-12-31', value: '700.00' };
+    expect(
+      await onAfter({ kind: 'mark', values: value }, async () => {
+        await edit('SB-050', { exitDate: '2024-06-28' });
+        await holds('SB-051', bakery, '2024-08-30');
+      }),
+    ).toEqual([`SB-050 ${at}`, `SB-051 ${at}`]);
+    // A number is given to another investment.
+    expect(
+      await onAfter(
+        { kind: 'cash_flow', values: { ...flow, investmentNumber: 'SB-051' } },
+        async () => {
+          await edit('SB-051', { investmentNumber: 'SB-052' });
+          await edit('SB-050', { investmentNumber: 'SB-051' });
+        },
+      ),
+    ).toEqual([`SB-051 ${at}`, `SB-051 ${at}`]);
+    expect((await ops.records('cash_flow', '?q=bakery')).items).toEqual([]);
+    expect((await ops.records('mark', '?q=bakery')).items).toEqual([]);
+  });
+
+  it('is shown again when what somebody added since decides whether a figure counts', async () => {
+    const kelp = { investmentNumber: 'SB-055', company: 'Trial Kelp Storage', vehicle: CO_INVEST };
+    await ops.enter({
+      kind: 'holding',
+      values: {
+        ...kelp,
+        sponsor: 'Placeholder Capital',
+        dealType: 'deal_type.co_invest_equity',
+        asOf: '2024-09-30',
+        cost: '100.00',
+      },
+      names: [{ party: 'investment', name: 'SB-055', recordId: null }],
+    });
+    const recordId = (await ops.records('holding', '?q=kelp')).items[0]?.id ?? '';
+    const edit = (values: Record<string, string>) =>
+      ops.enter({ kind: 'holding', recordId, values });
+    /** What the row says once the record has moved under it; told of it, the person decides. */
+    const saysAfter = async (row: GivenRow, moves: () => Promise<unknown>) => {
+      const staged = await ops.take([row]);
+      expect(staged.rows[0]?.findings).toEqual([]);
+      await moves();
+      expect(await told(ops, staged, { command: 'approve' }, 422)).toContain('has changed since');
+      const again = await ops.file(staged.id);
+      expect(effectsOf((await ops.command(staged.id, { command: 'approve' })).rows)).toEqual([
+        'new',
+      ]);
+      return again.rows[0]?.findings.map((f) => f.message);
+    };
+    const mark = (asOf: string): GivenRow => ({
+      kind: 'mark',
+      values: { ...kelp, asOf, value: '900.00' },
+    });
+    expect(await saysAfter(mark('2023-06-30'), () => edit({ entryDate: '2024-01-31' }))).toEqual([
+      'Jun 30, 2023 is before the investment date, Jan 31, 2024. Check the two dates.',
+    ]);
+    expect(await saysAfter(mark('2025-03-31'), () => edit({ exitDate: '2024-10-31' }))).toEqual([
+      'Mar 31, 2025 is after the exit date, Oct 31, 2024. Check the two dates.',
+    ]);
+    const commits = {
+      vehicle: PROGRAM,
+      fund: FUND_THREE,
+      committed: '3000000.00',
+      commitmentDate: '2024-06-28',
+    };
+    expect(
+      await saysAfter({ kind: 'commitment', values: commits }, () =>
+        ops.enter({ kind: 'commitment', values: { ...commits, client: 'Example Pension Plan' } }),
+      ),
+    ).toEqual([
+      `${FUND_THREE} for ${PROGRAM} is on record too: Example Pension Plan, 3,000,000. Both are counted. If this row is about the same money, name the client.`,
+    ]);
   });
 
   it('stays as it is when the row no longer reads well, and says why', async () => {
@@ -417,5 +552,15 @@ describe('the list of everything taken in', () => {
     expect(first).toMatchObject({ fileName: 'holdings.xlsx', status: 'promoted' });
     expect(first?.counts.promoted).toBe(smallBook.length);
     expect(effectsOf((await ops.read(smallBook)).rows)).not.toContain('new');
+  });
+
+  it('leaves a file of the book to the routes of the book', async () => {
+    const staged = await ops.take([cost('2024-12-31', '4900000.00')]);
+    const path = `/api/v1/intake/files/${staged.id}`;
+    const auth = h.as('ops.one');
+    await h.http().get(path).set('authorization', auth).expect(404);
+    const approve = { command: 'approve' };
+    await h.http().post(`${path}/commands`).set('authorization', auth).send(approve).expect(404);
+    expect((await ops.file(staged.id)).rows[0]?.status).toBe('validated');
   });
 });

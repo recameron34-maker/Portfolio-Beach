@@ -2,6 +2,7 @@ import { D, alignedQuarterEnd } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
+import { fmtPct } from '../common/format.js';
 import { finding, hasError, holderName, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
@@ -97,7 +98,16 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
   if (twin !== null) keptAsOne(row, twin, kind === null ? 'value' : 'statement');
   if (kind !== null) keepStatement(plan, row, { ...at, kind }, { given, differs, position });
 
-  const value = given.value ?? null;
+  const { value = null, statedIrr: irr = null } = given;
+  // 12.5 for 12.5% would be shown as more than a thousand percent a year.
+  if (irr !== null && D(irr).abs().gt(1))
+    finding(
+      row,
+      'warning',
+      'irr_scale',
+      `The stated IRR reads as ${fmtPct(irr)} a year. If ${D(irr).toFixed()}% is meant, correct the figure.`,
+      'statedIrr',
+    );
   if (value === null) {
     if (differs.has('value') && locked !== undefined)
       finding(

@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import type { TieTolerances } from '@pb/calc';
 import type { BookChange, BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
 import { BOOK_KIND_ORDER } from '@pb/validation';
@@ -88,6 +89,8 @@ export interface PlanInput {
 /** How one kind is linked, and how its figures are compared once the ones on record are read. */
 export interface KindPlanner {
   link(plan: Plan, row: DraftRow): void;
+  /** Whose figures on record are read beside those of what the rows are about. */
+  alsoRead?(plan: Plan): readonly Holder[];
   compare?(plan: Plan, row: DraftRow): void;
   /** What can only be said once every row of the kind is compared. */
   settle?(plan: Plan): void;
@@ -311,6 +314,43 @@ export class Plan {
     );
   }
 
+  /** A share is some part of the whole: 12.5 for 12.5% would be kept as twelve times all of it. */
+  share(row: DraftRow, field: string): void {
+    const share = row.values[field] ?? null;
+    if (share !== null && (D(share).isNegative() || D(share).gt(1)))
+      finding(
+        row,
+        'error',
+        'share',
+        `The ${labelOf(row, field).toLowerCase()} must be between 0 and 1, where 1 is all of it.`,
+        field,
+      );
+  }
+
+  /**
+   * One sheet that gives a figure of one thing twice may well list two things of one amount, such
+   * as two tranches. They are kept as one, and the later row says so.
+   */
+  countsOnce(row: DraftRow, entity: Entity, at: Text, fields: Iterable<string>): void {
+    for (const field of fields) {
+      if ((row.values[field] ?? null) === null) continue;
+      const twin = this.twinOf(row, ['once', row.sheet, entity.id, at, field].join('|'));
+      if (twin === null || hasError(row) || row.findings.some((f) => f.code === 'counts_once'))
+        continue;
+      finding(
+        row,
+        'warning',
+        'counts_once',
+        `${rowWords(twin, row)} gives the same ${labelOf(row, field).toLowerCase()} for ${entityName(entity)}: the two are kept as one, and counted once. ${
+          entity.kind === 'investment'
+            ? 'If they are two investments, give each its own investment number.'
+            : 'If they are two commitments, give the total in one row.'
+        }`,
+        field,
+      );
+    }
+  }
+
   /** A date that has not come yet is pointed out: it is more often a slip than a plan. */
   notYet(row: DraftRow, field: string): void {
     const date = row.values[field] ?? null;
@@ -386,10 +426,17 @@ export async function planBook(input: PlanInput): Promise<Planned> {
       finding(row, 'error', 'kind', 'Records of this kind cannot be taken in yet.');
     else planner.link(plan, row);
   }
-  plan.figures = await input.figuresOf(new Set(plan.rows.flatMap((row) => row.holders)));
+  plan.positions.settleNumbers();
+  const planners = [...new Set(plan.rows.map((row) => row.kind))].map((kind) => PLANNERS[kind]);
+  plan.figures = await input.figuresOf(
+    new Set([
+      ...plan.rows.flatMap((row) => row.holders),
+      ...planners.flatMap((planner) => planner?.alsoRead?.(plan) ?? []),
+    ]),
+  );
   // Rows already taken in go first: what is on record because of them is theirs.
   for (const done of [true, false])
     for (const row of plan.rows) if (row.done === done) PLANNERS[row.kind]?.compare?.(plan, row);
-  for (const kind of new Set(plan.rows.map((row) => row.kind))) PLANNERS[kind]?.settle?.(plan);
+  for (const planner of planners) planner?.settle?.(plan);
   return finishRows(plan);
 }

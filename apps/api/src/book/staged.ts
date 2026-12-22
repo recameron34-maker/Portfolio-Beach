@@ -280,8 +280,13 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
   const rows = await loadStagedRows(tx, fileId);
   const hidden = header.total - rows.length;
   const kept = readingShape.parse(stored?.reading ?? { sheets: [], findings: [] });
-  // A wall may have gone up after the file was read: its cells are then not for this reader.
-  const reading = hidden > 0 ? withoutCells(kept) : kept;
+  // A wall may have gone up after the file was read: its cells are then not for this reader, nor is
+  // the name of a sheet they may read nothing of, which is often the name of what it is about.
+  const seen = new Set(rows.map((row) => row.payload.sheet));
+  const reading =
+    hidden > 0
+      ? withoutCells({ ...kept, sheets: kept.sheets.filter(({ name }) => seen.has(name)) })
+      : kept;
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
   return {
     header,
@@ -333,13 +338,14 @@ export const intakeFindingsOf = (findings: readonly BookFinding[]): IntakeFindin
         ],
   );
 
-/** What a reading says of its sheets without one cell of them: they carry cells and totals as the file writes them. */
+/** What a reading says of its sheets without one cell of them: a value that stands for the whole sheet is one too. */
 const withoutCells = <T extends StoredReading>(reading: T): T => ({
   ...reading,
   findings: reading.findings.filter((f) => f.cell === null),
   sheets: reading.sheets.map((sheet) => ({
     ...sheet,
     columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
+    fixed: [],
     skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
     totals: [],
     findings: sheet.findings.filter((f) => f.cell === null),

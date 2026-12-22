@@ -252,6 +252,32 @@ describe('a notice that may be on record already', () => {
     expect(codesOf(later)).toEqual([]);
   });
 
+  it('is pointed out too when both its days are put right by a few', async () => {
+    const [row] = (
+      await ops.read([notice({ ...FUND_CALL, issueDate: '2025-06-18', dueDate: '2025-07-07' })])
+    ).rows;
+    expect(saysOf(row, 'same_money')).toContain(
+      'On record is a capital call of 2,400,000 with the notice date Jun 16, 2025',
+    );
+  });
+
+  it('is pointed out when a corrected file gives it for another investment', async () => {
+    const other = { ...CALL, company: 'Sample Harbor Foods' };
+    const [row] = (await ops.read([notice(other)])).rows;
+    expect(saysOf(row, 'same_money')).toBe(
+      `On record is a capital call of 1,250,000 with the notice date Jun 10, 2025 and the due date Jun 24, 2025, under ${CEDAR} in ${CO_INVEST}. If this is the same notice, correct that one in its form and leave this row out.`,
+    );
+    // While the file still gives what is on record there, twice by now, this is another notice.
+    const all = (await ops.read([notice(CALL), notice(CALL), notice(other)])).rows;
+    expect(all.map((r) => [r.effect, codesOf(r)])).toEqual([
+      ['unchanged', []],
+      ['unchanged', []],
+      ['new', []],
+    ]);
+    const paidOut = notice({ ...other, noticeType: 'notice_type.distribution' });
+    expect((await ops.read([paidOut])).rows.map(codesOf)).toEqual([[]]);
+  });
+
   it('is not, when the file gives both', async () => {
     const reading = await ops.read([
       notice(FUND_CALL),

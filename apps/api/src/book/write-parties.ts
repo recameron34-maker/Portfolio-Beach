@@ -61,6 +61,7 @@ const CONTACT: To<typeof schema.contact> = {
 const DEAL: To<typeof schema.opportunity> = {
   name: (v) => ({ name: sure(v) }),
   company: (v) => ({ companyName: sure(v) }),
+  sponsor: (_v, points) => ({ sponsorId: sure(points?.id ?? null) }),
   fund: (_v, points) => ({ sponsorFundId: points?.id ?? null }),
   dealType: (v) => ({ dealType: sure(v) }),
   sector: (v) => ({ sector: v }),
