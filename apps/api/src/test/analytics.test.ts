@@ -394,8 +394,9 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     dealType: string,
     nav: string | null,
     invested: string | null,
+    isActive = true,
   ): Position => ({
-    row: { vehicleId, vehicleName, dealType } as Position['row'],
+    row: { vehicleId, vehicleName, dealType, isActive } as Position['row'],
     summary: { nav, invested } as Position['summary'],
     flows: [],
     valuations: [],
@@ -458,6 +459,28 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     ]);
     // Shares are of the total active NAV, like every other exposure bucket.
     expect(fundA.segments.map((s) => s.navShare)).toEqual(['0.23', '0.0776923077']);
+  });
+
+  it('counts what is still owed on a sale in the NAV, and the sold position in no count', () => {
+    const rows = vehicleByDealType(
+      [
+        position(A, 'Beach Fund A', CO, '10.10', '5'),
+        position(A, 'Beach Fund A', CO, '1.40', '10', false),
+      ],
+      D('11.5'),
+      [bucket(CO)],
+      dealTypeOf,
+    );
+    expect(rows.flatMap((r) => r.segments)).toEqual([
+      {
+        key: CO,
+        label: 'Co-investment (equity)',
+        count: 1,
+        invested: '5',
+        nav: '11.5',
+        navShare: '1',
+      },
+    ]);
   });
 
   it('has no rows when no active position has a Locked mark', () => {
