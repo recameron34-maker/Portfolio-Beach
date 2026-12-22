@@ -148,6 +148,106 @@ export function bookAs(h: Harness, who: string): BookAs {
       ),
   };
 }
+
+/* ---- A small book to put figures on ---- */
+
+export const CO_INVEST = 'Sample Beach Co-Invest I';
+export const CO_INVEST_TWO = 'Sample Beach Co-Invest II';
+export const CONTINUATION = 'Sample Harbor CV I';
+export const PROGRAM = 'Trial Beach Primary Program';
+export const FUND_THREE = 'Example Growth Partners III';
+export const FUND_FOUR = 'Example Growth Partners IV';
+export const CONTINUATION_FUND = 'Placeholder Continuation Fund';
+/** Committed to by one client of the program alone. */
+export const CLIENT_FUND = 'Sample Harvest Fund II';
+export const CLIENT = 'Example Pension Plan';
+
+/**
+ * What the vehicles of the figure tests hold: a co-investment with every fact stated (SB-001), one
+ * with no date (SB-002), one company in two vehicles (SB-003, SB-004), a continuation fund's asset
+ * (SB-005), a pooled fund commitment and a client's own.
+ */
+export const smallBook: readonly GivenRow[] = [
+  { kind: 'vehicle', values: { vehicle: CO_INVEST, vehicleType: 'vehicle_type.co_invest' } },
+  { kind: 'vehicle', values: { vehicle: CO_INVEST_TWO, vehicleType: 'vehicle_type.co_invest' } },
+  { kind: 'vehicle', values: { vehicle: CONTINUATION, vehicleType: 'vehicle_type.cv' } },
+  { kind: 'vehicle', values: { vehicle: PROGRAM, vehicleType: 'vehicle_type.primary_program' } },
+  {
+    kind: 'holding',
+    values: {
+      investmentNumber: 'SB-001',
+      company: 'Trial Cedar Holdings',
+      vehicle: CO_INVEST,
+      sponsor: 'Example Growth Partners',
+      fund: FUND_THREE,
+      dealType: 'deal_type.co_invest_equity',
+      entryDate: '2022-05-31',
+      asOf: '2025-03-31',
+      cost: '10000000.00',
+    },
+  },
+  {
+    kind: 'holding',
+    values: {
+      investmentNumber: 'SB-002',
+      company: 'Sample Harbor Foods',
+      vehicle: CO_INVEST,
+      sponsor: 'Placeholder Capital',
+      dealType: 'deal_type.co_invest_equity',
+      asOf: '2025-03-31',
+      value: '4000000.00',
+    },
+  },
+  ...[CO_INVEST, CO_INVEST_TWO].map((vehicle, i): GivenRow => ({
+    kind: 'holding',
+    values: {
+      investmentNumber: `SB-00${3 + i}`,
+      company: 'Trial Fern Logistics',
+      vehicle,
+      sponsor: 'Placeholder Capital',
+      dealType: 'deal_type.co_invest_equity',
+      entryDate: '2023-09-29',
+      asOf: '2025-03-31',
+      cost: '5000000.00',
+    },
+  })),
+  {
+    kind: 'holding',
+    values: {
+      investmentNumber: 'SB-005',
+      company: 'Trial Birch Clinics',
+      vehicle: CONTINUATION,
+      sponsor: 'Placeholder Capital',
+      fund: CONTINUATION_FUND,
+      dealType: 'deal_type.cv_single_asset',
+      entryDate: '2023-12-15',
+      asOf: '2025-03-31',
+      cost: '30000000.00',
+    },
+  },
+  {
+    kind: 'commitment',
+    values: {
+      vehicle: PROGRAM,
+      fund: FUND_FOUR,
+      sponsor: 'Example Growth Partners',
+      committed: '20000000.00',
+      commitmentDate: '2023-01-15',
+    },
+  },
+  {
+    kind: 'commitment',
+    values: {
+      vehicle: PROGRAM,
+      fund: CLIENT_FUND,
+      sponsor: 'Sample Harvest Partners',
+      client: CLIENT,
+      committed: '10000000.00',
+      commitmentDate: '2023-02-28',
+    },
+  },
+];
+
 /** Takes a file in and approves every row of it, as operations would alone. */
 export async function takeAndApprove(
   book: BookAs,

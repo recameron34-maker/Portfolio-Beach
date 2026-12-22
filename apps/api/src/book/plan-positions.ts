@@ -15,6 +15,7 @@ import {
   isHolder,
   pointedAt,
   positionOf,
+  statedBeginning,
 } from './model.js';
 import type { Commitment, DraftRow, Entity, Holder, Party, Position, Text } from './model.js';
 import { fundSponsor } from './plan-parties.js';
@@ -261,7 +262,7 @@ function compareHolding(plan: Plan, row: DraftRow): void {
   stating.done();
   const asOf = dateOfFigures(row);
   if (asOf === null) return;
-  beforeItBegan(row, holder, asOf);
+  beforeItBegan(row, holder, asOf, 'asOf');
   // What a vehicle committed to a fund is a fact of the commitment, whatever the date.
   const except = holder.kind === 'commitment' ? ['committed'] : [];
   compareStated(plan, row, { holder, kind: 'schedule', asOf, except });
@@ -397,12 +398,6 @@ function dealType(stating: Stating, position: Position): void {
   stating.fact(position, 'dealType');
 }
 
-/** The date a position began as somebody stated it; null while it is only the first date known. */
-function statedBeginning(holder: Holder): Text {
-  const { field, basis } = beginning(holder);
-  return factNow(holder, basis) === FIRST_ON_RECORD ? null : factNow(holder, field);
-}
-
 /** The date a position began, once somebody states it. The position of a commitment began with it. */
 function began(plan: Plan, stating: Stating, holder: Holder, from: string): void {
   const { row } = stating;
@@ -479,7 +474,7 @@ function compareCommitment(plan: Plan, row: DraftRow): void {
   stating.done();
   const asOf = dateOfFigures(row, ['committed']);
   if (asOf === null) return;
-  beforeItBegan(row, commitment, asOf);
+  beforeItBegan(row, commitment, asOf, 'asOf');
   compareStated(plan, row, { holder: commitment, kind: 'schedule', asOf, except: ['committed'] });
 }
 
@@ -506,14 +501,15 @@ function dateOfFigures(row: DraftRow, except: readonly string[] = []): Text {
   return null;
 }
 
-function beforeItBegan(row: DraftRow, holder: Holder, asOf: string): void {
+/** A figure from before the day somebody says the position began: one of the two dates is a slip. */
+export function beforeItBegan(row: DraftRow, holder: Holder, date: string, field: string): void {
   const began = statedBeginning(holder);
-  if (began !== null && asOf < began)
+  if (began !== null && date < began)
     finding(
       row,
       'warning',
       'before_it_began',
-      `${fmtDate(asOf)} is before the ${beginning(holder).label.toLowerCase()}, ${fmtDate(began)}. Check the two dates.`,
-      'asOf',
+      `${fmtDate(date)} is before the ${beginning(holder).label.toLowerCase()}, ${fmtDate(began)}. Check the two dates.`,
+      field,
     );
 }

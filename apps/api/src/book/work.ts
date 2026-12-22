@@ -4,6 +4,8 @@ import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import type { SuggestionDerivationService } from '../suggestions/derivation.service.js';
+import { locatorOf } from './staged.js';
+import { FIGURE_KINDS } from './model.js';
 import type {
   DraftRow,
   Entity,
@@ -107,7 +109,8 @@ export class Work {
 
   /** The record a row became, kept on the staged row (stg.intake_row.target_id). */
   targetOf(row: ApprovedRow): string | null {
-    return this.figures.get(row) ?? row.subject?.id ?? null;
+    const about = FIGURE_KINDS.has(row.kind) ? null : row.subject;
+    return this.figures.get(row) ?? row.figure ?? about?.id ?? null;
   }
 
   /** Where a figure came from, for an audit event (CLAUDE.md rule 6). */
@@ -123,7 +126,7 @@ export class Work {
 
   /** The place in the file, as the lineage column of a table keeps it. */
   locator(row: DraftRow): string {
-    return `intake_file:${this.approval.file.id}/row:${row.no}`;
+    return locatorOf(this.approval.file.id, row.no);
   }
 
   event(

@@ -9,6 +9,7 @@ import { PartyLinks } from './links.js';
 import { entityName, finding, hasError, pointedAt, rowWords } from './model.js';
 import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
 import { PositionLinks } from './positions.js';
+import { FLOW_PLANNERS } from './plan-flows.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
 import { POSITION_PLANNERS } from './plan-positions.js';
 import type { OnRecord, ReaderSees } from './record.js';
@@ -54,6 +55,10 @@ export interface PlanInput {
   today: string;
   /** How far a date may sit from a quarter end and still report for that quarter, in days. */
   quarterTolerance: number;
+  /** How many days apart two flows of one amount may be and still read like one flow with a slip in it. */
+  sameFlowDays: number;
+  /** The id of the investment or commitment each figure that a form changes belongs to, by the figure's id. */
+  figureHolders: ReadonlyMap<string, string>;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts
@@ -66,11 +71,14 @@ export interface PlanInput {
 export interface KindPlanner {
   link(plan: Plan, row: DraftRow): void;
   compare?(plan: Plan, row: DraftRow): void;
+  /** What can only be said once every row of the kind is compared. */
+  settle?(plan: Plan): void;
 }
 
 const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...PARTY_PLANNERS,
   ...POSITION_PLANNERS,
+  ...FLOW_PLANNERS,
 };
 
 export interface FactOptions {
@@ -96,6 +104,10 @@ export class Plan {
   readonly newPairs = new Map<string, Entity>();
   /** What was said of a figure at a date first in this file, by holder, date and field. */
   readonly figuresSaid = new Map<string, Said>();
+  /** The flows and notices on record that a row of the file stands for: each is one row's alone. */
+  readonly taken = new Set<string>();
+  /** The first row to give each flow or notice. */
+  private readonly firstGiven = new Map<string, DraftRow>();
 
   constructor(readonly input: PlanInput) {
     this.rows = inFillOrder(input.rows).map(draftOf);
@@ -190,6 +202,30 @@ export class Plan {
     row.changes.push({ label, field: from, before, after });
   }
 
+  /** The row of the file that says the same as this one before it does. */
+  twinOf(row: DraftRow, key: string): DraftRow | null {
+    const first = this.firstGiven.get(key);
+    if (first !== undefined && !hasError(first)) return first === row ? null : first;
+    this.firstGiven.set(key, row);
+    return null;
+  }
+
+  /** Where the figure that a form changes stands on record. */
+  heldFigure(row: DraftRow): Holder | null {
+    const id = row.recordId === null ? undefined : this.input.figureHolders.get(row.recordId);
+    if (id === undefined) return null;
+    const { positions, commitments } = this.input.record;
+    const position = positions.find((p) => p.id === id);
+    if (position !== undefined) return PositionLinks.holderOf(position);
+    return commitments.find((c) => c.id === id) ?? null;
+  }
+
+  /** What a code of a list is called, for a sentence: "a distribution". */
+  term(domain: string, code: string): string {
+    const term = this.input.record.lists.get(domain)?.find((t) => t.code === code);
+    return (term?.label ?? code).toLowerCase();
+  }
+
   /** The sponsor of a fund as the rows of the file leave it. */
   sponsorOf(fund: Party): Party | null {
     const said = fund.said.get('sponsor');
@@ -256,6 +292,7 @@ function draftOf(input: RowInput): DraftRow {
     subject: null,
     holders: [],
     figureIsNew: null,
+    figure: null,
     changes: [],
     writes: [],
     opens: new Set(),
@@ -284,5 +321,6 @@ export async function planBook(input: PlanInput): Promise<Planned> {
   // Rows already taken in go first: what is on record because of them is theirs.
   for (const done of [true, false])
     for (const row of plan.rows) if (row.done === done) PLANNERS[row.kind]?.compare?.(plan, row);
+  for (const kind of new Set(plan.rows.map((row) => row.kind))) PLANNERS[kind]?.settle?.(plan);
   return finishRows(plan);
 }

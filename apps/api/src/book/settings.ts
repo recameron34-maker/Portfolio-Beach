@@ -9,6 +9,8 @@ export interface BookSettings {
   maxBase64Chars: number;
   /** How far a date may sit from a quarter end and still report for that quarter: the tolerance the pages use. */
   quarterTolerance: number;
+  /** How many days apart two flows of one amount may be and still read like one flow with a slip in it. */
+  sameFlowDays: number;
 }
 
 export interface BookDefinitions {
@@ -24,6 +26,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     currency,
     maxRows: configInteger(book.maxRowsPerFile, 'book.maxRowsPerFile'),
     maxBase64Chars: configInteger(book.maxFileBase64Chars, 'book.maxFileBase64Chars'),
+    sameFlowDays: configInteger(book.sameFlowDays, 'book.sameFlowDays'),
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',

@@ -16,6 +16,17 @@ import type {
 export type Text = string | null;
 export type PartyKind = 'vehicle' | 'sponsor' | 'fund' | 'company' | 'client';
 
+/** The kinds that say a figure of a position: a row of one is about that figure, not about the position. */
+export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
+  'cash_flow',
+  'mark',
+  'statement',
+  'quarter',
+  'notice',
+]);
+/** The fields that say where a figure belongs. */
+export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
+
 /** The sponsor a position or a fund is kept under when nobody has said who manages it. */
 export const NOT_STATED = 'Not stated';
 
@@ -124,10 +135,12 @@ export interface FlowWrite {
   holder: Holder;
   date: string;
   type: string;
-  /** Signed as mon.cash_flow keeps it: money out is negative. */
+  /** Signed as mon.cash_flow keeps it: money out is negative. A flow corrected to zero is taken out. */
   amount: string;
   /** The flow on record it corrects, from its own form. */
   corrects: FlowOnRecord | null;
+  /** Where that flow stands on record, when it moves to another investment or fund. */
+  movedFrom: Holder | null;
 }
 
 export type StatementKind = 'schedule' | 'capital_account';
@@ -183,6 +196,8 @@ export interface FlowOnRecord {
   date: string;
   type: string;
   amount: string;
+  /** The capital notice that booked it. */
+  noticeId: Text;
 }
 
 export interface StatementOnRecord {
@@ -253,6 +268,8 @@ export interface DraftRow {
   readonly holders: Holder[];
   /** A figure the row gives is not on record yet, or is. Null while the row is not about a figure. */
   figureIsNew: boolean | null;
+  /** The figure on record it is about: the one its form changes, or the one it says again. */
+  figure: Text;
   readonly changes: DraftChange[];
   readonly writes: Write[];
   /** New records the row names: taking it in opens the ones not open yet. */
@@ -293,6 +310,18 @@ export function factNow(entity: Entity, field: string): Text {
   const said = entity.said.get(field);
   return said !== undefined && !hasError(said.row) ? said.value : (entity.facts[field] ?? null);
 }
+
+/** The date a position began as somebody stated it; null while it is only the first date known. */
+export function statedBeginning(holder: Holder): Text {
+  const { field, basis } = beginning(holder);
+  return factNow(holder, basis) === FIRST_ON_RECORD ? null : factNow(holder, field);
+}
+
+/** The columns that key a figure to its holder: what belongs to a commitment is kept by the commitment alone (docs/03). */
+export const keyOf = (holder: Holder): { investmentId: Text; commitmentId: Text } => ({
+  investmentId: holder.kind === 'investment' ? holder.id : null,
+  commitmentId: holder.kind === 'commitment' ? holder.id : null,
+});
 
 /** The position whose wall decides who may read a holder: a commitment's own, when it has one. */
 export const positionOf = (holder: Holder): Position | null =>
