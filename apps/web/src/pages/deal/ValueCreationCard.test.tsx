@@ -140,6 +140,23 @@ describe('deal workspace: value creation card', () => {
     ]);
   });
 
+  it('gives the last figure of a line whose last quarter has none, with its date', async () => {
+    const answer = investmentValueCreationFixture();
+    mockApi({
+      [PATH]: ok({
+        ...answer,
+        // The usual order of a quarter: the company's figures are in, our mark is still to come.
+        series: answer.series.map((point) =>
+          point.periodEnd === '2025-06-30' ? { ...point, markIndex: null } : point,
+        ),
+      }),
+    });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    expect(await screen.findByTestId('deal-value-creation-index')).toHaveTextContent(
+      'over 4 points to Jun 30, 2025: EBITDA 162.5, EV 178.8, equity value 238.0 against 100 at entry, and our mark 145.0 per 100 invested on Mar 31, 2025.',
+    );
+  });
+
   it('says why our mark has no line, where what was paid in is not on record', async () => {
     const answer = investmentValueCreationFixture();
     const open = {

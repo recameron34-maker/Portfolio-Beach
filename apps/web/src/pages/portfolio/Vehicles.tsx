@@ -15,7 +15,7 @@ import { HorizontalBars } from '../../components/charts/index.js';
 import { pictureFor } from '../../components/marks/fund-picture.js';
 import { FundStamp } from '../../components/marks/Stamp.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
-import { FigureCells } from '../../components/FigureCells.js';
+import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -289,7 +289,7 @@ function ScheduleTable({
                 <span className="pb-vehicles-sub">{p.sponsorName}</span>
               </td>
               <td>{labelOf(p.dealType)}</td>
-              <td className="pb-nowrap">{formatDate(p.entryDate)}</td>
+              <EntryCell of={p} />
               <FigureCells of={p} why={openReasons(p)} />
               <td>
                 <StatusBadge active={p.isActive} />

@@ -186,6 +186,7 @@ test('the deal team records the sponsor base case, a second person confirms it, 
   expect(entry.periodEnd < current.periodEnd, 'the quarter is after the entry snapshot').toBe(true);
   expect(current.periodEnd < EXIT_DATE, 'the planned exit is after the quarter').toBe(true);
   const caseDate = own.position.entryDate;
+  if (caseDate === null) throw new Error(`${position.investmentNumber} has no investment date`);
 
   // The plan at the quarter, by construction, and at the planned exit.
   const plan = {

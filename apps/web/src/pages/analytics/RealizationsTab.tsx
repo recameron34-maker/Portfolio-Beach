@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
 import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -113,7 +114,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
               </td>
               <td className="pb-col-text">{i.vehicleName}</td>
               <td className="pb-col-text">{labelOf(i.dealType)}</td>
-              <td className="pb-nowrap">{formatDate(i.entryDate)}</td>
+              <EntryCell of={i} />
               <td className="pb-nowrap">{formatDate(i.exitDate)}</td>
               <RealizedFigures of={i} />
             </tr>

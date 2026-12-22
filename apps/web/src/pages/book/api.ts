@@ -65,7 +65,7 @@ export function bookFileQuery(id: string) {
 export const isRefused = (error: unknown): boolean =>
   error instanceof ApiError && error.status < 500;
 
-/** No answer came back, and none to the question what became of it either. */
+/** No answer came back, and there is no asking what became of it. */
 export class OutcomeUnknownError extends Error {
   constructor() {
     super(
@@ -217,8 +217,15 @@ export function useBookWrite<V, R>(
   });
 }
 
+/** Keeps one record from a form. When no answer comes back, nobody knows whether it was kept. */
 export const useEnterRecord = (): UseMutationResult<BookFile, Error, BookEntryBody> =>
-  useBookWrite(enterRecord);
+  useBookWrite(async (body: BookEntryBody) => {
+    try {
+      return await enterRecord(body);
+    } catch (error) {
+      throw isRefused(error) ? error : new OutcomeUnknownError();
+    }
+  });
 
 /** Whether a write was refused only because it did not say why: a value that is locked would change. */
 export const wantsReason = (error: unknown): boolean =>

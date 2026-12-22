@@ -135,6 +135,7 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
     hq: { city: 'Austin', country: 'US', latitude: 30.2672, longitude: -97.7431 },
     vintage: 2018,
     entryDate: '2018-11-15',
+    entryDateKnown: true,
     exitDate: null,
     isActive: true,
     holdingPeriodYears: '6.6273972603',
@@ -159,12 +160,14 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
 export const openPositions = (): InvestmentSummary[] => {
   const open = { grossMoic: null, grossIrr: null } as const;
   return [
-    // A value alone: what was paid in is not on record.
+    // A value alone: neither what was paid in is on record nor when. Its date is the value's.
     investmentFixture({
       ...open,
       id: ID.inv1,
       investmentNumber: 'INV-0021',
       companyName: 'Trial Elm Software',
+      entryDate: AS_OF,
+      entryDateKnown: false,
       payments: 'missing',
       invested: null,
       distributions: null,
@@ -400,7 +403,8 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
           {
             code: 'ebitda_decline',
             severity: 'watch',
-            message: 'EBITDA LTM fell 117.9% against the same quarter last year (limit 15.0%)',
+            message:
+              'EBITDA LTM for Jun 30, 2025 fell 117.9% against the same quarter last year (limit 15.0%)',
             value: '-1.179',
             threshold: '-0.15',
           },

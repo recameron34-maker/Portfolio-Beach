@@ -354,6 +354,7 @@ describe('sponsor 360', () => {
     renderWithQuery(<SponsorDetailPage />);
     const table = await screen.findByRole('table', { name: 'Our positions' });
     expect(reasonsIn(table, 'Trial Elm Software')).toMatchObject({
+      Entry: 'No investment date on record',
       Invested: 'Payments missing from the record',
       'Gross MOIC': 'Payments missing from the record',
     });

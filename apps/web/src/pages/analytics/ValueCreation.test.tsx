@@ -397,6 +397,9 @@ describe('value creation filters and the roll-up of a filtered view', () => {
     ]);
     // A book with no realized position does not offer the status that would empty it.
     expect(filterOptions([saltmarsh()]).status).toEqual([{ value: 'active', label: 'Active' }]);
+    // A position nobody gave an investment date for is under no year.
+    const unknown = { ...saltmarsh(), entryDate: null, entryYear: null };
+    expect(filterOptions([unknown]).entryYear).toEqual([]);
   });
 
   it('rolls the unfiltered rows up to the answer of the API, field for field', () => {

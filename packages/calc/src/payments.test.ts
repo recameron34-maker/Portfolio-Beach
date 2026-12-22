@@ -41,7 +41,8 @@ const cents = (min: number, max: number): fc.Arbitrary<string> =>
   fc.integer({ min: min * 100, max: max * 100 }).map((c) => D(String(c)).div(100).toFixed(2));
 
 const OUT: readonly FlowKind[] = ['contribution', 'fee', 'expense'];
-const KINDS: readonly FlowKind[] = [...OUT, 'distribution', 'interest', 'principal', 'recallable'];
+const BACK: readonly FlowKind[] = ['distribution', 'interest', 'principal', 'recallable'];
+const KINDS: readonly FlowKind[] = [...OUT, ...BACK];
 const flow = (date: string, kind: FlowKind, size: string): TypedCashFlow => ({
   date,
   kind,
@@ -426,14 +427,13 @@ describe('what was paid in and received, from totals stated without their dates 
           expect(alone.payments).toBe('dated');
           for (const source of ['schedule', 'capital_account'])
             expect(read(says(all, back, { ...next, source }))).toEqual(alone);
-          // Nor does it move when the other total of the next one is not on record, and its source
-          // had not said what that was on the day of the value.
-          const silent = { ...next, ...(told === 'two' && call ? schedule : {}) };
-          const more = call
-            ? says(all, moved, silent)
-            : says(D(all).times(2).toFixed(2), back, silent);
+          // The other total of the next one is not on record: it moves the value from what anyone
+          // had said it was by then, and leaves it as it is where nobody had.
+          const more = call ? says(all, moved, next) : says(D(all).times(2).toFixed(2), back, next);
+          const isTold = !atCost || (call && told === 'two');
+          const since = !isTold ? ZERO : call ? D(moved).neg() : D(all);
           expect(read(more).payments).toBe('stated');
-          expect(read(more).nav).toEqual(alone.nav);
+          expect(read(more).nav!.toString()).toBe(D(mark).plus(since).toString());
         },
       ),
       { numRuns: 100 },
@@ -582,7 +582,7 @@ describe('what was paid in and received, from totals stated without their dates 
     expect([paidInSince, receivedSince].map(String)).toEqual(['0', '1000000']);
     expect(now.nav!.toString()).toBe('11000000');
     expect(pooledFigures(pooledOnDate([now])).tvpi).toBe('1.4');
-    // Another source's word on what came back is not set against this one's.
+    // Where this source had not said what came back by then, another one's word on it is read.
     const [march, june, september] = position.statements;
     const byOther = at({
       ...position,
@@ -592,7 +592,76 @@ describe('what was paid in and received, from totals stated without their dates 
         september!,
       ],
     });
-    expect(byOther.reported!.receivedSince.toString()).toBe('0');
+    expect(byOther.reported!.receivedSince.toString()).toBe('1000000');
+    expect(byOther.nav!.toString()).toBe('11000000');
+  });
+
+  it('sets later totals against the last word on them by the day of the value, of either source', () => {
+    const june = '2023-06-30';
+    const schedule = { source: 'schedule' } as const;
+    fc.assert(
+      fc.property(
+        stated,
+        fc.tuple(cents(2 * M, 9 * M), cents(2 * M, 9 * M)),
+        payments(-91, 83, M),
+        fc.constantFrom('nobody', 'the same source, short of it', 'the same source, the same day'),
+        cents(1, M),
+        ([paid, back, mark], unseen, flows, alsoSaid, apart) => {
+          // On record are only payments made after June; more were made that nobody recorded.
+          const later = flows.filter((f) => f.date > june);
+          const between = later.filter((f) => f.date <= STATED);
+          const [paidSince, backSince] = [
+            sum(between, 'contribution').plus(unseen[0]),
+            sum(between, ...BACK).plus(unseen[1]),
+          ];
+          const september = says(
+            D(paid).plus(paidSince).toFixed(2),
+            D(back).plus(backSince).toFixed(2),
+          );
+          const own =
+            alsoSaid === 'the same source, the same day'
+              ? [says(paid, back, { asOf: june })]
+              : [says(D(paid).times('0.4').toFixed(2), '0.00', { asOf: '2022-12-31' })];
+          // Beside the word of the same source for that day, another count of it is not read.
+          const isRead = alsoSaid !== 'the same source, the same day';
+          const other = says(isRead ? paid : D(paid).plus(apart).toFixed(2), back, {
+            asOf: june,
+            ...schedule,
+          });
+          const statements = [september, other, ...(alsoSaid === 'nobody' ? [] : own)];
+          const now = at({ flows: later, marks: [locked(mark, june)], statements });
+          fc.pre(now.payments === 'stated' && !now.reported!.usedUp);
+          const after = sum(
+            later.filter((f) => f.date > STATED),
+            'contribution',
+          );
+          expect(now.reported!.paidInSince.toString()).toBe(paidSince.plus(after).toString());
+          const gain = D(mark).plus(back).minus(paid);
+          expect(gainOf(now)!.toString()).toBe(gain.toString());
+        },
+      ),
+      { numRuns: 300 },
+    );
+    // 11,000,000.00 now, and 1,000,000.00 of it on record as paid in July. Two sources may count
+    // fees apart or round: within 2% of the later total only the payment on record moved. Where the
+    // other source had said as much or more, July's payment was in its word and in the value.
+    for (const [before, nav] of [
+      ['9950000.00', '13000000'],
+      ['10100000.00', '13000000'],
+      ['8000000.00', '15000000'],
+      ['11000000.00', '12000000'],
+      ['11500000.00', '12000000'],
+    ] as const) {
+      const now = at({
+        flows: [flow('2023-07-20', 'contribution', '1000000.00')],
+        marks: [locked('12000000.00', june)],
+        statements: [
+          says('11000000.00', '0.00'),
+          says(before, '0.00', { asOf: june, ...schedule }),
+        ],
+      });
+      expect(now.nav!.toString()).toBe(nav);
+    }
   });
 
   it('reads neither the order of statements and payments nor a statement dated later', () => {
