@@ -64,4 +64,36 @@ describe('sponsor page helpers', () => {
     ]);
     expect(withoutNav).toBe(1);
   });
+
+  it('charts what is still owed after a sale too, as the NAV beside it counts it, and says it was sold', () => {
+    const sold = { isActive: false, exitDate: '2025-05-30' } as const;
+    const { bars, withoutNav } = navByPosition([
+      investmentFixture({ investmentNumber: 'INV-0001', companyName: 'Alder Co', nav: '1000000' }),
+      investmentFixture({
+        ...sold,
+        investmentNumber: 'INV-0002',
+        companyName: 'Birch Co',
+        nav: '3000000',
+      }),
+      investmentFixture({
+        ...sold,
+        investmentNumber: 'INV-0003',
+        companyName: 'Alder Co',
+        nav: '2500000',
+      }),
+      // Sold with no value yet: the total beside the chart is open, and no active position is.
+      investmentFixture({
+        ...sold,
+        investmentNumber: 'INV-0004',
+        companyName: 'Cedar Co',
+        nav: null,
+      }),
+    ]);
+    expect(bars.map((b) => [b.label, b.display])).toEqual([
+      ['Birch Co (sold)', '$3.0M'],
+      ['Alder Co (INV-0003, sold)', '$2.5M'],
+      ['Alder Co (INV-0001)', '$1.0M'],
+    ]);
+    expect(withoutNav).toBe(0);
+  });
 });

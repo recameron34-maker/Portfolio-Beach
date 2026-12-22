@@ -23,6 +23,7 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { REALIZED_POSITIONS } from './constants.js';
@@ -35,6 +36,13 @@ function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: nu
         <StatTile label="Realized positions" value={String(count)} />
         <StatTile label="Invested" value={formatMoneyM(realized.invested)} />
         <StatTile label="Distributions" value={formatMoneyM(realized.distributions)} />
+        {stillOwed(realized.nav) === null ? null : (
+          <StatTile
+            label="Still owed"
+            value={formatMoneyM(realized.nav)}
+            hint="Counted in the gross MOIC"
+          />
+        )}
         <StatTile label="DPI" value={formatMoic(realized.dpi)} hint="Distributions / invested" />
         <StatTile label="Gross MOIC" value={formatMoic(realized.grossMoic)} />
         <StatTile
@@ -60,6 +68,8 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
       </>
     );
   }
+  // Once every sale is paid in full the column would hold nothing but zeros.
+  const owed = page.items.some((i) => i.nav === null || stillOwed(i.nav) !== null);
   return (
     <TableWrap label="Realized positions">
       <table className="pb-table" aria-label="Realized positions">
@@ -74,6 +84,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
             <th className="num">Holding period</th>
             <th className="num">Invested</th>
             <th className="num">Distributions</th>
+            {owed ? <th className="num">Still owed</th> : null}
             <th className="num">Gross MOIC</th>
             <th className="num">Gross IRR</th>
           </tr>
@@ -96,6 +107,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
               <NumCell>{formatYears(i.holdingPeriodYears)}</NumCell>
               <NumCell>{formatMoneyM(i.invested)}</NumCell>
               <NumCell>{formatMoneyM(i.distributions)}</NumCell>
+              {owed ? <NumCell>{formatMoneyM(i.nav)}</NumCell> : null}
               <NumCell>{formatMoic(i.grossMoic)}</NumCell>
               <NumCell>{irrDisplay(i)}</NumCell>
             </tr>

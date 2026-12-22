@@ -19,6 +19,7 @@ import {
   labelOf,
   plural,
 } from './format.js';
+import { salesInNav, stillOwed } from './value-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -316,12 +317,19 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
   const sources = [SOURCES.performance, SOURCES.weekly];
   if (analytics === null) return missing('The analytics summary', sources);
   const a = analytics.active;
+  const across = `${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')}`;
+  const asOf = formatDate(analytics.asOf);
+  const sales = salesInNav(analytics);
+  const total =
+    sales === null
+      ? `Portfolio NAV is ${across} as of ${asOf}; invested`
+      : `Portfolio NAV is ${formatMoneyM(analytics.totals.nav)} as of ${asOf}: ${across}, and ${sales}. Over the active positions, invested`;
   const paragraphs = [
-    `Portfolio NAV is ${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')} as of ${formatDate(analytics.asOf)}; invested capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
+    `${total} capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
   ];
   // The last two quarter ends of the one NAV series: each counts every position held then, at its
-  // latest Locked mark with the cash since, so the two cover like with like; a point that is not
-  // calculable is said so.
+  // latest Locked mark with the cash since, and what was still owed on a sale, so the two cover
+  // like with like; a point that is not calculable is said so.
   const [prev, last] = analytics.navSeries.slice(-2);
   if (last === undefined || prev === undefined) {
     paragraphs.push(
@@ -457,9 +465,10 @@ function realized(analytics: AnalyticsSummary | null): Built {
     };
   }
   const m = analytics.realized;
+  const owed = stillOwed(m.nav);
   return {
     paragraphs: [
-      `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
+      `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}${owed === null ? '' : `, with ${owed}`}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
       'Each realized position with its own multiple is on the Portfolio page with Active only switched off.',
     ],
     sources,

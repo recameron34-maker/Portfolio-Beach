@@ -12,6 +12,7 @@ import {
   investmentPageFixture,
   coverageFixture,
   openPooledFixture,
+  owedOnASaleFixture,
   performanceFixture,
 } from '../../test/fixtures.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -125,6 +126,15 @@ describe('analytics tabs', () => {
       screen.getByRole('heading', { level: 2, name: 'NAV by vehicle and deal type' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Vehicles' })).toBeNull();
+  });
+
+  it('exposure: says what of the NAV is still owed on sales, which add no position and nothing invested', async () => {
+    mockApi({ [ANALYTICS]: ok(owedOnASaleFixture()) });
+    const { container } = renderWithQuery(<ExposureTab />);
+    await screen.findByRole('group', { name: 'NAV by sector' });
+    expect(container.querySelector('.pb-page-context-note')).toHaveTextContent(
+      'NAV includes $1.4M still owed on sales. Positions and invested capital are of the active positions.',
+    );
   });
 
   it('exposure: on a phone the grouping is a list named Group by', async () => {
@@ -254,6 +264,17 @@ describe('analytics tabs', () => {
     expect(screen.getByRole('img', { name: 'Ashby Renewables Group: $79.1M' })).toBeInTheDocument();
   });
 
+  it('performance: says what of the NAV is still owed on sales, and names the largest by their share of the NAV', async () => {
+    mockApi({ [ANALYTICS]: ok(owedOnASaleFixture()) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const tiles = await screen.findByTestId('performance-tiles');
+    const nav = within(tiles).getByRole('group', { name: 'NAV' });
+    expect(nav).toHaveTextContent('$465.7M');
+    expect(nav).toHaveTextContent('Includes $1.4M still owed on sales');
+    expect(screen.getByTestId('performance-top-positions')).toHaveTextContent(/of NAV\./);
+    expect(screen.getByTestId('performance-top-positions')).not.toHaveTextContent('active NAV');
+  });
+
   it('performance: says which positions leave the figures open, and what the others come to', async () => {
     mockApi({ [ANALYTICS]: ok(analyticsFixture({ totals: openPooledFixture() })) });
     renderWithQuery(<PerformanceAnalyticsTab />);
@@ -381,6 +402,34 @@ describe('analytics tabs', () => {
     expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
+  it('realizations: shows what is still owed, for all sales and for each, once anything is', async () => {
+    const sold = (id: string, investmentNumber: string, nav: string | null) =>
+      investmentFixture({ id, investmentNumber, isActive: false, exitDate: '2025-05-30', nav });
+    mockApi({
+      [ANALYTICS]: ok(owedOnASaleFixture()),
+      [REALIZED]: ok(
+        investmentPageFixture([
+          sold(ID.inv1, 'INV-0101', '1400000'),
+          sold(ID.inv2, 'INV-0102', '0'),
+          sold(ID.inv3, 'INV-0103', null),
+        ]),
+      ),
+    });
+    renderWithQuery(<RealizationsTab />);
+    const tiles = await screen.findByTestId('realizations-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Still owed' })).toHaveTextContent('$1.4M');
+    const table = screen.getByRole('table', { name: 'Realized positions' });
+    const at = within(table)
+      .getAllByRole('columnheader')
+      .findIndex((h) => h.textContent === 'Still owed');
+    expect(
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[at]?.textContent),
+    ).toEqual(['$1.4M', '$0.0M', '-']);
+  });
+
   it('realizations: realized tiles and the table with holding period and NM', async () => {
     mockApi({
       [ANALYTICS]: ok(analyticsFixture()),
@@ -409,6 +458,9 @@ describe('analytics tabs', () => {
     expect(within(tiles).getByRole('group', { name: 'Realized positions' })).toHaveTextContent('1');
     expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('1.87x');
     const table = await screen.findByRole('table', { name: 'Realized positions' });
+    // Every sale is paid in full: nothing is owed, and nothing is said of it.
+    expect(within(tiles).queryByRole('group', { name: 'Still owed' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Still owed' })).toBeNull();
     // This tab has no section title of its own: the tab's name is its one heading under the
     // page title, kept for a reader who moves by headings and not shown.
     const tabHeading = screen.getByRole('heading', { level: 2, name: 'Realized positions' });

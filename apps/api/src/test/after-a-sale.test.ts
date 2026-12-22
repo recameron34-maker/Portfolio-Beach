@@ -233,7 +233,7 @@ describe('what is still owed after a sale', () => {
     // One position is still held; what was paid in for it is what the cuts call invested.
     expect(summary.activeInvestments).toBe(1);
     const { vehicleByDealType, ...cuts } = summary.exposures;
-    for (const [cut, buckets] of Object.entries(cuts) as [string, ExposureBucket[]][]) {
+    for (const [cut, buckets] of Object.entries<ExposureBucket[]>(cuts)) {
       expect(sum(buckets.map((b) => b.nav)), cut).toBe(NAV);
       expect(sum(buckets.map((b) => b.invested)), cut).toBe('5000000');
       expect(

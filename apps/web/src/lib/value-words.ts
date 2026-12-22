@@ -1,4 +1,10 @@
-import type { InvestmentSummary, PoolCoverage, PooledMetrics, ReportedValue } from '@pb/contracts';
+import type {
+  AnalyticsSummary,
+  InvestmentSummary,
+  PoolCoverage,
+  PooledMetrics,
+  ReportedValue,
+} from '@pb/contracts';
 import {
   formatDate,
   formatMoic,
@@ -90,6 +96,19 @@ export function saleBasis(position: Sale): string {
 export function stillOwed(nav: string | null): string | null {
   const text = formatMoneyM(nav ?? '0');
   return text === formatMoneyM('0') ? null : `${text} still owed on sales`;
+}
+
+/**
+ * What the sales add to the NAV of all positions: the money still owed, or a sale with no value
+ * yet, which leaves that NAV open though every position held has one. Null when they add nothing.
+ */
+export function salesInNav({
+  totals,
+  active,
+  realized,
+}: Pick<AnalyticsSummary, 'totals' | 'active' | 'realized'>): string | null {
+  const open = totals.nav === null && active.nav !== null && realized.nav === null;
+  return open ? 'a sale with no value on record yet' : stillOwed(realized.nav);
 }
 
 /**

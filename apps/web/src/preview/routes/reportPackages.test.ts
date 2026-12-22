@@ -1749,7 +1749,7 @@ const Q1 = '2025-03-31';
 const withPayments = (inv: InvestmentDetail): InvestmentDetail => ({
   ...inv,
   cashFlows: [
-    { date: inv.entryDate!, flowType: 'flow_type.contribution', amount: inv.invested! },
+    { date: inv.entryDate, flowType: 'flow_type.contribution', amount: inv.invested! },
     ...(inv.exitDate === null
       ? []
       : [{ date: inv.exitDate, flowType: 'flow_type.distribution', amount: inv.nav! }]),

@@ -10,6 +10,7 @@ import {
   ID,
   noticeFixture,
   openPooledFixture,
+  owedOnASaleFixture,
   pooledFixture,
   principalFixture,
   watchlistFixture,
@@ -229,6 +230,35 @@ describe('home dashboard', () => {
     expect(within(table).getByText('Reviewed')).toBeInTheDocument();
     expect(within(table).getByText('$2.5M')).toBeInTheDocument();
     expect(within(table).getByText('Jun 28, 2025')).toBeInTheDocument();
+  });
+
+  it('counts what is still owed after a sale in the current NAV, as the parts and the trend do, and says how much', async () => {
+    mockApi({ ...routes(), '/api/v1/analytics/summary': ok(owedOnASaleFixture()) });
+    renderWithQuery(<HomePage />);
+    const nav = within(await screen.findByTestId('home-tiles')).getByRole('group', {
+      name: 'Current NAV',
+    });
+    expect(nav).toHaveTextContent('$465.7M');
+    expect(nav).toHaveTextContent('Includes $1.4M still owed on sales');
+  });
+
+  it('says that a sale has no value yet where that leaves the current NAV open', async () => {
+    const { totals, realized } = analyticsFixture();
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok(
+        analyticsFixture({
+          totals: { ...totals, nav: null },
+          realized: { ...realized, nav: null },
+        }),
+      ),
+    });
+    renderWithQuery(<HomePage />);
+    const nav = within(await screen.findByTestId('home-tiles')).getByRole('group', {
+      name: 'Current NAV',
+    });
+    expect(nav).not.toHaveTextContent('$');
+    expect(nav).toHaveTextContent('Includes a sale with no value on record yet');
   });
 
   it('shows NM with the reason when the pooled IRR is flagged', async () => {

@@ -20,7 +20,7 @@ import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
-import { NAV_BASIS } from '../../lib/value-words.js';
+import { NAV_BASIS, salesInNav } from '../../lib/value-words.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, vehicleDealTypeStack } from './helpers.js';
@@ -158,6 +158,7 @@ export function ExposureTab(): ReactNode {
   const navBars = bucketBars(buckets, 'nav');
   const investedBars = bucketBars(buckets, 'invested');
   const largest = navBars[0];
+  const sales = salesInNav(summary);
   return (
     <>
       <PageContext
@@ -168,6 +169,11 @@ export function ExposureTab(): ReactNode {
           NAV_BASIS,
         ]}
         controls={<GroupBy dimension={dimension} onChange={setDimension} />}
+        note={
+          sales === null
+            ? undefined
+            : `NAV includes ${sales}. Positions and invested capital are of the active positions.`
+        }
       />
       <Card>
         {largest === undefined ? (

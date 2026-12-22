@@ -33,30 +33,37 @@ export function sponsorCountLabel(shown: number, total: number): string {
 }
 
 export interface NavBars {
+  /** Each position with a value: those held, and those sold for which something is still owed. */
   bars: BarDatum[];
   /** Active positions left out because they have no Locked valuation. */
   withoutNav: number;
 }
 
 /**
- * NAV per active position, largest first, for the bar chart. Number is used for bar geometry
+ * NAV per position, largest first, for the bar chart: the bars add up to the NAV beside it, so a
+ * sold position has one while something is still owed for it. Number is used for bar geometry
  * only; each label is the API's figure formatted. A company held twice gets its investment
  * number in the label so every bar stays distinct.
  */
 export function navByPosition(positions: readonly InvestmentSummary[]): NavBars {
-  const active = positions.filter((p) => p.isActive);
-  const withNav = active.filter((p): p is InvestmentSummary & { nav: string } => p.nav !== null);
+  const withNav = positions.filter(
+    (p): p is InvestmentSummary & { nav: string } =>
+      p.nav !== null && (p.isActive || Number(p.nav) > 0),
+  );
   const names = new Map<string, number>();
   for (const p of withNav) names.set(p.companyName, (names.get(p.companyName) ?? 0) + 1);
   const bars = withNav
-    .map((p) => ({
-      label:
-        (names.get(p.companyName) ?? 0) > 1
-          ? `${p.companyName} (${p.investmentNumber})`
-          : p.companyName,
-      value: Number(p.nav),
-      display: formatMoneyM(p.nav),
-    }))
+    .map((p) => {
+      const apart = [
+        ...((names.get(p.companyName) ?? 0) > 1 ? [p.investmentNumber] : []),
+        ...(p.isActive ? [] : ['sold']),
+      ];
+      return {
+        label: apart.length === 0 ? p.companyName : `${p.companyName} (${apart.join(', ')})`,
+        value: Number(p.nav),
+        display: formatMoneyM(p.nav),
+      };
+    })
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
-  return { bars, withoutNav: active.length - withNav.length };
+  return { bars, withoutNav: positions.filter((p) => p.isActive && p.nav === null).length };
 }
