@@ -191,15 +191,20 @@ function IndexedLines({
     ...(indexed ? COMPANY_LINES : []),
     ...(ours ? [{ name: 'Our mark', key: 'markIndex' as const }] : []),
   ];
-  const shown = (value: string | null): string =>
-    value === null ? 'not on record' : indexLabel(Number(value));
+  /** What a line stands at: its last figure, with its day where a later quarter has none. */
+  const end = (key: IndexKey, unit = ''): string => {
+    const at = points.findLast((point) => point[key] !== null);
+    if (at === undefined) return 'not on record';
+    const day = at === last ? '' : ` on ${formatDate(at.periodEnd)}`;
+    return `${indexLabel(Number(at[key]))}${unit}${day}`;
+  };
   const ends = [
     ...(indexed
       ? [
-          `EBITDA ${shown(last.ebitdaIndex)}, EV ${shown(last.evIndex)}, equity value ${shown(last.equityValueIndex)} against 100 at entry`,
+          `EBITDA ${end('ebitdaIndex')}, EV ${end('evIndex')}, equity value ${end('equityValueIndex')} against 100 at entry`,
         ]
       : []),
-    ...(ours ? [`our mark ${shown(last.markIndex)} per 100 invested`] : []),
+    ...(ours ? [`our mark ${end('markIndex', ' per 100 invested')}`] : []),
   ].join(', and ');
   const basis =
     indexed && ours
