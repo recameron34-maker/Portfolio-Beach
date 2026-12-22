@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   auditPage,
   capitalStructure,
+  companyClasses,
   positionSecurities,
   securitiesAtMark,
   securitiesPayoff,
@@ -51,6 +52,7 @@ let h: Harness;
 beforeAll(async () => {
   h = await startHarness();
   await writeGrowthStack(h);
+  await writeSmallStack(h);
 }, 120_000);
 afterAll(async () => {
   await h.close();
@@ -326,9 +328,6 @@ describe('every figure a rule cannot give is null beside its reason', () => {
 
 describe('a small stack of its own: the quarter a mark is read against, and a class newer than the mark', () => {
   const S = SMALL_STACK;
-  beforeAll(async () => {
-    await writeSmallStack(h);
-  });
   const atMark = async (periodEnd: string) =>
     conforms(
       securitiesAtMark,
@@ -462,22 +461,26 @@ describe('the class page', () => {
     });
   });
 
-  it('carries the rights of a version, with the page they were read on', async () => {
-    const answer = securityClassRead.parse(
+  it('carries the rights of the class, each a record of its own with the page it was read on', async () => {
+    const answer = conforms(
+      securityClassRead,
       (await get('deal.one', `/api/v1/security-classes/${K.classIds['series-c']}`).expect(200))
         .body,
     );
     expect(answer.versions).toHaveLength(1);
-    expect(answer.versions[0]!.rights).toEqual([
-      {
-        id: K.seriesCRight,
-        rightType: 'right_type.information',
-        summary: 'Receives the quarterly accounts within 45 days of each quarter end.',
-        affectsWaterfall: false,
-        sourcePage: 4,
-        sourceLocator: null,
-      },
-    ]);
+    expect(answer.rights).toHaveLength(1);
+    expect(answer.rights[0]).toMatchObject({
+      id: K.seriesCRight,
+      recordKey: K.seriesCRight,
+      version: 1,
+      rowVersion: 1,
+      state: 'Current',
+      rightType: 'right_type.information',
+      summary: 'Receives the quarterly accounts within 45 days of each quarter end.',
+      affectsWaterfall: false,
+      source: { documentId: null, page: 4, locator: null, note: SOURCE_NOTE },
+    });
+    expect(answer.rights[0]!.enteredBy.id).toBe(userId('deal.one'));
     expect(answer.versions[0]!.terms).toMatchObject({
       seniorityRank: 1,
       participation: 'participation.capped',
@@ -785,6 +788,110 @@ describe('the capital structure of a position (slice S9b)', () => {
         atUpperEnd: null,
       },
     });
+  });
+});
+
+describe('a sale of the company on a date (decision 0041, D21)', () => {
+  const structure = async (query: string, position = open) =>
+    conforms(
+      capitalStructure,
+      (await get('deal.one', `${position}/capital-structure?${query}`).expect(200)).body,
+    );
+  const example14 = EXAMPLE_14 as { atReported: { ourPayout: string } };
+
+  it('starts at the reported company value, says what our shares cost and what we receive over it', async () => {
+    const { sale, rights } = await structure(`asOf=${GROWTH_DATE}`);
+    expect(sale).toMatchObject({ value: '45000000', from: 'reported', multipleReason: null });
+    expect(withFixtureNames(sale.waterfall)).toEqual(example14.atReported);
+    // 2,000,000 of Series C and 80,000 of common, as example 15 has them.
+    expect(sale.cost).toBe('2080000');
+    expect(Number(sale.multiple)).toBeCloseTo(Number(example14.atReported.ourPayout) / 2080000, 9);
+    // Its one right is to information: it changes nobody's payment, so nothing is left out.
+    expect(rights).toEqual({ leftOut: false, changing: [] });
+  });
+
+  it('at a value asked for, on the stack of the date, with a curve that reaches it', async () => {
+    const at = async (value: string) => structure(`asOf=${GROWTH_DATE}&value=${value}`);
+    const low = await at('4000000.00');
+    // Series C comes first and is owed 5,000,000: it takes it all, and 80,000 of its 200,000 are ours.
+    expect(low.sale).toMatchObject({ value: '4000000', from: 'asked' });
+    expect(low.sale.waterfall!.ourPayout).toBe('1600000');
+    const high = await at('900000000');
+    expect(Number(high.curve.points.at(-1)!.value)).toBeGreaterThan(900000000);
+    expect(high.curve.points.slice(0, -1)).toEqual(low.curve.points.slice(0, -1));
+    for (const bad of ['-1', '1e9', '12.345', 'soon', '']) {
+      await get('deal.one', `${open}/capital-structure?value=${bad}`).expect(400);
+    }
+  });
+
+  it('with no reported value and no mark there is no value to start from, and none is made up', async () => {
+    const { sale } = await structure('asOf=2020-01-31');
+    expect(sale).toMatchObject({ value: null, from: null, waterfall: null, multiple: null });
+  });
+});
+
+describe('whether the classes on record are all the company has (decision 0041, D21)', () => {
+  const small = `/api/v1/investments/${SMALL_STACK.positionId}`;
+  const classIds = [SMALL_STACK.commonId, SMALL_STACK.preferredId];
+  const say = (who: string, body: unknown, position = small) =>
+    h
+      .http()
+      .post(`${position}/securities/class-list`)
+      .set('authorization', h.as(who))
+      .send(body as object);
+
+  it('is said by a person in their own name, of the classes they saw, and is on record with its old value', async () => {
+    const before = positionSecurities.parse(
+      (await get('deal.one', `${small}/securities`).expect(200)).body,
+    );
+    expect(before.company).toMatchObject({ complete: false, said: null, addedSince: [] });
+    const said = conforms(
+      companyClasses,
+      (await say('deal.one', { complete: true, classIds }).expect(200)).body,
+    );
+    expect(said).toMatchObject({
+      complete: true,
+      said: { complete: true, by: { id: userId('deal.one'), name: userName('deal.one') } },
+      addedSince: [],
+    });
+    // Saying what stands says nothing new, whoever says it.
+    expect((await say('ops.one', { complete: true, classIds }).expect(200)).body).toEqual(said);
+    // Taken back by somebody else, in their own name.
+    const back = companyClasses.parse(
+      (await say('head.one', { complete: false, classIds: classIds.toReversed() }).expect(200))
+        .body,
+    );
+    expect(back).toMatchObject({ complete: false, said: { complete: false } });
+    expect(back.said!.by.id).toBe(userId('head.one'));
+    const { items } = auditPage.parse(
+      (await get('ops.one', '/api/v1/audit/events?action=security_class_list.record').expect(200))
+        .body,
+    );
+    expect(items.map((e) => [e.actorName, e.record?.name, e.changes])).toEqual([
+      [
+        userName('head.one'),
+        expect.stringContaining(SMALL_STACK.companyName),
+        [{ field: 'allClassesOnRecord', before: 'true', after: 'false' }],
+      ],
+      [
+        userName('deal.one'),
+        expect.stringContaining(SMALL_STACK.companyName),
+        [{ field: 'allClassesOnRecord', before: null, after: 'true' }],
+      ],
+    ]);
+  });
+
+  it('is refused of other classes than the ones on record, by a role that writes nothing, and behind a wall', async () => {
+    const [one] = classIds;
+    for (const named of [[one], [...classIds, K.classIds.common]]) {
+      const res = await say('deal.one', { complete: true, classIds: named }).expect(409);
+      expect(res.body.type).toMatch(/conflict$/);
+      expect(res.body.detail).toMatch(/look at them again/);
+    }
+    await say('audit.one', { complete: true, classIds }).expect(403);
+    await say('viewer.one', { complete: true, classIds }).expect(403);
+    await say('deal.one', { complete: true, classIds: [] }).expect(400);
+    await say('deal.one', { complete: true, classIds: [K.walledClassId] }, walled).expect(404);
   });
 });
 

@@ -191,7 +191,7 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   // Securities held in a company (migration 0060, decision 0035): a capital structure, its terms
   // and the rights that go with them are MNPI, and so are the reasons and notes, which describe
   // the company. Who submitted, changed and approved a version is personal; the version number,
-  // its state, the approval time and the order of a right say nothing about the company.
+  // its state, its record's key and the approval time say nothing about the company.
   'mon.security_class': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'mon.security_class_version': {
     default: 'restricted_mnpi',
@@ -201,7 +201,7 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'mon.security_right': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
-    columns: { sort_order: 'internal' },
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
   },
   // Capitalization tables, their lines and capital events (migration 0061): the counts, the holder
   // groups, the events and their reasons are MNPI. A record's key, like its version number, says
@@ -229,6 +229,14 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
     columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  // Who said that the classes on record are all the company has, and when (migration 0062): what
+  // was said is about the company; the person is personal, and the order of the statements says
+  // nothing about it.
+  'mon.class_list_statement': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { stated_by: 'confidential_personal', stated_at: 'internal', sequence: 'internal' },
   },
   // The pipeline (migration 0013): a named deal, its sponsor, size and stage are MNPI from the day
   // it is sourced; the lead is personal; the scenario tag is test bookkeeping.

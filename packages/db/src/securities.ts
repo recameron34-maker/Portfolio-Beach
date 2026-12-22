@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Tx } from './context.js';
 import * as schema from './schema/index.js';
 
@@ -19,6 +19,7 @@ export type CapitalTableLineRow = typeof schema.capitalTableLine.$inferSelect;
 export type CapitalEventRow = typeof schema.capitalEvent.$inferSelect;
 export type HoldingMovementRow = typeof schema.holdingMovement.$inferSelect;
 export type VehicleInterestRow = typeof schema.vehicleInterest.$inferSelect;
+export type ClassListStatementRow = typeof schema.classListStatement.$inferSelect;
 
 /** A Current capitalization table with its lines. */
 export interface CapitalTableRecord {
@@ -32,13 +33,15 @@ export interface PositionSecurityRecords {
   classes: SecurityClassRow[];
   /** The Current versions of those classes, by class and then effective date. */
   versions: SecurityClassVersionRow[];
-  /** The rights of those versions, in their order. */
+  /** The Current rights of those classes, by class, type and then record. */
   rights: SecurityRightRow[];
   /** The Current tables, earliest first, each with its lines. */
   tables: CapitalTableRecord[];
   events: CapitalEventRow[];
   movements: HoldingMovementRow[];
   vehicleInterests: VehicleInterestRow[];
+  /** The latest word on whether those classes are all the company has; null when nobody has said. */
+  classList: ClassListStatementRow | null;
 }
 
 const CURRENT = 'Current';
@@ -68,19 +71,15 @@ export async function loadPositionSecurities(
       asc(s.securityClassVersion.effectiveFrom),
       asc(s.securityClassVersion.version),
     );
-  const rights =
-    versions.length === 0
-      ? []
-      : await tx
-          .select()
-          .from(s.securityRight)
-          .where(
-            inArray(
-              s.securityRight.classVersionId,
-              versions.map((v) => v.id),
-            ),
-          )
-          .orderBy(asc(s.securityRight.classVersionId), asc(s.securityRight.sortOrder));
+  const rights = await tx
+    .select()
+    .from(s.securityRight)
+    .where(and(eq(s.securityRight.investmentId, investmentId), eq(s.securityRight.state, CURRENT)))
+    .orderBy(
+      asc(s.securityRight.securityClassId),
+      asc(s.securityRight.rightType),
+      asc(s.securityRight.recordKey),
+    );
   const tableRows = await tx
     .select()
     .from(s.capitalTable)
@@ -118,6 +117,12 @@ export async function loadPositionSecurities(
       and(eq(s.vehicleInterest.investmentId, investmentId), eq(s.vehicleInterest.state, CURRENT)),
     )
     .orderBy(asc(s.vehicleInterest.asOfDate), asc(s.vehicleInterest.recordKey));
+  const [classList] = await tx
+    .select()
+    .from(s.classListStatement)
+    .where(eq(s.classListStatement.investmentId, investmentId))
+    .orderBy(desc(s.classListStatement.sequence))
+    .limit(1);
   return {
     classes,
     versions,
@@ -129,10 +134,11 @@ export async function loadPositionSecurities(
     events,
     movements,
     vehicleInterests,
+    classList: classList ?? null,
   };
 }
 
-/** A class with every version of its terms, oldest first, and the rights of each. */
+/** A class with every version of its terms and of its rights, oldest first. */
 export interface SecurityClassHistory {
   cls: SecurityClassRow;
   versions: SecurityClassVersionRow[];
@@ -152,19 +158,15 @@ export async function loadSecurityClassHistory(
     .from(s.securityClassVersion)
     .where(eq(s.securityClassVersion.classId, classId))
     .orderBy(asc(s.securityClassVersion.version));
-  const rights =
-    versions.length === 0
-      ? []
-      : await tx
-          .select()
-          .from(s.securityRight)
-          .where(
-            inArray(
-              s.securityRight.classVersionId,
-              versions.map((v) => v.id),
-            ),
-          )
-          .orderBy(asc(s.securityRight.classVersionId), asc(s.securityRight.sortOrder));
+  const rights = await tx
+    .select()
+    .from(s.securityRight)
+    .where(eq(s.securityRight.securityClassId, classId))
+    .orderBy(
+      asc(s.securityRight.rightType),
+      asc(s.securityRight.recordKey),
+      asc(s.securityRight.version),
+    );
   return { cls, versions, rights };
 }
 

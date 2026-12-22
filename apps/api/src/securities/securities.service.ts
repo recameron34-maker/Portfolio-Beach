@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
-import type { Principal } from '@pb/adapters';
+import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   addDays,
   alignedQuarterEnd,
@@ -8,7 +8,7 @@ import {
   claimTotal,
   commonSharesPerUnit,
   conversionRatioWords,
-  costPerShare,
+  D,
   figuresAsTheyTravel,
   holdingsOnDate,
   latestLocked,
@@ -25,19 +25,24 @@ import {
   waterfallOnDate,
   waterfallStack,
   WATERFALL_ROLES,
+  ONE,
   ZERO,
 } from '@pb/calc';
 import type {
   CapitalEvent,
   Decimal,
   MarkReason,
-  MarkResult,
+  PayoffCurveResult,
   PeriodRow,
   RecordLacking,
+  SecuritiesFinding,
+  WaterfallAllocation,
   WaterfallRole,
 } from '@pb/calc';
 import type {
   CapitalStructure,
+  ClassListBody,
+  CompanyClasses,
   PositionSecurities,
   SecuritiesAtMark,
   SecuritiesConfig,
@@ -45,16 +50,23 @@ import type {
   SecurityClassRead,
 } from '@pb/contracts';
 import { loadPeopleNames, loadPositionSecurities, loadSecurityClassHistory, schema } from '@pb/db';
-import type { Tx } from '@pb/db';
+import type {
+  PositionSecurityRecords,
+  SecurityClassVersionRow,
+  SecurityRightRow,
+  Tx,
+} from '@pb/db';
 import { EQUITY_DEAL_TYPES } from '@pb/workflows';
+import { lockBook } from '../book/lock.js';
 import { configInteger } from '../common/definitions.js';
 import type { Logger } from '../common/logging.js';
 import { ProblemError } from '../common/problem.js';
-import { DEFINITIONS, LOGGER, SECURITIES_CONFIG } from '../common/tokens.js';
+import { ADAPTERS, DEFINITIONS, LOGGER, SECURITIES_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import type { ValuationRow } from '../portfolio/metrics.js';
-import { stackOf, termsOf } from './records.js';
-import type { StackRecords } from './records.js';
+import { costOf, stackOn, wordOnClasses } from './records.js';
+import type { StackOnDate } from './records.js';
+import { CONVERTING, onOrBefore, PREFERRED, termsOf } from './terms.js';
 
 /*
  * The reads of the securities a position holds in its company (decision 0035, slice S9; docs/08
@@ -81,16 +93,10 @@ interface Definitions {
 
 const INVESTMENT_NOT_FOUND = 'Investment not found';
 const CLASS_NOT_FOUND = 'Security class not found';
+const CLASSES_CHANGED =
+  'The classes on record are not the ones you saw: look at them again, then say whether they are all the company has';
 const NO_SECURITIES =
   'Only a co-investment or a continuation vehicle holds securities of its company: a fund commitment or a private credit position has none to read';
-
-const PREFERRED = 'security_type.preferred';
-/** The classes rule 15.6 converts: a preferred class, a convertible note and a SAFE. */
-const CONVERTING_TYPES: readonly string[] = [
-  PREFERRED,
-  'security_type.convertible_note',
-  'security_type.safe',
-];
 
 /** A position that holds securities of its company, or the refusal (D1). */
 async function positionOf(tx: Tx, id: string): Promise<{ id: string; dealType: string }> {
@@ -204,11 +210,6 @@ const bySeniority = (a: Seniority, b: Seniority): number =>
   WATERFALL_ROLES.indexOf(a.role) - WATERFALL_ROLES.indexOf(b.role) ||
   (a.classId < b.classId ? -1 : a.classId > b.classId ? 1 : 0);
 
-/** The version of a class in effect on a date: the latest Current one effective by then. */
-function inEffectOn<V extends { effectiveFrom: string }>(versions: readonly V[], asOf: string) {
-  return versions.filter((v) => v.effectiveFrom <= asOf).at(-1) ?? null;
-}
-
 const classLacking = (classId: string, terms: readonly RecordLacking['terms'][number][]) =>
   terms.length === 0 ? [] : [{ record: 'class' as const, key: classId, terms: [...terms] }];
 
@@ -233,6 +234,92 @@ const sourceOf = (row: {
   modelId: row.modelId,
 });
 
+/** The name of whoever said that the classes on record are all the company has, or not. */
+const saidBy = (tx: Tx, { classList }: PositionSecurityRecords): Promise<Map<string, string>> =>
+  loadPeopleNames(tx, classList === null ? [] : [classList.statedBy]);
+
+/** A waterfall with every class by the unit its records count. */
+const inUnits = (
+  stack: StackOnDate,
+  answer: WaterfallAllocation | null,
+): WaterfallAllocation | null =>
+  answer === null ? null : { ...answer, classes: answer.classes.map(stack.inUnits) };
+
+/** Rule 15.8 on a stack, with every class by the unit its records count. */
+function curveOf(stack: StackOnDate, reach: string | Decimal): PayoffCurveResult {
+  const curve = payoffCurveOnDate({ ...stack.input, reach });
+  return {
+    ...notesOf(stack, curve),
+    points: curve.points.map((point) => ({ ...point, classes: point.classes.map(stack.inUnits) })),
+  };
+}
+
+/** What a rule says of the records it read, as those records count and name their terms. */
+const notesOf = <N extends { missing: RecordLacking[]; findings: SecuritiesFinding[] }>(
+  stack: StackOnDate,
+  notes: N,
+): N => ({
+  ...notes,
+  missing: stack.lacking(notes.missing),
+  findings: notes.findings.map(stack.inUnits),
+});
+
+/** The figures of a waterfall alone: what its records lack travels once, beside the stack. */
+const allocationOf = (answer: WaterfallAllocation) => ({
+  price: answer.price,
+  residual: answer.residual,
+  converted: answer.converted,
+  classes: answer.classes,
+  ourPayout: answer.ourPayout,
+  oursReason: answer.oursReason,
+  reason: answer.reason,
+});
+
+/** A sale of the company at a value: who is paid what, and what we receive over what our shares cost. */
+function saleAt(records: PositionSecurityRecords, stack: StackOnDate, value: Decimal | null) {
+  let cost: Decimal | null = ZERO;
+  for (const cls of stack.classes) {
+    const held = costOf(records, stack, cls.id, { value: null, reason: 'no_locked_mark' });
+    if (held.reason === 'no_shares_held') continue;
+    cost = held.cost === null || cost === null ? null : cost.plus(held.cost);
+  }
+  if (value === null) return { waterfall: null, cost, multiple: null, multipleReason: null };
+  const waterfall = allocationOf(inUnits(stack, waterfallOnDate({ ...stack.input, value }))!);
+  const { ourPayout, oursReason, reason } = waterfall;
+  if (reason !== null) return { waterfall, cost, multiple: null, multipleReason: null };
+  const without = (multipleReason: 'no_cost' | 'cost_not_recorded' | 'no_vehicle_share') => ({
+    waterfall,
+    cost,
+    multiple: null,
+    multipleReason,
+  });
+  if (ourPayout === null) return without(oursReason ?? 'no_vehicle_share');
+  if (cost === null) return without('cost_not_recorded');
+  if (cost.lte(ZERO)) return without('no_cost');
+  return { waterfall, cost, multiple: ourPayout.div(cost), multipleReason: null };
+}
+
+/** Whether the classes on record are the whole company, by whose word, and what is not counted. */
+function companyOf(
+  records: PositionSecurityRecords,
+  stack: StackOnDate,
+  names: ReadonlyMap<string, string>,
+): CompanyClasses {
+  const said = records.classList;
+  return {
+    ...wordOnClasses(records),
+    said:
+      said === null
+        ? null
+        : {
+            complete: said.isComplete,
+            by: { id: said.statedBy, name: names.get(said.statedBy) ?? '' },
+            at: said.statedAt.toISOString(),
+          },
+    withoutCount: stack.counts.withoutCount,
+  };
+}
+
 @Injectable()
 export class SecuritiesService {
   constructor(
@@ -240,6 +327,7 @@ export class SecuritiesService {
     @Inject(SECURITIES_CONFIG) private readonly config: SecuritiesConfig,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
     @Inject(LOGGER) private readonly logger: Logger,
+    @Inject(ADAPTERS) private readonly adapters: AdapterSet,
   ) {}
 
   /** The quarter-end tolerance every read of a quarter shares (docs/08 section 5), the valuation board's. */
@@ -285,7 +373,8 @@ export class SecuritiesService {
         entity: 'core.investment',
         entityId: position.id,
       });
-      return this.holdingsOf(position.id, asOf, records, locked);
+      const names = await saidBy(tx, records);
+      return this.holdingsOf(position.id, asOf, records, locked, names);
     });
     this.told('holdings', started, { result: answer.mark.reason ?? 'calculated' });
     return answer;
@@ -294,106 +383,124 @@ export class SecuritiesService {
   private holdingsOf(
     investmentId: string,
     asOf: string,
-    records: Awaited<ReturnType<typeof loadPositionSecurities>>,
+    records: PositionSecurityRecords,
     locked: ValuationRow | null,
+    names: ReadonlyMap<string, string>,
   ): PositionSecurities {
-    const stack = stackOf(records);
-    const input = { asOf, ...stack };
-    const holdings = holdingsOnDate(input);
+    const stack = stackOn(records, asOf);
+    const { input, byUnit } = stack;
+    const holdings = holdingsOnDate(byUnit);
     const ownership = ownershipOnDate(input);
+    const rolled = sharesOutstanding(byUnit);
     // The mark is read on the stack and the holding of its own period end, as rule 15.9 reads it.
-    const mark = markOnDate({
-      asOf: locked?.periodEnd ?? asOf,
-      ...stack,
-      mark: locked?.fairValue ?? null,
-      ev: null,
-      netDebt: null,
-      tolerancePct: this.config.tieOut.tolerancePct,
-      toleranceUsd: this.config.tieOut.toleranceUsd,
-    });
-    const classes = new Map(stack.classes.map((c) => [c.id, c]));
+    const markDate = locked?.periodEnd ?? asOf;
+    const atMarkDate = markDate === asOf ? stack : stackOn(records, markDate);
+    const mark = this.markOn(atMarkDate, locked, null);
     const eventsOf = (classId: string): CapitalEvent[] =>
-      stack.events.filter((event) => event.classId === classId);
+      input.events.filter((event) => event.classId === classId);
+    const recordOf = new Map(input.classes.map((cls) => [cls.id, cls]));
 
-    const rows = records.classes.map((cls) => {
-      const record = classes.get(cls.id)!;
-      const version = inEffectOn(
-        records.versions.filter((v) => v.classId === cls.id),
-        asOf,
-      );
-      const held = holdings.classes.find((row) => row.classId === cls.id);
-      const owned = ownership.classes.find((row) => row.classId === cls.id);
-      // The value of a share at the mark (rule 15.9), read at the implied value. A class the mark's
-      // stack leaves out (none outstanding at its period end) is paid nothing there, as the rule
-      // says; a class whose terms took effect only after the period end has no terms on record at
-      // that mark, so it has no value there (term_missing, naming the class), and none is borrowed
-      // from another date.
-      const paid = mark.atImplied?.classes.find((row) => row.classId === cls.id);
-      const marked = locked === null ? null : inEffectOn(record.versions, locked.periodEnd);
-      let atMark: { perUnit: Decimal; ourPayout: Decimal | null } | null = null;
-      let valueReason: MarkReason | null = mark.reason;
-      let valueMissing: RecordLacking[] = NAMES_LACKING.includes(mark.reason) ? mark.missing : [];
-      if (valueReason === null) {
-        if (paid !== undefined) atMark = paid;
-        else if (marked !== null) atMark = { perUnit: ZERO, ourPayout: ZERO };
-        else {
-          valueReason = 'term_missing';
-          valueMissing = classLacking(cls.id, ['terms']);
+    // A class whose every version was taken out is no longer of the position.
+    const rows = stack.classes
+      .filter((cls) => cls.days.length > 0)
+      .map((cls) => {
+        const of = records.classes.find((row) => row.id === cls.id)!;
+        const record = recordOf.get(cls.id)!;
+        const held = holdings.classes.find((row) => row.classId === cls.id);
+        const found = ownership.classes.find((row) => row.classId === cls.id);
+        const owned = found === undefined ? undefined : stack.inUnits(found);
+        const outstanding = rolled.classes.find((row) => row.classId === cls.id)?.outstanding;
+        const countedOn = stack.counts.countedOn.get(cls.id);
+        const ours = held === undefined ? ZERO : held.held;
+        // The value of a share at the mark (rule 15.9), read at the implied value. A class the
+        // mark's stack leaves out (none outstanding at its period end) is paid nothing there, as
+        // the rule says; a class whose terms took effect only after the period end has no terms on
+        // record at that mark, so it has no value there (term_missing, naming the class), and none
+        // is borrowed from another date.
+        const paid = mark.atImplied?.classes.find((row) => row.classId === cls.id);
+        const marked = locked === null ? null : onOrBefore(cls.days, locked.periodEnd);
+        let atMark: { perUnit: Decimal; ourPayout: Decimal | null } | null = null;
+        let valueReason: MarkReason | null = mark.reason;
+        let valueMissing: RecordLacking[] = NAMES_LACKING.includes(mark.reason) ? mark.missing : [];
+        if (valueReason === null) {
+          if (paid !== undefined) atMark = paid;
+          else if (marked !== null) atMark = { perUnit: ZERO, ourPayout: ZERO };
+          else {
+            valueReason = 'term_missing';
+            valueMissing = classLacking(cls.id, ['terms']);
+          }
         }
-      }
-      const cost = costPerShare<MarkReason>({
-        asOf,
-        classId: cls.id,
-        movements: stack.movements,
-        events: stack.events,
-        vehicleInterests: stack.vehicleInterests,
-        valuePerShare:
+        const cost = costOf<MarkReason>(
+          records,
+          stack,
+          cls.id,
           atMark === null
             ? { value: null, reason: valueReason ?? 'no_locked_mark' }
             : { value: atMark.perUnit, reason: null },
+        );
+        const { valueToCost, valueToCostReason, ...costFigures } = cost;
+        return {
+          classId: cls.id,
+          shortName: of.shortName,
+          securityType: cls.securityType,
+          versionId: cls.now?.version.id ?? null,
+          version: cls.now?.version.version ?? null,
+          terms: cls.now?.terms ?? null,
+          statedIn: { ...cls.now?.statedIn },
+          settled: cls.now?.settled ?? [],
+          rights: records.rights
+            .filter((right) => right.securityClassId === cls.id)
+            .map((right) => ({
+              id: right.id,
+              version: right.version,
+              rowVersion: right.rowVersion,
+              rightType: right.rightType,
+              summary: right.summary,
+              affectsWaterfall: right.affectsWaterfall,
+              source: sourceOf(right),
+            })),
+          count:
+            outstanding === undefined || countedOn === undefined
+              ? null
+              : { outstanding, countedOn },
+          ourPart:
+            outstanding === undefined || ours === null || outstanding.lte(ZERO)
+              ? null
+              : ours.div(outstanding),
+          // A class with no movement on record holds nothing: rule 15.5 counts what is recorded.
+          holding:
+            held === undefined
+              ? { direct: ZERO, viaVehicle: ZERO, lookThrough: ZERO, held: ZERO }
+              : {
+                  direct: held.direct,
+                  viaVehicle: held.viaVehicle,
+                  lookThrough: held.lookThrough,
+                  held: held.held,
+                },
+          preference:
+            cls.securityType === PREFERRED ? this.preferenceOf(record, eventsOf, asOf) : null,
+          conversion: CONVERTING.includes(cls.securityType)
+            ? this.conversionOf(stack, record, recordOf, eventsOf)
+            : null,
+          ownership:
+            owned === undefined
+              ? null
+              : {
+                  outstanding: owned.outstanding,
+                  ratio: owned.ratio,
+                  asConverted: owned.asConverted,
+                  fullyDiluted: owned.fullyDiluted,
+                  ours: owned.ours,
+                },
+          cost: costFigures,
+          valuePerShare: atMark?.perUnit ?? null,
+          value: atMark?.ourPayout ?? null,
+          valueReason,
+          valueMissing,
+          valueToCost,
+          valueToCostReason,
+        };
       });
-      const { valueToCost, valueToCostReason, ...costFigures } = cost;
-      return {
-        classId: cls.id,
-        shortName: cls.shortName,
-        securityType: cls.securityType,
-        versionId: version?.id ?? null,
-        version: version?.version ?? null,
-        terms: version === null ? null : termsOf(version),
-        // A class with no movement on record holds nothing: rule 15.5 counts what is recorded.
-        holding:
-          held === undefined
-            ? { direct: ZERO, viaVehicle: ZERO, lookThrough: ZERO, held: ZERO }
-            : {
-                direct: held.direct,
-                viaVehicle: held.viaVehicle,
-                lookThrough: held.lookThrough,
-                held: held.held,
-              },
-        preference:
-          cls.securityType === PREFERRED ? this.preferenceOf(record, eventsOf, asOf) : null,
-        conversion: CONVERTING_TYPES.includes(cls.securityType)
-          ? this.conversionOf(record, classes, eventsOf, asOf)
-          : null,
-        ownership:
-          owned === undefined
-            ? null
-            : {
-                outstanding: owned.outstanding,
-                ratio: owned.ratio,
-                asConverted: owned.asConverted,
-                fullyDiluted: owned.fullyDiluted,
-                ours: owned.ours,
-              },
-        cost: costFigures,
-        valuePerShare: atMark?.perUnit ?? null,
-        value: atMark?.ourPayout ?? null,
-        valueReason,
-        valueMissing,
-        valueToCost,
-        valueToCostReason,
-      };
-    });
 
     // The share of the vehicle the figures read: one Current record per position and date.
     const share =
@@ -440,9 +547,9 @@ export class SecuritiesService {
         pool: ownership.pool,
         asConverted: ownership.asConverted,
         fullyDiluted: ownership.fullyDiluted,
-        missing: ownership.missing,
         notModeled: ownership.notModeled,
-        findings: ownership.findings,
+        missing: stack.lacking(ownership.missing),
+        findings: ownership.findings.map(stack.inUnits),
       },
       mark: {
         periodEnd: locked?.periodEnd ?? null,
@@ -452,14 +559,34 @@ export class SecuritiesService {
         endless: mark.endless,
         reason: mark.reason,
       },
+      company: companyOf(records, stack, names),
       classes: rows,
       calcVersion: CALC_VERSION,
     });
   }
 
+  /** Rule 15.9 on a stack: a Locked mark, against the reported company value when one is asked for. */
+  private markOn(stack: StackOnDate, locked: ValuationRow | null, quarter: Quarter | null) {
+    const { tolerancePct, toleranceUsd } = this.config.tieOut;
+    const result = markOnDate({
+      ...stack.input,
+      mark: locked?.fairValue ?? null,
+      ev: quarter?.ev ?? null,
+      netDebt: quarter?.netDebt ?? null,
+      tolerancePct,
+      toleranceUsd,
+    });
+    return {
+      ...notesOf(stack, result),
+      atImplied: inUnits(stack, result.atImplied),
+      atUpperEnd: inUnits(stack, result.atUpperEnd),
+      atReported: inUnits(stack, result.atReported),
+    };
+  }
+
   /** Rule 15.1 for a preferred class, with its terms restated for splits, as the waterfall reads it. */
   private preferenceOf(
-    cls: StackRecords['classes'][number],
+    cls: StackOnDate['input']['classes'][number],
     eventsOf: (classId: string) => CapitalEvent[],
     asOf: string,
   ) {
@@ -470,8 +597,8 @@ export class SecuritiesService {
       reason: 'term_missing' as const,
       missing,
     });
-    const current = inEffectOn(cls.versions, asOf);
-    if (current === null) return none(classLacking(cls.id, ['terms']));
+    const current = cls.versions.filter((version) => version.effectiveFrom <= asOf).at(-1);
+    if (current === undefined) return none(classLacking(cls.id, ['terms']));
     const target = current.underlyingClassId;
     const restated = restatedForSplits({
       asOf,
@@ -496,13 +623,13 @@ export class SecuritiesService {
 
   /** Common shares a unit converts into (rules 15.3 and 15.6), with what stops the count. */
   private conversionOf(
-    cls: StackRecords['classes'][number],
-    classes: ReadonlyMap<string, StackRecords['classes'][number]>,
+    stack: StackOnDate,
+    cls: StackOnDate['input']['classes'][number],
+    classes: ReadonlyMap<string, StackOnDate['input']['classes'][number]>,
     eventsOf: (classId: string) => CapitalEvent[],
-    asOf: string,
   ) {
-    const unit = commonSharesPerUnit(cls, classes, eventsOf, asOf);
-    const perUnit: Decimal | null = unit.perUnit;
+    const unit = commonSharesPerUnit(cls, classes, eventsOf, stack.input.asOf);
+    const perUnit = stack.inUnits({ classId: cls.id, ratio: unit.perUnit }).ratio;
     return {
       perUnit,
       words: perUnit === null || perUnit.isZero() ? null : conversionRatioWords(perUnit),
@@ -512,7 +639,7 @@ export class SecuritiesService {
           : unit.notModeled
             ? ('instrument_not_modeled' as const)
             : ('term_missing' as const),
-      missing: [...unit.events, ...classLacking(cls.id, unit.terms)],
+      missing: [...unit.events, ...stack.lacking(classLacking(cls.id, unit.terms))],
     };
   }
 
@@ -528,9 +655,26 @@ export class SecuritiesService {
       if (history === null) throw new ProblemError(404, 'not-found', CLASS_NOT_FOUND);
       const names = await loadPeopleNames(
         tx,
-        history.versions.flatMap((v) => [v.enteredBy, ...v.changedBy, v.approvedBy]),
+        [...history.versions, ...history.rights].flatMap((v) => [
+          v.enteredBy,
+          ...v.changedBy,
+          v.approvedBy,
+        ]),
       );
       const person = (personId: string) => ({ id: personId, name: names.get(personId) ?? '' });
+      const lineOf = (v: SecurityClassVersionRow | SecurityRightRow) => ({
+        id: v.id,
+        version: v.version,
+        rowVersion: v.rowVersion,
+        state: v.state,
+        revisionReason: v.revisionReason,
+        withdrawnReason: v.withdrawnReason,
+        source: sourceOf(v),
+        enteredBy: person(v.enteredBy),
+        changedBy: v.changedBy.map(person),
+        approvedBy: person(v.approvedBy),
+        approvedAt: v.approvedAt.toISOString(),
+      });
       await audit({
         action: 'security_class.read',
         entity: 'mon.security_class',
@@ -541,29 +685,13 @@ export class SecuritiesService {
         investmentId: history.cls.investmentId,
         shortName: history.cls.shortName,
         securityType: history.cls.securityType,
-        versions: history.versions.map((v) => ({
-          id: v.id,
-          version: v.version,
-          rowVersion: v.rowVersion,
-          state: v.state,
-          revisionReason: v.revisionReason,
-          withdrawnReason: v.withdrawnReason,
-          terms: termsOf(v),
-          rights: history.rights
-            .filter((r) => r.classVersionId === v.id)
-            .map((r) => ({
-              id: r.id,
-              rightType: r.rightType,
-              summary: r.summary,
-              affectsWaterfall: r.affectsWaterfall,
-              sourcePage: r.sourcePage,
-              sourceLocator: r.sourceLocator,
-            })),
-          source: sourceOf(v),
-          enteredBy: person(v.enteredBy),
-          changedBy: v.changedBy.map(person),
-          approvedBy: person(v.approvedBy),
-          approvedAt: v.approvedAt.toISOString(),
+        versions: history.versions.map((v) => ({ ...lineOf(v), terms: termsOf(v) })),
+        rights: history.rights.map((r) => ({
+          ...lineOf(r),
+          recordKey: r.recordKey,
+          rightType: r.rightType,
+          summary: r.summary,
+          affectsWaterfall: r.affectsWaterfall,
         })),
       };
     });
@@ -588,12 +716,12 @@ export class SecuritiesService {
         entity: 'core.investment',
         entityId: position.id,
       });
-      const curve = payoffCurveOnDate({ asOf, ...stackOf(records), reach });
+      const stack = stackOn(records, asOf);
       return {
         investmentId: position.id,
         asOf,
         reach,
-        ...figuresAsTheyTravel(curve),
+        ...figuresAsTheyTravel(curveOf(stack, reach)),
         calcVersion: CALC_VERSION,
       };
     });
@@ -633,15 +761,7 @@ export class SecuritiesService {
         entityId: position.id,
         ...(read === null ? {} : { details: { periodEnd: read } }),
       });
-      const result: MarkResult = markOnDate({
-        asOf: read ?? today,
-        ...stackOf(records),
-        mark: locked?.fairValue ?? null,
-        ev: quarter?.ev ?? null,
-        netDebt: quarter?.netDebt ?? null,
-        tolerancePct,
-        toleranceUsd,
-      });
+      const result = this.markOn(stackOn(records, read ?? today), locked, quarter);
       return {
         investmentId: position.id,
         periodEnd: read,
@@ -667,17 +787,19 @@ export class SecuritiesService {
 
   /**
    * The company's capital structure as recorded through the position on a date (section 9 of the
-   * specification): the Current table as recorded and rolled to the date (rule 15.5), the stack
-   * the waterfall reads (15.7) and its payoff curve (15.8), and the waterfall at the position's
-   * reported company value (the latest approved quarter on or before the date, docs/08 section 4)
-   * and at the company value its latest Locked mark implies (15.9). Each of those two is read on
-   * the stack of its own period end, as 15.9 reads a mark, never on another date's.
+   * specification): the table as recorded when one record holds it, the counts rolled to the date
+   * (rule 15.5), the stack the waterfall reads (15.7) and its payoff curve (15.8), a sale at a value
+   * asked for, and the waterfall at the position's reported company value (the latest approved
+   * quarter on or before the date, docs/08 section 4) and at the company value its latest Locked
+   * mark implies (15.9). Each of those two is read on the stack of its own period end, as 15.9
+   * reads a mark, never on another date's; a sale is on the date asked for.
    */
   async capitalStructure(
     principal: Principal,
     requestId: string,
     id: string,
     asOf: string,
+    asked: { value: string | null; leaveRightsOut: boolean },
   ): Promise<CapitalStructure> {
     const started = performance.now();
     const answer = await this.db.run(principal, requestId, async (tx, audit) => {
@@ -685,12 +807,13 @@ export class SecuritiesService {
       const records = await loadPositionSecurities(tx, position.id);
       const locked = await lockedMark(tx, position.id, { onOrBefore: asOf });
       const quarter = latestPeriod(await quartersOf(tx, position.id), asOf);
+      const names = await saidBy(tx, records);
       await audit({
         action: 'investment.capital_structure.read',
         entity: 'core.investment',
         entityId: position.id,
       });
-      return this.structureOf(position.id, asOf, records, locked, quarter);
+      return this.structureOf(position.id, asOf, records, locked, quarter, names, asked);
     });
     this.told('capital_structure', started, { result: answer.reason ?? 'calculated' });
     return answer;
@@ -699,30 +822,37 @@ export class SecuritiesService {
   private structureOf(
     investmentId: string,
     asOf: string,
-    records: Awaited<ReturnType<typeof loadPositionSecurities>>,
+    records: PositionSecurityRecords,
     locked: ValuationRow | null,
     quarter: Quarter | null,
+    names: ReadonlyMap<string, string>,
+    asked: { value: string | null; leaveRightsOut: boolean },
   ): CapitalStructure {
-    const stack = stackOf(records);
+    const { leaveRightsOut } = asked;
+    const on = (date: string): StackOnDate => stackOn(records, date, { leaveRightsOut });
+    const stack = on(asOf);
     // The stack's own date is the table's: tableDate travels once, beside the stack.
-    const { tableDate, ...outstanding } = sharesOutstanding({ asOf, ...stack });
-    const { classes, reason, ...notes } = waterfallStack({ asOf, ...stack });
-    const curve = payoffCurveOnDate({ asOf, ...stack, reach: this.config.payoffCurve.reach });
-    const table = records.tables.find((t) => t.table.asOfDate === tableDate) ?? null;
+    const { tableDate: _counted, ...outstanding } = sharesOutstanding(stack.byUnit);
+    const { classes, reason, ...notes } = waterfallStack(stack.input);
+    const table = stack.counts.record;
     const value = quarter === null ? null : reportedCompanyValue(quarter.ev, quarter.netDebt);
-    const reported =
-      quarter === null || value === null
-        ? null
-        : waterfallOnDate({ asOf: quarter.periodEnd, ...stack, value });
-    const mark = markOnDate({
-      asOf: locked?.periodEnd ?? asOf,
-      ...stack,
-      mark: locked?.fairValue ?? null,
-      ev: null,
-      netDebt: null,
-      tolerancePct: this.config.tieOut.tolerancePct,
-      toleranceUsd: this.config.tieOut.toleranceUsd,
-    });
+    let reported: WaterfallAllocation | null = null;
+    if (quarter !== null && value !== null) {
+      const then = on(quarter.periodEnd);
+      reported = inUnits(then, waterfallOnDate({ ...then.input, value }));
+    }
+    const mark = this.markOn(on(locked?.periodEnd ?? asOf), locked, null);
+
+    const from =
+      asked.value !== null
+        ? ('asked' as const)
+        : value !== null
+          ? ('reported' as const)
+          : mark.impliedValue !== null
+            ? ('mark' as const)
+            : null;
+    const sold = asked.value !== null ? D(asked.value) : (value ?? mark.impliedValue);
+    const curve = this.curveTo(stack, sold);
     return figuresAsTheyTravel({
       investmentId,
       asOf,
@@ -747,45 +877,40 @@ export class SecuritiesService {
             },
       outstanding,
       stack: classes
-        .map((row) => ({
-          classId: row.classId,
-          securityType: row.securityType,
-          role: roleOf(row.role),
-          units: row.units,
-          ours: row.ours,
-          rank: row.rank,
-          claim: row.claim,
-          claimTotal: claimTotal(row),
-          participation: row.participation,
-          capBasis: row.capBasis,
-          cap: row.cap,
-          ratio: row.ratio,
-          convertible: row.convertible,
-          kept: row.kept,
-          strike: row.strike,
-        }))
+        .map((row) => {
+          const { classId, units, ours, claim, cap, ratio, kept } = stack.inUnits(row);
+          return {
+            classId,
+            securityType: row.securityType,
+            role: roleOf(row.role),
+            units,
+            ours,
+            rank: row.rank,
+            claim,
+            claimTotal: claimTotal(row),
+            participation: row.participation,
+            capBasis: row.capBasis,
+            cap,
+            ratio,
+            convertible: row.convertible,
+            kept,
+            strike: row.strike,
+          };
+        })
         .sort(bySeniority),
-      ...notes,
+      ...notesOf(stack, notes),
       reason,
       curve: { points: curve.points, oursReason: curve.oursReason, reason: curve.reason },
+      company: companyOf(records, stack, names),
+      rights: { leftOut: leaveRightsOut, changing: stack.rights.map((right) => right.id) },
+      sale: { value: sold, from, ...saleAt(records, stack, sold) },
       reported: {
         periodEnd: quarter?.periodEnd ?? null,
         ev: quarter?.ev ?? null,
         netDebt: quarter?.netDebt ?? null,
         value,
         reason: value === null ? ('no_reported_value' as const) : null,
-        waterfall:
-          reported === null
-            ? null
-            : {
-                price: reported.price,
-                residual: reported.residual,
-                converted: reported.converted,
-                classes: reported.classes,
-                ourPayout: reported.ourPayout,
-                oursReason: reported.oursReason,
-                reason: reported.reason,
-              },
+        waterfall: reported === null ? null : allocationOf(reported),
       },
       mark: {
         periodEnd: locked?.periodEnd ?? null,
@@ -798,6 +923,75 @@ export class SecuritiesService {
         atUpperEnd: mark.atUpperEnd,
       },
       calcVersion: CALC_VERSION,
+    });
+  }
+
+  /** The payoff curve of a stack, taken far enough to hold a value: its reach past the last change. */
+  private curveTo(stack: StackOnDate, value: Decimal | null): PayoffCurveResult {
+    const { reach } = this.config.payoffCurve;
+    const curve = curveOf(stack, reach);
+    const [last, end] = curve.points.slice(-2);
+    if (value === null || last === undefined || end === undefined || end.value.gte(value)) {
+      return curve;
+    }
+    const past = ONE.plus(reach);
+    return curveOf(stack, value.times(past).div(last.value).minus(ONE));
+  }
+
+  /**
+   * A person's word on whether the classes on record are all the company has (decision 0041, D21).
+   * It is said of the classes they saw: with others on record it is refused, and saying again what
+   * stands changes nothing.
+   */
+  async sayClassList(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    body: ClassListBody,
+  ): Promise<CompanyClasses> {
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      await lockBook(tx);
+      const position = await positionOf(tx, id);
+      const records = await loadPositionSecurities(tx, position.id);
+      const onRecord = records.classes
+        .filter((cls) => records.versions.some((version) => version.classId === cls.id))
+        .map((cls) => cls.id);
+      const seen = new Set(body.classIds);
+      if (seen.size !== onRecord.length || onRecord.some((classId) => !seen.has(classId))) {
+        throw new ProblemError(409, 'conflict', CLASSES_CHANGED);
+      }
+      const before = records.classList;
+      const stands =
+        before?.isComplete === body.complete &&
+        before.classIds.length === onRecord.length &&
+        onRecord.every((classId) => before.classIds.includes(classId));
+      if (!stands) {
+        const [said] = await tx
+          .insert(schema.classListStatement)
+          .values({
+            investmentId: position.id,
+            portfolioCompanyId: records.classes[0]!.portfolioCompanyId,
+            isComplete: body.complete,
+            classIds: onRecord,
+            statedBy: principal.userId,
+            statedAt: new Date(this.adapters.clock.now()),
+            sequence: (before?.sequence ?? 0) + 1,
+          })
+          .returning();
+        await audit({
+          action: 'security_class_list.record',
+          entity: 'mon.class_list_statement',
+          entityId: said!.id,
+          details: {
+            investmentId: position.id,
+            allClassesOnRecord: { before: before?.isComplete ?? null, after: body.complete },
+            classIds: onRecord,
+          },
+        });
+        records.classList = said!;
+      }
+      const stack = stackOn(records, this.adapters.clock.today());
+      return companyOf(records, stack, await saidBy(tx, records));
     });
   }
 }

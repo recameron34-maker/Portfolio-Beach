@@ -184,8 +184,8 @@ describe('feature flags page', () => {
 
   it('names every seeded switch by its own words: no two alike, and none a key', async () => {
     const seeded = seededFlags();
-    // Migrations 0003, 0010, 0011, 0023 and 0042 seed thirteen flags today; more may follow.
-    expect(seeded.length).toBeGreaterThanOrEqual(13);
+    // Migrations 0003, 0010, 0011 and 0023 seed eleven flags today; more may follow.
+    expect(seeded.length).toBeGreaterThanOrEqual(11);
     expect(seeded.map((f) => f.key)).toContain('ai.extraction');
     mockApi({
       '/api/v1/auth/me': { body: admin },

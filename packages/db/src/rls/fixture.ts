@@ -358,6 +358,13 @@ export const ids = {
   securitiesRowVehicleInterest: 'f7000000-0000-4000-8000-00000000002c',
   securitiesRowWalledMovement: 'f7000000-0000-4000-8000-00000000002d',
   securitiesRowWalledVehicleInterest: 'f7000000-0000-4000-8000-00000000002e',
+  // The right of each position's preferred class, from a staged row of its own.
+  securitiesRowRight: 'f7000000-0000-4000-8000-00000000002f',
+  securitiesRowWalledRight: 'f7000000-0000-4000-8000-000000000030',
+  // Who said that the classes on record are all the company has (migration 0062): the deal team of
+  // the open position's, that they are not; the wall member of the walled one's, that they are.
+  classListOpen: 'f7000000-0000-4000-8000-000000000031',
+  classListWalled: 'f7000000-0000-4000-8000-000000000032',
 } as const;
 
 /**
@@ -956,10 +963,10 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
   // open position, then one securities form file per position, each record written as promotion
   // writes it (slice S11): a class and its first version from the same staged row, a correction
   // by superseding the Current version and adding the next in one transaction (the deferred
-  // check reads that at the commit), and a right with a Current version. The deal team entered
+  // check reads that at the commit), and a right of the class. The deal team entered
   // the open records and operations approved them (the correction was changed by a second person
   // in operations, who did not approve it, SEC-5.6); the wall member entered the walled one and
-  // the approver approved it.
+  // the approver approved it. A right is a record of its class, from a staged row of its own.
   const sec = FIXTURE_SECURITIES;
   const openRow = securitiesPayload(ids.investment1, 'INV-0001');
   const walledRow = securitiesPayload(ids.investmentSharedWalled, 'INV-0005');
@@ -973,8 +980,8 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.investmentSharedWalled}', 'INV-0005', '${ids.vehicle}', '${ids.company1}', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.co_invest_equity', '${sec.walledEntry}');
     insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'investment', '${ids.investmentSharedWalled}');
     insert into stg.intake_file (id, source, file_name, content_hash, received_by, received_at, row_count, status) values
-      ('${ids.securitiesFileOpen}', 'securities_form', 'Securities form entry 2024-04-15', 'fixture-securities-hash-0001', '${u.dealTeam}', '2024-04-15T09:00:00Z', 11, 'validated'),
-      ('${ids.securitiesFileWalled}', 'securities_form', 'Securities form entry 2024-08-01', 'fixture-securities-hash-0002', '${u.wallMember}', '2024-08-01T09:00:00Z', 6, 'validated'),
+      ('${ids.securitiesFileOpen}', 'securities_form', 'Securities form entry 2024-04-15', 'fixture-securities-hash-0001', '${u.dealTeam}', '2024-04-15T09:00:00Z', 12, 'validated'),
+      ('${ids.securitiesFileWalled}', 'securities_form', 'Securities form entry 2024-08-01', 'fixture-securities-hash-0002', '${u.wallMember}', '2024-08-01T09:00:00Z', 7, 'validated'),
       ('${ids.securitiesFileRefused}', 'securities_form', 'Securities form entry 2024-08-02', 'fixture-securities-hash-0003', '${u.wallMember}', '2024-08-02T09:00:00Z', 0, 'new');
     insert into stg.intake_row (id, intake_file_id, row_no, natural_key, target_entity, payload, status, reviewer_id, decided_at, promoted_at) values
       ('${ids.securitiesRowPreferred}', '${ids.securitiesFileOpen}', 1, 'INV-0001|series a preferred|${sec.openEffective}', 'security_class_version', '${openRow}', 'promoted', '${u.operations}', '2024-04-16T10:00:00Z', '2024-04-16T10:00:01Z'),
@@ -993,7 +1000,9 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.securitiesRowMovementRevision}', '${ids.securitiesFileOpen}', 10, 'INV-0001|series a preferred|${sec.openEffective}|purchase|200000', 'holding_movement', '${openRow}', 'promoted', '${u.operations}', '2024-04-26T10:00:00Z', '2024-04-26T10:00:01Z'),
       ('${ids.securitiesRowVehicleInterest}', '${ids.securitiesFileOpen}', 11, 'INV-0001|share of the vehicle|${sec.openEffective}', 'vehicle_interest', '${openRow}', 'promoted', '${u.operations2}', '2024-04-24T10:05:00Z', '2024-04-24T10:05:01Z'),
       ('${ids.securitiesRowWalledMovement}', '${ids.securitiesFileWalled}', 5, 'INV-0005|series a preferred|${sec.walledEntry}|purchase|50000', 'holding_movement', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:20:00Z', '2024-08-02T10:20:01Z'),
-      ('${ids.securitiesRowWalledVehicleInterest}', '${ids.securitiesFileWalled}', 6, 'INV-0005|share of the vehicle|${sec.walledEntry}', 'vehicle_interest', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:25:00Z', '2024-08-02T10:25:01Z');
+      ('${ids.securitiesRowWalledVehicleInterest}', '${ids.securitiesFileWalled}', 6, 'INV-0005|share of the vehicle|${sec.walledEntry}', 'vehicle_interest', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:25:00Z', '2024-08-02T10:25:01Z'),
+      ('${ids.securitiesRowRight}', '${ids.securitiesFileOpen}', 12, 'INV-0001|series a preferred|information', 'security_right', '${openRow}', 'promoted', '${u.operations}', '2024-04-18T10:05:00Z', '2024-04-18T10:05:01Z'),
+      ('${ids.securitiesRowWalledRight}', '${ids.securitiesFileWalled}', 7, 'INV-0005|series a preferred|protective provision', 'security_right', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:05:00Z', '2024-08-02T10:05:01Z');
     insert into mon.security_class (id, investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values
       ('${ids.classPreferred}', '${ids.investment1}', '${ids.company1}', 'Series A Preferred', 'security_type.preferred', '${ids.securitiesRowPreferred}'),
       ('${ids.classCommon}', '${ids.investment1}', '${ids.company1}', 'Common', 'security_type.common', '${ids.securitiesRowCommon}'),
@@ -1007,9 +1016,9 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.versionPreferredV2}', '${ids.classPreferred}', 2, 'The conversion price was read from the wrong line; it is 10.00.', ${preferredTerms(ids.investment1, 10)}, '${ids.securitiesRowPreferredRevision}', '${u.dealTeam}', '{${u.operations2}}', '${u.operations}', '2024-04-18T10:00:00Z');
     insert into mon.security_class_version (id, class_id, version, ${preferredColumns}, intake_row_id, entered_by, changed_by, approved_by, approved_at) values
       ('${ids.versionWalledPreferred}', '${ids.classWalledPreferred}', 1, ${preferredTerms(ids.investmentSharedWalled, 10)}, '${ids.securitiesRowWalledPreferred}', '${u.wallMember}', '{}', '${u.approver}', '2024-08-02T10:00:00Z');
-    insert into mon.security_right (id, class_version_id, investment_id, portfolio_company_id, right_type, summary, affects_waterfall, sort_order) values
-      ('${ids.rightPreferred}', '${ids.versionPreferredV2}', '${ids.investment1}', '${ids.company1}', 'right_type.information', 'Receives the quarterly accounts within 45 days of each quarter end.', false, 1),
-      ('${ids.rightWalledPreferred}', '${ids.versionWalledPreferred}', '${ids.investmentSharedWalled}', '${ids.company1}', 'right_type.protective_provision', 'The consent of the class is needed to issue any class that ranks ahead of it.', false, 1);
+    insert into mon.security_right (id, record_key, version, investment_id, portfolio_company_id, security_class_id, right_type, summary, affects_waterfall, source_note, intake_row_id, entered_by, approved_by, approved_at) values
+      ('${ids.rightPreferred}', '${ids.rightPreferred}', 1, '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', 'right_type.information', 'Receives the quarterly accounts within 45 days of each quarter end.', false, '${sec.sourceNote}', '${ids.securitiesRowRight}', '${u.dealTeam}', '${u.operations}', '2024-04-18T10:05:00Z'),
+      ('${ids.rightWalledPreferred}', '${ids.rightWalledPreferred}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '${ids.classWalledPreferred}', 'right_type.protective_provision', 'The consent of the class is needed to issue any class that ranks ahead of it.', false, '${sec.sourceNote}', '${ids.securitiesRowWalledRight}', '${u.wallMember}', '${u.approver}', '2024-08-02T10:05:00Z');
     commit;
   `);
   // Capitalization tables and capital events (migration 0061), written as promotion writes them
@@ -1071,6 +1080,9 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into mon.vehicle_interest (${vehicleShareColumns}) values
       ('${ids.vehicleInterestOpen}', '${ids.vehicleInterestOpen}', 1, '${ids.investment1}', '${ids.company1}', '${sec.openEffective}', 0.5, '${sec.sourceNote}', '${ids.securitiesRowVehicleInterest}', '${u.dealTeam}', '${u.operations2}', '2024-04-24T10:05:00Z'),
       ('${ids.vehicleInterestWalled}', '${ids.vehicleInterestWalled}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '${sec.walledEntry}', 0.25, '${sec.sourceNote}', '${ids.securitiesRowWalledVehicleInterest}', '${u.wallMember}', '${u.approver}', '2024-08-02T10:25:00Z');
+    insert into mon.class_list_statement (id, investment_id, portfolio_company_id, is_complete, class_ids, stated_by, stated_at, sequence) values
+      ('${ids.classListOpen}', '${ids.investment1}', '${ids.company1}', false, '{${ids.classPreferred},${ids.classCommon}}', '${u.dealTeam}', '2024-04-26T11:00:00Z', 1),
+      ('${ids.classListWalled}', '${ids.investmentSharedWalled}', '${ids.company1}', true, '{${ids.classWalledPreferred}}', '${u.wallMember}', '2024-08-02T11:00:00Z', 1);
     commit;
   `);
 }

@@ -473,7 +473,8 @@ export const valuationSuggestion = mon.table('valuation_suggestion', {
 
 /**
  * The identity of a class of security a company issued, entered through one position (migration
- * 0060, decision 0035). Never versioned and never changed or deleted: its terms are versions.
+ * 0060, decision 0035). Never versioned and never deleted: its terms are versions, and only a name
+ * or a type that was misread is corrected.
  */
 export const securityClass = mon.table('security_class', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -481,9 +482,9 @@ export const securityClass = mon.table('security_class', {
   investmentId: uuid('investment_id').notNull(),
   /** That position's company. */
   portfolioCompanyId: uuid('portfolio_company_id').notNull(),
-  /** 1 to 80 characters, unique per position ignoring case. */
+  /** Unique per position ignoring case, spaces and marks. */
   shortName: text('short_name').notNull(),
-  /** A `security_type.*` code; never changes. */
+  /** A `security_type.*` code. */
   securityType: text('security_type').notNull(),
   /** The staged row its first version was promoted from. */
   intakeRowId: uuid('intake_row_id').notNull(),
@@ -528,9 +529,10 @@ const securityRecordSource = {
 };
 
 /**
- * One version of a class's terms (migration 0060, docs/18 section 24). Promoted from an approved
- * staged row by the system actor and immutable but for being superseded or withdrawn. Every term a
- * document does not give is null; completeness is a staging finding, not a database check.
+ * One version of a class's terms (migration 0060, docs/18 section 24). Promoted from a staged row
+ * by the system actor and immutable but for being superseded or withdrawn. It holds the terms its
+ * source stated and null for the rest: the terms in effect on a date are those of every Current
+ * version up to it. Completeness is a staging finding, not a database check.
  */
 export const securityClassVersion = mon.table('security_class_version', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -599,27 +601,31 @@ export const securityClassVersion = mon.table('security_class_version', {
   ...standardColumns,
 });
 
-/** The itemized rights of one class version (migration 0060); immutable with it. */
+/**
+ * One right of a class (migration 0060), one row per version. It belongs to the class and not to
+ * a version of its terms, so new terms leave it in force.
+ */
 export const securityRight = mon.table('security_right', {
   id: uuid('id').primaryKey().defaultRandom(),
-  classVersionId: uuid('class_version_id').notNull(),
-  investmentId: uuid('investment_id').notNull(),
-  portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  /** The id of the record's first version: a correction keeps it. */
+  recordKey: uuid('record_key').notNull(),
+  ...securityRecordLife,
+  /** A class entered through the same position. */
+  securityClassId: uuid('security_class_id').notNull(),
   /** A `right_type.*` code. */
   rightType: text('right_type').notNull(),
-  /** 3 to 500 characters of plain words. */
+  /** The right in plain words. */
   summary: text('summary').notNull(),
-  /** Whether the right changes who gets what in a sale of the company today. */
-  affectsWaterfall: boolean('affects_waterfall').notNull(),
-  sourcePage: integer('source_page'),
-  sourceLocator: text('source_locator'),
-  sortOrder: smallint('sort_order').notNull(),
+  /** Whether the right changes who gets what in a sale of the company today; null while nobody has said. */
+  affectsWaterfall: boolean('affects_waterfall'),
+  ...securityRecordSource,
   ...standardColumns,
 });
 
 /**
  * A company's share counts on a date as recorded through one position (migration 0061, docs/08 rule
- * 15.5), one row per version. Only a complete table feeds the waterfall (rule 15.7).
+ * 15.5), one row per version: of every class, or of the ones its source counts. Several of one
+ * date are read as one table; the waterfall needs every class counted (rule 15.7).
  */
 export const capitalTable = mon.table('capital_table', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -627,7 +633,7 @@ export const capitalTable = mon.table('capital_table', {
   recordKey: uuid('record_key').notNull(),
   ...securityRecordLife,
   asOfDate: date('as_of_date').notNull(),
-  /** Whether the table lists every class the company has. */
+  /** Whether its source lists every class the company has. */
   isComplete: boolean('is_complete').notNull(),
   /** The unissued option pool on the date. */
   reservedUnissuedOptions: shareCount('reserved_unissued_options'),
@@ -717,8 +723,8 @@ export const holdingMovement = mon.table('holding_movement', {
   heldVia: text('held_via').notNull(),
   /** The signed change to the shares held; never zero. */
   shares: shareCount('shares').notNull(),
-  /** The signed change to the cost: added, relieved, or zero for PIK shares and a split. */
-  cost: money('cost').notNull(),
+  /** The signed change to the cost: added, relieved, or zero for PIK shares and a split; null when nobody said. */
+  cost: money('cost'),
   currency: char('currency', { length: 3 }).notNull().default('USD'),
   /** The approved cash flow of the same position that a sale, a redemption or cash in lieu produced. */
   cashFlowId: uuid('cash_flow_id'),
@@ -741,5 +747,24 @@ export const vehicleInterest = mon.table('vehicle_interest', {
   asOfDate: date('as_of_date').notNull(),
   shareOfVehicle: rate('share_of_vehicle').notNull(),
   ...securityRecordSource,
+  ...standardColumns,
+});
+
+/**
+ * A person's word that the classes recorded through a position are all the company has, or that
+ * they are not (migration 0062). Insert only: the latest of a position counts, and it is in force
+ * while every class on record is one it names.
+ */
+export const classListStatement = mon.table('class_list_statement', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  investmentId: uuid('investment_id').notNull(),
+  portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  isComplete: boolean('is_complete').notNull(),
+  /** The classes on record when it was said. */
+  classIds: uuid('class_ids').array().notNull(),
+  statedBy: uuid('stated_by').notNull(),
+  statedAt: timestamp('stated_at', { withTimezone: true }).notNull(),
+  /** The order in which the statements of a position were made. */
+  sequence: integer('sequence').notNull(),
   ...standardColumns,
 });

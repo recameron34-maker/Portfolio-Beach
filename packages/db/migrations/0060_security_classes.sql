@@ -2,25 +2,38 @@
 -- slice S6; docs/03 "Securities held in a company", docs/18 section 24, docs/08 section 15).
 -- mon.security_class is the identity of a class of shares or notes a company has issued, as
 -- recorded through one position; mon.security_class_version holds its terms, one row per
--- version; mon.security_right the itemized rights of one version. Nothing derived is stored: the
--- rules of docs/08 section 15 read the Current versions at read time.
+-- version; mon.security_right one right of a class, one row per version of its own. Nothing
+-- derived is stored: the rules of docs/08 section 15 read the Current versions at read time.
+--
+-- A version holds the terms its source stated and no other: terms from a later date change what
+-- they name and leave the rest as it was, so the terms in effect on a date are those of every
+-- Current version up to it, the later over the earlier (decision 0041, D21). A right belongs to
+-- the class and not to a version of its terms, so new terms leave it in force.
 --
 -- Every record carries the position it was entered through (investment_id, the wall: D21) and
 -- that position's company. A position of a deal type outside D1 (a fund commitment, a private
 -- credit position) records none. Two positions on one company keep two sets of records.
 --
--- A record is never a draft: it is written by the system actor when a staged row of a
--- securities intake (stg.intake_file sources securities_form, securities_template and
--- securities_reading) is promoted, after a second person approved that row (SEC-5.6, SEC-9.1).
--- It starts Current; a correction supersedes it in the same transaction; an approver withdraws
--- one promoted in error, with a reason. Superseded and Withdrawn are final, a Current version
--- changes only by those two moves, and nothing is deleted (SEC-9.2, SEC-9.3). Every record names
--- its document or a note (SEC-9.4).
+-- A record is never a draft: it is written by the system actor when its staged row is taken in.
+-- The rows are those of the book, a file (stg.intake_file source book) or a form (entry), which
+-- whoever may approve a row of the book approves, also the person who loaded it (decision 0041,
+-- D9: what a document says about our shares is no valuation), and those of the three sources
+-- decision 0035 names (securities_form, securities_template and securities_reading), which a
+-- second person approves (SEC-5.6, SEC-9.1). It starts Current; a correction supersedes it in the
+-- same transaction; an approver withdraws one promoted in error, with a reason. Superseded and
+-- Withdrawn are final, a Current version changes only by those two moves, and nothing is deleted
+-- (SEC-9.2, SEC-9.3). Every record names its document or a note (SEC-9.4).
 --
 -- Access (SEC-5.1, SEC-5.3, SEC-5.4): operations, the deal team, approvers, auditors and the
 -- system actor read a record inside the wall of its position; a viewer, investor relations and
--- a platform admin read none, and no history of one. The system actor alone inserts and
--- supersedes; an approver withdraws. The history is no wider than the table.
+-- a platform admin read none, and no history of one. The system actor alone inserts, supersedes
+-- and corrects the name or the type of a class; an approver withdraws. The history is no wider
+-- than the table.
+--
+-- This migration was 0040 on the branch that built it first and took its number after 0055 and
+-- 0056, because a book saved before it takes it after those. It recreates policies of
+-- stg.intake_file and stg.intake_row from their newest form (0006, 0007 and 0009); 0055 changed
+-- the function those of the rows ask, pb.intake_row_visible, which this leaves alone.
 --
 -- Also here: the sixteen taxonomy domains the records use, each code with its plain words in a
 -- new column core.taxonomy_term.plain_words (null for the domains that existed before; the
@@ -33,7 +46,9 @@
 --
 -- Rollback note: drop mon.security_right, mon.security_class_version and mon.security_class with
 -- their history tables, the functions mon.guard_security_right, mon.guard_security_class_version,
--- mon.check_class_version_superseded, mon.guard_security_class, mon.check_security_source and
+-- mon.check_class_version_superseded, mon.guard_security_class, mon.check_security_class_position,
+-- mon.check_security_record_superseded, mon.check_security_record_update,
+-- mon.check_security_record_insert, mon.check_security_taken_in, mon.check_security_source and
 -- mon.check_security_position, and the type mon.security_record_state; drop the trigger
 -- one_position_per_securities_file on stg.intake_row and the function stg.check_securities_row;
 -- recreate read_review and write_update on stg.intake_file as migration 0006 defines them and
@@ -144,8 +159,8 @@ insert into core.taxonomy_term (domain, code, label, sort_order, plain_words) va
   ('holder_group', 'holder_group.others', 'Others', 4, 'Shares held by anyone else, such as earlier investors.');
 
 ----------------------------------------------------------------------------------------------
--- The two checks every securities record shares (decision 0035, section 5.1 of the
--- specification). Both read under the caller's own row-level security: a position or a staged
+-- The checks every securities record shares (decision 0035, section 5.1 of the specification;
+-- decision 0041, D21). All read under the caller's own row-level security: a position or a staged
 -- row the caller cannot read is left to the policies below, which refuse the write, and one that
 -- does not exist to the foreign key.
 ----------------------------------------------------------------------------------------------
@@ -172,9 +187,12 @@ begin
   end if;
 end $$;
 
--- A record comes from a staged row of a securities intake, linked to the record's own position,
--- that a second person approved (it is promoted in the same transaction).
-create or replace function mon.check_security_source(staged_row uuid, entered_through uuid) returns void
+-- A record comes from a staged row about its own position that is being taken in. Of the three
+-- sources of decision 0035 the row names its position in its link, is approved before the record
+-- is written, and by someone who neither submitted nor corrected it (SEC-5.6). A row of the book
+-- becomes a record together with every record it writes, and lists what it is about only once
+-- they exist: it is checked when the transaction commits (mon.check_security_taken_in).
+create or replace function mon.check_security_source(rec jsonb) returns void
 language plpgsql as $$
 declare
   file_source text;
@@ -183,15 +201,15 @@ declare
 begin
   select f.source, (r.payload->'link'->>'investmentId')::uuid, r.status into file_source, row_position, row_status
   from stg.intake_row r join stg.intake_file f on f.id = r.intake_file_id
-  where r.id = staged_row;
-  if not found then
+  where r.id = (rec->>'intake_row_id')::uuid;
+  if not found or file_source in ('book', 'entry') then
     return;
   end if;
   if file_source not in ('securities_form', 'securities_template', 'securities_reading') then
-    raise exception 'a securities record comes from a staged row of a securities intake, not of %', file_source
+    raise exception 'a securities record comes from a staged row of a securities intake or of the book, not of %', file_source
       using errcode = 'P0001';
   end if;
-  if row_position is distinct from entered_through then
+  if row_position is distinct from (rec->>'investment_id')::uuid then
     raise exception 'a securities record comes from a staged row of the position it is entered through'
       using errcode = 'P0001';
   end if;
@@ -199,20 +217,159 @@ begin
     raise exception 'a securities record comes from an approved staged row, not one that is %', row_status
       using errcode = 'P0001';
   end if;
+  if rec->>'approved_by' = rec->>'entered_by' or coalesce(rec->'changed_by', '[]'::jsonb) ? (rec->>'approved_by') then
+    raise exception 'approver_is_not_maker: a row of a securities intake is approved by someone who neither submitted nor corrected it'
+      using errcode = 'check_violation';
+  end if;
+end $$;
+
+create or replace function mon.check_security_taken_in() returns trigger
+language plpgsql as $$
+declare
+  file_source text;
+  row_about jsonb;
+  row_status stg.staging_status;
+begin
+  select f.source, r.payload->'about', r.status into file_source, row_about, row_status
+  from stg.intake_row r join stg.intake_file f on f.id = r.intake_file_id
+  where r.id = new.intake_row_id;
+  if not found or file_source not in ('book', 'entry') then
+    return null;
+  end if;
+  if row_status <> 'promoted' then
+    raise exception 'a securities record is written with the row of the book it comes from, not from one that is %', row_status
+      using errcode = 'P0001';
+  end if;
+  if not coalesce(row_about @> jsonb_build_array(
+      jsonb_build_object('entity', 'investment', 'id', new.investment_id)), false) then
+    raise exception 'a securities record comes from a row of the book about the position it is entered through'
+      using errcode = 'P0001';
+  end if;
+  return null;
 end $$;
 
 create type mon.security_record_state as enum ('Current', 'Superseded', 'Withdrawn');
 
 ----------------------------------------------------------------------------------------------
--- mon.security_class: the identity of a class, as recorded through one position. Not versioned
--- and never changed: a document that changes a class's type makes a new class and a conversion
--- event.
+-- The life of a versioned securities record other than a class version (docs/18 section 24),
+-- shared by the rights here and by the records of migrations 0061 and 0062. Like the checks
+-- above, they read under the caller's own row-level security: a row the caller cannot read is
+-- passed over and left to the policies, which refuse the write, and a row that does not exist to
+-- the foreign key.
+----------------------------------------------------------------------------------------------
+-- An insert: the record starts Current, through a position of company securities and from a
+-- staged row of that position. Version 1 is its own record key (a table check); a later
+-- version names the record's first version, through the same position, follows the highest version
+-- of the record, and follows a Superseded one: a withdrawn record takes no later version.
+create or replace function mon.check_security_record_insert(what text, tbl regclass, rec jsonb) returns void
+language plpgsql as $$
+declare
+  entered_through uuid := (rec->>'investment_id')::uuid;
+  company uuid := (rec->>'portfolio_company_id')::uuid;
+  key_of_record uuid := (rec->>'record_key')::uuid;
+  record_version integer := (rec->>'version')::integer;
+  first_position uuid;
+  first_company uuid;
+  first_version integer;
+  last_version integer;
+  last_state mon.security_record_state;
+begin
+  if rec->>'state' <> 'Current' then
+    raise exception 'a % starts Current: it exists once its staged row is promoted', what
+      using errcode = 'P0001';
+  end if;
+  perform mon.check_security_position(entered_through, company);
+  perform mon.check_security_source(rec);
+  if record_version = 1 then
+    return;
+  end if;
+  execute format('select investment_id, portfolio_company_id, version from %s where id = $1', tbl)
+    into first_position, first_company, first_version using key_of_record;
+  if first_version is null then
+    return;
+  end if;
+  if first_version <> 1 then
+    raise exception 'a later version of a % names the first version of its record as its record key', what
+      using errcode = 'P0001';
+  end if;
+  if first_position <> entered_through or first_company <> company then
+    raise exception 'every version of a % is entered through the position of its first version', what
+      using errcode = 'P0001';
+  end if;
+  execute format('select version, state from %s where record_key = $1 order by version desc limit 1', tbl)
+    into last_version, last_state using key_of_record;
+  if last_state = 'Withdrawn' then
+    raise exception 'a withdrawn % takes no later version: it was promoted in error, and a new entry is a new record', what
+      using errcode = 'P0001';
+  end if;
+  if record_version <> last_version + 1 then
+    raise exception 'version % of a % follows version %', last_version + 1, what, last_version
+      using errcode = 'P0001';
+  end if;
+end $$;
+
+-- An update: a Current version changes only by being superseded or withdrawn, which change its state
+-- and withdrawn reason and nothing else; Superseded and Withdrawn are final. Which role takes which
+-- move is the policies'; the owner connection (migrations and the local seed) is held to the same
+-- life.
+create or replace function mon.check_security_record_update(what text, old_rec jsonb, new_rec jsonb) returns void
+language plpgsql as $$
+declare
+  kept constant text[] := array['state', 'withdrawn_reason', 'updated_at', 'updated_by', 'row_version'];
+begin
+  if old_rec->>'state' <> 'Current' then
+    raise exception '% % is % and never changes', what, old_rec->>'id', old_rec->>'state'
+      using errcode = 'P0001';
+  end if;
+  if new_rec->>'state' = 'Current' then
+    raise exception 'a Current % changes only by being superseded or withdrawn; a correction is a new version', what
+      using errcode = 'P0001';
+  end if;
+  if (new_rec - kept) is distinct from (old_rec - kept) then
+    raise exception 'superseding or withdrawing a % changes its state and withdrawn reason and nothing else', what
+      using errcode = 'P0001';
+  end if;
+end $$;
+
+-- A version is superseded only by a later version of the same record, promoted in the same
+-- transaction after it (docs/18 section 24): checked when the transaction commits, as for a class
+-- version below. The trigger's argument names the record in the message.
+create or replace function mon.check_security_record_superseded() returns trigger
+language plpgsql as $$
+declare
+  later boolean;
+begin
+  execute format('select exists (select 1 from %s where record_key = $1 and version > $2)', tg_relid::regclass)
+    into later using new.record_key, new.version;
+  if not later then
+    raise exception '% % is superseded only by a later version of its record, written in the same transaction', tg_argv[0], new.id
+      using errcode = 'P0001';
+  end if;
+  return null;
+end $$;
+
+-- A class a record names is a class entered through the same position.
+create or replace function mon.check_security_class_position(named_class uuid, entered_through uuid, what text) returns void
+language plpgsql as $$
+begin
+  if named_class is not null and exists (
+      select 1 from mon.security_class c where c.id = named_class and c.investment_id <> entered_through) then
+    raise exception '% is a class of the position it is entered through', what using errcode = 'P0001';
+  end if;
+end $$;
+
+----------------------------------------------------------------------------------------------
+-- mon.security_class: the identity of a class, as recorded through one position. Not versioned:
+-- a document that changes a class's type makes a new class and a conversion event. What was
+-- misread, its name or its type, is corrected by the system actor with the row that says so; the
+-- history keeps both, and the next version of its terms says when and why.
 ----------------------------------------------------------------------------------------------
 create table mon.security_class (
   id uuid primary key default gen_random_uuid(),
   investment_id uuid not null references core.investment (id),
   portfolio_company_id uuid not null references core.portfolio_company (id),
-  short_name text not null check (char_length(short_name) between 1 and 80 and short_name = btrim(short_name)),
+  -- The name the record goes by; at most as long as a name of the book.
+  short_name text not null check (char_length(short_name) between 1 and 300 and short_name = btrim(short_name)),
   security_type text not null references core.taxonomy_term (code) check (security_type like 'security_type.%'),
   -- The staged row its first version was promoted from.
   intake_row_id uuid not null unique references stg.intake_row (id),
@@ -220,40 +377,52 @@ create table mon.security_class (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1
 );
-create unique index security_class_name_idx on mon.security_class (investment_id, lower(short_name));
+-- One class of a name per position, as the matching compares names (migration 0055): without
+-- case, spaces and marks.
+create unique index security_class_name_idx on mon.security_class
+  (investment_id, lower(regexp_replace(short_name, '[[:space:][:punct:]]+', '', 'g')));
 call pb.add_standard_columns_trigger('mon.security_class');
 
 create or replace function mon.guard_security_class() returns trigger
 language plpgsql as $$
+declare
+  corrected constant text[] := array['short_name', 'security_type', 'updated_at', 'updated_by', 'row_version'];
 begin
+  if tg_op = 'UPDATE' then
+    if (to_jsonb(new) - corrected) is distinct from (to_jsonb(old) - corrected) then
+      raise exception 'correcting a security class changes its name or its type and nothing else' using errcode = 'P0001';
+    end if;
+    return new;
+  end if;
   perform mon.check_security_position(new.investment_id, new.portfolio_company_id);
-  perform mon.check_security_source(new.intake_row_id, new.investment_id);
+  perform mon.check_security_source(to_jsonb(new));
   return new;
 end $$;
-create trigger guard_class before insert on mon.security_class
+create trigger guard_class before insert or update on mon.security_class
   for each row execute function mon.guard_security_class();
-create trigger no_update before update on mon.security_class
-  for each row execute function pb.reject_mutation();
+create constraint trigger taken_in after insert on mon.security_class
+  deferrable initially deferred for each row execute function mon.check_security_taken_in();
 create trigger no_delete before delete on mon.security_class
   for each row execute function pb.reject_mutation();
 
 ----------------------------------------------------------------------------------------------
--- mon.security_class_version: one row per version of a class's terms. The database checks are
--- structural only (ranges and pairs): which terms a type needs is a staging finding and a
--- not-calculable reason (docs/08 section 15), so a class is recorded with what its documents give.
+-- mon.security_class_version: one row per version of a class's terms, with the terms its source
+-- stated and null for the rest. The database checks are structural only (ranges, and what a row
+-- says against itself): which terms a type needs is a staging finding and a not-calculable reason
+-- (docs/08 section 15), so a class is recorded with what its documents give.
 ----------------------------------------------------------------------------------------------
 create table mon.security_class_version (
   id uuid primary key default gen_random_uuid(),
   class_id uuid not null references mon.security_class (id),
   version integer not null check (version >= 1),
   state mon.security_record_state not null default 'Current',
-  revision_reason text check (char_length(btrim(revision_reason)) between 3 and 500),
+  revision_reason text check (char_length(btrim(revision_reason)) between 1 and 500),
   withdrawn_reason text check (char_length(btrim(withdrawn_reason)) between 3 and 500),
   investment_id uuid not null references core.investment (id),
   portfolio_company_id uuid not null references core.portfolio_company (id),
   -- Identity and economics.
   effective_from date not null,
-  name_in_documents text not null check (char_length(btrim(name_in_documents)) between 1 and 160),
+  name_in_documents text not null check (char_length(btrim(name_in_documents)) between 1 and 300),
   currency char(3) not null default 'USD' check (currency = 'USD'),
   votes_per_share numeric(12,6) check (votes_per_share >= 0),
   votes_as_converted boolean,
@@ -310,7 +479,7 @@ create table mon.security_class_version (
   source_document_id uuid references doc.document (id),
   source_page integer check (source_page >= 1),
   source_locator text check (char_length(source_locator) <= 200),
-  source_note text check (char_length(btrim(source_note)) between 1 and 500),
+  source_note text check (char_length(btrim(source_note)) between 1 and 4000),
   intake_row_id uuid not null unique references stg.intake_row (id),
   extraction_run_id uuid references doc.extraction_run (id),
   prompt_version text,
@@ -332,25 +501,24 @@ create table mon.security_class_version (
     sale_repayment_multiple, sale_conversion_price, valuation_cap, discount_rate])),
   constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
   constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
-  -- The pairs: present exactly together, or never together.
+  -- What a row says against itself. A term that goes with another is allowed without it: the
+  -- other may be on an earlier version, or in no document yet, and the page says it is missing.
   constraint votes_as_converted_or_per_share check (votes_as_converted is not true or votes_per_share is null),
   constraint stated_amount_with_stated_base
-    check ((preference_base is not distinct from 'preference_base.stated_amount') = (preference_stated_amount is not null)),
+    check (preference_stated_amount is null or coalesce(preference_base, 'preference_base.stated_amount') = 'preference_base.stated_amount'),
   constraint cap_multiple_when_capped
-    check ((participation is not distinct from 'participation.capped') = (participation_cap_multiple is not null)),
+    check (participation_cap_multiple is null or coalesce(participation, 'participation.capped') = 'participation.capped'),
   constraint cap_basis_when_capped
-    check ((participation is not distinct from 'participation.capped') = (participation_cap_basis is not null)),
+    check (participation_cap_basis is null or coalesce(participation, 'participation.capped') = 'participation.capped'),
   constraint election_default_with_election
-    check ((dividend_form is not distinct from 'dividend_form.election') = (dividend_election_default is not null)),
+    check (dividend_election_default is null or coalesce(dividend_form, 'dividend_form.election') = 'dividend_form.election'),
   constraint first_compounding_after_accrual_start check (first_compounding_date > accrual_start_date),
   constraint conversion_price_or_ratio check (conversion_price is null or conversion_ratio_stated is null),
   constraint underlying_is_another_class check (underlying_class_id is distinct from class_id),
   constraint document_or_note check (source_document_id is not null or source_note is not null),
   constraint reading_all_or_none
     check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
-  -- Two people (SEC-5.6): the approver neither submitted the row nor corrected it.
-  constraint changed_by_names_people check (array_position(changed_by, null) is null),
-  constraint approver_is_not_maker check (approved_by <> entered_by and not (approved_by = any (changed_by)))
+  constraint changed_by_names_people check (array_position(changed_by, null) is null)
 );
 -- A correction supersedes the Current version of the same effective date; terms from a new date
 -- replace none, and each Current version governs from its own date until the next.
@@ -360,10 +528,9 @@ create index security_class_version_investment_idx on mon.security_class_version
 call pb.add_standard_columns_trigger('mon.security_class_version');
 
 ----------------------------------------------------------------------------------------------
--- The life of a class version (docs/18 section 24). It starts Current, from an approved staged
--- row of its own position, numbered after the versions of its class before it (the first from
--- the staged row its class was made from). A Current version changes only by being superseded or
--- withdrawn, which change its state and withdrawn reason and nothing else; Superseded and
+-- The life of a class version (docs/18 section 24). It starts Current, from a staged row of its
+-- own position, numbered after the versions of its class before it (the first from the staged row
+-- its class was made from). A Current version changes only by being superseded or withdrawn, which change its state and withdrawn reason and nothing else; Superseded and
 -- Withdrawn are final. Which role takes which move is the policies' below; the owner connection
 -- (migrations and the local seed) is held to the same life.
 ----------------------------------------------------------------------------------------------
@@ -382,7 +549,7 @@ begin
         using errcode = 'P0001';
     end if;
     perform mon.check_security_position(new.investment_id, new.portfolio_company_id);
-    perform mon.check_security_source(new.intake_row_id, new.investment_id);
+    perform mon.check_security_source(to_jsonb(new));
     select c.investment_id, c.portfolio_company_id, c.intake_row_id into class_position, class_company, class_row
     from mon.security_class c where c.id = new.class_id;
     if found then
@@ -422,6 +589,8 @@ begin
 end $$;
 create trigger guard_class_version before insert or update on mon.security_class_version
   for each row execute function mon.guard_security_class_version();
+create constraint trigger taken_in after insert on mon.security_class_version
+  deferrable initially deferred for each row execute function mon.check_security_taken_in();
 create trigger no_delete before delete on mon.security_class_version
   for each row execute function pb.reject_mutation();
 
@@ -444,57 +613,82 @@ create constraint trigger superseded_by_later_version after update on mon.securi
   execute function mon.check_class_version_superseded();
 
 ----------------------------------------------------------------------------------------------
--- mon.security_right: the itemized rights of one class version, written with it and immutable
--- with it. The rights a class carries under the company's articles or shareholders' agreement
--- live here; the terms of our own agreements stay in deal.legal_term.
+-- mon.security_right: one right of a class, as its document gives it, one row per version. The
+-- rights a class carries under the company's articles or shareholders' agreement live here; the
+-- terms of our own agreements stay in deal.legal_term. A right is a record of its class and not
+-- of a version of its terms: it says nothing of a date, and new terms leave it in force.
 ----------------------------------------------------------------------------------------------
 create table mon.security_right (
   id uuid primary key default gen_random_uuid(),
-  class_version_id uuid not null references mon.security_class_version (id),
+  -- The id of the record's first version: a correction keeps it.
+  record_key uuid not null references mon.security_right (id),
+  version integer not null check (version >= 1),
+  state mon.security_record_state not null default 'Current',
+  revision_reason text check (char_length(btrim(revision_reason)) between 1 and 500),
+  withdrawn_reason text check (char_length(btrim(withdrawn_reason)) between 3 and 500),
   investment_id uuid not null references core.investment (id),
   portfolio_company_id uuid not null references core.portfolio_company (id),
+  -- A class entered through the same position (the guard below).
+  security_class_id uuid not null references mon.security_class (id),
   right_type text not null references core.taxonomy_term (code) check (right_type like 'right_type.%'),
-  -- Plain words; a quotation inside is 150 characters at most (a staging rule).
-  summary text not null check (char_length(btrim(summary)) between 3 and 500),
-  -- Whether the right changes who gets what in a sale of the company today.
-  affects_waterfall boolean not null,
+  -- The right in plain words; a quotation inside is 150 characters at most (a staging rule).
+  summary text not null check (char_length(btrim(summary)) between 1 and 4000),
+  -- Whether the right changes who gets what in a sale of the company today; null while nobody
+  -- has said, which stops the waterfall as a yes does.
+  affects_waterfall boolean,
+  -- Where it was read (SEC-9.4), the staged row it was promoted from, and the reading of a term
+  -- document when it came from one.
+  source_document_id uuid references doc.document (id),
   source_page integer check (source_page >= 1),
   source_locator text check (char_length(source_locator) <= 200),
-  sort_order smallint not null,
+  source_note text check (char_length(btrim(source_note)) between 1 and 4000),
+  intake_row_id uuid not null unique references stg.intake_row (id),
+  extraction_run_id uuid references doc.extraction_run (id),
+  prompt_version text,
+  model_id text,
+  -- Who submitted the staged row, everyone who corrected it, in order, and who approved it.
+  entered_by uuid not null references core.app_user (id),
+  changed_by uuid[] not null default '{}',
+  approved_by uuid not null references core.app_user (id),
+  approved_at timestamptz not null,
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
-  unique (class_version_id, sort_order)
+  unique (record_key, version),
+  constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
+  constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
+  constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
+  constraint document_or_note check (source_document_id is not null or source_note is not null),
+  constraint reading_all_or_none
+    check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
+  constraint changed_by_names_people check (array_position(changed_by, null) is null)
 );
+create unique index security_right_current_record_idx on mon.security_right (record_key) where state = 'Current';
 create index security_right_investment_idx on mon.security_right (investment_id);
+create index security_right_class_idx on mon.security_right (security_class_id);
 call pb.add_standard_columns_trigger('mon.security_right');
 
 create or replace function mon.guard_security_right() returns trigger
 language plpgsql as $$
-declare
-  version_state mon.security_record_state;
-  version_position uuid;
-  version_company uuid;
 begin
-  select v.state, v.investment_id, v.portfolio_company_id into version_state, version_position, version_company
-  from mon.security_class_version v where v.id = new.class_version_id;
-  if not found then
+  if tg_op = 'UPDATE' then
+    perform mon.check_security_record_update('right', to_jsonb(old), to_jsonb(new));
     return new;
   end if;
-  if version_position <> new.investment_id or version_company <> new.portfolio_company_id then
-    raise exception 'a right is entered through the position of its class version' using errcode = 'P0001';
-  end if;
-  if version_state <> 'Current' then
-    raise exception 'a right is written with a Current class version, not a % one', version_state using errcode = 'P0001';
-  end if;
+  perform mon.check_security_record_insert('right', tg_relid::regclass, to_jsonb(new));
+  perform mon.check_security_class_position(new.security_class_id, new.investment_id, 'the class of a right');
   return new;
 end $$;
-create trigger guard_right before insert on mon.security_right
+create trigger guard_right before insert or update on mon.security_right
   for each row execute function mon.guard_security_right();
-create trigger no_update before update on mon.security_right
-  for each row execute function pb.reject_mutation();
 create trigger no_delete before delete on mon.security_right
   for each row execute function pb.reject_mutation();
+create constraint trigger superseded_by_later_version after update on mon.security_right
+  deferrable initially deferred
+  for each row when (new.state = 'Superseded' and old.state <> 'Superseded')
+  execute function mon.check_security_record_superseded('right');
+create constraint trigger taken_in after insert on mon.security_right
+  deferrable initially deferred for each row execute function mon.check_security_taken_in();
 
 ----------------------------------------------------------------------------------------------
 -- History, grants and policies.
@@ -503,10 +697,12 @@ call audit.add_history('mon.security_class');
 call audit.add_history('mon.security_class_version');
 call audit.add_history('mon.security_right');
 
--- Exactly what the policies allow: records are inserted whole and never deleted; a class and a
--- right never change, and a version takes only the columns of its two moves.
+-- Exactly what the policies allow: records are inserted whole and never deleted; a class takes a
+-- corrected name or type, and a version of its terms or of a right only the columns of its two
+-- moves.
 grant select, insert on mon.security_class, mon.security_class_version, mon.security_right to pb_app;
-grant update (state, withdrawn_reason) on mon.security_class_version to pb_app;
+grant update (short_name, security_type) on mon.security_class to pb_app;
+grant update (state, withdrawn_reason) on mon.security_class_version, mon.security_right to pb_app;
 
 alter table mon.security_class enable row level security;
 alter table mon.security_class force row level security;
@@ -523,6 +719,9 @@ create policy read_working_roles on mon.security_class for select to pb_app
   using (pb.has_any_role(array['operations', 'deal_team', 'approver', 'auditor', 'service'])
     and pb.investment_visible(investment_id));
 create policy insert_service on mon.security_class for insert to pb_app
+  with check (pb.has_role('service') and pb.investment_visible(investment_id));
+create policy correct_service on mon.security_class for update to pb_app
+  using (pb.has_role('service') and pb.investment_visible(investment_id))
   with check (pb.has_role('service') and pb.investment_visible(investment_id));
 
 create policy read_working_roles on mon.security_class_version for select to pb_app
@@ -544,6 +743,12 @@ create policy read_working_roles on mon.security_right for select to pb_app
     and pb.investment_visible(investment_id));
 create policy insert_service on mon.security_right for insert to pb_app
   with check (pb.has_role('service') and pb.investment_visible(investment_id));
+create policy supersede_service on mon.security_right for update to pb_app
+  using (pb.has_role('service') and pb.investment_visible(investment_id))
+  with check (pb.has_role('service') and pb.investment_visible(investment_id) and state = 'Superseded');
+create policy withdraw_approver on mon.security_right for update to pb_app
+  using (pb.has_role('approver') and pb.investment_visible(investment_id))
+  with check (pb.has_role('approver') and pb.investment_visible(investment_id) and state = 'Withdrawn');
 
 -- The history is no wider than the table (the pattern of migration 0027): the three roles that
 -- read history, inside the wall of the position each image names.

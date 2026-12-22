@@ -107,6 +107,56 @@ export const securityTerms = z.object({
 });
 export type SecurityTerms = z.infer<typeof securityTerms>;
 
+/**
+ * Why a term that no record states is known all the same: the record's other words settle it by a
+ * written rule (docs/08 section 15, "What the words of a record settle"). Nothing else is ever
+ * read in place of a term that was not given.
+ */
+export const SETTLED_BY = [
+  /** The dividend accrues to the preference, so what has accrued is paid with it. */
+  'accrues_to_the_preference',
+  /** The preference is on the issue price and what has accrued. */
+  'preference_holds_accrued',
+  /** The dividend does not carry forward, so none is owed. */
+  'not_cumulative',
+  /** A class with a conversion price, a ratio or a class to convert into converts. */
+  'has_conversion_terms',
+  /** The one class of common on record. */
+  'one_common_class',
+  /** A conversion price divides the issue price, or the stated amount a preference is on. */
+  'price_divides_the_issue_price',
+  'price_divides_the_stated_amount',
+  /** The preference of a note is what it is repaid in a sale; its conversion price is the one of a sale. */
+  'note_repaid_at_its_preference',
+  'note_converts_at_its_price',
+  /** The one class with a claim comes first, for no other does. */
+  'only_claim',
+  /** The exercise price of a profits interest is what a share is paid before it takes anything. */
+  'threshold_as_exercise_price',
+] as const;
+export type SettledBy = (typeof SETTLED_BY)[number];
+export const settledTerm = z.object({
+  term: securityTerms.keyof(),
+  by: z.enum(SETTLED_BY),
+});
+export type SettledTerm = z.infer<typeof settledTerm>;
+
+/**
+ * Whether the classes on record, with their counts, are the whole company: what ownership and a
+ * sale need beside the terms (rules 15.6 to 15.9).
+ */
+export const companyClasses = z.object({
+  /** True while a person's word that these are all the classes holds: none was added since. */
+  complete: z.boolean(),
+  /** The latest word on it, with who gave it and when; null when nobody has. */
+  said: z.object({ complete: z.boolean(), by: person, at: z.string() }).nullable(),
+  /** The classes added since that word. */
+  addedSince: z.array(uuid),
+  /** The classes in effect on the date whose shares outstanding are not on record by then. */
+  withoutCount: z.array(uuid),
+});
+export type CompanyClasses = z.infer<typeof companyClasses>;
+
 /** What the records of a stack leave out of a waterfall, a curve or a mark, beside the answer. */
 const stackNotes = {
   /** The date of the Current table rolled to the date; null when none is on or before it. */
@@ -252,8 +302,9 @@ const purchasePrice = z.object({
   movementDate: isoDate,
   heldVia: z.string(),
   shares: figure,
-  cost: figure,
-  pricePaid: figure,
+  /** Null when the source does not say what the shares cost. */
+  cost: maybe,
+  pricePaid: maybe,
   splitFactor: maybe,
   restatedShares: maybe,
   restatedPrice: maybe,
@@ -289,22 +340,57 @@ export const holdingMovementRead = z.object({
   movementKind: z.string(),
   heldVia: z.string(),
   shares: decimalString,
-  cost: decimalString,
+  /** Null when the source does not say what the shares cost. */
+  cost: maybe,
   cashFlowId: uuid.nullable(),
   capitalEventKey: uuid.nullable(),
   source: recordSource,
 });
 export type HoldingMovementRead = z.infer<typeof holdingMovementRead>;
 
+/**
+ * A Current right of a class, in plain words (D3). It is a record of its own: a change to it leaves
+ * the terms of its class as they are (decision 0041, D21).
+ */
+export const securityRight = z.object({
+  id: uuid,
+  version: z.number().int(),
+  /** The tag a change sends back as If-Match (docs/17 section 3). */
+  rowVersion: z.number().int(),
+  rightType: z.string(),
+  summary: z.string(),
+  /**
+   * Whether it changes who gets what in a sale of the company: then the terms alone do not say what
+   * is paid. Null when nobody has said, and then it is read as one that does.
+   */
+  affectsWaterfall: z.boolean().nullable(),
+  source: recordSource,
+});
+export type SecurityRight = z.infer<typeof securityRight>;
+
 /** One class recorded through the position, with our holding of it and its figures on the date. */
 export const securityHolding = z.object({
   classId: uuid,
   shortName: z.string(),
   securityType: z.string(),
-  /** The Current version in effect on the date, with its terms; null when none is in effect yet. */
+  /** The Current version in effect on the date; null when none is in effect yet. */
   versionId: uuid.nullable(),
   version: z.number().int().nullable(),
+  /**
+   * The terms in effect on the date: what the version states, else what an earlier one stated, for
+   * a term a version leaves out is as it was. Null is a term nobody gave.
+   */
   terms: securityTerms.nullable(),
+  /** The version each term was stated in, by term; one that is given and not here is settled. */
+  statedIn: z.record(z.string(), uuid),
+  /** The terms no record states and its other words settle, each with why. */
+  settled: z.array(settledTerm),
+  /** The Current rights of the class, whatever the date. */
+  rights: z.array(securityRight),
+  /** All shares of the class on the date, and the day they were counted; null with no count by then. */
+  count: z.object({ outstanding: figure, countedOn: isoDate }).nullable(),
+  /** Our part of the class: our shares over all of them. */
+  ourPart: maybe,
   /** Rule 15.5: our shares held directly, the vehicle's shares, and our part of them. */
   holding: z.object({ direct: figure, viaVehicle: figure, lookThrough: maybe, held: maybe }),
   /** Rule 15.1, for a preferred class: the preference a share, its accreted amount and what has accrued. */
@@ -340,13 +426,16 @@ export const securityHolding = z.object({
       ours: maybe,
     })
     .nullable(),
-  /** Rule 15.10: each purchase, our shares and their cost, and the average cost of a share held. */
+  /**
+   * Rule 15.10: each purchase, our shares and their cost, and the average cost of a share held.
+   * `cost_not_recorded` when a change to our shares does not say what it cost.
+   */
   cost: z.object({
     purchases: z.array(purchasePrice),
     held: maybe,
     cost: maybe,
     averageCost: maybe,
-    reason: z.enum(COST_REASONS).nullable(),
+    reason: z.enum([...COST_REASONS, 'cost_not_recorded']).nullable(),
     missing: z.array(recordLacking),
   }),
   /**
@@ -367,7 +456,7 @@ export const securityHolding = z.object({
   /** Rule 15.10: the value of a share at the mark over the average cost of a share held. */
   valueToCost: maybe,
   /** 15.10's own reasons first (`no_cost` among them), then the mark's, as the rule orders them. */
-  valueToCostReason: z.enum([...MARK_REASONS, 'no_cost']).nullable(),
+  valueToCostReason: z.enum([...MARK_REASONS, 'no_cost', 'cost_not_recorded']).nullable(),
 });
 export type SecurityHolding = z.infer<typeof securityHolding>;
 
@@ -414,6 +503,7 @@ export const positionSecurities = z.object({
     endless: z.boolean(),
     reason: z.enum(MARK_REASONS).nullable(),
   }),
+  company: companyClasses,
   classes: z.array(securityHolding),
   calcVersion: z.string(),
 });
@@ -495,6 +585,27 @@ export const capitalStructure = z.object({
     oursReason: z.enum(['no_vehicle_share']).nullable(),
     reason: z.enum(WATERFALL_REASONS).nullable(),
   }),
+  company: companyClasses,
+  /**
+   * The rights that change who is paid what, or of which nobody has said: no rule models one, so
+   * each stops every waterfall of the answer, unless the answer was asked for on the terms alone.
+   */
+  rights: z.object({ leftOut: z.boolean(), changing: z.array(uuid) }),
+  /**
+   * A sale of the company on the date: the value asked for, else where a look starts (the reported
+   * company value, or without one the value the mark implies), what each class is paid there with
+   * everything accrued to the date, and what we receive over what our shares cost.
+   */
+  sale: z.object({
+    value: maybe,
+    /** Where the value comes from; null when there is none to start from. */
+    from: z.enum(['asked', 'reported', 'mark']).nullable(),
+    waterfall: waterfallAllocation.nullable(),
+    cost: maybe,
+    multiple: maybe,
+    /** Why there is no multiple beside a waterfall that is there. */
+    multipleReason: z.enum(['no_cost', 'cost_not_recorded', 'no_vehicle_share']).nullable(),
+  }),
   /** The latest approved quarter on or before the date, never an entry snapshot, and the waterfall at its value. */
   reported: z.object({
     periodEnd: isoDate.nullable(),
@@ -519,19 +630,8 @@ export const capitalStructure = z.object({
 });
 export type CapitalStructure = z.infer<typeof capitalStructure>;
 
-/** A right of a class version, in plain words with its page (D3). */
-export const securityRight = z.object({
-  id: uuid,
-  rightType: z.string(),
-  summary: z.string(),
-  /** Whether it changes who gets what in a sale of the company today: then no waterfall is given. */
-  affectsWaterfall: z.boolean(),
-  sourcePage: z.number().int().nullable(),
-  sourceLocator: z.string().nullable(),
-});
-
-/** One version of a class's terms: its terms, rights and source, and who entered, changed and approved it, when and why. */
-export const securityClassVersionRead = z.object({
+/** What every version of a securities record says of itself: its state, and who entered, changed and approved it, when and why. */
+const versionLine = {
   id: uuid,
   version: z.number().int(),
   /** The record's row version, the tag a change sends back as If-Match (docs/17 section 3). */
@@ -539,22 +639,58 @@ export const securityClassVersionRead = z.object({
   state: z.enum(['Current', 'Superseded', 'Withdrawn']),
   revisionReason: z.string().nullable(),
   withdrawnReason: z.string().nullable(),
-  terms: securityTerms,
-  rights: z.array(securityRight),
-  /** Where the terms were read: the document and page, and the intake row and reading that brought them. */
+  /** Where it was read: the document and page, and the intake row and reading that brought it. */
   source: recordSource,
   enteredBy: person,
   changedBy: z.array(person),
   approvedBy: person,
   approvedAt: z.string(),
+};
+
+/** One version of a class's terms, as that version states them. */
+export const securityClassVersionRead = z.object({ ...versionLine, terms: securityTerms });
+
+/** One version of a right of a class; the versions of one right share its key. */
+export const securityRightVersionRead = z.object({
+  ...versionLine,
+  recordKey: uuid,
+  rightType: z.string(),
+  summary: z.string(),
+  affectsWaterfall: z.boolean().nullable(),
 });
 
-/** GET /security-classes/{id}: every version of a class, oldest first. */
+/** GET /security-classes/{id}: every version of a class and of its rights, oldest first. */
 export const securityClassRead = z.object({
   id: uuid,
   investmentId: uuid,
   shortName: z.string(),
   securityType: z.string(),
   versions: z.array(securityClassVersionRead),
+  rights: z.array(securityRightVersionRead),
 });
 export type SecurityClassRead = z.infer<typeof securityClassRead>;
+
+/**
+ * The date a capital structure is read on, the company value to see a sale at (the reported one when
+ * none is asked for), and whether to leave out the rights that change who is paid what.
+ */
+export const capitalStructureQuery = z
+  .object({
+    asOf: isoDate.optional(),
+    /** Dollars, cents at most, below a quadrillion. */
+    value: z
+      .string()
+      .regex(/^\d{1,15}(\.\d{1,2})?$/)
+      .optional(),
+    withoutRights: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
+
+/**
+ * A person's word on whether the classes on record are all the company has. It names the classes
+ * they saw, so a class added since is never covered by it.
+ */
+export const classListBody = z
+  .object({ complete: z.boolean(), classIds: z.array(uuid).min(1).max(200) })
+  .strict();
+export type ClassListBody = z.infer<typeof classListBody>;

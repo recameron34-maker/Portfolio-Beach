@@ -32,6 +32,8 @@ describe('what an audit event says was done', () => {
     ['quarterly_performance.promote', 'Company quarter added'],
     ['fund.create', 'Sponsor fund added'],
     ['company.keep_name', 'Company: another name for it kept'],
+    ['investment.securities.read', 'Securities of an investment opened'],
+    ['security_class_list.record', 'Said whether all the classes of a company are on record'],
   ])('%s: %s', (action, words) => {
     expect(whatWasDone(action)).toBe(words);
   });
@@ -77,6 +79,17 @@ describe('what an audit event says of a change', () => {
         ],
       }),
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
+  });
+});
+
+describe('what an event says of a yes and a no', () => {
+  it('says the word and not the value, also for a fact no form has', () => {
+    expect(
+      changeLines({
+        entity: 'mon.class_list_statement',
+        changes: [{ field: 'allClassesOnRecord', before: 'true', after: 'false' }],
+      }),
+    ).toEqual(['All classes on record: No, was Yes']);
   });
 });
 

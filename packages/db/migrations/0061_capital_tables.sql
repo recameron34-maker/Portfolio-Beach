@@ -6,20 +6,24 @@
 -- between two tables, one row per version. Nothing derived is stored: the roll-forward, the
 -- tie-out and the waterfall read the Current rows at read time.
 --
--- Every row carries the position it was entered through (investment_id, the wall: D21) and that
--- position's company, and a version comes from an approved staged row of a securities intake of its
--- own position, as for the records of migration 0060. A record keeps one key across its versions
--- (record_key, the id of its first version). It starts Current; a correction is the record's next
--- version, which supersedes the Current one in the same transaction; an approver withdraws one
--- promoted in error, with a reason. Superseded and Withdrawn are final, a Current version changes
--- only by those two moves, and nothing is deleted (SEC-9.2, SEC-9.3). Every version names its
--- document or a note (SEC-9.4). Holder groups are counts only: no column names another holder
--- (SEC-6.4).
+-- A table counts the classes its source counts: a capitalization table every class, a row of the
+-- book the one class it is about (decision 0041, D21). So several tables of a position may be
+-- Current for one date, each class counted by one of them, and they are read as one table.
 --
--- Two refusals of docs/18 section 24 come with these tables: a table that a later Current table of
--- its position was tied to is not withdrawn, and neither is the Current version of a class that a
--- Current table names (a new version corrects it; migration 0062 adds the holdings to what names a
--- class).
+-- Every row carries the position it was entered through (investment_id, the wall: D21) and that
+-- position's company, and a version comes from a staged row about its own position and lives as the
+-- rights of migration 0060 do (mon.check_security_record_insert and the two beside it). A record
+-- keeps one key across its versions (record_key, the id of its first version). It starts Current; a
+-- correction is the record's next version, which supersedes the Current one in the same
+-- transaction; an approver withdraws one promoted in error, with a reason. Superseded and Withdrawn
+-- are final, a Current version changes only by those two moves, and nothing is deleted (SEC-9.2,
+-- SEC-9.3). Every version names its document or a note (SEC-9.4). Holder groups are counts only: no
+-- column names another holder (SEC-6.4).
+--
+-- Two refusals of docs/18 section 24 come with these tables: a table is not withdrawn while a
+-- later Current table counts one of its classes, for that one was tied to it, and neither is the
+-- Current version of a class that a Current table or a Current right names (a new version corrects
+-- it; migration 0062 adds the holdings to what names a class).
 --
 -- Access as in migration 0060 (SEC-5.1, SEC-5.3, SEC-5.4): operations, the deal team, approvers,
 -- auditors and the system actor read a row inside the wall of its position; a viewer, investor
@@ -33,122 +37,15 @@
 -- check only); drop the trigger keep_class_in_use on
 -- mon.security_class_version; drop mon.capital_event, mon.capital_table_line and mon.capital_table
 -- with their history tables; drop the functions mon.keep_class_in_use, mon.security_class_named_by,
--- mon.guard_capital_event, mon.guard_capital_table_line, mon.keep_tied_table, mon.guard_capital_table,
--- mon.check_security_record_superseded, mon.check_security_class_position,
--- mon.check_security_record_update and mon.check_security_record_insert.
+-- mon.guard_capital_event, mon.guard_capital_table_line, mon.keep_tied_table and
+-- mon.guard_capital_table.
 
 ----------------------------------------------------------------------------------------------
--- The life of a versioned securities record other than a class version (docs/18 section 24),
--- shared by the tables here and by the holdings and vehicle shares of migration 0062. Like the
--- checks of migration 0060, they read under the caller's own row-level security: a row the
--- caller cannot read is passed over and left to the policies, which refuse the write, and a row
--- that does not exist to the foreign key.
-----------------------------------------------------------------------------------------------
--- An insert: the record starts Current, through a position of company securities and from an
--- approved staged row of that position. Version 1 is its own record key (a table check); a later
--- version names the record's first version, through the same position, follows the highest version
--- of the record, and follows a Superseded one: a withdrawn record takes no later version.
-create or replace function mon.check_security_record_insert(what text, tbl regclass, rec jsonb) returns void
-language plpgsql as $$
-declare
-  entered_through uuid := (rec->>'investment_id')::uuid;
-  company uuid := (rec->>'portfolio_company_id')::uuid;
-  key_of_record uuid := (rec->>'record_key')::uuid;
-  record_version integer := (rec->>'version')::integer;
-  first_position uuid;
-  first_company uuid;
-  first_version integer;
-  last_version integer;
-  last_state mon.security_record_state;
-begin
-  if rec->>'state' <> 'Current' then
-    raise exception 'a % starts Current: it exists once its staged row is promoted', what
-      using errcode = 'P0001';
-  end if;
-  perform mon.check_security_position(entered_through, company);
-  perform mon.check_security_source((rec->>'intake_row_id')::uuid, entered_through);
-  if record_version = 1 then
-    return;
-  end if;
-  execute format('select investment_id, portfolio_company_id, version from %s where id = $1', tbl)
-    into first_position, first_company, first_version using key_of_record;
-  if first_version is null then
-    return;
-  end if;
-  if first_version <> 1 then
-    raise exception 'a later version of a % names the first version of its record as its record key', what
-      using errcode = 'P0001';
-  end if;
-  if first_position <> entered_through or first_company <> company then
-    raise exception 'every version of a % is entered through the position of its first version', what
-      using errcode = 'P0001';
-  end if;
-  execute format('select version, state from %s where record_key = $1 order by version desc limit 1', tbl)
-    into last_version, last_state using key_of_record;
-  if last_state = 'Withdrawn' then
-    raise exception 'a withdrawn % takes no later version: it was promoted in error, and a new entry is a new record', what
-      using errcode = 'P0001';
-  end if;
-  if record_version <> last_version + 1 then
-    raise exception 'version % of a % follows version %', last_version + 1, what, last_version
-      using errcode = 'P0001';
-  end if;
-end $$;
-
--- An update: a Current version changes only by being superseded or withdrawn, which change its state
--- and withdrawn reason and nothing else; Superseded and Withdrawn are final. Which role takes which
--- move is the policies'; the owner connection (migrations and the local seed) is held to the same
--- life.
-create or replace function mon.check_security_record_update(what text, old_rec jsonb, new_rec jsonb) returns void
-language plpgsql as $$
-declare
-  kept constant text[] := array['state', 'withdrawn_reason', 'updated_at', 'updated_by', 'row_version'];
-begin
-  if old_rec->>'state' <> 'Current' then
-    raise exception '% % is % and never changes', what, old_rec->>'id', old_rec->>'state'
-      using errcode = 'P0001';
-  end if;
-  if new_rec->>'state' = 'Current' then
-    raise exception 'a Current % changes only by being superseded or withdrawn; a correction is a new version', what
-      using errcode = 'P0001';
-  end if;
-  if (new_rec - kept) is distinct from (old_rec - kept) then
-    raise exception 'superseding or withdrawing a % changes its state and withdrawn reason and nothing else', what
-      using errcode = 'P0001';
-  end if;
-end $$;
-
--- A version is superseded only by a later version of the same record, promoted in the same
--- transaction after it (docs/18 section 24): checked when the transaction commits, as for a class
--- version in migration 0060. The trigger's argument names the record in the message.
-create or replace function mon.check_security_record_superseded() returns trigger
-language plpgsql as $$
-declare
-  later boolean;
-begin
-  execute format('select exists (select 1 from %s where record_key = $1 and version > $2)', tg_relid::regclass)
-    into later using new.record_key, new.version;
-  if not later then
-    raise exception '% % is superseded only by a later version of its record, written in the same transaction', tg_argv[0], new.id
-      using errcode = 'P0001';
-  end if;
-  return null;
-end $$;
-
--- A class a record names is a class entered through the same position.
-create or replace function mon.check_security_class_position(named_class uuid, entered_through uuid, what text) returns void
-language plpgsql as $$
-begin
-  if named_class is not null and exists (
-      select 1 from mon.security_class c where c.id = named_class and c.investment_id <> entered_through) then
-    raise exception '% is a class of the position it is entered through', what using errcode = 'P0001';
-  end if;
-end $$;
-
-----------------------------------------------------------------------------------------------
--- mon.capital_table: the company's share counts on a date (docs/08 rule 15.5). Only a complete
--- table feeds the waterfall (rule 15.7); a new table must tie to the one before it, rolled forward
--- by the events between (a staging finding, rule 15.5).
+-- mon.capital_table: the company's share counts on a date (docs/08 rule 15.5), of every class or
+-- of the ones its source counts. The waterfall needs every class counted (rule 15.7): by a table
+-- said to be complete, or by tables whose classes a person said are all there are (migration
+-- 0062). A new table must tie to the one before it, rolled forward by the events between (a
+-- staging finding, rule 15.5).
 ----------------------------------------------------------------------------------------------
 create table mon.capital_table (
   id uuid primary key default gen_random_uuid(),
@@ -156,12 +53,12 @@ create table mon.capital_table (
   record_key uuid not null references mon.capital_table (id),
   version integer not null check (version >= 1),
   state mon.security_record_state not null default 'Current',
-  revision_reason text check (char_length(btrim(revision_reason)) between 3 and 500),
+  revision_reason text check (char_length(btrim(revision_reason)) between 1 and 500),
   withdrawn_reason text check (char_length(btrim(withdrawn_reason)) between 3 and 500),
   investment_id uuid not null references core.investment (id),
   portfolio_company_id uuid not null references core.portfolio_company (id),
   as_of_date date not null,
-  -- Whether the table lists every class the company has (only a complete one feeds the waterfall).
+  -- Whether its source lists every class the company has.
   is_complete boolean not null,
   -- The unissued option pool on the date.
   reserved_unissued_options numeric(24,8) check (reserved_unissued_options >= 0),
@@ -170,7 +67,7 @@ create table mon.capital_table (
   source_document_id uuid references doc.document (id),
   source_page integer check (source_page >= 1),
   source_locator text check (char_length(source_locator) <= 200),
-  source_note text check (char_length(btrim(source_note)) between 1 and 500),
+  source_note text check (char_length(btrim(source_note)) between 1 and 4000),
   intake_row_id uuid not null unique references stg.intake_row (id),
   extraction_run_id uuid references doc.extraction_run (id),
   prompt_version text,
@@ -192,13 +89,11 @@ create table mon.capital_table (
   constraint document_or_note check (source_document_id is not null or source_note is not null),
   constraint reading_all_or_none
     check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
-  -- Two people (SEC-5.6): the approver neither submitted the row nor corrected it.
-  constraint changed_by_names_people check (array_position(changed_by, null) is null),
-  constraint approver_is_not_maker check (approved_by <> entered_by and not (approved_by = any (changed_by)))
+  constraint changed_by_names_people check (array_position(changed_by, null) is null)
 );
--- One Current version per record, and one Current table per position and date.
+-- One Current version per record. A class is counted once on a date (the guard of the lines).
 create unique index capital_table_current_record_idx on mon.capital_table (record_key) where state = 'Current';
-create unique index capital_table_current_date_idx on mon.capital_table (investment_id, as_of_date)
+create index capital_table_current_date_idx on mon.capital_table (investment_id, as_of_date)
   where state = 'Current';
 call pb.add_standard_columns_trigger('mon.capital_table');
 
@@ -215,17 +110,21 @@ end $$;
 create trigger guard_table before insert or update on mon.capital_table
   for each row execute function mon.guard_capital_table();
 
--- Staging a table rolls the Current table before it forward and ties to it (rule 15.5), so a table
--- with a later Current table of its position is the base of that tie: it is not withdrawn, and a
--- new version corrects it. Checked once the row is written, so the policies refuse a role that may
--- not withdraw before this does; read under the caller's own policies, like every check here.
+-- Staging a table rolls the Current counts before it forward and ties to them (rule 15.5), so a
+-- table is the base of that tie for a later Current table that counts one of its classes: it is
+-- not withdrawn, and a new version corrects it. Checked once the row is written, so the policies
+-- refuse a role that may not withdraw before this does; read under the caller's own policies, like
+-- every check here.
 create or replace function mon.keep_tied_table() returns trigger
 language plpgsql as $$
 begin
   if exists (
       select 1 from mon.capital_table t
+        join mon.capital_table_line l on l.capital_table_id = t.id
+        join mon.capital_table_line of_old
+          on of_old.capital_table_id = old.id and of_old.security_class_id = l.security_class_id
       where t.investment_id = old.investment_id and t.state = 'Current' and t.as_of_date > old.as_of_date) then
-    raise exception 'capitalization table % is not withdrawn: a later Current table of its position was tied to it, and a new version corrects it', old.id
+    raise exception 'capitalization table % is not withdrawn: a later Current table that counts a class of it was tied to it, and a new version corrects it', old.id
       using errcode = 'P0001';
   end if;
   return null;
@@ -233,6 +132,8 @@ end $$;
 create trigger keep_tied_table after update on mon.capital_table
   for each row when (old.state = 'Current' and new.state = 'Withdrawn')
   execute function mon.keep_tied_table();
+create constraint trigger taken_in after insert on mon.capital_table
+  deferrable initially deferred for each row execute function mon.check_security_taken_in();
 create trigger no_delete before delete on mon.capital_table
   for each row execute function pb.reject_mutation();
 create constraint trigger superseded_by_later_version after update on mon.capital_table
@@ -280,8 +181,10 @@ declare
   table_state mon.security_record_state;
   table_position uuid;
   table_company uuid;
+  table_date date;
 begin
-  select t.state, t.investment_id, t.portfolio_company_id into table_state, table_position, table_company
+  select t.state, t.investment_id, t.portfolio_company_id, t.as_of_date
+    into table_state, table_position, table_company, table_date
   from mon.capital_table t where t.id = new.capital_table_id;
   if found then
     if table_position <> new.investment_id or table_company <> new.portfolio_company_id then
@@ -289,6 +192,13 @@ begin
     end if;
     if table_state <> 'Current' then
       raise exception 'a line is written with a Current capitalization table, not a % one', table_state
+        using errcode = 'P0001';
+    end if;
+    if exists (
+        select 1 from mon.capital_table_line l join mon.capital_table t on t.id = l.capital_table_id
+        where l.security_class_id = new.security_class_id and t.id <> new.capital_table_id
+          and t.state = 'Current' and t.as_of_date = table_date) then
+      raise exception 'a class is counted by one Current capitalization table of a date, and a new version corrects its count'
         using errcode = 'P0001';
     end if;
   end if;
@@ -312,7 +222,7 @@ create table mon.capital_event (
   record_key uuid not null references mon.capital_event (id),
   version integer not null check (version >= 1),
   state mon.security_record_state not null default 'Current',
-  revision_reason text check (char_length(btrim(revision_reason)) between 3 and 500),
+  revision_reason text check (char_length(btrim(revision_reason)) between 1 and 500),
   withdrawn_reason text check (char_length(btrim(withdrawn_reason)) between 3 and 500),
   investment_id uuid not null references core.investment (id),
   portfolio_company_id uuid not null references core.portfolio_company (id),
@@ -347,7 +257,7 @@ create table mon.capital_event (
   source_document_id uuid references doc.document (id),
   source_page integer check (source_page >= 1),
   source_locator text check (char_length(source_locator) <= 200),
-  source_note text check (char_length(btrim(source_note)) between 1 and 500),
+  source_note text check (char_length(btrim(source_note)) between 1 and 4000),
   intake_row_id uuid not null unique references stg.intake_row (id),
   extraction_run_id uuid references doc.extraction_run (id),
   prompt_version text,
@@ -378,9 +288,7 @@ create table mon.capital_event (
   constraint document_or_note check (source_document_id is not null or source_note is not null),
   constraint reading_all_or_none
     check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
-  -- Two people (SEC-5.6): the approver neither submitted the row nor corrected it.
-  constraint changed_by_names_people check (array_position(changed_by, null) is null),
-  constraint approver_is_not_maker check (approved_by <> entered_by and not (approved_by = any (changed_by)))
+  constraint changed_by_names_people check (array_position(changed_by, null) is null)
 );
 create unique index capital_event_current_record_idx on mon.capital_event (record_key) where state = 'Current';
 create index capital_event_investment_idx on mon.capital_event (investment_id, event_date);
@@ -411,6 +319,8 @@ begin
 end $$;
 create trigger guard_event before insert or update on mon.capital_event
   for each row execute function mon.guard_capital_event();
+create constraint trigger taken_in after insert on mon.capital_event
+  deferrable initially deferred for each row execute function mon.check_security_taken_in();
 create trigger no_delete before delete on mon.capital_event
   for each row execute function pb.reject_mutation();
 create constraint trigger superseded_by_later_version after update on mon.capital_event
@@ -420,17 +330,23 @@ create constraint trigger superseded_by_later_version after update on mon.capita
 
 ----------------------------------------------------------------------------------------------
 -- A class in use keeps its Current versions (docs/18 section 24): the Current version of a class
--- that a Current capitalization table names is not withdrawn; a new version corrects it. Checked
--- once the row is written, so the policies refuse a role that may not withdraw first. What names a
--- class is read under the caller's own policies: whoever may withdraw a version reads the tables of
--- its position. Migration 0062 adds a Current holding movement to what names a class.
+-- that a Current capitalization table or a Current right names is not withdrawn; a new version
+-- corrects it. Checked once the row is written, so the policies refuse a role that may not withdraw
+-- first. What names a class is read under the caller's own policies: whoever may withdraw a version
+-- reads the tables of its position. Migration 0062 adds a Current holding movement to what names a
+-- class.
 ----------------------------------------------------------------------------------------------
 create or replace function mon.security_class_named_by(named_class uuid) returns text
 language sql stable as $$
-  select case when exists (
+  select case
+    when exists (
       select 1 from mon.capital_table_line l join mon.capital_table t on t.id = l.capital_table_id
       where l.security_class_id = named_class and t.state = 'Current')
-    then 'a Current capitalization table' end
+      then 'a Current capitalization table'
+    when exists (
+      select 1 from mon.security_right r where r.security_class_id = named_class and r.state = 'Current')
+      then 'a Current right'
+  end
 $$;
 
 create or replace function mon.keep_class_in_use() returns trigger

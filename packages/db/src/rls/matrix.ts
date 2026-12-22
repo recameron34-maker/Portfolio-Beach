@@ -106,8 +106,7 @@ export const READ_MATRIX: Record<string, Row> = {
   // (migration 0025): it is read through that commitment, so it stays inside the wall.
   'mon.cash_flow': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   'mon.valuation_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
-  // Eleven switches, and the two of the securities paths (migration 0062).
-  'ops.feature_flag': row(13, 13, 13, 13, 13, 13, 13, 13, 13),
+  'ops.feature_flag': row(11, 11, 11, 11, 11, 11, 11, 11, 11),
   // An exception about a staged row, a document, an extraction run, a change request or a
   // capitalization table is visible to whoever that record's own policy admits (migrations 0010,
   // 0012, 0014 and 0061): three fixture exceptions are about the open, the walled and the unlinked
@@ -121,10 +120,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // rows under the wall of the investment they link to (migration 0009); an unlinked row is every
   // reviewer's. Three accounting rows: linked to the open investment, linked to the walled one,
   // unlinked. A securities file is read by a reviewer who reads one of its rows (migration 0060):
-  // the open position's file with its eleven rows, the walled follow-on's with its six (inside
+  // the open position's file with its twelve rows, the walled follow-on's with its seven (inside
   // the wall only), and a refused one with no row, which no reader is shown.
   'stg.intake_file': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
-  'stg.intake_row': row(0, 13, 13, 13, 0, 0, 13, 20, 20),
+  'stg.intake_row': row(0, 14, 14, 14, 0, 0, 14, 22, 22),
   // Weekly values carry the wall of the investment they link to the same way (migration 0010).
   'stg.valuation': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'core.company_alias': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -251,8 +250,8 @@ export const READ_MATRIX: Record<string, Row> = {
   // operations, the deal team, approvers, auditors and the system actor read them under the wall
   // of the position they were entered through; a viewer, investor relations and a platform admin
   // read none. The open position has two classes (a preferred class in two versions, the first
-  // Superseded, with a right on the second, and a common class); the walled follow-on in the same
-  // company has its own preferred class, with a right. The history is no wider than the table:
+  // Superseded, with a right, and a common class); the walled follow-on in the same company has
+  // its own preferred class, with a right. The history is no wider than the table:
   // the three history roles read the images of the open position's records only (two class
   // inserts; three version inserts and the supersession; one right).
   'mon.security_class': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
@@ -280,6 +279,10 @@ export const READ_MATRIX: Record<string, Row> = {
   'mon.vehicle_interest': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
   'mon.holding_movement_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   'mon.vehicle_interest_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  // Who said whether the classes on record are all the company has (migration 0062), read as the
+  // classes are: one statement of each position.
+  'mon.class_list_statement': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'mon.class_list_statement_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
   // Contacts and interactions (docs/04 M6, SEC-5.3, SEC-5.4, SEC-13.1): the deal team, approvers,
   // operations, the auditor and the system actor read them under the wall of the sponsor; a
   // viewer, investor relations and a platform admin read none. One contact and one interaction
@@ -412,15 +415,23 @@ const distributionOf = (packageId: string, fileId: string, recordedBy: string): 
   `insert into rpt.distribution_log (package_id, file_id, version, file_sha256, recipient, sent_on, recorded_by, recorded_at) values ('${packageId}', '${fileId}', 1, '${FIXTURE_FILE.sha256}', 'Morgan Ellery', '${FIXTURE_RELEASE.releasedOn}', ${recordedBy}, now())`;
 
 /**
- * The ids of the securities records the writes below try (migrations 0061 and 0062): a first
+ * The ids of the securities records the writes below try (migrations 0060 to 0062): a first
  * version is its own key.
  */
 const SECURITIES_WRITE = {
-  table: 'f5000000-0000-4000-8000-0000000000e1',
-  event: 'f5000000-0000-4000-8000-0000000000e2',
-  movement: 'f5000000-0000-4000-8000-0000000000e3',
-  vehicleShare: 'f5000000-0000-4000-8000-0000000000e4',
+  table: 'f7000000-0000-4000-8000-0000000000e1',
+  event: 'f7000000-0000-4000-8000-0000000000e2',
+  movement: 'f7000000-0000-4000-8000-0000000000e3',
+  vehicleShare: 'f7000000-0000-4000-8000-0000000000e4',
+  right: 'f7000000-0000-4000-8000-0000000000e5',
 } as const;
+
+/**
+ * A person's word on whether the classes of a position are all the company has (migration 0062):
+ * the second of the position, by the person named.
+ */
+const classListOf = (investmentId: string, classId: string, statedBy: string): string =>
+  `insert into mon.class_list_statement (investment_id, portfolio_company_id, is_complete, class_ids, stated_by, stated_at, sequence) values ('${investmentId}', '${ids.company1}', true, '{${classId}}', ${statedBy}, now(), 2)`;
 
 /** Representative writes. Everyone not listed must be rejected by RLS or a missing grant. */
 export const WRITE_MATRIX: WriteCase[] = [
@@ -1385,11 +1396,12 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: ['operations', 'service'],
   },
   // Securities held in a company (migration 0060, docs/18 section 24, decision 0035). The system
-  // actor records a class, a version and a right through a position it reads and supersedes a
-  // Current version; an approver who reads the position withdraws one; nobody else writes, no
-  // term, class or right is ever changed, and nothing is deleted. What the guard triggers refuse
-  // (a version that starts other than Current, one out of order, a staged row of another position)
-  // is tested in securities.test.ts, where the message is read.
+  // actor records a class, a version and a right through a position it reads, supersedes a Current
+  // version and corrects the name or the type of a class; an approver who reads the position
+  // withdraws a version; nobody else writes, no term and no right is ever changed, and nothing is
+  // deleted. What the guard triggers refuse (a version that starts other than Current, one out of
+  // order, a staged row of another position) is tested in securities.test.ts, where the message is
+  // read.
   {
     name: 'record a class through the open position',
     sql: `insert into mon.security_class (investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values ('${ids.investment1}', '${ids.company1}', 'Series B Preferred', 'security_type.preferred', '${ids.securitiesRowSpare}')`,
@@ -1432,9 +1444,25 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: [],
   },
   {
-    name: 'record a right with the Current version of the open preferred class',
-    sql: `insert into mon.security_right (class_version_id, investment_id, portfolio_company_id, right_type, summary, affects_waterfall, sort_order) values ('${ids.versionPreferredV2}', '${ids.investment1}', '${ids.company1}', 'right_type.pre_emptive', 'May buy its share of any new issue of shares.', false, 2)`,
+    name: 'record a right of the open preferred class',
+    sql: `insert into mon.security_right (id, record_key, version, investment_id, portfolio_company_id, security_class_id, right_type, summary, affects_waterfall, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.right}', '${SECURITIES_WRITE.right}', 1, '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', 'right_type.pre_emptive', 'May buy its share of any new issue of shares.', false, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
     allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current right of the open preferred class',
+    sql: `update mon.security_right set state = 'Superseded' where id = '${ids.rightPreferred}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current right of the open preferred class with a reason',
+    sql: `update mon.security_right set state = 'Withdrawn', withdrawn_reason = 'Entered for the wrong class.' where id = '${ids.rightPreferred}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the right of the walled preferred class with a reason',
+    // The wall member is deal team, and the approver is outside the wall.
+    sql: `update mon.security_right set state = 'Withdrawn', withdrawn_reason = 'Entered for the wrong class.' where id = '${ids.rightWalledPreferred}'`,
+    allowed: [],
   },
   {
     name: 'change a right',
@@ -1447,8 +1475,13 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: [],
   },
   {
-    name: 'rename a class',
-    sql: `update mon.security_class set short_name = 'Preferred A' where id = '${ids.classPreferred}'`,
+    name: 'correct the name and the type of a class',
+    sql: `update mon.security_class set short_name = 'Preferred A', security_type = 'security_type.other' where id = '${ids.classPreferred}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'move a class to another company',
+    sql: `update mon.security_class set portfolio_company_id = '${ids.company2}' where id = '${ids.classPreferred}'`,
     allowed: [],
   },
   {
@@ -1622,6 +1655,33 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete a share of the vehicle',
     sql: `delete from mon.vehicle_interest where id = '${ids.vehicleInterestOpen}'`,
+    allowed: [],
+  },
+  // Whether the classes on record are all the company has (migration 0062): whoever may approve a
+  // row of the book says it, in their own name and inside the wall. It is never changed.
+  {
+    name: 'say in their own name that the classes of the open position are all there are',
+    sql: classListOf(ids.investment1, ids.classPreferred, 'pb.current_user_id()'),
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: "say it in another person's name",
+    sql: classListOf(ids.investment1, ids.classPreferred, `'${ids.users.operations2}'`),
+    allowed: [],
+  },
+  {
+    name: 'say it of the walled follow-on',
+    sql: classListOf(ids.investmentSharedWalled, ids.classWalledPreferred, 'pb.current_user_id()'),
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'change what was said of the classes of the open position',
+    sql: `update mon.class_list_statement set is_complete = true where id = '${ids.classListOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete what was said of the classes of the open position',
+    sql: `delete from mon.class_list_statement where id = '${ids.classListOpen}'`,
     allowed: [],
   },
 ];

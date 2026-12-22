@@ -96,11 +96,11 @@ const DOMAINS: Record<string, readonly string[]> = {
 /**
  * Securities held in a company (migrations 0060 to 0062, docs/18 section 24, decision 0035): the
  * sixteen taxonomy domains in plain words; the wall of the position a record was entered through
- * (D21), read by id; the read of a securities intake file; the two switches of the securities
- * paths; and the guard triggers and checks that hold a class, its versions and its rights, a
- * capitalization table, its lines and a capital event, and a holding movement and a share of a
- * vehicle, to the shape promotion writes them in. The access matrix (matrix.ts) holds the counts
- * and the writes each role may make.
+ * (D21), read by id; the read of a securities intake file; and the guard triggers and checks that
+ * hold a class, its versions and its rights, a capitalization table, its lines and a capital event,
+ * a holding movement and a share of a vehicle, and a person's word on the list of classes, to the
+ * shape promotion writes them in. The access matrix (matrix.ts) holds the counts and the writes
+ * each role may make.
  */
 describe('securities held in a company', () => {
   let handle: DbHandle;
@@ -180,30 +180,31 @@ describe('securities held in a company', () => {
       approved_at: 'now()',
       ...over,
     })}`;
-  /** A right with the Current version 2 of the open preferred class, with columns changed. */
+  const NEW_RIGHT = 'f7000000-0000-4000-8000-0000000000f4';
+  /** A second right of the open preferred class from the spare staged row, with columns changed. */
   const rightWith = (over: Record<string, string> = {}): string =>
     `insert into mon.security_right ${values({
-      class_version_id: `'${ids.versionPreferredV2}'`,
-      investment_id: `'${ids.investment1}'`,
-      portfolio_company_id: `'${ids.company1}'`,
+      ...firstVersion(NEW_RIGHT),
+      security_class_id: `'${ids.classPreferred}'`,
       right_type: "'right_type.pre_emptive'",
       summary: "'May buy its share of any new issue of shares.'",
       affects_waterfall: 'false',
-      sort_order: '2',
       ...over,
     })}`;
+  /** A staged row in a file of its own, with its payload as JSON text. */
+  const stagedIn = (rowId: string, source: string, status: string, payload: string): string[] => {
+    const fileId = rowId.replace(/^f7/, 'f8');
+    return [
+      `insert into stg.intake_file (id, source, file_name, content_hash, row_count, status) values ('${fileId}', '${source}', 'Securities form entry 2024-09-30', 'test-${rowId}', 1, 'validated')`,
+      `insert into stg.intake_row (id, intake_file_id, row_no, natural_key, target_entity, payload, status) values ('${rowId}', '${fileId}', 1, 'test|${rowId}', 'security_class_version', '${payload}', '${status}')`,
+    ];
+  };
   /** A staged row in a securities file of its own, linked to a position. */
   const stagedRow = (
     rowId: string,
     status: string,
     investmentId: string = ids.investment1,
-  ): string[] => {
-    const fileId = rowId.replace(/^f7/, 'f8');
-    return [
-      `insert into stg.intake_file (id, source, file_name, content_hash, row_count, status) values ('${fileId}', 'securities_form', 'Securities form entry 2024-09-30', 'test-${rowId}', 1, 'validated')`,
-      `insert into stg.intake_row (id, intake_file_id, row_no, natural_key, target_entity, payload, status) values ('${rowId}', '${fileId}', 1, 'test|${rowId}', 'security_class_version', '${securitiesPayload(investmentId, 'any')}', '${status}')`,
-    ];
-  };
+  ): string[] => stagedIn(rowId, 'securities_form', status, securitiesPayload(investmentId, 'any'));
   const supersedeV2 = `update mon.security_class_version set state = 'Superseded' where id = '${ids.versionPreferredV2}'`;
   /** The correction of version 2: version 3, of the same effective date, from the spare staged row. */
   const correctionOfV2 = versionWith({
@@ -750,15 +751,18 @@ describe('securities held in a company', () => {
       await allowed('owner', versionWith({ underlying_class_id: `'${ids.classCommon}'` }));
       await refused(
         'owner',
-        /a right is entered through the position of its class version/,
-        rightWith({ investment_id: `'${ids.investmentSharedWalled}'` }),
+        /the class of a right is a class of the position it is entered through/,
+        rightWith({
+          investment_id: `'${ids.investmentSharedWalled}'`,
+          intake_row_id: `'${ids.securitiesRowWalledSpare}'`,
+        }),
       );
     });
 
     it('comes from an approved staged row of a securities intake, linked to its own position', async () => {
       await refused(
         'owner',
-        /a securities record comes from a staged row of a securities intake, not of accounting/,
+        /a securities record comes from a staged row of a securities intake or of the book, not of accounting/,
         classWith({ intake_row_id: `'${ids.intakeRowVisible}'` }),
       );
       await refused(
@@ -781,18 +785,47 @@ describe('securities held in a company', () => {
       );
     });
 
-    it('a right is written with a Current version, and nothing is changed or deleted', async () => {
+    it('a class is corrected in its name and its type, and nothing of a record is deleted', async () => {
+      await expect(
+        withUserContext(handle.db, contextOf('operations'), async (tx) => {
+          await asSystemActor(tx, async (stx) => {
+            await stx.execute(
+              sql.raw(
+                `update mon.security_class set short_name = 'Preferred A', security_type = 'security_type.other' where id = '${ids.classPreferred}'`,
+              ),
+            );
+          });
+          const images = await tx.execute<{ op: string; name: string; type: string }>(
+            sql.raw(
+              `select op, row_image->>'short_name' as name, row_image->>'security_type' as type from mon.security_class_history where row_id = '${ids.classPreferred}' order by history_id`,
+            ),
+          );
+          expect(images.rows).toEqual([
+            { op: 'INSERT', name: 'Series A Preferred', type: 'security_type.preferred' },
+            { op: 'UPDATE', name: 'Preferred A', type: 'security_type.other' },
+          ]);
+          throw new Rollback();
+        }),
+      ).rejects.toBeInstanceOf(Rollback);
+      // The role every request runs as changes those two columns, the owner nothing else either.
+      await refused(
+        contextOf('service'),
+        /permission denied/,
+        `update mon.security_class set intake_row_id = '${ids.securitiesRowSpare}' where id = '${ids.classPreferred}'`,
+      );
       await refused(
         'owner',
-        /a right is written with a Current class version, not a Superseded one/,
-        rightWith({ class_version_id: `'${ids.versionPreferredV1}'` }),
+        /correcting a security class changes its name or its type and nothing else/,
+        `update mon.security_class set intake_row_id = '${ids.securitiesRowSpare}' where id = '${ids.classPreferred}'`,
+      );
+      // A name another class of the position goes by is not taken twice.
+      await refused(
+        contextOf('service'),
+        /security_class_name_idx/,
+        `update mon.security_class set short_name = 'series A preferred' where id = '${ids.classCommon}'`,
       );
       await allowed('owner', rightWith());
       for (const [statement, pattern] of [
-        [
-          `update mon.security_class set short_name = 'Preferred A' where id = '${ids.classPreferred}'`,
-          /rows in security_class are immutable \(UPDATE\)/,
-        ],
         [
           `delete from mon.security_class where id = '${ids.classCommon}'`,
           /rows in security_class are immutable \(DELETE\)/,
@@ -803,7 +836,7 @@ describe('securities held in a company', () => {
         ],
         [
           `update mon.security_right set summary = 'Receives the accounts once a year.' where id = '${ids.rightPreferred}'`,
-          /rows in security_right are immutable \(UPDATE\)/,
+          /a Current right changes only by being superseded or withdrawn; a correction is a new version/,
         ],
         [
           `delete from mon.security_right where id = '${ids.rightPreferred}'`,
@@ -813,12 +846,10 @@ describe('securities held in a company', () => {
         await refused('owner', pattern, statement);
     });
 
-    it('a short name is unique within its position, ignoring case, and kept trimmed', async () => {
-      await refused(
-        'owner',
-        /security_class_name_idx/,
-        classWith({ short_name: "'series a PREFERRED'" }),
-      );
+    it('a short name is unique within its position, whatever its case, spaces and marks, and kept trimmed', async () => {
+      for (const same of ['series a PREFERRED', 'Series-A  Preferred', 'Series A. Preferred,'])
+        await refused('owner', /security_class_name_idx/, classWith({ short_name: `'${same}'` }));
+      await allowed('owner', classWith({ short_name: "'Series A2 Preferred'" }));
       await refused(
         'owner',
         /short_name_check/,
@@ -841,24 +872,9 @@ describe('securities held in a company', () => {
         /votes_as_converted_or_per_share/,
       ],
       [
-        'a stated base has its amount',
-        { preference_base: "'preference_base.stated_amount'" },
-        /stated_amount_with_stated_base/,
-      ],
-      [
         'an amount is stated only with a stated base',
         { preference_base: "'preference_base.issue_price'", preference_stated_amount: '10' },
         /stated_amount_with_stated_base/,
-      ],
-      [
-        'a capped participation has its multiple',
-        { participation: "'participation.capped'", participation_cap_basis: "'cap_basis.total'" },
-        /cap_multiple_when_capped/,
-      ],
-      [
-        'a capped participation has its basis',
-        { participation: "'participation.capped'", participation_cap_multiple: '3' },
-        /cap_basis_when_capped/,
       ],
       [
         'a cap only with a capped participation',
@@ -866,8 +882,16 @@ describe('securities held in a company', () => {
         /cap_multiple_when_capped/,
       ],
       [
-        'an election has its default',
-        { dividend_form: "'dividend_form.election'" },
+        'what a cap counts only with a capped participation',
+        { participation: "'participation.none'", participation_cap_basis: "'cap_basis.total'" },
+        /cap_basis_when_capped/,
+      ],
+      [
+        'the form of a payment nobody chose only with a choice',
+        {
+          dividend_form: "'dividend_form.cash'",
+          dividend_election_default: "'dividend_form.pik_shares'",
+        },
         /election_default_with_election/,
       ],
       [
@@ -930,6 +954,31 @@ describe('securities held in a company', () => {
     for (const [rule, over, pattern] of CASES)
       it(rule, async () => {
         await refused('owner', pattern, versionWith(over));
+      });
+
+    // A term that goes with another may be missing: the page says so (docs/08 section 15), and a
+    // later version of the class may give it.
+    const HALVES: [string, Record<string, string>][] = [
+      ['a stated base without its amount', { preference_base: "'preference_base.stated_amount'" }],
+      ['an amount without its base', { preference_stated_amount: '12.5' }],
+      [
+        'a capped participation without its cap',
+        { participation: "'participation.capped'", participation_cap_basis: "'cap_basis.total'" },
+      ],
+      [
+        'a capped participation without what the cap counts',
+        { participation: "'participation.capped'", participation_cap_multiple: '3' },
+      ],
+      ['a cap without a participation', { participation_cap_multiple: '3' }],
+      [
+        'a choice at each payment without the form when nobody chooses',
+        { dividend_form: "'dividend_form.election'" },
+      ],
+      ['no term at all', {}],
+    ];
+    for (const [what, over] of HALVES)
+      it(`${what} is recorded as its source gives it`, async () => {
+        await allowed('owner', versionWith(over));
       });
 
     it('a version with every pair given together is recorded', async () => {
@@ -1384,11 +1433,34 @@ describe('securities held in a company', () => {
         expect(issue?.state).toBe('Current');
         await refused('owner', /capital_table_current_record_idx/, tableWith());
         await refused('owner', /capital_event_current_record_idx/, issueVersion('2'));
-        // One Current table per position and date: another record of the same date is refused.
+        // Another record of the same date may count another class (a row of the book counts one),
+        // and none counts a class the other one does.
+        const sameDate = newTable({ as_of_date: `'${SEC.openTableDate}'`, is_complete: 'false' });
+        await allowed(
+          'owner',
+          sameDate,
+          lineWith({
+            capital_table_id: `'${NEW_TABLE}'`,
+            security_class_id: `'${ids.classCommon}'`,
+          }),
+        );
         await refused(
           'owner',
-          /capital_table_current_date_idx/,
-          newTable({ as_of_date: `'${SEC.openTableDate}'` }),
+          /a class is counted by one Current capitalization table of a date, and a new version corrects its count/,
+          sameDate,
+          lineWith({
+            capital_table_id: `'${NEW_TABLE}'`,
+            security_class_id: `'${ids.classPreferred}'`,
+          }),
+        );
+        // The next date counts the class again.
+        await allowed(
+          'owner',
+          newTable(),
+          lineWith({
+            capital_table_id: `'${NEW_TABLE}'`,
+            security_class_id: `'${ids.classPreferred}'`,
+          }),
         );
         // The walled follow-on records its own table of the date the open position's table has.
         await allowed(
@@ -1498,11 +1570,20 @@ describe('securities held in a company', () => {
           /class version .* is not withdrawn: a Current capitalization table names its class/,
           withdrawVersion(ids.versionWalledPreferred),
         );
+        // A right of the class holds it as well (migration 0060).
+        await refused(
+          approver(),
+          /class version .* is not withdrawn: a Current right names its class/,
+          withdraw('capital_table', ids.capitalTableOpenV2),
+          withdraw('holding_movement', ids.movementOpenV2),
+          withdrawVersion(ids.versionPreferredV2),
+        );
         // A Superseded table names nothing: once the Current one is withdrawn, and the Current
-        // movement that holds the class too (migration 0062), so is the class version.
+        // right and the Current movement of the class too (migration 0062), so is the class version.
         await allowed(
           approver(),
           withdraw('capital_table', ids.capitalTableOpenV2),
+          withdraw('security_right', ids.rightPreferred),
           withdraw('holding_movement', ids.movementOpenV2),
           withdrawVersion(ids.versionPreferredV2),
         );
@@ -1511,17 +1592,28 @@ describe('securities held in a company', () => {
         await allowed(service(), supersedeV2, correctionOfV2, now);
       });
 
-      it('a table that a later Current table of its position was tied to is not withdrawn', async () => {
+      it('a table is not withdrawn while a later Current table counts a class of it', async () => {
+        const laterCount = (classId: string): string =>
+          lineWith({ capital_table_id: `'${NEW_TABLE}'`, security_class_id: `'${classId}'` });
         await refused(
           'owner',
-          /capitalization table .* is not withdrawn: a later Current table of its position was tied to it, and a new version corrects it/,
+          /capitalization table .* is not withdrawn: a later Current table that counts a class of it was tied to it, and a new version corrects it/,
           newTable(),
+          laterCount(ids.classPreferred),
+          withdraw('capital_table', ids.capitalTableOpenV2),
+        );
+        // A later count of another class was tied to nothing of it.
+        await allowed(
+          'owner',
+          newTable({ is_complete: 'false' }),
+          laterCount(ids.classCommon),
           withdraw('capital_table', ids.capitalTableOpenV2),
         );
         // The later table itself, and an earlier one once the later is withdrawn, are withdrawn.
         await allowed(
           'owner',
           newTable(),
+          laterCount(ids.classPreferred),
           withdraw('capital_table', NEW_TABLE),
           withdraw('capital_table', ids.capitalTableOpenV2),
         );
@@ -1551,7 +1643,7 @@ describe('securities held in a company', () => {
       it('an approved staged row of a securities intake of its own position, one row one record', async () => {
         await refused(
           'owner',
-          /a securities record comes from a staged row of a securities intake, not of accounting/,
+          /a securities record comes from a staged row of a securities intake or of the book, not of accounting/,
           newEvent({ intake_row_id: `'${ids.intakeRowVisible}'` }),
         );
         await refused(
@@ -1737,10 +1829,10 @@ describe('securities held in a company', () => {
 
   /**
    * Our holdings and our share of a vehicle (migration 0062, docs/18 section 24): the wall of the
-   * position a movement or a share was entered through, and its history; the two switches of the
-   * securities paths; what a movement names (a class and a company event of its own position, and
-   * an approved cash flow of it); the signs of shares and cost; the life of a version, as for a
-   * table; and the refusal of a withdrawal that a Current movement now joins.
+   * position a movement or a share was entered through, and its history; what a movement names (a
+   * class and a company event of its own position, and an approved cash flow of it); the signs of
+   * shares and cost; the life of a version, as for a table; and the refusal of a withdrawal that a
+   * Current movement now joins.
    */
   describe('holdings and our share of a vehicle (migration 0062)', () => {
     const approver = () => contextOf('approver');
@@ -1889,37 +1981,6 @@ describe('securities held in a company', () => {
       });
     });
 
-    describe('the two switches of the securities paths (specification section 13, SEC-8.10)', () => {
-      it('the template import is on and the reading of a term document off, for every reader', async () => {
-        for (const name of ACTOR_NAMES) {
-          const flags = await withUserContext(
-            handle.db,
-            contextOf(name),
-            async (tx) =>
-              (
-                await tx.execute<{ key: string; enabled: boolean; description: string }>(
-                  sql.raw(
-                    "select key, enabled, description from ops.feature_flag where key like 'securities.%' order by key",
-                  ),
-                )
-              ).rows,
-          );
-          expect(flags, name).toEqual([
-            {
-              key: 'securities.extraction',
-              enabled: false,
-              description: 'Kill switch for AI reading of security term documents (SEC-8.10)',
-            },
-            {
-              key: 'securities.template_import',
-              enabled: true,
-              description: 'Kill switch for the fixed securities template import',
-            },
-          ]);
-        }
-      });
-    });
-
     describe('what a movement or a share is entered through, and where it comes from (D1, D21)', () => {
       it('a fund commitment or a credit position holds no securities: a movement or a share on one is refused', async () => {
         for (const insert of [newMovement, newShare])
@@ -1978,7 +2039,7 @@ describe('securities held in a company', () => {
         for (const insert of [newMovement, newShare]) {
           await refused(
             'owner',
-            /a securities record comes from a staged row of a securities intake, not of accounting/,
+            /a securities record comes from a staged row of a securities intake or of the book, not of accounting/,
             insert({ intake_row_id: `'${ids.intakeRowVisible}'` }),
           );
           await refused(
@@ -2118,6 +2179,18 @@ describe('securities held in a company', () => {
         await allowed('owner', kind('split', '900', '0'));
         await allowed('owner', kind('split', '-50', '0'));
         await refused('owner', /sign_of_cost_follows_kind/, kind('split', '900', '10'));
+        // Neither is of an unknown cost: it is known to be none.
+        for (const code of ['pik_shares', 'split'])
+          await refused('owner', /sign_of_cost_follows_kind/, kind(code, '100', 'null'));
+      });
+
+      it('a movement whose cost its source does not give is recorded without one, never as zero', async () => {
+        for (const [code, shares] of [
+          ['purchase', '100'],
+          ['transfer_in', '100'],
+          ['sale', '-100'],
+        ] as const)
+          await allowed('owner', kind(code, shares, 'null'));
         await refused('owner', /holding_movement_shares_check/, kind('split', '0', '0'));
       });
     });
@@ -2360,17 +2433,20 @@ describe('securities held in a company', () => {
         `update mon.security_class_version set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${id}'`;
 
       it('the Current version of a class that a Current movement names is not withdrawn', async () => {
-        // A table is named first: once it is withdrawn, the movement still holds the class.
+        // A table and a right are named first: once they are withdrawn, the movement still holds
+        // the class.
         await refused(
           approver(),
           /class version .* is not withdrawn: a Current holding movement names its class, and a new version corrects it/,
           withdraw('capital_table', ids.capitalTableOpenV2),
+          withdraw('security_right', ids.rightPreferred),
           withdrawVersion(ids.versionPreferredV2),
         );
         await refused(
           approverInsideWall(),
           /class version .* is not withdrawn: a Current holding movement names its class/,
           withdraw('capital_table', ids.capitalTableWalled),
+          withdraw('security_right', ids.rightWalledPreferred),
           withdrawVersion(ids.versionWalledPreferred),
         );
         // The common class is held by nobody, until a movement holds it.
@@ -2385,6 +2461,7 @@ describe('securities held in a company', () => {
         await allowed(
           approver(),
           withdraw('capital_table', ids.capitalTableOpenV2),
+          withdraw('security_right', ids.rightPreferred),
           withdraw('holding_movement', ids.movementOpenV2),
           withdrawVersion(ids.versionPreferredV2),
         );
@@ -2467,7 +2544,307 @@ describe('securities held in a company', () => {
   });
 
   /**
-   * What holds across the eight tables of migrations 0060 to 0062, read from the catalog so that a
+   * A record from the book (decision 0041, D21): one row of the sheet writes a class, what we hold
+   * and the count of the class, with whoever approves the row. The row becomes a record together
+   * with what it writes, so where it comes from is checked when the transaction commits.
+   */
+  describe('a record from the book (decision 0041, D6, D9 and D21)', () => {
+    const service = () => contextOf('service');
+    const now = 'set constraints all immediate';
+    const BOOK_ROW = 'f7000000-0000-4000-8000-0000000000b5';
+    const about = (...positions: string[]): string =>
+      JSON.stringify({ about: positions.map((id) => ({ entity: 'investment', id })) });
+    /** Version 3 of the open class from the book's row, entered and approved by one person. */
+    const fromTheBook = (over: Record<string, string> = {}): string =>
+      versionWith({
+        intake_row_id: `'${BOOK_ROW}'`,
+        entered_by: `'${u.dealTeam}'`,
+        approved_by: `'${u.dealTeam}'`,
+        ...over,
+      });
+
+    for (const source of ['book', 'entry'])
+      it(`source ${source}: is approved by whoever may approve a row of the book, also by who loaded it`, async () => {
+        await allowed(
+          service(),
+          ...stagedIn(BOOK_ROW, source, 'promoted', about(ids.investment1)),
+          fromTheBook(),
+          now,
+        );
+      });
+
+    it('a row of a securities intake still needs a second person (SEC-5.6)', async () => {
+      for (const source of ['securities_form', 'securities_template', 'securities_reading'])
+        await refused(
+          service(),
+          /approver_is_not_maker: a row of a securities intake is approved by someone who neither submitted nor corrected it/,
+          ...stagedIn(BOOK_ROW, source, 'approved', securitiesPayload(ids.investment1, 'any')),
+          fromTheBook(),
+        );
+    });
+
+    it('is written with its row: the row says what it is about, and is taken in, by the commit', async () => {
+      const taken = `update stg.intake_row set status = 'promoted', payload = '${about(ids.investment1)}' where id = '${BOOK_ROW}'`;
+      await allowed(
+        service(),
+        ...stagedIn(BOOK_ROW, 'book', 'validated', '{}'),
+        fromTheBook(),
+        taken,
+        now,
+      );
+      await refused(
+        service(),
+        /a securities record is written with the row of the book it comes from, not from one that is validated/,
+        ...stagedIn(BOOK_ROW, 'book', 'validated', about(ids.investment1)),
+        fromTheBook(),
+        now,
+      );
+      // At the commit too, with nothing said about it.
+      await expectDbRejection(
+        withUserContext(handle.db, service(), async (tx) => {
+          for (const statement of [
+            ...stagedIn(BOOK_ROW, 'entry', 'rejected', about(ids.investment1)),
+            fromTheBook(),
+          ])
+            await tx.execute(sql.raw(statement));
+        }),
+        /not from one that is rejected/,
+      );
+    });
+
+    it('comes from a row about the position it is entered through', async () => {
+      for (const payload of ['{}', about(ids.investmentSharedWalled), about()])
+        await refused(
+          service(),
+          /a securities record comes from a row of the book about the position it is entered through/,
+          ...stagedIn(BOOK_ROW, 'book', 'promoted', payload),
+          fromTheBook(),
+          now,
+        );
+      // A row about several records names this one among them.
+      await allowed(
+        service(),
+        ...stagedIn(
+          BOOK_ROW,
+          'book',
+          'promoted',
+          about(ids.investmentSharedWalled, ids.investment1),
+        ),
+        fromTheBook(),
+        now,
+      );
+    });
+
+    it('every table of records checks it, when the transaction commits', async () => {
+      const triggers = await handle.query<{ name: string; deferred: boolean }>(
+        "select t.tgrelid::regclass::text as name, t.tginitdeferred as deferred from pg_trigger t where t.tgname = 'taken_in' order by 1",
+      );
+      expect(triggers).toEqual(
+        [
+          'mon.capital_event',
+          'mon.capital_table',
+          'mon.holding_movement',
+          'mon.security_class',
+          'mon.security_class_version',
+          'mon.security_right',
+          'mon.vehicle_interest',
+        ].map((name) => ({ name, deferred: true })),
+      );
+    });
+
+    it('one row writes a class, its first terms, what we hold and the count of the class', async () => {
+      const newClass = 'f7000000-0000-4000-8000-0000000000b6';
+      const newTable = 'f7000000-0000-4000-8000-0000000000b7';
+      const newMovement = 'f7000000-0000-4000-8000-0000000000b8';
+      const ofTheRow = (id: string): Record<string, string> => ({
+        ...firstVersion(id),
+        intake_row_id: `'${BOOK_ROW}'`,
+        entered_by: `'${u.dealTeam}'`,
+        approved_by: `'${u.dealTeam}'`,
+      });
+      await allowed(
+        service(),
+        ...stagedIn(BOOK_ROW, 'book', 'promoted', about(ids.investment1)),
+        classWith({ id: `'${newClass}'`, intake_row_id: `'${BOOK_ROW}'` }),
+        fromTheBook({ class_id: `'${newClass}'`, version: '1', revision_reason: 'null' }),
+        `insert into mon.holding_movement ${values({
+          ...ofTheRow(newMovement),
+          security_class_id: `'${newClass}'`,
+          movement_date: "'2025-01-01'",
+          movement_kind: "'movement_kind.purchase'",
+          held_via: "'held_via.direct'",
+          shares: '1250000',
+          cost: '12500000',
+        })}`,
+        `insert into mon.capital_table ${values({
+          ...ofTheRow(newTable),
+          as_of_date: "'2025-01-01'",
+          is_complete: 'false',
+        })}`,
+        `insert into mon.capital_table_line ${values({
+          capital_table_id: `'${newTable}'`,
+          investment_id: `'${ids.investment1}'`,
+          portfolio_company_id: `'${ids.company1}'`,
+          security_class_id: `'${newClass}'`,
+          outstanding: '30000000',
+        })}`,
+        now,
+      );
+    });
+  });
+
+  /**
+   * A right (migration 0060, D21) is a record of its class, one row per version, and not of a
+   * version of its terms: it says nothing of a date, and new terms leave it in force.
+   */
+  describe('a right of a class', () => {
+    const approver = () => contextOf('approver');
+    const service = () => contextOf('service');
+    const now = 'set constraints all immediate';
+    const supersede = `update mon.security_right set state = 'Superseded' where id = '${ids.rightPreferred}'`;
+    const withdraw = `update mon.security_right set state = 'Withdrawn', withdrawn_reason = 'Entered for the wrong class.' where id = '${ids.rightPreferred}'`;
+    /** Version 2 of the open right, its correction, with columns changed. */
+    const correction = (over: Record<string, string> = {}): string =>
+      rightWith({
+        id: 'default',
+        record_key: `'${ids.rightPreferred}'`,
+        version: '2',
+        revision_reason: "'The accounts are due within 60 days.'",
+        right_type: "'right_type.information'",
+        summary: "'Receives the quarterly accounts within 60 days of each quarter end.'",
+        ...over,
+      });
+
+    for (const [rule, over, pattern] of SHARED)
+      it(rule, async () => {
+        await refused('owner', pattern, rightWith(over));
+      });
+
+    it('is recorded in the words of its document, with a yes, a no or nothing said of a sale', async () => {
+      for (const said of ['true', 'false', 'null'])
+        await allowed('owner', rightWith({ affects_waterfall: said }));
+      await refused('owner', /summary_check/, rightWith({ summary: "'  '" }));
+      await refused('owner', /right_type_check/, rightWith({ right_type: "'compounding.none'" }));
+      await allowed('owner', rightWith({ summary: "repeat('x', 4000)" }));
+      await refused('owner', /summary_check/, rightWith({ summary: "repeat('x', 4001)" }));
+    });
+
+    it('is corrected by its next version, and stays in force when its class gets new terms', async () => {
+      await refused(service(), /right .* is superseded only by a later version/, supersede, now);
+      await allowed(service(), supersede, correction(), now);
+      await refused('owner', /security_right_current_record_idx/, correction());
+      await refused(
+        'owner',
+        /version 2 of a right follows version 1/,
+        correction({ version: '3' }),
+      );
+      await allowed(service(), supersedeV2, correctionOfV2, now);
+      const [right] = await handle.query<{ state: string }>(
+        `select state from mon.security_right where id = '${ids.rightPreferred}'`,
+      );
+      expect(right?.state).toBe('Current');
+    });
+
+    it('is withdrawn by an approver with a reason, and then never changes', async () => {
+      await allowed(approver(), withdraw);
+      await refused(
+        approver(),
+        /withdrawn_reason_when_withdrawn/,
+        `update mon.security_right set state = 'Withdrawn' where id = '${ids.rightPreferred}'`,
+      );
+      await refused(approver(), /right .* is Withdrawn and never changes/, withdraw, withdraw);
+      await refused('owner', /a withdrawn right takes no later version/, withdraw, correction());
+    });
+  });
+
+  /**
+   * Whether the classes on record are all the company has (migration 0062, D21): a person's word,
+   * in their own name, with the classes on record when it was said. Which counts is the latest of
+   * the position; whether it is still in force is asked when it is read.
+   */
+  describe('whether the classes on record are all there are', () => {
+    const dealTeam = () => contextOf('deal_team');
+    const say = (over: Record<string, string> = {}): string =>
+      `insert into mon.class_list_statement ${values({
+        investment_id: `'${ids.investment1}'`,
+        portfolio_company_id: `'${ids.company1}'`,
+        is_complete: 'true',
+        class_ids: `'{${ids.classPreferred},${ids.classCommon}}'`,
+        stated_by: `'${u.dealTeam}'`,
+        stated_at: 'now()',
+        sequence: '2',
+        ...over,
+      })}`;
+
+    it('names classes of its own position, one at least', async () => {
+      await allowed(dealTeam(), say());
+      await refused(dealTeam(), /class_ids_check/, say({ class_ids: "'{}'" }));
+      for (const other of [ids.classWalledPreferred, 'f7000000-0000-4000-8000-0000000000ff'])
+        await refused(
+          dealTeam(),
+          /a list of classes names classes of the position it is about/,
+          say({ class_ids: `'{${ids.classPreferred},${other}}'` }),
+        );
+    });
+
+    it('is about a position of company securities, and its company', async () => {
+      await refused(
+        'owner',
+        /securities are recorded through a co-investment or a continuation vehicle, not a position of deal_type\.primary_fund/,
+        say({
+          investment_id: `'${ids.investmentFundWalled}'`,
+          portfolio_company_id: `'${ids.companyFundStandIn}'`,
+        }),
+      );
+      await refused(
+        'owner',
+        /a securities record names the company of the position it was entered through/,
+        say({ portfolio_company_id: `'${ids.company2}'` }),
+      );
+    });
+
+    it('is said again, never changed: every word of a position has its place in the order', async () => {
+      await refused(
+        dealTeam(),
+        /class_list_statement_investment_id_sequence_key/,
+        say({ sequence: '1' }),
+      );
+      await allowed(dealTeam(), say(), say({ sequence: '3', is_complete: 'false' }));
+      for (const [statement, pattern] of [
+        [
+          `update mon.class_list_statement set is_complete = true where id = '${ids.classListOpen}'`,
+          /rows in class_list_statement are immutable \(UPDATE\)/,
+        ],
+        [
+          `delete from mon.class_list_statement where id = '${ids.classListOpen}'`,
+          /rows in class_list_statement are immutable \(DELETE\)/,
+        ],
+      ] as const)
+        await refused('owner', pattern, statement);
+    });
+
+    it('is read inside the wall of its position, with its history for the three roles that read one', async () => {
+      const lists = (ctx: UserContext): Promise<string[]> =>
+        idsAs(ctx, 'select id from mon.class_list_statement order by id');
+      for (const name of ACTOR_NAMES)
+        expect(await lists(contextOf(name)), name).toEqual(
+          name === 'viewer' || name === 'investor_relations(A)' || name === 'platform_admin'
+            ? []
+            : name === 'wall_member(deal_team)' || name === 'service'
+              ? [ids.classListOpen, ids.classListWalled]
+              : [ids.classListOpen],
+        );
+      expect(
+        await idsAs(
+          contextOf('auditor'),
+          'select distinct row_id as id from mon.class_list_statement_history order by 1',
+        ),
+      ).toEqual([ids.classListOpen]);
+    });
+  });
+
+  /**
+   * What holds across the nine tables of migrations 0060 to 0062, read from the catalog so that a
    * policy or a column added later is held to it too: the wall of the position is in every clause
    * of every policy (an update with no WHERE clause meets only the update policy's own clause),
    * and every figure refuses NaN, which orders above every number and so passes a range check.
@@ -2482,6 +2859,7 @@ describe('securities held in a company', () => {
       'capital_event',
       'holding_movement',
       'vehicle_interest',
+      'class_list_statement',
     ];
 
     it('every clause of every policy on a record or its history carries the wall of its position', async () => {

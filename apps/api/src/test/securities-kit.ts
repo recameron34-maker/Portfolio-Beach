@@ -298,7 +298,6 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
 
   const classRows: string[] = [];
   const versionInserts: string[] = [];
-  const versionIds = new Map<string, string>();
   for (const cls of GROWTH.classes) {
     const classId = k.classIds[cls.id]!;
     const versions = cls.versions;
@@ -314,14 +313,13 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
         term === 'underlyingClassId' ? literal(k.classIds[String(value)]!) : literal(value),
       ]);
       const versionId = cls.id === 'common' ? k.commonV1 : id(0x400 + versionInserts.length);
-      versionIds.set(cls.id, versionId);
       versionInserts.push(
         `insert into mon.security_class_version (id, class_id, version, investment_id, portfolio_company_id, name_in_documents, ${terms.map(([c]) => c).join(', ')}, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
          values ('${versionId}', '${classId}', 1, '${P}', '${company}', '${SHORT_NAMES[cls.id]} (synthetic)', ${terms.map(([, v]) => v).join(', ')}, '${SOURCE_NOTE}', '${rowId}', '${enteredBy}', '{}', '${approvedBy}', now());`,
       );
     });
   }
-  const seriesCVersion = versionIds.get('series-c')!;
+  const rightRow = stagedRow(openFile, P, k.positionNumber, 'security_right');
   const correctionRow = stagedRow(openFile, P, k.positionNumber, 'security_class_version');
   const table = GROWTH_TABLE;
   const tableId = k.tableId;
@@ -381,8 +379,10 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
     ${versionInserts.join('\n    ')}
     insert into mon.security_class_version (id, class_id, version, investment_id, portfolio_company_id, name_in_documents, ${walledTerms.map(([t]) => snake(t)).join(', ')}, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
       values ('${id(0x480)}', '${k.walledClassId}', 1, '${k.walledId}', '${company}', 'Series C Preferred (synthetic)', ${walledTerms.map(([, v]) => literal(v)).join(', ')}, '${SOURCE_NOTE}', '${walledClassRow}', '${wallMember}', '{}', '${wallApprover}', now());
-    insert into mon.security_right (id, class_version_id, investment_id, portfolio_company_id, right_type, summary, affects_waterfall, source_page, sort_order) values
-      ('${k.seriesCRight}', '${seriesCVersion}', '${P}', '${company}', 'right_type.information', 'Receives the quarterly accounts within 45 days of each quarter end.', false, 4, 1);
+    commit;
+    begin;
+    insert into mon.security_right (id, record_key, version, investment_id, portfolio_company_id, security_class_id, right_type, summary, affects_waterfall, source_page, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
+      values ('${k.seriesCRight}', '${k.seriesCRight}', 1, '${P}', '${company}', '${k.classIds['series-c']!}', 'right_type.information', 'Receives the quarterly accounts within 45 days of each quarter end.', false, 4, '${SOURCE_NOTE}', '${rightRow}', '${enteredBy}', '{}', '${approvedBy}', now());
     commit;
     begin;
     update mon.security_class_version set state = 'Superseded' where id = '${k.commonV1}';

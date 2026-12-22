@@ -223,6 +223,51 @@ describe('a saved book', () => {
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
   });
 
+  it('opens one saved before the securities (0060 to 0062) with every row as it was, and their tables empty', async () => {
+    const securities = ['0060', '0061', '0062'];
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => !securities.includes(m.id)),
+    );
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    const before = await contentOf(db);
+    const opened = keep(await openBook(await writeBook(db), ready));
+    const after = await contentOf(opened);
+
+    // Their steps are on record, and the lists of a form have the words they need.
+    const added = ['core.taxonomy_term', 'ops.schema_migration', 'the sequences'];
+    for (const [table, rows] of before) {
+      if (!added.includes(table)) expect(after.get(table), table).toBe(rows);
+    }
+    const made = [...after.keys()].filter((table) => !before.has(table));
+    expect(made).toEqual([
+      'mon.capital_event',
+      'mon.capital_event_history',
+      'mon.capital_table',
+      'mon.capital_table_history',
+      'mon.capital_table_line',
+      'mon.capital_table_line_history',
+      'mon.class_list_statement',
+      'mon.class_list_statement_history',
+      'mon.holding_movement',
+      'mon.holding_movement_history',
+      'mon.security_class',
+      'mon.security_class_history',
+      'mon.security_class_version',
+      'mon.security_class_version_history',
+      'mon.security_right',
+      'mon.security_right_history',
+      'mon.vehicle_interest',
+      'mon.vehicle_interest_history',
+    ]);
+    for (const table of made) expect(after.get(table), table).toBe('');
+    const types = `select count(*)::int as n from core.taxonomy_term where domain = 'security_type'`;
+    expect(await one(opened, types)).toEqual({ n: 9 });
+    // And it is saved again as this version saves it.
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
   it('rebuilds only the steps the book was saved under, when a later version adds one before the last', async () => {
     const step = (id: string, sql: string): Migration => ({ id, name: 'trial', sql, hash: id });
     const last = step('9100', 'create table core.trial_note (n integer primary key, note text);');
