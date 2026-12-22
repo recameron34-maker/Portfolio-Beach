@@ -311,38 +311,49 @@ function topPositions(
 }
 
 /**
- * What the cash says about the latest Locked mark of a position still held (docs/08 section 2,
- * "Value on a date"): more came back since than the mark holds, so the position shows no value
- * and is waiting for its exit or a new mark; or no payment on record stands before the mark, so
- * what it rests on was never recorded and no multiple or IRR can hold it.
+ * What the cash says about the Locked marks of a position still held (docs/08 section 2, "Value on
+ * a date"). More came back since the latest one than it holds: the position shows no value and is
+ * waiting for its exit or a new mark. No payment on record stands before the first one above zero:
+ * what was paid for it was never recorded, so no multiple or IRR can hold it, and a later payment
+ * or a later mark does not change that.
  */
-function cashFlags(mark: ValuationRow, rows: readonly FlowRow[], asOf: string): WatchFlag[] {
+function cashFlags(
+  latest: ValuationRow,
+  marks: readonly ValuationRow[],
+  rows: readonly FlowRow[],
+  asOf: string,
+): WatchFlag[] {
   const flows = typedFlows(rows);
-  const { reported } = valueOnDate(mark, flows, asOf);
   const flags: WatchFlag[] = [];
-  const day = fmtDate(mark.periodEnd);
+  const { reported } = valueOnDate(latest, flows, asOf);
   if (reported.usedUp) {
     const received = str(reported.receivedSince)!;
     const held = str(reported.amount.plus(reported.paidInSince))!;
     flags.push({
       code: 'value_used_up',
       severity: 'bad',
-      message: `Cash received since the Locked valuation for ${day} (${fmtMoneyM(received)}) is more than that value and what was paid in since (${fmtMoneyM(held)}), so no value is left: record the exit, or enter a new valuation`,
+      message: `Cash received since the Locked valuation for ${fmtDate(latest.periodEnd)} (${fmtMoneyM(received)}) is more than that value and what was paid in since (${fmtMoneyM(held)}), so no value is left: record the exit, or enter a new valuation`,
       value: received,
       threshold: held,
     });
   }
-  const restsOnPayments = flows.some(
-    (f) => f.kind === 'contribution' && f.date <= reported.countedFrom,
-  );
-  if (reported.amount.gt(ZERO) && !restsOnPayments)
-    flags.push({
-      code: 'payments_missing',
-      severity: 'bad',
-      message: `No payment is on record on or before the Locked valuation for ${day}, so MOIC and IRR leave out what was paid for it: add the payments made up to then`,
-      value: null,
-      threshold: null,
-    });
+  const first = marks
+    .filter((m) => m.state === 'Locked' && m.periodEnd <= asOf && D(m.fairValue).gt(ZERO))
+    .reduce<ValuationRow | null>(
+      (best, m) => (best === null || m.periodEnd < best.periodEnd ? m : best),
+      null,
+    );
+  if (first !== null) {
+    const { countedFrom } = valueOnDate(first, flows, asOf).reported;
+    if (!flows.some((f) => f.kind === 'contribution' && f.date <= countedFrom))
+      flags.push({
+        code: 'payments_missing',
+        severity: 'bad',
+        message: `No payment is on record on or before the Locked valuation for ${fmtDate(first.periodEnd)}, so MOIC and IRR leave out what was paid for it: add the payments made up to then`,
+        value: null,
+        threshold: null,
+      });
+  }
   return flags;
 }
 
@@ -379,7 +390,7 @@ export function evaluateFlags(
       threshold: null,
     });
   }
-  if (locked !== null) flags.push(...cashFlags(locked, input.flows, asOf));
+  if (locked !== null) flags.push(...cashFlags(locked, input.valuations, input.flows, asOf));
 
   const operating = operatingView(input.operating, asOf, t.priorYearToleranceDays);
   if (operating !== null) {
