@@ -776,6 +776,7 @@ export function testBook(): PreviewBook {
     ],
     matchGuards: [],
     quarters: {},
+    loanQuarters: {},
     lockedMarks: {},
     investedCost: {},
     samples: [],

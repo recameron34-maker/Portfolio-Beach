@@ -362,9 +362,7 @@ describe('what is late, by the manager to ask', () => {
       expect(text()).not.toContain('INV-0007');
       expect(text()).not.toContain('Silverline');
       const mail = within(card).getByRole('link', { name: 'Open in your mail program' });
-      expect(mail.getAttribute('href')).toMatch(
-        /^mailto:wren\.alder@kelpwood\.example\?subject=/,
-      );
+      expect(mail.getAttribute('href')).toMatch(/^mailto:wren\.alder@kelpwood\.example\?subject=/);
 
       // One of the two is left out: the text follows.
       const [first] = within(card).getAllByRole('checkbox');
@@ -434,7 +432,9 @@ describe('what is late, by the manager to ask', () => {
       ).not.toBeInTheDocument();
       await userEvent.click(within(card).getByRole('checkbox'));
       await userEvent.click(record);
-      expect(await screen.findByTestId('late-action-status')).toHaveTextContent(detail);
+      expect((await screen.findByTestId('late-action-status')).textContent).toContain(
+        `Record the reminder: ${detail}`,
+      );
       // What was not recorded stays open, to be tried again.
       expect(screen.getByTestId('late-reminder')).toBeInTheDocument();
     },

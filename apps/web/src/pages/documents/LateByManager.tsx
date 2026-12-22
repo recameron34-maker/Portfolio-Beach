@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Dropdown, Label, Option, Textarea } from '@fluentui/react-components';
 import type { LateDocuments } from '@pb/contracts';
 import { paperWords, reminderText } from '@pb/workflows';
+import { ApiError } from '../../api/client.js';
 import { describeActionError, useRecordReminder } from '../../app/mutations.js';
 import { lateDocumentsQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -63,7 +64,14 @@ function Reminder({
           );
           onDone();
         },
-        onError: (error) => log.record('bad', `Record the reminder: ${describeActionError(error)}`),
+        onError: (error) => {
+          // A reminder has no state: the API's own sentence says which paper is not late, or not theirs.
+          const why =
+            error instanceof ApiError && error.status === 409
+              ? error.problem.detail
+              : describeActionError(error);
+          log.record('bad', `Record the reminder: ${why}`);
+        },
       },
     );
   };

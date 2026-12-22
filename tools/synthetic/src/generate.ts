@@ -82,10 +82,10 @@ const TIERS = [
   { value: 'sponsor_tier.new', weight: 2 },
 ];
 
-/** Last day of the calendar quarter containing the date. */
 /** How long after its last day a quarter's figures are approved: before the report would be late. */
 const APPROVED_AFTER_DAYS = 40;
 
+/** Last day of the calendar quarter containing the date. */
 function fixed(value: number): string {
   return (Math.round(value * 100) / 100).toFixed(2);
 }

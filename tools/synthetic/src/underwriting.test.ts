@@ -96,8 +96,13 @@ describe.each([
       scenarios,
       ...rest
     } = d;
+    // So is the day each quarter's figures were approved (docs/14), which was not on the rows then.
+    const undated = <R extends { approvedAt: string | null }>(rows: R[]): Omit<R, 'approvedAt'>[] =>
+      rows.map(({ approvedAt: _day, ...row }) => row);
     const before = {
       ...rest,
+      quarterlyPerformance: undated(rest.quarterlyPerformance),
+      creditPerformance: undated(rest.creditPerformance),
       // The walled deal's wall has since gained an investor relations user of each client that
       // holds it (decision 0031 S11), after the deal team member and the approver it had: those
       // two alone, the walls are what they were, so nothing else moved.
