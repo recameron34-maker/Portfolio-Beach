@@ -10,17 +10,27 @@ import { SimulatedBadge } from '../../components/ui.js';
 import { CommandButtons } from '../../components/WorkflowActions.js';
 import type { CommandOption } from '../../lib/states.js';
 import { useMay } from '../book/may.js';
-import { RecordButton } from '../book/RecordButton.js';
-import { noticeCommandLabel, offeredWords, paymentForm } from './payments.js';
+import { EditRecordButton, RecordButton } from '../book/RecordButton.js';
+import { noticeSubject } from './notices.js';
+import {
+  missingForm,
+  noticeCommandLabel,
+  offeredWords,
+  otherAmountWords,
+  paymentForm,
+  putRightWords,
+} from './payments.js';
 import type { PaidBy } from './payments.js';
 
 /*
  * What the notice's page says and offers of its payment (docs/18 section 3, decision 0041 D14).
  * The rule settles most notices by itself; what stands here is how one was paid, the payments on
- * record that may be its own, and the way to record one that is not on record yet.
+ * record that may be its own, those of another amount, and the way to record one that is not on
+ * record yet.
  */
 
 type Option = CommandOption<CapitalNoticeState, CapitalNoticeCommand>;
+type Said = (tone: 'good' | 'bad', words: string) => void;
 
 /** How the notice was paid, in one line, with the way to the payment and the way back from it. */
 export function PaidLine({
@@ -69,6 +79,8 @@ export function PaidLine({
 /**
  * The payments on record that could answer the notice, each with the word that it is the one. The
  * question holds whether the rule could not tell or a person has said that it was not its payment.
+ * The page leads with the only one there is, unless its amount came back: that one is more likely
+ * undone than right.
  */
 export function PaymentsOnRecord({
   notice,
@@ -106,7 +118,7 @@ export function PaymentsOnRecord({
                   busy={busy}
                   context={words}
                   appearance="secondary"
-                  primary={isOne ? settle.command : undefined}
+                  primary={isOne && payment.cameBackOn === null ? settle.command : undefined}
                   label={(o) => noticeCommandLabel(o.command)}
                   onIssue={() => onSettle(payment)}
                 />
@@ -115,6 +127,63 @@ export function PaymentsOnRecord({
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * The payments on record that are not the whole amount: each with what it is short or over, and the
+ * two ways to put it right. Without them the page would ask for a payment that is on record.
+ */
+export function OtherAmounts({
+  notice,
+  onSaid,
+}: {
+  notice: CapitalNoticeDetail;
+  onSaid: Said;
+}): ReactNode {
+  const mayEnter = useMay('enter');
+  const { otherAmounts, currency } = notice;
+  return (
+    <div className="pb-cap-offers" data-testid="notice-other-amounts">
+      <p>
+        {otherAmounts.length === 1
+          ? 'This payment of another amount is on record.'
+          : 'These payments of other amounts are on record.'}
+      </p>
+      <ul aria-label="Payments of another amount on record">
+        {otherAmounts.map((other) => {
+          const [flow, ...more] = other.cashFlows;
+          const missing = missingForm(notice, other);
+          return (
+            <li key={other.cashFlows.map(({ id }) => id).join()}>
+              <span>{otherAmountWords(other, currency)}</span>
+              {mayEnter ? (
+                <div className="pb-actions">
+                  {/* Of a payment in parts it is not known which part is wrong. */}
+                  {flow === undefined || more.length > 0 ? null : (
+                    <EditRecordButton
+                      kind="cash_flow"
+                      id={flow.id}
+                      name={notice.investmentNumber ?? noticeSubject(notice)}
+                      onSaid={onSaid}
+                    />
+                  )}
+                  {missing === null ? null : (
+                    <RecordButton
+                      kind="cash_flow"
+                      title="Record what is missing"
+                      {...missing}
+                      onSaid={onSaid}
+                    />
+                  )}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {mayEnter ? <p className="pb-note">{putRightWords(notice)}</p> : null}
     </div>
   );
 }
@@ -130,7 +199,7 @@ export function RecordPayment({
 }: {
   notice: CapitalNoticeDetail;
   primary: boolean;
-  onSaid: (tone: 'good' | 'bad', words: string) => void;
+  onSaid: Said;
 }): ReactNode {
   const form = paymentForm(notice);
   if (form === null) return null;

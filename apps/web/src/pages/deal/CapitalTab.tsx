@@ -46,7 +46,7 @@ function NoticesTable({ page }: { page: CapitalNoticePage }): ReactNode {
         <tbody>
           {rows.map((n) => {
             const { word, tone } = noticeState(n.state);
-            const known = paymentNote(n, page.toConfirm);
+            const known = paymentNote(n, page);
             return (
               <tr key={n.id}>
                 <td>

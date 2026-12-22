@@ -202,6 +202,10 @@ export const capitalNotice = mon.table('capital_notice', {
   /** SEC-12.4: the instructions changed, or a new wire version was proposed for the counterparty. */
   wireChangeFlag: boolean('wire_change_flag').notNull().default(false),
   fundedAt: timestamp('funded_at', { withTimezone: true }),
+  /**
+   * Who confirmed the funding. With no `fundedAt`: who was the last to say whether a payment on
+   * record is this notice's own (docs/18 section 3).
+   */
   fundedBy: uuid('funded_by'),
   ...standardColumns,
 });

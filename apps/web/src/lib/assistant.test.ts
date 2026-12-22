@@ -253,6 +253,17 @@ describe('answers assembled from the recorded figures', () => {
       );
     });
 
+    it('says that a payment of another amount is on record, and never that none is', () => {
+      const { paragraphs } = answerQuestion('capital', {
+        ...inputs(),
+        capitalNotices: capitalNoticesFixture({
+          attention: [overdue],
+          otherAmounts: [overdue.id],
+        }),
+      });
+      expect(paragraphs[1]).toContain('(overdue by 20 days, another amount on record).');
+    });
+
     it('never calls a settled notice overdue, wherever it is listed', () => {
       const fallback = answerQuestion('capital', {
         ...inputs(),

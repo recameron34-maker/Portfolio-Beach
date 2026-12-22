@@ -1152,7 +1152,7 @@ export class ReportsService {
             input.capitalActivity.length === 1 ? 'is' : 'are'
           } open or due within ${input.windowDays} days of ${fmtDate(input.asOf)}, of which ${open} ${
             open === 1 ? 'is' : 'are'
-          } not yet Reconciled.`;
+          } still open.`;
 
     return [first.join(' '), vehicles, movers, stale, capital];
   }

@@ -189,7 +189,7 @@
 .pb-cap-paid > p {
   margin: 0;
 }
-/* The payments that could be it, a line each: the buttons stand under one another, each beside its
+/* The payments beside a notice, a line each: the buttons stand under one another, each beside its
    payment, or under it on a phone. */
 .pb-cap-offers > p,
 .pb-cap-offers > ul {
@@ -201,6 +201,9 @@
   display: grid;
   grid-template-columns: minmax(0, max-content) 1fr;
   gap: var(--pb-space-2) var(--pb-space-3);
+  margin-top: var(--pb-space-2);
+}
+.pb-cap-offers > ul + p {
   margin-top: var(--pb-space-2);
 }
 .pb-cap-offers li {

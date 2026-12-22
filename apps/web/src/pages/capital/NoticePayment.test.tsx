@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookValues, CapitalNoticeDetail, NoticePayment, Principal } from '@pb/contracts';
+import { Button } from '@fluentui/react-components';
+import type {
+  BookRecord,
+  BookValues,
+  CapitalNoticeDetail,
+  OfferedPayment,
+  OtherAmount,
+  Principal,
+} from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -10,7 +18,7 @@ import {
   noticeDetailFixture,
   settledDetailFixture,
 } from '../../test/fixtures-capital.js';
-import { sentPosts } from '../../test/fixtures-valuations.js';
+import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { CapitalNoticePage } from './NoticeDetail.js';
 
@@ -54,10 +62,19 @@ const flow = (over: Partial<Flow> = {}): Flow => ({
 });
 const settled = (over: Partial<CapitalNoticeDetail> = {}): CapitalNoticeDetail =>
   open({ state: 'Reconciled', settledAmount: '1800000.00', cashFlows: [flow()], ...over });
-const payment = (over: Partial<NoticePayment> = {}): NoticePayment => ({
+const payment = (over: Partial<OfferedPayment> = {}): OfferedPayment => ({
   date: '2025-03-24',
   daysFromDue: -1,
   cashFlows: [{ id: FLOW, flowType: 'flow_type.contribution', amount: '-1800000.00' }],
+  cameBackOn: null,
+  ...over,
+});
+/** The payment as the bank passed it on: short by its fee. */
+const short = (over: Partial<OtherAmount> = {}): OtherAmount => ({
+  date: '2025-03-24',
+  daysFromDue: -1,
+  cashFlows: [{ id: FLOW, flowType: 'flow_type.contribution', amount: '-1799975.00' }],
+  difference: '-25.00',
   ...over,
 });
 
@@ -245,6 +262,28 @@ describe('payments on record that may be its own', () => {
     expect(buttons(block)).toEqual(['Draft ticket']);
   });
 
+  it('says of one that it came back, before anyone takes it for the payment', async () => {
+    await show(open({ payments: [payment({ cameBackOn: '2025-03-27' })] }));
+    expect(within(screen.getByTestId('notice-payments')).getByRole('listitem')).toHaveTextContent(
+      'Contribution of $1,800,000 on Mar 24, 2025, 1 day before the due date; the same amount came back on Mar 27, 2025',
+    );
+  });
+
+  it.each([
+    ['leads with the only payment there is', null, true],
+    ['does not lead with one that came back', '2025-03-27', false],
+  ])('%s', async (_, cameBackOn, leads) => {
+    await show(open({ payments: [payment({ cameBackOn })] }));
+    // Fluent's classes are hashed: what the page leads with looks as a primary button does.
+    renderWithQuery(
+      <Button size="small" appearance="primary">
+        Reference
+      </Button>,
+    );
+    const looks = (name: RegExp): string => screen.getByRole('button', { name }).className;
+    expect(looks(/^This is the payment, /) === looks(/^Reference$/)).toBe(leads);
+  });
+
   it('says what stood in the way when the answer is refused', async () => {
     const block = await show(open({ payments: [payment()] }));
     api.once(/\/commands$/, () => ({
@@ -263,6 +302,168 @@ describe('payments on record that may be its own', () => {
         /^This is the payment: .*This payment settles another notice by now\./,
       ),
     );
+  });
+});
+
+describe('a payment on record in another amount', () => {
+  const field = (form: HTMLElement, label: string): HTMLElement =>
+    within(form).getByLabelText(new RegExp(`^${label}\\*?$`), { selector: 'input, button' });
+
+  it('says by how much, and how it is put right, before the payment is recorded once more', async () => {
+    const block = await show(open({ otherAmounts: [short()] }));
+    const beside = screen.getByTestId('notice-other-amounts');
+    expect(beside).toHaveTextContent(/^This payment of another amount is on record\./);
+    expect(within(beside).getByRole('listitem')).toHaveTextContent(
+      'Contribution of $1,799,975 on Mar 24, 2025, 1 day before the due date: $25 less than the notice',
+    );
+    expect(beside).toHaveTextContent(
+      /If it is the payment of this notice, put its amount right or record what is missing: once the whole amount is on record, this notice counts as paid\.$/,
+    );
+    // It is due, and still nothing asks for the whole amount to be put on record beside it.
+    expect(buttons(block)).toEqual([
+      'Edit',
+      'Record the missing $25',
+      'Draft ticket',
+      'Record the payment',
+    ]);
+    expect(screen.queryByTestId('paid-already')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Settled' })).toHaveTextContent(
+      'Another amount on record',
+    );
+  });
+
+  it('records what is missing on the day of the payment, and asks what it was', async () => {
+    const block = await show(open({ otherAmounts: [short()] }));
+    await userEvent.click(within(block).getByRole('button', { name: 'Record the missing $25' }));
+    const form = await screen.findByRole('dialog');
+    expect(form).toHaveTextContent('$25 of $1,800,000 is not on record.');
+    expect(field(form, 'Date')).toHaveValue('2025-03-24');
+    expect(field(form, 'Amount')).toHaveValue('25');
+    // Nobody but the person knows what it was.
+    expect(field(form, 'Type')).not.toHaveTextContent('Expense');
+    await userEvent.click(field(form, 'Type'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Expense' }));
+    others[PATH] = settled({
+      cashFlows: [
+        flow({ amount: '-1799975.00' }),
+        flow({ id: FEE, flowType: 'flow_type.expense', amount: '-25.00' }),
+      ],
+    });
+    await userEvent.click(within(form).getByRole('button', { name: 'Record what is missing' }));
+    expect(await screen.findByTestId('notice-paid')).toHaveTextContent(
+      'Paid: the contribution of $1,799,975 and the expense of $25 on Mar 24, 2025 are on record.',
+    );
+    expect(entry()).toEqual({
+      kind: 'cash_flow',
+      values: {
+        investmentNumber: 'INV-0004',
+        flowType: 'flow_type.expense',
+        amount: '25',
+        date: '2025-03-24',
+        currency: 'USD',
+      },
+    });
+    expect(screen.queryByTestId('notice-other-amounts')).toBeNull();
+  });
+
+  it('opens the payment itself to put its amount right', async () => {
+    const record: BookRecord = {
+      id: FLOW,
+      title: 'Silverline Staffing Holdings',
+      values: {
+        investmentNumber: 'INV-0004',
+        flowType: 'flow_type.contribution',
+        amount: '1799975.00',
+        date: '2025-03-24',
+        currency: 'USD',
+      },
+      source: null,
+      updatedAt: null,
+    };
+    others['/api/v1/book/records/cash_flow'] = {
+      kind: 'cash_flow',
+      items: [record],
+      nextCursor: null,
+    };
+    const block = await show(open({ otherAmounts: [short()] }));
+    await userEvent.click(within(block).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog');
+    expect(field(form, 'Amount')).toHaveValue('1,799,975');
+    const [asked] = sentRequests().find(([path]) => path.includes('/book/records')) ?? [];
+    expect(asked).toContain('INV-0004');
+  });
+
+  it.each([
+    ['call', 'contribution', '-1800025.00', '25.00', 'more', 'put its amount right'],
+    [
+      'distribution',
+      'distribution',
+      '1799975.00',
+      '-25.00',
+      'less',
+      'put its amount right and record what a bank kept as an expense',
+    ],
+  ])(
+    'has nothing missing to record of a %s that was paid as %s of %s',
+    async (kind, type, amount, difference, than, how) => {
+      const other = short({
+        cashFlows: [{ id: FLOW, flowType: `flow_type.${type}`, amount }],
+        difference,
+      });
+      const noticeType = kind === 'call' ? 'notice_type.capital_call' : 'notice_type.distribution';
+      const block = await show(open({ noticeType, otherAmounts: [other] }));
+      expect(screen.getByTestId('notice-other-amounts')).toHaveTextContent(
+        `: $25 ${than} than the noticeEditIf it is the payment of this notice, ${how}: once`,
+      );
+      expect(buttons(block)).toEqual(['Edit', 'Draft ticket', 'Record the payment']);
+    },
+  );
+
+  it('lists several, each with what is missing', async () => {
+    const parts = short({
+      date: '2025-04-02',
+      daysFromDue: 8,
+      cashFlows: [
+        { id: LATER, flowType: 'flow_type.contribution', amount: '-1500000.00' },
+        { id: FEE, flowType: 'flow_type.fee', amount: '-250000.00' },
+      ],
+      difference: '-50000.00',
+    });
+    const block = await show(open({ otherAmounts: [short(), parts] }));
+    const beside = screen.getByTestId('notice-other-amounts');
+    expect(beside).toHaveTextContent(/^These payments of other amounts are on record\./);
+    expect(beside).toHaveTextContent(/If one of them is the payment of this notice, /);
+    // Of a payment in parts nobody has said which part is wrong: there is no one record to open.
+    expect(buttons(block).slice(0, 3)).toEqual([
+      'Edit',
+      'Record the missing $25',
+      'Record the missing $50,000',
+    ]);
+  });
+
+  it('is a fact and no more to whoever keeps no records', async () => {
+    const block = await show(open({ otherAmounts: [short()] }), ['viewer']);
+    expect(screen.getByTestId('notice-other-amounts')).toHaveTextContent(
+      /^This payment of another amount is on record\..*: \$25 less than the notice$/,
+    );
+    expect(buttons(block)).toEqual(['Draft ticket']);
+  });
+
+  it('stands below a payment of the whole amount, where there is one', async () => {
+    const later = payment({
+      date: '2025-04-02',
+      daysFromDue: 8,
+      cashFlows: [{ id: LATER, flowType: 'flow_type.contribution', amount: '-1800000.00' }],
+    });
+    const block = await show(open({ payments: [later], otherAmounts: [short()] }));
+    expect(buttons(block)).toEqual([
+      'This is the payment',
+      'Edit',
+      'Record the missing $25',
+      'Draft ticket',
+      'Record the payment',
+    ]);
+    expect(screen.getByRole('group', { name: 'Settled' })).toHaveTextContent('Payment to confirm');
   });
 });
 

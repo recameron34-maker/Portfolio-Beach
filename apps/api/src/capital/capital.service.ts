@@ -16,7 +16,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine } from '@pb/workflows';
+import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, isSettled } from '@pb/workflows';
 import type { z } from 'zod';
 import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
@@ -49,7 +49,7 @@ import {
   followChange,
   linkPayments,
   namedPayment,
-  noticesToConfirm,
+  noticesWithPayments,
   paymentsOnRecord,
   placeOf,
   recordAt,
@@ -224,10 +224,10 @@ export class CapitalService {
             : null,
         asOf: opts.asOf,
         attention,
-        toConfirm: await noticesToConfirm(tx, settlementRuleOf(this.definitions), [
+        ...(await noticesWithPayments(tx, settlementRuleOf(this.definitions), [
           ...page,
           ...attention,
-        ]),
+        ])),
         alertDaysBeforeDue: alertDays,
       };
     });
@@ -599,8 +599,8 @@ export class CapitalService {
       })
       .from(flow)
       .where(eq(flow.sourceNoticeId, row.id))
-      .orderBy(asc(flow.flowDate), asc(flow.id));
-    const payments = await paymentsOnRecord(tx, settlementRuleOf(this.definitions), row);
+      .orderBy(asc(flow.flowDate), asc(flow.flowType), asc(flow.id));
+    const onRecord = await paymentsOnRecord(tx, settlementRuleOf(this.definitions), row);
 
     const keys = await counterpartyOfNotice(tx, row);
     // The masked active instruction and the hold are facts of the notice its readers see; the
@@ -613,7 +613,7 @@ export class CapitalService {
     const wireChangeHold =
       changedOn === null ? null : { until: addDays(changedOn, holdDays), holdDays };
     const notes: string[] = [];
-    if (wireChangeHold !== null && changedOn !== null)
+    if (wireChangeHold !== null && changedOn !== null && !isSettled(row.state))
       notes.push(
         `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
       );
@@ -645,7 +645,7 @@ export class CapitalService {
       clientName: control.clientName,
       positionId: row.investmentId ?? control.positionId,
       cashFlows,
-      payments,
+      ...onRecord,
       wireChangeHold,
       notes,
       ticket: ticketRow ?? null,

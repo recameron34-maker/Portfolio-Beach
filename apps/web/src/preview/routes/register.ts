@@ -10,12 +10,14 @@ import {
 } from '@pb/contracts';
 import type {
   CapitalNoticeControlDetail,
+  CapitalNoticeDetail,
   NoticePayment,
   TradeTicketRow,
   WireInstructionRow,
 } from '@pb/contracts';
 import {
   holdUntil,
+  isSettled,
   maySettle,
   noticeAlerts,
   paymentOf,
@@ -217,6 +219,7 @@ export const recordedNoticeDetail = capitalNoticeDetail.extend({
   clientName: z.string().nullable().default(null),
   positionId: z.string().nullable().default(null),
   payments: capitalNoticeDetail.shape.payments.default([]),
+  otherAmounts: capitalNoticeDetail.shape.otherAmounts.default([]),
   ticket: tradeTicketRow.nullable().default(null),
   activeWireInstruction: wireInstructionRow.nullable().default(null),
   alerts: z.array(capitalNoticeAlert).default([]),
@@ -234,20 +237,22 @@ export function noticeFlagsOf(recorded: RecordedNoticeDetail | undefined): SimNo
 const APPROVED_FLOW = 'record_status.approved';
 
 /**
- * The payments on record this notice could be settled by now (docs/18 section 3): those recorded
- * with it, and the one it was settled by once it is opened again, less any flow another notice was
- * settled by this session. The demo knows no other flows of the position, so where the API goes on
- * to look at the notices beside this one, the demo leaves them as they are.
+ * What is on record beside a notice now (docs/18 section 3): the payments recorded with it, the one
+ * it was settled by once it is opened again, and what is on record in another amount, less any flow
+ * another notice was settled by this session. The demo knows no other flows of the position, so
+ * where the API goes on to look at the notices beside this one, the demo leaves them as they are.
  */
-export function paymentsOnOffer(
+export function paymentsBeside(
   ctx: ControlContext,
   recorded: RecordedNoticeDetail,
   sim: SimNotice,
-): NoticePayment[] {
-  if (!maySettle(sim.row.state)) return [];
+): Pick<CapitalNoticeDetail, 'payments' | 'otherAmounts'> {
+  if (!maySettle(sim.row.state)) return { payments: [], otherAmounts: [] };
   const taken = new Set<string>();
   for (const { payment } of ensureNotices(ctx.state, ctx.recordings).values())
     for (const { id } of payment ?? []) taken.add(id);
+  const isLoose = ({ cashFlows }: NoticePayment): boolean =>
+    cashFlows.every(({ id }) => !taken.has(id));
   const own = recorded.cashFlows.filter(({ status }) => status === APPROVED_FLOW);
   const freed =
     sim.payment === null
@@ -256,14 +261,16 @@ export function paymentsOnOffer(
           recorded,
           own.map((flow) => ({ ...flow, currency: recorded.currency })),
         );
-  const offers = freed === null ? [] : [{ ...freed, cashFlows: own }];
-  return [...offers, ...recorded.payments]
-    .filter(({ cashFlows }) => cashFlows.every(({ id }) => !taken.has(id)))
-    .map(({ date, daysFromDue, cashFlows }) => ({
-      date,
-      daysFromDue,
-      cashFlows: cashFlows.map(({ id, flowType, amount }) => ({ id, flowType, amount })),
-    }));
+  const opened = freed && {
+    date: freed.date,
+    daysFromDue: freed.daysFromDue,
+    cashFlows: own.map(({ id, flowType, amount }) => ({ id, flowType, amount })),
+    cameBackOn: null,
+  };
+  return {
+    payments: [...(opened ? [opened] : []), ...recorded.payments].filter(isLoose),
+    otherAmounts: recorded.otherAmounts.filter(isLoose),
+  };
 }
 
 /** The note a funded ticket adds when its amount is not the notice's, in the API's words. */
@@ -311,7 +318,7 @@ export function controlDetailOf(
       ? null
       : settled.abs().toFixed(2);
   const notes: string[] = [];
-  if (wireChangeHold !== null && changedOn !== null)
+  if (wireChangeHold !== null && changedOn !== null && !isSettled(sim.row.state))
     notes.push(
       `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
     );
@@ -332,7 +339,7 @@ export function controlDetailOf(
     state: sim.row.state,
     rowVersion: sim.row.rowVersion,
     cashFlows,
-    payments: paymentsOnOffer(ctx, recorded, sim),
+    ...paymentsBeside(ctx, recorded, sim),
     settledAmount,
     wireChangeHold,
     notes,

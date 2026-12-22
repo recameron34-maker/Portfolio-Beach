@@ -501,6 +501,7 @@ export function capitalNoticePageFixture(attention: CapitalNoticeRow[]): Capital
     asOf: AS_OF,
     attention,
     toConfirm: [],
+    otherAmounts: [],
     alertDaysBeforeDue: 3,
   };
 }
