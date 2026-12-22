@@ -128,11 +128,12 @@ export async function authenticate(db, command, digest, token, nextDigest) {
   };
   if (operation === 'challenge') return setup;
   const name = input.organization?.trim();
-  if (setup.organization && !/^[\p{L}\p{N} .&'-]{1,48}$/u.test(name || ''))
+  if (setup.organization && !/^[\p{L}\p{M}\p{N} .,&'’()/-]{1,48}$/u.test(name || ''))
     return {
       ...setup,
       status: 422,
-      error: 'Enter your organization name using up to 48 characters.',
+      error:
+        'Enter the name of your organization with up to 48 letters, numbers, spaces, commas, points, brackets, & and hyphens.',
     };
   const tick = Math.floor(now / 30000);
   const match = (

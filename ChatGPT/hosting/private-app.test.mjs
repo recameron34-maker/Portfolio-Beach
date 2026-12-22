@@ -120,7 +120,10 @@ function office() {
     });
   const cookieOf = (answer) => answer.headers.get('set-cookie').split(';')[0];
   /** Signs a person in through the pages, pairing the authenticator the first time. */
-  async function signIn(code, { door = '/app', steps = 0, seed } = {}) {
+  async function signIn(
+    code,
+    { door = '/app', steps = 0, seed, organization = 'Example Capital' } = {},
+  ) {
     const first = await form('/secret/team' + door + '/unlock', { code });
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/secret/team/verify');
@@ -128,7 +131,7 @@ function office() {
     const page = await (await ask('GET', '/secret/team/verify', { cookie: step })).text();
     const key = seed ?? page.match(/id="setup-key"[^>]*>([A-Z2-7]+)</)[1];
     const otp = await timeCode(key, Math.floor(Date.now() / 30000) + steps);
-    const done = await form('/secret/team/verify', { otp, organization: 'Example Capital' }, step);
+    const done = await form('/secret/team/verify', { otp, organization }, step);
     assert.equal(done.status, 303, await done.text());
     assert.equal(
       done.headers.get('location'),
@@ -454,6 +457,24 @@ test('each role reads or saves as its access says, and access can be extended an
   assert.equal((await at.post('revoke', { id }, owner)).status, 200);
   assert.equal((await save(at, editor.cookie, 2, 'after removal')).status, 401);
   assert.equal((await at.post('extend', { id }, owner)).status, 404);
+});
+
+test('people and the firm go by the names they have', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const { cookie } = await at.signIn(at.owner, { organization: 'Example Capital, L.P. (Europe)' });
+  const state = await (await at.ask('GET', '/secret/team/book/state', { cookie })).json();
+  assert.equal(state.organization, 'Example Capital, L.P. (Europe)');
+  // The second apostrophe is the one a phone types.
+  for (const alias of ["Pat O'Sample", 'Kim O’Sample', 'Zoë Example-Trial', 'प्रिया Example'])
+    assert.equal((await at.post('invite', { alias, role: 'reader' }, cookie)).status, 200, alias);
+  assert.equal((await at.post('rename', { alias: 'Sam D’Example' }, cookie)).status, 200);
+  for (const operation of ['invite', 'rename'])
+    for (const alias of ['pat@site.example', '<b>Pat</b>', 'a'.repeat(41), ' ', 7]) {
+      const refused = await at.post(operation, { alias, role: 'reader' }, cookie);
+      assert.equal(refused.status, 422, `${operation} ${alias}`);
+      assert.match((await refused.json()).error, /40 letters.*apostrophes/);
+    }
 });
 
 test('the site keeps asking the Worker first, or the app files would be served without a sign-in', () => {

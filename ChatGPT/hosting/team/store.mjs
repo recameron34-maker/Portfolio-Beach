@@ -29,6 +29,9 @@ function ensure(ok, status = 403, message = 'This action is unavailable for your
 }
 const clean = (text, max) =>
   typeof text === 'string' && text.length <= max && !/\p{Cc}/u.test(text) && !!text.trim();
+/** A person's name as people have them: accents of every script, and the apostrophe phones type. */
+const named = (text) => clean(text, 40) && /^[\p{L}\p{M}\p{N} ._'’-]+$/u.test(text);
+const nameRule = 'Use up to 40 letters, spaces, points, apostrophes and hyphens for the name.';
 
 export function validateRows(rows) {
   ensure(
@@ -263,14 +266,13 @@ export class TeamBook {
     };
     if (operation === 'invite') {
       ensure(admin);
-      ensure(
-        clean(input.alias, 40) &&
-          /^[\p{L}\p{N} ._-]+$/u.test(input.alias) &&
-          input.alias.trim().toLowerCase() !== 'owner',
-        422,
-        'Use a short, unique name without an email address.',
-      );
+      ensure(named(input.alias), 422, nameRule);
       const alias = input.alias.trim();
+      ensure(
+        alias.toLowerCase() !== 'owner',
+        422,
+        'Choose another name: that one stands for the owner.',
+      );
       ensure(['editor', 'reviewer', 'reader'].includes(input.role), 422, 'Choose a team role.');
       ensure(
         !this.one('SELECT id FROM seats WHERE alias=?', alias),
@@ -297,11 +299,7 @@ export class TeamBook {
     if (operation === 'rename') {
       // The owner's seat is made with the name "Owner"; the record should name the person.
       ensure(admin);
-      ensure(
-        clean(input.alias, 40) && /^[\p{L}\p{N} .'-]+$/u.test(input.alias),
-        422,
-        'Use up to 40 letters, spaces, points, apostrophes and hyphens.',
-      );
+      ensure(named(input.alias), 422, nameRule);
       const alias = input.alias.trim();
       ensure(
         !this.one('SELECT id FROM seats WHERE alias=? AND id!=?', alias, actor.id),
