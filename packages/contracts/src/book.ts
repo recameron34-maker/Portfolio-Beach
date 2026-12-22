@@ -1,0 +1,320 @@
+import { z } from 'zod';
+import { fileBase64 } from './schemas.js';
+
+/*
+ * The book: the team's own records, taken in from the files they keep and from forms (decision
+ * 0041). One row of a file, or one form, says one thing of one kind (bookKind). Every kind goes
+ * the same way: read, checked and linked to what is on record, staged in stg.intake_row, approved
+ * by a person, written. A form is a file of one row. There is no second way to write a record.
+ *
+ * The fields of each kind are listed once, in @pb/validation (book/kinds.ts); these shapes carry
+ * values by field key and never list the fields again.
+ */
+
+/** What one row of a file, or one form, says. */
+export const BOOK_KINDS = [
+  'holding',
+  'commitment',
+  'cash_flow',
+  'quarter',
+  'mark',
+  'statement',
+  'notice',
+  'vehicle',
+  'sponsor',
+  'fund',
+  'company',
+  'client',
+  'client_commitment',
+  'contact',
+  'deal',
+  'fund_holding',
+] as const;
+export const bookKind = z.enum(BOOK_KINDS);
+export type BookKind = z.infer<typeof bookKind>;
+
+/** The records a row can name, and so link to or open. */
+export const BOOK_PARTIES = [
+  'vehicle',
+  'sponsor',
+  'fund',
+  'company',
+  'client',
+  'investment',
+  'commitment',
+] as const;
+export const bookParty = z.enum(BOOK_PARTIES);
+export type BookParty = z.infer<typeof bookParty>;
+
+/** Amounts in a sheet are often written in thousands or millions. */
+export const bookScale = z.enum(['1', '1000', '1000000']);
+export type BookScale = z.infer<typeof bookScale>;
+
+const uuid = z.uuid();
+/** Text a person typed or a file held: bounded, never empty. */
+const words = (max: number): z.ZodString => z.string().trim().min(1).max(max);
+/** A column as a spreadsheet names it: A to XFD. */
+const columnLetters = z.string().regex(/^[A-Z]{1,3}$/);
+/** Values by field key: canonical text, or null where the source gives none. Never a zero for a gap. */
+export const bookValues = z.record(z.string().max(60), z.string().max(4000).nullable());
+export type BookValues = z.infer<typeof bookValues>;
+
+/* ---- What the person says about a file before it is taken in ---- */
+
+export const bookSheetChoice = z
+  .object({
+    sheet: z.string().max(200),
+    /** False leaves the whole sheet out. */
+    use: z.boolean(),
+    kind: bookKind.optional(),
+    /** The row that holds the headings, as the spreadsheet counts rows. */
+    headerRow: z.number().int().min(1).max(1_048_576).optional(),
+    /** The field each column holds, by column letter; null leaves the column out. */
+    columns: z.record(columnLetters, z.string().max(60).nullable()).optional(),
+    /** Facts that hold for every row of the sheet, by field key, as typed: a date, a currency, a vehicle. */
+    fixed: z.record(z.string().max(60), z.string().max(400)).optional(),
+    scale: bookScale.optional(),
+    /** Rows to leave out, as the spreadsheet counts rows. */
+    leaveOut: z.array(z.number().int().min(1)).max(10_000).optional(),
+  })
+  .strict();
+export type BookSheetChoice = z.infer<typeof bookSheetChoice>;
+
+/** A name in the file that is close to one on record: the person says whether they are the same. */
+export const bookNameChoice = z
+  .object({
+    party: bookParty,
+    /** The name as the file writes it. */
+    name: words(300),
+    /** The record it means, or null when it is a new one. */
+    recordId: uuid.nullable(),
+  })
+  .strict();
+export type BookNameChoice = z.infer<typeof bookNameChoice>;
+
+export const bookChoices = z
+  .object({
+    sheets: z.array(bookSheetChoice).max(100).optional(),
+    names: z.array(bookNameChoice).max(5000).optional(),
+  })
+  .strict();
+export type BookChoices = z.infer<typeof bookChoices>;
+
+/** A file and what the person said about it. The limit is config, so the body is built with it. */
+export function bookUploadBody(maxBase64Chars?: number): z.ZodObject<{
+  fileName: z.ZodString;
+  contentBase64: z.ZodString;
+  choices: z.ZodOptional<typeof bookChoices>;
+}> {
+  return z
+    .object({
+      fileName: words(200),
+      contentBase64: fileBase64(maxBase64Chars),
+      choices: bookChoices.optional(),
+    })
+    .strict();
+}
+export type BookUploadBody = z.infer<ReturnType<typeof bookUploadBody>>;
+
+/* ---- What was read ---- */
+
+/** One thing said about a value, a row or a sheet, in plain words. */
+export const bookFinding = z.object({
+  code: z.string(),
+  /** error: the row cannot be taken in as it is. warning: it can, and the person should look. note: said for the record. */
+  severity: z.enum(['error', 'warning', 'note']),
+  message: z.string(),
+  /** The field it is about, when it is about one. */
+  field: z.string().nullable(),
+  /** The cell, as the spreadsheet names it ("F12"), when there is one. */
+  cell: z.string().nullable(),
+});
+export type BookFinding = z.infer<typeof bookFinding>;
+
+/** A record a row names: found, new, or close to one the person must decide on. */
+export const bookLink = z.object({
+  party: bookParty,
+  /** The name as the file writes it. */
+  name: z.string(),
+  state: z.enum(['found', 'new', 'near', 'missing']),
+  recordId: uuid.nullable(),
+  /** The name on record when found. */
+  recordName: z.string().nullable(),
+  /** The records it is close to, nearest first; empty unless near. */
+  candidates: z.array(z.object({ id: uuid, name: z.string() })),
+});
+export type BookLink = z.infer<typeof bookLink>;
+
+export const bookChange = z.object({
+  /** What it is about, in plain words: "Cost", "Value at 30 Sep 2026". */
+  label: z.string(),
+  field: z.string(),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  /** It follows from the rest, such as the day a position began when an earlier flow comes in. */
+  derived: z.literal(true).optional(),
+});
+export type BookChange = z.infer<typeof bookChange>;
+
+/** What taking the row in would do. problem: it cannot be taken in until something is settled. */
+export const bookEffect = z.enum(['new', 'changed', 'unchanged', 'problem']);
+export type BookEffect = z.infer<typeof bookEffect>;
+
+export const bookRow = z.object({
+  /** The staged row; null while the file is only being read. */
+  id: uuid.nullable(),
+  sheet: z.string(),
+  /** The row as the spreadsheet counts rows; 1 for a form. */
+  row: z.number().int().min(1),
+  kind: bookKind,
+  /** The record it is about: the one on file, or the one it opened once it is approved. */
+  recordId: uuid.nullable().optional(),
+  /** One line that names it: "Example Co in Vehicle A". */
+  title: z.string(),
+  values: bookValues,
+  links: z.array(bookLink),
+  effect: bookEffect,
+  changes: z.array(bookChange),
+  findings: z.array(bookFinding),
+  status: z.enum(['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted']),
+});
+export type BookRow = z.infer<typeof bookRow>;
+
+export const bookColumn = z.object({
+  letter: z.string(),
+  heading: z.string(),
+  /** The field the column is read as; null when it is left out. */
+  field: z.string().nullable(),
+  scale: bookScale,
+  /** Up to three cells, as the file shows them, so the person can tell what the column holds. */
+  samples: z.array(z.string()),
+});
+export type BookColumn = z.infer<typeof bookColumn>;
+
+export const bookSheet = z.object({
+  name: z.string(),
+  use: z.boolean(),
+  /** What the rows of the sheet are; null when it was not recognized and is left out. */
+  kind: bookKind.nullable(),
+  /** sure: every heading it needs was found. likely: found by a near reading. unsure: the person should say. */
+  confidence: z.enum(['sure', 'likely', 'unsure']),
+  headerRow: z.number().int().nullable(),
+  scale: bookScale,
+  columns: z.array(bookColumn),
+  /** Facts taken for every row, by field key, with where they came from. */
+  fixed: z.array(z.object({ field: z.string(), value: z.string(), from: z.string() })),
+  /** What the sheet needs and does not say: the person gives it once for the sheet. */
+  needs: z.array(z.object({ field: z.string(), label: z.string(), reason: z.string() })),
+  /** Rows not read as records, with the reason in plain words. */
+  skipped: z.array(z.object({ row: z.number().int(), reason: z.string(), text: z.string() })),
+  /** A stated total against the rows it covers. */
+  totals: z.array(
+    z.object({
+      row: z.number().int(),
+      field: z.string(),
+      label: z.string(),
+      stated: z.string(),
+      added: z.string(),
+      agrees: z.boolean(),
+    }),
+  ),
+  findings: z.array(bookFinding),
+  rowCount: z.number().int(),
+});
+export type BookSheet = z.infer<typeof bookSheet>;
+
+export const bookCounts = z.object({
+  new: z.number().int(),
+  changed: z.number().int(),
+  unchanged: z.number().int(),
+  problem: z.number().int(),
+});
+export type BookCounts = z.infer<typeof bookCounts>;
+
+/** A file read and compared with the record. Nothing is written by reading. */
+export const bookReading = z.object({
+  fileName: z.string(),
+  contentHash: z.string(),
+  /** The file taken in before with the same content, when there is one. */
+  fileId: uuid.nullable(),
+  sheets: z.array(bookSheet),
+  rows: z.array(bookRow),
+  counts: bookCounts,
+  /** Records that would be opened, by party, so nothing appears that the person did not see first. */
+  opens: z.array(z.object({ party: bookParty, name: z.string() })),
+  findings: z.array(bookFinding),
+});
+export type BookReading = z.infer<typeof bookReading>;
+
+/* ---- A file taken in ---- */
+
+export const bookFile = z.object({
+  id: uuid,
+  source: z.enum(['book', 'entry']),
+  fileName: z.string(),
+  receivedAt: z.string(),
+  receivedBy: z.string().nullable(),
+  status: z.enum(['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted']),
+  rows: z.array(bookRow),
+  sheets: z.array(bookSheet),
+  counts: bookCounts,
+  findings: z.array(bookFinding),
+  duplicate: z.boolean(),
+  /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
+  documentId: uuid.optional(),
+});
+export type BookFile = z.infer<typeof bookFile>;
+
+export const bookCommandBody = z
+  .object({
+    command: z.enum(['approve', 'reject']),
+    /** The rows it is for; every row that can take the command when left out. */
+    rowIds: z.array(uuid).min(1).max(10_000).optional(),
+    /** Required to reject, and to change a figure that is locked. */
+    reason: words(500).optional(),
+  })
+  .strict();
+export type BookCommandBody = z.infer<typeof bookCommandBody>;
+
+/** One record from a form: a file of one row, staged and approved in one step by whoever may approve it. */
+export const bookEntryBody = z
+  .object({
+    kind: bookKind,
+    /** The record being changed; left out for a new one. */
+    recordId: uuid.optional(),
+    values: bookValues,
+    /**
+     * What the form showed of the record in the fields it sends. When the record says something
+     * else by now, nothing is written over it: 412, and a new look is asked for.
+     */
+    shown: bookValues.optional(),
+    names: z.array(bookNameChoice).max(20).optional(),
+    reason: words(500).optional(),
+  })
+  .strict();
+export type BookEntryBody = z.infer<typeof bookEntryBody>;
+
+/* ---- What is on record, as the forms show it ---- */
+
+export const bookRecord = z.object({
+  id: uuid,
+  title: z.string(),
+  values: bookValues,
+  /** Where the values came from: a file and its row, a document and its page, or a form. */
+  source: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+export type BookRecord = z.infer<typeof bookRecord>;
+
+export const bookRecordList = z.object({
+  kind: bookKind,
+  items: z.array(bookRecord),
+  nextCursor: z.string().nullable(),
+});
+export type BookRecordList = z.infer<typeof bookRecordList>;
+
+export const bookRecordQuery = z.object({
+  q: z.string().trim().max(200).optional(),
+  cursor: z.string().max(400).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});

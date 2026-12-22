@@ -185,6 +185,15 @@ describe('linking (docs/03 section 5)', () => {
   });
   it('measures near misses on normalized names', () => {
     expect(normalizeName('Kelp-Wood Capital, L.P.')).toBe('kelpwoodcapitallp');
+    expect(normalizeName('Soci\u00e9t\u00e9 d\u2019Essai')).toBe('societedessai');
+    expect(normalizeName('Probe Stra\u00dfe \u00d8st & \u0141uk')).toBe('probestrasseostluk');
+    // Written as one letter or as a letter and its mark, a name is the same name.
+    expect(normalizeName('Socie\u0301te\u0301')).toBe(normalizeName('Soci\u00e9t\u00e9'));
+    // Two names in another script are two names, and neither is empty.
+    expect(normalizeName('\u0394\u03bf\u03ba\u03b9\u03bc\u03ae')).not.toBe('');
+    expect(normalizeName('\u0394\u03bf\u03ba\u03b9\u03bc\u03ae')).not.toBe(
+      normalizeName('\u041f\u0440\u043e\u0431\u0430'),
+    );
     expect(editDistance('kitten', 'sitting')).toBe(3);
     expect(isNearMiss('Meridian Data Partners', 'Meridian Data Partner')).toBe(true);
     expect(isNearMiss('Meridian Data Partners', 'Ridgeway Home Group')).toBe(false);

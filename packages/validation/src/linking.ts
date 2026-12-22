@@ -37,25 +37,67 @@ export interface LinkResult {
   candidates: LinkCandidate[];
 }
 
-/** Lower case letters and digits only, so punctuation, case and spacing never decide a match. */
-export function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** Letters that carry their mark in themselves, so taking marks away leaves them as they are. */
+const PLAIN_LETTERS: Readonly<Record<string, string>> = {
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  ø: 'o',
+  đ: 'd',
+  ð: 'd',
+  ł: 'l',
+  þ: 'th',
+  ı: 'i',
+  ﬁ: 'fi',
+  ﬂ: 'fl',
+};
+
+/**
+ * Lower case text without its accents: an accented letter becomes the plain one, because the same
+ * name is written with them in one file and without them in the next.
+ */
+export function foldAccents(text: string): string {
+  const lower = text.toLowerCase();
+  // Nearly every name is plain already, and a large file asks this of every one of its rows.
+  if (/^[\u0020-\u007e]*$/.test(lower)) return lower;
+  return lower
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .replace(/[^\p{ASCII}]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
 }
 
-/** Levenshtein distance, for near-miss candidates only (never for linking). */
-export function editDistance(a: string, b: string): number {
+/**
+ * Lower case letters and digits only, so punctuation, case, spacing and accents never decide a
+ * match. Letters of any script count: two names in another script are two names, not none.
+ */
+export function normalizeName(name: string): string {
+  return foldAccents(name).replace(/[^\p{L}\p{Nd}]+/gu, '');
+}
+
+/**
+ * Levenshtein distance, for near-miss candidates only (never for linking). A caller that only asks
+ * whether two words are within some edits gives them as `most`: past it the count stops, at one more.
+ */
+export function editDistance(a: string, b: string, most = Infinity): number {
   if (a === b) return 0;
   if (a.length === 0) return b.length;
   if (b.length === 0) return a.length;
   let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
+    let least = i;
     for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      current.push(
-        Math.min((previous[j] ?? 0) + 1, (current[j - 1] ?? 0) + 1, (previous[j - 1] ?? 0) + cost),
+      const edits = Math.min(
+        (previous[j] ?? 0) + 1,
+        (current[j - 1] ?? 0) + 1,
+        (previous[j - 1] ?? 0) + cost,
       );
+      current.push(edits);
+      if (edits < least) least = edits;
     }
+    // No later row is ever below the least of this one.
+    if (least > most) return most + 1;
     previous = current;
   }
   return previous[b.length] ?? 0;

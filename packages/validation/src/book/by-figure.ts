@@ -1,0 +1,591 @@
+import { isQuarterEnd } from '@pb/calc';
+import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
+import { cellReference } from '@pb/xlsx';
+import { placeOf } from './columns.js';
+import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
+import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
+import type { FigureRows } from './figure-rows.js';
+import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
+import { wordsBeside } from './headings.js';
+import { bookField } from './kinds.js';
+import type { FileNames } from './names.js';
+import {
+  NO_FIGURE_AT_ALL,
+  cellsHeld,
+  columnOf,
+  noFigures,
+  tableNotes,
+  whyLeftOut,
+} from './read-table.js';
+import type { BookCell } from './reading.js';
+import { recognize } from './recognize.js';
+import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
+import { REASONS, rowText } from './rows.js';
+import { say, spans, upper } from './say.js';
+import { DAY_OF, IDENTITY } from './sections.js';
+import { factsAround } from './sheet-facts.js';
+import type { SheetFacts } from './sheet-facts.js';
+import type { GridTable, Place, TableColumn } from './table.js';
+import { labelOf } from './table-facts.js';
+import { isValue, unfold } from './unfold.js';
+import type { Unfolded, Unit } from './unfold.js';
+import {
+  ENDS_NO_QUARTER,
+  ONE_QUARTER,
+  answered,
+  askMonths,
+  movedByPeriod,
+  notRead,
+  singleQuarters,
+  unread,
+} from './wide.js';
+
+/*
+ * A sheet with a row for each figure (decision 0041, D7): one company's accounts over time, the
+ * same for one company after another, an account with a fund, or a long list with the name of the
+ * figure in a column. The figures of one investment at one date are put side by side and read
+ * like the rows of any other sheet. The entry on the page is of the sheet as the file has it, so
+ * every row and column of it is there, read or left out with the reason.
+ */
+
+/** A sheet read as a table put together from it. */
+export interface Turned {
+  /** A row for each investment and date, a column for each figure that is read. */
+  table: GridTable;
+  /** What the words around the sheet say, with what the corner of its table adds. */
+  facts: (around: SheetFacts) => SheetFacts;
+  /** The entry of the sheet as the file has it, from the one of the table that was read. */
+  entry: (read: BookSheet) => BookSheet;
+}
+
+export interface ReadByFigure {
+  /** Of the table that was put together, or of the sheet's own when it is left out. */
+  recognition: Recognition;
+  /** Null when the sheet is known for what it is, and not read. */
+  turned: Turned | null;
+}
+
+/** The figures of one investment at one date, with the ones of them that are read. */
+interface Kept extends Unit {
+  /** The first row of the sheet with one of its figures, zero-based: the record stands there. */
+  row: number;
+}
+
+class ByFigure {
+  private readonly side: Unfolded;
+  private readonly isDated: boolean;
+  /** Why some rows are not read whose figure is known: by row, zero-based. */
+  private readonly rowReasons = new Map<number, string>();
+  private readonly notes: BookFinding[] = [];
+
+  constructor(
+    private readonly table: GridTable,
+    private readonly context: SheetContext,
+    private readonly names: FileNames,
+    private readonly rows: FigureRows,
+  ) {
+    this.side = unfold(table, rows);
+    this.isDated = rows.values.some(({ column }) => column.heading.period !== null);
+  }
+
+  private cellOf({ row, column }: Place): BookCell | undefined {
+    return this.table.grid.rows[row]?.[column];
+  }
+
+  run(): ReadByFigure | null {
+    const { table, context, side } = this;
+    const { names, kept, day, figures } = side;
+    const named = figures.map(({ heading }) => figureOf(heading));
+    const moved = named.find((one) => one?.is === 'moved');
+    if (moved?.is === 'moved' && !named.some((one) => one?.is === 'figure')) {
+      // With a date on each line it is the ledger itself.
+      return this.isDated ? { recognition: movedByPeriod(table, moved.what), turned: null } : null;
+    }
+    const columns = [names, ...kept.values(), day, ...figures].filter((column) => column !== null);
+    const found = recognize(side.tableOf(columns, side.units), {
+      ...context,
+      dates: true,
+      ofFunds: this.areOfFunds(),
+    });
+    const { kind, use } = found;
+    if (kind === null || DAY_OF[kind] === undefined) return null;
+    if (!use) {
+      const own = table.columns.map((column) => unread(column, ''));
+      return { recognition: { ...found, columns: own }, turned: null };
+    }
+    return this.readAs(kind, found);
+  }
+
+  /** Whether the names over the figures are of funds; where there are none, the one a title gives. */
+  private areOfFunds(): boolean {
+    const isFund = (name: string): boolean =>
+      this.names.has('fund', name) ||
+      (isFundLike(name) && !isOurs(name) && !this.names.has('company', name));
+    const over = this.side.units.flatMap(({ name }) => name ?? []);
+    if (over.length > 0) return mostAre(over, isFund);
+    if (this.rows.who.length > 0) return false;
+    const { names } = this.withCorner(factsAround(this.table, 'statement', this.context.fileName));
+    return names.some(({ value }) => isFund(value));
+  }
+
+  private readAs(kind: BookKind, found: Recognition): ReadByFigure {
+    const uses = new Map(found.columns.map((use) => [use.column.index, { ...use }]));
+    const nameField = this.settleNames(kind, uses);
+    this.settleDay(kind, uses);
+    this.shareFields(uses);
+    const { units: fitting, reasons } = this.atQuarterEnds(kind);
+    const left = (finding: BookFinding): ReadByFigure => ({
+      recognition: notRead(this.table, kind, finding),
+      turned: null,
+    });
+    if (fitting.length === 0) return left(noQuarters());
+    const months = this.settleMonths(uses, fitting);
+    if (months === null) return left(singleQuarters());
+
+    const read = [...uses.values()].filter(
+      ({ field, column: { index } }) =>
+        field !== null &&
+        (!this.side.rowsOf.has(index) || months.units.some(({ places }) => places.has(index))),
+    );
+    const units = this.recordsOf(read, months.units);
+    const table = this.side.tableOf(
+      read.map(({ column }) => column),
+      units,
+    );
+    this.sayLayout(kind, nameField);
+    this.sayRows(kind, uses);
+    this.sayColumns(uses, reasons);
+    const asked = months.ask?.(units);
+    return {
+      recognition: {
+        ...found,
+        columns: read,
+        missing: found.missing.filter((key) => key !== DAY_OF[kind] && key !== nameField),
+        loose: found.loose.filter((key) => !OVER_A_YEAR.has(key) && key !== nameField),
+        dated: null,
+        notes: this.notes,
+        asked: asked === undefined ? [] : [asked],
+      },
+      turned: {
+        table,
+        facts: this.withCorner,
+        entry: (sheet) => this.entryOf(sheet, { kind, uses, units, nameField }),
+      },
+    };
+  }
+
+  /* ---- What the columns of the table are ---- */
+
+  /** The names over groups, in the headings or in a column without one: whose the figures are. */
+  private settleNames(kind: BookKind, uses: Map<number, ColumnUse>): string | null {
+    const { names, kept } = this.side;
+    const { who } = this.rows;
+    const nameless = who.find(({ heading }) => heading.text === '');
+    const column = names ?? (nameless === undefined ? undefined : kept.get(nameless));
+    const use = column === undefined ? undefined : uses.get(column.index);
+    const others = [...uses.values()].filter((other) => other !== use);
+    const isGiven = (key: string): boolean => others.some(({ field }) => field === key);
+    if (use === undefined) {
+      return IDENTITY[kind].find(isGiven) ?? null;
+    }
+    let field = IDENTITY[kind][0] ?? null;
+    if (IDENTITY[kind].some(isGiven)) {
+      const texts = this.side.units.flatMap(({ name }) => name ?? []);
+      const isVehicle = mostAre(
+        texts,
+        (name) => isVehicleLike(name) || this.names.has('vehicle', name),
+      );
+      field = isVehicle && !isGiven('vehicle') ? 'vehicle' : null;
+    }
+    if (field === null || bookField(kind, field) === undefined) {
+      const { column: at } = use;
+      uses.set(at.index, { ...unread(at, 'nothing says what its names are of'), unknown: true });
+      return null;
+    }
+    const either = field === IDENTITY[kind][0] ? { either: true as const } : {};
+    uses.set(use.column.index, {
+      column: use.column,
+      field,
+      strength: 'strong',
+      reason: null,
+      ...either,
+    });
+    return field;
+  }
+
+  /** The date over the figures or beside them is the day of the record. */
+  private settleDay(kind: BookKind, uses: Map<number, ColumnUse>): void {
+    const { day } = this.side;
+    const field = DAY_OF[kind] ?? '';
+    if (day === null || uses.get(day.index)?.strength === 'given') return;
+    for (const use of uses.values())
+      if (use.field === field)
+        uses.set(use.column.index, unread(use.column, `${placeOf(day)} gives the date already`));
+    uses.set(day.index, { column: day, field, strength: 'strong', reason: null });
+  }
+
+  /** Two rows that never stand for the same investment at the same date can be one figure: "Revenue" here, "Net sales" there. */
+  private shareFields(uses: ReadonlyMap<number, ColumnUse>): void {
+    for (const use of uses.values()) {
+      const { second, column } = use;
+      if (use.field !== null || second === undefined) continue;
+      const holders = [...uses.values()].filter(({ field }) => field === second.field);
+      const both = this.side.units.some(
+        ({ places }) =>
+          places.has(column.index) && holders.some((other) => places.has(other.column.index)),
+      );
+      if (!both) Object.assign(use, { ...second, reason: null });
+    }
+  }
+
+  /** The units whose date a company quarter can have, and why the other columns are not read. */
+  private atQuarterEnds(kind: BookKind): {
+    units: readonly Unit[];
+    reasons: ReadonlyMap<TableColumn, string>;
+  } {
+    const reasons = new Map<TableColumn, string>();
+    if (kind === 'quarter')
+      for (const { column } of this.rows.values)
+        if (column.heading.period !== null && !isQuarterEnd(column.heading.period))
+          reasons.set(column, ENDS_NO_QUARTER);
+    return { units: this.side.units.filter(({ value }) => !reasons.has(value)), reasons };
+  }
+
+  /* ---- Twelve months ---- */
+
+  /** Revenue and EBITDA are kept for twelve months: a quarter's own is asked about, or left out. */
+  private settleMonths(
+    uses: ReadonlyMap<number, ColumnUse>,
+    units: readonly Unit[],
+  ): { units: readonly Unit[]; ask?: (records: readonly Kept[]) => Asked | undefined } | null {
+    const { table, context, rows } = this;
+    const over = [...uses.values()].filter(({ field }) => OVER_A_YEAR.has(field ?? ''));
+    for (const use of over) if (use.strength === 'weak') use.strength = 'strong';
+    const around = wordsAround(table, context.fileName, context.only).map(({ text }) => text);
+    if ([...around, rows.label.heading.text].some(saysLtm)) return { units };
+    const open = over.filter(({ column }) => !column.heading.key.split(' ').includes('ltm'));
+    const isOpen = ({ places, day }: Unit, { column }: ColumnUse): boolean =>
+      day?.ofAYear !== true && isValue(this.cellAtPlace(places.get(column.index)));
+    if (!units.some((unit) => open.some((use) => isOpen(unit, use)))) return { units };
+
+    const answer = answered(context, 'months');
+    if (answer === 'twelve') return { units };
+    if (answer === 'quarter') return this.withoutQuarters(uses, units, open, isOpen);
+    return {
+      units,
+      ask: (records) => {
+        const [first] = records.filter((unit) => open.some((use) => isOpen(unit, use)));
+        if (first === undefined) return undefined;
+        return askMonths(this.namesAQuarter(first, open), (field, { row }) => {
+          const unit = records[row - 1];
+          return unit !== undefined && open.some((use) => use.field === field && isOpen(unit, use));
+        });
+      },
+    };
+  }
+
+  private cellAtPlace(place: Place | undefined): BookCell | undefined {
+    return place === undefined ? undefined : this.cellOf(place);
+  }
+
+  /** Where a figure is said to be of a quarter: over its column, beside it, or nowhere. */
+  private namesAQuarter({ value, day, places }: Unit, open: readonly ColumnUse[]): string {
+    const { heading, letter } = value;
+    if (heading.period !== null) return `Column ${letter}, "${heading.text}", names a quarter`;
+    if (day !== null) {
+      const at = this.side.day === null ? undefined : places.get(this.side.day.index);
+      const cell = at === undefined ? 'The date' : `Cell ${cellReference(at)}`;
+      return `${cell} says "${day.cell.text.trim()}"`;
+    }
+    const [use] = open.filter(({ column }) => places.has(column.index));
+    return use === undefined
+      ? 'It names no period'
+      : `${upper(placeOf(use.column))}, "${use.column.heading.text}", names no period`;
+  }
+
+  /** The units without the figures of a single quarter; null when nothing else is left. */
+  private withoutQuarters(
+    uses: ReadonlyMap<number, ColumnUse>,
+    units: readonly Unit[],
+    open: readonly ColumnUse[],
+    isOpen: (unit: Unit, use: ColumnUse) => boolean,
+  ): { units: readonly Unit[] } | null {
+    const dropped = new Set<number>();
+    const kept = units.map((unit): Unit => {
+      const places = new Map(unit.places);
+      for (const use of open) {
+        const at = places.get(use.column.index);
+        if (at === undefined || !isOpen(unit, use)) continue;
+        places.delete(use.column.index);
+        dropped.add(at.row);
+      }
+      return { ...unit, places };
+    });
+    const figures = [...uses.values()].flatMap(({ field, column }) =>
+      field !== null && this.side.rowsOf.has(column.index) ? [column.index] : [],
+    );
+    const isLeft = ({ places }: Unit): boolean =>
+      figures.some((index) => isValue(this.cellAtPlace(places.get(index))));
+    if (!kept.some(isLeft)) return null;
+    for (const row of dropped) this.rowReasons.set(row, sentence(ONE_QUARTER));
+    const still = [...dropped].filter((row) =>
+      kept.some(({ places }) =>
+        figures.some((index) => {
+          const at = places.get(index);
+          return at?.row === row && isValue(this.cellOf(at));
+        }),
+      ),
+    );
+    if (still.length > 0) {
+      const what = `${still.length === 1 ? 'Row' : 'Rows'} ${spans(still.map((row) => row + 1))}`;
+      const only = `${what} ${still.length === 1 ? 'is' : 'are'} read where ${still.length === 1 ? 'it covers' : 'they cover'} twelve months only`;
+      this.notes.push(
+        say(
+          'one_quarter',
+          'note',
+          `${only}: the other figures cover one quarter, as you answered, and the record keeps the last twelve months.`,
+        ),
+      );
+    }
+    return { units: kept };
+  }
+
+  /* ---- The records ---- */
+
+  /**
+   * The units with a figure that is read, without the ones a person left out: a whole record when
+   * the row left out is the one it stands on, and else what that row gives.
+   */
+  private recordsOf(read: readonly ColumnUse[], units: readonly Unit[]): Kept[] {
+    const figures = new Set(
+      read.flatMap(({ column }) => (this.side.rowsOf.has(column.index) ? [column.index] : [])),
+    );
+    const leftOut = new Set((this.context.choice?.leaveOut ?? []).map((row) => row - 1));
+    const all = units.flatMap((unit): Kept[] => {
+      const rows = [...unit.places].flatMap(([index, { row }]) =>
+        figures.has(index) ? [row] : [],
+      );
+      return rows.length === 0 ? [] : [{ ...unit, row: Math.min(...rows) }];
+    });
+    const starts = new Set(all.map(({ row }) => row));
+    const blank: string[] = [];
+    const kept = all.flatMap((unit): Kept[] => {
+      const isWhole = leftOut.has(unit.row);
+      const places = new Map(unit.places);
+      const cells: Place[] = [];
+      for (const [index, at] of unit.places) {
+        if (!figures.has(index)) continue;
+        if (!isWhole && (starts.has(at.row) || !leftOut.has(at.row))) cells.push(at);
+        else {
+          places.delete(index);
+          this.rowReasons.set(at.row, REASONS.leftOut);
+        }
+      }
+      if (cells.some((at) => isValue(this.cellOf(at)))) return [{ ...unit, places }];
+      blank.push(...cells.map((at) => cellReference(at)));
+      return [];
+    });
+    if (blank.length > 0) this.notes.push(noFigures(blank));
+    return kept;
+  }
+
+  /* ---- What is said of the sheet ---- */
+
+  private sayLayout(kind: BookKind, nameField: string | null): void {
+    const { label, values, unit } = this.rows;
+    const whose = labelOf(kind, nameField ?? IDENTITY[kind][0] ?? '');
+    const dated = this.side.day === null ? '' : ' at one date';
+    const notes = [
+      say(
+        'by_figure',
+        'note',
+        `It has a row for each figure: the figures of one ${whose}${dated} are read together, as one row.`,
+        null,
+        label.cell,
+      ),
+    ];
+    for (const { column, name } of values)
+      if (name === null && column.heading.period === null)
+        notes.push(
+          say(
+            'by_figure',
+            'note',
+            `${upper(placeOf(column))} holds the figures that ${placeOf(label)} names.`,
+            null,
+            column.cell,
+          ),
+        );
+    if (unit !== undefined)
+      notes.push(
+        say(
+          'by_figure',
+          'note',
+          `${upper(placeOf(unit))} says what each figure is in, and is read with it.`,
+          null,
+          unit.cell,
+        ),
+      );
+    this.notes.unshift(...notes);
+  }
+
+  /** Rows whose figure no field of the kind is for are lost, and said to be. */
+  private sayRows(kind: BookKind, uses: ReadonlyMap<number, ColumnUse>): void {
+    const lost: BookFinding[] = [];
+    const seen = new Map<string, { text: string; rows: Set<number>; reason: string }>();
+    for (const { column, field, reason, unknown } of uses.values()) {
+      if (field !== null || unknown !== true || !this.side.rowsOf.has(column.index)) continue;
+      const rows = (this.side.rowsOf.get(column.index) ?? []).filter((row) =>
+        this.rows.values.some((value) => isValue(this.cellOf({ row, column: value.column.index }))),
+      );
+      const known = seen.get(column.heading.key);
+      const all = known ?? { text: column.heading.text, rows: new Set<number>(), reason: '' };
+      all.reason = reason ?? '';
+      for (const row of rows) all.rows.add(row + 1);
+      seen.set(column.heading.key, all);
+    }
+    for (const { text, rows, reason } of seen.values()) {
+      if (rows.size === 0) continue;
+      const [what, is] = rows.size === 1 ? ['Row', 'is'] : ['Rows', 'are'];
+      lost.push(
+        say(
+          'row_unknown',
+          'warning',
+          `${what} ${spans([...rows])} ("${text}") ${is} not read: ${reason}.`,
+        ),
+      );
+    }
+    this.notes.push(...lost);
+  }
+
+  /** Columns of the sheet that are not read, with the reason. */
+  private sayColumns(
+    uses: ReadonlyMap<number, ColumnUse>,
+    noQuarter: ReadonlyMap<TableColumn, string>,
+  ): void {
+    const { table, rows, side } = this;
+    const varies = 'it says something else of each figure of one record';
+    for (const column of table.columns) {
+      const own = side.kept.get(column);
+      const use = own === undefined ? undefined : uses.get(own.index);
+      const left = rows.unread.get(column);
+      const reason = left?.reason ?? noQuarter.get(column);
+      const why: ColumnUse | null =
+        reason !== undefined
+          ? { ...unread(column, reason), ...(left?.lost === true ? { unknown: true } : {}) }
+          : side.varying.has(column)
+            ? { ...unread(column, varies), unknown: true }
+            : use?.field === null
+              ? { ...use, column }
+              : null;
+      if (why !== null) this.notes.push(whyLeftOut(why, cellsHeld(table, column)));
+    }
+  }
+
+  /** The unit, the currency and the name in the heading over the names of the figures. */
+  private readonly withCorner = (around: SheetFacts): SheetFacts => {
+    const { heading, cell } = this.rows.label;
+    const from = `the heading in ${cell}`;
+    const name = wordsBeside(heading);
+    return {
+      ...around,
+      unit: heading.unit === null ? around.unit : { unit: heading.unit, from },
+      currency: heading.currency === null ? around.currency : { value: heading.currency, from },
+      names: isSomebody(name, this.names) ? [{ value: name, from }, ...around.names] : around.names,
+    };
+  };
+
+  /* ---- The entry of the sheet ---- */
+
+  private entryOf(
+    sheet: BookSheet,
+    {
+      kind,
+      uses,
+      units,
+      nameField,
+    }: {
+      kind: BookKind;
+      uses: ReadonlyMap<number, ColumnUse>;
+      units: readonly Kept[];
+      nameField: string | null;
+    },
+  ): BookSheet {
+    const { table, rows, side } = this;
+    const dayField = DAY_OF[kind] ?? null;
+    const fieldOf = (column: TableColumn): string | null => {
+      if (column === rows.day)
+        return side.day === null ? null : (uses.get(side.day.index)?.field ?? null);
+      const own = side.kept.get(column);
+      if (own !== undefined) return uses.get(own.index)?.field ?? null;
+      const value = rows.values.find((one) => one.column === column);
+      if (value === undefined || !units.some((unit) => unit.value === column)) return null;
+      if (column.heading.period !== null) return dayField;
+      return value.name === null ? null : nameField;
+    };
+    const whose = nameField === null ? 'what they are of' : labelOf(kind, nameField);
+    const given = `It is the heading of the rows under it, and gives their ${whose}.`;
+    const own = rows.skipped.map((row) =>
+      row.reason === GIVES_NAME ? { ...row, reason: given } : row,
+    );
+    return {
+      ...sheet,
+      headerRow: table.header + 1,
+      columns: table.columns.map((column) => {
+        const entry = columnOf(table, column);
+        const field = fieldOf(column);
+        return field === null ? entry : { ...entry, field, scale: sheet.scale };
+      }),
+      skipped: [...own, ...this.rowsNotRead(uses, units), ...sheet.skipped].sort(
+        (a, b) => a.row - b.row,
+      ),
+      findings: [...tableNotes(table), ...sheet.findings],
+    };
+  }
+
+  /** The rows with a figure that no record has, each with its reason. */
+  private rowsNotRead(
+    uses: ReadonlyMap<number, ColumnUse>,
+    units: readonly Kept[],
+  ): BookSheet['skipped'] {
+    const { side, table } = this;
+    const reasons = new Map<number, string>();
+    const isRead = new Set<number>();
+    for (const [index, on] of side.rowsOf) {
+      const use = uses.get(index);
+      if (use?.field !== null) continue;
+      const reason = sentence(use.reason ?? 'another row gives the same');
+      for (const row of on) if (!reasons.has(row)) reasons.set(row, reason);
+    }
+    for (const { places } of units)
+      for (const [index, { row }] of places)
+        if (side.rowsOf.has(index) && (uses.get(index)?.field ?? null) !== null) isRead.add(row);
+    return this.rows.lines.flatMap(({ row }) => {
+      if (isRead.has(row)) return [];
+      const reason = this.rowReasons.get(row) ?? reasons.get(row) ?? NO_FIGURE_AT_ALL;
+      return [{ row: row + 1, reason, text: rowText(table.grid.rows[row] ?? []) }];
+    });
+  }
+}
+
+/** What is said when no date of a sheet of company figures is the end of a quarter. */
+export const noQuarters = (): BookFinding =>
+  say(
+    'no_quarter',
+    'warning',
+    'None of its dates ends a quarter, and a company quarter is kept at the end of March, June, September or December, so nothing is read.',
+  );
+
+/**
+ * Reads a table with a row for each figure, or gives null when it is laid out another way.
+ * `names` are the ones the rest of the file lists, as far as they are known.
+ */
+export function recognizeByFigure(
+  table: GridTable,
+  context: SheetContext,
+  names: FileNames,
+): ReadByFigure | null {
+  const { kind, given = {} } = context;
+  if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
+  const rows = figureRows({ table, given, names });
+  return rows === null ? null : new ByFigure(table, context, names, rows).run();
+}

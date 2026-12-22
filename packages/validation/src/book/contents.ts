@@ -1,0 +1,217 @@
+import { currencyNamed } from './currencies.js';
+import { foldAccents } from '../linking.js';
+import type { BookField } from './kinds.js';
+import type { BookCell } from './reading.js';
+import type { GridTable } from './table.js';
+import { termOf, wordsOfList } from './terms.js';
+import type { TermLists } from './terms.js';
+import { dateParts, dayOfNoYear, isGap, numberParts } from './values.js';
+
+/*
+ * What the cells under a heading are, from the first rows of a table: names, amounts, dates or
+ * currencies. A heading says what a column is meant for; its cells say whether that can be so,
+ * and settle a word that could mean two things.
+ */
+
+/** The rows looked at. A column says what it is long before this many. */
+const ROWS = 300;
+const DISTINCT_KEPT = 200;
+
+export interface Contents {
+  /** Cells with something in them: not empty, not a dash. */
+  filled: number;
+  /** Cells that are one number. */
+  numbers: number;
+  /** Days and periods, and the day numbers a spreadsheet keeps for them. */
+  dates: number;
+  /** Numbers that can be a year. They are days only under a heading that says so. */
+  years: number;
+  currencies: number;
+  emails: number;
+  /** The numbers are 1, 2, 3 and so on, or begin with 0: the column counts the rows. */
+  counting: boolean;
+  /** Different texts, as the file writes them. */
+  texts: ReadonlySet<string>;
+}
+
+const FIRST_DAY_NUMBER = 32_874;
+const LAST_DAY_NUMBER = 54_789;
+
+/** The rows a table's columns are judged by: no repeated headings, and no line of one cell. */
+function sampleOf({ grid, header, end, repeats }: GridTable): (readonly BookCell[])[] {
+  const rows: (readonly BookCell[])[] = [];
+  for (let at = header + 1; at < end && rows.length < ROWS; at += 1) {
+    const row = grid.rows[at] ?? [];
+    if (repeats.has(at) || row.every(({ kind }) => kind === 'empty')) continue;
+    rows.push(row);
+  }
+  const lines = rows.filter((row) => row.filter(({ kind }) => kind !== 'empty').length > 1);
+  return lines.length > 0 ? lines : rows;
+}
+
+const known = new WeakMap<GridTable, ReadonlyMap<number, Contents>>();
+/** What the columns of a table hold, by their index in the grid. Each step of the reading asks it again. */
+export function contentsOf(table: GridTable): ReadonlyMap<number, Contents> {
+  const before = known.get(table);
+  if (before !== undefined) return before;
+  const rows = sampleOf(table);
+  const contents = new Map(
+    table.columns.map(({ index }) => [index, contentsOfCells(rows.map((row) => row[index]))]),
+  );
+  known.set(table, contents);
+  return contents;
+}
+
+/** Whether a text looks like an email address. The reader of the cell is stricter. */
+function isAddress(text: string): boolean {
+  const [name, host, more] = text.split('@');
+  return name !== '' && more === undefined && host?.includes('.') === true && !/\s/.test(text);
+}
+
+/** Whether a cell is one number, kept as a number or typed as text the way a CSV file has them all. */
+export const isNumber = (cell: BookCell | undefined): boolean =>
+  cell?.kind === 'number' || (cell?.kind === 'text' && numberParts(cell.text) !== null);
+
+/** A text longer than this is no "September 30" and no "Quarter ended June 30". */
+const LONGEST_DAY = 24;
+const isDayText = (text: string): boolean =>
+  /\d/.test(text) &&
+  (dateParts(text) !== null || (text.length <= LONGEST_DAY && dayOfNoYear(text) !== null));
+
+/** Whether a cell is a day or a period: a date, one typed as text, or the number a spreadsheet keeps for a day. */
+export function isDay(cell: BookCell | undefined): boolean {
+  if (cell?.kind === 'date') return true;
+  if (cell === undefined || !isNumber(cell)) return cell?.kind === 'text' && isDayText(cell.text);
+  const text = cell.text.trim();
+  const day = /^\d{5}$/.test(text) ? Number(text) : 0;
+  const isDayNumber = day >= FIRST_DAY_NUMBER && day <= LAST_DAY_NUMBER;
+  return isDayNumber || (cell.kind === 'text' && dateParts(text) !== null);
+}
+
+function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
+  const texts = new Set<string>();
+  const found = { filled: 0, numbers: 0, dates: 0, years: 0, currencies: 0, emails: 0 };
+  let next = 1;
+  let counted = 0;
+  for (const cell of cells) {
+    if (cell === undefined || cell.kind === 'empty' || cell.kind === 'error' || isGap(cell.text))
+      continue;
+    found.filled += 1;
+    const text = cell.text.trim();
+    if (texts.size < DISTINCT_KEPT) texts.add(text);
+    if (isDay(cell)) found.dates += 1;
+    if (cell.kind === 'date') continue;
+    if (currencyNamed(text) !== null) found.currencies += 1;
+    if (isNumber(cell)) {
+      found.numbers += 1;
+      if (/^(?:19|20)\d\d$/.test(text)) found.years += 1;
+      if (found.numbers === 1 && text === '0') next = 0;
+      if (Number(text) === next) {
+        counted += 1;
+        next += 1;
+      }
+    }
+    if (cell.kind === 'text' && isAddress(text)) found.emails += 1;
+  }
+  const counting = counted >= 2 && counted >= found.numbers * 0.8 && counted >= found.filled * 0.8;
+  return { ...found, counting, texts };
+}
+
+/** How many of some texts name a value of a list. */
+export function readAsTerms(texts: ReadonlySet<string>, domain: string, lists: TermLists): number {
+  const words = wordsOfList(lists, domain);
+  let read = 0;
+  for (const text of texts) if (termOf(text, words) !== null) read += 1;
+  return read;
+}
+
+/** Whether a day is the one figures are of, which a whole year or a quarter can give. */
+const isOfFigures = ({ type, key }: BookField): boolean => type === 'quarter_end' || key === 'asOf';
+
+/**
+ * Whether the cells of a column can be values of a field. A heading that only loosely names a
+ * coded field needs half its values to be on the list; one that names it for certain keeps it,
+ * and each value that is not on the list is then said.
+ */
+export function fits(
+  field: BookField,
+  contents: Contents,
+  certain: boolean,
+  lists: TermLists,
+): boolean {
+  const { filled, numbers, dates, years, currencies, emails, texts } = contents;
+  if (filled === 0) return true;
+  const most = (count: number): boolean => count * 2 >= filled;
+  switch (field.type) {
+    case 'name':
+      return !most(numbers) && !most(dates);
+    case 'amount':
+    case 'signed':
+    case 'percent':
+    case 'multiple':
+      return most(numbers);
+    case 'year':
+      return most(numbers) || most(dates);
+    case 'date':
+    case 'quarter_end':
+      // Figures of a whole year are as of its last day. Nothing is bought or paid on a year.
+      return most(dates) || (most(years) && isOfFigures(field));
+    case 'currency':
+      return most(currencies);
+    case 'email':
+      return most(emails);
+    case 'term':
+      if (certain) return !most(numbers);
+      return readAsTerms(texts, field.domain ?? '', lists) * 2 >= texts.size;
+    case 'text':
+      // A loose word such as "Description" is no note when it stands over amounts.
+      return !most(dates) && (certain || !most(numbers));
+    case 'count':
+    case 'flag':
+      return true;
+  }
+}
+
+/* ---- Names by their form ---- */
+
+const NUMERAL = /\b(?:[ivx]{1,5}|\d{1,2})(?:-?[a-d])?$/;
+const COMPANY_FORM =
+  /\b(?:inc|incorporated|corp|corporation|llc|ltd|limited|plc|gmbh|ag|sarl|sas|bv|nv|holdings?|holdco|topco|bidco|midco|company|co|group)\b/;
+const FUND_FORM =
+  /\b(?:funds?|fonds|feeder|sicav|sicar|scsp|fcpr|fpci|l\.?p\.?|slp|partnership|buyout|buy-out|secondaries|opportunit(?:y|ies)|ventures?|private equity|credit partners|growth equity)\b/;
+
+/** Whether a name has the form of a company: "Trial Cedar Holdings", "Trial Oak Ltd". */
+export const isCompanyLike = (name: string): boolean => COMPANY_FORM.test(foldAccents(name));
+
+/** Whether a name has the form of a sponsor's fund: "Example Growth Partners III", "Sample Fund, L.P." */
+export function isFundLike(name: string): boolean {
+  const plain = foldAccents(name).trim();
+  if (FUND_FORM.test(plain)) return true;
+  if (COMPANY_FORM.test(plain) && !/\b(?:partners|capital|equity)\b/.test(plain)) return false;
+  return /\b(?:partners|capital|equity|growth|investors)\b/.test(plain) && NUMERAL.test(plain);
+}
+
+const VEHICLE_FORM =
+  /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|sidecar|l\.?p\.?|fof)\b/;
+
+/** Whether a name has the form of one of our own vehicles: "Sample Beach Co-Invest I", "Trial SMA". */
+export function isVehicleLike(name: string): boolean {
+  const plain = foldAccents(name).trim();
+  return VEHICLE_FORM.test(plain) && /\p{L}{3}/u.test(plain.replace(VEHICLE_FORM, ''));
+}
+
+const OUR_FORM =
+  /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?)\b/;
+/** Whether a name can be one of our vehicles and hardly a sponsor's fund: "Sample Beach Co-Invest I, L.P." */
+export const isOurs = (name: string): boolean => OUR_FORM.test(foldAccents(name));
+
+/** Whether most of some names have a form. */
+export function mostAre(names: Iterable<string>, form: (name: string) => boolean): boolean {
+  let all = 0;
+  let has = 0;
+  for (const name of names) {
+    all += 1;
+    if (form(name)) has += 1;
+  }
+  return all > 0 && has * 2 > all;
+}

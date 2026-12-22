@@ -1,5 +1,6 @@
 import { ISO_DATE, VALUE_CREATION_REASONS, isCalendarDate, isQuarterEnd } from '@pb/calc';
 import { z } from 'zod';
+import { MAX_FILE_BYTES, base64Chars } from './route.js';
 
 /** A decimal amount or rate as text, never a float: the one pattern every reader checks against. */
 export const DECIMAL_PATTERN = /^-?\d+(\.\d+)?$/;
@@ -3154,3 +3155,14 @@ export const investmentValueCreation = z
   })
   .strict();
 export type InvestmentValueCreation = z.infer<typeof investmentValueCreation>;
+
+/** The bytes of a file as base64 text, whole; over the limit it says how large a file may be. */
+export const fileBase64 = (maxChars = base64Chars(MAX_FILE_BYTES)): z.ZodString =>
+  z
+    .string()
+    .min(1, 'This file is empty')
+    .max(
+      maxChars,
+      `This file is too large: up to ${Math.floor((maxChars * 3) / 4 / 1024 / 1024)} MB can be added`,
+    )
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/, 'The file did not arrive whole: add it again');
