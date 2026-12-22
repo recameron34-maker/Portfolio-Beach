@@ -368,7 +368,7 @@ function topPositions(
 }
 
 /** What shows that payments into a position are missing (docs/08 section 18), in words. */
-const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string) => string> = {
+export const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string) => string> = {
   receipt: (date) => `No payment is on record before the first money received, on ${date}`,
   mark: (date) => `No payment is on record on or before the Locked valuation for ${date}`,
   statement: (date) => `The statement of ${date} says that more was paid in than is on record`,
@@ -668,15 +668,19 @@ async function loadLabels(tx: Tx): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.code, r.label]));
 }
 
+/** A quarter of a company with the id of its record. */
+export type QuarterRow = OperatingRow & { id: string };
+
 /** The company quarters of a set of positions, oldest first, as the caller may read them. */
 export async function loadOperatingRows(
   tx: Tx,
   ids: readonly string[],
-): Promise<Map<string, OperatingRow[]>> {
-  const out = new Map<string, OperatingRow[]>();
+): Promise<Map<string, QuarterRow[]>> {
+  const out = new Map<string, QuarterRow[]>();
   if (ids.length === 0) return out;
   const rows = await tx
     .select({
+      id: schema.quarterlyPerformance.id,
       investmentId: schema.quarterlyPerformance.investmentId,
       periodEnd: schema.quarterlyPerformance.periodEnd,
       status: schema.quarterlyPerformance.status,

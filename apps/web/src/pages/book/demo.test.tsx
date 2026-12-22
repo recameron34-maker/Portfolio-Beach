@@ -5,6 +5,7 @@ import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import { analyticsFixture } from '../../test/fixtures.js';
 import { dealDetailFixture } from '../../test/fixtures-deal.js';
+import { missingFixture } from '../../test/fixtures-missing.js';
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { HomePage } from '../Home.js';
@@ -12,6 +13,7 @@ import { AddFilesLine } from './AddFilesLine.js';
 import { AddFilesPage } from './AddFiles.js';
 import { FileTakenInPage } from './FileTakenIn.js';
 import { InvestmentActions } from './InvestmentActions.js';
+import { MissingPage } from './Missing.js';
 import { ReadingPage } from './Reading.js';
 import { RecordButton } from './RecordButton.js';
 import { RecordListPage } from './RecordList.js';
@@ -70,6 +72,24 @@ describe('in the demo', () => {
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('What is missing says what the demo lacks, and that nothing is added to it', async () => {
+    vi.restoreAllMocks();
+    mockBookApi({ others: { '/api/v1/data/missing': missingFixture() } });
+    renderWithQuery(<MissingPage />);
+    expect(await screen.findByRole('table', { name: 'What the book holds' })).toBeInTheDocument();
+    expect(screen.getByTestId('how-to-add')).toHaveTextContent(
+      'This demo shows made-up data only, so nothing is added to it here.',
+    );
+    await waitFor(() => expect(sentRequests()).toHaveLength(2));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByRole('button', { hidden: true })).toBeNull();
+    // Each gap still leads to its position, and to the page where one is settled.
+    expect(
+      screen.getAllByRole('link', { name: 'Trial Alder Systems', hidden: true }).length,
+    ).toBeGreaterThan(0);
+    expect(sentRequests().filter(([url]) => url.includes('/book/'))).toEqual([]);
   });
 
   it('Home never asks what is on record, nor leads to filling it', async () => {

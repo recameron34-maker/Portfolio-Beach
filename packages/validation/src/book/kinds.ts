@@ -229,6 +229,12 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'totalEquity', label: 'Total equity value', type: 'signed' },
       currency,
       { key: 'commentary', label: 'Commentary', type: 'text' },
+      {
+        key: 'atEntry',
+        label: 'At entry',
+        type: 'flag',
+        help: 'Yes for the one quarter the investment is measured from.',
+      },
     ],
     oneOf: [
       ['investmentNumber', 'company'],

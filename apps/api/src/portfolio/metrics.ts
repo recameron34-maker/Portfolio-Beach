@@ -106,7 +106,7 @@ export const typedFlows = (flows: readonly FlowRow[]): TypedCashFlow[] =>
   flows.map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
 
 /** A position's payments and its value on the as-of date (docs/08 sections 2 and 18). */
-const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
+export const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
   positionOnDate({
     flows: typedFlows(p.flows),
     statements: p.statements,

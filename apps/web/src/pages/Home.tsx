@@ -50,6 +50,7 @@ import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js'
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
+import { NextToAdd } from './book/NextToAdd.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
@@ -124,6 +125,7 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
         />
       </div>
       <CoverageNote metrics={a} />
+      {a.coverage === null ? null : <NextToAdd />}
     </>
   );
 }

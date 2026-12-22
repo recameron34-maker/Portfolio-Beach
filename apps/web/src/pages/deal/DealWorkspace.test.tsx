@@ -14,6 +14,7 @@ import {
   dealDetailFixture,
   FUND_COMMITMENT_ID,
   fundDetailFixture,
+  statedFixture,
 } from '../../test/fixtures-deal.js';
 import { renderWithQuery } from '../../test/render.js';
 import { InvestmentDetailPage } from '../InvestmentDetail.js';
@@ -458,8 +459,11 @@ describe('deal workspace', () => {
 
   it('says the same of what was called from a fund commitment', async () => {
     const list = withFundCommitment();
-    const answers = (row: Parameters<typeof commitmentFixture>[0]) => ({
-      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+    const answers = (
+      row: Parameters<typeof commitmentFixture>[0],
+      detail: Parameters<typeof fundDetailFixture>[0] = {},
+    ) => ({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture(detail)),
       [COMMITMENTS]: ok({
         ...list,
         items: list.items.map((c) => (c.id === FUND_COMMITMENT_ID ? { ...c, ...row } : c)),
@@ -497,6 +501,32 @@ describe('deal workspace', () => {
       expect(within(missing).getByRole('group', { name })).toHaveTextContent(
         `${name}-Payments missing from the record`,
       );
+    cleanup();
+    // What may still be called stands all the same where a statement states it, and says so: the
+    // latest one that gives it, not a later one that does not (docs/08 rule 18.7).
+    const statements = [
+      statedFixture({ asOf: '2025-06-30' }),
+      statedFixture({ asOf: '2025-03-31', stated: { unfunded: '9700000' } }),
+    ];
+    const some = {
+      payments: 'missing',
+      called: null,
+      distributed: null,
+      recallable: null,
+    } as const;
+    const from = 'From the latest statement that gives it, Mar 31, 2025';
+    for (const [unfunded, words] of [
+      ['9700000', `$9.7M${from}. Payments missing from the record`],
+      ['8200000', `$8.2M${from}, with the payments since. Payments missing from the record`],
+    ] as const) {
+      mockApi(answers({ ...some, unfunded }, { statements }));
+      const { unmount: leave } = renderWithQuery(<DealWorkspace />);
+      const tile = within(await screen.findByTestId('deal-tiles')).getByRole('group', {
+        name: 'Unfunded',
+      });
+      expect(tile).toHaveTextContent(words);
+      leave();
+    }
   });
 
   it('hints a realized position with its exit date, not a Locked mark', async () => {
@@ -681,6 +711,30 @@ describe('overview tab (the one-pager body)', () => {
     expect(within(valuations).getAllByRole('row')[1]).toHaveTextContent('$22.2M');
     expect(screen.getByRole('table', { name: 'Cash flows' })).toHaveTextContent('-$6.0M');
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('sets what a source states beside our record, between the company and the valuations', async () => {
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ statements: [statedFixture()] })) });
+    const { unmount } = renderWithQuery(<InvestmentDetailPage />);
+    const card = await screen.findByTestId('as-stated');
+    expect(within(card).getByRole('table')).toHaveAccessibleName(
+      'Stated for Mar 31, 2025, holdings schedule',
+    );
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual([
+      'Deal details',
+      'Financial performance',
+      expect.stringMatching(/^As stated/),
+      'Valuations',
+      'Cash flows',
+    ]);
+    unmount();
+    // Nobody stated anything of it: no card, and nothing said about that.
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    renderWithQuery(<InvestmentDetailPage />);
+    await screen.findByRole('table', { name: 'Valuations' });
+    expect(screen.queryByTestId('as-stated')).not.toBeInTheDocument();
   });
 
   it('keeps the company rows and the financial performance of an equity position', async () => {

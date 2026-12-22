@@ -149,6 +149,19 @@ describe('navFor', () => {
     expect(paths(nav.data)).toContain('/data/dictionary');
   });
 
+  it('has what is missing right after the files and the records that close it, for every role', () => {
+    for (const role of ['approver', 'investor_relations', 'auditor', 'viewer', 'platform_admin'])
+      expect(paths(navFor(focusOf([role])).data)[2], role).toBe('/data/missing');
+    for (const role of ['operations', 'deal_team']) {
+      const focus = focusOf([role]);
+      expect(paths(navFor(focus).data)[0], role).toBe('/data/missing');
+      // Those who fill the book have it among their work too, before the records themselves.
+      const work = paths(focus?.work ?? []);
+      expect(work.indexOf('/data/missing'), role).toBeGreaterThanOrEqual(0);
+      expect(work.indexOf('/data/missing'), role).toBeLessThan(work.indexOf('/data/records'));
+    }
+  });
+
   it('leads the Data group with the files and the records, unless the role has them in its own', () => {
     for (const role of ['approver', 'investor_relations', 'auditor', 'viewer', 'platform_admin'])
       expect(paths(navFor(focusOf([role])).data).slice(0, 2), role).toEqual([

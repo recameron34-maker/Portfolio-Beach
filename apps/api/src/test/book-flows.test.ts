@@ -582,7 +582,9 @@ describe('which investment or fund a flow belongs to', () => {
     await ops.command(staged.id, { command: 'approve' });
     // Nobody gives a date for it: it began on the earliest one known, the day the money left.
     const [added] = (await ops.records('holding', '?q=reef')).items;
-    expect(added?.values.entryDate).toBe('2024-10-31');
+    expect((await page(added?.values.investmentNumber ?? '')).entryDate).toBe('2024-10-31');
+    // The form leaves the date open: that one is only the first known.
+    expect(added?.values.entryDate).toBeNull();
   });
 });
 

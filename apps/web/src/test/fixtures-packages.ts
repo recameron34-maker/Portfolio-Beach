@@ -446,6 +446,7 @@ export function packageClientsFixture(): ClientList {
         coverage: null,
       },
     ],
+    ownCommitments: [],
     totals: {
       commitment: '50000000.00',
       invested: null,

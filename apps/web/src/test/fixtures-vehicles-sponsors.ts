@@ -104,6 +104,7 @@ export function fundCommitmentFixture(
     investmentNumber: null,
     nav: null,
     navDate: null,
+    navSource: null,
     reported: null,
     markReason: 'no_position',
     payments: 'dated',

@@ -18,11 +18,13 @@ import type { Decimal } from '@pb/calc';
 import {
   capitalNoticePage,
   dataHealth,
+  entryCaseOf,
   featureFlagList,
   investmentDetail,
   investmentPage,
   investmentPerformance,
   investmentSummary,
+  missingData,
   valuationPage,
 } from '@pb/contracts';
 import type {
@@ -33,8 +35,10 @@ import type {
   InvestmentDetail,
   InvestmentPage,
   InvestmentPerformance,
+  MissingData,
   NoticePayment,
   QuarterRow,
+  UnderwritingCaseVersion,
   ValuationPage,
   ValuationRow,
 } from '@pb/contracts';
@@ -310,6 +314,40 @@ export function overlayDataHealth(health: DataHealth, sims: Iterable<SimExceptio
   return open === 0 ? health : { ...health, openExceptions: health.openExceptions + open };
 }
 
+/** What the API says of a position whose base case is drafted (apps/api/src/missing/needs.ts). */
+const CASE_WAITS = 'A draft of it waits for a second person to confirm it.';
+
+/**
+ * What is missing, after a base case was drafted, withdrawn or confirmed this session: a position
+ * that now has one lacks it no longer, and one whose draft waits says so, by the rule its page
+ * compares with (entryCaseOf). Every other gap stays as recorded: nothing the session simulates
+ * closes one.
+ */
+export function overlayMissing(
+  data: MissingData,
+  cases: readonly UnderwritingCaseVersion[],
+): MissingData {
+  const gap = data.gaps.find(({ need }) => need === 'base_case');
+  if (gap === undefined) return data;
+  const items = gap.items.flatMap((item) => {
+    const own = cases.filter((version) => version.investmentId === item.investmentId);
+    if (entryCaseOf(own) !== null) return [];
+    const why = own.some(({ state }) => state === 'Draft') ? CASE_WAITS : null;
+    return [why === item.why ? item : { ...item, why }];
+  });
+  const closed = gap.items.length - items.length;
+  if (closed === 0 && items.every((item, at) => item === gap.items[at])) return data;
+  return {
+    ...data,
+    lines: data.lines.map((line) =>
+      line.need === gap.need ? { ...line, has: line.has + closed } : line,
+    ),
+    gaps: data.gaps.flatMap((one) =>
+      one !== gap ? [one] : items.length === 0 ? [] : [{ ...gap, items }],
+    ),
+  };
+}
+
 /**
  * Data Health's Locked valuations of the latest quarter after a valuation changed this session,
  * counted again from the reader's own board as it now stands by the rule the API counts with
@@ -543,6 +581,11 @@ export function overlayRecordedBody(url: URL, text: string, ctx: OverlayContext)
         );
         return overlayLatestQuarter(counted, board, now, priorYearTolerance());
       });
+  }
+
+  if (path === '/api/v1/data/missing' && state.underwritingCases !== null) {
+    const cases = [...state.underwritingCases.values()];
+    return write(parse(missingData), (data) => overlayMissing(data, cases));
   }
 
   if (state.promotedQuarters.size > 0 && PERFORMANCE.test(path))

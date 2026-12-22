@@ -40,7 +40,6 @@ const LATER: Readonly<Record<string, readonly string[]>> = {
   ],
   Companies: ['Head office city', 'Head office country'],
   'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  'Company quarters': ['At entry'],
   Deals: ['Stage'],
 };
 const LATER_SHEETS = [
@@ -102,6 +101,12 @@ describe('the entry workbook', () => {
         'asOf 2026-09-30 L4, cost 8000000.00 N4, paidIn 8000000.00 O4, distributions 0.00 P4, ' +
         'value 9100000.00 R4',
     );
+    // "Yes" under "At entry", for the quarter the investment is measured from alone.
+    const quarters = reading.rows.filter(({ kind }) => kind === 'quarter');
+    expect(quarters.map(({ values }) => values.atEntry ?? null)).toEqual(
+      sentSheet('Company quarters').rows.map((row) => (row.at(-1) === 'Yes' ? 'true' : null)),
+    );
+    expect(quarters.some(({ values }) => values.atEntry === 'true')).toBe(true);
     expect(rowLines(reading, 'Values')).toEqual([
       expect.stringContaining('company Example Cedar Holdings B3'),
       expect.stringContaining('method valuation_method.sponsor_mark H4'),
