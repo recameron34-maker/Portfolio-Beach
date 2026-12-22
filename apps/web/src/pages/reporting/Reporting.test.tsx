@@ -412,7 +412,7 @@ describe('clients page and client look-through', () => {
     );
   });
 
-  it('says that no payment is on record where nobody has paid into a vehicle yet', async () => {
+  it('says that no contribution is on record where nobody has paid into a vehicle yet', async () => {
     mockOpenVehicle(null, 2, { withoutValue: 2 });
     render(withQueries(<ClientsPage />));
     const card = await screen.findByTestId('client-10000000-0000-4000-8000-000000000051');
