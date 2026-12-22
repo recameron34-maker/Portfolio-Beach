@@ -1,7 +1,7 @@
 {
   "id": "55_what_is_still_owed_after_a_sale",
   "function": "after_a_sale",
-  "note": "What a position is worth once it is sold, by hand (docs/08 section 2, \"After a sale\"), the totals a period opened with and what moved between two days (section 18, rules 18.5 and 18.10). Most of the positions paid in 10,000,000.00 on 2021-09-30, were marked at 14,000,000.00 on 2023-06-30 and sold on 2023-09-28. sold: 14,400,000.00 is marked on 2023-09-30 and received on 2023-10-10. The day before the sale and on it the June mark counts (1.4 over 638 days); from 2023-09-30 the later mark says what is still owed (1.44x, 20% over 730 days); once the money is there nothing is, and the IRR is that of the cash alone, 1.44^(365 / 740) - 1. Reading 0 from the exit date on would have shown a loss of 10,000,000.00 on 2023-09-30. sold_unmarked: with no later Locked mark (a Draft never counts) the June mark stands until the sale is paid. escrow: 13,000,000.00 came on the day, so the sale is paid and nothing is held until a mark of 1,400,000.00 on 2023-12-31 says what is still owed; 900,000.00 of it comes back, then more than the rest of it, and the value is 0 and not used up: after a sale that is the end of it. large_escrow: a mark given after the sale holds none of the money of that day, however large it is beside it: 13 + 7 million. The IRRs over three flows and more are solved by bisection. that_day: a mark of 14,400,000.00 dated on the day of the sale, and 13,000,000.00 received that day: no more than twice the mark, so the mark was given for what was sold, what was received is counted from the day before and 1,400,000.00 is left of it. that_day_twice: exactly twice the mark is still that. that_day_above_twice: a cent more says that the mark is what was left after the money. that_day_unpaid: with no money that day the whole of it is still owed. a_call_that_day: 100,000.00 paid in on the day of the sale is in the mark of that day, so nothing is owed: 14.4 / 10.1. that_day_as_stated: nothing is on record and the totals of that day say that the 14,400,000.00 came, so nothing is owed. left_that_day_as_stated: 13,000,000.00 as stated is more than twice a mark of 1,400,000.00, which is what was left after it. half_back: half of the last value came back between the mark and the sale, so the sale is paid: 7,000,000.00 on 10,000,000.00; with a cent less it is not, and 7,000,000.01 stands. a_tenth: 4,000,000.00 came back before the sale, which left 10,000,000.00, and 1,000,000.00 on the day of it is a tenth of that: paid; with a cent less it is not. never_paid: day 90 after the sale is 2023-12-27, and the last value stands to the end of it; on day 91 nothing is held and what the sale brought is missing (payments_missing, shown by sale): what was paid in is known, and distributions, DPI, MOIC, gain and IRR are open. paid_late: the same sale, but 14,400,000.00 came on 2024-02-15, so it was still open on 2023-12-31 and the last value stands until the money is there: 1.44^(365 / 868) - 1. Zero in between would have shown a gain of 14,400,000.00 in a quarter in which nothing was gained. worth_nothing_late: a mark of zero on 2024-03-31 says that nothing was to come, so nothing is missing: the last value stands for the 90 days and it is a loss after them, whenever the zero was given. open_by_a_total: totals of 2023-12-31, day 94, say that nothing had come back, and those of 2024-03-31 that 14,400,000.00 had, so it was open in between and the last value stands. first_total_late: the first totals after the sale are of 2025-03-31, with a mark of zero of that day. They have the 14,400,000.00, and nobody says when it came: from day 91 until then nothing is held and the payments are missing (shown by the statement). a_little_paid: 500,000.00 is less than a tenth, so the sale is not paid and it ends the same way. settled_at_zero: a mark of zero on or after the sale says that nothing is owed, so a total loss is one and nothing is missing. written_off: the last mark before the sale is zero, so nothing was left to pay. written_off_then_paid_in: 2,000,000.00 paid in after that mark is what there is to come back. in_two_parts: 2,000,000.00 came on the day of the sale and 12,400,000.00 on 2023-11-15, within the 90 days: the first part alone would be the price, but most of what it left was still to come, so 12,000,000.00 stands until then (1.4x) and 1.44x is the end of it. Reading the first part as the price would have shown a loss of 8,000,000.00 at one quarter end and a gain of 12,400,000.00 in the next quarter. most_of_it_before: the same where 8,000,000.00 came before the day of the sale. half_to_come: 6,000,000.00 is half of the 12,000,000.00 left and comes on the 90th day; with a cent less, or a day later (the_rest_too_late), the first part is the price, and what comes then is a gain of its own quarter. never_marked_in_two_parts: what is still to come has no value on record, and is not called 0. stated_in_two_parts: a later total within the 90 days says the same as a payment, where the first one says that its 8,000,000.00 came in the quarter. stated_most_then_more: where it does not, nobody can say that they came after the mark, so they cannot be taken off it, and nothing stands beside them. valued_after_the_statement: known only as totals, and what is owed was valued after the last of them. The next one says that 14,400,000.00 came back, and nobody says whether some of it had by the day of the value: what was received is open, with the multiple, and what was paid in is not; the two quarters of its lines are open and the half year is known. valued_after_and_on_record: with that payment on record the next statement says nothing more than is known. never_marked: with no mark before the sale what was paid in stands in for the last value: no value within the 90 days, then 0 with the proceeds missing. never_marked_paid: an old dividend of 500,000.00 is less than half of what was paid in and settles nothing; the 14,400,000.00 does. nothing: nothing on record at all counts as nothing. stated_before_the_money: a statement of 2023-09-30, two days after the sale, says that nothing was received: the June mark stands, where a rule that lets any statement settle a sale would have shown a total loss for ten days. stated_as_received: the statement counts the 14,400,000.00 as received before it is, so nothing is owed: 1.44x with no IRR until the payment is on record on 2023-10-10. stated_part: 5,000,000.00 received in the quarter as the statement gives it, less than half: 9,000,000.00 stands, and on day 91 the proceeds are missing, because a statement given within the 90 days says nothing of what came later. stated_dividends: 8,000,000.00 received as stated was received by 2022-12-31, as an earlier statement says, so none of it is the sale's. stated_most: without that statement all of it may be, more than half of the mark, and nothing is owed. stated_and_never_marked: 12,000,000.00 received as stated is more than half of what was paid in, so the sale is paid with no value at all. stated_loss: a statement dated more than 90 days after the sale that says nothing was received settles it. stated_silent: one that does not say what was received does not. Openings, on positions still held: opening: a statement of 2023-09-30 gives 15,000,000.00 paid in and 2,000,000.00 received, 5,000,000.00 and 1,000,000.00 of it since 2023-07-01, so on 2023-06-30 it was 10,000,000.00 and 1,000,000.00 and a mark of 12,000,000.00 of that day is worth 16,000,000.00 now; on 2023-08-15 the statement states nothing yet. opening_beside_a_statement: a statement somebody gave for that day counts before the opening (9 and 1 million, so 6 million moved in). opening_below_zero: more paid in during the period than in all opens nothing. opening_half_stated: what was received in the period is not stated, so for that the payments on record count. opening_seven_days, opening_eight_days, opening_of_the_year, stated_half_a_year_before: the last totals by the day of the mark are what it is brought on from, however old they are, so that the gain of 3,000,000.00 on that day (12 + 1 - 10) is still that later (16 + 2 - 15); what moved in the quarter itself they do not say. close_two_days_early: a mark of 2023-09-28 and the totals of 2023-09-30 are one close, so the 3,000,000.00 called in the quarter is in the mark and not added to it: 17 / 13. nothing_stated_before: a mark of 2022-12-31 with no totals until 2023-06-30; from there the totals say that 1,000,000.00 came back: 19,000,000.00. first_stated_by_the_other: the same where a schedule gives the first totals after the mark and the manager's statement the ones that count now: what the schedule had not counted came back since, 19,000,000.00 and a line with no gain. Pools: the escrow with the unpaid sale, 27.4 / 20; one whose proceeds are missing leaves the distributions of the pool open and is counted among those with nothing said of what was received, for what was paid in is known and is in the sum; one with no value yet leaves the value open. Accounts: a commitment of 25,000,000.00 whose position was sold: what is owed is its value, and the day the money is there it is distributed; with the proceeds missing what was called stays known, and with it what may still be called. Moves (rule 18.10), in the quarter to 2023-09-30 and the one after it: sold: every payment is on record, so nothing moved in the first and 14,400,000.00 came back in the second. never_paid: what was paid in is known, what the sale brought is not. value_alone: nobody knows. two_statements, opening: the difference between the totals of one source on the two days. received_not_stated, opening_half_stated: each of the two on its own. nobody_says_what_came_back: the totals count and none of them gives what was received, so the 500,000.00 on record is not said to be all of it. on_record_since_march: the payments on record since 2023-03-31, with the fee, are what the totals moved by (5,200,000.00), so the record says which of it came in which quarter: 2,000,000.00 in the first, and in the second the rest, the fee with it as the totals count it. on_record_in_part: 3,000,000.00 of 5,000,000.00 is on record, and which quarter the rest went in nobody knows. on_record_since_june: nothing was stated after 2023-06-30, so the payments on record count. stated_later: a statement of 2023-12-31 says that 3,000,000.00 more went in at some time since. held_and_stated_later: the same where the record holds the first statement and not the second. stated_in_between: a mark of 2023-05-31 lies between two statements; the payments on record come to what the totals moved by between those two, so none of the 2,000,000.00 came after it, and the 3,000,000.00 since 2023-06-30 did: 15,000,000.00 on 2023-12-22. total_fell: a total that is lower than before says nothing of what was paid in. one_of_two_sources: the manager's statement has no earlier one, the schedule has both days. two_sources_apart: two sources are not set against each other. entered_in_the_quarter, a_deposit_first: with no day to count from, for a position entered in the quarter, it is everything up to the last one, as stated or on record. counted_ahead: the statement of 2023-09-30 counts a call paid on 2023-10-10, so it is in the first quarter and not again in the second. counted_ahead_and_money_before: the same, with 1,500,000.00 that came between the two and is received in the second. counted_before_it_came: a statement of 2023-12-31 counts the money of a sale that is on record on 2024-01-10: received in that quarter, and not again in the next. paid_late: nothing moved in the quarter the sale was open in. worth_nothing_late: nor in the one its last value was lost in. open_by_a_total: the 14,400,000.00 came between two totals a week or less from the two days. first_total_late: nobody says that it came in the quarter of the first total. more_left_at_cost: a schedule has 3,000,000.00 more left at cost than anybody says was paid in, so what was is unknown. another_source_says_more: a schedule of 2023-12-31 says that 1,000,000.00 came back that is not on record, and in which quarter nobody knows.",
+  "note": "What a position is worth once it is sold, by hand (docs/08 section 2, \"After a sale\"), the totals a period opened with and what moved between two days (section 18, rules 18.5 and 18.10). Most of the positions paid in 10,000,000.00 on 2021-09-30, were marked at 14,000,000.00 on 2023-06-30 and sold on 2023-09-28. sold: 14,400,000.00 is marked on 2023-09-30 and received on 2023-10-10. The day before the sale and on it the June mark counts (1.4 over 638 days); from 2023-09-30 the later mark says what is still owed (1.44x, 20% over 730 days); once the money is there nothing is, and the IRR is that of the cash alone, 1.44^(365 / 740) - 1. Reading 0 from the exit date on would have shown a loss of 10,000,000.00 on 2023-09-30. sold_unmarked: with no later Locked mark (a Draft never counts) the June mark stands until the sale is paid. escrow: 13,000,000.00 came on the day, so the sale is paid and nothing is held until a mark of 1,400,000.00 on 2023-12-31 says what is still owed; 900,000.00 of it comes back, then more than the rest of it, and the value is 0 and not used up: after a sale that is the end of it. large_escrow: a mark given after the sale holds none of the money of that day, however large it is beside it: 13 + 7 million. The IRRs over three flows and more are solved by bisection. that_day: a mark of 14,400,000.00 dated on the day of the sale, and 13,000,000.00 received that day: no more than twice the mark, so the mark was given for what was sold, what was received is counted from the day before and 1,400,000.00 is left of it. that_day_twice: exactly twice the mark is still that. that_day_above_twice: a cent more says that the mark is what was left after the money. that_day_unpaid: with no money that day the whole of it is still owed. a_call_that_day: 100,000.00 paid in on the day of the sale is in the mark of that day, so nothing is owed: 14.4 / 10.1. that_day_as_stated: nothing is on record and the totals of that day say that the 14,400,000.00 came, so nothing is owed. left_that_day_as_stated: 13,000,000.00 as stated is more than twice a mark of 1,400,000.00, which is what was left after it. half_back: half of the last value came back between the mark and the sale, so the sale is paid: 7,000,000.00 on 10,000,000.00; with a cent less it is not, and 7,000,000.01 stands. a_tenth: 4,000,000.00 came back before the sale, which left 10,000,000.00, and 1,000,000.00 on the day of it is a tenth of that: paid; with a cent less it is not. never_paid: day 90 after the sale is 2023-12-27, and the last value stands to the end of it; on day 91 nothing is held and what the sale brought is missing (payments_missing, shown by sale): what was paid in is known, and distributions, DPI, MOIC, gain and IRR are open. paid_late: the same sale, but 14,400,000.00 came on 2024-02-15, so it was still open on 2023-12-31 and the last value stands until the money is there: 1.44^(365 / 868) - 1. Zero in between would have shown a gain of 14,400,000.00 in a quarter in which nothing was gained. worth_nothing_late: a mark of zero on 2024-03-31 says that nothing was to come, so nothing is missing: the last value stands for the 90 days and it is a loss after them, whenever the zero was given. open_by_a_total: totals of 2023-12-31, day 94, say that nothing had come back, and those of 2024-03-31 that 14,400,000.00 had, so it was open in between and the last value stands. first_total_late: the first totals after the sale are of 2025-03-31, with a mark of zero of that day. They have the 14,400,000.00, and nobody says when it came: from day 91 until then nothing is held and the payments are missing (shown by the statement). a_little_paid: 500,000.00 is less than a tenth, so the sale is not paid and it ends the same way. settled_at_zero: a mark of zero on or after the sale says that nothing is owed, so a total loss is one and nothing is missing. written_off: the last mark before the sale is zero, so nothing was left to pay. written_off_then_paid_in: 2,000,000.00 paid in after that mark is what there is to come back. in_two_parts: 2,000,000.00 came on the day of the sale and 12,400,000.00 on 2023-11-15, within the 90 days: the first part alone would be the price, but most of what it left was still to come, so 12,000,000.00 stands until then (1.4x) and 1.44x is the end of it. Reading the first part as the price would have shown a loss of 8,000,000.00 at one quarter end and a gain of 12,400,000.00 in the next quarter. most_of_it_before: the same where 8,000,000.00 came before the day of the sale. half_to_come: 6,000,000.00 is half of the 12,000,000.00 left and comes on the 90th day; with a cent less, or a day later (the_rest_too_late), the first part is the price, and what comes then is a gain of its own quarter. never_marked_in_two_parts: what is still to come has no value on record, and is not called 0. stated_in_two_parts: a later total within the 90 days says the same as a payment, where the first one says that its 8,000,000.00 came in the quarter. stated_most_then_more: where it does not, nobody can say that they came after the mark, so they cannot be taken off it, and nothing stands beside them. valued_after_the_statement: known only as totals, and what is owed was valued after the last of them. The next one says that 14,400,000.00 came back, and nobody says whether some of it had by the day of the value: what was received is open, with the multiple, and what was paid in is not; the two quarters of its lines are open and the half year is known. valued_after_and_on_record: with that payment on record the next statement says nothing more than is known. never_marked: with no mark before the sale what was paid in stands in for the last value: no value within the 90 days, then 0 with the proceeds missing. never_marked_paid: an old dividend of 500,000.00 is less than half of what was paid in and settles nothing; the 14,400,000.00 does. nothing: nothing on record at all counts as nothing. stated_before_the_money: a statement of 2023-09-30, two days after the sale, says that nothing was received: the June mark stands, where a rule that lets any statement settle a sale would have shown a total loss for ten days. stated_as_received: the statement counts the 14,400,000.00 as received before it is, so nothing is owed: 1.44x with no IRR until the payment is on record on 2023-10-10. stated_part: 5,000,000.00 received in the quarter as the statement gives it, less than half: 9,000,000.00 stands, and on day 91 the proceeds are missing, because a statement given within the 90 days says nothing of what came later. stated_dividends: 8,000,000.00 received as stated was received by 2022-12-31, as an earlier statement says, so none of it is the sale's. stated_most: without that statement all of it may be, more than half of the mark, and nothing is owed. stated_and_never_marked: 12,000,000.00 received as stated is more than half of what was paid in, so the sale is paid with no value at all. stated_loss: a statement dated more than 90 days after the sale that says nothing was received settles it. stated_silent: one that does not say what was received does not. Openings, on positions still held: opening: a statement of 2023-09-30 gives 15,000,000.00 paid in and 2,000,000.00 received, 5,000,000.00 and 1,000,000.00 of it since 2023-07-01, so on 2023-06-30 it was 10,000,000.00 and 1,000,000.00 and a mark of 12,000,000.00 of that day is worth 16,000,000.00 now; on 2023-08-15 the statement states nothing yet. opening_beside_a_statement: a statement somebody gave for that day counts before the opening (9 and 1 million, so 6 million moved in). opening_below_zero: more paid in during the period than in all opens nothing. opening_half_stated: what was received in the period is not stated, so for that the payments on record count. opening_seven_days, opening_eight_days, opening_of_the_year, stated_half_a_year_before: the last totals by the day of the mark are what it is brought on from, however old they are, so that the gain of 3,000,000.00 on that day (12 + 1 - 10) is still that later (16 + 2 - 15); what moved in the quarter itself they do not say. close_two_days_early: a mark of 2023-09-28 and the totals of 2023-09-30 are one close, so the 3,000,000.00 called in the quarter is in the mark and not added to it: 17 / 13. nothing_stated_before: a mark of 2022-12-31 with no totals until 2023-06-30; from there the totals say that 1,000,000.00 came back: 19,000,000.00. first_stated_by_the_other: the same where a schedule gives the first totals after the mark and the manager's statement the ones that count now: what the schedule had not counted came back since, 19,000,000.00 and a line with no gain. Two sources, with a mark of 20,000,000.00 on 2023-06-30 that was a gain of 12,000,000.00 beside the 10,000,000.00 and 2,000,000.00 of a schedule. more_came_back_by_the_other: on 2023-09-30 the schedule says the same and the manager's statement 5,000,000.00, which counts, so 3,000,000.00 came out of the value: 17 + 5 - 10 is that gain. more_went_in_by_the_other: 2,500,000.00 more went in by the manager's statement: 22.5 + 2 - 12.5. more_by_the_one_that_does_not_count: where only the schedule has more, nothing moved. apart_on_the_day_of_the_value: the schedule of the day says that 1,000,000.00 had come back and the manager's of five days later 3,000,000.00: the one of the day is what stands beside the value there, so 2,000,000.00 came back since. counted_ahead_of_the_value: totals of 2023-06-26 had counted 4,000,000.00 that came on 2023-07-03. The mark of 2023-06-30 is from before it, so of the 9,000,000.00 received by 2023-09-30 all but the 1,000,000.00 of February came out of it: 12 + 9 - 10 is the gain of 20 + 1 - 10. counted_ahead_by_one_of_two: the same with a schedule of the day of the mark. Sold on 2023-10-20: silent_after_it_was_paid: a statement of 2023-10-31 says that 14,400,000.00 came, and a schedule of 2023-12-31 counts and does not say. The sale is paid all the same: 0, what was received is open, and past the 90 days nothing is missing. silent_with_nothing_on_record: the same with the purchase as a total only. only_what_came_back: and where the later one gives what was received and leaves out what went in. counted_ahead_then_silent: the manager's statement of 2023-12-20 had counted the 14,400,000.00 that is on record on 2024-01-10, and a schedule of 2023-12-31 counts and does not say. On that day it was not there, so the last value stands. Pools: the escrow with the unpaid sale, 27.4 / 20; one whose proceeds are missing leaves the distributions of the pool open and is counted among those with nothing said of what was received, for what was paid in is known and is in the sum; one with no value yet leaves the value open. Accounts: a commitment of 25,000,000.00 whose position was sold: what is owed is its value, and the day the money is there it is distributed; with the proceeds missing what was called stays known, and with it what may still be called. Moves (rule 18.10), in the quarter to 2023-09-30 and the one after it: sold: every payment is on record, so nothing moved in the first and 14,400,000.00 came back in the second. never_paid: what was paid in is known, what the sale brought is not. value_alone: nobody knows. two_statements, opening: the difference between the totals of one source on the two days. received_not_stated, opening_half_stated: each of the two on its own. nobody_says_what_came_back: the totals count and none of them gives what was received, so the 500,000.00 on record is not said to be all of it. on_record_since_march: the payments on record since 2023-03-31, with the fee, are what the totals moved by (5,200,000.00), so the record says which of it came in which quarter: 2,000,000.00 in the first, and in the second the rest, the fee with it as the totals count it. on_record_in_part: 3,000,000.00 of 5,000,000.00 is on record, and which quarter the rest went in nobody knows. on_record_since_june: nothing was stated after 2023-06-30, so the payments on record count. stated_later: a statement of 2023-12-31 says that 3,000,000.00 more went in at some time since. held_and_stated_later: the same where the record holds the first statement and not the second. stated_in_between: a mark of 2023-05-31 lies between two statements; the payments on record come to what the totals moved by between those two, so none of the 2,000,000.00 came after it, and the 3,000,000.00 since 2023-06-30 did: 15,000,000.00 on 2023-12-22. total_fell: a total that is lower than before says nothing of what was paid in. one_of_two_sources: the manager's statement has no earlier one and the schedule has both days, so what went in is the schedule's, for on 2023-09-30 the two say the same of it (15,200,000.00 and 15,000,000.00, within 2%); of what came back they do not (2,100,000.00 and 2,000,000.00), and that is open. two_sources_agree: with 2,020,000.00 they do. two_sources_apart: two sources are not set against each other. entered_in_the_quarter, a_deposit_first: with no day to count from, for a position entered in the quarter, it is everything up to the last one, as stated or on record. counted_ahead: the statement of 2023-09-30 counts a call paid on 2023-10-10, so it is in the first quarter and not again in the second. counted_ahead_and_money_before: the same, with 1,500,000.00 that came between the two and is received in the second. counted_before_it_came: a statement of 2023-12-31 counts the money of a sale that is on record on 2024-01-10: received in that quarter, and not again in the next. paid_late: nothing moved in the quarter the sale was open in. worth_nothing_late: nor in the one its last value was lost in. open_by_a_total: the 14,400,000.00 came between two totals a week or less from the two days. first_total_late: nobody says that it came in the quarter of the first total. more_left_at_cost: a schedule has 3,000,000.00 more left at cost than anybody says was paid in, so what was is unknown. another_source_says_more: a schedule of 2023-12-31 says that 1,000,000.00 came back that is not on record, and in which quarter nobody knows. Whether anything moved at all is said beside the two amounts, also where one is open: by a payment on record or by two totals that differ, wherever between their days it was. counted_ahead_by_the_schedule: 4,000,000.00 of 2023-07-13 is in the schedule of 2023-06-30 and so in that quarter. The manager's statements have it by 2023-09-30 and not by 2023-03-31, but on 2023-06-30 they would read otherwise than the schedule that stands beside the value, so it is not told again in the next quarter. apart_on_the_day_between: on 2023-03-31 the manager's statement has 5,000,000.00 and the schedule 1,000,000.00, so what the schedule says moved in the next quarter is open; 5, unknown, 0 and 2 million, with 7,000,000.00 received in the end. stated_before_it_is_on_record: 1,000,000.00 is stated by 2023-06-30 and on record five days later, so the record does not say what came by that day; from there the schedule says 8,000,000.00. more_stated_than_on_record: 10,500,000.00 received by 2023-03-31 is on record nowhere, so the record does not say what came after it, though with a payment of the day after it comes close to the total of 2023-06-30. What went in is given by one source for each of the two days, and is open as well. counted_ahead_then_silent: nothing in the quarter the value still stands at the end of, and the money in the next. silent_after_it_was_paid: 14,400,000.00 came at some time, by a total between the two days. more_after_it_was_settled: another 900,000.00 came between the totals of 2023-12-31 and of 2025-03-31. In which quarter nobody knows, so it is told of in the one whose totals first have it, and not in the one before. more_after_a_silent_one: the same with a schedule in between that does not say what was received. opening_totals_of_a_sale: the first totals of an old sale do not say that anything moved in their quarter. a_refund_and_no_price: 100,000.00 came back in the quarter, and what the sale brought is not known, so neither is the sum.",
   "tolerance": "0",
   "input": {
     "positions": {
@@ -2205,6 +2205,814 @@
             "unfunded": null
           }
         ]
+      },
+      "two_sources_agree": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15200000.00",
+            "cost": null,
+            "distributions": "2020000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "more_came_back_by_the_other": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "20000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "more_went_in_by_the_other": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "20000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "12500000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "more_by_the_one_that_does_not_count": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "20000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "apart_on_the_day_of_the_value": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "20000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-07-05",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "3000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "3000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "counted_ahead_of_the_value": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-02-10",
+            "kind": "distribution",
+            "amount": "1000000.00"
+          },
+          {
+            "date": "2023-07-03",
+            "kind": "distribution",
+            "amount": "4000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "20000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-26",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "9000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "counted_ahead_by_one_of_two": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-02-10",
+            "kind": "distribution",
+            "amount": "1000000.00"
+          },
+          {
+            "date": "2023-07-03",
+            "kind": "distribution",
+            "amount": "4000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "20000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-26",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "9000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "counted_ahead_by_the_schedule": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-07-13",
+            "kind": "distribution",
+            "amount": "4000000.00"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2023-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-03-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "apart_on_the_day_between": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2023-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-03-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "7000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "7000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_before_it_is_on_record": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-07-05",
+            "kind": "distribution",
+            "amount": "1000000.00"
+          },
+          {
+            "date": "2023-08-29",
+            "kind": "distribution",
+            "amount": "8000000.00"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2023-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "9000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "9000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "more_stated_than_on_record": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-05-15",
+            "kind": "distribution",
+            "amount": "19600000.00"
+          },
+          {
+            "date": "2023-07-01",
+            "kind": "distribution",
+            "amount": "10000000.00"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2023-03-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "10500000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "30100000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "40100000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "silent_after_it_was_paid": {
+        "exitDate": "2023-10-20",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-10-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "silent_with_nothing_on_record": {
+        "exitDate": "2023-10-20",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-10-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "only_what_came_back": {
+        "exitDate": "2023-10-20",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "more_after_it_was_settled": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2025-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "15300000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "more_after_a_silent_one": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2025-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "15300000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2024-12-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "opening_totals_of_a_sale": {
+        "exitDate": "2023-09-28",
+        "flows": [],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2025-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "a_refund_and_no_price": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2024-05-15",
+            "kind": "distribution",
+            "amount": "100000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "counted_ahead_then_silent": {
+        "exitDate": "2023-10-20",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2024-01-10",
+            "kind": "distribution",
+            "amount": "14400000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-20",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
       }
     },
     "cases": [
@@ -2559,6 +3367,54 @@
       {
         "position": "valued_after_and_on_record",
         "asOf": "2023-10-31"
+      },
+      {
+        "position": "more_came_back_by_the_other",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "more_went_in_by_the_other",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "more_by_the_one_that_does_not_count",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "apart_on_the_day_of_the_value",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "counted_ahead_of_the_value",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "counted_ahead_by_one_of_two",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "silent_after_it_was_paid",
+        "asOf": "2023-12-31"
+      },
+      {
+        "position": "silent_after_it_was_paid",
+        "asOf": "2024-03-31"
+      },
+      {
+        "position": "silent_with_nothing_on_record",
+        "asOf": "2024-03-31"
+      },
+      {
+        "position": "only_what_came_back",
+        "asOf": "2023-12-31"
+      },
+      {
+        "position": "only_what_came_back",
+        "asOf": "2024-03-31"
+      },
+      {
+        "position": "counted_ahead_then_silent",
+        "asOf": "2023-12-31"
       }
     ],
     "pools": [
@@ -2917,6 +3773,111 @@
         "position": "valued_after_the_statement",
         "from": "2023-06-30",
         "to": "2023-12-31"
+      },
+      {
+        "position": "two_sources_agree",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "counted_ahead_by_the_schedule",
+        "from": null,
+        "to": "2023-03-31"
+      },
+      {
+        "position": "counted_ahead_by_the_schedule",
+        "from": "2023-03-31",
+        "to": "2023-06-30"
+      },
+      {
+        "position": "counted_ahead_by_the_schedule",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "counted_ahead_by_the_schedule",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      },
+      {
+        "position": "apart_on_the_day_between",
+        "from": null,
+        "to": "2023-03-31"
+      },
+      {
+        "position": "apart_on_the_day_between",
+        "from": "2023-03-31",
+        "to": "2023-06-30"
+      },
+      {
+        "position": "apart_on_the_day_between",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "apart_on_the_day_between",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      },
+      {
+        "position": "stated_before_it_is_on_record",
+        "from": "2023-03-31",
+        "to": "2023-06-30"
+      },
+      {
+        "position": "stated_before_it_is_on_record",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "more_stated_than_on_record",
+        "from": "2023-03-31",
+        "to": "2023-06-30"
+      },
+      {
+        "position": "more_stated_than_on_record",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "silent_after_it_was_paid",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      },
+      {
+        "position": "more_after_it_was_settled",
+        "from": "2024-09-30",
+        "to": "2024-12-31"
+      },
+      {
+        "position": "more_after_it_was_settled",
+        "from": "2024-12-31",
+        "to": "2025-03-31"
+      },
+      {
+        "position": "more_after_a_silent_one",
+        "from": "2024-12-31",
+        "to": "2025-03-31"
+      },
+      {
+        "position": "opening_totals_of_a_sale",
+        "from": "2024-12-31",
+        "to": "2025-03-31"
+      },
+      {
+        "position": "a_refund_and_no_price",
+        "from": "2024-03-31",
+        "to": "2024-06-30"
+      },
+      {
+        "position": "counted_ahead_then_silent",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      },
+      {
+        "position": "counted_ahead_then_silent",
+        "from": "2023-12-31",
+        "to": "2024-03-31"
       }
     ]
   },
@@ -4914,6 +5875,319 @@
           "receivedSince": "0",
           "usedUp": false
         }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "5000000",
+        "nav": "17000000",
+        "dpi": "0.5",
+        "rvpi": "1.7",
+        "tvpi": "2.2",
+        "grossMoic": "2.2",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "5000000"
+        },
+        "reported": {
+          "amount": "20000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "3000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "12500000",
+        "distributions": "2000000",
+        "nav": "22500000",
+        "dpi": "0.16",
+        "rvpi": "1.8",
+        "tvpi": "1.96",
+        "grossMoic": "1.96",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "12500000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "20000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "2500000",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "2000000",
+        "nav": "20000000",
+        "dpi": "0.2",
+        "rvpi": "2",
+        "tvpi": "2.2",
+        "grossMoic": "2.2",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "20000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "3000000",
+        "nav": "18000000",
+        "dpi": "0.3",
+        "rvpi": "1.8",
+        "tvpi": "2.1",
+        "grossMoic": "2.1",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "3000000"
+        },
+        "reported": {
+          "amount": "20000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "2000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "9000000",
+        "nav": "12000000",
+        "dpi": "0.9",
+        "rvpi": "1.2",
+        "tvpi": "2.1",
+        "grossMoic": "2.1",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "9000000"
+        },
+        "reported": {
+          "amount": "20000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "8000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "9000000",
+        "nav": "12000000",
+        "dpi": "0.9",
+        "rvpi": "1.2",
+        "tvpi": "2.1",
+        "grossMoic": "2.1",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "9000000"
+        },
+        "reported": {
+          "amount": "20000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "8000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-12-31",
+          "source": "schedule",
+          "paidIn": "10000000",
+          "distributions": null
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-12-31",
+          "source": "schedule",
+          "paidIn": "10000000",
+          "distributions": null
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-12-31",
+          "source": "schedule",
+          "paidIn": "10000000",
+          "distributions": null
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "14000000",
+        "dpi": null,
+        "rvpi": "1.4",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "firstContributionDate": null,
+        "stated": {
+          "asOf": "2023-12-31",
+          "source": "schedule",
+          "paidIn": "10000000",
+          "distributions": null
+        },
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
       }
     ],
     "pools": [
@@ -5097,195 +6371,348 @@
     "moves": [
       {
         "paidIn": "0",
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": "0",
-        "received": "14400000"
+        "received": "14400000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": null
+        "received": null,
+        "hasMoved": false
       },
       {
         "paidIn": null,
-        "received": null
+        "received": null,
+        "hasMoved": false
       },
       {
         "paidIn": "5000000",
-        "received": "1000000"
+        "received": "1000000",
+        "hasMoved": true
       },
       {
         "paidIn": "5000000",
-        "received": "1000000"
+        "received": "1000000",
+        "hasMoved": true
       },
       {
         "paidIn": "6000000",
-        "received": "1000000"
+        "received": "1000000",
+        "hasMoved": true
       },
       {
         "paidIn": "5000000",
-        "received": null
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": null
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": "5000000",
-        "received": null
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": "3200000",
-        "received": "1000000"
+        "received": "1000000",
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": "1000000"
+        "received": "1000000",
+        "hasMoved": true
       },
       {
         "paidIn": "2000000",
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": null,
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": "3000000",
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": "5000000",
-        "received": "1000000"
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": null
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": null
+        "received": null,
+        "hasMoved": false
       },
       {
         "paidIn": "10000000",
-        "received": "500000"
+        "received": "500000",
+        "hasMoved": true
       },
       {
         "paidIn": "10000000",
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": null,
-        "received": null
+        "received": null,
+        "hasMoved": false
       },
       {
         "paidIn": "10000000",
-        "received": null
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": "1000000",
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": "2000000",
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": "5200000",
-        "received": "1000000"
+        "received": "1000000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": "0",
-        "received": "14400000"
+        "received": "14400000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": "0",
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": "0",
-        "received": "14400000"
+        "received": "14400000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": null
+        "received": null,
+        "hasMoved": false
       },
       {
         "paidIn": "1000000",
-        "received": "0"
+        "received": "0",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "1500000"
+        "received": "1500000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "14400000"
+        "received": "14400000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": null,
-        "received": "0"
+        "received": "0",
+        "hasMoved": false
       },
       {
         "paidIn": "0",
-        "received": null
+        "received": null,
+        "hasMoved": false
       },
       {
         "paidIn": "0",
-        "received": "1000000"
+        "received": "1000000",
+        "hasMoved": true
       },
       {
         "paidIn": "2000000",
-        "received": null
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "2000000"
+        "received": "2000000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "12400000"
+        "received": "12400000",
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": null
+        "received": null,
+        "hasMoved": false
       },
       {
         "paidIn": "0",
-        "received": null
+        "received": null,
+        "hasMoved": true
       },
       {
         "paidIn": "0",
-        "received": "14400000"
+        "received": "14400000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": "5000000",
+        "received": "1000000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": "10000000",
+        "received": "1000000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": "4000000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": "0",
+        "hasMoved": false
+      },
+      {
+        "paidIn": "0",
+        "received": "0",
+        "hasMoved": false
+      },
+      {
+        "paidIn": "10000000",
+        "received": "5000000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": null,
+        "hasMoved": false
+      },
+      {
+        "paidIn": "0",
+        "received": "0",
+        "hasMoved": false
+      },
+      {
+        "paidIn": "0",
+        "received": "2000000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": null,
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": "8000000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": null,
+        "received": null,
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": "10000000",
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": null,
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": null,
+        "hasMoved": false
+      },
+      {
+        "paidIn": "0",
+        "received": null,
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": null,
+        "hasMoved": true
+      },
+      {
+        "paidIn": null,
+        "received": null,
+        "hasMoved": false
+      },
+      {
+        "paidIn": "0",
+        "received": null,
+        "hasMoved": true
+      },
+      {
+        "paidIn": "0",
+        "received": "0",
+        "hasMoved": false
+      },
+      {
+        "paidIn": "0",
+        "received": "14400000",
+        "hasMoved": true
       }
     ]
   }

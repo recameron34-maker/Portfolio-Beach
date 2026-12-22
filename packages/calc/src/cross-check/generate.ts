@@ -2411,7 +2411,8 @@ function run(seed: number, perKind: number): Case[] {
   // after that day, a tenth of the value, half of it or all. The record holds all of it, some or
   // none; statements of both sources give its totals, exactly or a few percent off, with what moved
   // in their period or without; and values are given on every side of the sale, zero among them.
-  // The days asked for lie around the sale and the end of the time it has to be paid in.
+  // Others have totals of both sources quarter after quarter, sold or still held. The days asked
+  // for lie around the sale and the end of the time it has to be paid in.
   const cameBack: readonly FlowKind[] = ['distribution', 'interest', 'principal', 'recallable'];
   for (let i = 0; i < perKind; i++) {
     const quarterEnd = aQuarterEnd();
@@ -2498,9 +2499,70 @@ function run(seed: number, perKind: number): Case[] {
         statements,
       };
     };
+    /**
+     * Two sources that each state the totals of a quarter end, near it or not at all. Each counts
+     * a payment of the weeks after it ahead or does not, and is silent now and then on what came
+     * back. Chance alone hardly ever has two that differ on one day, or one that is silent after
+     * another that has the money of the sale.
+     */
+    const statedByTwo = (): Omit<PositionOnDateInput, 'asOf'> => {
+      const ends = [-184, -92, 0, 92, 184].map((days) => addDays(quarterEnd, days));
+      const history = [
+        flowOf(addDays(quarterEnd, -int(300, 900)), 'contribution', amount(5_000_000, 20_000_000)),
+        ...ends.flatMap((day) =>
+          rnd() < 0.6
+            ? [
+                flowOf(
+                  addDays(day, int(-60, 28)),
+                  pick(['contribution', 'distribution', 'distribution'] as const),
+                  amount(500_000, 9_000_000),
+                ),
+              ]
+            : [],
+        ),
+      ];
+      const isSold = rnd() < 0.7;
+      if (isSold) {
+        const days = pick([int(0, 90), int(0, 90), int(91, 200)]);
+        history.push(flowOf(addDays(sale, days), 'distribution', amount(5_000_000, 40_000_000)));
+      }
+      const saidBy = (source: StatementSource): StatedTotals[] =>
+        ends.flatMap((day) => {
+          if (rnd() < 0.3) return [];
+          const asOf = addDays(day, pick([0, 0, 0, 0, int(-12, 6)]));
+          const countedTo = addDays(asOf, rnd() < 0.3 ? int(20, 30) : 0);
+          const total = (kind: FlowKind, silent: number): string | null =>
+            rnd() < silent
+              ? null
+              : history
+                  .filter((f) => f.kind === kind && f.date <= countedTo)
+                  .reduce((sum, f) => sum.plus(D(f.amount).abs()), D('0'))
+                  .toFixed(2);
+          const [paidIn, distributions] = [
+            total('contribution', 0.05),
+            total('distribution', 0.25),
+          ];
+          return [
+            { asOf, source, paidIn, cost: null, distributions, recallable: null, unfunded: null },
+          ];
+        });
+      const kept = pick([0.4, 0.7, 1]);
+      return {
+        exitDate: isSold ? sale : null,
+        flows: shuffled(history.filter(() => rnd() < kept)),
+        marks: ends
+          .filter((day) => rnd() < 0.7 && (!isSold || day < sale || rnd() < 0.2))
+          .map((periodEnd) => ({
+            periodEnd,
+            state: 'Locked' as const,
+            fairValue: amount(5_000_000, 40_000_000),
+          })),
+        statements: shuffled(STATEMENT_SOURCES.flatMap(saidBy)),
+      };
+    };
     const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
     const names = Array.from({ length: int(1, 3) }, (_, n) => `p${n + 1}`);
-    for (const name of names) positions[name] = soldAround();
+    for (const name of names) positions[name] = rnd() < 0.4 ? statedByTwo() : soldAround();
     const called = (name: string): Omit<PositionOnDateInput, 'asOf'> => {
       const position = positions[name];
       if (position === undefined) throw new Error('unreachable: every name has its position');
@@ -2529,6 +2591,7 @@ function run(seed: number, perKind: number): Case[] {
       return [
         { position, from: addDays(quarterEnd, -92), to: quarterEnd },
         { position, from: quarterEnd, to: addDays(quarterEnd, 92) },
+        { position, from: addDays(quarterEnd, 92), to: addDays(quarterEnd, 184) },
         { position, from, to: addDays(from, int(1, 200)) },
         { position, from: null, to: pick([quarterEnd, ...days]) },
       ];

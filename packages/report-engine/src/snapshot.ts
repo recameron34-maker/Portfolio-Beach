@@ -320,8 +320,9 @@ function standingAt(position: Valued, quarterEnd: string, toleranceDays: number)
  * not: what it was worth and what moved before that day is not known.
  *
  * Null for a position sold by the start of the quarter when nothing was owed for it then or is
- * now, and nothing is known to have moved. One the last release showed a value for (`wasCarried`)
- * has a line all the same: it is where that value is seen to be gone, and explained.
+ * now, and nothing is seen to have moved. Money that did, though nobody can say how much of it in
+ * this quarter, has a line with its amount open. One the last release showed a value for
+ * (`wasCarried`) has a line all the same: it is where that value is seen to be gone, and explained.
  */
 function lineOf(
   position: PositionRecord,
@@ -342,8 +343,7 @@ function lineOf(
   if (exitDate !== null && exitDate <= quarterStart && !wasCarried) {
     // A value that is not known counts as owed: the line is where that is said.
     const isOwed = [start.nav, end.nav].some((nav) => !nav?.isZero());
-    const hasMoved = [moved.paidIn, moved.received].some((sum) => sum !== null && !sum.isZero());
-    if (!isOwed && !hasMoved) return null;
+    if (!isOwed && !moved.hasMoved) return null;
   }
 
   const begin = enteredInPeriod ? null : start.nextBegin;

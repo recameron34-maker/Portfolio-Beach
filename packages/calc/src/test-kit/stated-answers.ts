@@ -82,14 +82,20 @@ export interface SaleQuestions extends StatedQuestions {
   moves: readonly { position: string; from: IsoDate | null; to: IsoDate }[];
 }
 
-export function afterASaleAnswers(
-  asked: SaleQuestions,
-): StatedAnswers & { moves: Record<'paidIn' | 'received', string | null>[] } {
+export interface SaleAnswers extends StatedAnswers {
+  moves: { paidIn: string | null; received: string | null; hasMoved: boolean }[];
+}
+
+export function afterASaleAnswers(asked: SaleQuestions): SaleAnswers {
   return {
     ...statedAnswers(asked),
     moves: asked.moves.map(({ position, from, to }) => {
-      const { paidIn, received } = movedBetween(named(asked.positions, position), from, to);
-      return { paidIn: toDecimalString(paidIn), received: toDecimalString(received) };
+      const { paidIn, received, hasMoved } = movedBetween(
+        named(asked.positions, position),
+        from,
+        to,
+      );
+      return { paidIn: toDecimalString(paidIn), received: toDecimalString(received), hasMoved };
     }),
   };
 }

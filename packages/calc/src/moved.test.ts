@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { D, ZERO, addDays, movedBetween, positionOnDate, positionValue } from './index.js';
 import type {
+  Decimal,
   FlowKind,
   PositionOnDateInput,
   StatedTotals,
@@ -183,6 +184,72 @@ describe('what moved between two days (docs/08 rule 18.10)', () => {
     );
   });
 
+  it('adds up to what the pages have on the last day, also where two sources do not agree', () => {
+    // Four quarters of large payments on any day, each source counting some of them up to 25 days
+    // early. Two totals within 2% are one, so four lines may be off by 8%: no payment is as small.
+    // One that counted a payment ahead is followed by a total of the next quarter end: until then
+    // the pages add that payment to it while older ones are not on record (rule 18.3).
+    const large = fc.option(cents(10 * M, 20 * M));
+    const days = QUARTERS.slice(0, 5);
+    const quarter = fc.record({
+      day: fc.integer({ min: 1, max: 90 }),
+      called: large,
+      back: large,
+      isOnRecord: fc.boolean(),
+      ahead: fc.record({
+        capital_account: fc.option(fc.constantFrom(0, 0, 25)),
+        schedule: fc.option(fc.constantFrom(0, 0, 25)),
+      }),
+      value: fc.option(cents(20 * M, 60 * M)),
+    });
+    let known = 0;
+    const adds = fc.property(
+      fc.array(quarter, { minLength: 5, maxLength: 5 }),
+      cents(10 * M, 20 * M),
+      (quarters, first) => {
+        const paid: Paid[] = [
+          { flow: flow('2022-04-15', 'contribution', first), isOnRecord: quarters[0]!.isOnRecord },
+        ];
+        quarters.slice(1).forEach(({ day, called, back, isOnRecord }, n) => {
+          const date = addDays(days[n]!, day);
+          if (called !== null) paid.push({ flow: flow(date, 'contribution', called), isOnRecord });
+          if (back !== null) paid.push({ flow: flow(date, 'distribution', back), isOnRecord });
+        });
+        const statements = quarters.flatMap(({ ahead }, n) => {
+          const next = quarters[n + 1]?.ahead;
+          const isFollowed = next === undefined || Object.values(next).some((d) => d !== null);
+          return (['capital_account', 'schedule'] as const).flatMap((source) => {
+            const early = ahead[source];
+            if (early === null) return [];
+            const by = addDays(days[n]!, isFollowed ? early : 0);
+            const sum = (side: 'paidIn' | 'received') => total(paid, side, '', by).toFixed(2);
+            return says(days[n]!, sum('paidIn'), sum('received'), { source });
+          });
+        });
+        const held = position({
+          flows: paid.filter((p) => p.isOnRecord).map((p) => p.flow),
+          statements,
+          marks: quarters.flatMap(({ value }, n) =>
+            value === null ? [] : [locked(days[n]!, value)],
+          ),
+        });
+        const { totals } = positionOnDate({ ...held, asOf: days.at(-1)! });
+        const lines = days.map((to, n) => movedBetween(held, days[n - 1] ?? null, to));
+        for (const side of ['paidIn', 'received'] as const) {
+          const now = side === 'paidIn' ? totals.contributions : totals.distributions;
+          const amounts = lines.map((moved) => moved[side]);
+          if (now === null || amounts.includes(null)) continue;
+          known += 1;
+          const sum = amounts.reduce<Decimal>((all, amount) => all.plus(amount ?? ZERO), ZERO);
+          const isOff = sum.minus(now).abs().gt(now.times('0.08'));
+          expect([side, isOff ? sum.toString() : now.toString()]).toEqual([side, now.toString()]);
+        }
+      },
+    );
+    fc.assert(adds, { numRuns: 600 });
+    expect(known).toBeGreaterThan(200);
+  });
+
   it('gives a value that is only brought on no gain: nothing was earned in such a quarter', () => {
     let known = 0;
     fc.assert(
@@ -320,6 +387,56 @@ describe('what moved between two days (docs/08 rule 18.10)', () => {
     expect(valued('1200000.00')).toEqual(['20000000', null, null, '19500000', null]);
   });
 
+  it('tells no payment in two quarters where two sources do not agree on the day between them', () => {
+    const [march, june, september, december] = [
+      '2023-03-31',
+      '2023-06-30',
+      '2023-09-30',
+      '2023-12-31',
+    ];
+    const schedule = (asOf: string, back: string) =>
+      says(asOf, '10000000.00', back, { source: 'schedule' });
+    const account = (asOf: string, back: string) => says(asOf, '10000000.00', back);
+    /** What was received up to March, and in each of the three quarters after it. */
+    const received = (statements: StatedTotals[], flows: TypedCashFlow[] = []) =>
+      [null, march, june, september].map(
+        (from, n) =>
+          movedBetween(
+            position({ statements, flows }),
+            from,
+            [march, june, september, december][n]!,
+          ).received?.toString() ?? null,
+      );
+    // The 4,000,000.00 of July 13 are in the schedule of June already, and in the capital account,
+    // which counts from September on, only then.
+    const july = flow('2023-07-13', 'distribution', '4000000.00');
+    const early = [
+      ...[account(march, '1000000.00'), schedule(march, '1000000.00')],
+      ...[schedule(june, '5000000.00'), account(september, '5000000.00')],
+      ...[schedule(september, '5000000.00'), account(december, '5000000.00')],
+    ];
+    expect(received(early, [july])).toEqual(['1000000', '4000000', '0', '0']);
+    // On March 31 the capital account counts, which has them. Whether something else came in by
+    // June it does not say, and the schedule had said less in March.
+    const apart = [
+      ...[account(march, '5000000.00'), schedule(march, '1000000.00')],
+      ...[schedule(june, '5000000.00'), schedule(september, '5000000.00')],
+      ...[account(december, '7000000.00'), schedule(december, '7000000.00')],
+    ];
+    expect(received(apart)).toEqual(['5000000', null, '0', '2000000']);
+    // The 1,000,000.00 of July 5 is the first payment on record. Whether it is the one the schedule
+    // has in June nothing shows, so it is not in the quarter after, nor known not to be in this one.
+    const first = [
+      ...[account(march, '0.00'), schedule(june, '1000000.00')],
+      ...[account(september, '9000000.00'), schedule(september, '9000000.00')],
+    ];
+    const flows = [
+      flow('2023-07-05', 'distribution', '1000000.00'),
+      flow('2023-08-29', 'distribution', '8000000.00'),
+    ];
+    expect(received(first, flows).slice(0, 3)).toEqual(['0', null, '8000000']);
+  });
+
   it('receives the money of a sale once, though a statement had counted it before it came', () => {
     const held = {
       exitDate: '2023-12-20',
@@ -334,6 +451,100 @@ describe('what moved between two days (docs/08 rule 18.10)', () => {
       ...['14000000', '0', '14400000', '0', '400000'],
     ]);
     expect(line(held, '2023-12-31', '2024-03-31')).toEqual(['0', '0', '0', '0', '0']);
+  });
+
+  it('has no loss where a statement had counted the money of a sale and the next one is silent', () => {
+    const flows = [
+      flow('2021-09-30', 'contribution', '10000000.00'),
+      flow('2024-01-10', 'distribution', '14400000.00'),
+    ];
+    const statements = [
+      says('2023-06-30', '10000000.00', '0.00'),
+      says('2023-12-20', '10000000.00', '14400000.00'),
+      says('2023-12-31', '10000000.00', null, { source: 'schedule' }),
+    ];
+    const marks = [locked('2023-06-30', '14000000.00')];
+    const sold = { exitDate: '2023-10-20', flows, marks, statements };
+    // On the last day of the year it was not there yet: the last value stands until it is.
+    expect(line(sold, '2023-09-30', '2023-12-31')).toEqual(['14000000', '0', '0', '14000000', '0']);
+    expect(line(sold, '2023-12-31', '2024-03-31')).toEqual([
+      '14000000',
+      '0',
+      '14400000',
+      '0',
+      '400000',
+    ]);
+  });
+
+  it('says that something moved after a sale that was settled, though nobody can say when', () => {
+    const bought = flow('2021-09-30', 'contribution', '10000000.00');
+    const price = flow('2023-10-10', 'distribution', '14400000.00');
+    const [known, now] = ['2023-12-31', '2025-03-31'];
+    /** What moved over the first quarter of 2025, a year and more after the sale was paid. */
+    const moved = (given: Partial<Position>) => {
+      const marks = [locked('2023-06-30', '14000000.00')];
+      const sold = position({ exitDate: '2023-09-28', marks, ...given });
+      const { paidIn, received, hasMoved } = movedBetween(sold, '2024-12-31', now);
+      return [paidIn?.toString() ?? null, received?.toString() ?? null, hasMoved];
+    };
+    const settled = says(known, '10000000.00', '14400000.00');
+    const byTotals = (paidIn: string, back: string, source: StatementSource = 'capital_account') =>
+      moved({ statements: [settled, says(now, paidIn, back, { source })] });
+    expect(byTotals('10000000.00', '14400000.00')).toEqual(['0', '0', false]);
+    // One source that states another sum of it, a little of it among them, more or less.
+    expect(byTotals('10000000.00', '15300000.00')).toEqual(['0', null, true]);
+    expect(byTotals('10000000.00', '14400000.01')).toEqual(['0', null, true]);
+    expect(byTotals('10000000.00', '14000000.00')).toEqual(['0', null, true]);
+    expect(byTotals('10100000.00', '14400000.00')).toEqual([null, '0', true]);
+    // Two that differ by no more than how they count, and by more than that.
+    expect(byTotals('10100000.00', '14500000.00', 'schedule')).toEqual([null, null, false]);
+    expect(byTotals('10000000.00', '15300000.00', 'schedule')).toEqual([null, null, true]);
+    // The same against the payments on record, which hold a total within 2% of them.
+    const beside = (back: string) =>
+      moved({ flows: [bought, price], statements: [says(now, '10000000.00', back)] });
+    expect(beside('14500000.00')).toEqual(['0', '0', false]);
+    expect(beside('15300000.00')).toEqual(['0', null, true]);
+    const statements = [says(now, '10500000.00', '14400000.00')];
+    expect(moved({ flows: [bought, price], statements })).toEqual([null, '0', true]);
+    // A statement in between that is silent on what was received does not hide it, nor does a total
+    // of the week after the last day: it is the one of that day.
+    const silent = says('2024-12-31', '10000000.00', null);
+    const more = (asOf: string) => says(asOf, '10000000.00', '15300000.00');
+    expect(moved({ statements: [settled, silent, more(now)] })).toEqual(['0', null, true]);
+    expect(moved({ statements: [settled, silent, more('2025-04-05')] })).toEqual(['0', null, true]);
+    expect(moved({ statements: [settled, silent, more('2025-04-15')] })).toEqual([
+      '0',
+      null,
+      false,
+    ]);
+  });
+
+  it('does not take the first word on an old sale, or its missing price, for something that moved', () => {
+    const bought = flow('2021-09-30', 'contribution', '10000000.00');
+    const [from, to] = ['2024-12-31', '2025-03-31'];
+    const moved = (given: Partial<Position>, exitDate = '2023-09-28') => {
+      const sold = position({ exitDate, marks: [locked('2023-06-30', '14000000.00')], ...given });
+      const { received, hasMoved } = movedBetween(sold, from, to);
+      return [received?.toString() ?? null, hasMoved];
+    };
+    const statements = [says(to, '10000000.00', '14400000.00')];
+    // A book that opens with its totals: with no payment on record, and with the purchase alone.
+    expect(moved({ statements })).toEqual([null, false]);
+    expect(moved({ statements, marks: [] })).toEqual([null, false]);
+    expect(moved({ statements, flows: [bought] })).toEqual([null, false]);
+    // Nor is it the first word on what was received where only that had never been said.
+    const silent = [says('2023-12-31', '10000000.00', null), ...statements];
+    const nothing = [locked('2023-12-31', '0.00')];
+    expect(moved({ statements: silent, marks: nothing })).toEqual([null, false]);
+    // Nor what somebody has given since: on the first day nobody knew that nothing was to come.
+    const marks = [locked('2023-06-30', '14000000.00'), locked(to, '0.00')];
+    expect(moved({ statements, marks, flows: [bought] })).toEqual([null, false]);
+    expect(moved({ flows: [bought] })).toEqual([null, false]);
+    // A payment on record did come, whatever else is missing.
+    const refund = flow('2025-02-10', 'distribution', '500000.00');
+    expect(moved({ flows: [bought, refund] })).toEqual([null, true]);
+    // One of zero did not.
+    expect(moved({ flows: [bought, { ...refund, amount: '0.00' }] })).toEqual([null, false]);
   });
 
   it('knows nothing of what was paid in while more is left at cost than anybody says', () => {
