@@ -121,6 +121,10 @@ describe('the words a file opens with', () => {
       const later = `${xml}${paragraph('Two')}`;
       expect(await firstWordsOf('docx', wordFile([], { body: later })), why).toEqual(['Two']);
     }
+    // A paragraph can say that it starts no page although its style does.
+    const off = '<w:p><w:pPr><w:pageBreakBefore w:val="0"/></w:pPr><w:r><w:t>Two</w:t></w:r></w:p>';
+    const body = `${paragraph('One')}${off}`;
+    expect(await firstWordsOf('docx', wordFile([], { body }))).toEqual(['One', 'Two']);
   });
 
   it('leaves out what a change took away and the copy a picture keeps for older programs', async () => {

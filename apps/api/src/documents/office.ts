@@ -178,6 +178,9 @@ function isTitle(shape: XmlElement): boolean {
   return place !== null && ['title', 'ctrTitle'].includes(attribute(place, 'type') ?? '');
 }
 
+/** How a setting of a paragraph says that it does not hold there, though the style has it. */
+const OFF: ReadonlySet<string> = new Set(['0', 'false', 'off']);
+
 /** Thrown inside linesOf where the first page ends. */
 class PageEnds extends Error {}
 
@@ -226,8 +229,10 @@ function linesOf(root: XmlElement, firstPage: boolean): string[] {
           else end();
           break;
         case 'lastRenderedPageBreak':
-        case 'pageBreakBefore':
           pageEnds();
+          break;
+        case 'pageBreakBefore':
+          if (!OFF.has(attribute(child, 'val') ?? '')) pageEnds();
           break;
         case 'Fallback':
         case 'moveFrom':
