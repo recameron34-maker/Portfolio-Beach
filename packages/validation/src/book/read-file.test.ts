@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BookSheetChoice } from '@pb/contracts';
-import { LISTS } from './fixtures.js';
-import { readBookFile } from './read-file.js';
+import { readSheets } from './fixtures.js';
 import type { BookCell, BookFileReading, BookGrid } from './reading.js';
 
 /*
@@ -17,19 +15,7 @@ const asText = (name: string, rows: readonly (readonly string[])[]): BookGrid =>
   rows: rows.map((row) => row.map(text)),
 });
 
-const read = (
-  grids: readonly BookGrid[],
-  choices: BookSheetChoice[] = [],
-  fileName = 'Book.xlsx',
-): BookFileReading =>
-  readBookFile({
-    fileName,
-    grids,
-    choices: { sheets: choices },
-    lists: LISTS,
-    bookCurrency: 'USD',
-    limits: { maxRows: 5000 },
-  });
+const read = readSheets;
 
 describe('the ordinary schedules an older import refused', () => {
   const HEAD = [

@@ -125,6 +125,9 @@ const keyOf = (words: readonly string[]): string => [...new Set(words)].sort().j
  */
 export const headingKey = (text: string): string => keyOf(wordsOf(text));
 
+/** The first word of a name, which a sponsor shares with its funds. */
+export const firstWord = (name: string): string => headingKey(name.split(/[\s,]+/)[0] ?? '');
+
 /* ---- What a heading says beside what it names ---- */
 
 /** Why a column of a known figure is still not the figure on record. */
@@ -346,6 +349,18 @@ export function readHeading(source: string): Heading {
     period,
     flags,
   };
+}
+
+/** The words of a heading as written, without its date, its unit and what stands in brackets. */
+export function wordsBeside({ text, period }: Heading): string {
+  const words = piecesOf(text).flatMap(({ word, inside }) =>
+    inside || besideHeading(word) !== null ? [] : [word],
+  );
+  if (period !== null) {
+    const [date] = datesAmong(words).sort((a, b) => b.length - a.length);
+    if (date !== undefined) words.splice(date.at, date.length);
+  }
+  return words.filter((word) => /[\p{L}\p{Nd}]/u.test(word)).join(' ');
 }
 
 /* ---- The words, by kind and field ---- */

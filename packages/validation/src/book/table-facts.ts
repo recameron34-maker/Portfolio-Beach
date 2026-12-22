@@ -4,12 +4,13 @@ import { normalizeName } from '../linking.js';
 import { columnWords } from './columns.js';
 import type { Writing } from './columns.js';
 import { contentsOf, isFundLike, isOurs, isVehicleLike } from './contents.js';
+import { firstWord } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
 import type { Recognition } from './recognize.js';
-import { listed, say } from './say.js';
+import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { titlesOf } from './sheet-facts.js';
 import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
@@ -62,10 +63,16 @@ const WANTED_WHEN_NEW: Partial<Record<BookKind, string>> = {
 const quoted = (text: string): string => `"${text}"`;
 export const upper = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** The one name among some facts, or undefined when there is none or they differ. */
+/** A title is written with care, a tab in a hurry, and a file is often a copy of another. */
+const trustOf = ({ from }: Fact): number =>
+  from === 'the name of the file' ? 2 : from === 'the name of the sheet' ? 1 : 0;
+
+/** The one name among some facts, from the best place that has any; undefined when it has two. */
 function onlyName(facts: readonly Fact[]): Fact | undefined {
-  const names = new Set(facts.map(({ value }) => normalizeName(value)));
-  return names.size === 1 ? facts[0] : undefined;
+  const best = Math.min(...facts.map(trustOf));
+  const said = facts.filter((fact) => trustOf(fact) === best);
+  const names = new Set(said.map(({ value }) => normalizeName(value)));
+  return names.size === 1 ? said[0] : undefined;
 }
 
 class Taker {
@@ -201,6 +208,15 @@ class Taker {
     return this.input.facts.names.filter(({ value }) => !this.used.has(normalizeName(value)));
   }
 
+  /** The names that could be of something else than what is taken: "Trial Cedar" is not beside "Trial Cedar Holdings". */
+  private unlikeTaken(): Fact[] {
+    const { kind } = this.input;
+    const taken = [...this.out.taken].flatMap(([key, { value }]) =>
+      bookField(kind, key)?.party === undefined ? [] : [firstWord(value)],
+    );
+    return this.free().filter(({ value }) => !taken.includes(firstWord(value)));
+  }
+
   /** The names in the titles, the tab and the file that say what every row is of. */
   private takeNames(): void {
     const { kind, file, gives } = this.input;
@@ -216,7 +232,12 @@ class Taker {
       if (fund !== undefined) this.take('fund', fund);
     }
     if (this.wants('vehicle') !== undefined) {
-      const vehicle = onlyName(this.free().filter(({ value }) => isVehicleLike(value)));
+      // A shorter name of the fund just taken is no vehicle of ours.
+      const fund = firstWord(this.out.taken.get('fund')?.value ?? '');
+      const could = this.free().filter(
+        ({ value }) => isVehicleLike(value) && (isOurs(value) || firstWord(value) !== fund),
+      );
+      const vehicle = onlyName(could);
       if (vehicle !== undefined) this.take('vehicle', vehicle);
     }
     const [first] = this.free();
@@ -246,7 +267,7 @@ class Taker {
   /* ---- What is left ---- */
 
   private ask(): void {
-    const { kind, facts, gives } = this.input;
+    const { kind, gives } = this.input;
     const identity = IDENTITY[kind];
     const [main] = identity.flatMap((key) => this.wants(key) ?? []);
     if (
@@ -256,15 +277,16 @@ class Taker {
     )
       this.need(
         main,
-        `No heading and no title says what the rows are of. Name the ${main.label.toLowerCase()} here if it is one for them all, or say which column holds the names.`,
+        `No heading and no title says what the rows are of. Name the ${inSentence(main.label)} here if it is one for them all, or say which column holds the names.`,
       );
     for (const field of this.open) {
       if (field.required !== true || field.key === DAY_OF[kind]) continue;
       if (this.out.taken.has(field.key)) continue;
-      const names = field.party === undefined ? [] : facts.names.slice(0, 2);
+      const names = field.party === undefined ? [] : this.unlikeTaken().slice(0, 2);
       const said = names.map(({ value, from }) => `${from} says ${quoted(value)}`);
-      const hint = said.length === 0 ? '' : ` ${upper(listed(said))}: is it one of these?`;
-      this.need(field, `No column and no title gives the ${field.label.toLowerCase()}.${hint}`);
+      const one = said.length === 1 ? 'is that it' : 'is it one of these';
+      const hint = said.length === 0 ? '' : ` ${upper(listed(said))}: ${one}?`;
+      this.need(field, `No column and no title gives the ${inSentence(field.label)}.${hint}`);
     }
     const wanted = this.wants(WANTED_WHEN_NEW[kind] ?? '');
     if (wanted !== undefined) {
@@ -277,6 +299,6 @@ class Taker {
 /** Finds what holds for every row of a table outside it, and what must be asked. */
 export const takeFacts = (input: FactsInput): FactsTaken => new Taker(input).run();
 
-/** The words of a field for a sentence: its label in lower case. */
+/** The words of a field for a sentence. */
 export const labelOf = (kind: BookKind, key: string): string =>
-  (bookField(kind, key)?.label ?? key).toLowerCase();
+  inSentence(bookField(kind, key)?.label ?? key);

@@ -1,4 +1,6 @@
-import type { BookCell, BookGrid, BookLists } from './reading.js';
+import type { BookSheet, BookSheetChoice } from '@pb/contracts';
+import { readBookFile } from './read-file.js';
+import type { BookCell, BookFileReading, BookGrid, BookLists } from './reading.js';
 
 /*
  * What the tests of the file reader share. The lists are the ones the database is seeded with
@@ -66,3 +68,56 @@ export function gridOf(name: string, rows: readonly (readonly (string | BookCell
     ),
   };
 }
+
+/** A date as a workbook holds one. */
+export const dateCell = (text: string): BookCell => ({ text, kind: 'date', percent: false });
+
+/** What the reader makes of some sheets, in a book kept in dollars. */
+export const readSheets = (
+  grids: BookGrid | readonly BookGrid[],
+  choices: BookSheetChoice[] = [],
+  fileName = 'Book.xlsx',
+): BookFileReading =>
+  readBookFile({
+    fileName,
+    grids: 'rows' in grids ? [grids] : grids,
+    choices: { sheets: choices },
+    lists: LISTS,
+    bookCurrency: 'USD',
+    limits: { maxRows: 5000 },
+  });
+
+/** The entry of one sheet: the first, or the one with a name. */
+export function sheetOf({ sheets }: BookFileReading, name?: string): BookSheet {
+  const sheet = name === undefined ? sheets[0] : sheets.find((one) => one.name === name);
+  if (sheet === undefined) throw new Error(`no sheet ${name ?? ''}`);
+  return sheet;
+}
+
+/** Each row on a line: its number, its values and the cells they came from. */
+export const rowLines = ({ rows }: BookFileReading, sheet?: string): string[] =>
+  rows
+    .filter((row) => sheet === undefined || row.sheet === sheet)
+    .map(({ row, kind, values, cells }) => {
+      const words = Object.entries(values).map(
+        ([key, value]) =>
+          `${key} ${value ?? 'none'}${cells[key] === undefined ? '' : ` ${cells[key]}`}`,
+      );
+      return `${row} ${kind}: ${words.join(', ')}`;
+    });
+/** Each column on a line, with what it is read as. */
+export const columnLines = ({ columns }: BookSheet): string[] =>
+  columns.map(({ letter, heading, field }) => `${letter} ${heading}: ${field ?? 'none'}`);
+/** Each row set aside on a line, with its reason. */
+export const skippedLines = ({ skipped }: BookSheet): string[] =>
+  skipped.map(({ row, reason }) => `${row}: ${reason}`);
+/** All that is said of a sheet, each on a line. */
+export const saidLines = ({ findings }: Pick<BookSheet, 'findings'>): string[] =>
+  findings.map(
+    ({ severity, cell, message }) => `${severity}${cell === null ? '' : ` ${cell}`}: ${message}`,
+  );
+/** The codes of all that is said, a row's with its number. */
+export const codesOf = ({ sheets, rows }: BookFileReading): string[] => [
+  ...sheets.flatMap(({ findings }) => findings.map(({ code }) => code)),
+  ...rows.flatMap(({ row, findings }) => findings.map(({ code }) => `${row} ${code}`)),
+];

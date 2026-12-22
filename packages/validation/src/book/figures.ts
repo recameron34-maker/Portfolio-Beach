@@ -11,6 +11,7 @@ import {
 } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
+import { inSentence } from './say.js';
 import type { GridTable, TableColumn } from './table.js';
 
 /*
@@ -64,9 +65,9 @@ export function figureOf(heading: Heading): Named | null {
       if (field === undefined) reason ??= match.reason ?? null;
       else if (match.strength === 'near') continue;
       else if (field.type === 'multiple' || field.type === 'percent')
-        reason ??= `the ${field.label.toLowerCase()} is worked out from the values and the cash flows`;
+        reason ??= `the ${inSentence(field.label)} is worked out from the values and the cash flows`;
       else if (isMoney(field) && (match.strength === 'strong' || OVER_A_YEAR.has(field.key)))
-        return { is: 'figure', heading, label: field.label.toLowerCase() };
+        return { is: 'figure', heading, label: inSentence(field.label) };
     }
   }
   return reason === null ? null : { is: 'left out', reason };

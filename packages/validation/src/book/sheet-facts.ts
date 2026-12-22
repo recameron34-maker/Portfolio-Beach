@@ -331,6 +331,8 @@ const WHAT_IT_IS = new Set(
     .split('|')
     .map(headingKey),
 );
+/** Words that end the names of companies too: "Trial Cedar Holdings" against "Sample Beach Co-Invest I Holdings". */
+const ENDS_A_NAME = new Set(['holding', 'investment']);
 /** A version, or the number a copy of a file is given. */
 const VERSION = /^(?:v\d+(?:\.\d+)*|\(\d+\)|(?:sheet|tab|table|book)\d+)$/i;
 const JOINS = /^(?:of|for|by|in|at|and|&)$/i;
@@ -382,6 +384,14 @@ function placeOf(text: string, words: readonly string[]): [number, number] {
   return [start, at];
 }
 
+/** Whether "Holdings" at the end of some words is part of a name, and not what the sheet lists. */
+function endsAName(words: readonly string[]): boolean {
+  const last = words.at(-1) ?? '';
+  const rest = words.slice(0, -1).join(' ');
+  if (rest === '' || !ENDS_A_NAME.has(headingKey(last)) || !/^\p{Lu}/u.test(last)) return false;
+  return !isVehicleLike(rest) && !/\s(?:[ivx]{1,5}|\d+)$/i.test(rest);
+}
+
 /** A part of a title without the words at its ends that say what the sheet is. */
 function trimmed(part: string): string {
   let words = unmarked(part, ' ,-').split(/\s+/);
@@ -392,7 +402,7 @@ function trimmed(part: string): string {
   const lengths = [4, 3, 2, 1];
   for (;;) {
     const last = lengths.find((n) => n <= words.length && says(words.slice(-n)));
-    if (last !== undefined) {
+    if (last !== undefined && !(last === 1 && endsAName(words))) {
       words = words.slice(0, -last);
       continue;
     }

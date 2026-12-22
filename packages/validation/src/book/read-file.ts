@@ -1,4 +1,6 @@
 import type { BookFinding, BookSheet, BookSheetChoice } from '@pb/contracts';
+import { recognizeByFigure } from './by-figure.js';
+import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { nameByContents } from './identity.js';
@@ -7,12 +9,12 @@ import { FileNames } from './names.js';
 import { columnOf, hiddenIn, readTable } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { noRecordsReason, recognize } from './recognize.js';
-import type { Recognition } from './recognize.js';
+import type { Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
 import { tableUnder, tablesOf } from './table.js';
 import type { GridTable } from './table.js';
-import { recognizeWide } from './wide.js';
+import { recognizeByParty, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { isGap } from './values.js';
 
@@ -30,7 +32,10 @@ interface Draft {
   /** How many rows of the sheet are its own title, for a table further down. */
   titleRows: number;
   choice: BookSheetChoice | undefined;
+  /** What the table is, or the one put together from it when there is one. */
   recognition: Recognition | null;
+  /** The table that is read in its place, when the sheet has a row for each figure. */
+  turned: Turned | null;
 }
 
 /** Rows with something in them, from a row on. */
@@ -66,7 +71,9 @@ function draftsOf(grid: BookGrid, choices: ReadonlyMap<string, BookSheetChoice>)
       row === undefined || row > grid.rows.length
         ? null
         : tableUnder(grid, row - 1, 0, grid.rows.length);
-    return [{ name: grid.name, grid, table, titleRows: 0, choice, recognition: null }];
+    return [
+      { name: grid.name, grid, table, titleRows: 0, choice, recognition: null, turned: null },
+    ];
   }
   return tables.map((own, i) => {
     const choice = choices.get(own.name);
@@ -90,22 +97,40 @@ function draftsOf(grid: BookGrid, choices: ReadonlyMap<string, BookSheetChoice>)
       titleRows: i === 0 ? 0 : titleRows,
       choice,
       recognition: null,
+      turned: null,
     };
   });
 }
+
+/* ---- What a sheet is ---- */
+
+/** Says what a sheet holds, by the shapes a team keeps its figures in: the plain one last. */
+function recognizeDraft(draft: Draft, context: SheetContext, names: FileNames): void {
+  const { table } = draft;
+  if (table === null) return;
+  const byFigure = recognizeByFigure(table, context, names);
+  draft.turned = byFigure?.turned ?? null;
+  draft.recognition =
+    byFigure?.recognition ?? recognizeWide(table, context) ?? recognize(table, context);
+}
+
+/** The table a sheet is read from. */
+const tableOf = ({ table, turned }: Draft): GridTable | null => turned?.table ?? table;
 
 /* ---- What one sheet tells another ---- */
 
 /** Names the records of a file from the columns that give them for certain. */
 function namesOf(drafts: readonly Draft[]): FileNames {
   const names = new FileNames();
-  for (const { table, recognition } of drafts) {
+  for (const draft of drafts) {
+    const { recognition } = draft;
+    const table = tableOf(draft);
     const kind = recognition?.use === true ? recognition.kind : null;
     if (table === null || recognition === null || kind === null) continue;
-    for (const { field, strength, column } of recognition.columns) {
+    for (const { field, strength, column, either } of recognition.columns) {
       const party = field === null ? undefined : bookField(kind, field)?.party;
       if (party === undefined || (strength !== 'strong' && strength !== 'given')) continue;
-      if (EITHER_INVESTMENT.has(column.heading.key)) continue;
+      if (either === true || EITHER_INVESTMENT.has(column.heading.key)) continue;
       for (let row = table.header + 1; row < table.end; row += 1) {
         const cell = table.grid.rows[row]?.[column.index];
         if (cell?.kind === 'text' && !isGap(cell.text)) names.add(party, cell.text);
@@ -158,7 +183,7 @@ function withoutTable(draft: Draft): BookSheet {
 
 /** A sheet read, or its entry when it is left out. */
 function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: BookReadRow[] } {
-  const { table, recognition, choice, titleRows } = draft;
+  const { table, turned, recognition, choice, titleRows } = draft;
   const only = (sheet: BookSheet): { sheet: BookSheet; rows: BookReadRow[] } => ({
     sheet,
     rows: [],
@@ -174,7 +199,18 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
     return only(leftOut(draft, say('no_rows', 'note', none)));
   }
   const facts = factsAround(table, kind, file.fileName, titleRows);
-  return readTable({ table, kind, recognition, facts, choice, file });
+  if (turned === null) return readTable({ table, kind, recognition, facts, choice, file });
+  // Its rows are not the sheet's, so the rows a person left out are already out of it.
+  const { leaveOut: _leaveOut, ...said } = choice ?? { sheet: draft.name, use: true };
+  const { sheet, rows } = readTable({
+    table: turned.table,
+    kind,
+    recognition,
+    facts: turned.facts(facts),
+    choice: said,
+    file,
+  });
+  return { sheet: turned.entry(sheet), rows };
 }
 
 /** Reads every sheet of a file. Pure: what a file says depends on nothing but the file, the lists and the answers. */
@@ -183,30 +219,33 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const choices = new Map((input.choices?.sheets ?? []).map((choice) => [choice.sheet, choice]));
   const context = { lists, bookCurrency, terms: new Map() };
   const drafts = grids.flatMap((grid) => draftsOf(grid, choices));
-  for (const draft of drafts) {
-    const { table, choice } = draft;
-    if (table === null) continue;
-    const sheet = {
-      ...context,
-      titles: titlesOf(table),
-      fileName,
-      only: grids.length === 1,
-      kind: choice?.kind,
-      given: choice?.columns,
-      choice,
-    };
-    draft.recognition = recognizeWide(table, sheet) ?? recognize(table, sheet);
-  }
+  const contextOf = ({ table, choice }: Draft): SheetContext => ({
+    ...context,
+    titles: table === null ? [] : titlesOf(table),
+    fileName,
+    only: grids.length === 1,
+    kind: choice?.kind,
+    given: choice?.columns,
+    choice,
+  });
+  for (const draft of drafts) recognizeDraft(draft, contextOf(draft), new FileNames());
   const names = namesOf(drafts);
-  for (const draft of drafts)
-    if (draft.table !== null && draft.recognition !== null)
-      draft.recognition = nameByContents(draft.table, draft.recognition, names);
+  for (const draft of drafts) {
+    // A name alone over some figures is whose they are once another sheet lists it.
+    if (draft.turned !== null) recognizeDraft(draft, contextOf(draft), names);
+    const table = tableOf(draft);
+    if (table === null || draft.recognition === null) continue;
+    const byParty = draft.choice?.kind === undefined ? recognizeByParty(table, names) : null;
+    draft.recognition = byParty ?? nameByContents(table, draft.recognition, names);
+  }
   const file: FileContext = {
     ...context,
     fileName,
     names,
     writing: together(
-      drafts.flatMap(({ table, recognition }) => {
+      drafts.flatMap((draft) => {
+        const { recognition } = draft;
+        const table = tableOf(draft);
         const kind = recognition?.kind ?? null;
         return table === null || recognition === null || kind === null
           ? []
