@@ -32,7 +32,10 @@ function columnsOfParties(
     if (heading.text === '' || numbers * 2 <= filled) return [];
     const over = heading.groups?.find((group) => isParty(readHeading(group)));
     if (over !== undefined) return { letter, name: over };
-    return heading.period === null && isParty(heading) ? { letter, name: heading.text } : [];
+    // A name can stand under a date, and beside one it is part of what the column is called.
+    const isOwn = heading.period === null || (heading.groups ?? []).length > 0;
+    if (!isOwn || !isParty(heading)) return [];
+    return { letter, name: heading.period === null ? heading.text : wordsBeside(heading) };
   });
 }
 

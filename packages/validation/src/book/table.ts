@@ -1,7 +1,14 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
-import { describesRow, headingUnder, knownHeading, readHeading } from './headings.js';
+import {
+  describesRow,
+  headingUnder,
+  isOverFigures,
+  isOverParties,
+  knownHeading,
+  readHeading,
+} from './headings.js';
 import type { Heading } from './headings.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { numberParts } from './values.js';
@@ -493,10 +500,15 @@ function yearsRunOn(
   return goes((day, before) => day >= before) || goes((day, before) => day <= before);
 }
 
-/** Whether a text over the heading of the names is a title of the sheet: a name, and no word of the heading. */
-function isTitle(sheet: Sheet, text: string, { text: under }: Heading): boolean {
-  if (![isVehicleLike, isCompanyLike, isFundLike].some((isLike) => isLike(text))) return false;
-  return sheet.read(text).known === null && sheet.read(`${text} ${under}`).known === null;
+/**
+ * Whether a text over the heading of the names is a title of the sheet and no word of the heading:
+ * a name, or the figure that stands under the dates beside it.
+ */
+function isTitle(sheet: Sheet, text: string, under: Heading): boolean {
+  const { heading, known } = sheet.read(text);
+  if (known === 'certain') return isOverParties(under) && !describesRow(heading);
+  if (known !== null || sheet.read(`${text} ${under.text}`).known !== null) return false;
+  return [isVehicleLike, isCompanyLike, isFundLike].some((isLike) => isLike(text));
 }
 
 /** A row put over the headings under it, each of its words over the columns it stands for. */
@@ -669,6 +681,24 @@ function beginsWithName({ cells: [first] }: RowLook): boolean {
   return first?.known === null && dayOf(first.heading) === null && !saysOnlyHow(first);
 }
 
+/**
+ * Whether the row under a row of dates is headings too: a word stands under every date, and before
+ * them the heading of the names or nothing. "Trial Cedar | Strong | Stable" is a row of the table.
+ */
+function goesOnUnderDates({ cells: upper }: RowLook, { cells: lower }: RowLook): boolean {
+  const dates = upper.filter(({ heading }) => dayOf(heading) !== null);
+  const from = dates[0]?.column ?? 0;
+  const before = lower.filter(({ column }) => column < from);
+  const words = new Set(
+    lower.flatMap(({ column, heading }) => (dayOf(heading) === null ? column : [])),
+  );
+  return (
+    dates.length > 1 &&
+    dates.every(({ column }) => words.has(column)) &&
+    before.every(({ heading }) => isOverParties(heading) || isOverFigures(heading))
+  );
+}
+
 /** The headings that stand on or around one row, at their fullest. */
 function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const single: Header = {
@@ -685,7 +715,8 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const below = sheet.look(row + 1);
   if (below === null || isFacts(below, sheet.row(row + 1)) || yearsAreAmounts(below, single))
     return header;
-  if (areOneDate(look, below)) return withRowAbove(sheet, paired(sheet, row, row + 1));
+  if (areOneDate(look, below) || goesOnUnderDates(look, below))
+    return withRowAbove(sheet, paired(sheet, row, row + 1));
   if (below.cells.every(saysOnlyHow))
     return isGroupHeading(sheet, row + 1) ? header : withRowBelow(sheet, header, row + 1);
   const stacked = paired(sheet, row, row + 1);

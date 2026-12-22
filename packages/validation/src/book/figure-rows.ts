@@ -19,7 +19,14 @@ import {
   whyNotOnRecord,
 } from './figures.js';
 import { WORKED_OUT } from './heading-words.js';
-import { fieldsOfHeading, headingKey, knownHeading, readHeading, wordsBeside } from './headings.js';
+import {
+  fieldsOfHeading,
+  headingKey,
+  isOverFigures,
+  knownHeading,
+  readHeading,
+  wordsBeside,
+} from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import { fieldOfLabel, isLabel } from './labels.js';
@@ -126,12 +133,6 @@ const PARTS = keysOf(
 );
 const PART_ENDS =
   /\b(?:case|scenario|basis|plan|budget|forecast|items?|data|information|section)$/i;
-/** Headings over the names of figures. */
-const OVER_NAMES = keysOf(
-  'metric|measure|line item|item|line|kpi|figure|data point|account|description|financial metric|' +
-    'financials|caption|category|type|field|indicator|key figure|key metric|name|particulars|value type|' +
-    'amount type',
-);
 /** Headings over amounts that say nothing more. */
 const OVER_AMOUNTS = keysOf('value|amount|figure|number|actual|data|result|balance|reported');
 /** One of several figures somebody thinks possible. */
@@ -331,7 +332,7 @@ class Finder {
         return { label, ofCompany };
       // Without a date over the amounts, the heading must not say that the column is something else.
       const { heading } = label;
-      const isOver = OVER_NAMES.has(heading.core) || knownHeading(heading) !== 'certain';
+      const isOver = isOverFigures(heading) || knownHeading(heading) !== 'certain';
       if (figures >= 2 && isOver) return { label, ofCompany };
     }
     return null;
