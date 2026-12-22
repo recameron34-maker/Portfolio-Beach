@@ -18,6 +18,8 @@ import type {
   SecuritiesTerm,
   WaterfallStackInput,
 } from '@pb/calc';
+import type { Principal } from '@pb/adapters';
+import { SECURITIES_READ_ROLES } from '@pb/contracts';
 import type { ClassHeld } from '@pb/contracts';
 import type { CapitalTableRecord, PositionSecurityRecords, SecurityRightRow } from '@pb/db';
 import { NOTE_TYPES } from '@pb/validation';
@@ -41,6 +43,10 @@ import type { ClassTerms } from './terms.js';
 type Table = WaterfallStackInput['tables'][number];
 
 const given = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined;
+
+/** Whether a person reads classes at all: another role is told nothing of them, not that there are none. */
+export const readsClasses = ({ roles }: Pick<Principal, 'roles'>): boolean =>
+  SECURITIES_READ_ROLES.some((role) => roles.includes(role));
 
 /** Whether a person's word that the classes on record are all the company has still holds. */
 export function wordOnClasses(

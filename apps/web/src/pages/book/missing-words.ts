@@ -1,3 +1,4 @@
+import { USEFUL_ONLY } from '@pb/contracts';
 import type { BookLine, BookNeed, HeldBack, MissingGap, MissingItem } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { joinList, plural } from '../../lib/format.js';
@@ -20,7 +21,14 @@ export const NEED_WORDS: Readonly<Record<BookNeed, string>> = {
   commitment_amount: 'Commitment amount',
   commitment_date: 'Commitment date',
   client_share: "Each client's share of the vehicle",
+  securities: 'Classes of shares or notes',
 };
+
+/** Whether anything waits for it. What is useful only is never told as something the book lacks. */
+export const isNeeded = (need: BookNeed): boolean => !USEFUL_ONLY.includes(need);
+
+/** What stands beside the ones that nothing waits for. */
+export const USEFUL_WORDS = 'Useful, not needed';
 
 /** How it is given, where that is not plain from its name. */
 export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
@@ -36,6 +44,8 @@ export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
   company: 'It counts for every position in the company.',
   commitment_date: 'Where the first date on record is the right one, give that.',
   client_share: "As of the vehicle's final close.",
+  securities:
+    'No other figure waits for it. Add each class here, or all of them with the sheets Securities and Security rights of the entry workbook.',
 };
 
 /** Figures that a page leaves out, as "No ... or ..." names them. */
@@ -51,6 +61,7 @@ const FIGURES: Readonly<Partial<Record<HeldBack, string>>> = {
   entry_metrics: 'complete entry metrics',
   plan: 'comparison with the base case',
   client_figures: 'look-through figures for the client',
+  sale_proceeds: 'answer to what we would receive in a sale',
 };
 
 /** What is said in words of its own, the longest that fits first. */

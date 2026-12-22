@@ -31,9 +31,17 @@ export const BOOK_NEEDS = [
   'commitment_date',
   /** The share of a vehicle that a client holds. */
   'client_share',
+  /** A class of the company's shares or notes, with what is held of it and its terms. */
+  'securities',
 ] as const;
 export const bookNeed = z.enum(BOOK_NEEDS);
 export type BookNeed = z.infer<typeof bookNeed>;
+
+/**
+ * What is useful to have and not needed: no figure of a report waits for it. It comes last wherever
+ * gaps are listed, and a book that lacks nothing else is said to lack nothing.
+ */
+export const USEFUL_ONLY: readonly BookNeed[] = ['securities'];
 
 /** What is not worked out, or not shown, without it. */
 export const HELD_BACK = [
@@ -58,6 +66,8 @@ export const HELD_BACK = [
   'geography',
   /** The client's own part of what the vehicle paid in, received and holds. */
   'client_figures',
+  /** What each class of the company, and what is held of it, would receive in a sale. */
+  'sale_proceeds',
 ] as const;
 export const heldBack = z.enum(HELD_BACK);
 export type HeldBack = z.infer<typeof heldBack>;
@@ -124,7 +134,7 @@ export const missingData = z
   .object({
     asOf: isoDate,
     lines: z.array(bookLine),
-    /** The gaps, the one that holds back most figures first. */
+    /** The gaps, the one that holds back most figures first and what is useful only last. */
     gaps: z.array(missingGap),
   })
   .strict();

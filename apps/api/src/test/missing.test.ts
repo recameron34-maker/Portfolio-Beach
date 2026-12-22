@@ -355,6 +355,7 @@ describe('a book with one position of each gap', () => {
       commitment_date: '3 of 4',
       // The program closes for good next year: until then no share of it is final.
       client_share: '1 of 3',
+      securities: '0 of 12',
     });
     for (const line of data.lines)
       expect(itemsOf(data, line.need), line.need).toHaveLength(line.of - line.has);
@@ -372,6 +373,8 @@ describe('a book with one position of each gap', () => {
       'client_share',
       'company',
       'commitment_date',
+      // Useful and not needed, so it is last however many lack it.
+      'securities',
     ]);
     expect(itemsOf(data, 'payments').map(({ name }) => name)).toEqual([
       CLIENT_FUND,
@@ -500,7 +503,7 @@ describe('a book with one position of each gap', () => {
     });
     // Every payment of this one is on record, and the first was made the day it was bought
     // (docs/08 rule 18.8). A commitment is another matter: it is made before anything is called.
-    expect(needsOf(data, 'Trial Alder Holdings')).toEqual([]);
+    expect(needsOf(data, 'Trial Alder Holdings')).toEqual(['securities']);
     expect(itemOf(data, 'commitment_date', FUND_FIVE)).toMatchObject({
       why: 'The first date on record for it is Mar 15, 2024.',
       holdsBack: ['earlier_dates'],
@@ -590,6 +593,31 @@ describe('a book with one position of each gap', () => {
     ]);
   });
 
+  it('names a company none of whose classes is on record, with the form of a class', () => {
+    expect(itemOf(data, 'securities', 'Trial Juniper Media')).toMatchObject({
+      ...at,
+      number: 'MI-010',
+      why: null,
+      holdsBack: ['sale_proceeds'],
+      record: {
+        kind: 'security',
+        id: null,
+        values: {
+          ...co('MI-010', 'Trial Juniper Media'),
+          currency: 'USD',
+          securityClass: null,
+          termsFrom: null,
+          issuePrice: null,
+        },
+        missing: ['securityClass', 'securityType', 'sharesHeld', 'cost'],
+      },
+    });
+    // A fund and a client's own account have no shares of ours to tell apart.
+    expect(itemsOf(data, 'securities').map(({ commitmentId }) => commitmentId)).toEqual(
+      Array.from({ length: 12 }, () => null),
+    );
+  });
+
   it('fills in every field of a record that is known, and nothing that is missing', () => {
     for (const { need, items } of data.gaps)
       for (const { name, record } of items) {
@@ -635,6 +663,7 @@ describe('a book with one position of each gap', () => {
               plan.comparison === null || plan.comparison.metrics.some((m) => m.actual === null),
             sector: () => lacks(page.sector),
             geography: () => lacks(page.geography),
+            sale_proceeds: () => page.heldAs?.length === 0,
           });
         } else if (commitmentId !== null) {
           const row = rows.find((one) => one.id === commitmentId)!;
@@ -681,6 +710,8 @@ describe('what each person is told', () => {
     const data = await missing('viewer.one');
     expect(countsOf(data)).toMatchObject({ value: '13 of 14', commitment_date: '1 of 2' });
     expect(countsOf(data).client_share).toBeUndefined();
+    // Nor is a person who reads no classes told that there are none.
+    expect(countsOf(data).securities).toBeUndefined();
     const words = JSON.stringify(data);
     for (const name of [CLIENT, FOUNDATION, CLIENT_FUND, ORCHARD])
       expect(words).not.toContain(name);
@@ -705,6 +736,7 @@ describe('what each person is told', () => {
         payments: '11 of 15',
         entry_date: '10 of 11',
         base_case: '9 of 11',
+        securities: '0 of 11',
       });
       expect(JSON.stringify(outside)).not.toContain('Trial Cedar Foods');
       const inside = await missing(INSIDER);
@@ -756,6 +788,10 @@ describe('the records it hands out', () => {
     netDebt: '39000000.00',
     sector: 'sector.software',
     ownership: '0.75',
+    securityClass: 'Common',
+    securityType: 'security_type.common',
+    sharesHeld: '1000000',
+    cost: '10000000.00',
   };
   const recordsOf = (data: MissingData): MissingRecord[] =>
     data.gaps.flatMap(({ items }) => items.flatMap(({ record }) => record ?? []));

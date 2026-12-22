@@ -1,4 +1,4 @@
-import { BOOK_NEEDS, HELD_BACK } from '@pb/contracts';
+import { BOOK_NEEDS, HELD_BACK, USEFUL_ONLY } from '@pb/contracts';
 import type {
   BookKind,
   BookNeed,
@@ -274,6 +274,16 @@ const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
       },
     ),
   ],
+  securities: [ALDER, MAPLE].map((about) =>
+    item(about, ['sale_proceeds'], {
+      record: record('security', null, namesOf(about), [
+        'securityClass',
+        'securityType',
+        'sharesHeld',
+        'cost',
+      ]),
+    }),
+  ),
 };
 
 /** How many need each. */
@@ -289,12 +299,14 @@ const OF: Record<BookNeed, number> = {
   commitment_amount: 2,
   commitment_date: 2,
   client_share: 3,
+  securities: 11,
 };
 
 /** The answer for that book, with the gaps of some needs alone where they are named. */
 export function missingFixture(needs: readonly BookNeed[] = BOOK_NEEDS): MissingData {
   const heldBackBy = (items: readonly MissingItem[]): number =>
     items.reduce((sum, { holdsBack }) => sum + holdsBack.length, 0);
+  const isUseful = (need: BookNeed): number => Number(USEFUL_ONLY.includes(need));
   const lacking = BOOK_NEEDS.filter((need) => needs.includes(need) && ITEMS[need].length > 0);
   return {
     asOf: MISSING_AS_OF,
@@ -305,7 +317,9 @@ export function missingFixture(needs: readonly BookNeed[] = BOOK_NEEDS): Missing
     })),
     gaps: lacking
       .map((need) => ({ need, items: [...ITEMS[need]] }))
-      .sort((a, b) => heldBackBy(b.items) - heldBackBy(a.items))
+      .sort(
+        (a, b) => isUseful(a.need) - isUseful(b.need) || heldBackBy(b.items) - heldBackBy(a.items),
+      )
       .map(({ need, items }) => ({
         need,
         holdsBack: HELD_BACK.filter((one) =>

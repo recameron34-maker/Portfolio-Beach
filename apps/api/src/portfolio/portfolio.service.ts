@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
-import { SECURITIES_READ_ROLES } from '@pb/contracts';
 import type { InvestmentDetail, InvestmentPage } from '@pb/contracts';
 import { loadPositionSecurities, schema } from '@pb/db';
 import { EQUITY_DEAL_TYPES } from '@pb/workflows';
@@ -12,7 +11,7 @@ import { DEFINITIONS } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadDealOf } from '../pipeline/deal-positions.js';
-import { classesHeld } from '../securities/records.js';
+import { classesHeld, readsClasses } from '../securities/records.js';
 import {
   asOfStatus,
   enteredBy,
@@ -194,10 +193,8 @@ export class PortfolioService {
                 .where(eq(schema.commitment.id, row.commitmentId))
                 .limit(1)
             )[0];
-      // A role that reads no classes is told nothing of them, not that there are none.
-      const readsClasses = SECURITIES_READ_ROLES.some((role) => principal.roles.includes(role));
       const heldAs =
-        readsClasses && EQUITY_DEAL_TYPES.includes(row.dealType)
+        readsClasses(principal) && EQUITY_DEAL_TYPES.includes(row.dealType)
           ? classesHeld(await loadPositionSecurities(tx, row.id), asOf)
           : null;
       await audit({ action: 'investment.read', entity: 'core.investment', entityId: row.id });

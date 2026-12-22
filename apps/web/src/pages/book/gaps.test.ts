@@ -34,6 +34,10 @@ describe('the rows that close the gaps', () => {
     expect(linesOf('value')).toHaveLength(2);
   });
 
+  it('leave out what is useful and not needed: a row nobody fills in comes back as a problem', () => {
+    expect(linesOf('securities')).toEqual([]);
+  });
+
   it('are one for a company that two positions hold', () => {
     expect(linesOf('company')).toEqual(['company Trial Willow Health: sector, geography']);
   });
@@ -107,6 +111,16 @@ describe('the form that closes a gap', () => {
       vehicle: 'Sample Harvest Account',
       client: 'Example Pension Plan',
     });
+  });
+
+  it('asks for the name of a class, which is no name on record yet', () => {
+    const { fixed, begin } = formOf(recordOf('securities', LACKING.alder));
+    expect(fixed).toEqual({
+      investmentNumber: 'MI-001',
+      company: 'Trial Alder Systems',
+      vehicle: 'Sample Beach Co-Invest I',
+    });
+    expect(begin).toEqual({ currency: 'USD' });
   });
 
   it('starts with what is on record as somebody would type it, and sends it as it is kept', () => {
