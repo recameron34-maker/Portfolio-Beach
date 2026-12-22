@@ -26,8 +26,11 @@ export * from './statistics.js';
 export * from './book.js';
 export {
   routePathMatcher,
+  CSV_MEDIA_TYPE,
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
   PDF_MEDIA_TYPE,
+  UNKNOWN_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
 } from './route.js';
+export type { FileMediaType } from './route.js';

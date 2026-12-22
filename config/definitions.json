@@ -166,11 +166,12 @@
     "workbookMaxPartBytes": 16777216
   },
   "documents": {
-    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when a quarter's report is due; lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; searchPageSize is the hub's page; maxPdfBytes and maxPages are the limits the PDF reader works to on an indexed item.",
+    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when a quarter's report is due; lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",
     "expectedDueDaysAfterQuarterEnd": 45,
     "lateAfterDays": 15,
     "missingAfterDays": 75,
     "searchPageSize": 50,
+    "maxFileBytes": 20971520,
     "maxPdfBytes": 20971520,
     "maxPages": 200
   },

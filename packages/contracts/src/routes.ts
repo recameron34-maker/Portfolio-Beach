@@ -7,7 +7,7 @@ import { STATISTIC_ROUTES } from './routes-statistics.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
 import { pacingView } from './pacing.js';
 import type { RouteDefinition } from './route.js';
-import { API_PREFIX } from './route.js';
+import { API_PREFIX, UNKNOWN_MEDIA_TYPE } from './route.js';
 import * as s from './schemas.js';
 
 export type { HttpMethod, RouteDefinition } from './route.js';
@@ -545,6 +545,18 @@ export const ROUTES: readonly RouteDefinition[] = [
     response: s.documentPage,
   },
   {
+    method: 'POST',
+    path: `${API_PREFIX}/documents`,
+    summary:
+      'Add a document by hand: the file is kept and filed under the type and links given, or read and classified as an indexed one is; the same file twice is one document; audited',
+    tags: ['documents'],
+    roles: ['deal_team', 'operations'],
+    auth: true,
+    body: s.documentAddBody(),
+    response: s.documentAddResult,
+    responseStatus: 201,
+  },
+  {
     method: 'GET',
     path: `${API_PREFIX}/documents/review-queue`,
     summary: 'Documents the classifier was not sure about (NeedsReview), newest first',
@@ -582,6 +594,16 @@ export const ROUTES: readonly RouteDefinition[] = [
     roles: [],
     auth: true,
     response: s.documentPages,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/documents/{id}/file`,
+    summary: 'The document itself, as it was kept (404 when not visible)',
+    tags: ['documents'],
+    roles: [],
+    auth: true,
+    response: z.string(),
+    responseContentType: [...Object.values(s.DOCUMENT_FILES), UNKNOWN_MEDIA_TYPE],
   },
   {
     method: 'POST',
