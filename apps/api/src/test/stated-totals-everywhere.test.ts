@@ -387,7 +387,13 @@ describe('the same position on the same day', () => {
         } else expect(created, at).toMatchObject({ ...figures, payments: p.payments });
         const top = seen.summary.topPositions.find((t) => t.id === p.id);
         if (top !== undefined)
-          expect(top, at).toMatchObject({ nav: p.nav, grossMoic: p.grossMoic });
+          expect(top, at).toMatchObject({
+            nav: p.nav,
+            grossMoic: p.grossMoic,
+            invested: p.invested,
+            distributions: p.distributions,
+            payments: p.payments,
+          });
       }
     },
   );

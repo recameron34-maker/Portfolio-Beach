@@ -340,6 +340,9 @@ function topPositions(
       nav: p.summary.nav,
       navShare: navShareOf(nav, totalNav),
       grossMoic: p.summary.grossMoic,
+      invested: p.summary.invested,
+      distributions: p.summary.distributions,
+      payments: p.summary.payments,
     }));
 }
 

@@ -15,6 +15,7 @@ import { HorizontalBars } from '../../components/charts/index.js';
 import { pictureFor } from '../../components/marks/fund-picture.js';
 import { FundStamp } from '../../components/marks/Stamp.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { FigureCells } from '../../components/FigureCells.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -50,7 +51,7 @@ import {
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
-import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -289,11 +290,7 @@ function ScheduleTable({
               </td>
               <td>{labelOf(p.dealType)}</td>
               <td className="pb-nowrap">{formatDate(p.entryDate)}</td>
-              <NumCell>{formatMoneyM(p.invested)}</NumCell>
-              <NumCell>{formatMoneyM(p.distributions)}</NumCell>
-              <NumCell>{formatMoneyM(p.nav)}</NumCell>
-              <NumCell>{formatMoic(p.grossMoic)}</NumCell>
-              <NumCell>{irrDisplay(p)}</NumCell>
+              <FigureCells of={p} why={openReasons(p)} />
               <td>
                 <StatusBadge active={p.isActive} />
               </td>
@@ -305,11 +302,7 @@ function ScheduleTable({
             <th scope="row" colSpan={4}>
               Total
             </th>
-            <NumCell>{formatMoneyM(metrics.invested)}</NumCell>
-            <NumCell>{formatMoneyM(metrics.distributions)}</NumCell>
-            <NumCell>{formatMoneyM(metrics.nav)}</NumCell>
-            <NumCell>{formatMoic(metrics.grossMoic)}</NumCell>
-            <NumCell>{irrDisplay(metrics)}</NumCell>
+            <FigureCells of={metrics} why={openTotals(metrics)} />
             <td />
           </tr>
         </tfoot>

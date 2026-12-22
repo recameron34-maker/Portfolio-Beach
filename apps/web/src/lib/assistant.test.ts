@@ -6,6 +6,7 @@ import {
   watchlist,
   weeklyReport,
 } from '@pb/contracts';
+import type { InvestmentSummary } from '@pb/contracts';
 import {
   analyticsFixture,
   capitalNoticesFixture,
@@ -13,7 +14,12 @@ import {
   watchlistFixture,
   weeklyReportFixture,
 } from '../pages/assistants/test-support.js';
-import { COVERAGE_LINE, openPooledFixture } from '../test/fixtures.js';
+import {
+  COVERAGE_LINE,
+  coverageFixture,
+  openPooledFixture,
+  openPositions,
+} from '../test/fixtures.js';
 import { answerQuestion, matchQuestion, QUESTIONS, tokenize } from './assistant.js';
 import type { AssistantInputs, QuestionId } from './assistant.js';
 
@@ -262,6 +268,33 @@ describe('answers assembled from the recorded figures', () => {
       '1. Harbor Analytics (Beach Co-Invest Fund I): $11.2M, 28.0% of NAV, gross MOIC 1.60x.',
     );
     expect(a.paragraphs[3]).toBe('Together they hold 46.4% of NAV.');
+  });
+
+  it('says why a large position has no multiple, and ranks only those with a value', () => {
+    const line = (p: InvestmentSummary) => ({ ...p, navShare: null });
+    const analytics = analyticsFixture({
+      topPositions: openPositions().map(line),
+      active: openPooledFixture({
+        count: 3,
+        nav: null,
+        coverage: coverageFixture({ withoutValue: 1, withoutPayments: 1, withoutDistributions: 1 }),
+      }),
+    });
+    expect(answerQuestion('largest', { ...inputs(), analytics }).paragraphs).toEqual([
+      'The 2 largest positions by NAV as of Jun 30, 2025:',
+      '1. Trial Elm Software (Beach Co-Invest Fund I): $27.4M, no gross MOIC: payments missing from the record.',
+      '2. Trial Dune Foods (Beach Co-Invest Fund I): $27.4M, no gross MOIC: what was received is not on record.',
+      '1 active position has no Locked valuation, so it is not ranked and no share of NAV is calculable.',
+    ]);
+    // With no value anywhere there is nothing to rank, and no list of blanks.
+    const [, , neverValued] = openPositions();
+    const none = answerQuestion('largest', {
+      ...inputs(),
+      analytics: { ...analytics, topPositions: [line(neverValued!)] },
+    });
+    expect(none.paragraphs).toEqual([
+      'No position with a Locked NAV is on record among the positions you can see.',
+    ]);
   });
 
   it('names wall members and never a record label the caller cannot see', () => {

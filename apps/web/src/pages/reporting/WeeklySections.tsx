@@ -18,6 +18,7 @@ import {
   formatMoneyMIn,
   irrDisplay,
   labelOf,
+  lowerFirst,
   MISSING,
   plural,
 } from '../../lib/format.js';
@@ -272,8 +273,7 @@ function noPayments(line: Line): string {
   return line.irrFlag === 'no_valuation' ? PAID_IN_NOT_ON_RECORD : NO_CONTRIBUTION;
 }
 
-const notCalculable = (why: string): string =>
-  `Not calculable: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
+const notCalculable = (why: string): string => `Not calculable: ${lowerFirst(why)}`;
 
 /**
  * Why a held position's figure is missing, said only where the calculation proves it: no

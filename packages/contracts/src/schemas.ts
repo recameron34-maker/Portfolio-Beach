@@ -592,6 +592,10 @@ export const analyticsSummary = z.object({
       nav: decimalString.nullable(),
       navShare: decimalString.nullable(),
       grossMoic: decimalString.nullable(),
+      /** What the multiple stands on, so a page can say why there is none (docs/08 section 18). */
+      invested: decimalString.nullable().default(null),
+      distributions: decimalString.nullable().default(null),
+      payments: paymentsBasis.default('dated'),
     }),
   ),
   calcVersion: z.string(),

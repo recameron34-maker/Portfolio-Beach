@@ -6,6 +6,7 @@ import type {
   ReportedValue,
 } from '@pb/contracts';
 import { formatDate, formatMoic, formatMoneyM, formatPct, joinList, plural } from './format.js';
+import { irrFlagHint } from './labels.js';
 
 /*
  * What stands behind a value, in words (docs/08 section 2, "Value on a date"): a page shows the
@@ -114,6 +115,38 @@ export function noMoicReason({
   return invested !== null && distributions === null ? RECEIVED_NOT_ON_RECORD : null;
 }
 
+/** Under a figure that needs payments, of a position that has none yet. */
+const NO_PAYMENT = 'No payment on record';
+
+/**
+ * Why each figure of a position is open, for the cell that shows the placeholder in its place
+ * (docs/06 section 3), a word on the value included: a row has no line under its NAV. Undefined
+ * where the figure is there.
+ */
+export function openReasons(
+  p: Pick<
+    InvestmentSummary,
+    'payments' | 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'irrFlag'
+  >,
+): Record<'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr', string | undefined> {
+  const unpaid = p.payments === 'missing' ? PAYMENTS_MISSING : NO_PAYMENT;
+  const invested = p.invested === null ? unpaid : undefined;
+  const received = invested ?? RECEIVED_NOT_ON_RECORD;
+  const distributions = p.distributions === null ? received : undefined;
+  const nav = p.nav === null ? NO_LOCKED_VALUATION : undefined;
+  return {
+    invested,
+    distributions,
+    nav,
+    // With all three there, a multiple is only open over nothing paid in.
+    grossMoic:
+      p.grossMoic === null
+        ? (invested ?? distributions ?? nav ?? 'Nothing was paid in')
+        : undefined,
+    grossIrr: irrFlagHint(p.irrFlag),
+  };
+}
+
 /** "2 of 40 positions have", and for a set of one position "The one position has". */
 const have = (open: number, all: number): string =>
   all === 1
@@ -165,6 +198,38 @@ export function leftOutNote(
   return notes.length === 0 ? null : notes.join(' ');
 }
 
+/**
+ * Why each total of a set of positions is open, for its cell: how many positions leave it so. The
+ * line under the set's figures says what the others come to. Undefined where nothing is open.
+ */
+export function openTotals({
+  count,
+  coverage,
+  irrFlag,
+}: Pick<PooledMetrics, 'count' | 'coverage' | 'irrFlag'>): ReturnType<typeof openReasons> {
+  const { value, payments, received } = lacks(coverage);
+  const why = (...of: { n: number; what: string }[]): string | undefined => {
+    const note = openNote(count, of);
+    return note === null ? undefined : `Not calculable: ${note}`;
+  };
+  return {
+    invested: why(payments),
+    distributions: why(payments, received),
+    nav: why(value),
+    grossMoic: why(value, payments, received),
+    grossIrr: irrFlagHint(irrFlag),
+  };
+}
+
+/** What positions of a set lack, by kind, with how many of them do. */
+const lacks = (
+  coverage: PoolCoverage | null,
+): Record<'value' | 'payments' | 'received', { n: number; what: string }> => ({
+  value: { n: coverage?.withoutValue ?? 0, what: 'no Locked valuation' },
+  payments: { n: coverage?.withoutPayments ?? 0, what: 'payments missing from the record' },
+  received: { n: coverage?.withoutDistributions ?? 0, what: NOTHING_SAID_RECEIVED },
+});
+
 /** The IRR of the others in words, when they have one that means something. */
 function rateOf(over: PoolCoverage['irrOver']): string | null {
   if (over?.irrFlag !== null) return null;
@@ -188,11 +253,8 @@ export function coverageNotes(
   const { multiplesOver, irrOver } = coverage;
   const rate = irr ? rateOf(irrOver) : null;
   const notes: string[] = [];
-  const missing = openNote(count, [
-    { n: coverage.withoutValue, what: 'no Locked valuation' },
-    { n: coverage.withoutPayments, what: 'payments missing from the record' },
-    { n: coverage.withoutDistributions, what: NOTHING_SAID_RECEIVED },
-  ]);
+  const { value, payments, received } = lacks(coverage);
+  const missing = openNote(count, [value, payments, received]);
   if (missing !== null) {
     const rest =
       multiplesOver === null

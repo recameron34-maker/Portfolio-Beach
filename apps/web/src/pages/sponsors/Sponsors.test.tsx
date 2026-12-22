@@ -3,7 +3,13 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { sponsorDetail, sponsorPage } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { COVERAGE_LINE, ID, openPooledFixture } from '../../test/fixtures.js';
+import {
+  COVERAGE_LINE,
+  ID,
+  openPooledFixture,
+  openPositions,
+  reasonsIn,
+} from '../../test/fixtures.js';
 import {
   fundCommitmentFixture,
   NOT_CALCULABLE,
@@ -334,6 +340,34 @@ describe('sponsor 360', () => {
     });
     renderWithQuery(<SponsorDetailPage />);
     expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+  });
+
+  it('says in its positions why each open figure is open, and in their total', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok(
+        sponsorDetailFixture({ positions: openPositions(), metrics: openPooledFixture() }),
+      ),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const table = await screen.findByRole('table', { name: 'Our positions' });
+    expect(reasonsIn(table, 'Trial Elm Software')).toMatchObject({
+      Invested: 'Payments missing from the record',
+      'Gross MOIC': 'Payments missing from the record',
+    });
+    expect(reasonsIn(table, 'Trial Dune Foods')['Gross MOIC']).toBe(
+      'What was received is not on record',
+    );
+    expect(reasonsIn(table, 'Trial Iris Tools')).toMatchObject({
+      NAV: 'No Locked valuation',
+      'Gross MOIC': 'No Locked valuation',
+    });
+    expect(table.querySelector('tfoot td')).toHaveAttribute(
+      'title',
+      'Not calculable: 1 of 2 positions has payments missing from the record',
+    );
   });
 
   it('says when no active position has a NAV yet', async () => {

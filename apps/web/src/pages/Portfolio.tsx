@@ -29,7 +29,7 @@ import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../comp
 import { gridThemes } from '../lib/grid.js';
 import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
-import { irrBasis, navBasis, noMoicReason, paymentsBasis } from '../lib/value-words.js';
+import { irrBasis, navBasis, openReasons, paymentsBasis } from '../lib/value-words.js';
 import {
   formatDate,
   formatMoic,
@@ -113,8 +113,11 @@ const said = (
   words: (row: InvestmentSummary) => string | null,
 ): string | null => (row === undefined ? null : words(row));
 
-const amountsBasis = (row: InvestmentSummary): string | null =>
-  paymentsBasis(row, [row.invested, row.distributions]);
+/** Over an amount: why it is open, or whether it is the payments or the totals of a statement. */
+const amountBasis =
+  (of: 'invested' | 'distributions') =>
+  (row: InvestmentSummary): string | null =>
+    openReasons(row)[of] ?? paymentsBasis(row, [row.invested, row.distributions]);
 
 /**
  * Identity first and pinned, then the figures, then the state, then the details: every column the
@@ -144,7 +147,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 104,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountsBasis),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('invested')),
   },
   {
     field: 'distributions',
@@ -152,7 +155,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountsBasis),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('distributions')),
   },
   {
     field: 'nav',
@@ -169,7 +172,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoic(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, noMoicReason),
+    tooltipValueGetter: (p) => said(p.data, (row) => openReasons(row).grossMoic ?? null),
   },
   {
     field: 'grossIrr',

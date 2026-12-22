@@ -11,6 +11,7 @@ import {
   Card,
   EmptyState,
   NumCell,
+  ReasonCell,
   PageContext,
   PageSkeleton,
   SectionHeader,
@@ -27,7 +28,12 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import {
+  NAV_BASIS,
+  NO_LOCKED_VALUATION,
+  openReasons,
+  POOLED_IRR_BASIS,
+} from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -145,6 +151,15 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   );
 }
 
+/** A share is of the whole active NAV, which one active position without a value leaves open. */
+const NO_SHARE = 'Not calculable: an active position has no Locked valuation';
+
+function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
+  if (first.nav === null) return 'No active position has a Locked valuation.';
+  const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of active NAV`;
+  return `The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}${share}.`;
+}
+
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
@@ -173,7 +188,7 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
             }))}
             kind="money"
             valueColumn="NAV"
-            summary={`The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}, ${formatPct(first.navShare)} of active NAV.`}
+            summary={largestWords(first)}
             testId="performance-top-positions"
           />
           <TableWrap label="Largest positions">
@@ -203,9 +218,15 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
                       {narrow ? <span className="pb-cell-sub">{p.investmentNumber}</span> : null}
                     </td>
                     <td className={narrow ? 'pb-col-text' : undefined}>{p.vehicleName}</td>
-                    <NumCell>{formatMoneyM(p.nav)}</NumCell>
-                    <NumCell>{formatPct(p.navShare)}</NumCell>
-                    <NumCell>{formatMoic(p.grossMoic)}</NumCell>
+                    <ReasonCell text={formatMoneyM(p.nav)} why={NO_LOCKED_VALUATION} />
+                    <ReasonCell
+                      text={formatPct(p.navShare)}
+                      why={p.nav === null ? NO_LOCKED_VALUATION : NO_SHARE}
+                    />
+                    <ReasonCell
+                      text={formatMoic(p.grossMoic)}
+                      why={openReasons({ ...p, irrFlag: null }).grossMoic}
+                    />
                   </tr>
                 ))}
               </tbody>

@@ -27,6 +27,7 @@ import {
   groupThousands,
   joinList,
   labelOf,
+  lowerFirst,
   MISSING,
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
@@ -76,8 +77,7 @@ export const canUse = (roles: readonly string[], what: keyof typeof BOOK_ROLES):
 
 /* ---- Words ---- */
 
-/** The words of a heading, in the middle of a sentence. */
-export const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+export { lowerFirst };
 
 /** A count as a person reads it: 2,000. */
 export const count = (n: number): string => groupThousands(String(n));

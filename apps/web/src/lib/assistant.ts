@@ -17,9 +17,10 @@ import {
   irrDisplay,
   joinList,
   labelOf,
+  lowerFirst,
   plural,
 } from './format.js';
-import { coverageNotes, leftOutNote } from './value-words.js';
+import { coverageNotes, leftOutNote, openReasons } from './value-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -475,7 +476,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
 function largest(analytics: AnalyticsSummary | null): Built {
   const sources = [SOURCES.analytics, SOURCES.portfolio];
   if (analytics === null) return missing('The analytics summary', sources);
-  const top = analytics.topPositions.slice(0, LIMIT);
+  const top = analytics.topPositions.filter((p) => p.nav !== null).slice(0, LIMIT);
   if (top.length === 0) {
     return {
       paragraphs: ['No position with a Locked NAV is on record among the positions you can see.'],
@@ -483,14 +484,26 @@ function largest(analytics: AnalyticsSummary | null): Built {
       complete: true,
     };
   }
-  const lines = top.map(
-    (p, i) =>
-      `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}, ${formatPct(p.navShare)} of NAV, gross MOIC ${formatMoic(p.grossMoic)}.`,
-  );
+  const lines = top.map((p, i) => {
+    const share = p.navShare === null ? '' : `, ${formatPct(p.navShare)} of NAV`;
+    const why = openReasons({ ...p, irrFlag: null }).grossMoic;
+    const moic =
+      why === undefined
+        ? `gross MOIC ${formatMoic(p.grossMoic)}`
+        : `no gross MOIC: ${lowerFirst(why)}`;
+    return `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}${share}, ${moic}.`;
+  });
   const shares = top.map((p) => p.navShare);
-  const tail = shares.includes(null)
-    ? []
-    : [`Together they hold ${formatPct(sumOf(shares))} of NAV.`];
+  // One active position without a value leaves the whole NAV open, and so every share of it.
+  const unvalued = analytics.active.coverage?.withoutValue ?? 0;
+  const [has, it, is] = unvalued === 1 ? ['has', 'it', 'is'] : ['have', 'they', 'are'];
+  const tail = !shares.includes(null)
+    ? [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]
+    : unvalued === 0
+      ? []
+      : [
+          `${plural(unvalued, 'active position')} ${has} no Locked valuation, so ${it} ${is} not ranked and no share of NAV is calculable.`,
+        ];
   return {
     paragraphs: [
       `The ${top.length} largest positions by NAV as of ${formatDate(analytics.asOf)}:`,

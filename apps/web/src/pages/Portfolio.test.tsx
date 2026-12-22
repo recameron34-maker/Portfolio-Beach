@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ITooltipParams } from 'ag-grid-community';
 import type { InvestmentSummary } from '@pb/contracts';
-import { investmentFixture } from '../test/fixtures.js';
+import { investmentFixture, openPositions } from '../test/fixtures.js';
 import { columnsFor } from './Portfolio.js';
 
 /** What the pointer is told over a figure of one position's row; null when nothing is. */
@@ -51,6 +51,16 @@ describe('the positions grid', () => {
     for (const field of ['invested', 'distributions', 'grossMoic'] as const)
       expect(told(field, missing), field).toBe('Payments missing from the record');
     expect(told('grossIrr', missing)).toBe('Not calculable: payments are missing from the record');
+  });
+
+  it('does not call stated what the statement leaves out, and says when no value is Locked', () => {
+    const [, costAlone, neverValued] = openPositions();
+    expect(told('invested', costAlone!)).toBe('Stated for Mar 31, 2025');
+    expect(told('distributions', costAlone!)).toBe('What was received is not on record');
+    expect(told('grossMoic', costAlone!)).toBe('What was received is not on record');
+    expect(told('invested', neverValued!)).toBeNull();
+    expect(told('nav', neverValued!)).toBe('No Locked valuation');
+    expect(told('grossMoic', neverValued!)).toBe('No Locked valuation');
   });
 
   it('says what an IRR runs to and nothing over amounts whose payments are on record', () => {
