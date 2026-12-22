@@ -327,12 +327,6 @@ export interface NavSeriesOptions {
   toleranceDays: number;
 }
 
-/** A position as the NAV series needs it: what moves its value, its valuation versions and the dates it was held between. */
-export type NavSeriesPosition = Pick<
-  DatedPosition,
-  'flows' | 'statements' | 'valuations' | 'entryDate' | 'exitDate'
->;
-
 /**
  * NAV at each calendar quarter end, oldest first, the latest `quarters` points: the NAV date rule
  * (docs/03 section 4) applied at every quarter end, the one NAV series rule for every view that
@@ -346,12 +340,13 @@ export type NavSeriesPosition = Pick<
  * reports from the next one. A position whose sponsor missed a quarter is carried at its earlier
  * mark and the cash since, as the NAV tiles carry it, so a missing mark never shows as a fall and
  * the last point of a quarter end is the tile. A quarter end at which a held position has no
- * Locked mark at all is not calculable (null), never a partial sum (CLAUDE.md rule 10). Only marks
- * dated on or before the as-of date count, and the series ends at the last quarter end on or
- * before it.
+ * Locked mark at all is not calculable (null), never a partial sum (CLAUDE.md rule 10). Nor is one
+ * before the first day on record of a position nobody says when it was bought (docs/08 rule 18.8):
+ * it may have been held then. Only marks dated on or before the as-of date count, and the series
+ * ends at the last quarter end on or before it.
  */
 export function lockedNavSeries(
-  positions: readonly NavSeriesPosition[],
+  positions: readonly DatedPosition[],
   asOf: string,
   options: NavSeriesOptions,
 ): SeriesPoint[] {
@@ -359,6 +354,7 @@ export function lockedNavSeries(
   const last = latestQuarterEndOnOrBefore(asOf);
   const marked = positions.map((p) => ({
     p,
+    entryDateKnown: entryOf(p, onDate(p, asOf)).entryDateKnown,
     flows: typedFlows(p.flows),
     marks: p.valuations
       .filter((v) => v.state === 'Locked' && v.periodEnd <= asOf)
@@ -373,8 +369,9 @@ export function lockedNavSeries(
   for (let q = containingQuarterEnd(first); q <= last; q = nextQuarterEnd(q)) quarterEnds.push(q);
   return quarterEnds.slice(-options.quarters).map((periodEnd) => {
     let total = ZERO;
-    for (const { p, flows, marks } of marked) {
-      if (p.entryDate > periodEnd || (p.exitDate !== null && p.exitDate <= periodEnd)) continue;
+    for (const { p, entryDateKnown, flows, marks } of marked) {
+      if (p.entryDate > periodEnd && entryDateKnown) continue;
+      if (p.exitDate !== null && p.exitDate <= periodEnd) continue;
       let latest: ValuationRow | null = null;
       for (const { v, reportsFor } of marks)
         if (reportsFor <= periodEnd && (latest === null || v.periodEnd > latest.periodEnd))

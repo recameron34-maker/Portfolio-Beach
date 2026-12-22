@@ -584,8 +584,8 @@ export const analyticsSummary = z.object({
    * NAV at each calendar quarter end, oldest first, the latest `analytics.navSeriesQuarters`
    * points: every visible position held then at its latest Locked mark for that quarter or an
    * earlier one, with the cash that moved between that mark and the quarter end. Null for a
-   * quarter end at which a held position has no Locked mark yet (docs/08 section 2), never a
-   * partial sum.
+   * quarter end at which a position held then, or one nobody says when it was bought, has no
+   * Locked mark yet (docs/08 section 2 and rule 18.8), never a partial sum.
    */
   navSeries: z.array(seriesPoint),
   /** Investment-level cash flows grouped by calendar year, oldest first. */
