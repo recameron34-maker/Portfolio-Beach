@@ -1,11 +1,12 @@
 /**
  * `readPdf`: opens the file (see `xref.ts`), reads the document information dictionary, walks the
  * page tree (ISO 32000-1 section 7.7.3) with its inherited attributes (Resources, MediaBox,
- * Rotate), interprets every page's content streams (see `content.ts`) and groups the runs into
+ * CropBox, Rotate), interprets every page's content streams (see `content.ts`) and groups the runs into
  * lines (see `layout.ts`). Positions are page coordinates with the media box's lower-left corner
  * at (0, 0) and y up, before any /Rotate is applied; the rotation is reported on the page. A page
  * most of whose text runs up, down or upside down (a wide page printed on a tall sheet) is given
- * turned upright, as it is read, whatever its /Rotate says.
+ * turned upright, as it is read, whatever its /Rotate says. Text outside the crop box is left out:
+ * a page that was cut down keeps what was cut off, and nobody who looks at it sees that.
  */
 import { textString } from './bytes.js';
 import {
@@ -61,7 +62,7 @@ export interface PdfPage {
    * 90, 180 or 270, less the turn that set its text upright.
    */
   rotate: number;
-  /** Every string shown, in drawing order, positioned in page units (y up). */
+  /** Every string a viewer shows, in drawing order, positioned in page units (y up). */
   runs: TextRun[];
   /** Runs grouped by baseline, top to bottom, each left to right. */
   lines: TextLine[];
@@ -90,9 +91,13 @@ export interface ReadPdfOptions {
 const LETTER_WIDTH = 612;
 const LETTER_HEIGHT = 792;
 
+/** Left, bottom, right and top. */
+type Box = [number, number, number, number];
+
 interface Inherited {
   resources: PdfDict | null;
-  mediaBox: [number, number, number, number] | null;
+  mediaBox: Box | null;
+  cropBox: Box | null;
   rotate: number | null;
 }
 
@@ -126,10 +131,7 @@ async function readInfo(file: PdfFile): Promise<PdfInfo> {
   return info;
 }
 
-async function mediaBoxOf(
-  file: PdfFile,
-  object: PdfObject,
-): Promise<[number, number, number, number] | null> {
+async function boxOf(file: PdfFile, object: PdfObject): Promise<Box | null> {
   if (!isArray(object) || object.items.length !== 4) return null;
   const values: number[] = [];
   for (const item of object.items) {
@@ -137,19 +139,21 @@ async function mediaBoxOf(
     if (!isNumber(value) || !Number.isFinite(value)) return null;
     values.push(value);
   }
-  const [x1, y1, x2, y2] = values as [number, number, number, number];
+  const [x1, y1, x2, y2] = values as Box;
   if (x1 === x2 || y1 === y2) return null;
   return [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)];
 }
 
 async function inheritedOf(file: PdfFile, dict: PdfDict, parent: Inherited): Promise<Inherited> {
   const resources = await file.get(dict, 'Resources');
-  const mediaBox = await mediaBoxOf(file, await file.get(dict, 'MediaBox'));
+  const mediaBox = await boxOf(file, await file.get(dict, 'MediaBox'));
+  const cropBox = await boxOf(file, await file.get(dict, 'CropBox'));
   const rotateObject = await file.get(dict, 'Rotate');
   const rotate = isNumber(rotateObject) ? rotateObject : null;
   return {
     resources: isDict(resources) ? resources : parent.resources,
     mediaBox: mediaBox ?? parent.mediaBox,
+    cropBox: cropBox ?? parent.cropBox,
     rotate: rotate ?? parent.rotate,
   };
 }
@@ -192,7 +196,7 @@ async function collectPages(file: PdfFile, limits: ReadLimits): Promise<PageSour
       );
     }
   };
-  await visit(root, { resources: null, mediaBox: null, rotate: null }, 1);
+  await visit(root, { resources: null, mediaBox: null, cropBox: null, rotate: null }, 1);
   return pages;
 }
 
@@ -237,6 +241,35 @@ async function versionOf(file: PdfFile): Promise<string> {
     return version.name;
   }
   return file.headerVersion;
+}
+
+/** What a viewer shows of a sheet: its crop box as far as the sheet goes, or all of it. */
+function shownOf(sheet: Box, crop: Box | null): Box {
+  if (crop === null) return sheet;
+  const shown: Box = [
+    Math.max(sheet[0], crop[0]),
+    Math.max(sheet[1], crop[1]),
+    Math.min(sheet[2], crop[2]),
+    Math.min(sheet[3], crop[3]),
+  ];
+  return shown[0] < shown[2] && shown[1] < shown[3] ? shown : sheet;
+}
+
+/** How far letters rise over their baseline, in font sizes. */
+const RISE = 0.7;
+
+/** Whether any of a run stands in a box. */
+function isIn([left, bottom, right, top]: Box, run: TextRun): boolean {
+  const matrix = multiply(turnedBack(360 - (run.turn ?? 0)), translation(run.x, run.y));
+  const corners = [0, run.width].flatMap((along) =>
+    [0, run.size * RISE].map((up) => apply(matrix, along, up)),
+  );
+  return (
+    corners.some(({ x }) => x > left) &&
+    corners.some(({ x }) => x < right) &&
+    corners.some(({ y }) => y > bottom) &&
+    corners.some(({ y }) => y < top)
+  );
 }
 
 type Sheet = Pick<PdfPage, 'width' | 'height' | 'rotate' | 'runs'>;
@@ -291,17 +324,20 @@ export async function readPdf(bytes: Uint8Array, options: ReadPdfOptions): Promi
   const fontCache = new Map<PdfDict, LoadedFont>();
   const pages: PdfPage[] = [];
   for (const [index, source] of sources.entries()) {
-    const box = source.inherited.mediaBox ?? [0, 0, LETTER_WIDTH, LETTER_HEIGHT];
+    const box: Box = source.inherited.mediaBox ?? [0, 0, LETTER_WIDTH, LETTER_HEIGHT];
     const width = box[2] - box[0];
     const height = box[3] - box[1];
     const data = await contentOf(file, source.dict);
-    const runs = await interpretContent(data, {
+    const drawn = await interpretContent(data, {
       file,
       ctm: translation(-box[0], -box[1]),
       resources: source.inherited.resources,
       budget,
       fontCache,
     });
+    const shown = shownOf(box, source.inherited.cropBox);
+    const seen: Box = [shown[0] - box[0], shown[1] - box[1], shown[2] - box[0], shown[3] - box[1]];
+    const runs = drawn.filter((run) => isIn(seen, run));
     const rotate = normalizeRotate(source.inherited.rotate);
     const sheet = upright({ width, height, rotate, runs });
     const lines = buildLines(sheet.runs);

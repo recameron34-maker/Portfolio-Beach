@@ -69,6 +69,36 @@ describe('readPdf', () => {
     expect(document.pages[1]?.runs[0]).toMatchObject({ x: 10, y: 10 });
   });
 
+  it('leaves out what a viewer does not show: text outside the crop box, or off the sheet', async () => {
+    const drawn =
+      'BT /F1 12 Tf 72 700 Td (Cut off) Tj 0 -100 Td (Shown) Tj 420 0 Td (Shown in part) Tj ' +
+      '-420 -400 Td (Cut off) Tj 0 -240 Td (Off the sheet) Tj ET ' +
+      'BT /F1 12 Tf 0 1 -1 0 90 270 Tm (Turned, shown in part) Tj ET ' +
+      'BT /F1 12 Tf 0 1 -1 0 30 500 Tm (Turned, cut off) Tj ET';
+    const boxed = async (box: string): Promise<string[] | undefined> => {
+      const objects = onePage(drawn).map((each) =>
+        each.num === 2
+          ? { num: 2, body: `<< /Type /Pages /Kids [3 0 R] /Count 1 ${box} >>` }
+          : each,
+      );
+      const document = await read(assemble(objects, { trailer: '/Root 1 0 R' }));
+      return document.pages[0]?.runs.map((run) => run.text);
+    };
+    const shown = ['Shown', 'Shown in part', 'Turned, shown in part'];
+    expect(await boxed('/CropBox [540 660 36 300]')).toEqual(shown);
+    // The whole sheet, for a box that is no part of it or none at all.
+    const all = [
+      'Cut off',
+      'Shown',
+      'Shown in part',
+      'Cut off',
+      ...shown.slice(2),
+      'Turned, cut off',
+    ];
+    for (const box of ['', '/CropBox [700 0 900 100]', '/CropBox [0 0 0 0]', '/CropBox (x)'])
+      expect(await boxed(box)).toEqual(all);
+  });
+
   it('says when the text of a page is what a machine found in a picture', async () => {
     const scan = await read(one('3 Tr BT /F1 12 Tf 72 700 Td (Hello) Tj ET'));
     expect(scan.pages[0]).toMatchObject({ recognized: true, text: 'Hello' });

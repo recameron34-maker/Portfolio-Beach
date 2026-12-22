@@ -511,6 +511,60 @@ describe('paperOfPdf', () => {
     expect(paper.lines).toEqual([]);
   });
 
+  describe('text whose letters the file does not name', () => {
+    /** The page with what `isLost` picks shown by signs that nothing says how to read. */
+    const without = (
+      pdf: PdfDocument,
+      isLost: (text: string, index: number) => boolean,
+      font?: string,
+    ): PdfDocument => ({
+      ...pdf,
+      pages: pdf.pages.map((one) => ({
+        ...one,
+        runs: one.runs.map((run, index) =>
+          isLost(run.text, index)
+            ? { ...run, text: '', undecodable: true, font: font ?? run.font }
+            : run,
+        ),
+      })),
+    });
+
+    it('keeps its place, so that no figure closes up to another', async () => {
+      const set = [...'2,450,000'].map((text, at) => ({ text, ...(at === 0 ? { at: 300 } : {}) }));
+      const drawn = await pieces({ text: 'Unfunded commitment' }, ...set);
+      const paper = paperOfPdf(without(drawn, (text) => text === '4' || text === '5'));
+      expect(texts(paper)).toEqual([['Unfunded commitment', '\uFFFD']]);
+      expect(paper.lines[0]?.text).toBe('Unfunded commitment \uFFFD');
+      expect(paper.lost).toEqual([1]);
+    });
+
+    it('is left out where it is a sign beside the words: a bullet, a tick, a raised mark', async () => {
+      const drawn = await pieces(
+        { text: 'l ' },
+        { text: 'Contributions' },
+        { text: 'b', size: 6, up: 4 },
+        { text: '1,250,000', at: 300 },
+        { text: 'n', at: 400 },
+      );
+      const isSign = (text: string): boolean => /^[bln] ?$/.test(text);
+      const paper = paperOfPdf(without(drawn, isSign, 'Signs'));
+      expect(texts(paper)).toEqual([['Contributions', '1,250,000']]);
+      expect(paper).not.toHaveProperty('lost');
+    });
+
+    it('is no sign where it touches a figure or stands for several letters', async () => {
+      const drawn = await pieces(
+        { text: 'Amount due' },
+        { text: 'A', at: 300 },
+        { text: '1,250,000' },
+        { text: 'your share', at: 400 },
+      );
+      const lost = paperOfPdf(without(drawn, (_text, at) => at === 1 || at === 3, 'Signs'));
+      expect(texts(lost)).toEqual([['Amount due', '\uFFFD', '\uFFFD']]);
+      expect(lost.lost).toEqual([1]);
+    });
+  });
+
   it('keeps two tables side by side in cells of their own', async () => {
     const paper = paperOfPdf(
       await pdfOf(

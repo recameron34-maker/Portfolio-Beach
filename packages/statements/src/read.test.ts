@@ -1,10 +1,11 @@
+import { measureText } from '@pb/pdf';
 import { describe, expect, it } from 'vitest';
 import { paperOfGrid, paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { gridOf, page, pdfAfter, pdfOf } from './test/papers.js';
+import { gridOf, page, pdfAfter, pdfOf, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { STATEMENTS } from './test/statements.js';
@@ -27,7 +28,9 @@ describe('a paper printed sideways', () => {
   it('is read as the upright one', async () => {
     const papers = [STATEMENTS, NOTICES, REPORTS].flatMap((made) => Object.values(made));
     for (const pages of papers.map((make) => make())) {
-      const sideways = paperOfPdf(await pdfAfter('0 1 -1 0 792 0 cm', ...pages));
+      const turn = `0 1 -1 0 ${pages[0]?.height ?? 0} 0 cm`;
+      const sheets = pages.map((one) => ({ ...one, width: one.height, height: one.width }));
+      const sideways = paperOfPdf(await pdfAfter(turn, ...sheets));
       expect(tell(readPaper(sideways))).toEqual(tell(await read(pages)));
     }
   }, 60_000);
@@ -81,6 +84,48 @@ describe('a scan with the words a machine recognized in it', () => {
     expect(reading.notes).toContain(
       'Page 2 is a picture, and a machine recognized its words. Compare every figure with the page before you accept it.',
     );
+  });
+});
+
+describe('a paper with letters or digits that the file does not name', () => {
+  const WHY =
+    'The file does not say what some of the letters or digits on this page are, so the figure may be another one\u2019s. Compare it with the page.';
+  /** The pages set letter by letter, with one sign of them that nothing says how to read. */
+  const without = async (sign: string, ...pages: PaperPage[]): Promise<PaperReading> => {
+    const pdf = await pdfOf(...pages);
+    const letters = pdf.pages.map((one) => {
+      const runs = one.runs.flatMap((run) => {
+        let x = run.x;
+        return [...run.text].map((text) => {
+          const width = measureText(text, 'Helvetica', run.size);
+          const letter = { ...run, text, x, width };
+          x += width;
+          return text === sign ? { ...letter, text: '', undecodable: true as const } : letter;
+        });
+      });
+      return { ...one, runs };
+    });
+    return readPaper(paperOfPdf({ ...pdf, pages: letters }));
+  };
+
+  it('is read, says so, and is sure of nothing on that page', async () => {
+    const reading = await without('4', ...STATEMENTS.oneColumn());
+    const { figures, notes } = tell(reading);
+    expect(figures.filter((one) => one.includes(' = '))).toEqual([]);
+    expect(figures).toContain(
+      `ending_capital_balance ?= 20050000 USD, p1 "Ending capital account balance, June 30, 2026 $20,050,000". ${WHY}`,
+    );
+    expect(notes).toContain(
+      'Page 1 has letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+    );
+  });
+
+  it('takes no figure of a sentence for the one that is left without them', async () => {
+    const letter = slipOf(
+      ['Capital Call Notice', 'Your share of this capital call is $2,450,000, due July 15, 2026.'],
+      [],
+    );
+    expect(tell(await without('4', letter)).figures).toEqual([]);
   });
 });
 
