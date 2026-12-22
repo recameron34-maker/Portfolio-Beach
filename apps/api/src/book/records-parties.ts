@@ -129,6 +129,8 @@ export const PARTY_RECORDS = {
         geography: c.geography,
         description: c.description,
         alsoKnownAs,
+        headOfficeCity: c.hqCity,
+        headOfficeCountry: c.hqCountry,
       })
       .from(c)
       .where(

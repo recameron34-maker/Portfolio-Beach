@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { D, isCalendarDate } from '@pb/calc';
 import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField, normalizeName } from '@pb/validation';
+import { BOOK_KIND_SPECS, bookField, countryOf, normalizeName } from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { isNotStated } from './model.js';
 
@@ -93,6 +93,10 @@ const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
       return /^[A-Z]{3}$/.test(text)
         ? { value: text }
         : { problem: 'Write the three letters of the currency, such as USD' };
+    case 'country':
+      return countryOf(text) === text
+        ? { value: text }
+        : { problem: 'Write the two letters of the country, such as US' };
     case 'flag':
       return text === 'true' || text === 'false' ? { value: text } : { problem: 'Write yes or no' };
     case 'term': {

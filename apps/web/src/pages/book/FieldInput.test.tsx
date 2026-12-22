@@ -163,6 +163,19 @@ describe('a field that holds one of a list', () => {
     expect(input).toHaveProperty('value', 'NZD');
   });
 
+  it('offers the countries by name, and takes a code', async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<Alone kind="company" field="headOfficeCountry" />);
+    const input = screen.getByRole('combobox', { name: 'Head office country' });
+    await user.type(input, 'germ');
+    await user.click(screen.getByRole('option', { name: 'Germany' }));
+    expect(held()).toBe('{"value":"DE"}');
+    await user.clear(input);
+    await user.type(input, 'uk');
+    await user.tab();
+    expect(input).toHaveProperty('value', 'United Kingdom');
+  });
+
   it('gives a long text room', () => {
     renderWithQuery(<Alone kind="company" field="description" />);
     expect(screen.getByRole('textbox').tagName).toBe('TEXTAREA');

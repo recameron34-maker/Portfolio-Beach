@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { normalizeName, placeOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtShare, joinList } from '../common/format.js';
 import { factNow, finding, labelOf, mention } from './model.js';
@@ -47,7 +47,7 @@ const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
     'investmentPeriodEnd',
     'termEnd',
   ],
-  company: ['sector', 'geography', 'description'],
+  company: ['sector', 'geography', 'description', 'headOfficeCity', 'headOfficeCountry'],
   client: [],
 };
 /** A fact its table cannot leave empty: a form that empties it is told so. */
@@ -115,7 +115,44 @@ function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
   if (kind === 'fund') charges(plan, row);
   endsInOrder(plan, row, party);
   if (sponsor !== null) fundSponsor(plan, row, party, sponsor, row.recordId !== null);
-  if (kind === 'company') otherNames(plan, row, party);
+  if (kind === 'company') {
+    otherNames(plan, row, party);
+    onTheMap(row, party);
+  }
+}
+
+/** How many cities of one name are written out. */
+const MOST_NAMED = 6;
+
+/** Says of a head office the row gives why the map cannot show it, and what would put it there. */
+function onTheMap(row: DraftRow, company: Party): void {
+  const given = ['headOfficeCity', 'headOfficeCountry'].some(
+    (f) => (row.values[f] ?? null) !== null,
+  );
+  const city = factNow(company, 'headOfficeCity');
+  const country = factNow(company, 'headOfficeCountry');
+  if (!given || city === null) return;
+  const say = (message: string): void => {
+    finding(row, 'note', 'not_on_the_map', message, 'headOfficeCity');
+  };
+  if (country === null) {
+    say('A city stands on the map only with its country. Give the country of the head office too.');
+    return;
+  }
+  const place = placeOf(city, country);
+  if (place.is === 'unknown')
+    say(
+      `"${city}" is not on the list of cities the map is drawn from, so the company stands under "Not on the map". Check how it is spelled.`,
+    );
+  if (place.is !== 'several') return;
+  const named = place.names.slice(0, MOST_NAMED);
+  const which =
+    named.length < place.names.length || named.length === 1
+      ? `with its region, such as ${named[0] ?? ''}`
+      : `which one: ${named.slice(0, -1).join('; ')} or ${named.at(-1) ?? ''}`;
+  say(
+    `More than one city of the country is called "${city}", so the company stands under "Not on the map". Write ${which}.`,
+  );
 }
 
 /** A share of more than all of it is refused; one far above what funds charge is asked about. */

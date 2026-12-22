@@ -244,6 +244,8 @@ async function loadParties(
         sector: c.sector,
         geography: c.geography,
         description: c.description,
+        headOfficeCity: c.hqCity,
+        headOfficeCountry: c.hqCountry,
       })
       .from(c)
       .orderBy(asc(c.name), asc(c.id))

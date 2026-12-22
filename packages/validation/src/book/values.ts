@@ -11,6 +11,7 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import { countryNameOf, countryOf } from './countries.js';
 import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
@@ -1105,6 +1106,25 @@ function readEmail({ text, kind }: BookCell): CellReading {
   return { value: address };
 }
 
+function readCountry({ text, kind }: BookCell): CellReading {
+  if (kind === 'error') return errorCell(text);
+  if (isGap(text)) return GAP;
+  const code = countryOf(text);
+  if (code === null)
+    return problem(
+      'unknown_country',
+      `${quoted(text)} is not a country this portal knows, so it is left empty. Write its name or its two-letter code, such as Germany or DE.`,
+    );
+  const name = countryNameOf(code);
+  // Its own name and its codes need no word; "England" is said to be read as the United Kingdom.
+  if (/^[a-z]{2,3}$/i.test(text.trim()) || foldAccents(text.trim()) === foldAccents(name))
+    return { value: code };
+  return {
+    value: code,
+    notes: [{ code: 'read_as', once: true, message: `${quoted(text)} is read as ${name}.` }],
+  };
+}
+
 /** A value the list does not have, as the person said to read it. */
 function asSaid(what: string, term: Term | null): CellReading {
   const message = `${what} is ${term === null ? 'left empty' : `read as ${term.label}`}, as you said.`;
@@ -1164,6 +1184,8 @@ export function readCell(
       return readCount(cell);
     case 'currency':
       return readCurrency(cell, context);
+    case 'country':
+      return readCountry(cell);
     case 'flag':
       return readFlag(cell);
     case 'term':

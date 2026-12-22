@@ -58,6 +58,9 @@ const COMPANY: To<typeof schema.portfolioCompany> = {
   sector: (v) => ({ sector: v }),
   geography: (v) => ({ geography: v }),
   description: (v) => ({ description: v }),
+  // Where the old city stood says nothing of the new one; the map looks it up (`loaders.ts`).
+  headOfficeCity: (v) => ({ hqCity: v, hqLatitude: null, hqLongitude: null }),
+  headOfficeCountry: (v) => ({ hqCountry: v, hqLatitude: null, hqLongitude: null }),
 };
 const CLIENT: To<typeof schema.client> = { client: (v) => ({ name: sure(v) }) };
 const CONTACT: To<typeof schema.contact> = {

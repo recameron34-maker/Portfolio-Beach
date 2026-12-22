@@ -30,7 +30,6 @@ const sentSheet = (name: string): SentSheet => {
 const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
 const LATER: Readonly<Record<string, readonly string[]>> = {
-  Companies: ['Head office city', 'Head office country'],
   'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
   Deals: ['Stage'],
 };
@@ -124,11 +123,18 @@ describe('the entry workbook', () => {
     expect(saidLines(sheetOf(reading, 'Sponsor funds'))).toEqual([]);
   });
 
+  it('reads where a company has its head office', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Companies')[0]).toMatch(
+      /headOfficeCity Austin F3, headOfficeCountry US G3$/,
+    );
+    expect(saidLines(sheetOf(reading, 'Companies'))).toEqual([]);
+  });
+
   it('says of a column it has no place for yet what it holds, and nothing of an empty one', () => {
-    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Companies'));
+    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Deals'));
     expect(said).toEqual([
-      'warning F2: Column F, "Head office city", is not read: this portal does not keep it yet. It holds 1 cell.',
-      'warning G2: Column G, "Head office country", is not read: this portal does not keep it yet. It holds 1 cell.',
+      'warning L2: Column L, "Stage", is not read: this portal does not keep it yet. It holds 1 cell.',
     ]);
   });
 

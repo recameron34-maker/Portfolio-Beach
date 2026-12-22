@@ -174,18 +174,32 @@ export const investmentListQuery = pageQuery.extend({
   asOf: isoDate.optional(),
 });
 
+/** Why a head office stands nowhere on the map (decision 0041, D22). */
+export const HQ_UNPLACED = ['no_city', 'no_country', 'city_not_listed', 'several_cities'] as const;
+
 /**
- * A portfolio company's head office (migration 0018): the city and country as recorded, and the
- * coordinates the co-investment map draws it at. Coordinates are plain degrees, north and east
- * positive; they are positions, not money, so they travel as numbers.
+ * A portfolio company's head office: its city and country as given, one of them or both, and where
+ * the co-investment map draws it. Coordinates are plain degrees, north and east positive; they are
+ * positions, not money, so they travel as numbers. They are never guessed: without them `unplaced`
+ * says why the company stands under "Not on the map".
  */
-export const companyHq = z.object({
-  city: z.string().min(1),
-  /** ISO 3166-1 alpha-2, in capitals. */
-  country: z.string().regex(/^[A-Z]{2}$/),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-});
+export const companyHq = z
+  .object({
+    city: z.string().min(1).nullable(),
+    /** ISO 3166-1 alpha-2, in capitals. */
+    country: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .nullable(),
+    latitude: z.number().min(-90).max(90).nullable(),
+    longitude: z.number().min(-180).max(180).nullable(),
+    unplaced: z.enum(HQ_UNPLACED).nullable().default(null),
+  })
+  .refine((hq) => hq.city !== null || hq.country !== null, 'a city, a country or both')
+  .refine(
+    (hq) => new Set([hq.latitude === null, hq.longitude === null, hq.unplaced !== null]).size === 1,
+    'on the map, or the reason why it is not',
+  );
 export type CompanyHq = z.infer<typeof companyHq>;
 
 /**
@@ -245,7 +259,7 @@ export const investmentSummary = z.object({
   dealType: z.string(),
   sector: z.string().nullable(),
   geography: z.string().nullable(),
-  /** The company's head office; null when none is recorded (it is never placed by a guess). */
+  /** The company's head office; null when neither its city nor its country is recorded. */
   hq: companyHq.nullable(),
   /** The year of entryDate. */
   vintage: z.number().int(),

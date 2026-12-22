@@ -390,6 +390,19 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   },
   company: {
     company: [`name|${COMPANY}|legal name`, 'target name'],
+    // Its country is kept, and says the region where no column does (`read-table.ts`).
+    geography: [
+      'geography|region|geographic region|geographic focus|headquarters region|geografie|geographie|region geographique|primary geography|primary region',
+      `${GEOGRAPHY}|market|jurisdiction`,
+    ],
+    headOfficeCity: [
+      'city|town|headquarters city|headquarters town|city of headquarters|head office town|city of head office|office city|ort|stadt|ville|ciudad',
+      'headquarters|head office|location|headquarters location|head office location|principal office|main office|office|office location|based in|sitz|siege',
+    ],
+    headOfficeCountry: [
+      'country|headquarters country|country headquarters|country of headquarters|country of head office|home country|land|pays|headquarters|head office|location|headquarters location|head office location|based in',
+      'domicile|country of domicile|country of incorporation|country of operation|jurisdiction|principal office|main office|office|office location|sitz|siege',
+    ],
     description: [
       'description|business description|company description|about|overview|business|profile|what it does',
       `summary|activity|${NOTE}`,

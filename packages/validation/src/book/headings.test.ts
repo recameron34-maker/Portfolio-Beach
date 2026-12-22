@@ -196,6 +196,12 @@ describe('fieldOfHeading', () => {
       ['client_commitment', 'Limited Partner', 'client'],
       ['client_commitment', 'Close #', 'closingNumber'],
       ['company', 'AKA', 'alsoKnownAs'],
+      ['company', 'HQ City', 'headOfficeCity'],
+      ['company', 'City', 'headOfficeCity'],
+      ['company', 'Headquarters country', 'headOfficeCountry'],
+      ['company', 'Country', 'headOfficeCountry'],
+      ['company', 'Region', 'geography'],
+      ['holding', 'HQ Country', 'geography'],
     ];
     for (const [kind, text, expected] of cases)
       expect(field(kind, text), `${kind}: ${text}`).toBe(expected);

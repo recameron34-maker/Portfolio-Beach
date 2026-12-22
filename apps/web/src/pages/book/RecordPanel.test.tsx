@@ -62,6 +62,7 @@ const GIVEN: Record<BookField['type'], { typed: string; sent: string }> = {
   date: { typed: '2026-09-30', sent: '2026-09-30' },
   quarter_end: { typed: '2026-09-30', sent: '2026-09-30' },
   currency: { typed: 'usd', sent: 'USD' },
+  country: { typed: 'germany', sent: 'DE' },
   flag: { typed: 'Yes', sent: 'true' },
   term: { typed: '', sent: '' },
   email: { typed: 'sample.person@example.com', sent: 'sample.person@example.com' },

@@ -1,4 +1,5 @@
 import { D, isCalendarDate, isQuarterEnd } from '@pb/calc';
+import { countryNameOf, countryOf } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { z } from 'zod';
 import { groupThousands } from '../../lib/format.js';
@@ -137,6 +138,12 @@ export function readTyped(field: FieldType, typed: string): TypedValue {
       return /^[A-Za-z]{3}$/.test(typed.trim())
         ? { value: typed.trim().toUpperCase() }
         : { problem: 'Type the three-letter code, such as USD.' };
+    case 'country': {
+      const code = countryOf(typed);
+      return code === null
+        ? { problem: 'Type a country by its name or its two-letter code, such as Germany or DE.' }
+        : { value: code };
+    }
     case 'email':
       return z.email().safeParse(typed.trim()).success
         ? { value: typed.trim() }
@@ -170,6 +177,8 @@ export function asTyped(field: FieldType, value: string | null): string {
       return D(value).times(100).toFixed();
     case 'multiple':
       return D(value).toFixed();
+    case 'country':
+      return countryNameOf(value);
     case 'text':
     case 'name':
     case 'count':

@@ -309,8 +309,8 @@ describe('the workbook the private area gives out', () => {
   it('reads every ID as the name the sheet that lists it gives', () => {
     const others = reading.rows.filter(({ sheet }) => sheet !== 'Holdings');
     expect(rowLines({ ...reading, rows: others })).toEqual([
-      '2 company: company Trial Cedar Holdings B2, sector sector.software D2, geography geography.north_america E2, description Makes payroll software F2',
-      '3 company: company Trial Oak Group B3, sector sector.healthcare D3, geography geography.europe E3, description none',
+      '2 company: company Trial Cedar Holdings B2, sector sector.software D2, geography geography.north_america E2, description Makes payroll software F2, headOfficeCity none, headOfficeCountry none',
+      '3 company: company Trial Oak Group B3, sector sector.healthcare D3, geography geography.europe E3, description none, headOfficeCity none, headOfficeCountry none',
       '2 company: company Trial Cedar Holdings B2, alsoKnownAs Cedar C2',
       '2 vehicle: vehicle Sample Beach Co-Invest I B2, vehicleType vehicle_type.co_invest C2, vintage 2022 D2, currency USD E2, finalCloseDate 2023-06-30 G2',
       '3 vehicle: vehicle Sample Beach Primary Program B3, vehicleType vehicle_type.primary_program C3, vintage 2021 D3, currency USD E3, finalCloseDate none',

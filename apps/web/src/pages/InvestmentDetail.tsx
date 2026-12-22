@@ -18,6 +18,7 @@ import {
   labelOf,
   MISSING,
 } from '../lib/format.js';
+import { headOfficeText } from '../lib/head-office.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
 import { PositionGaps } from './book/PositionGaps.js';
@@ -164,6 +165,10 @@ export function InvestmentDetailPage(): ReactNode {
                   { label: 'Sponsor fund', value: d.sponsorFundName ?? MISSING },
                   { label: 'Sector', value: labelOf(d.sector) },
                   { label: 'Geography', value: labelOf(d.geography) },
+                  {
+                    label: 'Head office',
+                    value: d.hq === null ? MISSING : headOfficeText(d.hq),
+                  },
                   { label: 'Investment number', value: d.investmentNumber },
                 ]
           }

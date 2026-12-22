@@ -3,7 +3,7 @@ import type { ReactNode, SyntheticEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Combobox, Dropdown, Input, Option, Textarea } from '@fluentui/react-components';
 import type { InputProps } from '@fluentui/react-components';
-import { normalizeName } from '@pb/validation';
+import { COUNTRY_NAMES, normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { labelOf } from '../../lib/format.js';
@@ -33,6 +33,8 @@ const CURRENCIES: readonly Suggestion[] = (() => {
     words: `${code}, ${names.of(code) ?? code}`,
   }));
 })();
+
+const COUNTRIES = COUNTRY_NAMES.map((name): Suggestion => ({ value: name, words: name }));
 
 /** As many as a person reads down; typing another letter finds the rest. */
 const MOST_SUGGESTED = 50;
@@ -213,6 +215,16 @@ export function FieldInput({
         placeholder="Choose or type a code"
         typed={typed}
         suggestions={CURRENCIES}
+        onTyped={onTyped}
+        onDone={(text) => choose(tidied(field, text))}
+      />
+    );
+  if (field.type === 'country')
+    return (
+      <SuggestInput
+        placeholder="Choose or type a country"
+        typed={typed}
+        suggestions={COUNTRIES}
         onTyped={onTyped}
         onDone={(text) => choose(tidied(field, text))}
       />

@@ -270,7 +270,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 
 ## M20. Advanced Analytics
 **Features:** look-through exposures at cost and NAV; benchmarking with quartiles and PME (Kaplan-Schoar, Direct Alpha); liquidity forecasting (Takahashi-Alexander with tunable parameters); value creation attribution (revenue, margin, multiple, leverage); exit analytics; credit analytics: for credit funds, the figures the managers report, by fund and across the book on one basis, and look-through of our NAV by seniority, sector and geography from the mix each manager reports (`docs/08` section 13, decision 0027); for direct loans, as before (maturity ladder, weighted average yield and spread, exposure by seniority and base rate, PIK share of income); manager diligence pack.
-**Prototype scope:** synthetic benchmark and index series. Built ahead of the phase at the owner's request: value creation and entry metric analytics (decision 0014) and the co-investment map of company head offices (decision 0017).
+**Prototype scope:** synthetic benchmark and index series. Built ahead of the phase at the owner's request: value creation and entry metric analytics (decision 0014) and the co-investment map of company head offices (decision 0017; a head office from the team's own files is a city and a country, placed from a list of cities, and what the list cannot place stands under "Not on the map", decision 0041 D22).
 **Depends on:** M9, M16. **AC:** PME and attribution results match the worked examples in `docs/08`.
 
 ## M21. Data Access: Excel Add-in, API and Warehouse Feed

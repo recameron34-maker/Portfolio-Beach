@@ -305,7 +305,14 @@ const NO_TYPES: ReadonlySet<string> = new Set();
 /** The kinds whose row is a figure on a day, and nothing without the two. */
 const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'mark', 'quarter', 'statement']);
 /** The fields that say what a figure is of, and neither its day nor how much it is. */
-const NAMING: ReadonlySet<BookFieldType> = new Set(['name', 'text', 'term', 'currency', 'flag']);
+const NAMING: ReadonlySet<BookFieldType> = new Set([
+  'name',
+  'text',
+  'term',
+  'currency',
+  'country',
+  'flag',
+]);
 /** Over the whole list, and not over the rows since the last total. */
 const OF_THE_LIST = /\b(?:grand|overall|portfolio)\b/i;
 

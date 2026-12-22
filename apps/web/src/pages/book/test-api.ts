@@ -658,6 +658,7 @@ function readCell(
     case 'text':
     case 'name':
     case 'currency':
+    case 'country':
     case 'flag':
     case 'email':
       return { value: text };

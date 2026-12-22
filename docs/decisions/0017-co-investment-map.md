@@ -1,8 +1,10 @@
 # 0017: The co-investment map
 
-- **Status:** Accepted; the map palette is superseded by 0026, and the colour of a marker holding more than one deal type (the brand primary, as 0026 left it) by 0036: chart series 3
+- **Status:** Accepted; the map palette is superseded by 0026, and the colour of a marker holding more than one deal type (the brand primary, as 0026 left it) by 0036: chart series 3; amended by 0041 D22 on 2026-12-22 (note below): a city and a country may stand without coordinates, which then come from a list of cities
 - **Date:** 2026-11-12
 - **Deciders:** repo owner (asked for the map and how it should feel); built in Claude Code
+
+**Note, 2026-12-22 (decision 0041, D22).** A book of the team's own gives a head office as a city and a country, and nobody types a latitude. So the four columns are no longer recorded whole or not at all: a city and a country stand alone, and the coordinates stand together or not at all, never without the two names (migration 0057). A head office without coordinates is looked up, each time it is read, in a list of cities kept in the repository (`packages/validation/src/book/places-list.ts`, 7,890 of them, public domain and CC0 data): still no service and no guess. A city the list does not have, or a name two cities of the country share, is not placed: the table under the map is now "Not on the map", and says of each company which it is. The names of countries come from the same package, no longer from the browser. The synthetic book keeps the coordinates it is made with.
 
 ## Context
 

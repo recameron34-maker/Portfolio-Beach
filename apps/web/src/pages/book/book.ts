@@ -23,6 +23,7 @@ import {
   BOOK_KIND_SPECS,
   bookField,
   bookFieldsOf,
+  countryNameOf,
   countsOf,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
@@ -413,6 +414,8 @@ export function valueText(
     }
     case 'term':
       return labelOf(value);
+    case 'country':
+      return countryNameOf(value);
     case 'flag':
       return value === 'true' ? 'Yes' : value === 'false' ? 'No' : value;
     case 'text':
@@ -475,7 +478,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   vehicle: ['vehicleType', 'vintage', 'termEnd'],
   sponsor: ['tier', 'geography'],
   fund: ['sponsor', 'vintage', 'strategy', 'managementFee', 'termEnd'],
-  company: ['sector', 'geography'],
+  company: ['sector', 'geography', 'headOfficeCity'],
   client: [],
   client_commitment: ['committed', 'commitmentDate'],
   contact: ['title', 'sponsor', 'email'],

@@ -52,7 +52,6 @@ function cellOf(field: BookField, value: string | null): StyledCell {
  * nothing under them, so its columns are the same ones.
  */
 const LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  company: ['Head office city', 'Head office country'],
   fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
   deal: ['Stage'],
 };
@@ -67,7 +66,7 @@ function widthOf(field: BookField): number {
       ? 30
       : LONG_TEXTS.has(field.key)
         ? 50
-        : field.type === 'text' || field.type === 'term'
+        : field.type === 'text' || field.type === 'term' || field.type === 'country'
           ? 24
           : NARROWEST;
   return Math.max(holds, headingWidth(field.label));

@@ -31,6 +31,8 @@ export type BookFieldType =
   | 'quarter_end'
   /** A three-letter currency code. */
   | 'currency'
+  /** A country's two-letter code. */
+  | 'country'
   | 'flag'
   /** One value of a list in core.taxonomy_term. */
   | 'term'
@@ -405,6 +407,13 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
       { key: 'description', label: 'Description', type: 'text' },
       { key: 'alsoKnownAs', label: 'Also known as', type: 'text', help: 'Another name files use.' },
+      {
+        key: 'headOfficeCity',
+        label: 'Head office city',
+        type: 'text',
+        help: 'Its city on the map. Where a country has two of the name, add the region: Columbus, Ohio.',
+      },
+      { key: 'headOfficeCountry', label: 'Head office country', type: 'country' },
     ],
   },
   client: {
