@@ -56,9 +56,12 @@ const PART = MB;
 /** A compressed book. A made-up one of 60 positions is 0.2 MB. */
 export const BOOK_LIMIT = 40 * MB;
 export const FILE_LIMIT = 25 * MB;
-/** The store holds 1 GB on the host's free plan; the shelf stays well inside it. */
+/**
+ * The store holds 1 GB on the host's free plan, and once that is full nobody can sign in either.
+ * The shelf stays inside it even when each of the versions it always keeps is of the largest size.
+ */
 export const BOOKS_BUDGET = 300 * MB;
-export const FILES_BUDGET = 600 * MB;
+export const FILES_BUDGET = 450 * MB;
 /** The versions kept: the last ones and the last of each day, and never fewer than ALWAYS. */
 export const KEEP_LAST = 50;
 export const KEEP_DAYS = 90;

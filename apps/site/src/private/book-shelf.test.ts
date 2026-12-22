@@ -8,6 +8,7 @@ import {
   BOOK_HEADER,
   BOOK_LIMIT,
   BookShelf,
+  FILES_BUDGET,
   KEEP_ALWAYS,
   KEEP_LAST,
   NOTE_HEADER,
@@ -295,6 +296,13 @@ describe('the versions kept', () => {
     expect(kept).toHaveLength(KEEP_ALWAYS);
     expect(kept.slice(0, 5)).toEqual(all.slice(0, 5));
     expect(new Set(kept.slice(5).map((saved) => Math.floor(saved.at / DAY))).size).toBe(5);
+  });
+
+  it('leaves room in the store whatever the team saves', () => {
+    // Past the free plan's gigabyte every write fails, a sign-in included. One version more than
+    // are kept is there while it is saved; the team book beside it has two copies of 8 MB.
+    const most = Math.max(BOOKS_BUDGET, KEEP_ALWAYS * BOOK_LIMIT) + BOOK_LIMIT + FILES_BUDGET;
+    expect(most + 2 * 8 * 1024 * 1024).toBeLessThan(0.97e9);
   });
 
   it('removes the others from the store, body and all', () => {
