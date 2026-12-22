@@ -9,6 +9,7 @@ import {
   sheetsFor,
   tableKeys,
 } from './portal/tables.mjs';
+import { compareRegisters, made, outcome } from './portal/audit.mjs';
 import { approvedFlow, positionFlows, inputIssues } from './portal/coverage.mjs';
 import { inputs } from './portal/inputs.mjs';
 import { TeamBook } from './team/store.mjs';
@@ -122,6 +123,36 @@ test('the input map lists every register and the guide covers the schedule and c
   assert.equal(rows.filter((r) => r[1] === 'Holdings').length, 14);
   assert.equal(rows.filter((r) => r[1] === 'Control totals').length, 5);
   assert.equal(new Set(rows.map((r) => r[1] + '|' + r[2])).size, rows.length);
+});
+
+test('what the application gains stops nobody, and a column that is gone from it does', () => {
+  const tables = Object.fromEntries(
+    made.map((key) => [
+      key,
+      { source: catalog[key].source, columns: catalog[key].fields.map(([name]) => name) },
+    ]),
+  );
+  const modules = [...new Set(inputs.map(([module]) => module))];
+  assert.deepEqual(compareRegisters(tables, modules), { mapped: 601, added: [], missing: [] });
+
+  const grown = { ...tables, exampleRate: { source: 'core.example_rate', columns: ['id'] } };
+  grown.vehicle = { ...tables.vehicle, columns: [...tables.vehicle.columns, 'domicile'] };
+  const { added, missing } = compareRegisters(grown, [...modules, 'M99']);
+  assert.deepEqual(missing, []);
+  assert.deepEqual(added.toSorted(), [
+    'core.vehicle.domicile',
+    'the module M99',
+    'the table core.example_rate',
+  ]);
+  const said = outcome({ mapped: 601, added, missing });
+  assert.match(said, /That needs nothing/);
+  assert.match(said, /`fullPortal` in ChatGPT\/hosting\/portal\/audit\.mjs/);
+
+  const { [made[0]]: first, ...others } = tables;
+  others.vehicle = { ...tables.vehicle, columns: tables.vehicle.columns.slice(1) };
+  const less = compareRegisters(others, modules);
+  assert.deepEqual(less.missing.toSorted(), ['core.vehicle.id', 'the table ' + first.source]);
+  assert.match(outcome(less), /Leave catalog\.json as it is/);
 });
 
 test('cash flows use a commitment when the investment is absent and never count a row twice', () => {

@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FluentProvider } from '@fluentui/react-components';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createRouter,
   createRootRoute,
@@ -13,13 +12,13 @@ import {
   useNavigate,
 } from '@tanstack/react-router';
 import '../../../apps/web/src/styles.css';
-import { PortfolioPage } from '../../../apps/web/src/pages/Portfolio.tsx';
 import { createTheme, cssVariables } from '../../../apps/web/src/app/theme.ts';
 import { PageHeader, TabNav, SectionHeader, Badge } from '../../../apps/web/src/components/ui.tsx';
 import { Stamp } from '../../../apps/web/src/components/marks/Stamp.tsx';
-import { NAV_GROUPS, PORTFOLIO_TABS } from '../../../apps/web/src/app/nav.ts';
-import { formatDate, formatMoic, irrDisplay } from '../../../apps/web/src/lib/format.ts';
-import { data, initialize, selectSchedule } from './data.mjs';
+import { formatDate, formatMoic, irrDisplay, plural } from '../../../apps/web/src/lib/format.ts';
+import { data, dealTypeWords, initialize, selectSchedule } from './data.mjs';
+import { areas, portfolioTabs } from './menu.mjs';
+import { Positions } from './positions.jsx';
 import {
   identity,
   periods,
@@ -34,10 +33,7 @@ import { catalog, headers } from './tables.mjs';
 import './portal.css';
 
 const base = '/secret/team';
-const nav = [
-  ...NAV_GROUPS.filter((n) => !['Home', 'Admin', 'Assistants'].includes(n.label)),
-  { to: '/data', label: 'Data' },
-];
+const fullPortal = base + '/app/';
 const tables = Object.entries(catalog);
 const published = new URLSearchParams(location.search).get('approved') === '1';
 const fmt = (d) => new Date(d).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
@@ -62,16 +58,18 @@ function Rows({ columns, rows, search = false }) {
     <>
       {search && (
         <div className="pe-actions">
-          <input
-            placeholder="Search these records"
-            aria-label="Search records"
-            value={filter}
-            onChange={(e) => {
-              set(e.target.value);
-              turn(0);
-            }}
-          />
-          <span>{shown.length} records</span>
+          <label>
+            Search these records{' '}
+            <input
+              type="search"
+              value={filter}
+              onChange={(e) => {
+                set(e.target.value);
+                turn(0);
+              }}
+            />
+          </label>
+          <span>{plural(shown.length, 'record')}</span>
         </div>
       )}
       {shown.length ? (
@@ -105,7 +103,7 @@ function Rows({ columns, rows, search = false }) {
           <button disabled={!page} onClick={() => turn(page - 1)}>
             Previous
           </button>
-          {start + 1}–{Math.min(start + 50, shown.length)} of {shown.length}
+          {start + 1} to {Math.min(start + 50, shown.length)} of {shown.length}
           <button disabled={start + 50 >= shown.length} onClick={() => turn(page + 1)}>
             Next
           </button>
@@ -257,6 +255,50 @@ function WorkbookCoverage({ choose }) {
     </section>
   );
 }
+/** On the first page: the full portal is open, what it takes over from here and what stays. */
+function FullPortal({ book }) {
+  const edits = ['owner', 'editor'].includes(book.role);
+  return (
+    <section className="pe-full">
+      <SectionHeader>The full portal is here now</SectionHeader>
+      <p>
+        It has the same sign-in, and it also keeps documents, works out returns and writes reports.{' '}
+        {edits &&
+          'Its page Add files can take over the rows saved here, for you to check and approve. '}
+        What is saved here stays, and nothing is deleted:{' '}
+        {book.role === 'reader'
+          ? 'the approved book and every sheet in it can still be opened on these pages.'
+          : 'the working book, the approved book and every sheet can still be opened on these pages.'}
+      </p>
+      <a className="pe-primary" href={fullPortal}>
+        Open the full portal
+      </a>
+    </section>
+  );
+}
+/** Says when the portal cannot be reached or holds a newer version. Empty while all is well. */
+function Connection() {
+  const state = useSyncExternalStore(watch, () => link);
+  return (
+    <div className="pe-connection" role="status">
+      {state === 'offline' && (
+        <>
+          <span>
+            The portal cannot be reached. This page keeps what it read on {fmt(readAt)}, and tries
+            again by itself.
+          </span>
+          <button onClick={() => void pulse()}>Try again now</button>
+        </>
+      )}
+      {state === 'newer' && (
+        <>
+          <span>A newer version of the book has been saved.</span>
+          <button onClick={() => void refresh()}>Open it</button>
+        </>
+      )}
+    </div>
+  );
+}
 function GettingStarted({ book, approved }) {
   if (approved || !canEdit())
     return (
@@ -375,7 +417,14 @@ function Position({ i }) {
       <Link to="/portfolio">Back to positions</Link>
       <PageHeader
         title={r.name}
-        meta={[r.id, r.vehicle, item.sponsorName, item.dealType, item.sector, item.geography]
+        meta={[
+          r.id,
+          r.vehicle,
+          item.sponsorName,
+          dealTypeWords(item.dealType),
+          item.sector,
+          item.geography,
+        ]
           .filter(Boolean)
           .join(' · ')}
       />
@@ -411,7 +460,7 @@ function Portfolio({ path }) {
     return (
       <>
         <Measures positions={data.selected} />
-        <PortfolioPage />
+        <Positions />
         <p className="pb-meta">
           The grid shows amounts in millions. Invested uses cumulative paid in. IRR requires
           matching dated cash flows with approved status. Check missing inputs in Data. Open a row
@@ -419,7 +468,7 @@ function Portfolio({ path }) {
         </p>
       </>
     );
-  const tab = PORTFOLIO_TABS.find((t) => t.to === path);
+  const tab = portfolioTabs.find((t) => t.to === path);
   if (!tab) return <Position i={Number(path.split('/').pop()) - 1} />;
   const prev = periods(
     data.rows.filter((r) => r.asOf < data.day && r.currency === data.currency),
@@ -443,7 +492,7 @@ function Portfolio({ path }) {
   return (
     <>
       <PageHeader title="Portfolio" meta={tab.label} />
-      <TabNav label="Portfolio" items={PORTFOLIO_TABS} />
+      <TabNav label="Portfolio" items={portfolioTabs} />
       {tab.label === 'Vehicles' ? (
         <Exposure group="vehicle" />
       ) : (
@@ -461,8 +510,8 @@ function View() {
   const [selection, change] = useState('initial');
   const book = data.saved;
   const area =
-    nav.find((n) => path === n.to || path.startsWith(n.to + '/')) ||
-    nav.find((n) => n.label === 'Portfolio');
+    areas.find((n) => path === n.to || path.startsWith(n.to + '/')) ||
+    areas.find((n) => n.label === 'Portfolio');
   const approved = published || book.role === 'reader';
   const dates = periods(data.rows);
   const currencies = (d) =>
@@ -490,7 +539,10 @@ function View() {
           </div>
           <nav aria-label="Private equity" className="pb-nav">
             <div className="pb-nav-group-label">{book.organization} · Private equity</div>
-            {nav.map((n) => (
+            <a href={fullPortal} className="pb-nav-item">
+              The full portal
+            </a>
+            {areas.map((n) => (
               <Link
                 to={n.to}
                 key={n.to}
@@ -530,12 +582,12 @@ function View() {
                 : 'Working draft'}{' '}
           · v{book.version}
         </Badge>
-        <span>
+        <span className="pe-who">
           {book.organization} ·{' '}
           {book.role === 'owner' ? 'PE owner' : book.alias + ' · ' + book.role}
         </span>
         <span className="pe-spacer"></span>
-        <button onClick={() => location.reload()}>Refresh</button>
+        <button onClick={() => void refresh()}>Refresh</button>
         <form
           action={base + '/logout'}
           method="post"
@@ -545,6 +597,8 @@ function View() {
         </form>
       </header>
       <main className="pb-main" id="main" tabIndex={-1}>
+        <Connection />
+        {(!dates.length || path === '/portfolio') && <FullPortal book={book} />}
         <div className="pe-actions pe-summary">
           <span>
             {book.rows.length
@@ -607,7 +661,6 @@ function View() {
                   ))}
                 </select>
               </label>
-              <span id="freshness" role="status"></span>
             </div>
             {area.label === 'Portfolio' ? (
               <Portfolio key={selection + path} path={path} />
@@ -629,23 +682,38 @@ function View() {
 
 const root = document.getElementById('root');
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-pe-lock') : null;
-const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 let locked = false,
   app,
   heartbeat,
-  expiry;
+  expiry,
+  retry,
+  readAt;
+/** 'good', 'offline' or 'newer', and who shows it. */
+let link = 'good';
+const watching = new Set();
+function watch(tell) {
+  watching.add(tell);
+  return () => watching.delete(tell);
+}
+function report(state) {
+  link = state;
+  for (const tell of watching) tell();
+}
+/** Words in place of the page, with what a person can do. */
+function say(words, name, attributes, label) {
+  const next = Object.assign(document.createElement(name), attributes, { textContent: label });
+  root.replaceChildren(words + ' ', next);
+}
+/** Closes the page for good: the sign-in ended, was ended elsewhere, or is another person's. */
 function lock() {
   if (locked) return;
   locked = true;
   clearInterval(heartbeat);
   clearTimeout(expiry);
+  clearTimeout(retry);
   app?.unmount();
-  queries.clear();
   for (const k of Object.keys(data)) delete data[k];
-  const link = document.createElement('a');
-  link.href = base + '/portal';
-  link.textContent = 'Open the portal again';
-  root.replaceChildren('Access interrupted. ', link);
+  say('Your sign-in has ended.', 'a', { href: base + '/portal' }, 'Sign in again');
 }
 if (channel)
   channel.onmessage = (e) => {
@@ -655,32 +723,67 @@ window.addEventListener('pagehide', lock);
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload();
 });
+class SignedOut extends Error {}
+/** An answer of the portal. Only a sign-in that ended is told apart: anything else may pass. */
 async function read(path) {
   const r = await fetch(base + '/' + path, {
     cache: 'no-store',
     redirect: 'error',
     signal: AbortSignal.timeout(20000),
   });
-  if (!r.ok) throw Error('Unable to verify session');
+  if (r.status === 401) throw new SignedOut();
+  if (!r.ok) throw Error('No answer');
   return r.json();
 }
+/** Asks who is signed in and which version is saved. True when the portal answered. */
 async function pulse() {
-  if (locked) return;
+  if (locked) return false;
   try {
     const who = await read('pulse');
-    if (locked || who.id !== data.saved.id || who.role !== data.saved.role) return lock();
-    const message = document.getElementById('freshness');
-    if (message && (published ? who.approved : who.version) !== data.saved.version)
-      message.textContent = 'A newer version is available. Refresh to open it.';
-  } catch {
-    lock();
+    if (locked) return false;
+    if (who.id !== data.saved.id || who.role !== data.saved.role) {
+      lock();
+      return false;
+    }
+    report((published ? who.approved : who.version) === data.saved.version ? 'good' : 'newer');
+    return true;
+  } catch (error) {
+    if (error instanceof SignedOut) lock();
+    else if (!locked) report('offline');
+    return false;
   }
 }
+/** Opens the saved book again, once the portal answers: a reload without it would lose the page. */
+async function refresh() {
+  if (await pulse()) location.reload();
+}
 async function start() {
+  clearTimeout(retry);
+  if (retry) root.textContent = 'Opening the saved portfolio…';
   const started = Date.now();
-  const book = await read(published ? 'published' : 'state');
+  let book;
+  try {
+    book = await read(published ? 'published' : 'state');
+  } catch (error) {
+    if (error instanceof SignedOut) return lock();
+    if (locked) return;
+    say(
+      'The portal cannot be reached. What is saved there is safe. This page tries again by itself.',
+      'button',
+      { type: 'button', onclick: () => void start() },
+      'Try again now',
+    );
+    retry = setTimeout(() => void start(), 10000);
+    return;
+  }
   if (locked) return;
-  initialize(book);
+  readAt = started;
+  try {
+    initialize(book);
+  } catch {
+    say('The saved book cannot be shown on this page.', 'a', { href: base }, 'Open the team book');
+    return;
+  }
   const day = periods(data.rows)[0];
   const currencies = data.rows.filter((r) => r.asOf === day).map((r) => r.currency);
   selectSchedule(day, currencies.includes('USD') ? 'USD' : currencies[0]);
@@ -692,15 +795,14 @@ async function start() {
   app = createRoot(root);
   app.render(
     <FluentProvider theme={createTheme()}>
-      <QueryClientProvider client={queries}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
+      <RouterProvider router={router} />
     </FluentProvider>,
   );
   expiry = setTimeout(lock, Math.max(0, started + book.remaining - Date.now()));
   heartbeat = setInterval(() => void pulse(), 30000);
+  window.addEventListener('online', () => void pulse());
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void pulse();
   });
 }
-void start().catch(lock);
+void start();

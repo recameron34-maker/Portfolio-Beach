@@ -37,6 +37,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: uv sync --project apps/worker-py --frozen
       - run: pnpm typecheck
+      # The private area of the website: its own tests, its registers against the application's
+      # tables, and its committed pages against their sources (needs the compiled packages).
+      - run: pnpm check:area
       - run: pnpm lint
       - run: pnpm --filter @pb/worker-py lint
       - run: pnpm test # unit + db (in-process Postgres, no Docker)
