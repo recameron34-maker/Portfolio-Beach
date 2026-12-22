@@ -219,6 +219,17 @@ for (const width of [1280, 360]) {
       await look(page, 'the commitment a paper lacks, in its form');
       await page.keyboard.press('Escape');
       await expect(lacked).toHaveCount(0);
+      // The last answer takes the line under the buttons away: nothing moves, not even here at the
+      // top of the page, where it cannot be scrolled back.
+      await page.getByRole('button', { name: 'Take them as printed' }).press('Enter');
+      const about = page.getByRole('button', { name: /^Trial Harbor Services in/ });
+      const place = async (): Promise<number> => (await about.boundingBox())?.y ?? Number.NaN;
+      await about.focus();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const before = await place();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+      expect(await place()).toBeCloseTo(before, 0);
       await back();
       await open(FILES.report);
       await page
