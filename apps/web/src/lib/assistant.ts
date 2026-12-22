@@ -209,11 +209,17 @@ export interface QuestionMatch {
   score: number;
 }
 
-/** The fixed question sharing the most word stems with the typed text; ties keep the earlier question; null when none overlap. */
-export function matchQuestion(text: string): QuestionMatch | null {
+/**
+ * The question, of those a page offers, sharing the most word stems with the typed text; ties keep
+ * the earlier question; null when none overlap.
+ */
+export function matchQuestion(
+  text: string,
+  offered: readonly FixedQuestion[] = QUESTIONS,
+): QuestionMatch | null {
   const tokens = tokenize(text);
   let best: QuestionMatch | null = null;
-  for (const question of QUESTIONS) {
+  for (const question of offered) {
     const set = keywordSets.get(question.id);
     const score = set === undefined ? 0 : tokens.filter((t) => set.has(t)).length;
     if (score > 0 && (best === null || score > best.score)) best = { question, score };
