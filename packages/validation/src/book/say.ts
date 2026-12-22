@@ -40,7 +40,9 @@ export const counted = (count: number, one: string, many = `${one}s`): string =>
 
 /** A label as the middle of a sentence has it: "Stated IRR" is "stated IRR", and "EBITDA" stays. */
 export const inSentence = (label: string): string =>
-  label.replace(/\b\p{Lu}(?=\p{Ll})/gu, (letter) => letter.toLowerCase());
+  label === 'As of'
+    ? 'as-of date'
+    : label.replace(/\b\p{Lu}(?=\p{Ll})/gu, (letter) => letter.toLowerCase());
 
 /** An amount with its thousands apart: "5,600,100.00". */
 export function moneyWords(amount: string): string {

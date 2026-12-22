@@ -341,6 +341,17 @@ describe('rows with several dates', () => {
     ['Sample Beach Credit III', 'Private credit vehicle', '2023', 'EUR', '', ''],
   ];
 
+  it('are values where some give only the year', () => {
+    const grid = gridOf('Funds', [
+      ['Fund', 'Vintage', 'Final close', 'Term end'],
+      ['Example Growth Partners III', '2019', '2020-06-30', '2030-06-30'],
+      ['Example Growth Partners IV', '2021', '2022', '2032'],
+      ['Example Growth Partners V', '2022', '2023', '2033'],
+    ]);
+    expect(headerOf(grid)).toEqual([1, 1]);
+    expect(tablesOf(grid)).toHaveLength(1);
+  });
+
   it('are no second line of the headings and no headings of their own', () => {
     for (const count of [1, 2, 3])
       for (const under of [[], [[], ['Total', '', '', '', '', '']]]) {
@@ -362,10 +373,118 @@ describe('rows with several dates', () => {
     expect(headerOf(gridOf('Quarters', [['', '', 'Revenue', ''], quarters, figures]))).toEqual([
       1, 2,
     ]);
+    // A date under a word of its own beside them takes nothing away.
+    const reviewed = ['Company', 'NAV Q2 2026', 'NAV Q3 2026', 'Next review Q4 2026'];
+    const first = ['Trial Cedar', '120', '125', '2026-10-15'];
+    expect(headerOf(gridOf('Quarters', [reviewed, first]))).toEqual([1, 1]);
     // A quarter's name over its last day: either row says it.
     const named = ['Company', '', 'Q2 2026', 'Q3 2026'];
     const days = ['', '', '2026-06-30', '2026-09-30'];
     expect(tablesOf(gridOf('Quarters', [named, days, figures]))[0]?.header).toBe(1);
+  });
+});
+
+describe('amounts that could be years', () => {
+  /** A table with these cells on one of its rows, on every row of it in turn. */
+  const each = (
+    head: string[],
+    rows: string[][],
+    at: number,
+    cells: readonly string[],
+  ): BookGrid[] =>
+    rows.map((_, odd) =>
+      gridOf('Holdings', [
+        head,
+        ...rows.map((row, i) =>
+          i === odd ? [...row.slice(0, at), ...cells, ...row.slice(at + cells.length)] : row,
+        ),
+      ]),
+    );
+
+  it('are figures of their row, beside a date or beside each other', () => {
+    // A company held at 2,000 thousand: neither a date nor another amount beside it makes 2000 a year.
+    const history = [
+      ['Trial Cedar', '2015-03-31', '510'],
+      ['Trial Cedar', '2015-06-30', '520'],
+      ['Trial Birch', '2015-06-30', '830'],
+      ['Trial Birch', '2015-09-30', '840'],
+    ];
+    const schedule = [
+      ['Trial Cedar', 'Sample Beach I', '3250', '4700'],
+      ['Trial Birch', 'Sample Beach I', '1000', '900'],
+      ['Trial Elm', 'Sample Beach I', '400', '450'],
+      ['Trial Oak', 'Sample Beach I', '700', '800'],
+    ];
+    for (const grid of [
+      ...each(['Company', 'Date', 'Fair value'], history, 2, ['2000']),
+      ...each(['Company', 'Date', 'Fair value'], history, 2, ['2015']),
+      ...each(HEAD, schedule, 2, ['1950', '2010']),
+      ...each(HEAD, schedule, 2, ['2000', '2000']),
+      ...each(HEAD, schedule, 2, ['2019', '2020']),
+      ...each(HEAD, schedule, 2, ['2026', '2025']),
+      ...each(['Company', 'Cost', 'Fair value'], history, 1, ['2050', '1975']),
+      gridOf('Holdings', [
+        ['Company', 'Cost', 'Fair value'],
+        ['Sample Beach I'],
+        ['Trial Cedar', '2024', '2025'],
+        ['Trial Birch', '1000', '900'],
+        [],
+        ['Sample Beach II'],
+        ['Trial Elm', '2025', '2024'],
+        ['Trial Oak', '2024', '2026'],
+        ['Trial Ash', '400', '450'],
+      ]),
+    ]) {
+      expect(headerOf(grid), JSON.stringify(grid.rows)).toEqual([1, 1]);
+      expect(tablesOf(grid), JSON.stringify(grid.rows)).toHaveLength(1);
+    }
+    // Under a title of its own, a row of years without a name before them heads another table.
+    const second = gridOf('Holdings', [
+      ['Company', 'Cost', 'Fair value'],
+      ['Trial Cedar', '3250', '4700'],
+      [],
+      ['Trial Cedar, revenue'],
+      ['', '2024', '2025'],
+      ['Revenue', '120', '125'],
+    ]);
+    expect(tablesOf(second).map(({ header }) => header + 1)).toEqual([1, 5]);
+  });
+
+  it('are figures under a row of years', () => {
+    const years = ['', '2024', '2025', '2026'];
+    const [revenue, ebitda] = [
+      ['Revenue', '1950', '2010', '2050'],
+      ['EBITDA', '300', '310', '320'],
+    ];
+    for (const rows of [
+      [years, revenue],
+      [years, revenue, ebitda],
+      [years, ebitda, revenue],
+      [years, ebitda, revenue, ebitda],
+      [years, ebitda, ['Revenue', '2012', '1974', '2013'], ebitda],
+      [['Company', 'Q1 2026', 'Q2 2026', 'Q3 2026'], ['Revenue', '1997', '1996', '1998'], ebitda],
+      [['Company', 'Q1 2026', 'Q2 2026', 'Q3 2026'], ebitda, ['Revenue', '2032', '2033', '2034']],
+    ]) {
+      const grid = gridOf('Trial Cedar', rows);
+      expect(headerOf(grid), JSON.stringify(rows)).toEqual([1, 1]);
+      expect(tablesOf(grid), JSON.stringify(rows)).toHaveLength(1);
+    }
+    // Years that run on are headings wherever they stand, latest first or two apart.
+    for (const heads of [
+      ['', '2026', '2025', '2024'],
+      ['', '2020', '2022', '2024'],
+      ['Company', '2025', 'Q1 2026', 'Q2 2026'],
+    ])
+      expect(headerOf(gridOf('Trial Cedar', [heads, ebitda])), heads.join()).toEqual([1, 1]);
+    // One word over two years is a heading on two rows; a word over each of them is not.
+    const grouped = ['Company', 'Revenue', '', 'EBITDA', ''];
+    const under = ['', '2024', '2025', '2024', '2025'];
+    const row = ['Trial Cedar', '120', '125', '30', '31'];
+    expect(headerOf(gridOf('Figures', [grouped, under, row]))).toEqual([1, 2]);
+    const twice = ['Company', 'Revenue', 'Revenue'];
+    expect(headerOf(gridOf('Figures', [twice, ['', '2024', '2025'], row.slice(0, 3)]))).toEqual([
+      1, 2,
+    ]);
   });
 });
 

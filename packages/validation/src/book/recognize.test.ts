@@ -337,6 +337,17 @@ const CASES: Case[] = [
     'Fund|Date|Called|Distributed|Fees|Net cash flow',
     'Example Growth III|2026-01-02|100000||5000|-105000',
   ],
+  // Nothing falls from one date to the next, but a row of totals would have them all.
+  [
+    'cash_flow',
+    'sure',
+    'Sheet1',
+    'Fund|Date|Contributions|Distributions',
+    'Example Growth III|2020-01-15|191000|',
+    'Example Growth III|2021-02-15||209200',
+    'Example Growth III|2022-03-15|197400|-',
+    'Example Growth III|2023-04-15||209200',
+  ],
   [
     'cash_flow',
     'likely',
@@ -561,6 +572,119 @@ describe('which column is what', () => {
       ),
     );
     expect(reading(many)).toMatchObject({ Date: 'entryDate' });
+  });
+
+  it('takes the days of a history for the days of its figures', () => {
+    const dated = (name: string, headings: string, ...rows: string[]): Recognition =>
+      seen(table(name, headings, ...rows));
+    // The quarters come back for every company, and so do the last working days of them.
+    for (const days of [
+      ['2026-03-31', '2026-06-30'],
+      ['2026-03-30', '2026-06-29'],
+      ['3/31/2026', '6/30/2026'],
+      ['2026-02-12', '2026-05-14'],
+    ]) {
+      const found = dated(
+        'Holdings',
+        'Company|Vehicle|Date|Cost|Value',
+        ...days.flatMap((day) => [
+          `Trial Cedar|Sample Beach I|${day}|1000000|2000000`,
+          `Trial Birch|Sample Beach I|${day}|1000000|2000000`,
+        ]),
+      );
+      expect(found.kind, days.join()).toBe('holding');
+      expect(reading(found), days.join()).toMatchObject({ Date: 'asOf' });
+    }
+    // One company by quarter, its name written once.
+    const alone = dated(
+      'Holdings',
+      'Company|Date|Cost|Value',
+      'Trial Cedar|2026-03-31|1000000|2000000',
+      '|2026-06-30|1000000|2100000',
+      '|2026-09-30|1000000|2200000',
+    );
+    expect(reading(alone)).toMatchObject({ Date: 'asOf' });
+    // Two reported for September and one is still at June.
+    const late = dated(
+      'Holdings',
+      'Company|Vehicle|Date|Cost|Value',
+      'Trial Cedar|V|2026-09-30|1000000|2000000',
+      'Trial Birch|V|2026-06-30|1000000|2000000',
+      'Trial Elm|V|2026-09-30|1000000|2000000',
+    );
+    expect(reading(late)).toMatchObject({ Date: 'asOf' });
+  });
+
+  it('takes days of their own for the days invested, whatever comes back', () => {
+    for (const [why, ...rows] of [
+      [
+        'bought again',
+        'Trial Cedar|Sample Beach I|2021-02-16|1000000|2000000',
+        'Trial Cedar|Sample Beach I|2022-07-08|500000|600000',
+        'Trial Birch|Sample Beach I|2020-11-03|1000000|2000000',
+      ],
+      [
+        'bought twice by two vehicles on the same days',
+        'Trial Cedar|Sample Beach I|2021-02-16|1000000|2000000',
+        'Trial Cedar|Sample Beach II|2021-02-16|1000000|2000000',
+        'Trial Cedar|Sample Beach I|2022-07-08|500000|600000',
+        'Trial Cedar|Sample Beach II|2022-07-08|500000|600000',
+      ],
+      [
+        'bought at ends of quarters over the years, two of them together',
+        'Trial Cedar|Sample Beach I|2019-06-30|1000000|2000000',
+        'Trial Birch|Sample Beach I|2019-06-30|1000000|2000000',
+        'Trial Elm|Sample Beach I|2022-12-31|1000000|2000000',
+        'Trial Oak|Sample Beach I|2024-03-31|1000000|2000000',
+      ],
+    ] as const) {
+      const found = seen(table('Holdings', 'Company|Vehicle|Date|Cost|Value', ...rows));
+      expect(reading(found), why).toMatchObject({ Date: 'entryDate' });
+    }
+  });
+
+  it('tells the days of commitments from the quarters of an account the same way', () => {
+    const headings = 'Fund|Vehicle|Date|Commitment|Paid in|NAV';
+    const line = (fund: string, day: string): string =>
+      `Example Growth ${fund}|Sample Beach Primary|${day}|25000000|20000000|30000000`;
+    const signed = seen(
+      table('Sheet1', headings, line('III', '2019-05-14'), line('IV', '2021-11-03')),
+    );
+    expect(signed.kind).toBe('commitment');
+    expect(reading(signed)).toMatchObject({ Date: 'commitmentDate' });
+    const listed = seen(
+      table('Sheet1', headings, line('III', '2026-09-30'), line('IV', '2026-09-30')),
+    );
+    expect(listed.kind).toBe('commitment');
+    expect(reading(listed)).toMatchObject({ Date: 'asOf' });
+    const byQuarter = seen(
+      table(
+        'Sheet1',
+        headings,
+        ...['2026-03-31', '2026-06-30'].flatMap((day) => [line('III', day), line('IV', day)]),
+      ),
+    );
+    expect(byQuarter.kind).toBe('statement');
+    expect(reading(byQuarter)).toMatchObject({ Date: 'asOf' });
+  });
+
+  it('takes a value at several dates for a history of values, whatever the days', () => {
+    for (const [first, second] of [
+      ['2026-03-31', '2026-06-30'],
+      ['2024-02-16', '2025-08-01'],
+    ] as const) {
+      const found = seen(
+        table(
+          'Sheet1',
+          'Company|Date|Fair value',
+          `Trial Cedar|${first}|4500000`,
+          `Trial Cedar|${second}|4700000`,
+          `Trial Birch|${first}|1000000`,
+        ),
+      );
+      expect(found.kind, first).toBe('mark');
+      expect(reading(found), first).toMatchObject({ Date: 'asOf', 'Fair value': 'value' });
+    }
   });
 
   it('keeps one of two columns for a figure: net over gross, the book\u2019s currency over another', () => {

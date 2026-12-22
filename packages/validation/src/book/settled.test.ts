@@ -237,6 +237,24 @@ describe('a capital account over several dates', () => {
     expect(codesOf(chosen)).not.toContain('to_date');
   });
 
+  it('takes amounts that are never beside each other for what moved', () => {
+    const reading = readSheets(
+      gridOf('Capital accounts', [
+        ['Fund', 'As of', 'Contributions', 'Distributions', 'NAV'],
+        ['Example Growth Partners III', '2026-03-31', '5000000', '', '9000000'],
+        ['Example Growth Partners III', '2026-06-30', '', '2000000', '7500000'],
+        ['Example Growth Partners III', '2026-09-30', '6000000', '', '13500000'],
+      ]),
+    );
+    expect(columnLines(sheetOf(reading)).slice(2, 4)).toEqual([
+      'C Contributions: contributionsInPeriod',
+      'D Distributions: distributionsInPeriod',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note C1: "Contributions" and "Distributions" are read as what moved in each period: no row gives more than one of them, and a row of totals to date gives them all.',
+    );
+  });
+
   it('says nothing of it for one date', () => {
     const reading = readSheets(account('5000000'));
     expect(columnLines(sheetOf(reading))[2]).toBe('C Contributions: paidIn');
