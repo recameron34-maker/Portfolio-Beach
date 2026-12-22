@@ -522,26 +522,29 @@ describe('rates close together', () => {
     expect(value!.minus('0.8452').abs().toNumber()).toBeLessThan(1e-12);
   });
   it('are what a look at every rate would find', () => {
-    // Around 10%, to seven places, and never on a rate looked at (9.81%, 9.91% and so on).
-    const near = fc.integer({ min: 980_001, max: 1_019_999 }).filter((n) => n % 10_000 !== 1_000);
+    // Rates to seven places around 10%, about every other one among those looked at.
+    const looked = [971_000, 981_000, 991_000, 1_001_000, 1_011_000, 1_021_000];
+    const near = fc.oneof(
+      fc.constantFrom(...looked.slice(1, -1)),
+      fc.integer({ min: 980_001, max: 1_019_999 }),
+    );
     const rate = (n: number): string => `${n}e-7`;
-    const step = (n: number): number => Math.floor((n - 1_000) / 10_000);
     const seen = [0, 0, 0];
     fc.assert(
       fc.property(
         fc.constantFrom(1, 7, 30, 91, 365),
         fc.uniqueArray(near, { minLength: 1, maxLength: 4 }),
-        (apart, all) => {
-          // Between two rates looked at, an odd number of them turns the sign and an even one hides.
-          const turning = all.filter(
-            (n) => all.filter((m) => step(m) === step(n)).length % 2 === 1,
-          );
-          const steps = new Set(turning.map(step)).size;
-          seen[Math.min(steps, 2)]! += 1;
-          const { value, reason } = xirr(meeting(apart, all.map(rate)));
-          expect(reason).toBe(steps === 0 ? 'no_root' : steps === 1 ? undefined : 'multiple_irr');
+        (apart, roots) => {
+          // The sign turns at each of them, and a rate looked at that is one of them has none.
+          const signs = looked
+            .filter((at) => !roots.includes(at))
+            .map((at) => roots.filter((root) => root < at).length % 2);
+          const turns = signs.filter((sign, i) => i > 0 && sign !== signs[i - 1]).length;
+          seen[Math.min(turns, 2)]! += 1;
+          const { value, reason } = xirr(meeting(apart, roots.map(rate)));
+          expect(reason).toBe(turns === 0 ? 'no_root' : turns === 1 ? undefined : 'multiple_irr');
           if (value === null) return;
-          const off = turning.map((n) => value.minus(rate(n)).abs().toNumber());
+          const off = roots.map((root) => value.minus(rate(root)).abs().toNumber());
           expect(Math.min(...off)).toBeLessThan(1e-12);
         },
       ),
