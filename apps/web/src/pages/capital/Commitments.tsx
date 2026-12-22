@@ -27,10 +27,10 @@ import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/fo
 import { noMarkTitle } from '../../lib/labels.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { distinctNames, isOverCalled, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
-import { AddFilesLine } from '../book/AddFilesLine.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
 /** Unfunded, with the over-called word on the figure's line when called beyond the commitment. */
@@ -244,6 +244,17 @@ export function CommitmentsPage(): ReactNode {
   const t = list.totals;
   const vehicles = distinctNames(list.items.map((r) => r.vehicleName));
   const rows = vehicle === '' ? list.items : list.items.filter((r) => r.vehicleName === vehicle);
+  // A commitment with no recorded cash flow counts in Committed only. Each tile that leaves one
+  // out says how many it covers (a count of rows, never a sum), so Committed less Called is not
+  // read as Unfunded.
+  const all = list.items.length;
+  const basis = (hint: string, field: 'called' | 'distributed' | 'unfunded'): string => {
+    const known = list.items.filter((r) => r[field] !== null).length;
+    return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
+  };
+  const noFlow = list.items.filter(
+    (r) => r.called === null && r.distributed === null && r.unfunded === null,
+  ).length;
   const header = (
     <>
       <PageHeader
@@ -257,7 +268,7 @@ export function CommitmentsPage(): ReactNode {
       <RecordResult log={log} />
     </>
   );
-  if (list.items.length === 0)
+  if (all === 0)
     return (
       <>
         {header}
@@ -270,17 +281,6 @@ export function CommitmentsPage(): ReactNode {
         </Card>
       </>
     );
-  // A commitment with no recorded cash flow counts in Committed only. Each tile that leaves one
-  // out says how many it covers (a count of rows, never a sum), so Committed less Called is not
-  // read as Unfunded.
-  const all = list.items.length;
-  const basis = (hint: string, field: 'called' | 'distributed' | 'unfunded'): string => {
-    const known = list.items.filter((r) => r[field] !== null).length;
-    return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
-  };
-  const noFlow = list.items.filter(
-    (r) => r.called === null && r.distributed === null && r.unfunded === null,
-  ).length;
   return (
     <>
       {header}
