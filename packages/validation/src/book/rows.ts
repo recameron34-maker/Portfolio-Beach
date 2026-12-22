@@ -11,6 +11,7 @@ import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { inSentence, spans } from './say.js';
 import { IDENTITY, fieldsOfSections, isHowFar, sectionName } from './sections.js';
+import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow } from './sections.js';
 import { cellAt, mergedRanges, rowAt } from './table.js';
 import type { GridTable } from './table.js';
@@ -223,6 +224,11 @@ class Sorter {
   /** Rows of cash and other assets, which a total can have added in, and how many the last total closed. */
   private readonly beside: number[] = [];
   private besideSince = 0;
+  /** The column that says which security a row is, beside the companies or among them. */
+  private readonly security: number | null;
+  private readonly mixed: number | null;
+  /** The company of the last row that names one, for the securities on the rows under it. */
+  private company: SectionFact | null = null;
 
   constructor(private readonly input: SortInput) {
     const { table, columns, uses, kind } = input;
@@ -244,6 +250,10 @@ class Sorter {
       mergedRanges(table.grid).flatMap(({ top, bottom }) => range(top + 1, bottom + 1)),
     );
     this.sums = this.money.map(() => [ZERO]);
+    const at = (part: ColumnUse['part']): number | null =>
+      uses.find((use) => use.part === part)?.column.index ?? null;
+    this.security = at('own');
+    this.mixed = at('mixed');
   }
 
   private cell(row: number, column: number): BookCell | undefined {
@@ -253,7 +263,7 @@ class Sorter {
   private textOf(row: number, column: number): string {
     return this.cell(row, column)?.text.trim().replace(/\s+/g, ' ') ?? '';
   }
-  private says(row: number, { index }: ReadColumn): boolean {
+  private says(row: number, { index }: Pick<ReadColumn, 'index'>): boolean {
     const cell = this.cell(row, index);
     return cell !== undefined && !(cell.kind === 'text' && isGap(cell.text));
   }
@@ -363,9 +373,12 @@ class Sorter {
       if (sort.is === 'skip') {
         this.skip(row, sort.reason);
         if (sort.reason === REASONS.notInvested) this.beside.push(row);
+        // The securities under a company are its own when the row of the company is left out.
+        if (sort.reason === REASONS.leftOut) this.headingsOver(row, open);
         continue;
       }
       if (sort.is === 'total' && this.takeTotal(row, sort, since)) {
+        this.company = null;
         this.besideSince = this.beside.length;
         const named = open.findIndex(
           ({ text }) => normalizeName(text) === normalizeName(sort.rest),
@@ -384,6 +397,7 @@ class Sorter {
         else if (section.reason !== REASONS.note && section.reason !== REASONS.howFar)
           this.out.unnamed.push({ row: rowAt(table, row), text: section.text });
         if (section.reason !== REASONS.note) {
+          this.company = null;
           since = this.out.records.length;
           opened = true;
         }
@@ -396,9 +410,25 @@ class Sorter {
         since = this.out.records.length;
         continue;
       }
-      this.keep(row, open, carried.get(row) ?? NOTHING_CARRIED);
+      this.keep(row, this.headingsOver(row, open), carried.get(row) ?? NOTHING_CARRIED);
     }
     return this.out;
+  }
+
+  /** The headings over a row, with the company of a security that stands under a row of it. */
+  private headingsOver(row: number, open: readonly SectionFact[]): readonly SectionFact[] {
+    if (this.mixed === null) return open;
+    const text = this.textOf(row, this.mixed);
+    if (isSecurity(text)) {
+      const { company } = this;
+      return company === null
+        ? open
+        : [...open.filter(({ field }) => field !== 'company'), company];
+    }
+    const cell = cellAt(this.input.table, row, this.mixed);
+    const name = withoutSecurity(text)?.name ?? text;
+    this.company = text === '' ? null : { field: 'company', text: name, cell };
+    return open;
   }
 
   private keep(row: number, sections: readonly SectionFact[], carried: RecordRow['carried']): void {
@@ -560,7 +590,8 @@ class Sorter {
       const under = name === undefined ? '' : (this.cell(next, name.index)?.text ?? '');
       headings.unshift({ index: row, text, cell, under });
     }
-    const gives = (field: string): boolean => columns.some((column) => column.field.key === field);
+    const gives = (field: string): boolean =>
+      columns.some(({ field: { key }, index }) => key === field && index !== this.mixed);
     const fields = fieldsOfSections(headings, { ...this.input, gives });
     headings.forEach(({ index, text, cell }, i) => {
       const field = fields[i] ?? null;
@@ -637,10 +668,16 @@ class Sorter {
     if (this.input.plain) return carried;
 
     const names = this.input.columns.filter(
-      ({ field }) => field.type === 'name' || field.required === true,
+      ({ field }) => !isMoney(field) && (field.type === 'name' || field.required === true),
+    );
+    const isFilled = (row: number, { index }: ReadColumn): boolean =>
+      this.cell(row, index) !== undefined || carried.get(row)?.has(index) === true;
+    const securities = this.carrySecurities(sorts, records, names, isFilled, put);
+    const rows = sorts.flatMap(({ row }) =>
+      records.has(row) && !securities.has(row) ? [row] : [],
     );
     for (const column of names) {
-      const how = isMoney(column.field) ? null : this.isWrittenOnce(column, sorts, records);
+      const how = this.isWrittenOnce(column, rows, isFilled);
       if (how === null) continue;
       let from: number | null = null;
       const under: number[] = [];
@@ -671,6 +708,41 @@ class Sorter {
       });
     }
     return carried;
+  }
+
+  /** The rows of further securities of a company, which leave blank what its first row says. */
+  private carrySecurities(
+    sorts: readonly { row: number; sort: Sort }[],
+    records: ReadonlySet<number>,
+    names: readonly ReadColumn[],
+    isFilled: (row: number, column: ReadColumn) => boolean,
+    put: (row: number, column: number, from: number) => void,
+  ): ReadonlySet<number> {
+    const { security } = this;
+    const company = names.find(({ field }) => field.key === 'company');
+    const under = new Set<number>();
+    if (security === null || company === undefined) return under;
+    let from: number | null = null;
+    let blank = 0;
+    for (const { row, sort } of sorts) {
+      if (!records.has(row)) {
+        if (sort.is !== 'skip') from = null;
+      } else if (this.cell(row, company.index) !== undefined) from = row;
+      else if (from !== null && this.says(row, { index: security })) {
+        if (!isFilled(row, company)) blank += 1;
+        for (const { index } of names) put(row, index, from);
+        under.add(row);
+      }
+    }
+    if (blank > 0)
+      this.out.findings.push({
+        code: 'carried_down',
+        severity: 'note',
+        message: `Column ${company.letter} gives a company once over its securities: a blank cell is read as the one above it.`,
+        field: 'company',
+        cell: null,
+      });
+    return under;
   }
 
   /** Whether a field names what a row is of, or the day it is of. */
@@ -714,15 +786,14 @@ class Sorter {
    */
   private isWrittenOnce(
     column: ReadColumn,
-    sorts: readonly { row: number; sort: Sort }[],
-    records: ReadonlySet<number>,
+    rows: readonly number[],
+    isFilled: (row: number, column: ReadColumn) => boolean,
   ): 'mostly' | 'seldom' | null {
-    const rows = sorts.flatMap(({ row }) => (records.has(row) ? [row] : []));
     const tell = this.input.columns.filter(
       (other) =>
         other !== column &&
         this.tellsRowsApart(other.field) &&
-        rows.every((row) => this.cell(row, other.index) !== undefined),
+        rows.every((row) => isFilled(row, other)),
     );
     if (tell.length === 0 || tell.some(({ index }) => index < column.index)) return null;
     if (this.cell(rows[0] ?? -1, column.index) === undefined) return null;

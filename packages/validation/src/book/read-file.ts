@@ -18,6 +18,7 @@ import type { Recognition, SheetContext } from './recognize.js';
 import { counted, say } from './say.js';
 import { factsAround, NO_FACTS, titlesOf } from './sheet-facts.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
+import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
@@ -186,7 +187,8 @@ function recognizeDraft(draft: Draft, context: SheetContext, names: FileNames): 
   const byFigure = recognizeByFigure(table, context, names);
   draft.turned = byFigure?.turned ?? null;
   draft.recognition =
-    byFigure?.recognition ?? recognizeWide(table, context) ?? recognize(table, context);
+    byFigure?.recognition ??
+    withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
 }
 
 /**

@@ -58,6 +58,8 @@ export interface ColumnUse {
   stands?: (id: string) => string | null;
   /** What it would be read as if another column did not give that already. */
   second?: { field: string; strength: Strength };
+  /** It says which security a row is; 'mixed' when it does so among the names of the companies. */
+  part?: 'own' | 'mixed';
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
