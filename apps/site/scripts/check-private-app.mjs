@@ -4,8 +4,10 @@
 // who may only read signs in and finds nothing to change. Every page of the menu is looked at on a
 // screen and on a phone, and so are the pages and the rows of the portal that came before.
 //   pnpm --filter @pb/site build:site-only
-//   node apps/site/scripts/check-private-app.mjs [the folder of the built site]
-// Nothing outside this machine is asked, and nothing is kept after it.
+//   node apps/site/scripts/check-private-app.mjs [--in=webkit] [the folder of the built site]
+// `--in` names another engine than Chromium: `webkit` is Safari's, `firefox` its own. There the
+// full portal is walked, which is the one people are sent to. Nothing outside this machine is
+// asked, and nothing is kept after it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { areas, portfolioTabs } from '../../../ChatGPT/hosting/portal/menu.mjs';
@@ -13,8 +15,13 @@ import { writePdf } from '../../../packages/pdf/dist/index.js';
 import { left, page as paper, right } from '../../../packages/statements/dist/test/papers.js';
 import { SENT_SHEETS } from '../../../packages/validation/dist/book/entry-workbook.sent.js';
 import { writeStyledWorkbook } from '../../../packages/xlsx/dist/index.js';
-import { launchChromium } from './lib/browser.mjs';
-import { AREA, browserArguments, startPrivateWorker } from './lib/private-worker.mjs';
+import { ENGINES, launch } from './lib/browser.mjs';
+import { AREA, ORIGIN, startPrivateWorker } from './lib/private-worker.mjs';
+import { wayIn } from './lib/way-in.mjs';
+
+const engine = process.argv.find((word) => word.startsWith('--in='))?.slice(5) ?? 'chromium';
+assert.ok(ENGINES.includes(engine), `no engine is called "${engine}": ${ENGINES.join(', ')}`);
+const dist = process.argv.slice(2).find((word) => !word.startsWith('--'));
 
 const SCREEN = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -129,24 +136,24 @@ const people = [];
 
 /** The site's Worker with an empty store of its own. */
 async function open() {
-  const office = await startPrivateWorker(process.argv[2], { listen: true });
-  offices.push(office);
-  return office;
+  const office = await startPrivateWorker(dist, { listen: true });
+  const way = await wayIn(ORIGIN, office.port);
+  offices.push({ stop: () => Promise.all([way.stop(), office.stop()]) });
+  return { ...office, proxy: way.proxy };
 }
 
 /** One person at one screen: their page, and what the browser had to complain about it. */
 async function sit(office, size, cookie) {
-  // The whole Chromium, which shows a PDF in a tab as a person's browser does.
-  const browser = await launchChromium({
-    channel: 'chromium',
-    args: browserArguments(office.port),
-  });
+  const browser = await launch(engine, { proxy: office.proxy });
   browsers.push(browser);
   const context = await browser.newContext({
     viewport: size,
     ignoreHTTPSErrors: true,
     serviceWorkers: 'block',
-    ...(size === PHONE ? { isMobile: true, hasTouch: true } : {}),
+    // Firefox knows no phone: its page is only as narrow as one.
+    ...(size === PHONE
+      ? { hasTouch: true, ...(engine === 'firefox' ? {} : { isMobile: true }) }
+      : {}),
   });
   if (cookie !== undefined) {
     const [name, value] = cookie.split(/=(.*)/);
@@ -460,11 +467,14 @@ async function fullPortal() {
   await main.getByRole('link', { name: 'Kept among the documents' }).click();
   await main.getByText('Example Pine Partners V, L.P.').waitFor();
   await look(owner, 'The document of the statement');
-  const opened = page.waitForEvent('popup');
-  await main.getByRole('button', { name: 'Open the file' }).click();
-  const tab = await opened;
-  await tab.waitForURL(/^blob:/);
-  await tab.close();
+  // The other engines show no PDF without a screen.
+  if (engine === 'chromium') {
+    const opened = page.waitForEvent('popup');
+    await main.getByRole('button', { name: 'Open the file' }).click();
+    const tab = await opened;
+    await tab.waitForURL(/^blob:/);
+    await tab.close();
+  }
   const saved = page.waitForEvent('download');
   await main.getByRole('button', { name: 'Download' }).click();
   const file = await saved;
@@ -627,7 +637,7 @@ setTimeout(() => {
 let failed;
 try {
   await fullPortal();
-  await earlierPortal();
+  if (engine === 'chromium') await earlierPortal();
 } catch (error) {
   failed = error;
   // Where it stopped, in the words on the screen (everything there is made up), and what the
@@ -646,5 +656,6 @@ try {
 }
 if (failed !== undefined) say(`STOPPED: ${failed.stack}`);
 if (faults.length > 0) say(`${String(faults.length)} faults:\n  ${faults.join('\n  ')}`);
-if (failed === undefined && faults.length === 0) say('private portal: all checks passed');
+if (failed === undefined && faults.length === 0)
+  say(`private portal, in ${engine}: all checks passed`);
 else process.exitCode = 1;
