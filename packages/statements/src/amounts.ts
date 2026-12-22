@@ -428,7 +428,9 @@ const GLUED_SIGN = /(?:\bUS)?[$\u20ac\u00a3]$/;
 function gluedAmount(text: string, word: number, mark: DecimalMark): TailAmount | null {
   for (let at = word + 1; at < text.length; at += 1) {
     const [before = '', first = ''] = [text[at - 1], text[at]];
-    if (!/[\p{L})]/u.test(before) && !(before === '.' && /[$\u20ac\u00a3]/.test(first))) continue;
+    // "Holdings, Inc.57,181,680": the stop is the short form's, but a number's in "No.57,181".
+    const isStop = before === '.' && !/\bno\.$/i.test(text.slice(0, at));
+    if (!/[\p{L})]/u.test(before) && !(isStop && /[$\u20ac\u00a3\d]/.test(first))) continue;
     // "Foods LLC$192,409,720": the capital before the sign is the last of the company's own.
     if (/\p{Lu}/u.test(before) && isLetter(first)) continue;
     const rest = text.slice(at);

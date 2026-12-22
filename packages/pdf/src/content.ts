@@ -54,6 +54,26 @@ export function apply(m: Matrix, x: number, y: number): { x: number; y: number }
   return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
 }
 
+/** Turns clockwise, so that text turned so many degrees the other way reads left to right. */
+export function turnedBack(degrees: number): Matrix {
+  const angle = (degrees * Math.PI) / 180;
+  // A quarter exactly, so that the pieces of a line keep one height.
+  const exact = (value: number): number => (degrees % 90 === 0 ? Math.round(value) : value);
+  const [cos, sin] = [exact(Math.cos(angle)), exact(Math.sin(angle))];
+  return [cos, -sin, sin, cos, 0, 0];
+}
+
+/** A baseline this many degrees from a quarter is a page that lay askew, and counts as the quarter. */
+const ASKEW = 10;
+
+/** How far a matrix turns what is drawn with it, in degrees counter-clockwise, below 360. */
+function turnOf([a, b]: Matrix): number {
+  const degrees = (Math.atan2(b, a) * 180) / Math.PI;
+  const quarter = Math.round(degrees / 90) * 90;
+  const turn = Math.abs(degrees - quarter) <= ASKEW ? quarter : Math.round(degrees);
+  return (turn + 360) % 360;
+}
+
 export interface TextRun {
   /** The start of the baseline, in page units (y up). */
   x: number;
@@ -67,6 +87,11 @@ export interface TextRun {
   text: string;
   /** Present when the font could not decode the run; `text` is then empty, never a guess. */
   undecodable?: true;
+  /**
+   * How far the baseline is turned from left to right, in degrees counter-clockwise: 90 reads up
+   * the page. Absent for text that is not turned, give or take a page that lay askew.
+   */
+  turn?: number;
 }
 
 /** The budget one document's content streams share. */
@@ -339,6 +364,8 @@ class Interpreter {
       text: undecodable ? '' : text,
     };
     if (undecodable) run.undecodable = true;
+    const turn = turnOf(start);
+    if (turn !== 0) run.turn = turn;
     this.context.runs.push(run);
   }
 
@@ -372,15 +399,22 @@ class Interpreter {
     const glyphs = this.context.runs.splice(from);
     const [first] = glyphs;
     if (first === undefined || text === '') return;
-    const line = glyphs.filter(({ y }) => y === first.y);
-    const x = Math.min(...line.map((run) => run.x));
+    // Along the line they stand on, whichever way it runs.
+    const back = turnedBack(first.turn ?? 0);
+    const placed = glyphs.map((glyph) => ({ glyph, ...apply(back, glyph.x, glyph.y) }));
+    const line = placed
+      .filter(({ y }) => Math.abs(y - (placed[0]?.y ?? y)) <= first.size / 100)
+      .toSorted((a, b) => a.x - b.x);
+    const start = line[0] ?? { glyph: first, x: first.x };
+    const { size, font, turn } = first;
     const run: TextRun = {
-      x,
-      y: first.y,
-      width: Math.max(...line.map((each) => each.x + each.width)) - x,
-      size: first.size,
-      font: first.font,
+      x: start.glyph.x,
+      y: start.glyph.y,
+      width: Math.max(...line.map(({ glyph, x }) => x + glyph.width)) - start.x,
+      size,
+      font,
       text,
+      ...(turn === undefined ? {} : { turn }),
     };
     const shown = digitsOf(glyphs.map((each) => each.text).join(''));
     const stated = digitsOf(text);

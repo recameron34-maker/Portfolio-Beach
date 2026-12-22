@@ -37,6 +37,8 @@ export interface Paper {
   lines: PaperLine[];
   /** Pages with no text on them: scans. */
   blankPages: number[];
+  /** Pages with amounts in text that runs another way than the rest: no line of the paper. */
+  sideways?: number[];
 }
 
 /** A gap wider than this many font sizes parts two cells; a space inside a sentence is about a quarter. */
@@ -56,11 +58,24 @@ export function paperOfPdf(pdf: PdfDocument): Paper {
     if (read.length === 0) blankPages.push(page.number);
     lines.push(...read);
   }
-  return { pages: pdf.pages.length, lines, blankPages };
+  const sideways = pdf.pages.filter(hasSideways).map((page) => page.number);
+  return {
+    pages: pdf.pages.length,
+    lines,
+    blankPages,
+    ...(sideways.length > 0 ? { sideways } : {}),
+  };
 }
 
+/** A stamp across the page or a note up its margin is no part of the rows it crosses. */
+const isAcross = ({ turn }: PdfRun): boolean => turn !== undefined;
+const hasSideways = ({ runs }: PdfPage): boolean =>
+  runs.some((run) => isAcross(run) && run.text.split(' ').some(isStrongAmount));
+
 function linesOfPage(page: PdfPage): PaperLine[] {
-  const drawn = groupRuns(page.runs).map((runs) => runs.filter((run) => !run.undecodable));
+  const drawn = groupRuns(page.runs).map((runs) =>
+    runs.filter((run) => !run.undecodable && !isAcross(run)),
+  );
   const { marks, reach } = marksOf(drawn);
   const words = drawn.map((runs) =>
     wordsOf(

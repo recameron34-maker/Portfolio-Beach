@@ -194,6 +194,11 @@ describe('tailAmount', () => {
     const company = tailAmount('Investment in Trial Alder Foods LLC$192,409,720', '.');
     expect(company?.label).toBe('Investment in Trial Alder Foods LLC');
     expect(company?.amount).toMatchObject({ value: '192409720', currency: '$' });
+    // The stop of a short form is no part of the figure behind it.
+    const short = tailAmount('Return of capital - Trial Cedar Holdings, Inc.57,181,680', '.');
+    expect(short?.label).toBe('Return of capital - Trial Cedar Holdings, Inc.');
+    expect(short?.amount.value).toBe('57181680');
+    expect(tailAmount('Reference No.57,181', '.')).toBeNull();
   });
 
   it('answers a plain whole number only as such, and nothing where no amount ends the text', () => {

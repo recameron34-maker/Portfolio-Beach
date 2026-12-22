@@ -3,7 +3,7 @@ import type { PdfDocument } from '@pb/pdf';
 import { describe, expect, it } from 'vitest';
 import { paperOfGrid, paperOfPdf } from './paper.js';
 import type { Paper } from './paper.js';
-import { gridOf, left, page, pdfOf, right } from './test/papers.js';
+import { gridOf, left, page, pdfAfter, pdfOf, right } from './test/papers.js';
 
 const texts = (paper: Paper): string[][] => paper.lines.map((l) => l.cells.map((c) => c.text));
 
@@ -422,6 +422,32 @@ describe('paperOfPdf', () => {
       ),
     );
     expect(texts(paper)).toEqual([['Ending balance', '20,940,000']]);
+  });
+
+  describe('text that runs another way than its page', () => {
+    const drawn = page((p) => {
+      p.row('Contributions', '100,000');
+      p.row('Net gain', '15,000');
+    });
+    /** Text turned to a place on the first line, as the matrix says. */
+    const turned = (matrix: string, text: string): string =>
+      `BT /F1 6 Tf ${matrix} 200 ${String(drawn.items[0]?.kind === 'text' ? drawn.items[0].y : 0)} Tm (${text}) Tj ET`;
+    const [ACROSS, UP] = ['0.7071 0.7071 -0.7071 0.7071', '0 1 -1 0'];
+
+    it('is no cell of the rows it crosses: a stamp, a note up the margin', async () => {
+      const stamped = await pdfAfter(`${turned(ACROSS, 'DRAFT')} ${turned(UP, 'Copy 2')}`, drawn);
+      expect(paperOfPdf(stamped)).toEqual(paperOfPdf(await pdfOf(drawn)));
+    });
+
+    it('is told of when it has amounts, and leaves a page without other text blank', async () => {
+      const table = await pdfAfter(turned(UP, 'Fair value 1,250,000'), drawn);
+      expect(paperOfPdf(table)).toMatchObject({ blankPages: [], sideways: [1] });
+      const stamp = await pdfAfter(
+        turned(ACROSS, 'DRAFT'),
+        page((p) => p.text(' ')),
+      );
+      expect(paperOfPdf(stamp)).toEqual({ pages: 1, lines: [], blankPages: [1] });
+    });
   });
 
   it('names the pages with no text on them', async () => {

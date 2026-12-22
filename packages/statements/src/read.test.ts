@@ -4,7 +4,7 @@ import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { gridOf, page, pdfOf } from './test/papers.js';
+import { gridOf, page, pdfAfter, pdfOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { STATEMENTS } from './test/statements.js';
@@ -21,6 +21,26 @@ const nothing = (...notes: string[]): object => ({
   missing: '',
   checks: [],
   notes,
+});
+
+describe('a paper printed sideways', () => {
+  it('is read as the upright one', async () => {
+    const papers = [STATEMENTS, NOTICES, REPORTS].flatMap((made) => Object.values(made));
+    for (const pages of papers.map((make) => make())) {
+      const sideways = paperOfPdf(await pdfAfter('0 1 -1 0 792 0 cm', ...pages));
+      expect(tell(readPaper(sideways))).toEqual(tell(await read(pages)));
+    }
+  }, 60_000);
+
+  it('says where amounts run another way than the rest of their page', async () => {
+    const pages = REPORTS.fund().slice(0, 1);
+    const beside = 'BT /F1 6 Tf 0 1 -1 0 30 300 Tm (Fair value 1,250,000) Tj ET';
+    const told = tell(readPaper(paperOfPdf(await pdfAfter(beside, ...pages))));
+    expect(told.figures).toEqual(tell(await read(pages)).figures);
+    expect(told.notes[0]).toBe(
+      'Page 1 has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
+    );
+  });
 });
 
 describe('a paper that cannot be read', () => {

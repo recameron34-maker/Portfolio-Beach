@@ -137,7 +137,7 @@ describe('interpretContent', () => {
     // i 222 n 556 at 10pt doubled
     near(inner?.width ?? 0, 0.778 * 10 * 2);
     const rotated = await interpret('BT /F1 10 Tf 0 1 -1 0 100 100 Tm (up) Tj ET');
-    expect(rotated[0]).toMatchObject({ x: 100, y: 100, size: 10 });
+    expect(rotated[0]).toMatchObject({ x: 100, y: 100, size: 10, turn: 90 });
     near(rotated[0]?.width ?? 0, (0.556 + 0.556) * 10);
     const page = await interpret('BT /F1 10 Tf 10 10 Td (x) Tj ET', { ctm: translation(-5, -7) });
     expect(page[0]).toMatchObject({ x: 5, y: 3 });
@@ -213,6 +213,14 @@ describe('interpretContent', () => {
       expect(await texts('/Span <</ActualText (one\\r\\n two)>> BDC (x) Tj EMC')).toEqual([
         'one two',
       ]);
+    });
+
+    it('stands where its glyphs stood in text that runs up the page', async () => {
+      const [run] = await interpret(
+        'BT /F1 10 Tf 0 1 -1 0 100 100 Tm /Span <</ActualText (18)>> BDC (x) Tj 20 0 Td (y) Tj EMC ET',
+      );
+      expect(run).toMatchObject({ text: '18', x: 100, y: 100, turn: 90 });
+      near(run?.width ?? 0, 25);
     });
 
     it('is not believed when the glyphs show another number', async () => {

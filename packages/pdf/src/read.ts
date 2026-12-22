@@ -3,10 +3,20 @@
  * page tree (ISO 32000-1 section 7.7.3) with its inherited attributes (Resources, MediaBox,
  * Rotate), interprets every page's content streams (see `content.ts`) and groups the runs into
  * lines (see `layout.ts`). Positions are page coordinates with the media box's lower-left corner
- * at (0, 0) and y up, before any /Rotate is applied; the rotation is reported on the page.
+ * at (0, 0) and y up, before any /Rotate is applied; the rotation is reported on the page. A page
+ * most of whose text runs up, down or upside down (a wide page printed on a tall sheet) is given
+ * turned upright, as it is read, whatever its /Rotate says.
  */
 import { textString } from './bytes.js';
-import { interpretContent, translation, type OperatorBudget, type TextRun } from './content.js';
+import {
+  apply,
+  interpretContent,
+  multiply,
+  translation,
+  turnedBack,
+  type OperatorBudget,
+  type TextRun,
+} from './content.js';
 import { PdfError } from './errors.js';
 import type { Inflate } from './filters.js';
 import type { LoadedFont } from './fonts.js';
@@ -43,10 +53,13 @@ export interface PdfInfo {
 export interface PdfPage {
   /** 1-based. */
   number: number;
-  /** The media box size in points, before rotation. */
+  /** The media box size in points, before rotation; its sides change places on a page given turned. */
   width: number;
   height: number;
-  /** The page's /Rotate, normalized to 0, 90, 180 or 270. */
+  /**
+   * How far a viewer turns the page as it is given here, clockwise: its /Rotate, normalized to 0,
+   * 90, 180 or 270, less the turn that set its text upright.
+   */
   rotate: number;
   /** Every string shown, in drawing order, positioned in page units (y up). */
   runs: TextRun[];
@@ -224,6 +237,44 @@ async function versionOf(file: PdfFile): Promise<string> {
   return file.headerVersion;
 }
 
+type Sheet = Pick<PdfPage, 'width' | 'height' | 'rotate' | 'runs'>;
+
+/** The page turned so that most of its text reads left to right. */
+function upright(sheet: Sheet): Sheet {
+  const turn = wayOf(sheet.runs);
+  if (turn === 0) return sheet;
+  const { width, height } = sheet;
+  // Turned about its corner, the page lands beside its place: this moves it back.
+  const back = {
+    90: translation(0, width),
+    180: translation(width, height),
+    270: translation(height, 0),
+  }[turn];
+  const matrix = multiply(turnedBack(turn), back);
+  const isSideways = turn !== 180;
+  return {
+    width: isSideways ? height : width,
+    height: isSideways ? width : height,
+    rotate: (sheet.rotate - turn + 360) % 360,
+    runs: sheet.runs.map(({ turn: own = 0, ...run }) => {
+      const left = (own - turn + 360) % 360;
+      return { ...run, ...apply(matrix, run.x, run.y), ...(left === 0 ? {} : { turn: left }) };
+    }),
+  };
+}
+
+const WAYS = [0, 90, 180, 270] as const;
+
+/** The quarter that most of a page's letters are turned by. */
+function wayOf(runs: readonly TextRun[]): (typeof WAYS)[number] {
+  const letters = (way: number): number =>
+    runs.reduce(
+      (sum, { text, turn = 0 }) => sum + (turn === way ? text.replace(/\s/g, '').length : 0),
+      0,
+    );
+  return WAYS.reduce((most, way) => (letters(way) > letters(most) ? way : most));
+}
+
 /**
  * Reads a PDF into positioned text runs, lines and text per page. Refuses, with a `PdfError`,
  * anything that is not a PDF, is encrypted, uses a filter or construct the reader does not
@@ -253,13 +304,12 @@ export async function readPdf(bytes: Uint8Array, options: ReadPdfOptions): Promi
       budget,
       fontCache,
     });
-    const lines = buildLines(runs);
+    const rotate = normalizeRotate(source.inherited.rotate);
+    const sheet = upright({ width, height, rotate, runs });
+    const lines = buildLines(sheet.runs);
     pages.push({
       number: index + 1,
-      width,
-      height,
-      rotate: normalizeRotate(source.inherited.rotate),
-      runs,
+      ...sheet,
       lines,
       text: lines.map((line) => line.text).join('\n'),
     });

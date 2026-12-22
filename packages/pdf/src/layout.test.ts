@@ -98,6 +98,30 @@ describe('groupRuns', () => {
     expect(buildLines(runs).map((l) => l.text)).toEqual(['Top line', 'Middle 12.40']);
   });
 
+  it('sets the lines of text that is turned after the others, each in the order it is read', () => {
+    const up = (x: number, y: number, text: string): TextRun => run(x, y, text, { turn: 90 });
+    const runs = [
+      up(40, 160, 'Trial'),
+      up(40, 100, 'Cedar'),
+      up(20, 100, 'First'),
+      run(20, 100, 'across'),
+      run(40, 40, 'upside', { turn: 180 }),
+      run(-10, 40, 'down', { turn: 180 }),
+    ];
+    expect(groupRuns(runs).map((group) => group.map((each) => each.text))).toEqual([
+      ['across'],
+      ['First'],
+      ['Cedar', 'Trial'],
+      ['upside', 'down'],
+    ]);
+    expect(buildLines(runs).map(({ text }) => text)).toEqual([
+      'across',
+      'First',
+      'Cedar Trial',
+      'upside down',
+    ]);
+  });
+
   it('keeps the drawing order of runs that start at the same place, and nothing for no runs', () => {
     expect(groupRuns([run(72, 700, 'a'), run(72, 700, 'b')])[0]?.map((r) => r.text)).toEqual([
       'a',

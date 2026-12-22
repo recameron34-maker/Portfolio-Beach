@@ -107,16 +107,27 @@ function unread(paper: Paper, why: string | null, notes: readonly string[]): Pap
   };
 }
 
-/** The pages nothing could be read from, when the others could. */
-function blankNotes({ blankPages, lines }: Paper): string[] {
-  if (blankPages.length === 0 || lines.length === 0) return [];
-  const pages = listed(blankPages.map(String));
+/** What a page has that was not read: a picture, or amounts turned another way than the rest. */
+function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
+  if (lines.length === 0) return [];
   return [
-    blankPages.length === 1
-      ? `Page ${pages} has no text that can be read: it is a scan or a picture. Look at it yourself.`
-      : `Pages ${pages} have no text that can be read: they are scans or pictures. Look at them yourself.`,
+    ...ofPages(
+      blankPages,
+      'has no text that can be read: it is a scan or a picture. Look at it yourself.',
+      'have no text that can be read: they are scans or pictures. Look at them yourself.',
+    ),
+    ...ofPages(
+      sideways,
+      'has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
+      'have amounts printed another way round than the rest of them, and they were not read. Look at them yourself.',
+    ),
   ];
 }
+const ofPages = (pages: readonly number[], one: string, several: string): string[] => {
+  const named = listed(pages.map(String));
+  if (pages.length === 0) return [];
+  return [pages.length === 1 ? `Page ${named} ${one}` : `Pages ${named} ${several}`];
+};
 
 /** Above this a figure is not an investor's account, a notice, a company or a fund, in whole units. */
 const MOST: Readonly<Record<PaperKind, string>> = {
