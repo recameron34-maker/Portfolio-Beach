@@ -572,6 +572,25 @@ describe('a sheet that gives what was paid in and nothing of what came back', ()
     expect(askedOf(next)).toEqual({ noneReceived: [4] });
   });
 
+  it('is answered for one day: not asked again about that day, and asked about the next quarter', async () => {
+    const rows = [silent('Trial Larch Toys')];
+    await takeAndApprove(ops, rows, answered({ noneReceived: 'yes', paidOnce: 'no' }));
+    expect(needsOf(await ops.read(rows))).toEqual([]);
+    expect(askedOf(await ops.read(nextQuarter(rows)))).toEqual({ noneReceived: [2] });
+  });
+
+  it('keeps a no with its row when the record moved and the row is shown once more', async () => {
+    const committed = (amount: string): GivenRow[] => [
+      silent('Trial Alder Ferries', { committed: amount }),
+    ];
+    const rows = committed('11000000.00');
+    const { id } = await ops.take(rows, answered({ noneReceived: 'no' }));
+    await takeAndApprove(ops, committed('12000000.00'));
+    await ops.post(`files/${id}/commands`, { command: 'approve' }).expect(422);
+    await ops.command(id, { command: 'approve' });
+    expect(needsOf(await ops.read(nextQuarter(rows)))).toEqual([]);
+  });
+
   it('reads a zero for all but the rows the answer is taken back for', async () => {
     const rows = [silent('Trial Tupelo Games'), silent('Sample Lock Repairs')];
     const reading = await ops.read(rows, allBut('noneReceived', [2]));
