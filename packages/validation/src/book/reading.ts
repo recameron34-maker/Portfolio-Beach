@@ -17,12 +17,28 @@ export interface BookCell {
   kind: 'empty' | 'text' | 'number' | 'date' | 'flag' | 'error';
   /** The number is formatted as a percentage: 0.125 is shown as 12.5%. */
   percent: boolean;
+  /** What the cell's format shows beside the value, when it shows more. A CSV file never says it. */
+  shown?: BookCellFormat | undefined;
+}
+
+/** What a format says of the cell under it: the reader needs it to know what a person sees there. */
+export interface BookCellFormat {
+  /** The currency sign or code beside the number, as the format writes it: '$', '€', 'EUR'. */
+  currency?: string;
+  /** The number is shown divided by this (4,700,000 as 4.7). `text` is always the whole number. */
+  dividedBy?: '1000' | '1000000' | '1000000000';
+  /** The date is shown as a month and a year, without its day. */
+  monthOnly?: true;
 }
 
 /** One sheet, or one CSV file. `rows[0]` is the first row of the sheet, blank rows included. */
 export interface BookGrid {
   name: string;
   rows: readonly (readonly BookCell[])[];
+  /** What the workbook hides: the sheet itself, rows as the spreadsheet counts them, columns by letter. */
+  hidden?: { sheet: boolean; rows: readonly number[]; columns: readonly string[] } | undefined;
+  /** Merged ranges ("A5:A9"). Only the first cell of one holds its value. */
+  merged?: readonly string[] | undefined;
 }
 
 /** The lists a coded value is chosen from: core.taxonomy_term, active terms, by domain. */

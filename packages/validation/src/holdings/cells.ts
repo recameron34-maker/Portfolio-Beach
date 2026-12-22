@@ -100,15 +100,11 @@ export function dateOfDayNumber(text: string, date1904: boolean): string | null 
 }
 
 /**
- * Whether a number format shows a calendar day: its first section, with what it shows literally
- * taken out (quoted text, an escaped character, a bracketed colour, condition or locale, a
- * padding or fill character), holds a year or a day. A format of hours and minutes alone, a
- * number format and General do not, and neither does a format the workbook names only by a number
- * its reader has no code for (`@pb/xlsx` writes that one as "numFmtId" and the number): what such
- * a format shows is not known here, so its cell stays a number.
+ * The letters a number format itself is written in: its first section, with what it shows
+ * literally taken out (quoted text, an escaped character, a bracketed colour, condition or
+ * locale, a padding or fill character).
  */
-export function isDateFormat(code: string): boolean {
-  if (/^numFmtId \d+$/.test(code)) return false;
+export function formatLetters(code: string): string {
   let bare = '';
   for (let i = 0; i < code.length; i += 1) {
     const c = code[i] ?? '';
@@ -122,7 +118,19 @@ export function isDateFormat(code: string): boolean {
     else if (c === ';') break;
     else bare += c;
   }
-  return /[yd]/i.test(bare);
+  return bare;
+}
+
+/**
+ * Whether a number format shows a calendar day: its own letters hold a year or a day. A format of
+ * hours and minutes alone, a number format and General do not, and neither does a format the
+ * workbook names only by a number its reader has no code for (`@pb/xlsx` writes that one as
+ * "numFmtId" and the number): what such a format shows is not known here, so its cell stays a
+ * number.
+ */
+export function isDateFormat(code: string): boolean {
+  if (/^numFmtId \d+$/.test(code)) return false;
+  return /[yd]/i.test(formatLetters(code));
 }
 
 /** What a workbook says of one cell beside its text: what it holds, and the number format it is shown under. */

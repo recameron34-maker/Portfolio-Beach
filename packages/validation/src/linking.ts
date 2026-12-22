@@ -37,9 +37,41 @@ export interface LinkResult {
   candidates: LinkCandidate[];
 }
 
-/** Lower case letters and digits only, so punctuation, case and spacing never decide a match. */
+/** Letters that carry their mark in themselves, so taking marks away leaves them as they are. */
+const PLAIN_LETTERS: Readonly<Record<string, string>> = {
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  ø: 'o',
+  đ: 'd',
+  ð: 'd',
+  ł: 'l',
+  þ: 'th',
+  ı: 'i',
+  ﬁ: 'fi',
+  ﬂ: 'fl',
+};
+
+/**
+ * Lower case text without its accents: an accented letter becomes the plain one, because the same
+ * name is written with them in one file and without them in the next.
+ */
+export function foldAccents(text: string): string {
+  const lower = text.toLowerCase();
+  // Nearly every name is plain already, and a large file asks this of every one of its rows.
+  if (/^[\u0020-\u007e]*$/.test(lower)) return lower;
+  return lower
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .replace(/[^\p{ASCII}]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
+}
+
+/**
+ * Lower case letters and digits only, so punctuation, case, spacing and accents never decide a
+ * match. Letters of any script count: two names in another script are two names, not none.
+ */
 export function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return foldAccents(name).replace(/[^\p{L}\p{Nd}]+/gu, '');
 }
 
 /** Levenshtein distance, for near-miss candidates only (never for linking). */

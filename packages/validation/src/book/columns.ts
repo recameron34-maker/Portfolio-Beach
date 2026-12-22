@@ -1,0 +1,349 @@
+import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
+import { bookField } from './kinds.js';
+import type { BookField } from './kinds.js';
+import type { BookCell } from './reading.js';
+import type { ColumnUse } from './recognize.js';
+import type { GridTable, TableColumn } from './table.js';
+import {
+  dateEvidence,
+  footnoteMark,
+  isGap,
+  markEvidence,
+  numberParts,
+  shareStyleOf,
+} from './values.js';
+import type { ColumnStyle, DateEvidence, MarkEvidence, Unit } from './values.js';
+
+/*
+ * What is true of every cell of a column (decision 0041, D7): which mark is the decimal one,
+ * which way round its dates go, whether 12.5 is a percentage, what its amounts are multiplied by.
+ * The cells of the column settle it; when they do not, the other columns of the sheet and then
+ * the other sheets of the file do, and that is said; when nothing does, the sheet is asked.
+ */
+
+/** A column that is read. */
+export interface ReadColumn {
+  use: ColumnUse;
+  index: number;
+  letter: string;
+  field: BookField;
+  style: ColumnStyle;
+  /** The unit its own heading states; null when it is the sheet's. */
+  unit: Unit | null;
+}
+
+export const isMoney = ({ type }: BookField): boolean => type === 'amount' || type === 'signed';
+const isRatio = ({ type }: BookField): boolean => type === 'percent' || type === 'multiple';
+const isDate = ({ type }: BookField): boolean => type === 'date' || type === 'quarter_end';
+
+/** The cells under a heading, repeated headings and blanks left out. */
+export function* cellsUnder(table: GridTable, { index }: TableColumn): Generator<BookCell> {
+  for (let row = table.header + 1; row < table.end; row += 1) {
+    const cell = table.grid.rows[row]?.[index];
+    if (cell !== undefined && cell.kind !== 'empty' && !table.repeats.has(row)) yield cell;
+  }
+}
+
+/* ---- How a file writes its figures and dates ---- */
+
+/** What some columns show of how figures and dates are written. */
+export interface Writing {
+  marks: MarkEvidence;
+  dates: DateEvidence;
+}
+
+const NO_WRITING: Writing = {
+  marks: { point: false, comma: false, open: false },
+  dates: { dayFirst: false, monthFirst: false, open: false },
+};
+
+/** Several columns, or several sheets, taken together. */
+export const together = (all: readonly Writing[]): Writing =>
+  all.reduce(
+    (a, b) => ({
+      marks: {
+        point: a.marks.point || b.marks.point,
+        comma: a.marks.comma || b.marks.comma,
+        open: a.marks.open || b.marks.open,
+      },
+      dates: {
+        dayFirst: a.dates.dayFirst || b.dates.dayFirst,
+        monthFirst: a.dates.monthFirst || b.dates.monthFirst,
+        open: a.dates.open || b.dates.open,
+      },
+    }),
+    NO_WRITING,
+  );
+
+function writingOfColumn(table: GridTable, column: TableColumn, field: BookField): Writing {
+  if (isDate(field)) return { ...NO_WRITING, dates: dateEvidence(cellsUnder(table, column)) };
+  if (isMoney(field) || isRatio(field))
+    return { ...NO_WRITING, marks: markEvidence(cellsUnder(table, column)) };
+  return NO_WRITING;
+}
+
+/** How a table writes its figures and dates, from the columns that are read. */
+export function writingOf(
+  table: GridTable,
+  kind: BookKind,
+  columns: readonly ColumnUse[],
+): Writing {
+  return together(
+    columns.map(({ field, column }) => {
+      const own = field === null ? undefined : bookField(kind, field);
+      return own === undefined ? NO_WRITING : writingOfColumn(table, column, own);
+    }),
+  );
+}
+
+const markOf = ({ point, comma }: MarkEvidence): ColumnStyle['mark'] =>
+  point === comma ? null : point ? 'point' : 'comma';
+const orderOf = ({ dayFirst, monthFirst }: DateEvidence): ColumnStyle['order'] =>
+  dayFirst === monthFirst ? null : dayFirst ? 'day first' : 'month first';
+
+/** What a person answered of how the sheet is written. */
+export interface WritingAnswers {
+  mark: ColumnStyle['mark'];
+  order: ColumnStyle['order'];
+  share: ColumnStyle['share'];
+}
+
+/* ---- Units ---- */
+
+/** The digits of an amount before its decimal mark, for telling thousands from whole amounts. */
+function sizeOf(cell: BookCell): number | null {
+  if (cell.percent || isGap(cell.text)) return null;
+  let number = cell.text;
+  if (cell.kind === 'text') {
+    const parts = numberParts(cell.text);
+    // A cell with its own unit says nothing of the others.
+    if (parts?.unit !== null || parts.suffix !== null) return null;
+    number = parts.point ?? parts.comma ?? '';
+  } else if (cell.kind !== 'number') return null;
+  const whole = /^-?0*(\d*)/.exec(number)?.[1] ?? '';
+  return whole === '' ? null : whole.length;
+}
+
+const middle = (sizes: number[]): number | null =>
+  sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? null;
+
+/**
+ * How many digits half the amounts of a kind have at the least when they are whole: a company's
+ * revenue is in the millions and a position in the hundreds of thousands. Below that, amounts
+ * without a unit are more likely thousands or millions, so the sheet is asked.
+ */
+const FEWEST_DIGITS: Partial<Record<BookKind, number>> = {
+  quarter: 7,
+  fund: 7,
+  cash_flow: 5,
+  notice: 5,
+};
+const FEWEST = 6;
+/** And at the most: more digits than this once a stated unit is applied, and the unit is doubted. */
+const MOST_DIGITS: Partial<Record<BookKind, number>> = { quarter: 12, fund: 12 };
+const MOST = 9;
+const ZEROS: Readonly<Record<Unit, number>> = { '1': 0, '1000': 3, '1000000': 6, '1000000000': 9 };
+
+/** Whether the sizes of some amounts bear out the unit they are said to be in, or null when there are none. */
+function unitDoubt(kind: BookKind, sizes: number[], unit: Unit | null): 'small' | 'large' | null {
+  const size = middle(sizes);
+  if (size === null) return null;
+  if (unit === null) return size < (FEWEST_DIGITS[kind] ?? FEWEST) ? 'small' : null;
+  if (unit === '1') return null;
+  return size + ZEROS[unit] > (MOST_DIGITS[kind] ?? MOST) ? 'large' : null;
+}
+
+export const UNIT_WORDS: Readonly<Record<Unit, string>> = {
+  '1': 'whole amounts',
+  '1000': 'thousands',
+  '1000000': 'millions',
+  '1000000000': 'billions',
+};
+
+/* ---- All of it ---- */
+
+export interface ColumnsInput {
+  table: GridTable;
+  kind: BookKind;
+  columns: readonly ColumnUse[];
+  /** The unit a person gave; it holds for every amount. */
+  scale: BookScale | null;
+  /** The unit a title or the sheet's name states. */
+  stated: Unit | null;
+  answers: WritingAnswers;
+  /** How the rest of the file is written. */
+  file: Writing;
+}
+
+export interface ColumnsRead {
+  columns: ReadColumn[];
+  /** What the amounts are in when a heading does not say. */
+  unit: Unit;
+  /** Why the unit must be asked; null when it is settled. */
+  doubt: string | null;
+  findings: BookFinding[];
+}
+
+/** Something done to a whole column that is read. It names no cell: the page looks for those in the rows. */
+const about = (code: string, field: string, message: string): BookFinding => ({
+  code,
+  severity: 'note',
+  message,
+  field,
+  cell: null,
+});
+
+/** What a column is called in the middle of a sentence: "column F", or "row 5" when it is one. */
+export const placeOf = ({ letter, place }: TableColumn): string => place ?? `column ${letter}`;
+/** The same with its heading: 'column F, "NAV",'. */
+export const columnWords = (column: TableColumn): string =>
+  column.heading.text === '' ? placeOf(column) : `${placeOf(column)}, "${column.heading.text}",`;
+
+/** Amounts that are paid out, or held at cost, are often written with a minus throughout. */
+function isWrittenNegative(cells: Iterable<BookCell>): boolean {
+  let negative = false;
+  for (const cell of cells) {
+    if (cell.kind !== 'number' && cell.kind !== 'text') continue;
+    if (cell.kind === 'text' && isGap(cell.text)) continue;
+    const parts = cell.kind === 'number' ? null : numberParts(cell.text);
+    const number = cell.kind === 'number' ? cell.text : (parts?.point ?? parts?.comma ?? '');
+    if (/^-?[0.]*$/.test(number)) continue;
+    if (!number.startsWith('-')) return false;
+    negative = true;
+  }
+  return negative;
+}
+
+/** Whether two names of a column differ only by a mark at their end: then the mark is part of the name. */
+function marksTellApart(cells: Iterable<BookCell>): boolean {
+  const marks = new Map<string, string>();
+  for (const { text } of cells) {
+    const mark = footnoteMark(text.trim());
+    if (mark === null) continue;
+    const name = text.trim().slice(0, -mark.length).trimEnd();
+    const other = marks.get(name);
+    if (other !== undefined && other !== mark) return true;
+    marks.set(name, mark);
+  }
+  return false;
+}
+
+/** A percentage column's style. A percent sign over numbers that are all below 1 leaves it open. */
+function shareOf(
+  { column }: ColumnUse,
+  field: BookField,
+  cells: Iterable<BookCell>,
+  answer: ColumnStyle['share'],
+): ColumnStyle['share'] {
+  if (field.type !== 'percent') return null;
+  if (answer !== null) return answer;
+  const shown = shareStyleOf(field.key, cells);
+  return column.heading.percent && shown === 'fraction' ? null : shown;
+}
+
+/** A way of writing, and what settled it when that was not the column itself or the person. */
+interface Settled<T> {
+  found: T | null;
+  by: string | null;
+}
+
+function settle<T extends string>(
+  own: T | null,
+  answer: T | null,
+  sheet: T | null,
+  file: T | null,
+): Settled<T> {
+  if (own !== null || answer !== null) return { found: own ?? answer, by: null };
+  if (sheet !== null) return { found: sheet, by: 'the other columns of the sheet show' };
+  return { found: file, by: file === null ? null : 'the other sheets of the file show' };
+}
+
+/** Works out how every column that is read is written. */
+export function readColumns(input: ColumnsInput): ColumnsRead {
+  const { table, kind, scale, stated, answers, file } = input;
+  const findings: BookFinding[] = [];
+  const sheet = writingOf(table, kind, input.columns);
+  const sizes: number[] = [];
+  let large: { column: TableColumn; unit: Unit } | null = null;
+
+  const columns: ReadColumn[] = [];
+  for (const use of input.columns) {
+    const field = use.field === null ? undefined : bookField(kind, use.field);
+    if (field === undefined) continue;
+    const { column } = use;
+    const { heading, index, letter } = column;
+    const cells = (): Iterable<BookCell> => cellsUnder(table, column);
+    const own = writingOfColumn(table, column, field);
+    const mark = settle(markOf(own.marks), answers.mark, markOf(sheet.marks), markOf(file.marks));
+    if (own.marks.open && mark.found !== null && mark.by !== null) {
+      findings.push(
+        about(
+          'mark_settled',
+          field.key,
+          `Figures in ${columnWords(column)} could be read two ways: the ${mark.found} is taken for the decimal mark, as ${mark.by}.`,
+        ),
+      );
+    }
+    const order = settle(
+      orderOf(own.dates),
+      answers.order,
+      orderOf(sheet.dates),
+      orderOf(file.dates),
+    );
+    if (own.dates.open && order.found !== null && order.by !== null) {
+      findings.push(
+        about(
+          'order_settled',
+          field.key,
+          `Dates in ${columnWords(column)} could be read two ways: they are read ${order.found}, as ${order.by}.`,
+        ),
+      );
+    }
+    const flip = field.type === 'amount' && isWrittenNegative(cells());
+    if (flip) {
+      findings.push(
+        about(
+          'sign_flipped',
+          field.key,
+          `Every amount in ${columnWords(column)} is written with a minus. They are read as amounts without it.`,
+        ),
+      );
+    }
+    const unit = isMoney(field) ? (heading.unit ?? stated) : null;
+    if (isMoney(field)) {
+      const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
+      if (unit === null) sizes.push(...here);
+      else if (unitDoubt(kind, here, unit) === 'large') large ??= { column, unit };
+    }
+    const style: ColumnStyle = {
+      mark: mark.found,
+      order: order.found,
+      share: shareOf(use, field, cells(), answers.share),
+      unit: scale ?? unit ?? '1',
+    };
+    if (flip) style.flip = true;
+    if (field.type === 'name' && marksTellApart(cells())) style.keepMarks = true;
+    columns.push({ use, index, letter, field, style, unit: isMoney(field) ? heading.unit : null });
+  }
+
+  const doubt = scale !== null ? null : doubtOf(kind, large, sizes);
+  // Until it is settled every amount is shown as the file writes it.
+  if (doubt !== null) for (const { style } of columns) style.unit = '1';
+  return { columns, unit: scale ?? (doubt === null ? (stated ?? '1') : '1'), doubt, findings };
+}
+
+/** Why the unit of the amounts must be asked, as the question itself; null when nothing speaks against it. */
+function doubtOf(
+  kind: BookKind,
+  large: { column: TableColumn; unit: Unit } | null,
+  sizes: number[],
+): string | null {
+  if (large !== null) {
+    const { column, unit } = large;
+    const { heading, letter } = column;
+    const says = heading.unit === unit ? `The heading of column ${letter}` : 'The sheet';
+    return `Are the amounts whole, or in ${UNIT_WORDS[unit]}? ${says} says ${UNIT_WORDS[unit]}, and the figures look whole already.`;
+  }
+  if (unitDoubt(kind, sizes, null) !== 'small') return null;
+  return 'Are the amounts whole, in thousands or in millions? Nothing on the sheet says, and most of them are small for whole amounts.';
+}

@@ -1,0 +1,282 @@
+import { dateWords } from '@pb/calc';
+import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
+import { normalizeName } from '../linking.js';
+import { columnWords } from './columns.js';
+import type { Writing } from './columns.js';
+import { contentsOf, isFundLike, isOurs, isVehicleLike } from './contents.js';
+import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import type { BookField } from './kinds.js';
+import type { FileNames } from './names.js';
+import { answerTo } from './questions.js';
+import type { Recognition } from './recognize.js';
+import { listed, say } from './say.js';
+import { DAY_OF, IDENTITY } from './sections.js';
+import { titlesOf } from './sheet-facts.js';
+import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
+import type { GridTable } from './table.js';
+import { termIn, wordsOfList } from './terms.js';
+import { PLAIN_STYLE, readCell } from './values.js';
+import type { ValueContext } from './values.js';
+
+/*
+ * What holds for every row of a sheet where no column gives it (decision 0041, D7): the day of
+ * the figures, the vehicle in a title, what the notices are. What a record needs and nothing
+ * gives is asked once for the sheet, with what the file does say of it beside the question.
+ */
+
+/** What the rest of the file tells of one of its tables. */
+export interface FileContext extends ValueContext {
+  fileName: string;
+  names: FileNames;
+  /** How the file writes its figures and dates, all its sheets together. */
+  writing: Writing;
+}
+
+export interface FactsInput {
+  table: GridTable;
+  kind: BookKind;
+  recognition: Recognition;
+  facts: SheetFacts;
+  choice: BookSheetChoice | undefined;
+  file: FileContext;
+  /** Whether a column, a heading over a group or the person gives a field. */
+  gives: (field: string) => boolean;
+  /** Whether a column gives a field. */
+  hasColumn: (field: string) => boolean;
+}
+
+export interface FactsTaken {
+  taken: Map<string, Fact>;
+  needs: BookSheet['needs'];
+  findings: BookFinding[];
+}
+
+/** Figures of a commitment that are of a day; the commitment itself is of none. */
+const FIGURES_OF_A_DAY = ['paidIn', 'distributions', 'recallable', 'unfunded', 'value'];
+/** What a record that is new must have, beyond what every row of the kind must. */
+const WANTED_WHEN_NEW: Partial<Record<BookKind, string>> = {
+  client_commitment: 'commitmentDate',
+  deal: 'receivedDate',
+};
+
+const quoted = (text: string): string => `"${text}"`;
+export const upper = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+/** The one name among some facts, or undefined when there is none or they differ. */
+function onlyName(facts: readonly Fact[]): Fact | undefined {
+  const names = new Set(facts.map(({ value }) => normalizeName(value)));
+  return names.size === 1 ? facts[0] : undefined;
+}
+
+class Taker {
+  private readonly out: FactsTaken = { taken: new Map(), needs: [], findings: [] };
+  /** The fields nothing gives yet. */
+  private readonly open: readonly BookField[];
+  private readonly used = new Set<string>();
+
+  constructor(private readonly input: FactsInput) {
+    this.open = BOOK_KIND_SPECS[input.kind].fields.filter(({ key }) => !input.gives(key));
+  }
+
+  run(): FactsTaken {
+    const { facts, kind } = this.input;
+    const { taken } = this.out;
+    const day = this.wants(DAY_OF[kind] ?? '');
+    if (day !== undefined) this.takeDay(day);
+    if (facts.start !== null && this.wants('periodStart') !== undefined)
+      taken.set('periodStart', facts.start);
+    this.takeLabelled();
+    this.takeNames();
+    const type = this.wants('noticeType') ?? this.wants('flowType');
+    if (type !== undefined) this.takeType(type);
+    this.ask();
+    return this.out;
+  }
+
+  private wants(key: string): BookField | undefined {
+    return this.out.taken.has(key) ? undefined : this.open.find((field) => field.key === key);
+  }
+
+  private need({ key, label }: BookField, reason: string): void {
+    this.out.needs.push({ field: key, label, reason });
+  }
+
+  /* ---- The day of the figures ---- */
+
+  private takeDay(field: BookField): void {
+    const { kind, recognition, facts, file, hasColumn } = this.input;
+    if (kind === 'commitment' && !FIGURES_OF_A_DAY.some(hasColumn)) return;
+    const { dated } = recognition;
+    const days: Fact[] = [
+      ...(dated === null ? [] : [{ value: dated.value, from: `the heading in ${dated.cell}` }]),
+      ...facts.days,
+      ...facts.open.flatMap((open) => this.settled(open)),
+    ];
+    const [first] = days;
+    if (first === undefined) {
+      this.need(field, this.whyNoDay(field));
+      return;
+    }
+    const cell = { text: first.value, kind: 'date' as const, percent: false };
+    const { value, problem } = readCell(field, cell, PLAIN_STYLE, file);
+    if (value === null) {
+      this.need(
+        field,
+        `${upper(first.from)} says ${dateWords(first.value)}. ${problem?.message ?? ''}`.trimEnd(),
+      );
+      return;
+    }
+    this.out.taken.set(field.key, { value, from: first.from });
+    const other = days.find((day) => day.value !== first.value);
+    if (other === undefined) return;
+    this.out.findings.push(
+      say(
+        'two_days',
+        'warning',
+        `${upper(first.from)} says ${dateWords(first.value)} and ${other.from} says ${dateWords(other.value)}. The first is taken.`,
+        field.key,
+      ),
+    );
+  }
+
+  /** What the file does say, for the question about the day. */
+  private whyNoDay({ type }: BookField): string {
+    const { facts } = this.input;
+    const [open] = facts.open;
+    if (open !== undefined) {
+      const either = listed([dateWords(open.dayFirst), dateWords(open.monthFirst)], 'or');
+      return `${upper(open.from)} says ${quoted(open.text)}, which could be ${either}.`;
+    }
+    const none = `Nothing in the file says which ${type === 'quarter_end' ? 'quarter' : 'day'} the figures are of.`;
+    const column = this.undatedColumn();
+    if (column !== null) return `${none} ${upper(column)} holds dates, and nothing says of what.`;
+    const [other] = facts.otherDays;
+    if (other === undefined) return none;
+    return `${none} ${upper(other.from)} says ${dateWords(other.value)}, and not that the figures are of that day.`;
+  }
+
+  /** A day that could be two, once the file's other dates or the person say which way round they go. */
+  private settled({ dayFirst, monthFirst, from }: OpenDay): Fact[] {
+    const { choice, file } = this.input;
+    const { dates } = file.writing;
+    const shown = dates.dayFirst ? 'day first' : 'month first';
+    const order =
+      answerTo(choice, 'dateOrder') ?? (dates.dayFirst === dates.monthFirst ? null : shown);
+    return order === null ? [] : [{ value: order === 'day first' ? dayFirst : monthFirst, from }];
+  }
+
+  /** A column that is not read and holds dates, for the question about the day to point at. */
+  private undatedColumn(): string | null {
+    const contents = contentsOf(this.input.table);
+    const found = this.input.recognition.columns.find(({ unknown, column }) => {
+      const { dates = 0, filled = 0 } = contents.get(column.index) ?? {};
+      return unknown === true && dates > 0 && dates * 2 > filled;
+    });
+    if (found === undefined) return null;
+    const words = columnWords(found.column);
+    return words.endsWith(',') ? words.slice(0, -1) : words;
+  }
+
+  /* ---- Labels and names ---- */
+
+  private takeLabelled(): void {
+    const { facts, file } = this.input;
+    for (const field of this.open) {
+      const labelled = facts.labelled.get(field.key);
+      if (labelled === undefined || field.type === 'currency') continue;
+      const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
+      if (value !== null) this.take(field.key, { value, from: labelled.from });
+      else if (problem !== undefined)
+        this.out.findings.push(
+          say('label_unread', 'warning', `${upper(labelled.from)}: ${problem.message}`, field.key),
+        );
+    }
+  }
+
+  private take(key: string, fact: Fact): void {
+    this.out.taken.set(key, fact);
+    this.used.add(normalizeName(fact.value));
+  }
+  private free(): Fact[] {
+    return this.input.facts.names.filter(({ value }) => !this.used.has(normalizeName(value)));
+  }
+
+  /** The names in the titles, the tab and the file that say what every row is of. */
+  private takeNames(): void {
+    const { kind, file, gives } = this.input;
+    // What the file lists as a vehicle or a fund is one wherever it is named.
+    for (const { key, party } of this.open) {
+      if (party === undefined || this.wants(key) === undefined) continue;
+      const known = onlyName(this.free().filter(({ value }) => file.names.has(party, value)));
+      if (known !== undefined) this.take(key, known);
+    }
+    const unnamed = !IDENTITY[kind].some((key) => gives(key) || this.out.taken.has(key));
+    if (this.wants('fund') !== undefined && (unnamed || kind === 'fund_holding')) {
+      const fund = onlyName(this.free().filter(({ value }) => isFundLike(value) && !isOurs(value)));
+      if (fund !== undefined) this.take('fund', fund);
+    }
+    if (this.wants('vehicle') !== undefined) {
+      const vehicle = onlyName(this.free().filter(({ value }) => isVehicleLike(value)));
+      if (vehicle !== undefined) this.take('vehicle', vehicle);
+    }
+    const [first] = this.free();
+    const named = !unnamed || this.out.taken.has('fund');
+    if (!named && first !== undefined && this.wants('company') !== undefined)
+      this.take('company', first);
+  }
+
+  /** What the notices or the flows are, from what the sheet is called: "Capital calls 2026". */
+  private takeType({ key, domain = '' }: BookField): void {
+    const { table, file, hasColumn } = this.input;
+    if (key === 'flowType' && !hasColumn('amount')) return;
+    const words = wordsOfList(file, domain);
+    const named: Fact[] = [
+      ...titlesOf(table).map((value) => ({ value, from: 'the title over the table' })),
+      { value: table.name, from: 'the name of the sheet' },
+      { value: file.fileName.replace(/\.[a-z]{2,5}$/i, ''), from: 'the name of the file' },
+    ];
+    for (const { value, from } of named) {
+      const term = termIn(value, words);
+      if (term === null) continue;
+      this.out.taken.set(key, { value: term.code, from });
+      return;
+    }
+  }
+
+  /* ---- What is left ---- */
+
+  private ask(): void {
+    const { kind, facts, gives } = this.input;
+    const identity = IDENTITY[kind];
+    const [main] = identity.flatMap((key) => this.wants(key) ?? []);
+    if (
+      main !== undefined &&
+      main.required !== true &&
+      !identity.some((key) => gives(key) || this.out.taken.has(key))
+    )
+      this.need(
+        main,
+        `No heading and no title says what the rows are of. Name the ${main.label.toLowerCase()} here if it is one for them all, or say which column holds the names.`,
+      );
+    for (const field of this.open) {
+      if (field.required !== true || field.key === DAY_OF[kind]) continue;
+      if (this.out.taken.has(field.key)) continue;
+      const names = field.party === undefined ? [] : facts.names.slice(0, 2);
+      const said = names.map(({ value, from }) => `${from} says ${quoted(value)}`);
+      const hint = said.length === 0 ? '' : ` ${upper(listed(said))}: is it one of these?`;
+      this.need(field, `No column and no title gives the ${field.label.toLowerCase()}.${hint}`);
+    }
+    const wanted = this.wants(WANTED_WHEN_NEW[kind] ?? '');
+    if (wanted !== undefined) {
+      const one = BOOK_KIND_SPECS[kind].label.toLowerCase();
+      this.need(wanted, `No column gives it, and a ${one} that is not on record yet needs one.`);
+    }
+  }
+}
+
+/** Finds what holds for every row of a table outside it, and what must be asked. */
+export const takeFacts = (input: FactsInput): FactsTaken => new Taker(input).run();
+
+/** The words of a field for a sentence: its label in lower case. */
+export const labelOf = (kind: BookKind, key: string): string =>
+  (bookField(kind, key)?.label ?? key).toLowerCase();

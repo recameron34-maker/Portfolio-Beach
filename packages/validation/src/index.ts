@@ -21,3 +21,8 @@ export * from './holdings/workbook.js';
 export * from './holdings/table.js';
 export * from './book/kinds.js';
 export * from './book/reading.js';
+export * from './book/currencies.js';
+export * from './book/grids.js';
+export { BOOK_ANSWERS } from './book/questions.js';
+export type { BookAnswer, BookQuestion } from './book/questions.js';
+export { readBookFile } from './book/read-file.js';

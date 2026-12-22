@@ -230,6 +230,92 @@ interface CellBudget {
   total: number;
 }
 
+function malformed(sheet: string, what: string): never {
+  throw new WorkbookError(`Sheet ${sheet} ${what}`, 'malformed');
+}
+
+/** A row element at its place: zero-based, and one that carries no number follows the row before it. */
+export interface PlacedRow {
+  index: number;
+  element: XmlElement;
+}
+
+/**
+ * The rows a sheet lists, in the order it lists them. The one place that says where a row is, so
+ * the text of a sheet and its layout can never disagree about it.
+ */
+export function* placedRows(
+  root: XmlElement,
+  sheet: string,
+  maxRows: number,
+): Generator<PlacedRow> {
+  const data = firstChild(root, 'sheetData');
+  if (!data) return;
+  let next = 0;
+  const listed = new Set<number>();
+  for (const element of childElements(data, 'row')) {
+    const r = attribute(element, 'r');
+    let index = next;
+    if (r !== undefined) {
+      if (!/^[1-9][0-9]{0,6}$/.test(r)) malformed(sheet, `has a row numbered "${r}"`);
+      index = Number.parseInt(r, 10) - 1;
+    }
+    if (index >= MAX_ROWS) {
+      malformed(sheet, `has a row numbered ${index + 1}, past the last row Excel allows`);
+    }
+    if (index >= maxRows) {
+      throw new WorkbookError(
+        `Sheet ${sheet} has a row numbered ${index + 1}, past the ${maxRows} rows the reader accepts`,
+        'too_large',
+      );
+    }
+    if (listed.has(index)) malformed(sheet, `lists row ${index + 1} twice`);
+    listed.add(index);
+    yield { index, element };
+    next = index + 1;
+  }
+}
+
+/** A cell element at its place, with the address it carries or the one its place gives it. */
+export interface PlacedCell {
+  column: number;
+  reference: string;
+  element: XmlElement;
+}
+
+/** The cells of a row: one that carries no address follows the cell before it. */
+export function* placedCells(row: PlacedRow, sheet: string): Generator<PlacedCell> {
+  const filled = new Set<number>();
+  let next = 0;
+  for (const element of childElements(row.element, 'c')) {
+    const ref = attribute(element, 'r');
+    let column = next;
+    if (ref !== undefined) {
+      const position =
+        parseCellReference(ref) ??
+        malformed(
+          sheet,
+          `has a cell referenced as "${ref}", which is not a reference Excel accepts`,
+        );
+      if (position.row !== row.index) {
+        malformed(sheet, `places cell ${ref} in row ${row.index + 1}`);
+      }
+      column = position.column;
+    }
+    if (column >= MAX_COLUMNS) {
+      malformed(
+        sheet,
+        `places a cell past column XFD, the last column Excel allows, in row ${row.index + 1}`,
+      );
+    }
+    const reference = ref ?? cellReference({ row: row.index, column });
+    if (filled.has(column)) malformed(sheet, `holds cell ${reference} twice`);
+    filled.add(column);
+    yield { column, reference, element };
+    next = column + 1;
+  }
+}
+
 function readSheetRows(
   root: XmlElement,
   sheet: string,
@@ -237,16 +323,9 @@ function readSheetRows(
   budget: CellBudget,
 ): string[][] {
   const rows: string[][] = [];
-  const data = firstChild(root, 'sheetData');
-  if (!data) return rows;
   let cells = 0;
-  let nextRow = 0;
-  const listed = new Set<number>();
   const tooLarge = (what: string): never => {
     throw new WorkbookError(what, 'too_large');
-  };
-  const malformed = (what: string): never => {
-    throw new WorkbookError(`Sheet ${sheet} ${what}`, 'malformed');
   };
   /** Counts cells about to be stored, on this sheet and across the workbook, before they are. */
   const count = (n: number): void => {
@@ -257,60 +336,20 @@ function readSheetRows(
       tooLarge(`The workbook has more than ${budget.maxTotalCells} cells across its sheets`);
     }
   };
-  for (const row of childElements(data, 'row')) {
-    const r = attribute(row, 'r');
-    let rowIndex = nextRow;
-    if (r !== undefined) {
-      if (!/^[1-9][0-9]{0,6}$/.test(r)) malformed(`has a row numbered "${r}"`);
-      rowIndex = Number.parseInt(r, 10) - 1;
-    }
-    if (rowIndex >= MAX_ROWS) {
-      malformed(`has a row numbered ${rowIndex + 1}, past the last row Excel allows`);
-    }
-    if (rowIndex >= budget.maxCells) {
-      tooLarge(
-        `Sheet ${sheet} has a row numbered ${rowIndex + 1}, past the ${budget.maxCells} rows the reader accepts`,
-      );
-    }
-    if (listed.has(rowIndex)) malformed(`lists row ${rowIndex + 1} twice`);
-    listed.add(rowIndex);
-    while (rows.length <= rowIndex) rows.push([]);
-    const stored = rows[rowIndex] ?? [];
-    const filled = new Set<number>();
-    let nextColumn = 0;
-    for (const cell of childElements(row, 'c')) {
-      const ref = attribute(cell, 'r');
-      let column = nextColumn;
-      if (ref !== undefined) {
-        const position =
-          parseCellReference(ref) ??
-          malformed(`has a cell referenced as "${ref}", which is not a reference Excel accepts`);
-        if (position.row !== rowIndex) malformed(`places cell ${ref} in row ${rowIndex + 1}`);
-        column = position.column;
-      }
-      if (column >= MAX_COLUMNS) {
-        malformed(
-          `places a cell past column XFD, the last column Excel allows, in row ${rowIndex + 1}`,
-        );
-      }
-      if (column >= budget.maxCells) {
-        tooLarge(`Sheet ${sheet} has more than ${budget.maxCells} cells`);
-      }
-      const reference = ref ?? cellReference({ row: rowIndex, column });
-      if (filled.has(column)) malformed(`holds cell ${reference} twice`);
-      filled.add(column);
+  for (const row of placedRows(root, sheet, budget.maxCells)) {
+    while (rows.length <= row.index) rows.push([]);
+    const stored = rows[row.index] ?? [];
+    for (const { column, reference, element } of placedCells(row, sheet)) {
       if (stored.length < column) {
         count(column - stored.length);
         while (stored.length < column) stored.push('');
       }
-      const text = cellValue(cell, reference, sheet, strings);
+      const text = cellValue(element, reference, sheet, strings);
       if (stored.length === column) {
         count(1);
         stored.push(text);
       } else stored[column] = text;
-      nextColumn = column + 1;
     }
-    nextRow = rowIndex + 1;
   }
   return rows;
 }
@@ -465,17 +504,13 @@ export async function openWorkbook(
 }
 
 /**
- * Reads an .xlsx (or .xlsm; macros are never run, their parts are never opened) into text cells.
- * Refuses what `openWorkbook` refuses, and a sheet that is neither a worksheet nor a chart sheet.
+ * What reads the text of the sheets of an opened workbook, one after another, under the cell
+ * limits of the read. The shared strings are read once, here.
  */
-export async function readWorkbook(
-  bytes: Uint8Array,
-  options: ReadWorkbookOptions,
-): Promise<Workbook> {
-  const { readPart, baseDir, related, sheetElements, openSheet, limits } = await openWorkbook(
-    bytes,
-    options,
-  );
+export async function textReader(
+  opened: OpenWorkbook,
+): Promise<(name: string, root: XmlElement) => WorkbookSheet> {
+  const { readPart, baseDir, related, limits } = opened;
   const sharedRelationship = related.find((r) => r.type.endsWith('/sharedStrings'));
   const sharedPath = sharedRelationship
     ? resolvePartPath(baseDir, sharedRelationship.target)
@@ -485,25 +520,36 @@ export async function readWorkbook(
     throw new WorkbookError(`The file has no shared strings part (${sharedPath})`, 'missing_part');
   }
   const strings = shared ? readSharedStrings(shared, sharedPath) : [];
-
-  const sheets: WorkbookSheet[] = [];
   const budget: CellBudget = {
     maxCells: limits.maxCells,
     maxTotalCells: limits.maxTotalCells,
     total: 0,
   };
-  for (const element of sheetElements) {
-    const { name, root } = await openSheet(element);
+  return (name, root) => {
     const kind = localName(root.name);
-    let rows: string[][];
-    if (kind === 'worksheet') rows = readSheetRows(root, name, strings, budget);
-    else if (kind === 'chartsheet') rows = [];
-    else
-      throw new WorkbookError(
-        `Sheet ${name} is a ${kind}, which the reader does not understand`,
-        'unsupported',
-      );
-    sheets.push({ name, rows });
+    if (kind === 'worksheet') return { name, rows: readSheetRows(root, name, strings, budget) };
+    if (kind === 'chartsheet') return { name, rows: [] };
+    throw new WorkbookError(
+      `Sheet ${name} is a ${kind}, which the reader does not understand`,
+      'unsupported',
+    );
+  };
+}
+
+/**
+ * Reads an .xlsx (or .xlsm; macros are never run, their parts are never opened) into text cells.
+ * Refuses what `openWorkbook` refuses, and a sheet that is neither a worksheet nor a chart sheet.
+ */
+export async function readWorkbook(
+  bytes: Uint8Array,
+  options: ReadWorkbookOptions,
+): Promise<Workbook> {
+  const opened = await openWorkbook(bytes, options);
+  const textOfSheet = await textReader(opened);
+  const sheets: WorkbookSheet[] = [];
+  for (const element of opened.sheetElements) {
+    const { name, root } = await opened.openSheet(element);
+    sheets.push(textOfSheet(name, root));
   }
   return { sheets };
 }
