@@ -10,9 +10,9 @@ import {
   Card,
   EmptyState,
   Field,
-  NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   TableWrap,
 } from '../../components/ui.js';
@@ -20,10 +20,19 @@ import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
-import { NAV_BASIS } from '../../lib/value-words.js';
+import {
+  leftOutNote,
+  NAV_BASIS,
+  NO_LOCKED_VALUATION,
+  PAYMENTS_MISSING,
+} from '../../lib/value-words.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, vehicleDealTypeStack } from './helpers.js';
+
+/** Beside a sum over some of a bucket's positions: how many. Nothing beside one over them all. */
+const sumOver = (count: number, without: number): string | undefined =>
+  without === 0 ? undefined : `${count - without} of ${plural(count, 'position')}`;
 
 function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: string }): ReactNode {
   return (
@@ -43,9 +52,20 @@ function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: str
             <tr key={b.key}>
               <td>{b.label}</td>
               <td className="num">{b.count}</td>
-              <NumCell>{formatMoneyM(b.invested)}</NumCell>
-              <NumCell>{formatMoneyM(b.nav)}</NumCell>
-              <NumCell>{formatPct(b.navShare)}</NumCell>
+              <ReasonCell
+                text={formatMoneyM(b.invested)}
+                why={b.withoutPayments > 0 ? PAYMENTS_MISSING : undefined}
+                sub={sumOver(b.count, b.withoutPayments)}
+              />
+              <ReasonCell
+                text={formatMoneyM(b.nav)}
+                why={b.withoutValue > 0 ? NO_LOCKED_VALUATION : undefined}
+                sub={sumOver(b.count, b.withoutValue)}
+              />
+              <ReasonCell
+                text={formatPct(b.navShare)}
+                why={b.withoutValue > 0 ? NO_LOCKED_VALUATION : undefined}
+              />
             </tr>
           ))}
         </tbody>
@@ -158,6 +178,7 @@ export function ExposureTab(): ReactNode {
   const navBars = bucketBars(buckets, 'nav');
   const investedBars = bucketBars(buckets, 'invested');
   const largest = navBars[0];
+  const leftOut = leftOutNote(buckets);
   return (
     <>
       <PageContext
@@ -201,6 +222,11 @@ export function ExposureTab(): ReactNode {
                 />
               </SharedScale>
             </div>
+            {leftOut !== null ? (
+              <p className="pb-meta" data-testid="exposure-left-out">
+                {leftOut}
+              </p>
+            ) : null}
             <BucketTable buckets={buckets} label={label} />
           </>
         )}

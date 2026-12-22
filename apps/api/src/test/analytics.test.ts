@@ -396,7 +396,11 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     invested: string | null,
   ): Position => ({
     row: { vehicleId, vehicleName, dealType } as Position['row'],
-    summary: { nav, invested } as Position['summary'],
+    summary: {
+      nav,
+      invested,
+      payments: invested === null ? 'missing' : 'dated',
+    } as Position['summary'],
     flows: [],
     valuations: [],
   });
@@ -411,6 +415,8 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     invested: null,
     nav: null,
     navShare: null,
+    withoutValue: 0,
+    withoutPayments: 0,
   });
   const A = '00000000-0000-4000-8000-00000000000a';
   const B = '00000000-0000-4000-8000-00000000000b';
@@ -444,6 +450,8 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
         invested: '1',
         nav: '50',
         navShare: '0.3846153846',
+        withoutValue: 0,
+        withoutPayments: 1, // what was paid into the second is not known, and is not a zero
       },
     ]);
     const fundA = rows[2]!;

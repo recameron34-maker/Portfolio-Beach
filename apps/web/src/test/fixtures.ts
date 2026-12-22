@@ -154,6 +154,59 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
   return { ...row, reported: overrides.reported ?? markBehind(row) };
 }
 
+/** Three positions the record does not hold whole (docs/08 section 18), each its own company. */
+export const openPositions = (): InvestmentSummary[] => {
+  const open = { grossMoic: null, grossIrr: null } as const;
+  return [
+    // A value alone: what was paid in is not on record.
+    investmentFixture({
+      ...open,
+      id: ID.inv1,
+      investmentNumber: 'INV-0021',
+      companyName: 'Trial Elm Software',
+      payments: 'missing',
+      invested: null,
+      distributions: null,
+      holdingPeriodYears: null,
+      irrFlag: 'payments_missing',
+    }),
+    // A cost alone: nobody says what came back.
+    investmentFixture({
+      ...open,
+      id: ID.inv2,
+      investmentNumber: 'INV-0022',
+      companyName: 'Trial Dune Foods',
+      payments: 'stated',
+      stated: { asOf: '2025-03-31', source: 'schedule', paidIn: '4000000', distributions: null },
+      invested: '4000000',
+      distributions: null,
+      irrFlag: 'undated_flows',
+    }),
+    // Paid from the start, and never valued.
+    investmentFixture({
+      ...open,
+      id: ID.inv3,
+      investmentNumber: 'INV-0023',
+      companyName: 'Trial Iris Tools',
+      nav: null,
+      navDate: null,
+      irrFlag: 'no_valuation',
+    }),
+  ];
+};
+
+/** The reason under the pointer in each open cell of the row that names a company, by column. */
+export function reasonsIn(table: HTMLElement, company: string): Record<string, string | null> {
+  const columns = [...table.querySelectorAll('thead th')].map((th) => th.textContent);
+  const row = [...table.querySelectorAll('tr')].find((tr) => tr.textContent.includes(company));
+  if (row === undefined) throw new Error(`no row names ${company}`);
+  return Object.fromEntries(
+    [...row.children].flatMap((cell, i) =>
+      cell.classList.contains('is-missing') ? [[columns[i] ?? '', cell.getAttribute('title')]] : [],
+    ),
+  );
+}
+
 export function investmentPageFixture(
   items: InvestmentSummary[],
   nextCursor: string | null = null,
@@ -168,7 +221,16 @@ const bucket = (
   invested: string,
   nav: string,
   navShare: string,
-): ExposureBucket => ({ key, label, count, invested, nav, navShare });
+): ExposureBucket => ({
+  key,
+  label,
+  count,
+  invested,
+  nav,
+  navShare,
+  withoutValue: 0,
+  withoutPayments: 0,
+});
 
 /** The two active positions behind the analytics fixture, one per vehicle and deal type. */
 export const CV_BUCKET = bucket(
@@ -282,6 +344,9 @@ export function analyticsFixture(overrides: Partial<AnalyticsSummary> = {}): Ana
         nav: '79062720.52',
         navShare: '0.1702754099',
         grossMoic: '1.4136082327',
+        invested: '55929725.57',
+        distributions: '0',
+        payments: 'dated',
       },
       {
         id: ID.inv1,
@@ -291,6 +356,9 @@ export function analyticsFixture(overrides: Partial<AnalyticsSummary> = {}): Ana
         nav: '27400000.00',
         navShare: '0.059',
         grossMoic: '4.2898550725',
+        invested: '6900000.00',
+        distributions: '2200000.00',
+        payments: 'dated',
       },
     ],
     calcVersion: '0.1.0',

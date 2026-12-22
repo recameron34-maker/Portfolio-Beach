@@ -20,14 +20,14 @@ const compareClientName = (a: string | null, b: string | null): number => {
 };
 
 /**
- * Approved, commitment-keyed cash flows (investment_id is null) on or before the as-of date for a
- * set of commitments that name no position, oldest first, in one query. Row-level security on
- * mon.cash_flow follows the commitment's visibility.
+ * Approved, commitment-keyed cash flows (investment_id is null) for a set of commitments that name
+ * no position, oldest first, in one query: those after the as-of date too, as a position's are
+ * read (loadPositionFlows), since they show whether a later statement's totals are all on record
+ * (docs/08 rule 18.4). Row-level security on mon.cash_flow follows the commitment's visibility.
  */
 async function loadCommitmentFlows(
   tx: Tx,
   ids: readonly string[],
-  asOf: string,
 ): Promise<Map<string, FlowRow[]>> {
   const out = new Map<string, FlowRow[]>();
   if (ids.length === 0) return out;
@@ -44,7 +44,6 @@ async function loadCommitmentFlows(
         inArray(schema.cashFlow.commitmentId, [...ids]),
         isNull(schema.cashFlow.investmentId),
         eq(schema.cashFlow.status, 'record_status.approved'),
-        lte(schema.cashFlow.flowDate, asOf),
       ),
     )
     .orderBy(asc(schema.cashFlow.flowDate), asc(schema.cashFlow.id));
@@ -174,7 +173,7 @@ export async function loadCommitmentRows(
   const marks = await loadPositionMarks(tx, positions);
   const heldAsStated = await loadPositionStatements(tx, positions);
   const alone = rows.flatMap((r) => (r.positionId === null ? [r.id] : []));
-  const own = await loadCommitmentFlows(tx, alone, asOf);
+  const own = await loadCommitmentFlows(tx, alone);
   const ownAsStated = await loadCommitmentStatements(tx, alone);
   return rows
     .sort(

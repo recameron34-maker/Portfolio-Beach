@@ -10,6 +10,7 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   TableWrap,
 } from '../../components/ui.js';
@@ -101,7 +102,14 @@ function CohortCard({
                 <NumCell>{formatMoneyM(c.distributions)}</NumCell>
                 <NumCell>{formatMoic(c.grossMoic)}</NumCell>
                 <NumCell>{irrDisplay(c)}</NumCell>
-                <NumCell>{formatPct(c.ebitdaGrowth)}</NumCell>
+                <ReasonCell
+                  text={formatPct(c.ebitdaGrowth)}
+                  sub={
+                    c.ebitdaGrowthPositions < c.count
+                      ? `${c.ebitdaGrowthPositions} of ${plural(c.count, 'position')}`
+                      : undefined
+                  }
+                />
               </tr>
             ))}
           </tbody>
@@ -109,7 +117,7 @@ function CohortCard({
       </TableWrap>
       <p className="pb-meta pb-analytics-note">
         MOIC and IRR are pooled over each band&apos;s positions; EBITDA growth since entry is
-        weighted by invested capital.
+        weighted by invested capital, over the positions that have both figures.
       </p>
       {notes.length === 0 ? null : (
         <p className="pb-meta pb-analytics-note" data-testid="band-notes">

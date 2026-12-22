@@ -521,6 +521,13 @@ export const exposureBucket = z.object({
   nav: decimalString.nullable(),
   /** Share of total NAV, a rate between 0 and 1; null when total NAV is not calculable. */
   navShare: decimalString.nullable(),
+  /**
+   * How many of the `count` are not in `nav`, having no Locked mark, and how many not in
+   * `invested`, with payments missing from the record (docs/08 section 18): what a page says beside
+   * the sums. 0 on parse for an answer recorded before the counts existed.
+   */
+  withoutValue: z.number().int().default(0),
+  withoutPayments: z.number().int().default(0),
 });
 export type ExposureBucket = z.infer<typeof exposureBucket>;
 
@@ -585,6 +592,10 @@ export const analyticsSummary = z.object({
       nav: decimalString.nullable(),
       navShare: decimalString.nullable(),
       grossMoic: decimalString.nullable(),
+      /** What the multiple stands on, so a page can say why there is none (docs/08 section 18). */
+      invested: decimalString.nullable().default(null),
+      distributions: decimalString.nullable().default(null),
+      payments: paymentsBasis.default('dated'),
     }),
   ),
   calcVersion: z.string(),
@@ -702,6 +713,13 @@ export const clientVehicleShare = z.object({
   distributions: decimalString.nullable(),
   nav: decimalString.nullable(),
   grossMoic: decimalString.nullable(),
+  /** How many positions of the vehicle those are pooled over. */
+  positions: z.number().int().default(0),
+  /**
+   * What those positions leave open (docs/08 section 18), its sums at the client's ownership; null
+   * when nothing is open, and with no ownership on record, which leaves every share open.
+   */
+  coverage: poolCoverage.nullable().default(null),
 });
 
 export const clientSummary = z.object({

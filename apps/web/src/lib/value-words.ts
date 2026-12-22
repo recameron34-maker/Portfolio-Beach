@@ -1,5 +1,12 @@
-import type { InvestmentSummary, PoolCoverage, PooledMetrics, ReportedValue } from '@pb/contracts';
+import type {
+  ExposureBucket,
+  InvestmentSummary,
+  PoolCoverage,
+  PooledMetrics,
+  ReportedValue,
+} from '@pb/contracts';
 import { formatDate, formatMoic, formatMoneyM, formatPct, joinList, plural } from './format.js';
+import { irrFlagHint } from './labels.js';
 
 /*
  * What stands behind a value, in words (docs/08 section 2, "Value on a date"): a page shows the
@@ -18,6 +25,15 @@ export const POOLED_IRR_BASIS = 'Pooled cash flows to each Locked mark, XIRR';
 /** Under a figure that needs every payment, when one is neither on record nor stated. */
 export const PAYMENTS_MISSING = 'Payments missing from the record';
 
+/** Under a figure that needs a value, while something still held has none. */
+export const NO_LOCKED_VALUATION = 'No Locked valuation';
+
+/** Under a figure that needs what came back, where a source says what was paid in and no more. */
+export const RECEIVED_NOT_ON_RECORD = 'What was received is not on record';
+
+/** What a position of a set lacks, where a source says what was paid in and no more. */
+export const NOTHING_SAID_RECEIVED = 'no figure for what was received';
+
 /** Money as a page shows it, or null when it would show as nothing. */
 const shown = (value: string): string | null => {
   const text = formatMoneyM(value);
@@ -26,7 +42,7 @@ const shown = (value: string): string | null => {
 
 /** The line under a position's value: when it was Locked and, once cash has moved, how much was. */
 export function valueBasis(reported: ReportedValue | null): string {
-  if (reported === null) return 'No Locked valuation';
+  if (reported === null) return NO_LOCKED_VALUATION;
   const date = formatDate(reported.date);
   const locked = `${formatMoneyM(reported.amount)} Locked ${date}`;
   if (reported.usedUp)
@@ -96,7 +112,39 @@ export function noMoicReason({
   string | null {
   if (grossMoic !== null) return null;
   if (payments === 'missing') return PAYMENTS_MISSING;
-  return invested !== null && distributions === null ? 'What was received is not on record' : null;
+  return invested !== null && distributions === null ? RECEIVED_NOT_ON_RECORD : null;
+}
+
+/** Under a figure that needs payments, of a position that has none yet. */
+const NO_PAYMENT = 'No payment on record';
+
+/**
+ * Why each figure of a position is open, for the cell that shows the placeholder in its place
+ * (docs/06 section 3), a word on the value included: a row has no line under its NAV. Undefined
+ * where the figure is there.
+ */
+export function openReasons(
+  p: Pick<
+    InvestmentSummary,
+    'payments' | 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'irrFlag'
+  >,
+): Record<'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr', string | undefined> {
+  const unpaid = p.payments === 'missing' ? PAYMENTS_MISSING : NO_PAYMENT;
+  const invested = p.invested === null ? unpaid : undefined;
+  const received = invested ?? RECEIVED_NOT_ON_RECORD;
+  const distributions = p.distributions === null ? received : undefined;
+  const nav = p.nav === null ? NO_LOCKED_VALUATION : undefined;
+  return {
+    invested,
+    distributions,
+    nav,
+    // With all three there, a multiple is only open over nothing paid in.
+    grossMoic:
+      p.grossMoic === null
+        ? (invested ?? distributions ?? nav ?? 'Nothing was paid in')
+        : undefined,
+    grossIrr: irrFlagHint(p.irrFlag),
+  };
 }
 
 /** "2 of 40 positions have", and for a set of one position "The one position has". */
@@ -104,6 +152,83 @@ const have = (open: number, all: number): string =>
   all === 1
     ? 'The one position has'
     : `${open} of ${plural(all, 'position')} ${open === 1 ? 'has' : 'have'}`;
+
+/**
+ * Which positions of a set have nothing to go into a figure, by what each lacks: "1 of 4 positions
+ * has no Locked valuation and 2 have payments missing from the record". Null when none lacks any.
+ */
+export function openNote(
+  count: number,
+  lacks: readonly { n: number; what: string }[],
+): string | null {
+  const open = lacks.filter((o) => o.n > 0);
+  if (open.length === 0) return null;
+  return joinList(
+    open.map((o, i) =>
+      i === 0 ? `${have(o.n, count)} ${o.what}` : `${o.n} ${o.n === 1 ? 'has' : 'have'} ${o.what}`,
+    ),
+  );
+}
+
+/**
+ * What sums by group leave out, for the line under them (docs/08 section 18): a position with no
+ * value is in no NAV, and one with payments missing in no invested figure. Null when every
+ * position is in every sum. The groups are those of one cut, which holds each position once;
+ * `invested` is false where the page shows their values alone.
+ */
+export function leftOutNote(
+  groups: readonly Pick<ExposureBucket, 'withoutValue' | 'withoutPayments'>[],
+  invested = true,
+): string | null {
+  const total = (of: 'withoutValue' | 'withoutPayments'): number =>
+    groups.reduce((n, group) => n + group[of], 0);
+  const notes = [
+    { n: total('withoutValue'), what: 'no Locked valuation', from: 'no NAV' },
+    {
+      n: invested ? total('withoutPayments') : 0,
+      what: 'payments missing from the record',
+      from: 'no invested figure',
+    },
+  ]
+    .filter(({ n }) => n > 0)
+    .map(
+      ({ n, what, from }) =>
+        `${plural(n, 'active position')} ${n === 1 ? 'has' : 'have'} ${what}, so ${n === 1 ? 'it is' : 'they are'} in ${from} here.`,
+    );
+  return notes.length === 0 ? null : notes.join(' ');
+}
+
+/**
+ * Why each total of a set of positions is open, for its cell: how many positions leave it so. The
+ * line under the set's figures says what the others come to. Undefined where nothing is open.
+ */
+export function openTotals({
+  count,
+  coverage,
+  irrFlag,
+}: Pick<PooledMetrics, 'count' | 'coverage' | 'irrFlag'>): ReturnType<typeof openReasons> {
+  const { value, payments, received } = lacks(coverage);
+  const why = (...of: { n: number; what: string }[]): string | undefined => {
+    const note = openNote(count, of);
+    return note === null ? undefined : `Not calculable: ${note}`;
+  };
+  return {
+    invested: why(payments),
+    distributions: why(payments, received),
+    nav: why(value),
+    grossMoic: why(value, payments, received),
+    grossIrr: irrFlagHint(irrFlag),
+  };
+}
+
+/** What positions of a set lack, by kind, with how many of them do. */
+const lacks = (
+  coverage: PoolCoverage | null,
+): Record<'value' | 'payments' | 'received', { n: number; what: string }> => ({
+  value: { n: coverage?.withoutValue ?? 0, what: 'no Locked valuation' },
+  payments: { n: coverage?.withoutPayments ?? 0, what: 'payments missing from the record' },
+  received: { n: coverage?.withoutDistributions ?? 0, what: NOTHING_SAID_RECEIVED },
+});
 
 /** The IRR of the others in words, when they have one that means something. */
 function rateOf(over: PoolCoverage['irrOver']): string | null {
@@ -128,19 +253,9 @@ export function coverageNotes(
   const { multiplesOver, irrOver } = coverage;
   const rate = irr ? rateOf(irrOver) : null;
   const notes: string[] = [];
-  const open = [
-    { n: coverage.withoutValue, what: 'no Locked valuation' },
-    { n: coverage.withoutPayments, what: 'payments missing from the record' },
-    { n: coverage.withoutDistributions, what: 'no figure for what was received' },
-  ].filter((o) => o.n > 0);
-  if (open.length > 0) {
-    const missing = joinList(
-      open.map((o, i) =>
-        i === 0
-          ? `${have(o.n, count)} ${o.what}`
-          : `${o.n} ${o.n === 1 ? 'has' : 'have'} ${o.what}`,
-      ),
-    );
+  const { value, payments, received } = lacks(coverage);
+  const missing = openNote(count, [value, payments, received]);
+  if (missing !== null) {
     const rest =
       multiplesOver === null
         ? ''

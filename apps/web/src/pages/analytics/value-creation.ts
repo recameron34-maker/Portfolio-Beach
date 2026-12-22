@@ -13,11 +13,10 @@ import {
   formatMoneyM,
   formatMultiple,
   formatPct,
-  joinList,
   plural,
   withSign,
 } from '../../lib/format.js';
-import { noMoicReason } from '../../lib/value-words.js';
+import { NOTHING_SAID_RECEIVED, noMoicReason, openNote } from '../../lib/value-words.js';
 
 /*
  * View helpers of the value creation and entry metric tabs and of the deal's value creation card.
@@ -61,25 +60,24 @@ export function gainReason(
  * band is pooled whole or not at all, so one position with a figure missing leaves it open.
  */
 export function openBandNotes(
-  positions: readonly Pick<ValueCreationPosition, 'nav' | 'payments'>[],
+  positions: readonly Pick<ValueCreationPosition, 'nav' | 'payments' | 'distributions'>[],
 ): string[] {
-  const has = (n: number, what: string): string => `${n === 1 ? 'has' : 'have'} ${what}`;
-  const missing = positions.filter((p) => p.payments === 'missing').length;
-  const unvalued = positions.filter((p) => p.nav === null && p.payments !== 'missing').length;
-  const undated = positions.filter((p) => p.payments === 'stated').length;
-  const open = [
-    ...(unvalued === 0 ? [] : [{ n: unvalued, what: 'no Locked valuation' }]),
-    ...(missing === 0 ? [] : [{ n: missing, what: 'payments missing from the record' }]),
-  ].map(({ n, what }, i) => `${i === 0 ? plural(n, 'position') : n} ${has(n, what)}`);
+  type Row = (typeof positions)[number];
+  const lacking = (what: string, test: (p: Row) => boolean): { n: number; what: string } => ({
+    n: positions.filter(test).length,
+    what,
+  });
+  const open = openNote(positions.length, [
+    lacking('no Locked valuation', (p) => p.nav === null),
+    lacking('payments missing from the record', (p) => p.payments === 'missing'),
+    lacking(NOTHING_SAID_RECEIVED, (p) => p.payments === 'stated' && p.distributions === null),
+  ]);
+  const undated = openNote(positions.length, [
+    lacking('what was paid in only as a total, without dates', (p) => p.payments === 'stated'),
+  ]);
   return [
-    ...(open.length === 0
-      ? []
-      : [`${joinList(open)}: a band that holds one has no MOIC and no IRR.`]),
-    ...(undated === 0
-      ? []
-      : [
-          `${plural(undated, 'position')} ${has(undated, 'what was paid in only as a total, without dates')}: a band that holds one has no IRR.`,
-        ]),
+    ...(open === null ? [] : [`${open}: a band that holds one has no MOIC and no IRR.`]),
+    ...(undated === null ? [] : [`${undated}: a band that holds one has no IRR.`]),
   ];
 }
 

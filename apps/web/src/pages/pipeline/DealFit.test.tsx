@@ -96,6 +96,17 @@ describe('portfolio fit card', () => {
     );
   });
 
+  it('says how many held positions are in none of the shares of NAV', async () => {
+    open(ok(opportunityFitFixture({ inputs: { withoutValue: 2 } })));
+    expect(await screen.findByTestId('opportunity-fit-left-out')).toHaveTextContent(
+      '2 active positions have no Locked valuation, so they are in no NAV here.',
+    );
+    cleanup();
+    open(ok(opportunityFitFixture()));
+    await screen.findByTestId('opportunity-fit-lead');
+    expect(screen.queryByTestId('opportunity-fit-left-out')).toBeNull();
+  });
+
   it('ties the list and the chart together: pointing at one brings the other forward', async () => {
     open(ok(opportunityFitFixture()));
     const card = screen.getByTestId('opportunity-fit');

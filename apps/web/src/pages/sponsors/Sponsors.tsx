@@ -9,6 +9,7 @@ import { ApiError } from '../../api/client.js';
 import { sponsorQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { FigureCells } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -40,7 +41,7 @@ import {
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
-import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   filterSponsors,
   fundSizeLabel,
@@ -390,10 +391,7 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                   </td>
                   <td>{labelOf(p.dealType)}</td>
                   <td className="pb-nowrap">{formatDate(p.entryDate)}</td>
-                  <NumCell>{formatMoneyM(p.invested)}</NumCell>
-                  <NumCell>{formatMoneyM(p.nav)}</NumCell>
-                  <NumCell>{formatMoic(p.grossMoic)}</NumCell>
-                  <NumCell>{irrDisplay(p)}</NumCell>
+                  <FigureCells of={p} why={openReasons(p)} distributions={false} />
                   <td>
                     <StatusBadge active={p.isActive} />
                   </td>
@@ -405,10 +403,7 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                 <th scope="row" colSpan={4}>
                   Total
                 </th>
-                <NumCell>{formatMoneyM(m.invested)}</NumCell>
-                <NumCell>{formatMoneyM(m.nav)}</NumCell>
-                <NumCell>{formatMoic(m.grossMoic)}</NumCell>
-                <NumCell>{irrDisplay(m)}</NumCell>
+                <FigureCells of={m} why={openTotals(m)} distributions={false} />
                 <td />
               </tr>
             </tfoot>

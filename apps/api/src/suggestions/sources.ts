@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { ExtractionSchema, TargetColumn } from '@pb/ai';
-import { alignedQuarterEnd, flowKindOf, summarizeFlows } from '@pb/calc';
+import { alignedQuarterEnd, movedSince, paymentsOnDate } from '@pb/calc';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
@@ -28,7 +28,8 @@ import type {
   SuggestionSources,
 } from '@pb/workflows';
 import { APPROVED } from '../intake/promote.js';
-import { loadPositionFlows } from '../portfolio/loaders.js';
+import { loadPositionFlows, loadPositionStatements } from '../portfolio/loaders.js';
+import { typedFlows } from '../portfolio/metrics.js';
 import { fieldKeyOf } from './settings.js';
 import type { SuggestionSchemas } from './settings.js';
 
@@ -41,7 +42,8 @@ export type { RunBehind } from '@pb/workflows';
  * who can see the suggestion can see what it was worked out from, and nobody else can).
  *
  * - The position, its valuation versions, its approved cash flows (for a fund position, those of
- *   its commitment) and its approved quarters (never an entry snapshot).
+ *   its commitment), the totals stated where some of those have no date on record (docs/08
+ *   section 18) and its approved quarters (never an entry snapshot).
  * - The statement on hand: the latest approved run of a capital account statement of the
  *   position whose own period end is the quarter, with the lines a person accepted or typed. A
  *   line nobody decided is not on hand: nothing is suggested from a value no person stood behind.
@@ -245,11 +247,15 @@ export async function gatherSources(
     .where(eq(valuation.investmentId, investmentId))
     .orderBy(asc(valuation.periodEnd), desc(valuation.version));
 
-  // The one reader of a position's flows (decision 0027): a fund position's contributions are its
-  // commitment's, so the statement's contributions to date are checked against those.
-  const flows = ((await loadPositionFlows(tx, [investmentId])).get(investmentId) ?? []).map(
-    (flow) => ({ date: flow.flowDate, flowType: flow.flowType, amount: flow.amount }),
-  );
+  // What was paid in as every page of the position reads it. A fund position's contributions are
+  // its commitment's (decision 0027), so a statement's contributions to date are checked against
+  // those.
+  const paid = {
+    flows: typedFlows((await loadPositionFlows(tx, [investmentId])).get(investmentId) ?? []),
+    statements: (await loadPositionStatements(tx, [investmentId])).get(investmentId) ?? [],
+    asOf: periodEnd,
+  };
+  const payments = paymentsOnDate(paid);
 
   const quarters: LoadedQuarter[] = await tx
     .select({
@@ -351,10 +357,15 @@ export async function gatherSources(
   const reference = referenceOnHand({
     periodEnd,
     marks: versions,
-    flowDates: flows.map((flow) => flow.date),
+    flowDates: paid.flows.map((flow) => flow.date),
     quarters,
     toleranceDays: tolerance,
   });
+  // A total stated since that mark may count a payment with no date on record.
+  const moved =
+    reference.mark === null ? null : movedSince(reference.mark.periodEnd, payments, paid);
+  const flowsSince =
+    reference.flowsSince || (moved !== null && !(moved.paidIn.isZero() && moved.received.isZero()));
   // The earlier quarter's figures are cited to the record; whoever approved the run they were
   // read by, or typed them, stands behind them all the same.
   const earlier = quarters.find((row) => row.id === reference.quarter?.id);
@@ -370,12 +381,6 @@ export async function gatherSources(
       recordFigure(earlier, 'ebitda_ltm', lineage).reviewers,
     );
   }
-
-  const contributions = summarizeFlows(
-    flows
-      .filter((flow) => flow.date <= periodEnd)
-      .map((flow) => ({ date: flow.date, kind: flowKindOf(flow.flowType), amount: flow.amount })),
-  ).contributions;
 
   return {
     position: {
@@ -394,8 +399,8 @@ export async function gatherSources(
       periodEnd,
       statement,
       report,
-      reference,
-      recordContributions: contributions.toFixed(),
+      reference: { ...reference, flowsSince },
+      recordContributions: payments.paidIn.toFixed(),
     },
     statementRun,
     reportRun,

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { dealFit, toDecimalString } from '@pb/calc';
 import { FIT_MEASURE_KEYS } from '@pb/contracts';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
+import { coverageFixture } from '../../test/fixtures.js';
 import { opportunityFitFixture } from '../../test/fixtures-pipeline.js';
 import { fitRows, fitScore, fitSummary } from './deal-fit.js';
 import type { FitDeal } from './deal-fit.js';
@@ -156,6 +157,22 @@ describe('deal fit: what the card says about each measure', () => {
     expect(noRecord(2)).toBe(
       'Our 2 positions with Kelpwood Capital Partners have no calculable MOIC yet.',
     );
+    // Where some of them leave it open, which they are and what the others come to.
+    const open = coverageFixture();
+    const some = fitRows(
+      opportunityFitFixture({
+        measures: none('track_record', 'no_track_record'),
+        inputs: {
+          sponsorPositions: 3,
+          sponsorMoic: null,
+          sponsorCoverage: { ...open, multiplesOver: { ...open.multiplesOver!, count: 2 } },
+        },
+      }),
+      DEAL,
+    );
+    expect(row(some, 'track_record').basis).toBe(
+      'Our 3 positions with Kelpwood Capital Partners have no calculable MOIC yet. 1 of 3 positions has payments missing from the record. The other 2: $10.0M invested, $2.0M distributed, NAV of $13.0M and gross MOIC of 1.50x.',
+    );
 
     const noSector = fitRows(
       opportunityFitFixture({
@@ -216,6 +233,32 @@ describe('deal fit: what the card says about each measure', () => {
     expect(row(noPeers, 'size_fit').basis).toBe(
       'No held Co invest equity position has invested capital to compare the target with.',
     );
+    const unknownPeers = fitRows(
+      opportunityFitFixture({
+        measures: none('size_fit', 'no_comparable_position'),
+        inputs: {
+          comparablePositions: 0,
+          comparableMissing: 2,
+          medianPosition: null,
+          sizeRatio: null,
+        },
+      }),
+      DEAL,
+    );
+    expect(row(unknownPeers, 'size_fit').basis).toBe(
+      'There is no median to compare the target with: 2 held Co invest equity positions have payments missing from the record.',
+    );
+  });
+
+  it('says how many positions of its type the median of a deal leaves out', () => {
+    const across = (comparableMissing: number) =>
+      row(fitRows(opportunityFitFixture({ inputs: { comparableMissing } }), DEAL), 'size_fit')
+        .basis;
+    const median =
+      'The target of $15.0M is 1.25x the median held Co invest equity position ($12.0M across 12 positions).';
+    expect(across(0)).toBe(median);
+    expect(across(1)).toBe(`${median} 1 more has payments missing from the record.`);
+    expect(across(3)).toBe(`${median} 3 more have payments missing from the record.`);
   });
 
   it('sets the size of a fund commitment deal against our fund commitments, in those words', () => {

@@ -681,6 +681,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
           invested: C.paidIn,
           nav: C.nav,
           navShare: toDecimalString(D(C.nav).div(after.analytics.active.nav!)),
+          withoutValue: 0,
+          withoutPayments: 0,
         });
         // Every other bucket holds what it held; only its share of the larger total moved.
         expect(bucketOf(is, 'unknown')).toEqual(bucketOf(was, 'unknown'));

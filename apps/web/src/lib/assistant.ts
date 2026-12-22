@@ -17,8 +17,10 @@ import {
   irrDisplay,
   joinList,
   labelOf,
+  lowerFirst,
   plural,
 } from './format.js';
+import { coverageNotes, leftOutNote, openReasons } from './value-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -324,6 +326,7 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
   const a = analytics.active;
   const paragraphs = [
     `Portfolio NAV is ${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')} as of ${formatDate(analytics.asOf)}; invested capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
+    ...coverageNotes(a),
   ];
   // The last two quarter ends of the one NAV series: each counts every position held then, at its
   // latest Locked mark with the cash since, so the two cover like with like; a point that is not
@@ -436,6 +439,7 @@ function sector(analytics: AnalyticsSummary | null): Built {
     };
   }
   const top = buckets.slice(0, LIMIT);
+  const leftOut = leftOutNote(buckets, false);
   return {
     paragraphs: [
       `By NAV as of ${formatDate(analytics.asOf)}, the largest sectors are ${joinList(
@@ -445,6 +449,7 @@ function sector(analytics: AnalyticsSummary | null): Built {
         ),
       )}.`,
       `${plural(buckets.length, 'sector')} in total; each share is the sector's NAV over the NAV of every position you can see.`,
+      ...(leftOut === null ? [] : [leftOut]),
     ],
     sources,
     complete: true,
@@ -466,6 +471,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
   return {
     paragraphs: [
       `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
+      ...coverageNotes(m),
       'Each realized position with its own multiple is on the Portfolio page with Active only switched off.',
     ],
     sources,
@@ -476,7 +482,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
 function largest(analytics: AnalyticsSummary | null): Built {
   const sources = [SOURCES.analytics, SOURCES.portfolio];
   if (analytics === null) return missing('The analytics summary', sources);
-  const top = analytics.topPositions.slice(0, LIMIT);
+  const top = analytics.topPositions.filter((p) => p.nav !== null).slice(0, LIMIT);
   if (top.length === 0) {
     return {
       paragraphs: ['No position with a Locked NAV is on record among the positions you can see.'],
@@ -484,14 +490,26 @@ function largest(analytics: AnalyticsSummary | null): Built {
       complete: true,
     };
   }
-  const lines = top.map(
-    (p, i) =>
-      `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}, ${formatPct(p.navShare)} of NAV, gross MOIC ${formatMoic(p.grossMoic)}.`,
-  );
+  const lines = top.map((p, i) => {
+    const share = p.navShare === null ? '' : `, ${formatPct(p.navShare)} of NAV`;
+    const why = openReasons({ ...p, irrFlag: null }).grossMoic;
+    const moic =
+      why === undefined
+        ? `gross MOIC ${formatMoic(p.grossMoic)}`
+        : `no gross MOIC: ${lowerFirst(why)}`;
+    return `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}${share}, ${moic}.`;
+  });
   const shares = top.map((p) => p.navShare);
-  const tail = shares.includes(null)
-    ? []
-    : [`Together they hold ${formatPct(sumOf(shares))} of NAV.`];
+  // One active position without a value leaves the whole NAV open, and so every share of it.
+  const unvalued = analytics.active.coverage?.withoutValue ?? 0;
+  const [has, it, is] = unvalued === 1 ? ['has', 'it', 'is'] : ['have', 'they', 'are'];
+  const tail = !shares.includes(null)
+    ? [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]
+    : unvalued === 0
+      ? []
+      : [
+          `${plural(unvalued, 'active position')} ${has} no Locked valuation, so ${it} ${is} not ranked and no share of NAV is calculable.`,
+        ];
   return {
     paragraphs: [
       `The ${top.length} largest positions by NAV as of ${formatDate(analytics.asOf)}:`,

@@ -192,6 +192,8 @@ export const pacingView = z.object({
     /** The base itself: our value on the as-of date of the active positions the caller may read. */
     heldNav: decimalString.nullable(),
     activePositions: z.number().int(),
+    /** How many of them have no Locked mark, so they are in neither the base nor a share. */
+    withoutValue: z.number().int().default(0),
     dimensions: z.array(
       z.object({
         dimension: z.enum(EXPOSURE_DIMENSIONS),

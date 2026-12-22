@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { InvestmentPage, PooledMetrics } from '@pb/contracts';
+import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
 import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
   EmptyState,
-  NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   StatTile,
   TableWrap,
 } from '../../components/ui.js';
@@ -27,6 +27,7 @@ import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { openReasons } from '../../lib/value-words.js';
 
 function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: number }): ReactNode {
   return (
@@ -44,6 +45,27 @@ function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: nu
         />
       </div>
       <CoverageNote metrics={realized} />
+    </>
+  );
+}
+
+/** A sold position's figures, without a NAV: it holds nothing any more. */
+function RealizedFigures({ of }: { of: InvestmentSummary }): ReactNode {
+  const why = openReasons(of);
+  return (
+    <>
+      <ReasonCell
+        text={formatYears(of.holdingPeriodYears)}
+        why={
+          of.payments === 'dated'
+            ? why.invested
+            : 'Not all payments are on record, and no investment date was given'
+        }
+      />
+      <ReasonCell text={formatMoneyM(of.invested)} why={why.invested} />
+      <ReasonCell text={formatMoneyM(of.distributions)} why={why.distributions} />
+      <ReasonCell text={formatMoic(of.grossMoic)} why={why.grossMoic} />
+      <ReasonCell text={irrDisplay(of)} why={why.grossIrr} />
     </>
   );
 }
@@ -93,11 +115,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
               <td className="pb-col-text">{labelOf(i.dealType)}</td>
               <td className="pb-nowrap">{formatDate(i.entryDate)}</td>
               <td className="pb-nowrap">{formatDate(i.exitDate)}</td>
-              <NumCell>{formatYears(i.holdingPeriodYears)}</NumCell>
-              <NumCell>{formatMoneyM(i.invested)}</NumCell>
-              <NumCell>{formatMoneyM(i.distributions)}</NumCell>
-              <NumCell>{formatMoic(i.grossMoic)}</NumCell>
-              <NumCell>{irrDisplay(i)}</NumCell>
+              <RealizedFigures of={i} />
             </tr>
           ))}
         </tbody>
@@ -121,7 +139,7 @@ export function RealizationsTab(): ReactNode {
         <PageContext
           heading="Realized positions"
           items={[`As of ${formatDate(asOf)}`, 'Realized positions visible to you']}
-          note="Holding period runs from the first contribution to the exit, in 365-day years."
+          note="A holding period runs to the exit from the first contribution, or from the investment date where payments are not all on record, in 365-day years."
         />
       )}
       {analytics.isError ? (

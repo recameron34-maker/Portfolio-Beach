@@ -40,6 +40,15 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
     expect(screen.getByText('As of Jun 30, 2025')).toBeInTheDocument();
   });
 
+  it('says which positions are in no share of the held NAV', async () => {
+    const { exposure } = pacingFixture();
+    mockApi({ [PACING]: ok(pacingFixture({ exposure: { ...exposure, withoutValue: 2 } })) });
+    renderWithQuery(<PacingTab />);
+    expect(await screen.findByText(/Actuals against plan/)).toHaveTextContent(
+      'you may read. 2 active positions have no Locked valuation, so they are in no NAV here.',
+    );
+  });
+
   it('sets each vintage beside its plan, with the flag in words and the missing plan as the placeholder', async () => {
     mockApi({ [PACING]: ok(pacingFixture()) });
     renderWithQuery(<PacingTab />);

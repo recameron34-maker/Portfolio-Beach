@@ -139,7 +139,10 @@ function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
 /** A rate as a percentage with one decimal for messages, for example 0.225 to "22.5". */
 const pct = (rate: Decimal): string => rate.times(100).toFixed(1);
 
-/** Buckets over the active positions: count, invested and NAV sums, NAV share of the active total. */
+/**
+ * Buckets over the active positions: count, invested and NAV sums, NAV share of the active total,
+ * and how many positions each sum leaves out (docs/08 section 18).
+ */
 function exposures(
   positions: readonly Position[],
   totalNav: Decimal | null,
@@ -147,12 +150,28 @@ function exposures(
 ): ExposureBucket[] {
   const groups = new Map<
     string,
-    { label: string; count: number; invested: Decimal | null; nav: Decimal | null }
+    {
+      label: string;
+      count: number;
+      invested: Decimal | null;
+      nav: Decimal | null;
+      withoutValue: number;
+      withoutPayments: number;
+    }
   >();
   for (const p of positions) {
     const { key, label } = keyOf(p);
-    const g = groups.get(key) ?? { label, count: 0, invested: null, nav: null };
+    const g = groups.get(key) ?? {
+      label,
+      count: 0,
+      invested: null,
+      nav: null,
+      withoutValue: 0,
+      withoutPayments: 0,
+    };
     g.count += 1;
+    if (p.summary.nav === null) g.withoutValue += 1;
+    if (p.summary.payments === 'missing') g.withoutPayments += 1;
     if (p.summary.invested !== null) g.invested = (g.invested ?? ZERO).plus(p.summary.invested);
     if (p.summary.nav !== null) g.nav = (g.nav ?? ZERO).plus(p.summary.nav);
     groups.set(key, g);
@@ -166,6 +185,8 @@ function exposures(
       invested: str(g.invested),
       nav: str(g.nav),
       navShare: navShareOf(g.nav, totalNav),
+      withoutValue: g.withoutValue,
+      withoutPayments: g.withoutPayments,
     }));
 }
 
@@ -204,6 +225,8 @@ export async function loadCompanyExposures(
   asOf: string,
 ): Promise<{
   activePositions: number;
+  /** Those of them with no Locked mark, which are in neither the NAV nor a share of it. */
+  withoutValue: number;
   heldNav: string | null;
   labels: ReadonlyMap<string, string>;
   cuts: Record<'sector' | 'geography', ExposureBucket[]>;
@@ -213,6 +236,7 @@ export async function loadCompanyExposures(
   const activeNav = sumCalculable(active, navOf);
   return {
     activePositions: active.length,
+    withoutValue: active.filter((p) => p.summary.nav === null).length,
     heldNav: str(activeNav),
     labels,
     cuts: {
@@ -316,6 +340,9 @@ function topPositions(
       nav: p.summary.nav,
       navShare: navShareOf(nav, totalNav),
       grossMoic: p.summary.grossMoic,
+      invested: p.summary.invested,
+      distributions: p.summary.distributions,
+      payments: p.summary.payments,
     }));
 }
 

@@ -38,7 +38,7 @@ import {
   plural,
 } from '../lib/format.js';
 import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
-import { NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js';
+import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
@@ -304,6 +304,7 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
     display: formatMoneyM(b.nav),
   }));
   const largest = vehicles[0];
+  const leftOut = leftOutNote(summary.exposures.vehicle, false);
   // Each chart's title is its section's heading: no second heading over it.
   return (
     <div className="pb-two-col">
@@ -317,16 +318,23 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
             />
           </>
         ) : (
-          <HorizontalBars
-            title="Exposure by vehicle"
-            heading
-            subtitle={NAV_BASIS}
-            data={vehicles}
-            kind="money"
-            valueColumn="NAV"
-            summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; the largest is ${largest.label} at ${largest.display}.`}
-            testId="home-exposure"
-          />
+          <>
+            <HorizontalBars
+              title="Exposure by vehicle"
+              heading
+              subtitle={NAV_BASIS}
+              data={vehicles}
+              kind="money"
+              valueColumn="NAV"
+              summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; the largest is ${largest.label} at ${largest.display}.`}
+              testId="home-exposure"
+            />
+            {leftOut !== null ? (
+              <p className="pb-meta" data-testid="home-exposure-left-out">
+                {leftOut}
+              </p>
+            ) : null}
+          </>
         )}
       </Card>
       <NavTrendCard points={summary.navSeries} testId="home-nav-series" />
