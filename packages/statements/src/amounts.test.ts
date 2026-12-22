@@ -227,6 +227,9 @@ describe('the shapes a line is parted by', () => {
     expect(opensAmount('(1)', '1,234')).toBe(false);
     expect(opensAmount('(USD', '1,234')).toBe(true);
     expect(opensAmount('(approximately', '1,234')).toBe(false);
+    // The sign behind an amount, with the stop or the comma of its sentence.
+    expect(opensAmount('€.', '1.234,00')).toBe(false);
+    expect(opensAmount('EUR,', '1,234')).toBe(false);
     expect(opensAmount('million', '12.5')).toBe(false);
     expect(opensAmount('567', '1 234')).toBe(false);
   });

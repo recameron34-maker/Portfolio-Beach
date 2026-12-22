@@ -480,7 +480,9 @@ export function seamsOf(word: string): number[] {
 /** Whether a word begins a new figure beside the figure before it, rather than ending that one. */
 export function opensAmount(word: string, before: string): boolean {
   if (NOTE.test(word)) return false;
-  const joined = amountOf(`${before} ${word}`, '.') ?? amountOf(`${before} ${word}`, ',');
+  // "1.234,00 €." at the end of a sentence.
+  const both = `${before} ${word.replace(/[.,;:]$/, '')}`;
+  const joined = amountOf(both, '.') ?? amountOf(both, ',');
   if (joined !== null) return false;
   const sign = currencyAt(word, 0);
   const rest = word.slice(sign?.end ?? 0);
