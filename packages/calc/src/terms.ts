@@ -131,12 +131,12 @@ export const SUGGESTION_METHODS = {
  * Why a source gives no value, in the order the reasons are decided: when several apply, the
  * first listed is the reason. The first three are a statement's (rule 12.1): no ending balance,
  * one at or below zero, a share of the vehicle not above 0 or above 1. The next eight are a
- * report's (rules 12.2 and 12.3): no Locked mark of an earlier quarter; an approved cash flow
- * since that mark; no approved enterprise value or net debt for that mark's quarter; an equity
- * value at or below zero there; an EBITDA missing in either quarter, or at or below zero in
- * either (the multiple held only); no net debt for the new quarter; an equity value at or below
- * zero in it. The last is any rule's: the value works out at zero or less to the cent (a balance
- * under half a cent, a Locked mark of zero), and a mark is above zero.
+ * report's (rules 12.2 and 12.3): no Locked mark of an earlier quarter; cash that moved since that
+ * mark; no approved enterprise value or net debt for that mark's quarter; an equity value at or
+ * below zero there; an EBITDA missing in either quarter, or at or below zero in either (the
+ * multiple held only); no net debt for the new quarter; an equity value at or below zero in it.
+ * The last is any rule's: the value works out at zero or less to the cent (a balance under half a
+ * cent, a Locked mark of zero), and a mark is above zero.
  */
 export const SUGGESTION_REASONS = [
   'no_ending_balance',
