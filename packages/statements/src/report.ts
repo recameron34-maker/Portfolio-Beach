@@ -416,7 +416,7 @@ export function readFund(paper: Sheet, fund: string | null, investor: string | n
 function standingOf(strips: readonly Strip[]): { draft: Draft; silent: string[] } {
   const draft = draftOf('fund_report');
   readNetAssets(strips, draft);
-  const silent = readCommitment(strips, FUND_LINES, draft, true);
+  const silent = readCommitment(strips, FUND_LINES, draft, { ofWhole: true });
   readReturns(strips, draft, true);
   return { draft, silent };
 }

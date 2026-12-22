@@ -12,6 +12,7 @@ import { stripsOf } from './strips.js';
 import type { Owner } from './strips.js';
 import { CALL_WORDS, PAYMENT_WORDS } from './vocabulary.js';
 import type { Concept, Name } from './vocabulary.js';
+import { withOurAccount } from './whose.js';
 
 /*
  * What a notice states, in its tables and in its sentences alike: each figure with whose it is
@@ -83,7 +84,12 @@ function leadsOf({ lines, tables }: Sheet): (string | null)[] {
   });
 }
 
-export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
+export function statedIn(
+  sheet: Sheet,
+  payment: boolean,
+  /** The investor the notice names, whose row or column of a list is ours. */
+  investor: string | null = null,
+): Stated[] {
   const { label } = sheet;
   const leads = leadsOf(sheet);
   // "Prior contributions" and "Capital previously called" are what was called before this notice.
@@ -98,7 +104,7 @@ export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
     if (!isStock(name.concept) && span !== 'to_date') return null;
     return stageOver(section.texts) ?? stageOver([lead ?? '']);
   };
-  const tabled = stripsOf(sheet).flatMap(({ owner, facts }) =>
+  const tabled = withOurAccount(stripsOf(sheet), investor).flatMap(({ owner, facts }) =>
     facts.map((fact): Stated => ({
       fact: asPart(fact),
       owner,
