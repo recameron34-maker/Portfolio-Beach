@@ -106,6 +106,20 @@ describe('factsOf', () => {
     ]);
   });
 
+  it('takes "prior" for the opening balance, and for a movement of an earlier time', async () => {
+    expect(
+      await read((p) => {
+        p.row('Prior period NAV', '1,000,000');
+        p.row('Prior contributions', '2,000,000');
+        p.row('Contributions', '300,000');
+      }),
+    ).toEqual([
+      'balance opening 1000000',
+      'contributions prior period 2000000',
+      'contributions 300000',
+    ]);
+  });
+
   it('names a figure by its column when the rows are accounts', async () => {
     expect(
       await read((p) => {
@@ -202,10 +216,10 @@ describe('factsOf', () => {
       }, COMPANY_WORDS),
     ).toEqual([
       'revenue ltm 412500000 USD',
-      'revenue ltm plan 400000000 USD',
+      'revenue plan 400000000 USD',
       'revenue change 0.031 percent',
       'ebitda ltm 61200000 USD',
-      'ebitda ltm plan 60000000 USD',
+      'ebitda plan 60000000 USD',
       'ebitda change 0.020 percent',
     ]);
     expect(

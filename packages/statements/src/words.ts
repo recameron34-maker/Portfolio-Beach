@@ -62,6 +62,9 @@ const JOINED: readonly (readonly [RegExp, string])[] = [
   [/\bg\.?\s?p\.?(?=\W|$)/g, 'gp'],
   [/\bper\s+cent\b/g, 'percent'],
   [/\bf\/x\b/g, 'fx'],
+  [/\bp\s+and\s+l\b/g, 'profit and loss'],
+  [/\b(capital|amount) previously\b/g, 'previously $1'],
+  [/\b(called|contributed|funded|drawn) previously\b/g, 'previously $1'],
   [/\bco[\s-]+invest/g, 'coinvest'],
 ];
 

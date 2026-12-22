@@ -111,6 +111,7 @@ const isYear = (text: string): boolean => /^(?:19|20)\d{2}$/.test(text.trim());
 /** The words and the figures of a line, left to right. */
 function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Bare[] {
   const pieces: Bare[] = [];
+  const signs: Bare[] = [];
   let lead: ReturnType<typeof loneLead> = null;
   for (const cell of cells) {
     const own = amountOf(cell.text, manner.mark);
@@ -122,6 +123,7 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
     const sign = loneLead(cell.text);
     if (sign !== null) {
       lead = sign;
+      signs.push({ ...cell, amount: null });
       continue;
     }
     const last = pieces[pieces.length - 1];
@@ -134,6 +136,8 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
     lead = null;
     pieces.push(...partsOf(cell, manner, label));
   }
+  // "GBP | GBP" with no figure on the line says what the columns under it are in.
+  if (pieces.length === 0) return signs;
   // "1 | Capital contributions | 2,000,000": the number in front counts the lines.
   const [first, second] = pieces;
   if (first?.amount?.strong === false && second?.amount === null && /^\d{1,2}$/.test(first.text))
@@ -169,6 +173,13 @@ function closedBy(amount: Amount, closer: string): Amount {
   return amount;
 }
 
+/** "Contributions (1)": the sign of a footnote. */
+const FOOTNOTE = /^[([]\d{1,2}[)\]]$/;
+/** "Capital Call 7", "Distribution No. 4": which one it is. */
+const COUNTED = /\b(?:call|drawdown|distribution|notice|closing|instal{1,2}ment|no\.?|number)$/i;
+const isNumberOf = (label: string, figure: string): boolean =>
+  /^\d{1,3}$/.test(figure) && COUNTED.test(label);
+
 /**
  * A cell of words, with the figures that end it taken off: "Net asset value: $1,234". A plain whole
  * number is taken off only behind a label that is known, or behind a colon: "Fund 3" is a name.
@@ -179,7 +190,8 @@ function partsOf(cell: PaperCell, manner: Manner, label: LabelReader): Bare[] {
   let text = cell.text;
   for (;;) {
     const tail = tailAmount(text, manner.mark);
-    if (tail === null) break;
+    if (tail === null || FOOTNOTE.test(text.slice(tail.at))) break;
+    if (isNumberOf(tail.label, text.slice(tail.at))) break;
     const sure = tail.amount.strong || /[:=]$/.test(tail.label) || label(tail.label).name !== null;
     if (!sure || endsInDate(text, manner)) break;
     figures.unshift({

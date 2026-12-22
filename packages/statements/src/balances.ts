@@ -33,13 +33,14 @@ export const BALANCE_KEYS = [
 
 export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draft): void {
   const { period } = sheet;
-  const timed = timedStripsOf(strips, period.end);
+  const timed = timedStripsOf(strips, period);
   const owned = strips.some(({ owner }) => owner === 'ours');
   const rank = (strip: TimedStrip): number[] => [
     strip.owner === 'whole' ? 2 : strip.owner === 'unknown' && owned ? 1 : 0,
     rankOfTime(strip, period),
     strip.roll.check === null ? 1 : 0,
-    strip.total ? 1 : 0,
+    // All of the vehicle before its limited partners alone, and one account before several together.
+    strip.owner === 'whole' ? Number(isOfPartners(strip)) : Number(strip.total),
   ];
   const able = timed
     .filter((strip) => strip.owner !== 'other' && rankOfTime(strip, period) < NEVER && tells(strip))
@@ -51,6 +52,7 @@ export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draf
     return;
   }
   const { strip: best } = first;
+  if (best.owner === 'whole' && !readShare(strips, draft)) return;
   const equals = able.filter((one) => compare(one.rank, first.rank) === 0).map((one) => one.strip);
   const accounts = [...new Set(equals.flatMap(({ account }) => account ?? []))];
   if (accounts.length > 1) {
@@ -68,10 +70,11 @@ export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draf
   }
   sayRival(best, equals, draft);
   checkClosings(best, timed, draft);
-  if (best.owner === 'whole') readShare(strips, draft);
-  else noteShare(strips, draft);
+  if (best.owner !== 'whole') noteShare(strips, draft);
   sayTime(best, period, draft);
 }
+
+const isOfPartners = ({ facts }: Strip): boolean => facts[0]?.scope === 'partners';
 
 const compare = (a: readonly number[], b: readonly number[]): number =>
   a.map((value, index) => value - (b[index] ?? 0)).find((difference) => difference !== 0) ?? 0;
@@ -219,6 +222,7 @@ function readApart({ facts }: Sheet, strips: readonly Strip[], draft: Draft): vo
   const accounts = [
     ...new Set(all.flatMap(({ account, total }) => (total ? [] : (account ?? [])))),
   ];
+  const shared = sharesIn(strips).length > 0;
   const before = facts.filter(({ moment, prior }) => moment === 'opening' && prior === 'period');
   for (const [key, moment] of [
     ['beginning_capital_balance', 'opening'],
@@ -241,8 +245,9 @@ function readApart({ facts }: Sheet, strips: readonly Strip[], draft: Draft): vo
     if (moment === 'opening')
       candidates.push(...before.filter(isIt).map((fact) => ({ fact, rank: 1 })));
     if (candidates.length === 0) continue;
+    const mine = candidates.filter(({ rank }) => shared || rank !== 2);
     if (accounts.length > 1) draft.figures[key] = gap(severalAccounts(accounts));
-    else draft.figures[key] = choose(candidates)?.figure ?? gap();
+    else draft.figures[key] = mine.length === 0 ? gap(WHOLE_ONLY) : (choose(mine)?.figure ?? gap());
   }
 }
 
@@ -323,21 +328,22 @@ const sharesIn = (strips: readonly Strip[]): Fact[] =>
     facts.filter(({ name, kind }) => name.concept === 'share' && kind === 'percent'),
   );
 
-/** Balances of the whole vehicle are of use only with our share of it. */
-function readShare(strips: readonly Strip[], draft: Draft): void {
+const WHOLE_ONLY =
+  'The balances are those of the whole vehicle, and the paper gives neither our share nor our own account.';
+
+/** Balances of the whole vehicle are of use only with our share of it. Whether the paper gives one. */
+function readShare(strips: readonly Strip[], draft: Draft): boolean {
   const share = choose(
     sharesIn(strips).map((fact) => ({ fact, rank: 0 })),
     'percent',
   );
   if (share === null) {
-    leaveOut(
-      draft,
-      'The balances are those of the whole vehicle, and the paper gives neither our share nor our own account.',
-    );
-    return;
+    leaveOut(draft, WHOLE_ONLY);
+    return false;
   }
   draft.figures.investor_share_pct = share.figure;
   note(draft, 'The balances are those of the whole vehicle, and the paper gives our share of it.');
+  return true;
 }
 
 function noteShare(strips: readonly Strip[], draft: Draft): void {

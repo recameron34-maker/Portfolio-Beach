@@ -47,7 +47,7 @@ export function readCommitment(
   ofWhole = false,
 ): void {
   const owned = strips.some(({ owner }) => owner === 'ours');
-  const timed = timedStripsOf(strips, null);
+  const timed = timedStripsOf(strips, { start: null, end: null });
   // A line of the account over the period is no figure since inception.
   const rolled = new Set(
     timed.flatMap(({ roll, span }) =>

@@ -1,5 +1,7 @@
 import { readAccount } from './account.js';
 import { bankLines } from './bank.js';
+import { BALANCE_KEYS } from './balances.js';
+import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import type { PaperKind } from './figures.js';
@@ -9,7 +11,7 @@ import type { PaperPart, Title, TitleKind } from './kind.js';
 import { namesOf } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
-import { gap } from './reading.js';
+import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { listed } from './say.js';
@@ -46,6 +48,12 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     kind,
     bank,
   });
+  if (
+    kind === 'capital_account' &&
+    names.investor.why === NOT_STATED &&
+    OF_ALL.test(title?.text ?? '')
+  )
+    doubt(draft, BALANCE_KEYS, NOBODY_NAMED);
   const { currency, notes } = currencyOf(draft, sheet().facts);
   return {
     kind,
@@ -64,6 +72,12 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     holdings: draft.holdings,
   };
 }
+
+/** "Statement of Changes in Partners' Capital": the account of all of them together. */
+const OF_ALL =
+  /\b(?:partners|members|shareholders|investors)['\u2019] (?:capital|equity)\b|\bnet assets\b/i;
+const NOBODY_NAMED =
+  'The title is the one of a whole vehicle\u2019s account, and the paper names no investor.';
 
 const NOTHING_TO_READ =
   'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.';
@@ -233,7 +247,7 @@ const NO_KIND =
 /** Without a title: an account with both its balances, an amount with the day it is due, or a report's figures. */
 function byFigures(sheets: Sheets, report: Settled): Settled {
   const account = sheets.capital_account();
-  const roll = timedStripsOf(stripsOf(account), account.period.end).find(
+  const roll = timedStripsOf(stripsOf(account), account.period).find(
     ({ roll: { opening, closing, check } }) =>
       opening !== null && closing !== null && check !== null,
   )?.roll;

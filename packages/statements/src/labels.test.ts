@@ -144,6 +144,20 @@ describe('readLabel on a statement', () => {
     ['Internal rate of return, since inception', 'irr, to_date'],
     ['Total value to paid-in capital (TVPI)', 'tvpi'],
     ['Residual Value to Paid-in Capital (RVPI)', 'rvpi'],
+    // names met on real layouts, one for each family
+    ['Unrealized loss on investments', 'unrealized, loss'],
+    ['Change in unrealized value of investments', 'unrealized'],
+    ['Realized gain on sale of investments', 'realized'],
+    ['Net appreciation on investments', 'realized_and_unrealized'],
+    ['Allocated share of P&L', 'nothing known'],
+    ['Share of P&L', 'gain'],
+    ['Profit / (loss) allocation', 'gain'],
+    ['Foreign exchange gain (loss)', 'other_movement'],
+    ['Capital previously called', 'contributions, opening, prior period'],
+    ['Commitment paid-in', 'contributions'],
+    ['Capital contributions received from the partner during the period', 'contributions, period'],
+    ['Unrealized value', 'nothing known'],
+    ['Remaining balance', 'nothing known'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text)).toBe(expected);
   });
@@ -224,6 +238,11 @@ describe('readLabel on a notice', () => {
     expect(said('Distribution: Return of Capital - Cash', PAYMENT_WORDS)).toBe('return_of_capital');
     expect(said('Dist: Tax Withheld', PAYMENT_WORDS)).toBe('withheld');
     expect(said('Amount being distributed', PAYMENT_WORDS)).toBe('amount');
+    expect(said('Net amount to be wired', PAYMENT_WORDS)).toBe('amount');
+    expect(said('Gross distribution', PAYMENT_WORDS)).toBe('gross');
+    expect(said('Management fees netted', PAYMENT_WORDS)).toBe('other');
+    expect(said('GP carry', PAYMENT_WORDS)).toBe('carried_interest');
+    expect(said('Paydown of credit facility', CALL_WORDS)).toBe('other');
   });
 
   it('knows a balance before the notice from the same balance after it', () => {

@@ -158,7 +158,9 @@ export interface DatedLabel {
   first: { from: number; end: number } | null;
 }
 
-const nameOf = (label: string): DateName | null => KNOWN.get(plainWords(label).join(' ')) ?? null;
+/** "As of" is a label though it has no plain words; "(" is none. */
+const nameOf = (label: string): DateName | null =>
+  /[a-z]/i.test(label) ? (KNOWN.get(plainWords(label).join(' ')) ?? null) : null;
 
 export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLabel[] {
   const found: DatedLabel[] = [];
@@ -171,6 +173,7 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
       if (first === undefined || last === undefined) return;
       const period = periodIn(piece.text, manner.order);
       const start = Math.min(first.from, period?.from ?? first.from);
+      const opens = period?.first ?? null;
       const own = piece.text.slice(0, start).trim();
       const answer = own === '' || own.endsWith(':') || nameOf(withoutDates(own, [])) !== null;
       if (!answer) return;
@@ -186,10 +189,7 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
         at: line.at,
         from: piece.from + start,
         end: piece.from + last.end,
-        first:
-          first.exact && period?.start === first.iso
-            ? { from: piece.from + first.from, end: piece.from + first.end }
-            : null,
+        first: opens && { from: piece.from + opens.from, end: piece.from + opens.end },
       });
     });
   });
