@@ -6,6 +6,7 @@ import type { DecimalInput } from './decimal.js';
 import { D, Decimal, ZERO, travels } from './decimal.js';
 import type {
   AddedAfter,
+  MoreTold,
   MovedBetween,
   PaymentRecord,
   PaymentsBasis,
@@ -22,7 +23,7 @@ import {
   leastKnown,
   moreLeftAtCost,
   movedSince,
-  nextStatementNotHeld,
+  moreToldNext,
   onRecordAfter,
   paymentsOnDate,
   toldBySources,
@@ -421,13 +422,28 @@ function valueAfterSale(
 }
 
 /**
- * What shows that something was paid in before the first payment on record: money received, or a
- * value above zero, with nothing paid in by its day.
+ * What shows that some payment into a position is neither on record nor stated by the as-of date;
+ * null when nothing does. The first receipt and the first mark above zero decide it: what was paid
+ * before them is missing whatever is paid, marked or sold later, and a multiple of the payments
+ * that are on record alone is no multiple of ours. So does the first statement there is, when it
+ * comes later and says that more was paid, and one that is silent on what was paid in and has more
+ * received, or more left at cost, than is known. While a statement is in force only more paid in, or
+ * more left at cost, can show it: more received leaves that figure open then, and no other. `next`
+ * is what the next statement tells, where it is asked.
  */
-function paidBeforeRecord(
+function missingPayments(
   { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
   payments: PaymentsOnDate,
+  next: MoreTold | null,
 ): MissingPayments | null {
+  const record = { flows: all, statements, asOf };
+  const byStatement = (date: IsoDate | null): MissingPayments | null =>
+    date === null ? null : { shownBy: 'statement', date };
+  const moreLeft = byStatement(moreLeftAtCost(record, payments));
+  const isInForce = payments.statement !== null;
+  if (next !== null && (next.paidIn || (next.received && !isInForce)))
+    return byStatement(next.date);
+  if (isInForce) return moreLeft;
   const flows = all.filter((f) => f.date <= asOf);
   const nothingPaidBy = (day: IsoDate): boolean =>
     summarizeFlows(flows.filter((f) => f.date <= day)).contributions.isZero();
@@ -442,37 +458,9 @@ function paidBeforeRecord(
     if (mark.state !== 'Locked' || mark.periodEnd > asOf || !D(mark.fairValue).gt(ZERO)) continue;
     if (first === null || mark.periodEnd < first.periodEnd) first = mark;
   }
-  const record = { flows: all, statements, asOf };
   return first !== null && nothingPaidBy(heldByMark(first, record, payments).paidIn)
     ? { shownBy: 'mark', date: first.periodEnd }
-    : null;
-}
-
-/**
- * What shows that some payment into a position is neither on record nor stated by the as-of date;
- * null when nothing does. The first receipt and the first mark above zero decide it: what was paid
- * before them is missing whatever is paid, marked or sold later, and a multiple of the payments
- * that are on record alone is no multiple of ours. So does the first statement there is, when it
- * comes later and says that more was paid, and one that is silent on what was paid in and has more
- * received, or more left at cost, than is known. While a statement is in force only the last of
- * these can show it: more received leaves that figure open then, and no other.
- */
-function missingPayments(
-  input: PositionOnDateInput,
-  payments: PaymentsOnDate,
-): MissingPayments | null {
-  const { flows, statements = [], asOf } = input;
-  const record = { flows, statements, asOf };
-  const byStatement = (date: IsoDate | null): MissingPayments | null =>
-    date === null ? null : { shownBy: 'statement', date };
-  const moreLeft = byStatement(moreLeftAtCost(record, payments));
-  if (payments.statement !== null) return moreLeft;
-  return (
-    byStatement(nextStatementNotHeld(record)) ??
-    paidBeforeRecord(input, payments) ??
-    byStatement(payments.moreReceived) ??
-    moreLeft
-  );
+    : (byStatement(payments.moreReceived) ?? moreLeft);
 }
 
 /** Everything the record gives on a position on a date, before it is put into figures. */
@@ -504,16 +492,22 @@ export function positionValue(input: PositionOnDateInput): PositionValue {
 export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   const { asOf, exitDate } = input;
   const flows = input.flows.filter((f) => f.date <= asOf);
-  const { payments, worth } = readOn(input);
+  const { record, payments, worth } = readOn(input);
+  const { statement } = payments;
+  // A statement answers for what was paid up to its own day, and so for a mark of that day or
+  // before. A later mark may hold what only the next statement knows of.
+  const { reported } = worth;
+  const isAnswered = statement !== null && (reported === null || reported.date <= statement.asOf);
+  const next = isAnswered ? null : moreToldNext(record, payments);
   const missing =
-    missingPayments(input, payments) ??
+    missingPayments(input, payments, next) ??
     (worth.proceedsMissing && exitDate !== null ? { shownBy: 'sale', date: exitDate } : null);
   const known = missing === null ? payments : null;
   // What was paid in stays known when only what the sale brought is missing.
   const paidIn = missing?.shownBy === 'sale' ? payments : known;
   // While somebody says that more came back than is known, what was received is open, and with it
   // the part of it that may be called again.
-  const isOpen = payments.moreReceived !== null;
+  const isOpen = payments.moreReceived !== null || next?.received === true;
   const basis = isOpen || !worth.endsAnIrr ? 'stated' : payments.basis;
   return {
     payments: known === null ? 'missing' : basis,
@@ -525,10 +519,10 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
       firstContributionDate:
         paidIn !== null && basis === 'dated' ? summarizeFlows(flows).firstContributionDate : null,
     },
-    stated: payments.statement,
+    stated: statement,
     addedAfter: paidIn?.addedAfter ?? null,
     nav: worth.nav,
-    reported: worth.reported,
+    reported,
     signed: toSignedFlows(flows),
   };
 }
@@ -554,7 +548,9 @@ export function movedBetween(
   // The payments as they are known once each one that the second value had counted is made.
   const input = { ...position, asOf: laterOf(end.holds.paidIn, end.holds.received) };
   const { record, payments } = readOn(input);
-  const isMissing = missingPayments(input, payments) !== null;
+  // With a statement in force the next one is not asked: the rule below asks each source itself.
+  const next = payments.statement === null ? moreToldNext(record, payments) : null;
+  const isMissing = missingPayments(input, payments, next) !== null;
 
   const moved = (side: Side): Decimal | null => {
     if (side === 'received' && end.proceedsMissing) return null;

@@ -464,8 +464,8 @@ describe('a capital notice', () => {
     ];
     const reading = await read(pages);
     expect(reading.sheets[0]?.needs).toEqual([
-      { field: 'vehicle', label: 'Vehicle', reason: 'The paper does not state it.' },
-      { field: 'issueDate', label: 'Notice date', reason: 'The paper does not state it.' },
+      { field: 'vehicle', label: 'Vehicle', reason: 'It was not found on the paper.' },
+      { field: 'issueDate', label: 'Notice date', reason: 'It was not found on the paper.' },
     ]);
     const told = await read(pages, { fixed: { vehicle: 'Vehicle A', issueDate: '22 Jun 2026' } });
     expect(told.sheets[0]?.needs).toEqual([]);

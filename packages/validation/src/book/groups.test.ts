@@ -262,6 +262,135 @@ describe('a side over a group of columns', () => {
   });
 });
 
+describe('words under a row of dates', () => {
+  const I = 'Sample Beach Co-Invest I';
+  const II = 'Sample Beach Co-Invest II';
+  const ROWS = [
+    'Trial Cedar Holdings | 10500000 | 4200000 | 11000000 | 4500000',
+    'Trial Birch Holdings | 8000000 | 3000000 | 8500000 | 3300000',
+  ];
+
+  it('are a column for each vehicle, and no figure of one is read as one of the company', () => {
+    for (const dates of [
+      '30 Jun 2026 | | 30 Sep 2026 | ',
+      '30 Jun 2026 | 30 Jun 2026 | 30 Sep 2026 | 30 Sep 2026',
+    ]) {
+      const reading = readSheets(
+        sheet(
+          'Fair value by vehicle',
+          ` | ${dates}`,
+          `Company | ${I} | ${II} | ${I} | ${II}`,
+          ...ROWS,
+        ),
+      );
+      expect(reading.rows, dates).toEqual([]);
+      expect(saidLines(sheetOf(reading)), dates).toEqual([
+        `warning: It has columns for each vehicle (B "${I}" and C "${II}"), and is not read yet: this portal takes one row for each investment in a vehicle. Give each vehicle its own rows, with a column that names the vehicle.`,
+      ]);
+    }
+    const once = readSheets(
+      sheet(
+        'FMV | 30 Jun 2026 | 30 Sep 2026',
+        `Company | ${I} | ${II}`,
+        'Trial Cedar Holdings | 10500000 | 4200000',
+      ),
+    );
+    expect(once.rows).toEqual([]);
+    expect(sheetOf(once).findings.map(({ code }) => code)).toContain('by_party');
+  });
+
+  it('are the side of the figures under them', () => {
+    for (const [over, names] of [
+      ['LTM Revenue', 'Company'],
+      ['', 'Company'],
+      ['Company', ''],
+    ] as const) {
+      const reading = readSheets(
+        sheet(
+          'Last twelve months revenue',
+          `${over} | Q2 2026 | Q2 2026 | Q3 2026 | Q3 2026`,
+          `${names} | Actual | Budget | Actual | Budget`,
+          ...ROWS,
+        ),
+      );
+      expect(lines(reading, 'company', 'periodEnd', 'revenueLtm'), `${over}, ${names}`).toEqual([
+        'Trial Cedar Holdings 2026-06-30 10500000.00',
+        'Trial Cedar Holdings 2026-09-30 11000000.00',
+        'Trial Birch Holdings 2026-06-30 8000000.00',
+        'Trial Birch Holdings 2026-09-30 8500000.00',
+      ]);
+      expect(unread(reading), `${over}, ${names}`).toEqual([
+        'C Q2 2026 Budget: none',
+        'E Q3 2026 Budget: none',
+      ]);
+    }
+  });
+
+  it('leave the figure over the heading of the names what it is', () => {
+    const reading = readSheets(
+      sheet(
+        'LTM Revenue | Q2 2026 | Q3 2026 | Q4 2026',
+        'Company | Actual | Actual | Budget',
+        'Trial Cedar Holdings | 10500000 | 11000000 | 11500000',
+      ),
+    );
+    expect(lines(reading, 'company', 'periodEnd', 'revenueLtm')).toEqual([
+      'Trial Cedar Holdings 2026-06-30 10500000.00',
+      'Trial Cedar Holdings 2026-09-30 11000000.00',
+    ]);
+    expect(columnLines(sheetOf(reading))[0]).toBe('A Company: company');
+  });
+
+  it('are so over the figures of one company as well', () => {
+    for (const names of ['Metric', '', 'LTM', '(USD)']) {
+      const reading = readSheets(
+        sheet(
+          'Trial Cedar Holdings, last twelve months',
+          ' | Q1 2026 | Q2 2026 | Q3 2026 | Q4 2026',
+          `${names} | Actual | Audited | Final | Budget`,
+          'Revenue | 10000000 | 11000000 | 12000000 | 13000000',
+          'EBITDA | 2000000 | 2100000 | 2200000 | 2300000',
+        ),
+      );
+      expect(lines(reading, 'periodEnd', 'revenueLtm', 'ebitdaLtm'), names).toEqual([
+        '2026-03-31 10000000.00 2000000.00',
+        '2026-06-30 11000000.00 2100000.00',
+        '2026-09-30 12000000.00 2200000.00',
+      ]);
+      expect(unread(reading), names).toContain('E Q4 2026 Budget: none');
+      expect(
+        sheetOf(reading).skipped.map(({ row }) => row),
+        names,
+      ).toEqual([1]);
+    }
+  });
+
+  it('are a row of the table where a name stands before them, or a word is missing', () => {
+    const rated = readSheets(
+      sheet(
+        'Company | Q2 2026 | Q3 2026',
+        'Trial Cedar Holdings | Strong | Stable',
+        'Trial Birch Holdings | Weak | Stable',
+      ),
+    );
+    expect(sheetOf(rated).headerRow).toBe(1);
+    const gap = readSheets(
+      sheet(
+        'LTM Revenue | Q2 2026 | Q3 2026',
+        'Company | | n/a',
+        'Trial Cedar Holdings | 10500000 | 11000000',
+        'Trial Birch Holdings | 8000000 | 8500000',
+      ),
+    );
+    expect(lines(gap, 'company', 'revenueLtm').slice(-4)).toEqual([
+      'Trial Cedar Holdings 10500000.00',
+      'Trial Cedar Holdings 11000000.00',
+      'Trial Birch Holdings 8000000.00',
+      'Trial Birch Holdings 8500000.00',
+    ]);
+  });
+});
+
 describe('a year over the quarters of it, not merged', () => {
   const days = (reading: BookFileReading): string[] => lines(reading, 'periodEnd', 'revenueLtm');
   const REVENUE = [100, 102, 104, 106, 110, 115, 120].map((one) => `${one}000000`);

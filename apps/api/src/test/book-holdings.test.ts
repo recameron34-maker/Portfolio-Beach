@@ -7,7 +7,7 @@ import {
   valuationPage,
   vehicleDetail,
 } from '@pb/contracts';
-import type { BookFile, BookRow, BookValues } from '@pb/contracts';
+import type { BookFile, BookRecord, BookRow, BookValues } from '@pb/contracts';
 import {
   bookAs,
   changesOf,
@@ -1324,6 +1324,43 @@ describe('the forms', () => {
       values: { ...held?.values, entryDate: '2025-02-28' },
     });
     expect(changesOf(changed.rows[0])).toEqual(['Investment date: 2025-01-31 to 2025-02-28']);
+  });
+
+  it('show no date that nobody has stated: the first one known is not taken for it', async () => {
+    const harbor = 'Example Harbor Fund II';
+    await takeAndApprove(ops, [
+      holding({ ...foods, company: 'Trial Kestrel Foods', investmentNumber: 'SB-031' }),
+      commitment({
+        vehicle: PROGRAM,
+        fund: harbor,
+        sponsor: 'Example Growth Partners',
+        committed: '7000000.00',
+        asOf: '2025-03-31',
+        paidIn: '1000000.00',
+      }),
+    ]);
+    const each = [
+      ['holding', '?q=SB-031', 'entryDate', 'Investment date'],
+      ['commitment', '?q=harbor%20fund', 'commitmentDate', 'Commitment date'],
+    ] as const;
+    for (const [kind, query, key, label] of each) {
+      const held = async (): Promise<BookRecord> => (await ops.records(kind, query)).items[0]!;
+      const shown = await held();
+      expect(shown.values).toMatchObject({ [key]: null, asOf: '2025-03-31' });
+      // The list as a workbook, taken in again: that is nobody stating the date.
+      const again = await ops.read([{ kind, values: shown.values }]);
+      expect(effectsOf(again.rows)).toEqual(['unchanged']);
+      const emptied = await ops.enter({ kind, recordId: shown.id, values: { [key]: null } });
+      expect([emptied.rows[0]?.effect, codesOf(emptied.rows[0])]).toEqual(['unchanged', []]);
+      // The first one known may be the right one. Then somebody says so, by giving it.
+      const given = await ops.enter({
+        kind,
+        recordId: shown.id,
+        values: { [key]: '2025-03-31' },
+      });
+      expect(changesOf(given.rows[0])).toEqual([`${label}: none to 2025-03-31`]);
+      expect((await held()).values[key]).toBe('2025-03-31');
+    }
   });
 
   it('add and change a fund commitment, and refuse to turn it into another', async () => {

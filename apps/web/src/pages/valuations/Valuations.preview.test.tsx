@@ -303,8 +303,11 @@ describe('valuation board (preview)', () => {
         });
       const birch = '00000000-0000-4000-8000-0000000000c1';
       const late = '00000000-0000-4000-8000-0000000000c2';
+      const lists = valuationMethodTaxonomyFixture();
+      registerTaxonomyLabels(lists.domains.flatMap((d) => d.terms));
       mockApi(
         routes(['operations'], {
+          '/api/v1/taxonomy': ok(lists),
           [SOLD]: ok(
             investmentPageFixture([
               soldPosition(late, 'INV-0032', '2025-07-02'),

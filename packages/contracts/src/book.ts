@@ -313,8 +313,20 @@ export const bookRecordList = z.object({
 });
 export type BookRecordList = z.infer<typeof bookRecordList>;
 
+/** How many records of each kind are on record, of those the person who asks may see. */
+export const bookRecordCounts = z.object({
+  kinds: z.array(z.object({ kind: bookKind, count: z.number().int().nonnegative() })),
+});
+export type BookRecordCounts = z.infer<typeof bookRecordCounts>;
+
+/**
+ * The most records of a list in one answer. A download, and the names a form suggests, need the
+ * whole list, and a page of it costs about as much as all of it: the list is worked out either way.
+ */
+export const BOOK_RECORDS_AT_ONCE = 2000;
+
 export const bookRecordQuery = z.object({
   q: z.string().trim().max(200).optional(),
   cursor: z.string().max(400).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(100),
+  limit: z.coerce.number().int().min(1).max(BOOK_RECORDS_AT_ONCE).default(100),
 });

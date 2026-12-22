@@ -214,7 +214,7 @@ export function paidInBasis(...of: Parameters<typeof paymentsBasis>): string | n
 }
 
 /** Whether two amounts of one position are not the same; one that is not known says nothing. */
-const differs = (shown: string | null, stated: string | null): boolean =>
+export const differs = (shown: string | null, stated: string | null): boolean =>
   shown !== null && stated !== null && Number(shown) !== Number(stated);
 
 /**

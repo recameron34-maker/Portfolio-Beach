@@ -205,6 +205,7 @@ const positionOf = (inv: (typeof dataset.investments)[number]) => ({
   vehicleName: dataset.vehicles.find((v) => v.id === inv.vehicleId)?.name ?? '',
   sponsorName: dataset.sponsors.find((x) => x.id === inv.sponsorId)?.name ?? '',
   entryDate: inv.entryDate,
+  entryDateKnown: true,
   exitDate: inv.exitDate,
   valuations: dataset.valuations
     .filter((v) => v.investmentId === inv.id)
@@ -281,6 +282,7 @@ function clientsRead(user: DatasetUser): ClientList {
             positions: 0,
             coverage: null,
           })),
+        ownCommitments: [],
         totals: {
           commitment: null,
           invested: null,
@@ -1810,6 +1812,7 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
             coverage: null,
           },
         ],
+        ownCommitments: [],
         totals: {
           commitment: null,
           invested: null,

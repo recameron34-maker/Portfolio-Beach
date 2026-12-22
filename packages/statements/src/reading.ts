@@ -9,7 +9,7 @@ import type { PaperLine } from './paper.js';
 export interface ReadFigure {
   /**
    * As printed, in plain digits: a money figure in its own unit, a percentage as a share of one,
-   * a date as year, month and day. Null is a gap: the paper does not state it, or not clearly.
+   * a date as year, month and day. Null is a gap: it was not found on the paper, or is not clear there.
    */
   value: string | null;
   /** Null for a money figure that is not in US dollars or whose currency the paper never names, for a multiple, and for a name. */
@@ -60,7 +60,8 @@ export interface PaperReading {
   holdings: PaperHolding[];
 }
 
-export const NOT_STATED = 'The paper does not state it.';
+/** No more than is known: the paper may give it under a name that is not on the lists. */
+export const NOT_STATED = 'It was not found on the paper.';
 
 /** A gap: nothing is answered, and why. */
 export const gap = (

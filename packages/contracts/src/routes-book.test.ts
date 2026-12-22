@@ -24,6 +24,7 @@ describe('the routes of the book (decision 0041, D6)', () => {
       'GET /book/files/{id}: operations, deal_team, approver, auditor',
       'POST /book/files/{id}/commands: operations, deal_team, approver',
       'POST /book/entries: operations, deal_team, approver',
+      'GET /book/records: operations, deal_team, approver, auditor',
       'GET /book/records/{kind}: operations, deal_team, approver, auditor',
     ]);
     // Nobody else reads or writes the book: no route of it is open to any signed-in person.

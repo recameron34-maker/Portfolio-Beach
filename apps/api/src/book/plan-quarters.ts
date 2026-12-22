@@ -8,7 +8,7 @@ import { APPROVED, QUARTERLY_FIGURE_KEYS } from '../intake/promote.js';
 import { dealTypeIn } from './finish.js';
 import { linkFigure, meantBy } from './holders.js';
 import { listNames } from './links.js';
-import { NAMING, factNow, finding, holderName, mention } from './model.js';
+import { NAMING, factNow, finding, holderName, mention, statedBeginning } from './model.js';
 import type { DraftRow, Facts, Position, QuarterOnRecord, Text } from './model.js';
 import { afterItEnded } from './plan-positions.js';
 import { sameRecord } from './plan-stated.js';
@@ -18,8 +18,9 @@ import { keptAsOne } from './stated.js';
 /*
  * What a company says of itself for a quarter (decision 0041, D6). The figures are the company's,
  * so a row is recorded for every vehicle that holds it, or for the one it names. A loan and a fund
- * commitment have records of their own (docs/03 section 3), and the quarter an investment is
- * measured from is never changed by a row. How a quarter is written is intake/promote.ts.
+ * commitment have records of their own (docs/03 section 3). The quarter an investment is measured
+ * from is the one a row says it is, once: from then on a row only fills its gaps, and what it holds
+ * is put right in its own form (docs/18 section 2). How a quarter is written is intake/promote.ts.
  */
 
 export const QUARTER_PLANNERS = {
@@ -123,6 +124,8 @@ function isLoan(row: DraftRow, loans: readonly Position[]): void {
 
 /** The figures of a quarter and what is said beside them. */
 const KEPT: ReadonlySet<string> = new Set([...QUARTERLY_FIGURE_KEYS, 'commentary']);
+/** Whether it is the quarter the investment is measured from. */
+const AT_ENTRY = 'atEntry';
 
 /** One figure that differs from the approved quarter of one investment. */
 interface Differs {
@@ -139,13 +142,19 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
   // Every one of them has ended when the first has (PositionLinks.running).
   if (positions[0] !== undefined)
     afterItEnded(row, positions[0], { date, field: 'periodEnd', what: 'figure' });
+  const atEntry = row.values[AT_ENTRY] === 'true';
+  if (atEntry && !beganTogether(row, positions)) return;
   const differs = new Map<string, Differs[]>();
+  const differ = (key: string, one: Differs): void => {
+    differs.set(key, [...(differs.get(key) ?? []), one]);
+  };
   const missing: Position[] = [];
   for (const position of positions) {
     const existing = onRecord(plan, position, date);
     row.figure ??= existing?.id ?? null;
     const approved = existing?.status === APPROVED ? existing : null;
     if (approved === null) missing.push(position);
+    if (atEntry && !isTheOne(plan, row, position, date)) return;
     const figures: Facts = {};
     for (const { key, label } of bookFieldsOf(row.kind)) {
       if (!KEPT.has(key) || !plan.speaks(row, key)) continue;
@@ -159,14 +168,28 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
       const before = approved?.figures[key] ?? null;
       if (!agreed || before === after) continue;
       figures[key] = after;
-      if (approved !== null)
-        differs.set(key, [...(differs.get(key) ?? []), { position, before, after }]);
+      if (approved !== null) differ(key, { position, before, after });
     }
     const twin = plan.twinOf(row, `quarter|${position.id}|${date}`);
     if (twin !== null) keptAsOne(row, twin, 'quarter');
-    if (Object.keys(figures).length === 0) continue;
-    if (existing !== null && !mayChange(row, existing)) return;
-    row.writes.push({ what: 'quarter', position, periodEnd: date, figures, existing });
+    const moves = movesEntry(row, existing);
+    if (moves && approved !== null) {
+      const [before, after] = atEntry ? [null, 'true'] : ['true', null];
+      differ(AT_ENTRY, { position, before, after });
+    }
+    if (Object.keys(figures).length === 0 && !moves) continue;
+    const putsRight =
+      existing?.isEntrySnapshot === true && !(atEntry && fillsGaps(existing, figures));
+    if (existing !== null && !mayChange(row, existing, figures, putsRight)) return;
+    row.writes.push({
+      what: 'quarter',
+      position,
+      periodEnd: date,
+      figures,
+      existing,
+      atEntry,
+      putsRight,
+    });
   }
   showChanges(row, date, positions.length - missing.length, differs);
   row.figureIsNew = missing.length > 0 && row.changes.length === 0;
@@ -206,28 +229,106 @@ function onRecord(plan: Plan, position: Position, date: string): QuarterOnRecord
   );
 }
 
-/** What a promotion never writes over (docs/18 section 2), said before anyone approves it. */
-function mayChange(row: DraftRow, existing: QuarterOnRecord): boolean {
-  const on = fmtDate(existing.periodEnd);
-  if (existing.isEntrySnapshot)
-    finding(
-      row,
-      'error',
-      'entry_quarter',
-      `${on} is the quarter this investment is measured from, and its figures are not changed here. Leave this row out.`,
-      'periodEnd',
-    );
-  else if (existing.status === 'record_status.superseded')
-    finding(
-      row,
-      'error',
-      'quarter_taken_out',
-      `The quarter at ${on} was taken out of the record, and is not put back from a file or a form. Leave this row out.`,
-      'periodEnd',
-    );
-  else return true;
+/* ---- The quarter an investment is measured from ---- */
+
+/**
+ * A company that several vehicles hold has one quarter at entry for all of them only when they
+ * came in on one day; else the row has to say whose it is.
+ */
+function beganTogether(row: DraftRow, positions: readonly Position[]): boolean {
+  const [first] = positions;
+  const began = new Set(positions.map(statedBeginning));
+  if (first === undefined || positions.length === 1 || (began.size === 1 && !began.has(null)))
+    return true;
+  finding(
+    row,
+    'error',
+    'whose_entry',
+    `${listNames(positions.map((p) => apartFrom(p, row)))} are not on record as investing in ${first.company.name} on one day, and each is measured from its own entry. Give the vehicle or the investment number this row is for.`,
+    'vehicle',
+  );
   return false;
 }
+
+/** An investment is measured from one quarter: a row that gives another is told which it is. */
+function isTheOne(plan: Plan, row: DraftRow, position: Position, date: string): boolean {
+  const one = plan.figures.quarters.get(position.id)?.find((q) => q.isEntrySnapshot);
+  if (one !== undefined && alignedQuarterEnd(one.periodEnd, plan.input.quarterTolerance) !== date) {
+    finding(
+      row,
+      'error',
+      'entry_taken',
+      `${fmtDate(one.periodEnd)} is already the quarter this investment is measured from. Leave "At entry" empty, or have an approver take it back from that quarter first, in its own form under Records.`,
+      AT_ENTRY,
+    );
+    return false;
+  }
+  return plan.agrees(row, `entry|${position.id}`, date, {
+    field: AT_ENTRY,
+    label: 'quarter at entry',
+    about: holderName(position),
+  });
+}
+
+/** Whether the row makes a quarter the one at entry, or takes that back from it in its own form. */
+function movesEntry(row: DraftRow, existing: QuarterOnRecord | null): boolean {
+  if (row.values[AT_ENTRY] === 'true') return existing?.isEntrySnapshot !== true;
+  if (existing?.isEntrySnapshot !== true) return false;
+  if (row.recordId !== null) return row.given.has(AT_ENTRY);
+  if (row.values[AT_ENTRY] === 'false')
+    finding(
+      row,
+      'note',
+      'entry_kept',
+      `${fmtDate(existing.periodEnd)} stays the quarter this investment is measured from. An approver takes that back in its own form, under Records.`,
+      AT_ENTRY,
+    );
+  return false;
+}
+
+/** Whether figures only stand where the record has none. */
+const fillsGaps = (existing: QuarterOnRecord, figures: Facts): boolean =>
+  Object.entries(figures).every(([key, after]) => {
+    const held = existing.figures[key] ?? null;
+    return after !== null && (held === null || held === after);
+  });
+
+/** What is not written over (docs/18 section 2), said before anyone approves it. */
+function mayChange(
+  row: DraftRow,
+  existing: QuarterOnRecord,
+  figures: Facts,
+  putsRight: boolean,
+): boolean {
+  const on = fmtDate(existing.periodEnd);
+  if (putsRight) {
+    const isOwnForm = row.recordId !== null;
+    const says = isOwnForm
+      ? 'An approver changes what it holds, with a reason.'
+      : fillsGaps(existing, figures)
+        ? 'Answer Yes under "At entry" to fill in what its record lacks.'
+        : 'Its figures are not changed here: an approver puts them right in its own form, under Records.';
+    finding(
+      row,
+      isOwnForm ? 'warning' : 'error',
+      'entry_quarter',
+      `${on} is the quarter this investment is measured from. ${says}`,
+      'periodEnd',
+    );
+    return isOwnForm;
+  }
+  if (existing.status !== 'record_status.superseded') return true;
+  finding(
+    row,
+    'error',
+    'quarter_taken_out',
+    `The quarter at ${on} was taken out of the record, and is not put back from a file or a form. Leave this row out.`,
+    'periodEnd',
+  );
+  return false;
+}
+
+/* ---- What is shown of it ---- */
 
 /** One line for each figure that changes; one for each vehicle when they do not change alike. */
 function showChanges(
@@ -243,7 +344,7 @@ function showChanges(
     const alike = own.length === known && own.every(({ before }) => before === first.before);
     for (const { position, before, after } of alike ? [first] : own)
       row.changes.push({
-        label: `${label} at ${fmtDate(date)}${alike ? '' : ` for ${apartFrom(position, row)}`}`,
+        label: `${key === AT_ENTRY ? 'Quarter at entry,' : `${label} at`} ${fmtDate(date)}${alike ? '' : ` for ${apartFrom(position, row)}`}`,
         field: key,
         before,
         after,

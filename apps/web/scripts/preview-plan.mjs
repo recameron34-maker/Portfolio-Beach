@@ -110,6 +110,10 @@ export function buildPlan(dataset, { dealTypes }) {
           '/api/v1/taxonomy',
           '/api/v1/walls',
           '/api/v1/data-health',
+          // What is missing (M1, decision 0041 D17): recorded for every user, since a wall and the
+          // clients a person may see decide what is in any count; the shim lays the base cases
+          // confirmed in the session over it (src/preview/overlay.ts).
+          '/api/v1/data/missing',
           '/api/v1/data-dictionary',
           // The disclosure library (decision 0031 D25): recorded for every user, so the session's
           // library starts from the reference wording the database seeds; the shim answers the

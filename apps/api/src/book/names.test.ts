@@ -16,6 +16,13 @@ describe('names that a person must be asked about', () => {
     ['Example Growth Partners III', 'Example Growth Partners 3'],
     ['Example Growth Partners', 'Example Growth Partners III'],
     ['Example Growth Partners III', 'Example Growth Partners III-A'],
+    // A slip in a word of a long name: a letter, two letters swapped, or a word cut in two.
+    ['Example Larch Retirement System', 'Example Larsh Retirement System'],
+    ['Example Larch Retirement System', 'Example Larhc Retirement System'],
+    ['Example Larch Retirement System', 'Example Larch Retirment Systems'],
+    ['Example Bluewater Foods', 'Example Blue Watr Foods'],
+    // A short word left out.
+    ['Example Fir Foundation', 'Example Foundation'],
   ])('%s and %s', (a, b) => {
     expect(areNear(a, b)).toBe(true);
     expect(areNear(b, a)).toBe(true);
@@ -34,6 +41,12 @@ describe('names that a person must be asked about', () => {
     ['Example Growth Partners', 'Example Buyout Partners'],
     ['Trial Cedar Holdings', 'Trial Maple Holdings'],
     ['Example', 'Trial'],
+    // One word is another word, however long the rest of the name is.
+    ['Example Larch Retirement System', 'Example Birch Retirement System'],
+    ['Example Teak Insurance Company', 'Example Oak Insurance Company'],
+    ['Example Canyon Hickory Payments Group', 'Example Harbor Hickory Payments Group'],
+    ['Example Summit Linden Aviation Group', 'Example Summit Laurel Aviation Group'],
+    ['Example Elm Summit Partners', 'Example Oak Hill Summit Partners'],
     // Two letters say too little to be close to anything.
     ['AB', 'AC'],
   ])('but not %s and %s', (a, b) => {

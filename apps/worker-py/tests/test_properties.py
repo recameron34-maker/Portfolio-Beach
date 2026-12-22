@@ -1636,6 +1636,92 @@ def test_nothing_is_missing_while_each_total_of_the_first_statement_is_on_record
     assert beside(12_000_000, 0)["payments"] == "missing"
 
 
+@given(st.integers(1_000_000, 20_000_000), st.integers(0, 400), st.booleans(), st.booleans())
+def test_a_value_later_than_the_last_statement_may_hold_what_only_the_next_one_shows(
+    paid: int, percent: int, on_record: bool, is_later: bool
+) -> None:
+    """A statement answers for what was paid by its day, and so for a value of that day alone."""
+    june, july, asked = "2023-06-30", "2023-07-31", "2023-08-15"
+    # Either the record holds the first statement, or its total counts and is twice what we have.
+    known = paid if on_record else 2 * paid
+    more = Fraction(paid * percent, 100)
+    position = on_date.position_on_date(
+        {
+            "exitDate": None,
+            "asOf": asked,
+            "flows": [{"date": "2023-03-15", "kind": "contribution", "amount": str(-paid)}],
+            "marks": [
+                {"periodEnd": july if is_later else june, "state": "Locked", "fairValue": "9000000"}
+            ],
+            "statements": [said(june, known, None), said(MARKED_ON, cents_of(more), None)],
+        }
+    )
+    short = more * Fraction(98, 100) > known
+    basis = "dated" if on_record else "stated"
+    assert position["payments"] == ("missing" if is_later and short else basis)
+    assert position["nav"] == 9_000_000
+
+
+def test_only_what_came_back_is_open_when_the_next_statement_says_no_more_was_paid_in() -> None:
+    """Two statements that agree on what was paid in leave nothing to guess of it between them."""
+    june, asked = said("2023-06-30", 10_000_000, 1_000_000), "2023-08-15"
+    marks = [{"periodEnd": "2023-07-31", "state": "Locked", "fairValue": "14000000"}]
+    inp = {"exitDate": None, "flows": [], "marks": marks, "asOf": asked}
+    alone = on_date.position_on_date({**inp, "statements": [june]})
+    next_one = said(MARKED_ON, 10_000_000, 4_000_000)
+    position = on_date.position_on_date({**inp, "statements": [june, next_one]})
+    assert alone["received"] == 1_000_000
+    assert position == {**alone, "received": None}
+
+
+def test_what_may_still_be_called_is_as_stated_while_the_next_statement_says_more_came_back() -> (
+    None
+):
+    """What may be called again is open then, so our own payments no longer give what is left."""
+    paid = [
+        {"date": "2021-09-30", "kind": "contribution", "amount": "-10000000", "character": None},
+        {"date": "2022-06-30", "kind": "recallable", "amount": "1000000", "character": None},
+        {"date": "2023-08-04", "kind": "contribution", "amount": "-500000", "character": None},
+    ]
+    statements = [
+        said("2023-06-30", 10_000_000, 1_000_000, unfunded="9000000"),
+        said(MARKED_ON, 10_500_000, 4_000_000),
+    ]
+
+    def left(marked: str) -> dict[str, Any]:
+        marks = [{"periodEnd": marked, "state": "Locked", "fairValue": "14000000"}]
+        inp = {"commitment": "20000000", "flows": paid, "marks": marks, "statements": statements}
+        return fund.commitment_account({**inp, "exitDate": None, "asOf": "2023-08-15"})
+
+    # 9.0m as stated less the call since; 20 - 10.5 + 1 while every payment is on record.
+    for marked, basis, unfunded in (
+        ("2023-07-31", "stated", 8_500_000),
+        ("2023-06-30", "dated", 10_500_000),
+    ):
+        account = left(marked)
+        assert (account["payments"], account["unfunded"]) == (basis, unfunded)
+
+
+def test_what_may_still_be_called_is_open_once_a_call_since_the_last_statement_is_missing() -> None:
+    """What is missing was paid after the last word on it, so that word is overtaken."""
+    june = said("2023-06-30", 10_000_000, 0, unfunded="10000000")
+    paid = {"date": "2021-09-30", "kind": "contribution", "amount": "-10000000", "character": None}
+    marks = [{"periodEnd": "2023-07-31", "state": "Locked", "fairValue": "14000000"}]
+    inp = {"commitment": "20000000", "flows": [paid], "marks": marks, "exitDate": None}
+
+    def left(later: dict[str, Any]) -> Any:
+        account = fund.commitment_account(
+            {**inp, "statements": [june, later], "asOf": "2023-08-15"}
+        )
+        assert (account["payments"], account["paidIn"]) == ("missing", None)
+        return account["unfunded"]
+
+    assert left(said(MARKED_ON, 14_000_000, 0, unfunded="6000000")) is None
+    # So it is with more left at cost than had been paid in, unless that one says what is left too.
+    assert left(said("2023-07-31", None, None, cost="14000000")) is None
+    assert left(said("2023-07-31", None, None, cost="14000000", unfunded="6000000")) == 6_000_000
+
+
 @settings(max_examples=100, deadline=None)
 @given(
     cents(10_000_000, 40_000_000),

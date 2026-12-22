@@ -9,24 +9,40 @@ import {
   isVehicleLike,
 } from './contents.js';
 import type { Contents } from './contents.js';
+import { coversOf } from './covers.js';
+import type { Length } from './covers.js';
 import {
   DATED_KINDS,
   OVER_A_YEAR,
+  SAME_DAY,
   datedColumns,
   figureOf,
   isOnlyDay,
   keysOf,
   whyNotOnRecord,
 } from './figures.js';
-import { WORKED_OUT } from './heading-words.js';
-import { fieldsOfHeading, headingKey, knownHeading, readHeading, wordsBeside } from './headings.js';
+import { PART_OF_A_YEAR, WORKED_OUT } from './heading-words.js';
+import {
+  fieldsOfHeading,
+  headingKey,
+  isOverFigures,
+  knownHeading,
+  readHeading,
+  wordsBeside,
+} from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
+import { fieldOfLabel, isLabel } from './labels.js';
+import { isMeasured, lineOver } from './line-over.js';
+import type { LineOver } from './line-over.js';
+import { unmarked } from './measures.js';
+import type { Measure } from './measures.js';
 import type { FileNames } from './names.js';
 import type { BookCell } from './reading.js';
 import { REASONS, isNote, isTotalName, rowText } from './rows.js';
-import { sectionName } from './sections.js';
 import type { GridTable, Place, TableColumn } from './table.js';
+import { covering, inTheirTimes, inTime, timesOf } from './times.js';
+import type { Time, ValueColumn } from './times.js';
 
 /*
  * Which rows of a sheet give which figure of whom (decision 0041, D7), where every figure has a
@@ -35,19 +51,20 @@ import type { GridTable, Place, TableColumn } from './table.js';
  * looks much the same and is none: it has a line for each thing that happened.
  */
 
-/** A column that holds amounts, with the investment its heading names, if it names one. */
-export interface ValueColumn {
-  column: TableColumn;
-  name: string | null;
-}
-
 /** Whose figures some rows give. */
 export interface Group {
   key: string;
   /** The cells that say it, by their column on the sheet. */
   who: ReadonlyMap<number, Place>;
-  /** A name alone over the rows. */
-  over: { text: string; at: Place } | null;
+  /** A name alone over the rows, with the label it stands beside. */
+  over: { text: string; label: string | null; at: Place } | null;
+}
+
+/** What a line over some rows says their amounts are in. */
+export interface OverRows {
+  said: Measure;
+  words: string;
+  at: Place;
 }
 
 /** A row that gives one figure. */
@@ -55,6 +72,8 @@ export interface Line {
   row: number;
   heading: Heading;
   group: Group;
+  /** What the name over the row, or a line of units under that, says of its amounts. */
+  over: OverRows | null;
 }
 
 /** Why a column is not read, and whether something is lost with it. */
@@ -76,6 +95,8 @@ export interface FigureRows {
   /** Columns with amounts that are not read. */
   unread: ReadonlyMap<TableColumn, Unread>;
   lines: readonly Line[];
+  /** The cell of a title that is the name of the first group, as the others have theirs over them. */
+  title: Place | null;
   /** The rows that give no figure, with a name over a group last said by its reason. */
   skipped: BookSheet['skipped'];
 }
@@ -110,13 +131,7 @@ const PARTS = keysOf(
     'share|capital account|roll forward|activity|position|last twelve months|quarterly|annual',
 );
 const PART_ENDS =
-  /\b(?:case|scenario|basis|plan|budget|forecast|items?|data|information|section)$/i;
-/** Headings over the names of figures. */
-const OVER_NAMES = keysOf(
-  'metric|measure|line item|item|line|kpi|figure|data point|account|description|financial metric|' +
-    'financials|caption|category|type|field|indicator|key figure|key metric|name|particulars|value type|' +
-    'amount type',
-);
+  /\b(?:case|scenario|basis|plan|budget|forecast|items?|data|information|section|reconciliation|summary|roll-? ?forward|activity|details?|overview|metrics)$/i;
 /** Headings over amounts that say nothing more. */
 const OVER_AMOUNTS = keysOf('value|amount|figure|number|actual|data|result|balance|reported');
 /** One of several figures somebody thinks possible. */
@@ -124,11 +139,24 @@ const CASE =
   /^(?:low|base|high|mid|minimum|min|maximum|max|bear|bull|upside|downside|(?:\w+ )?case|scenario \w+)$/i;
 const A_CASE = 'it is one of several cases, not a figure on record';
 const A_TOTAL = 'it is worked out from the columns beside it';
+const OF_ALL = 'it is of the whole fund, and the record keeps our own account';
+/** Our own account, as a statement calls it: "LP #5's Allocation of Total Fund", "Your share". */
+const OURS =
+  /\b(?:(?:lp|limited partner|investor)(?: ?#?\d{1,4})?(?:['\u2019]s)?|your|our) (?:share|allocation|portion|interest|account)\b/i;
+/** The account of a whole fund, or of others in it: "Total Fund (incl. GP Allocation)". */
+const NOT_OURS =
+  /^(?:the )?(?:(?:total|whole|entire|all|combined) (?:fund|partnership|partners|limited partners|investors|lps)\b|(?:gp|general partner|limited partners|other partners)\b|fund level\b)/i;
+/** What stands before the name of a figure in an account, with the bracket it can stand in. */
+const LEADS_A_LINE =
+  /^[([]?\s*(?:(?:less|plus|add|minus|deduct)\b\s*:?|\+\s?\/\s?-|[-+=\u2013])\s*/i;
+/** How a form says what to write on a line: "(input positive values)". */
+const TO_FILL_IN = /\((?:please )?(?:input|enter) [^()]*\)/i;
 const UNIT_COLUMN = /^(?:units?|uom|units? of measure|scale|denomination|currency ?\/ ?unit)$/i;
 
 const NO_FIGURE = 'It holds no figure.';
 const NO_NAME = 'Nothing on the row says what its figures are.';
 const OVER_ROWS = 'It is a heading over the rows under it.';
+const SAYS_UNIT = 'It says what the amounts under it are in.';
 /** Said again with the field once it is known what the names are. */
 export const GIVES_NAME = 'It is the heading of the rows under it, and says whose they are.';
 const YOU_LEFT_IT_OUT = 'you left it out';
@@ -180,19 +208,40 @@ const NAMES_LOOKED_AT = 120;
 
 /* ---- The rows ---- */
 
+interface Alone {
+  is: 'alone';
+  /** What it says, without its number, its label and what stands beside its name. */
+  text: string;
+  line: LineOver;
+  at: Place;
+}
 type Sort =
   | { is: 'line'; heading: Heading }
-  | { is: 'alone'; text: string; at: Place }
+  | Alone
   /** A row whose only use is the name it holds in its column. */
   | { is: 'none' };
 
-/** Why the rows under a heading such as "Budget" are not on record, and whether they are of a year. */
-interface Part {
-  reason: string | null;
-  ltm: boolean;
+/** A name over some rows, with the figures under it. */
+interface Named {
+  row: number;
+  sort: Alone;
+  figures: Set<string>;
 }
-const NO_PART: Part = { reason: null, ltm: false };
+
+/** What a heading such as "Budget" or "Since inception" says of the rows under it. */
+interface Part {
+  /** Why they are not on record. */
+  reason: string | null;
+  /** They are of the last twelve months. */
+  ltm: boolean;
+  time: Time | null;
+}
+const NO_PART: Part = { reason: null, ltm: false, time: null };
 const NOBODY: Group = { key: '', who: new Map(), over: null };
+
+/** What a line over some rows says of their amounts; null when it says nothing. */
+const overRows = ({ line, at }: Alone): OverRows | null =>
+  isMeasured(line) ? { said: line.said, words: line.words, at } : null;
 
 class Finder {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -200,6 +249,8 @@ class Finder {
   private readonly numbered = new Map<number, boolean>();
   private readonly skipped: BookSheet['skipped'] = [];
   private readonly isDated: boolean;
+  /** The figures are those of companies, and not of an account. */
+  private ofCompany = false;
 
   constructor(private readonly input: FigureRowsInput) {
     this.contents = contentsOf(input.table);
@@ -210,6 +261,14 @@ class Finder {
     const known = this.headings.get(text) ?? readHeading(text);
     this.headings.set(text, known);
     return known;
+  }
+  /** The name of a figure as an account writes it: "Less: distributions", "(Less Contributions)". */
+  private readLine(text: string): Heading {
+    const whole = this.read(text);
+    if (isLine(whole)) return whole;
+    const plain = text.replace(TO_FILL_IN, ' ').replace(LEADS_A_LINE, '').trim();
+    const own = plain === text ? whole : this.read(plain);
+    return isLine(own) ? { ...own, text: whole.text } : whole;
   }
   private cell(row: number, column: number): BookCell | undefined {
     const cell = this.input.table.grid.rows[row]?.[column];
@@ -245,6 +304,7 @@ class Finder {
     const found = this.labelColumn();
     if (found === null) return null;
     const { label, ofCompany } = found;
+    this.ofCompany = ofCompany;
     const taken = this.valueColumns(label);
     if (taken === null || taken.values.length === 0) return null;
     const { values, unread } = taken;
@@ -260,10 +320,11 @@ class Finder {
     const others = rest.filter(
       (column) => column !== day && column !== unit && !who.includes(column),
     );
-    const lines = this.lines({ label, unit, values, who });
+    const { lines, title } = this.lines({ label, unit, values, who });
     if (lines.length === 0) return null;
-    if (!this.isDated && !ofCompany && this.isLedger(lines, day)) return null;
-    return { label, values, who, day, unit, others, unread, lines, skipped: this.skipped };
+    const isTimed = values.some(({ time }) => time !== null);
+    if (!this.isDated && !ofCompany && !isTimed && this.isLedger(lines, day)) return null;
+    return { label, values, who, day, unit, others, unread, lines, title, skipped: this.skipped };
   }
 
   /** Whether some lines are things that happened, a line for each, rather than several figures of one day. */
@@ -297,7 +358,7 @@ class Finder {
         return { label, ofCompany };
       // Without a date over the amounts, the heading must not say that the column is something else.
       const { heading } = label;
-      const isOver = OVER_NAMES.has(heading.core) || knownHeading(heading) !== 'certain';
+      const isOver = isOverFigures(heading) || knownHeading(heading) !== 'certain';
       if (figures >= 2 && isOver) return { label, ofCompany };
     }
     return null;
@@ -321,7 +382,7 @@ class Finder {
       if (cell?.kind !== 'text' || repeats.has(row)) continue;
       if (!this.holdsNumber(row)) continue;
       all += 1;
-      const heading = this.read(cell.text);
+      const heading = this.readLine(cell.text);
       if (!isLine(heading)) continue;
       known += 1;
       const named = figureOf(heading);
@@ -338,49 +399,60 @@ class Finder {
     const { given } = this.input;
     const others = this.input.table.columns.filter((column) => column !== label);
     const { kept, reasons } = datedColumns(others);
-    const unread = new Map<TableColumn, Unread>(
-      [...reasons].map(([column, reason]) => [column, { reason, lost: false }]),
-    );
+    const covers = covering(others);
+    // One of several times is no reason to leave a column out: its balances are the record's too.
+    const isShort = (column: TableColumn): boolean =>
+      covers.has(column) && [PART_OF_A_YEAR, SAME_DAY].includes(reasons.get(column) ?? '');
+    const unread = new Map<TableColumn, Unread>();
+    for (const [column, reason] of reasons)
+      if (!isShort(column)) unread.set(column, { reason, lost: false });
     const could: { column: TableColumn; beside: string }[] = [];
-    for (const column of this.isDated ? kept : others) {
+    for (const column of others) {
       const { heading, index } = column;
-      if (!this.isDated) {
+      const isHeaded = kept.includes(column) || isShort(column);
+      if (this.isDated ? !isHeaded && !covers.has(column) : unread.has(column)) continue;
+      if (!isHeaded) {
         const counts = this.contents.get(index)?.counting === true;
         if (!this.isMostly(column, 'numbers') || counts) continue;
       }
-      const beside = isOnlyDay(heading) ? '' : wordsBeside(heading);
+      const words = isOnlyDay(heading) ? '' : wordsBeside(heading);
+      const beside = covers.get(column)?.name ?? words;
       const own = this.read(beside);
-      if (OVER_AMOUNTS.has(own.core)) could.push({ column, beside: '' });
-      else if (figureOf(own) !== null) return null;
+      if (OVER_AMOUNTS.has(own.core) || OURS.test(beside)) could.push({ column, beside: '' });
+      else if (!NOT_OURS.test(beside) && figureOf(own) !== null) return null;
       else could.push({ column, beside });
     }
-    const names = this.namesInHeadings(could.map(({ beside }) => beside));
-    const values: ValueColumn[] = [];
-    for (const { column, beside } of could) {
+    const isAllOthers = could.every(({ beside }) => NOT_OURS.test(beside));
+    const ours = could.filter(({ column, beside }) => {
+      const isOurs = isAllOthers || !NOT_OURS.test(beside);
+      if (!isOurs) unread.set(column, { reason: OF_ALL, lost: false });
+      return isOurs;
+    });
+    const names = this.namesInHeadings(ours.map(({ beside }) => beside));
+    const values: Pick<ValueColumn, 'column' | 'name'>[] = [];
+    for (const { column, beside } of ours) {
       const { heading, letter } = column;
-      if (could.length > 1 && isTotalName(beside)) {
+      if (ours.length > 1 && isTotalName(beside)) {
         unread.set(column, { reason: A_TOTAL, lost: false });
         continue;
       }
       const name = names.has(beside) ? beside : null;
-      if (!this.isDated && name === null && beside !== '' && knownHeading(heading) !== null)
-        continue;
-      const twin = values.find(
-        (value) => value.name === name && value.column.heading.period === heading.period,
-      );
+      const isKnown = beside !== '' && knownHeading(heading) !== null;
+      if (!this.isDated && name === null && isKnown && !covers.has(column)) continue;
+      const flagged = whyNotOnRecord(heading);
       const why =
         given[letter] === null
           ? YOU_LEFT_IT_OUT
-          : (whyNotOnRecord(heading) ??
+          : ((flagged === PART_OF_A_YEAR && covers.has(column) ? null : flagged) ??
             (isWorkedOut(heading) ? WORKED_OUT : CASE.test(beside) ? A_CASE : null));
       if (why !== null) unread.set(column, { reason: why, lost: false });
-      else if (twin === undefined) values.push({ column, name });
-      else {
-        const reason = `nothing says how it differs from column ${twin.column.letter}`;
-        unread.set(column, { reason, lost: true });
-      }
+      else values.push({ column, name });
     }
-    return { values, unread };
+    const onTwin = (column: TableColumn, first: TableColumn): void => {
+      const reason = `nothing says how it differs from column ${first.letter}`;
+      unread.set(column, { reason, lost: true });
+    };
+    return { values: inTheirTimes(values, covers, this.ofCompany, onTwin), unread };
   }
 
   /**
@@ -427,23 +499,29 @@ class Finder {
     unit: TableColumn | undefined;
     values: readonly ValueColumn[];
     who: readonly TableColumn[];
-  }): Line[] {
+  }): { lines: Line[]; title: Place | null } {
     const { table } = this.input;
-    for (let row = table.top; row < table.headerTop; row += 1)
-      this.skip(row, (table.grid.rows[row] ?? []).some(isFilled) ? REASONS.title : REASONS.empty);
     const rows = new Map<number, Sort>();
     for (let row = table.header + 1; row < table.end; row += 1) {
       const sort = this.sortOf(row, { label, unit, values });
       if (sort !== null) rows.set(row, sort);
     }
-    const named = who.length > 0 ? new Set<number>() : this.namesOver(rows);
+    const { named, title } =
+      who.length > 0 ? { named: new Set<number>(), title: null } : this.namesOver(rows);
+    for (let row = table.top; row < table.headerTop; row += 1) {
+      const isEmpty = !(table.grid.rows[row] ?? []).some(isFilled);
+      this.skip(row, row === title?.at.row ? GIVES_NAME : isEmpty ? REASONS.empty : REASONS.title);
+    }
 
     const lines: Line[] = [];
-    let group = NOBODY;
+    const times = this.timesOver(rows, values);
+    let group = title === null ? NOBODY : this.groupUnder(title);
+    let over = title === null ? null : overRows(title);
     let part = NO_PART;
     for (const [row, sort] of rows) {
       if (sort.is === 'alone' && named.has(row)) {
-        group = { key: normalizeName(sort.text), who: new Map(), over: sort };
+        group = this.groupUnder(sort);
+        over = overRows(sort);
         part = NO_PART;
         this.skip(row, GIVES_NAME);
         continue;
@@ -451,24 +529,63 @@ class Finder {
       const own = who.filter(({ index }) => this.cell(row, index) !== undefined);
       if (own.some(({ index }) => this.textOf(row, index) !== this.saidBy(group, index))) {
         group = this.groupOf(group, row, own);
+        over = null;
         part = NO_PART;
       }
       if (sort.is === 'alone') {
-        this.skip(row, own.length > 0 ? GIVES_NAME : this.whyAlone(sort.text));
-        if (own.length > 0) continue;
+        const says = own.length > 0 ? null : overRows(sort);
+        over = says ?? over;
+        this.skip(
+          row,
+          own.length > 0 ? GIVES_NAME : says === null ? this.whyAlone(sort.text) : SAYS_UNIT,
+        );
+        if (own.length > 0 || sort.line.isNobody) continue;
         const heading = this.read(sort.text);
-        part = { reason: whyNotOnRecord(heading), ltm: heading.key.split(' ').includes('ltm') };
+        const time = times.get(coversOf(heading)?.length ?? null) ?? null;
+        const ltm = heading.key.split(' ').includes('ltm');
+        part = { reason: time === null ? whyNotOnRecord(heading) : null, ltm, time };
       } else if (sort.is === 'line') {
+        const { heading } = sort;
+        const moved = part.time === null ? null : inTime(heading, part.time);
         if (this.isTotalGroup(group)) this.skip(row, REASONS.totalApart);
         else if (part.reason !== null) this.skip(row, sentence(part.reason));
+        else if (moved !== null && 'reason' in moved) this.skip(row, sentence(moved.reason));
         else {
-          const { heading } = sort;
-          const says = part.ltm ? this.read(`LTM ${heading.text}`) : heading;
-          lines.push({ row, heading: { ...says, text: heading.text }, group });
+          const says = part.ltm ? this.read(`LTM ${heading.text}`) : (moved?.heading ?? heading);
+          lines.push({ row, heading: { ...says, text: heading.text }, group, over });
         }
       }
     }
-    return lines;
+    return { lines, title: title?.at ?? null };
+  }
+
+  /** What each time that stands over some of the rows is to a record, where no column has a time of its own. */
+  private timesOver(
+    rows: ReadonlyMap<number, Sort>,
+    values: readonly ValueColumn[],
+  ): ReadonlyMap<Length | null, Time> {
+    const first = new Map<Length, number>();
+    if (values.every(({ time }) => time === null))
+      for (const [row, sort] of rows) {
+        const covers = sort.is === 'alone' ? coversOf(this.read(sort.text)) : null;
+        if (covers?.isSure !== true || covers.name !== '') continue;
+        if (!first.has(covers.length)) first.set(covers.length, row);
+      }
+    const lengths = [...first.keys()];
+    const nameOf = (at: number): string => `what is under row ${[...first.values()][at] ?? 0}`;
+    const times = timesOf(lengths, this.ofCompany, nameOf);
+    return new Map(
+      lengths.flatMap((length, at) => (times[at] === undefined ? [] : [[length, times[at]]])),
+    );
+  }
+
+  /** The group under a name alone, called as the file lists it when it lists it at all. */
+  private groupUnder({ line, at }: Alone): Group {
+    const isListed = (['company', 'fund', 'vehicle', 'client', 'sponsor'] as const).some((party) =>
+      this.input.names.has(party, line.whole),
+    );
+    const text = isListed ? line.whole : line.name;
+    return { key: normalizeName(text), who: new Map(), over: { text, label: line.label, at } };
   }
 
   private isTotalGroup({ who, over }: Group): boolean {
@@ -493,60 +610,130 @@ class Finder {
     const [first] = filled;
     if (first === undefined) this.skip(row, REASONS.empty);
     else if (table.repeats.has(row)) this.skip(row, REASONS.repeat);
+    else if (this.isPair(row, filled)) return this.alone(row, first, filled[1]);
     else if (values.some(({ column }) => filled.includes(column.index))) {
       const text = this.textOf(row, label.index);
       const measure = unit === undefined ? '' : this.textOf(row, unit.index);
       if (text !== '') {
-        const heading = this.read(measure === '' ? text : `${text} (${measure})`);
+        const heading = this.readLine(measure === '' ? text : `${text} (${measure})`);
         return { is: 'line', heading: { ...heading, text } };
       }
       this.skip(row, NO_NAME);
     } else {
       const text = this.textOf(row, first);
-      if (filled.length === 1 && !isNote(text))
-        return { is: 'alone', text: sectionName(text), at: { row, column: first } };
+      const alone = this.alone(row, first);
+      const saysUnit = alone.line.isNobody && isMeasured(alone.line);
+      if (filled.length === 1 && (saysUnit || !isNote(text))) return alone;
       this.skip(row, isNote(text) ? REASONS.note : NO_FIGURE);
       return { is: 'none' };
     }
     return null;
   }
 
-  /** The names alone on a line that say whose figures stand under them, by row. */
-  private namesOver(rows: ReadonlyMap<number, Sort>): ReadonlySet<number> {
+  private alone(row: number, first: number, second?: number): Alone {
+    const column = second ?? first;
+    const label = second === undefined ? null : unmarked(this.textOf(row, first), ': ');
+    const line = lineOver(this.textOf(row, column), label);
+    return { is: 'alone', text: line.name, line, at: { row, column } };
+  }
+
+  /** Whether a row holds a label and what it labels, and no figure: "Company:" beside its name. */
+  private isPair(row: number, [first, second, ...more]: readonly number[]): boolean {
+    if (first === undefined || second === undefined || more.length > 0) return false;
+    const [label, value] = [this.textOf(row, first), this.cell(row, second)];
+    if (value?.kind !== 'text' || isNumber(value) || isLine(this.read(unmarked(label, ': '))))
+      return false;
+    return isLabel(label) && !this.namesNobodyAtAll(value.text);
+  }
+  private namesNobodyAtAll(text: string): boolean {
+    return !/\p{L}{2}/u.test(text) || CASE.test(text);
+  }
+
+  /**
+   * The names alone on a line that say whose figures stand under them, by row, and the title that
+   * is the first of them: each block of such a sheet has its name over it, and the first stands
+   * over the headings.
+   */
+  private namesOver(rows: ReadonlyMap<number, Sort>): {
+    named: ReadonlySet<number>;
+    title: Alone | null;
+  } {
     const times = new Map<string, number>();
     for (const sort of rows.values())
       if (sort.is === 'alone')
         times.set(headingKey(sort.text), (times.get(headingKey(sort.text)) ?? 0) + 1);
-    const could: { row: number; text: string; figures: Set<string> }[] = [];
-    let headless = false;
+    const could: Named[] = [];
+    /** The figures of the rows before the first name. */
+    const before = new Set<string>();
     for (const [row, sort] of rows) {
-      const last = could.at(-1);
-      if (sort.is === 'line') {
-        if (last === undefined) headless = true;
-        else last.figures.add(sort.heading.key);
-      }
+      if (sort.is === 'line') (could.at(-1)?.figures ?? before).add(sort.heading.key);
       if (sort.is !== 'alone') continue;
-      if ((times.get(headingKey(sort.text)) ?? 0) > 1 || this.namesNobody(sort.text)) continue;
-      could.push({ row, text: sort.text, figures: new Set() });
+      if ((times.get(headingKey(sort.text)) ?? 0) > 1 || this.isNobody(sort)) continue;
+      could.push({ row, sort, figures: new Set() });
     }
+    const title = before.size === 0 ? null : this.titleOver(could);
     // The same figures under one name after another are those of one investment after another.
     const seen = new Set<string>();
     let again = false;
-    for (const { figures } of could)
+    for (const figures of [...(title === null ? [] : [before]), ...could.map((one) => one.figures)])
       for (const key of figures) {
         again ||= seen.has(key);
         seen.add(key);
       }
-    const all = again && !headless;
-    const names = all ? could : could.filter(({ text }) => isSomebody(text, this.input.names));
-    return new Set(names.map(({ row }) => row));
+    const all = again && (before.size === 0 || title !== null);
+    const names = all ? could : could.filter(({ sort }) => this.isName(sort));
+    const isOfFirst = title !== null && names.length > 0 && (all || this.isName(title));
+    return { named: new Set(names.map(({ row }) => row)), title: isOfFirst ? title : null };
+  }
+
+  /** The title that names the first group when the later ones have a name over each. */
+  private titleOver(could: readonly Named[]): Alone | null {
+    const { table } = this.input;
+    const { grid, top, headerTop, repeats } = table;
+    const labels = new Set(could.map(({ sort }) => headingKey(sort.line.label ?? '')));
+    for (let row = headerTop - 1; row >= top; row -= 1) {
+      const filled = (grid.rows[row] ?? []).flatMap((cell, i) => (isFilled(cell) ? [i] : []));
+      const [first, second] = filled;
+      if (first === undefined) continue;
+      const isPair = filled.length === 2 && isLabel(this.textOf(row, first));
+      const title = this.alone(row, first, isPair ? second : undefined);
+      if (this.isNobody(title) || isNote(this.textOf(row, first))) continue;
+      if (!labels.has(headingKey(title.line.label ?? ''))) continue;
+      if (this.isName(title)) return title;
+      // A plain name is one only where every block has its own headings under its name.
+      const isBlock = could.every((one) => {
+        const next = [...repeats].find((at) => at > one.row);
+        return next !== undefined && next - one.row <= headerTop - row;
+      });
+      return isBlock && filled.length === 1 ? title : null;
+    }
+    return null;
+  }
+
+  /** Whether a line is surely the name of an investment, by its label, its form or the file. */
+  private isName({ text, line }: Alone): boolean {
+    if (line.label !== null)
+      return DATED_KINDS.some(
+        (kind) => fieldOfLabel(kind, this.read(line.label ?? ''), text)?.party !== undefined,
+      );
+    return isSomebody(line.whole, this.input.names) || isSomebody(text, this.input.names);
+  }
+  private isNobody(alone: Alone): boolean {
+    const { text, line } = alone;
+    if (line.isNobody) return true;
+    return line.label === null ? this.namesNobody(text) : !this.isName(alone);
   }
 
   /** Whether some words over a part of the figures say what that part is, and not whose. */
   private namesNobody(text: string): boolean {
     const heading = this.read(text);
+    const covers = coversOf(heading);
     return (
-      PARTS.has(heading.key) || heading.flags.size > 0 || PART_ENDS.test(text) || isLine(heading)
+      PARTS.has(heading.key) ||
+      heading.flags.size > 0 ||
+      PART_ENDS.test(text) ||
+      (covers?.isSure === true && covers.name === '') ||
+      isLine(heading)
     );
   }
 

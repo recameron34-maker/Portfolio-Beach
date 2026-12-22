@@ -275,7 +275,7 @@ function wayOf(runs: readonly TextRun[]): (typeof WAYS)[number] {
 
 /**
  * Reads a PDF into positioned text runs, lines and text per page. Refuses, with a `PdfError`,
- * anything that is not a PDF, is encrypted, uses a filter or construct the reader does not
+ * anything that is not a PDF, needs a password to open, uses a filter or construct the reader does not
  * handle, is damaged beyond the fallback scan, or passes a read limit.
  */
 export async function readPdf(bytes: Uint8Array, options: ReadPdfOptions): Promise<PdfDocument> {

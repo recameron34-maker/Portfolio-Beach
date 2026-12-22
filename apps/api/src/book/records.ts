@@ -1,10 +1,16 @@
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import type { BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
+import type {
+  BookKind,
+  BookRecord,
+  BookRecordCounts,
+  BookRecordList,
+  BookValues,
+} from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { FIGURE_RECORDS } from './records-figures.js';
@@ -76,10 +82,10 @@ function found(q: string | undefined, names: readonly (PgColumn | SQL)[]): SQL[]
 }
 
 const asked =
-  (page: RecordPage, id?: string): Ask =>
+  (page: RecordPage, ids?: readonly string[]): Ask =>
   (list) => {
     const conditions = found(page.q, list.names);
-    if (id !== undefined) conditions.push(eq(list.id, id));
+    if (ids !== undefined) conditions.push(inArray(list.id, [...ids]));
     if (page.cursor !== undefined) {
       const [sort = '', after = ''] = decodeCursor(page.cursor, CURSOR);
       conditions.push(sql`(${list.sort}, ${list.id}) > (${sort}, ${after}::uuid)`);
@@ -109,6 +115,27 @@ export async function loadRecords(
   };
 }
 
+/** Asks a kind's list for one row that says how many it would have, in place of what it is sorted by. */
+const counted: Ask = ({ id }) => ({
+  sort: sql<string>`(count(*) over ())::text`,
+  where: undefined,
+  orderBy: [sql`${id}`],
+  limit: 1,
+});
+
+/**
+ * How many records of each kind are on record. Each is counted by the query of its own list, so a
+ * count can say no more than the list does: a record past a wall is in neither.
+ */
+export async function countRecords(tx: Tx): Promise<BookRecordCounts> {
+  const kinds: BookRecordCounts['kinds'] = [];
+  for (const kind of BOOK_KIND_ORDER) {
+    const [row] = await rowsOf(tx, kind, counted);
+    kinds.push({ kind, count: row === undefined ? 0 : Number(row.sort) });
+  }
+  return { kinds };
+}
+
 /** One record by its id, or null when there is none the person may see. */
 export async function loadRecordOf(
   tx: Tx,
@@ -116,8 +143,26 @@ export async function loadRecordOf(
   id: string,
   lists: BookLists,
 ): Promise<BookRecord | null> {
-  const rows = await rowsOf(tx, kind, asked({ limit: 1 }, id));
+  const rows = await rowsOf(tx, kind, asked({ limit: 1 }, [id]));
   return (await toRecords(tx, kind, rows, lists))[0] ?? null;
+}
+
+/** Every field of a kind by its key: what is given of it, null where nothing is. */
+export function everyField(kind: BookKind, given: BookValues): BookValues {
+  const values: BookValues = {};
+  for (const { key } of BOOK_KIND_SPECS[kind].fields) values[key] = given[key] ?? null;
+  return values;
+}
+
+/** The values of many records of a kind, by id: those of them that the person may see. */
+export async function loadValuesOf(
+  tx: Tx,
+  kind: BookKind,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, BookValues>> {
+  if (ids.length === 0) return new Map();
+  const rows = await rowsOf(tx, kind, asked({ limit: ids.length }, ids));
+  return new Map(rows.map(({ id, values }) => [id, everyField(kind, values)]));
 }
 
 async function toRecords(
@@ -128,8 +173,7 @@ async function toRecords(
 ): Promise<BookRecord[]> {
   const sources = await sourcesOf(tx, rows);
   return rows.map(({ id, updatedAt, values: given }) => {
-    const values: BookValues = {};
-    for (const { key } of BOOK_KIND_SPECS[kind].fields) values[key] = given[key] ?? null;
+    const values = everyField(kind, given);
     return {
       id,
       title: titleOf({ kind, subject: null, holders: [], values }, lists),

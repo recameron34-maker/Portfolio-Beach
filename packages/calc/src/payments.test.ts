@@ -5,6 +5,7 @@ import {
   ZERO,
   addDays,
   commitmentAccount,
+  isStatedTotal,
   movedBetween,
   poolCoverage,
   pooledFigures,
@@ -825,6 +826,53 @@ describe('what was paid in and received, from totals stated without their dates 
     });
     // Without its word, what is on record of it: 20 - 10 + 1.
     expect(account({}, [paid, again, ahead]).unfunded).toBe('11000000');
+
+    // The same where only the next statement says so, beside a value later than the one in force.
+    const told = (periodEnd: string) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows: [paid, again, { ...ahead, date: '2023-07-14' }],
+        marks: [locked('18000000.00', periodEnd)],
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [
+          says('10000000.00', '1000000.00', { unfunded: '9500000.00' }),
+          says('10000000.00', '4000000.00', { asOf: '2023-12-31' }),
+        ],
+      });
+    expect(told('2023-11-30')).toMatchObject({
+      payments: 'stated',
+      paidIn: '10000000',
+      distributed: null,
+      recallable: null,
+      unfunded: '9500000',
+    });
+    // Beside a value of its own day every payment is on record: 20 - 10 + 1, whatever it says.
+    expect(told(STATED)).toMatchObject({ payments: 'dated', unfunded: '11000000' });
+  });
+
+  it('what may still be called is open once a call after the statement in force is missing', () => {
+    const account = (...later: StatedTotals[]) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows: [{ ...flow('2021-09-30', 'contribution', '10000000.00'), character: null }],
+        marks: [locked('18000000.00', '2023-11-30')],
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [says('10000000.00', '0.00', { unfunded: '10000000.00' }), ...later],
+      });
+    const open = { payments: 'missing', paidIn: null, unfunded: null };
+    // 4,000,000.00 was called between the two, on this side of the day asked about or the other.
+    const next = { asOf: '2023-12-31', unfunded: '6000000.00' };
+    expect(account(says('14000000.00', '0.00', next))).toMatchObject(open);
+    // A schedule of November has more left at cost than had been paid in by September.
+    const november = { asOf: '2023-11-30', source: 'schedule', cost: '14000000.00' };
+    expect(account(says(null, null, november))).toMatchObject(open);
+    // Where that one says itself what may still be called, the call is in its word.
+    expect(account(says(null, null, { ...november, unfunded: '6000000.00' }))).toMatchObject({
+      ...open,
+      unfunded: '6000000',
+    });
   });
 
   it('what came back is unknown when nobody states it, whatever came back since', () => {
@@ -956,7 +1004,7 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
           if (next.payments === 'dated') expect(next).toEqual(alone);
           // One that says nothing of what was paid in shows nothing.
           expect(asked([{ ...says(stated, null), paidIn: null }])).toEqual(alone);
-          // An earlier one the record holds vouches for the payments up to it.
+          // An earlier one vouches for the payments up to it, and for a mark of its day or before.
           const before = { ...says(paid, null), asOf: '2023-06-30' };
           expect(asked([before, says(stated, null)]).payments).toBe('dated');
         },
@@ -979,6 +1027,51 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     });
     expect(read(says('10000000.00', '3000000.00')).payments).toBe('missing');
     expect(read(says('12000000.00', '0.00')).payments).toBe('missing');
+  });
+
+  it('a value later than the statement in force leaves open what only the next one tells', () => {
+    fc.assert(
+      fc.property(
+        cents(M, 20 * M),
+        cents(0, 5 * M),
+        cents(M, 60 * M),
+        cents(0, 9 * M),
+        cents(0, 9 * M),
+        fc.boolean(),
+        (paid, back, value, called, returned, isOnRecord) => {
+          const flows = isOnRecord
+            ? [flow(START, 'contribution', paid), flow('2020-06-30', 'distribution', back)]
+            : [];
+          const total = (first: string, more: string) => D(first).plus(more).toFixed(2);
+          const asked = (statements: StatedTotals[]) =>
+            positionOnDate({
+              flows,
+              marks: [locked(value, '2023-07-31')],
+              statements: [{ ...says(paid, back), asOf: '2023-06-30' }, ...statements],
+              asOf: '2023-08-15',
+              exitDate: null,
+            });
+          const isMore = (first: string, more: string) =>
+            D(total(first, more)).times('0.98').gt(first);
+          const alone = asked([]);
+          const next = asked([says(total(paid, called), total(back, returned))]);
+          expect(next.nav).toEqual(alone.nav);
+          expect(next.reported).toEqual(alone.reported);
+          if (isMore(paid, called)) {
+            expect(next.missing).toEqual({ shownBy: 'statement', date: STATED });
+          } else if (isMore(back, returned)) {
+            // Both say what was paid in: it is certain, whatever came back between them.
+            expect(next.missing).toBeNull();
+            expect(next.payments).toBe('stated');
+            expect(next.totals.contributions).toEqual(alone.totals.contributions);
+            expect(next.totals.distributions).toBeNull();
+          } else {
+            expect(next).toEqual(alone);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 
   it('a statement that is silent on what was paid in still shows that payments are missing', () => {
@@ -1445,5 +1538,16 @@ describe('our account in a fund commitment from stated totals (docs/08 section 1
       irrFlag: 'no_valuation',
       payments: 'stated',
     });
+  });
+});
+
+describe('a stated total beside a sum of payments (docs/08 rule 18.2)', () => {
+  it('is that sum within 2% of the total either way, to the cent', () => {
+    const total = '10000000.00';
+    const answers = ['9799999.99', '9800000.00', '10000000.00', '10200000.00', '10200000.01'].map(
+      (sum) => isStatedTotal(total, sum),
+    );
+    expect(answers).toEqual([false, true, true, true, false]);
+    expect([isStatedTotal('0', '0.00'), isStatedTotal('0', '0.01')]).toEqual([true, false]);
   });
 });

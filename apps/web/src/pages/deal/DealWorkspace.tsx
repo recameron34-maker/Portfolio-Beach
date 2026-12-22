@@ -26,13 +26,14 @@ import { irrFlagHint, isFundPosition } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { InvestmentActions } from '../book/InvestmentActions.js';
 import { RecordResult } from '../book/RecordButton.js';
+import { openBasis } from '../../lib/stated-words.js';
 import {
   entryDay,
   irrBasis,
   NO_INVESTMENT_DATE,
   noMoicReason,
   paidInBasis,
-  paymentsBasis,
+  PAYMENTS_MISSING,
   saleBasis,
   valueBasis,
 } from '../../lib/value-words.js';
@@ -117,12 +118,22 @@ function DealTiles({
     // The totals of a statement, or payments that are missing, say so in place of the words that
     // describe a figure worked out from every payment. A figure of the flows is empty until a cash
     // flow is approved: the tile says that too, in place of the words for a figure that is there.
-    const ofFlows = (basis: typeof paymentsBasis, figure: string | null, words: string): string =>
+    const ofFlows = (figure: string | null, words: string): string =>
       hint(
-        (row === null ? null : basis(row, [row.called, row.distributed])) ??
+        (row === null ? null : paidInBasis(row, [row.called, row.distributed])) ??
           (figure === null ? NO_FLOWS_YET : words),
       );
     const overCalled = row !== null && isOverCalled(row);
+    // A statement can say what may still be called where payments are missing (rule 18.7).
+    const open = row?.unfunded ?? null;
+    const statedOpen =
+      row?.payments === 'missing' && open !== null ? openBasis(open, d.statements) : null;
+    const openWords =
+      statedOpen === null
+        ? ofFlows(open, 'Committed less called, plus recallable')
+        : row?.called === null
+          ? `${statedOpen}. ${PAYMENTS_MISSING}`
+          : statedOpen;
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
@@ -133,20 +144,12 @@ function DealTiles({
         <StatTile
           label="Called"
           value={formatMoneyM(row?.called ?? null)}
-          hint={ofFlows(paidInBasis, row?.called ?? null, 'Contributions to date')}
+          hint={ofFlows(row?.called ?? null, 'Contributions to date')}
         />
         <StatTile
           label="Unfunded"
-          value={formatMoneyM(row?.unfunded ?? null)}
-          hint={
-            overCalled
-              ? 'Over-called: called beyond the commitment amount'
-              : ofFlows(
-                  paymentsBasis,
-                  row?.unfunded ?? null,
-                  'Committed less called, plus recallable',
-                )
-          }
+          value={formatMoneyM(open)}
+          hint={overCalled ? 'Over-called: called beyond the commitment amount' : openWords}
           tone={overCalled ? 'watch' : undefined}
         />
         <StatTile label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />

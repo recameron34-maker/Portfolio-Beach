@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
+import { UNIT_WORDS } from './measures.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { moneyWords, say, upper } from './say.js';
@@ -179,14 +180,6 @@ function unitDoubt(
   return size + zerosOf(unit) > most ? 'large' : null;
 }
 
-export const UNIT_WORDS: Readonly<Record<Unit, string>> = {
-  '1': 'whole amounts',
-  '1000': 'thousands',
-  '100000': 'lakhs',
-  '1000000': 'millions',
-  '10000000': 'crores',
-  '1000000000': 'billions',
-};
 /** The units the page has a word for. An amount in another is read the same, and said to be in it. */
 export const isPageScale = (unit: string): unit is BookScale =>
   unit === '1' || unit === '1000' || unit === '1000000';
@@ -203,6 +196,8 @@ export interface ColumnsInput {
   stated: Unit | null;
   /** What a title says of the unit that is none the reader knows. */
   unread?: Fact | undefined;
+  /** A unit that is said of some rows and not of others, with what is said against it. */
+  apart?: (Fact & { against: string }) | undefined;
   /** The currency a title states. */
   currency?: string | null;
   answers: WritingAnswers;
@@ -290,7 +285,7 @@ function settle<T extends string>(
 
 /** Works out how every column that is read is written. */
 export function readColumns(input: ColumnsInput): ColumnsRead {
-  const { table, kind, scale, stated, unread, answers, file } = input;
+  const { table, kind, scale, stated, answers, file } = input;
   const findings: BookFinding[] = [];
   const sheet = writingOf(table, kind, input.columns);
   const sizes: number[] = [];
@@ -357,7 +352,7 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     columns.push({ use, index, letter, field, style, unit: isMoney(field) ? heading.unit : null });
   }
 
-  const doubt = scale !== null ? null : doubtOf(kind, large, sizes, unread);
+  const doubt = scale !== null ? null : doubtOf(kind, large, sizes, input);
   // Until it is settled every amount is shown as the file writes it.
   if (doubt !== null) for (const { style } of columns) style.unit = '1';
   // The page has no word for billions, lakhs or crores, so a column of them is said to be one.
@@ -381,11 +376,14 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
 }
 
 /** Why the unit of the amounts must be asked, as the question itself; null when nothing speaks against it. */
+/** What is said against a unit that only some of the groups of rows state. */
+export const NOT_EVERY_GROUP = 'not every group of rows says so';
+
 function doubtOf(
   kind: BookKind,
   large: { column: TableColumn; unit: Unit } | null,
   sizes: number[],
-  unread: Fact | undefined,
+  { unread, apart }: Pick<ColumnsInput, 'unread' | 'apart'>,
 ): string | null {
   if (large !== null) {
     const { column, unit } = large;
@@ -393,6 +391,8 @@ function doubtOf(
     const says = heading.unit === unit ? `The heading of column ${letter}` : 'The sheet';
     return `Are the amounts whole, or in ${UNIT_WORDS[unit]}? ${says} says ${UNIT_WORDS[unit]}, and the figures look whole already.`;
   }
+  if (apart !== undefined && sizes.length > 0)
+    return `${upper(apart.from)} says "${apart.value}", and ${apart.against}. One answer is for every row: amounts in two units belong on two sheets. Are they whole, in thousands or in millions?`;
   // What the sheet says and cannot be read holds for the amounts whose heading states no unit.
   if (unread !== undefined && sizes.length > 0)
     return `${upper(unread.from)} says "${unread.value}", and that is no unit this portal reads. Are the amounts whole, in thousands or in millions?`;

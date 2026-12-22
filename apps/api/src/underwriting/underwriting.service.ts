@@ -32,9 +32,15 @@ import type { AuditEntry } from '../db/db.service.js';
 import { loadCreditYieldToMaturity } from '../performance/performance.service.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { str } from '../portfolio/metrics.js';
-import { calcCaseOf, comparisonInputs, tolerancesOf, underwritingFormOf } from './comparison.js';
+import {
+  calcCaseOf,
+  comparisonInputs,
+  noCaseReason,
+  tolerancesOf,
+  underwritingFormOf,
+} from './comparison.js';
 import type { UnderwritingDefinitions } from './comparison.js';
-import { loadVersions } from './rows.js';
+import { loadVersionRefs, loadVersions } from './rows.js';
 
 /*
  * Performance against the sponsor's underwritten base case (docs/04 M9, docs/08 section 11,
@@ -171,12 +177,7 @@ export class UnderwritingService {
           ...base,
           comparedVersion: null,
           comparison: null,
-          notCalculable:
-            form === null
-              ? null
-              : versions.some((v) => v.state === 'Draft')
-                ? 'draft_only'
-                : 'no_case',
+          notCalculable: noCaseReason(form, versions),
         };
       // A loan is judged on its returns alone: it has no company quarter to load, and carries
       // the yield to maturity of its Credit terms. An equity position has the quarters and no yield.
@@ -524,11 +525,7 @@ export class UnderwritingService {
   }
 
   private async versionRefs(tx: Tx, investmentId: string): Promise<UnderwritingVersionRef[]> {
-    return tx
-      .select({ version: kase.version, state: kase.state, caseDate: kase.caseDate })
-      .from(kase)
-      .where(eq(kase.investmentId, investmentId))
-      .orderBy(asc(kase.version));
+    return (await loadVersionRefs(tx, [investmentId])).get(investmentId) ?? [];
   }
 
   private async versionOrThrow(

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -37,6 +37,8 @@ import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
 import { AboutRecord, RecordPanel } from './RecordPanel.js';
 import { RecordsForOthers } from './Records.js';
+import { useRowKeys } from './row-keys.js';
+import { RowKeysHint } from './RowKeysHint.js';
 import { SidePanel } from './SidePanel.js';
 import './book.css';
 
@@ -75,6 +77,7 @@ function RecordTable({
   kind,
   records,
   open,
+  stop,
   busy,
   onOpen,
 }: {
@@ -82,6 +85,8 @@ function RecordTable({
   records: readonly BookRecord[];
   /** The record whose panel is open. */
   open: string | null;
+  /** The record Tab stops at: the arrow keys go to the others. */
+  stop: string | undefined;
   busy: boolean;
   onOpen: (record: BookRecord) => void;
 }): ReactNode {
@@ -112,6 +117,7 @@ function RecordTable({
                   type="button"
                   className="pb-book-row-name"
                   aria-haspopup="dialog"
+                  tabIndex={record.id === stop ? 0 : -1}
                   onClick={() => onOpen(record)}
                 >
                   {record.title}
@@ -156,16 +162,14 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
   const records = list.data?.pages.flatMap((page) => page.items) ?? [];
   const [open, setOpen] = useState<BookRecord | null>(null);
   const searchId = useId();
-  const table = useRef<HTMLDivElement>(null);
-  /** How many were shown when more were asked for: the reader goes on from there. */
-  const from = useRef<number | null>(null);
+  const {
+    list: table,
+    onFocus,
+    onKeyDown,
+    stop,
+    goOn,
+  } = useRowKeys(records.map((record) => record.id));
   const shown = records.length;
-  useEffect(() => {
-    if (from.current === null || shown <= from.current) return;
-    const names = table.current?.querySelectorAll<HTMLElement>('.pb-book-row-name');
-    names?.[from.current]?.focus();
-    from.current = null;
-  }, [shown]);
 
   const mayEnter = canUse(roles, 'enter');
   const isSearching = typed.trim() !== sought || list.isPlaceholderData;
@@ -222,14 +226,16 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
           detail="Clear the search to see all of them."
         />
       ) : (
-        <div ref={table}>
+        <div className="pb-book-group" ref={table} onFocus={onFocus} onKeyDown={onKeyDown}>
           <RecordTable
             kind={kind}
             records={records}
             open={open?.id ?? null}
+            stop={stop}
             busy={isSearching}
             onOpen={setOpen}
           />
+          {shown > 1 ? <RowKeysHint /> : null}
           {list.isFetchNextPageError ? (
             <UnavailableState error={list.error} subject="The rest of the list" inline />
           ) : null}
@@ -238,7 +244,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
               <Button
                 disabledFocusable={list.isFetchingNextPage}
                 onClick={() => {
-                  from.current = shown;
+                  goOn();
                   void list.fetchNextPage();
                 }}
               >

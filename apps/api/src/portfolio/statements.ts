@@ -12,6 +12,7 @@ import type { Tx } from '@pb/db';
 
 /** One approved statement as the figures read it. */
 export interface StatementRow extends StatedTotals {
+  id: string;
   asOf: string;
   paidIn: string | null;
   cost: string | null;
@@ -24,6 +25,13 @@ export interface StatementRow extends StatedTotals {
   distributionsInPeriod: string | null;
   /** The value it closes on. A position's is Locked as a mark of its own; a client's own account has none. */
   value: string | null;
+  /** What it says besides, which no figure of ours is worked out from. */
+  currency: string;
+  committed: string | null;
+  ownership: string | null;
+  statedMultiple: string | null;
+  statedIrr: string | null;
+  note: string | null;
 }
 
 /** The kind of source, as the table's check constraint lists them. */
@@ -51,6 +59,7 @@ export async function loadStatements(
   if (keyed.length === 0) return [];
   const rows = await tx
     .select({
+      id: s.id,
       investmentId: s.investmentId,
       commitmentId: s.commitmentId,
       asOf: s.asOf,
@@ -64,6 +73,12 @@ export async function loadStatements(
       contributionsInPeriod: s.contributionsInPeriod,
       distributionsInPeriod: s.distributionsInPeriod,
       value: s.value,
+      currency: s.currency,
+      committed: s.committed,
+      ownership: s.ownership,
+      statedMultiple: s.statedMultiple,
+      statedIrr: s.statedIrr,
+      note: s.note,
     })
     .from(s)
     .where(and(or(...keyed), eq(s.status, 'record_status.approved')))

@@ -1,26 +1,33 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts';
 import { foldAccents, normalizeName } from '../linking.js';
-import { isMoney } from './columns.js';
+import { columnWords, isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
-import { datesAmong, headingKey, onlyDay, piecesOf } from './headings.js';
+import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { FlowSums, ledgerLineOf } from './ledger-lines.js';
 import type { Flows } from './ledger-lines.js';
+import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
+import type { LabelledText } from './labels.js';
+import { isMeasured, lineOver } from './line-over.js';
+import type { LineOver } from './line-over.js';
+import { measureOf, unmarked } from './measures.js';
+import type { Measure } from './measures.js';
+import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
-import { inSentence, spans } from './say.js';
-import { DAY_OF, IDENTITY, fieldsOfSections, isHowFar, sectionName } from './sections.js';
+import { inSentence, say, spans } from './say.js';
+import { DAY_OF, IDENTITY, whatSectionsGive } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
-import type { AloneRow } from './sections.js';
+import type { AloneRow, SectionGives } from './sections.js';
 import { cellAt, mergedRanges, rowAt } from './table.js';
-import type { GridTable } from './table.js';
+import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { dateParts, dayInYear, isGap, numberParts, unitNamed } from './values.js';
-import type { UpTo } from './values.js';
+import type { Unit, UpTo } from './values.js';
 import { datesOf, sayYears } from './years.js';
 import type { DayStop, YearsOpen } from './years.js';
 
@@ -42,6 +49,8 @@ export interface RecordRow {
   /** Zero-based, as the grid holds it. */
   index: number;
   sections: readonly SectionFact[];
+  currency: SaidOver<string> | null;
+  unit: SaidOver<Unit> | null;
   /** Cells left blank under a name that stands for them too, by column index, with where it stands. */
   carried: ReadonlyMap<number, { cell: BookCell; at: string }>;
 }
@@ -61,6 +70,8 @@ export interface SortedRows {
   totals: TotalRow[];
   /** Headings over groups that could name anything. */
   unnamed: { row: number; text: string }[];
+  /** The cells of the titles that are the headings of the first rows, as later groups have theirs. */
+  titles: string[];
   /** Quarters and days alone over groups whose year nothing gives. */
   open: YearsOpen | null;
   findings: BookFinding[];
@@ -97,6 +108,7 @@ export const REASONS = {
   silentTotal: 'It adds up the rows above it, without saying so.',
   workedOut: 'It is worked out from other rows.',
   note: 'It is a note, not a row.',
+  open: 'It is not filled in yet: it gives no date and no figure.',
   title: 'It stands over the table.',
   valueAtDate: 'It gives a value at a date, which is no cash flow.',
   commitment: 'It gives a commitment, which is no cash flow.',
@@ -106,11 +118,16 @@ export const REASONS = {
   howFar:
     'It is a heading over the rows under it, and says how far they are, not what they are of.',
   when: 'It is a heading over the rows under it, and says when they are of.',
+  noDay:
+    'It is a heading over the rows under it, and says when they are of in words that are no date.',
+  unitOver: 'It is a heading over the rows under it, and says what unit their amounts are in.',
+  nobody: 'It is a heading over the rows under it, and says what they are, not whose.',
+  notKnown: 'It is a heading over the rows under it, and what it names is not known.',
+  figure: 'It gives a figure on a line of its own, which is not read.',
 } as const;
 
 const givesTheir = (what: string): string =>
   `It is the heading of the rows under it, and gives their ${what}.`;
-const NOT_KNOWN = 'It is a heading over the rows under it, and what it names is not known.';
 
 /** Why a line of a ledger is no flow. */
 const NO_FLOW = {
@@ -234,17 +251,47 @@ type Sort =
       /** In a ledger, the types of the flows it names. */
       types?: ReadonlySet<string>;
     }
-  | { is: 'alone'; at: number; text: string }
+  /** One text, or a name with its label in the cell before it. */
+  | { is: 'alone'; at: number; text: string; label: string | null }
   /** A year, a quarter, a month or a day and nothing else. */
   | ({ is: 'when'; at: number; isDay: boolean } & Pick<DayStop, 'text' | 'day' | 'isYear'> & {
         yearless: string | null;
       })
   | { is: 'record' };
+/**
+ * A heading in force over some rows. One that gives them no field can still say what their amounts
+ * are in, and is ended by a total like any other.
+ */
+interface OpenHeading {
+  field: string | null;
+  text: string;
+  cell: string;
+  /** What it says beside its name; none for a day alone. */
+  line: LineOver | null;
+  /** What a total of its rows can call it. */
+  names: readonly string[];
+  /** Another heading stands between it and its first row, so it is of the outer ones. */
+  isOuter?: boolean;
+  /** The only line of units right under a name: a total closes both. */
+  joins?: boolean;
+}
+/** What the headings in force say of every row under them. */
+interface UnderHeadings {
+  open: readonly OpenHeading[];
+  facts: readonly SectionFact[];
+  currency: SaidOver<string> | null;
+  unit: SaidOver<Unit> | null;
+  names: readonly string[];
+}
+/** A heading over a group, and the first record it stands over. */
+interface HeadingRow extends AloneRow {
+  next: number;
+}
 /** What a line alone over some rows is, and what it says of them. */
 interface Heading {
   text: string;
   reason: string;
-  fact: SectionFact | null;
+  open: OpenHeading | null;
   /** It could name anything, so a person is asked. */
   isOpen?: true;
 }
@@ -255,6 +302,10 @@ interface WhenLine {
   sort: Extract<Sort, { is: 'when' }>;
 }
 const NO_TYPES: ReadonlySet<string> = new Set();
+/** The kinds whose row is a figure on a day, and nothing without the two. */
+const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'mark', 'quarter', 'statement']);
+/** The fields that say what a figure is of, and neither its day nor how much it is. */
+const NAMING: ReadonlySet<BookFieldType> = new Set(['name', 'text', 'term', 'currency', 'flag']);
 /** Over the whole list, and not over the rows since the last total. */
 const OF_THE_LIST = /\b(?:grand|overall|portfolio)\b/i;
 
@@ -264,6 +315,7 @@ class Sorter {
     skipped: [],
     totals: [],
     unnamed: [],
+    titles: [],
     open: null,
     findings: [],
   };
@@ -298,6 +350,8 @@ class Sorter {
   private readonly dayHeadings = new Map<number, number>();
   /** The company of the last row that names one, for the securities on the rows under it. */
   private company: SectionFact | null = null;
+  /** What the headings over the last record say. */
+  private force: UnderHeadings | null = null;
 
   constructor(private readonly input: SortInput) {
     const { table, columns, uses, kind } = input;
@@ -365,14 +419,15 @@ class Sorter {
       const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
       const text = label === undefined ? '' : this.textOf(row, label);
       if (filled.length === 1 && NAMED_NOTE.test(text)) return { is: 'skip', reason: REASONS.note };
-      return label !== undefined && TOTAL.test(text) && restOfTotal(text) === ''
-        ? { is: 'total', label: text, at: label, rest: '', sure: true }
-        : { is: 'record' };
+      if (label !== undefined && TOTAL.test(text) && restOfTotal(text) === '')
+        return { is: 'total', label: text, at: label, rest: '', sure: true };
+      return this.isOpen(row, filled) ? { is: 'skip', reason: REASONS.open } : { is: 'record' };
     }
     const label = filled.find((column) => this.holdsWords(row, column));
     if (label === undefined) return this.withoutWords(row, filled);
     const when = filled.length === 1 ? this.whenOf(row, label) : null;
-    if (when !== null) return when;
+    const labelled = when ?? this.labelledOn(row, filled);
+    if (labelled !== null) return labelled;
     const text = this.textOf(row, label);
     if (filled.length === 1 && COUNT_OF_ROWS.test(text))
       return { is: 'skip', reason: REASONS.counts };
@@ -384,9 +439,112 @@ class Sorter {
     if (line !== null) return line;
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
     if (total !== null) return total;
-    return filled.length === 1 && !this.underMerge.has(row)
-      ? { is: 'alone', at: label, text }
-      : { is: 'record' };
+    if (this.underMerge.has(row)) return { is: 'record' };
+    if (filled.length === 1) return { is: 'alone', at: label, text, label: null };
+    const units = this.unitsOn(row, filled);
+    if (units === null) return { is: 'record' };
+    const { name, words } = units;
+    return {
+      is: 'alone',
+      at: label,
+      text: name === null ? words : `${name} (${words})`,
+      label: null,
+    };
+  }
+
+  /**
+   * The unit or the currency that stands where the amounts of a row would be, the same in each,
+   * and the name before them if there is one: "Sample Beach Co-Invest II | | EUR 000 | EUR 000".
+   */
+  private unitsOn(
+    row: number,
+    filled: readonly number[],
+  ): { name: string | null; words: string } | null {
+    const amounts = filled.filter((column) => this.money.some(({ index }) => index === column));
+    const [first, ...more] = filled.filter((column) => !amounts.includes(column));
+    const [words, another] = new Set(amounts.map((column) => this.textOf(row, column)));
+    if (more.length > 0 || words === undefined || another !== undefined) return null;
+    if (measureOf(words) === null) return null;
+    const name = first === undefined ? null : this.textOf(row, first);
+    return { name, words: unmarked(words, ' ()[]') };
+  }
+
+  /** A label with what it labels and nothing else: "Vehicle: Sample Beach Co-Invest I", in one cell or two. */
+  private labelledOn(row: number, filled: readonly number[]): Sort | null {
+    const [first = 0, second] = filled;
+    if (filled.length > 2 || this.underMerge.has(row)) return null;
+    const text = this.textOf(row, first);
+    if (TOTAL.test(text)) return null;
+    const at = second ?? first;
+    const pair = second === undefined ? pairInside(text) : this.labelBeside(row, first, second);
+    if (pair === null) return null;
+    const { label, value } = pair;
+    if (!this.isOfDay(label, value))
+      return {
+        is: 'alone',
+        at,
+        text: second === undefined ? text : value,
+        label: second === undefined ? null : label,
+      };
+    const day = second === undefined ? onlyDay(value) : null;
+    const when =
+      second !== undefined
+        ? this.whenOf(row, second)
+        : day === null
+          ? null
+          : { ...day, is: 'when' as const, at, text: value };
+    // Its own label says of what the day is, so it is not for one column.
+    return when?.is === 'when'
+      ? { ...when, text: `${label} ${value}`, isDay: false }
+      : { is: 'skip', reason: REASONS.noDay };
+  }
+
+  /** Whether a label is for the day the figures are of. */
+  private isOfDay(label: string, value: string): boolean {
+    const { kind } = this.input;
+    const day = DAY_OF[kind];
+    const heading = readHeading(label);
+    if (day === undefined) return false;
+    return heading.key === AS_OF_KEY || fieldOfLabel(kind, heading, value)?.key === day;
+  }
+
+  /** The label in one cell for a name, a day or a currency in another; null when the two are a record. */
+  private labelBeside(row: number, first: number, second: number): LabelledText | null {
+    const cell = this.cell(row, second);
+    const text = this.textOf(row, first);
+    const label = unmarked(text, ': ');
+    const isDate = cell?.kind === 'date';
+    if (cell === undefined || !(isDate || cell.kind === 'text') || isGap(cell.text)) return null;
+    if (label === '' || !isLabel(label) || isLabel(cell.text)) return null;
+    if (!isDate && !this.holdsWords(row, second) && !this.isOfDay(label, cell.text)) return null;
+    const pair = { label, value: cell.text.trim().replace(/\s+/g, ' ') };
+    if (text.endsWith(':')) return pair;
+    // Without its colon it could be a value of the column, as "Client" is under "Type".
+    const field = fieldOfLabel(this.input.kind, readHeading(label), cell.text);
+    const isNamed = field?.party !== undefined || field?.type === 'currency';
+    return (isNamed || this.isOfDay(label, cell.text)) && !this.isValueOf(first, text)
+      ? pair
+      : null;
+  }
+
+  /** Whether a text stands in a column on a row that says more. */
+  private isValueOf(column: number, text: string): boolean {
+    const { table } = this.input;
+    if (table.columns.length < 3) return true;
+    return range(table.header + 1, table.end).some(
+      (row) =>
+        !table.repeats.has(row) && this.textOf(row, column) === text && this.filled(row).length > 2,
+    );
+  }
+
+  /** Whether a row of the entry workbook names what a figure would be of and waits for its day and the figure. */
+  private isOpen(row: number, filled: readonly number[]): boolean {
+    const { kind, columns } = this.input;
+    if (!OF_A_DAY.has(kind)) return false;
+    const naming = new Set(
+      columns.flatMap(({ field: { type }, index }) => (NAMING.has(type) ? [index] : [])),
+    );
+    return filled.every((index) => naming.has(index) || !this.says(row, { index }));
   }
 
   /** Whether a row of a schedule is the vehicle's own cash or other assets, with nothing said of it as of a company. */
@@ -508,15 +666,20 @@ class Sorter {
 
   run(): SortedRows {
     const { table } = this.input;
-    for (let row = table.top; row < table.headerTop; row += 1)
-      this.skip(row, this.filled(row).length === 0 ? REASONS.empty : REASONS.title);
     const sorts: { row: number; sort: Sort }[] = [];
     for (let row = table.header + 1; row < table.end; row += 1)
       sorts.push({ row, sort: this.sortOf(row) });
-    const sections = this.sectionsOf(sorts);
+    const { found: sections, first } = this.sectionsOf(sorts);
     const carried = this.carriedDown(sorts, sections);
+    for (let row = table.top; row < table.headerTop; row += 1)
+      this.skip(
+        row,
+        this.filled(row).length === 0
+          ? REASONS.empty
+          : (sections.get(row)?.reason ?? REASONS.title),
+      );
 
-    let open: SectionFact[] = [];
+    let open = first;
     let opened = false;
     let since = 0;
     for (const { row, sort } of sorts) {
@@ -524,23 +687,22 @@ class Sorter {
         this.skip(row, sort.reason);
         if (sort.reason === REASONS.notInvested) this.beside.push(row);
         // The securities under a company are its own when the row of the company is left out.
-        if (sort.reason === REASONS.leftOut) this.headingsOver(row, open);
+        if (sort.reason === REASONS.leftOut) this.headingsOver(row, this.under(open).facts);
         continue;
       }
       if (sort.is === 'total' && this.takeTotal(row, sort, since)) {
         this.company = null;
         this.besideSince = this.beside.length;
         const count = this.out.records.length;
-        const named = open.findIndex(
-          ({ text }) => normalizeName(text) === normalizeName(sort.rest),
-        );
+        const rest = normalizeName(sort.rest);
+        const named = open.findIndex(({ names }) => names.includes(rest));
         // What a total closes is over: its own section and the ones inside it. A total of what was
         // called and one of what came back close the same section.
         const again = sort.types !== undefined && since === count;
         if (named >= 0) open = open.slice(0, named);
         // A quarter over several vehicles goes on after the total of one of them.
-        else if (sort.rest === '' && !again && open.at(-1)?.field !== DAY_OF[this.input.kind])
-          open = open.slice(0, -1);
+        else if (sort.rest === '' && !again && !this.isDay(open.at(-1)))
+          open = open.slice(0, open.at(-1)?.joins === true ? -2 : -1);
         if (since < count) this.closed = { from: since, to: count };
         since = count;
         opened = false;
@@ -549,10 +711,10 @@ class Sorter {
       const section = sections.get(row);
       if (section !== undefined) {
         this.skip(row, section.reason);
-        if (section.fact !== null) open = nested(open, section.fact, opened);
-        else if (section.isOpen === true)
+        if (section.open !== null) open = nested(open, section.open, opened);
+        if (section.isOpen === true)
           this.out.unnamed.push({ row: rowAt(table, row), text: section.text });
-        if (section.reason !== REASONS.note) {
+        if (section.reason !== REASONS.note && section.reason !== REASONS.figure) {
           this.company = null;
           since = this.out.records.length;
           opened = true;
@@ -567,9 +729,41 @@ class Sorter {
         since = this.out.records.length;
         continue;
       }
-      this.keep(row, this.headingsOver(row, open), carried.get(row) ?? NOTHING_CARRIED);
+      this.keep(row, open, carried.get(row) ?? NOTHING_CARRIED);
     }
     return this.out;
+  }
+
+  private isDay(heading: OpenHeading | undefined): boolean {
+    const day = DAY_OF[this.input.kind];
+    return day !== undefined && heading?.field === day;
+  }
+
+  /** What the headings in force say, worked out once for all the rows under them. */
+  private under(open: readonly OpenHeading[]): UnderHeadings {
+    if (this.force?.open === open) return this.force;
+    this.force = {
+      open,
+      facts: this.factsOf(open),
+      currency: saidOver(open, ({ currency, noCurrency }) => [currency, noCurrency]),
+      unit: saidOver(open, ({ unit, oddUnit }) => [unit, oddUnit]),
+      names: open.flatMap(({ names }) => names),
+    };
+    return this.force;
+  }
+
+  /** What the headings in force give a row. A day is the one of the nearest that names any. */
+  private factsOf(open: readonly OpenHeading[]): SectionFact[] {
+    const day = DAY_OF[this.input.kind];
+    const facts = open.flatMap((one) =>
+      one.field === null || this.isDay(one)
+        ? []
+        : [{ field: one.field, text: one.text, cell: one.cell }],
+    );
+    const dated = open.findLast((one) => this.isDay(one) || (one.line?.day?.iso ?? null) !== null);
+    if (day === undefined || dated === undefined) return facts;
+    const { text, cell, line } = dated;
+    return [...facts, { field: day, text: line?.day?.iso ?? text, cell }];
   }
 
   /** The headings over a row, with the company of a security that stands under a row of it. */
@@ -588,9 +782,12 @@ class Sorter {
     return open;
   }
 
-  private keep(row: number, sections: readonly SectionFact[], carried: RecordRow['carried']): void {
+  private keep(row: number, open: readonly OpenHeading[], carried: RecordRow['carried']): void {
     const place = this.out.records.length;
-    this.out.records.push({ index: row, sections, carried });
+    const { facts, currency: named, unit, names: called } = this.under(open);
+    const currency = named ?? this.input.table.origin?.currency(row) ?? null;
+    const sections = this.headingsOver(row, facts);
+    this.out.records.push({ index: row, sections, currency, unit, carried });
     this.addFlow(row);
     this.money.forEach((column, i) => {
       const sums = this.sums[i] ?? [];
@@ -598,7 +795,7 @@ class Sorter {
       const before = sums[place] ?? ZERO;
       sums.push(exact === null ? before : before.plus(exact));
     });
-    const names = new Set(sections.map(({ text }) => normalizeName(text)));
+    const names = new Set([...sections.map(({ text }) => normalizeName(text)), ...called]);
     for (const { index } of this.describing) {
       const text = this.cell(row, index)?.text ?? carried.get(index)?.cell.text;
       if (text !== undefined) names.add(normalizeName(text));
@@ -788,16 +985,22 @@ class Sorter {
 
   /* ---- Names alone over a group ---- */
 
-  /** What each line that holds one text is: a heading over the rows under it, or a note. */
-  private sectionsOf(sorts: readonly { row: number; sort: Sort }[]): Map<number, Heading> {
-    const { table, kind, columns } = this.input;
+  /**
+   * What each line that holds one text is, a heading over the rows under it or a note, and the
+   * titles that are the headings of the first rows.
+   */
+  private sectionsOf(sorts: readonly { row: number; sort: Sort }[]): {
+    found: Map<number, Heading>;
+    first: OpenHeading[];
+  } {
+    const { table } = this.input;
     const lastHeaded = Math.max(
       ...table.columns.flatMap(({ index, heading }) => (heading.text === '' ? [] : [index])),
     );
     const wide = new Set(
       mergedRanges(table.grid).flatMap(({ top, left, right }) => (right > left ? [top] : [])),
     );
-    const headings: AloneRow[] = [];
+    const headings: HeadingRow[] = [];
     const lines: WhenLine[] = [];
     const found = new Map<number, Heading>();
     /** The first record under a line, or null when no record comes before the end or a total. */
@@ -814,45 +1017,173 @@ class Sorter {
             : field === undefined
               ? REASONS.when
               : givesTheir(inSentence(field.label));
-        found.set(row, { text, reason, fact: null });
+        found.set(row, { text, reason, open: null });
         if (field !== undefined) this.dayHeadings.set(row, at);
         else if (next !== null) lines.unshift({ row, next, sort });
       }
       if (sort.is !== 'alone') continue;
-      const { at, text } = sort;
-      const cell = cellAt(table, row, at);
-      if (next === null || at > lastHeaded || isNote(text)) {
-        if (this.isNameOfList(at) && !isNote(text)) next = row;
-        else found.set(row, { text, reason: REASONS.note, fact: null });
+      const { at, text, label } = sort;
+      const line = lineOver(text, label);
+      // "Amounts in EUR" over some rows is said of them, and no remark.
+      const isRemark =
+        !(line.isNobody && isMeasured(line)) && isNote(label === null ? text : `${label}: ${text}`);
+      const isName = line.label === null && this.isNameOfList(at);
+      if (next === null || at > lastHeaded || isRemark) {
+        if (isName && !isRemark) next = row;
+        else found.set(row, { text, reason: REASONS.note, open: null });
         continue;
       }
-      if (this.isNameOfList(at) && !wide.has(row)) {
+      if (isName && !wide.has(row)) {
         next = row;
         continue;
       }
-      const name = this.identity[0];
-      const under = name === undefined ? '' : (this.cell(next, name.index)?.text ?? '');
-      headings.unshift({ index: row, text, cell, under });
+      headings.unshift(this.headingAt(row, at, line, next));
     }
-    const gives = (field: string): boolean =>
-      columns.some(({ field: { key }, index }) => key === field && index !== this.mixed);
-    const fields = fieldsOfSections(headings, { ...this.input, gives });
-    headings.forEach(({ index, text, cell }, i) => {
-      const field = fields[i] ?? null;
-      const label = field === null ? undefined : bookField(kind, field)?.label;
-      const name = sectionName(text);
-      if (field !== null && label !== undefined)
-        found.set(index, {
-          text: name,
-          reason: givesTheir(inSentence(label)),
-          fact: { field, text: name, cell },
-        });
-      else if (isHowFar(name)) found.set(index, { text: name, reason: REASONS.howFar, fact: null });
-      else found.set(index, { text: name, reason: NOT_KNOWN, fact: null, isOpen: true });
-    });
+    const records = sorts.flatMap(({ row, sort }) => (sort.is === 'record' ? [row] : []));
+    const titles = next === null ? [] : this.namedTitles(next);
+    const first = this.filed(titles, headings, records, found);
     this.dateGroups(lines, sorts, found);
     this.sayOnlyNames(sorts, found);
-    return found;
+    return { found, first };
+  }
+
+  private headingAt(row: number, at: number, line: LineOver, next: number): HeadingRow {
+    const [name] = this.identity;
+    const under = name === undefined ? '' : (this.cell(next, name.index)?.text ?? '');
+    const column = this.input.columns.find(({ index }) => index === at);
+    const cell = cellAt(this.input.table, row, at);
+    return { index: row, line, cell, inColumn: column?.field.key ?? null, under, next };
+  }
+
+  /** The lines over the table that hold a name, which can be the heading of the first rows. */
+  private namedTitles(next: number): HeadingRow[] {
+    const { table } = this.input;
+    return range(table.top, table.headerTop).flatMap((row) => {
+      const [first, ...others] = this.filled(row);
+      if (first === undefined || this.cell(row, first)?.kind !== 'text') return [];
+      const text = this.textOf(row, first);
+      const [second] = others;
+      const isPair = others.length === 1 && isLabel(text);
+      // The day or the unit can stand at the other end of the line.
+      if (!isPair && !others.every((column) => this.namesNobody(row, column))) return [];
+      const at = isPair ? (second ?? first) : first;
+      const line = lineOver(this.textOf(row, at), isPair ? unmarked(text, ': ') : null);
+      const [name] = line.label === null ? namesInTitle(text) : [line.name];
+      if (line.isNobody || name === undefined) return [];
+      return [this.headingAt(row, at, { ...line, name }, next)];
+    });
+  }
+
+  private namesNobody(row: number, column: number): boolean {
+    const cell = this.cell(row, column);
+    return cell?.kind === 'date' || (cell?.kind === 'text' && lineOver(cell.text).isNobody);
+  }
+
+  /**
+   * Files each heading over a group with what it gives the rows under it. Where the ones of later
+   * rows say whose they are and the first rows stand under none, their title is the heading of
+   * those: each block of such a sheet has one, and the first stands over the headings.
+   */
+  private filed(
+    titles: readonly HeadingRow[],
+    headings: readonly HeadingRow[],
+    records: readonly number[],
+    found: Map<number, Heading>,
+  ): OpenHeading[] {
+    const columns = this.input.columns.filter(
+      (column) => column.index !== this.mixed && records.some((row) => this.says(row, column)),
+    );
+    const columnOf = (key: string): ReadColumn | undefined =>
+      columns.find(({ field }) => field.key === key);
+    const all = [...titles, ...headings];
+    const given = whatSectionsGive(all, {
+      ...this.input,
+      gives: (key) => columnOf(key) !== undefined,
+    });
+    const day = DAY_OF[this.input.kind];
+    const hasDays = day === undefined || columnOf(day) !== undefined;
+    const first: OpenHeading[] = [];
+    all.forEach((heading, i) => {
+      const what = given[i] ?? { is: 'unknown' };
+      const { index, next } = heading;
+      if (i < titles.length) {
+        const field = what.is === 'given' ? what.field : null;
+        const same = given.findIndex(
+          (one, j) => j > i && one.is === 'given' && one.field === field,
+        );
+        const over = same < 0 ? undefined : all[same];
+        // The nearest title counts, and only where no heading of the same stands over the first row.
+        if (field === null || over === undefined || over.index <= next) return;
+      }
+      const column = what.is === 'in column' ? columnOf(what.field)?.use.column : undefined;
+      const said = this.headingOf(heading, what, column);
+      this.sayDay(heading, hasDays);
+      const isUnder = all[i - 1]?.next === next && i > titles.length;
+      const isOuter = all[i + 1]?.next === next && i >= titles.length;
+      const joins = isUnder && what.is === 'nobody' && given[i + 1]?.is !== 'nobody';
+      const open = said.open === null ? null : { ...said.open, isOuter, joins };
+      found.set(index, { ...said, open: i < titles.length ? null : open });
+      if (i >= titles.length || open === null) return;
+      first.push(open);
+      this.out.titles.push(open.cell);
+    });
+    return first;
+  }
+
+  /** One heading with its reason on the page and what it says while it is in force. */
+  private headingOf(
+    { line, cell }: AloneRow,
+    gives: SectionGives,
+    column: TableColumn | undefined,
+  ): Heading {
+    const { kind } = this.input;
+    const { name, whole, said, label } = line;
+    const open = (field: string | null, text: string): OpenHeading => {
+      const names = [text, name, whole].flatMap((one) => [one, restOfTotal(one)]);
+      const called = [...new Set(names.map(normalizeName))].filter((one) => one !== '');
+      return { field, text, cell, line, names: called };
+    };
+    const fieldLabel = (key: string): string => inSentence(bookField(kind, key)?.label ?? key);
+    const over = 'It is a heading over the rows under it';
+    switch (gives.is) {
+      case 'given':
+        return {
+          text: gives.text,
+          reason: givesTheir(fieldLabel(gives.field)),
+          open: open(gives.field, gives.text),
+        };
+      case 'in column': {
+        const where = column === undefined ? 'a column' : columnWords(column);
+        const reason = `${over}, and ${where} gives the ${fieldLabel(gives.field)} of each.`;
+        return { text: name, reason, open: open(null, name) };
+      }
+      case 'placeless': {
+        const record = BOOK_KIND_SPECS[kind].label.toLowerCase();
+        const reason = `${over}. It gives their ${inSentence(label ?? '')}, and a ${record} is recorded without one.`;
+        return { text: name, reason, open: open(null, name) };
+      }
+      case 'figure':
+        return { text: name, reason: REASONS.figure, open: null };
+      case 'nobody': {
+        const ofUnit =
+          said.unit === null && said.oddUnit === null ? REASONS.nobody : REASONS.unitOver;
+        const isCurrency = said.currency !== null || said.noCurrency !== null;
+        const reason = isCurrency ? givesTheir('currency') : ofUnit;
+        return { text: name, reason, open: isMeasured(line) ? open(null, name) : null };
+      }
+      case 'how far':
+        return { text: name, reason: REASONS.howFar, open: open(null, name) };
+      case 'unknown':
+        return { text: name, reason: REASONS.notKnown, open: open(null, name), isOpen: true };
+    }
+  }
+
+  /** Says that the day beside a name is not read, where the rows have their own or it is none. */
+  private sayDay({ line: { day }, cell }: AloneRow, hasDays: boolean): void {
+    if (day === null || (!hasDays && day.iso !== null)) return;
+    const why = hasDays ? 'each row has its own date' : 'it is no full date or could be two';
+    const message = `The heading in ${cell} also says "${day.words}". That is not read: ${why}.`;
+    this.out.findings.push(say('day_over', hasDays ? 'note' : 'warning', message, null, cell));
   }
 
   /* ---- Days alone over a group ---- */
@@ -901,8 +1232,15 @@ class Sorter {
     const reason = givesTheir(inSentence(field.label));
     groups.forEach(({ line: { row, sort }, stop: { day, cell } }, i) => {
       const { text } = sort;
-      const fact = { field: field.key, text: day ?? dated?.days[i] ?? text, cell };
-      found.set(row, { text, reason, fact });
+      const names = [normalizeName(text)];
+      const open = {
+        field: field.key,
+        text: day ?? dated?.days[i] ?? text,
+        cell,
+        line: null,
+        names,
+      };
+      found.set(row, { text, reason, open });
     });
   }
 
@@ -1178,14 +1516,34 @@ const isInvestment = (field: string): boolean => field === 'company' || field ==
 
 /**
  * The headings in force once one more is read. One of a field already in force takes its place
- * and ends the ones inside it; one right under another goes inside it.
+ * and ends the ones inside it; one right under another goes inside it. One that gives no field
+ * takes the place of the last such, or of the first when it is an outer one itself.
  */
-function nested(open: readonly SectionFact[], next: SectionFact, inside: boolean): SectionFact[] {
-  const at = open.findIndex(
-    ({ field }) =>
-      field === next.field || (!inside && isInvestment(field) && isInvestment(next.field)),
-  );
-  return [...(at < 0 ? open : open.slice(0, at)), next];
+function nested(open: readonly OpenHeading[], next: OpenHeading, inside: boolean): OpenHeading[] {
+  const isSame = ({ field }: OpenHeading): boolean =>
+    field === next.field ||
+    (!inside &&
+      field !== null &&
+      next.field !== null &&
+      isInvestment(field) &&
+      isInvestment(next.field));
+  const isInner = next.field === null && next.isOuter !== true;
+  const at = isInner ? open.findLastIndex(isSame) : open.findIndex(isSame);
+  const stays = at < 0 || (inside && next.field === null);
+  return [...(stays ? open : open.slice(0, at)), next];
+}
+
+/** What the last heading in force that says it has the amounts in. */
+function saidOver<T>(
+  open: readonly OpenHeading[],
+  read: (said: Measure) => readonly [T | null, string | null],
+): SaidOver<T> | null {
+  for (const { line, cell } of [...open].reverse()) {
+    const [named, odd] = line === null ? [null, null] : read(line.said);
+    if (line !== null && (named !== null || odd !== null))
+      return { named, words: line.words, cell };
+  }
+  return null;
 }
 
 /** Sorts the rows of a table into records and the rows that are none, each with its reason. */

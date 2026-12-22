@@ -727,25 +727,45 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
       'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the 6.00x limit';
     const decline =
       'ebitda_decline (watch): EBITDA LTM for Jun 30, 2026 fell 33.3% against the same quarter last year (limit 15.0%)';
-    const withSeptember = (over: Partial<OperatingRow>, last = june): string[] =>
+    const withSeptember = (over: Partial<OperatingRow>, ...others: OperatingRow[]): string[] =>
       flagsOn(
         '2026-12-22',
         september({
           operating: [
             before,
-            last,
+            june,
             quarter('2026-09-30', { ebitdaLtm: null, ev: null, netDebt: null, ...over }),
+            ...others,
           ],
         }),
       );
     // September came with its revenue alone: nothing newer is known of EBITDA or of the debt.
     expect(withSeptember({})).toEqual([leverage, decline]);
-    const loss = quarter('2026-06-30', { ebitdaLtm: '-2000000.00' });
-    expect(withSeptember({}, loss)[0]).toMatch(/^negative_ebitda \(bad\): .* for Jun 30, 2026 is/);
-    // With EBITDA and no net debt, only the leverage still is June's; with both, neither is.
+    // With EBITDA and no net debt, the leverage is June's still, and with both it is September's.
+    // A fall is measured against the same quarter last year: without that one June's stands too.
     const ebitdaLtm = '16000000.00';
-    expect(withSeptember({ ebitdaLtm })).toEqual([leverage]);
-    expect(withSeptember({ ebitdaLtm, netDebt: '64000000.00' })).toEqual([]);
+    expect(withSeptember({ ebitdaLtm })).toEqual([leverage, decline]);
+    const indebted = { ebitdaLtm, netDebt: '64000000.00' };
+    expect(withSeptember(indebted)).toEqual([decline]);
+    const lastSeptember = quarter('2025-09-30', { ebitdaLtm });
+    expect(withSeptember(indebted, lastSeptember)).toEqual([]);
+    // A loss last year is on record and gives no growth: nothing is missing, so June is past.
+    const lossBefore = quarter('2025-09-30', { ebitdaLtm: '-2000000.00' });
+    expect(withSeptember(indebted, lossBefore)).toEqual([]);
+    // However many quarters have come since without last year's beside them.
+    const march = [quarter('2025-03-31', { ebitdaLtm: '24000000.00' }), quarter('2026-03-31')];
+    const since = [quarter('2026-06-30'), quarter('2026-09-30')];
+    expect(flagsOn('2026-12-22', september({ operating: [...march, ...since] }))).toEqual([
+      decline.replace('Jun 30', 'Mar 31'),
+    ]);
+  });
+
+  it('keeps a loss on the list when the next quarter says nothing of EBITDA', () => {
+    const loss = quarter('2026-06-30', { ebitdaLtm: '-2000000.00' });
+    const silent = quarter('2026-09-30', { ebitdaLtm: null });
+    expect(flagsOn('2026-12-22', september({ operating: [loss, silent] }))).toEqual([
+      'negative_ebitda (bad): EBITDA LTM of -$2.0M for Jun 30, 2026 is at or below zero',
+    ]);
   });
 
   it("keeps what a loan's last quarter said of its covenants and payments until a newer one says", () => {

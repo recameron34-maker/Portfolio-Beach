@@ -269,17 +269,21 @@ const NAMES_OVER = 3;
 
 /**
  * "Commitment" and "Contributions" over amounts without a word beside them are a table of their
- * own, and a line with a name in front of its figure is the first of another.
+ * own, and a line with a name in front of its figure is the first of another. A name nobody knows
+ * is one too, where its figure stands under none of those amounts.
  */
 function startsBelow(
   stream: readonly ReadLine[],
-  { first, last }: Stretch,
+  { first, last, columns }: Stretch,
   line: ReadLine,
   label: LabelReader,
 ): boolean {
   const own = textOf(line.pieces.slice(0, line.pieces.findIndex(isFigure)));
   const { name } = label(own);
-  if (name === null || name.concept === 'amount') return false;
+  const isApart = line.pieces
+    .filter(isFigure)
+    .every((piece) => columns.every((column) => overlap(column, piece) <= 0));
+  if (name === null ? own === '' || !isApart : name.concept === 'amount') return false;
   const rows = stream.slice(first, last + 1).filter(({ figures }) => figures);
   if (!rows.every(({ pieces }) => pieces.every(isFigure))) return false;
   const amounts = rows[0]?.pieces ?? [];

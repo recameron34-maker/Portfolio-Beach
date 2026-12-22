@@ -380,7 +380,7 @@ function NeedQuestion({
         );
   return (
     <Question answered={answered} meta={about === '' ? undefined : about} answer={answer}>
-      {/* "The paper does not state it" needs its subject. */}
+      {/* "It was not found on the paper" needs its subject. */}
       {paper && known !== undefined && subject === undefined ? (
         <>
           <strong>{item.label}</strong>.{' '}

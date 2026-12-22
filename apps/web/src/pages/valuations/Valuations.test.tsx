@@ -3,7 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
-import { investmentPageFixture } from '../../test/fixtures.js';
+import { investmentPageFixture, openPositions } from '../../test/fixtures.js';
 import {
   activePositions,
   POSITION_ID,
@@ -43,6 +43,8 @@ const BATCH = '/api/v1/valuations/batch-commands';
 /** The open suggestions of the quarter the board shows: the latest by default. */
 const SUGGESTIONS = '/api/v1/valuation-suggestions?limit=200&periodEnd=2025-06-30';
 const SUGGESTIONS_PRIOR = `/api/v1/valuation-suggestions?limit=200&periodEnd=${PRIOR_PERIOD}`;
+/** Known from a value of June alone: nobody says when it was bought. */
+const undated = { ...openPositions()[0]!, id: '00000000-0000-4000-8000-000000000997' };
 /** Dialog and checkbox journeys drive Fluent controls; give them room on a loaded test runner. */
 const TIMEOUT = { timeout: 15_000 };
 
@@ -519,6 +521,38 @@ describe('valuation board', () => {
     expect(
       within(screen.getByTestId('action-log')).getByText('No actions yet'),
     ).toBeInTheDocument();
+  });
+
+  it(
+    'names a position with no investment date at a quarter before its first day on record, and what to give first',
+    TIMEOUT,
+    async () => {
+      mockApi(routes({ [ACTIVE]: ok(investmentPageFixture([...activePositions(), undated])) }));
+      renderWithQuery(<ValuationsPage />);
+      const card = await screen.findByTestId('missing-marks');
+      const words = 'No investment date on record. Give it first if the position was held then.';
+      const start = { name: 'Start valuation, Trial Elm Software' };
+      expect(await within(card).findByRole('button', start)).toBeEnabled();
+      expect(within(card).queryByText(words)).not.toBeInTheDocument();
+
+      await pick('Period', 'Mar 31, 2025');
+      const row = within(card).getByRole('link', { name: 'Trial Elm Software' }).closest('tr')!;
+      expect(within(row).getByText(words)).toBeInTheDocument();
+      expect(within(card).queryByRole('button', start)).not.toBeInTheDocument();
+      expect(tile('Missing marks')).toHaveTextContent('5');
+    },
+  );
+
+  it('does not say that every position has a version while one waits for its investment date', async () => {
+    mockApi(routes({ [ACTIVE]: ok(investmentPageFixture([undated])) }));
+    renderWithQuery(<ValuationsPage />);
+    await screen.findByTestId('missing-marks');
+    await pick('Period', 'Mar 31, 2025');
+    const start = button('New valuation');
+    expect(start).toBeDisabled();
+    expect(start).toHaveAccessibleDescription(
+      'Each position under Missing marks needs its investment date first',
+    );
   });
 
   it('offers no start button to a role that cannot create a version', async () => {

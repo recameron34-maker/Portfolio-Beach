@@ -403,6 +403,7 @@ const EARLIER_PAGES: Visit[] = [
   { path: '/documents', ready: heading },
   { path: '/reporting/disclosures', ready: heading },
   { path: '/admin/flags', ready: heading },
+  { path: '/data/missing', ready: (p) => p.getByTestId('what-to-add') },
   { path: '/data/health', ready: heading },
   { path: '/data/dictionary', ready: heading },
 ];

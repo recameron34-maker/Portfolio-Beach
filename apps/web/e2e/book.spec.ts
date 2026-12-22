@@ -64,6 +64,18 @@ async function look(page: Page, state: string): Promise<void> {
   expect.soft(wider, `${state}: pixels wider than the window`).toBeLessThanOrEqual(0);
 }
 
+/** Whether what has the focus can be seen: no bar or heading that stays in view lies over it. */
+const isInSight = (page: Page): Promise<boolean> =>
+  page.evaluate(() => {
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body) return false;
+    const { left, top, bottom } = focused.getBoundingClientRect();
+    return [top + 2, bottom - 2].every((y) => {
+      const at = document.elementFromPoint(left + 4, y);
+      return at !== null && (at.contains(focused) || focused.contains(at));
+    });
+  });
+
 for (const width of [1280, 360]) {
   test.describe(`the book at ${width} pixels wide`, () => {
     test.use({ viewport: { width, height: width === 1280 ? 900 : 740 } });
@@ -135,10 +147,43 @@ for (const width of [1280, 360]) {
       await page.getByTestId('file-commands').getByRole('button', { name: /^Add/ }).click();
       await page.getByRole('dialog').waitFor();
       await look(page, 'the reason an approver gives');
+      // The last rows take their button with them, so what became of them has the focus: in sight,
+      // also on a page that stands with half of it above the window's edge.
+      const why = page.getByRole('dialog');
+      await why.getByRole('textbox').fill('The audited statement came in');
+      await why.getByRole('button', { name: /^Add/ }).click();
+      const said = page.getByTestId('book-file-status');
+      await expect(said).toBeFocused();
+      await said.evaluate((place) => {
+        place.blur();
+        window.scrollBy(0, place.getBoundingClientRect().top + 10);
+        place.focus();
+      });
+      expect(await isInSight(page)).toBe(true);
 
       await page.goto(`/data/files/${NOBODY}`);
       await page.getByTestId('no-file').waitFor();
       await look(page, 'a file that is not on record');
+    });
+
+    test('a long file is gone through with the keyboard, each row in sight', async ({ page }) => {
+      test.setTimeout(120_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.large]);
+      await page.getByRole('button', { name: `Check and add, ${FILES.large}` }).click();
+      await page.locator('.pb-book-row-name').first().focus();
+      const down = Array.from({ length: 16 }, () => 'ArrowDown');
+      const up = Array.from({ length: 12 }, () => 'ArrowUp');
+      for (const [press, key] of [...down, ...up].entries()) {
+        await page.keyboard.press(key);
+        expect(await isInSight(page), `press ${press + 1}, ${key}`).toBe(true);
+      }
+      await expect(page.locator('.pb-book-row-name').nth(4)).toBeFocused();
+      // What stands under two thousand rows is one press away.
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Show more' })).toBeFocused();
     });
 
     test('papers are read, and what one does not say is given @a11y', async ({ page }) => {
@@ -174,6 +219,17 @@ for (const width of [1280, 360]) {
       await look(page, 'the commitment a paper lacks, in its form');
       await page.keyboard.press('Escape');
       await expect(lacked).toHaveCount(0);
+      // The last answer takes the line under the buttons away: nothing moves, not even here at the
+      // top of the page, where it cannot be scrolled back.
+      await page.getByRole('button', { name: 'Take them as printed' }).press('Enter');
+      const about = page.getByRole('button', { name: /^Trial Harbor Services in/ });
+      const place = async (): Promise<number> => (await about.boundingBox())?.y ?? Number.NaN;
+      await about.focus();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const before = await place();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+      expect(await place()).toBeCloseTo(before, 0);
       await back();
       await open(FILES.report);
       await page

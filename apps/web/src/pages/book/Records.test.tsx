@@ -80,22 +80,26 @@ describe('Records', () => {
     expect(screen.queryByText(/Nothing is on record yet/)).toBeNull();
   });
 
-  it('counts past the first page of a long list', async () => {
+  it('counts a book of any length with one request, and reads none of its records', async () => {
     const api = mockBookApi();
     for (let n = 1; n <= 230; n += 1) api.add('client', { client: `Trial Client ${String(n)}` });
     renderWithQuery(<RecordsPage />);
     await waitFor(async () => expect(await onRecord('Clients')).toBe('232'));
+    const asked = sentRequests().map(([url]) => url);
+    expect(asked.filter((url) => url.includes('/book/records'))).toEqual(['/api/v1/book/records']);
   });
 
-  it('says what could not be counted and why, and still counts the rest', async () => {
+  it('says that they could not be counted and why, and not that the book is empty', async () => {
     const api = mockBookApi();
-    api.fail(/\/book\/records\/client\?/, 'The list stopped');
+    api.fail(/\/book\/records$/, 'The count stopped');
     renderWithQuery(<RecordsPage />);
     await waitFor(async () => expect(await onRecord('Clients')).toMatch(/^Not counted/), SLOW);
-    expect(await line('Clients')).toHaveTextContent('The list stopped');
-    await waitFor(async () => expect(await onRecord('Vehicles')).toBe('3'));
-    // A count that failed is no reason to say the book is empty.
+    expect(await onRecord('Vehicles')).toMatch(/^Not counted/);
+    expect(screen.getByText(/The count stopped/)).toBeInTheDocument();
     expect(screen.queryByText(/Nothing is on record yet/)).toBeNull();
+    // Each kind still leads to its own list, and one more can be added.
+    expect(await screen.findByRole('link', { name: 'Clients' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add client' })).toBeInTheDocument();
   });
 
   it('leads to Add files while nothing is on record', async () => {
@@ -131,7 +135,7 @@ describe('Records', () => {
     show(['investor_relations']);
     expect(await screen.findByText(/Records are kept by operations/)).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
-    expect(sentRequests().filter(([url]) => url.includes('/book/records/'))).toEqual([]);
+    expect(sentRequests().filter(([url]) => url.includes('/book/records'))).toEqual([]);
   });
 });
 
@@ -159,6 +163,16 @@ describe('Download everything as Excel', () => {
         `Download started: ${file?.name ?? ''}, ${String(all)} records.`,
       ),
     );
+  });
+
+  it('reads a long list whole with one request', async () => {
+    const api = mockBookApi();
+    for (let n = 1; n <= 450; n += 1) api.add('client', { client: `Trial Client ${String(n)}` });
+    renderWithQuery(<RecordsPage />);
+    await press();
+    await waitFor(() => expect(downloads).toHaveLength(1), SLOW);
+    const asked = sentRequests().filter(([url]) => url.includes('/book/records/client?'));
+    expect(asked).toHaveLength(1);
   });
 
   it('asks again for what is on record, so that a change made elsewhere is in it', async () => {

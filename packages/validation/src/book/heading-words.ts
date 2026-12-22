@@ -244,6 +244,8 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       `${NOTE}|${NEWS}|gp commentary|gp comment|gp update|sponsor commentary|sponsor comment|sponsor update|manager commentary|manager comment|company commentary`,
       'summary|discussion|description|detail|performance|financial performance|outlook',
     ],
+    // Beside its label: "At entry" over a group of figures says when they are of, and is no field.
+    atEntry: ['is entry|entry flag|entry snapshot'],
   },
   mark: {
     asOf: [AS_OF, `${AS_OF_LOOSE}|${YEARS}`],
@@ -512,6 +514,10 @@ export type HeadingFlag =
   | 'local'
   /** In the currency the book or a report is kept in, which no column beside it names. */
   | 'base';
+/** Why figures over a period that is no year are not a company's revenue or EBITDA on record. */
+export const ONE_QUARTER = 'it covers one quarter, and the record keeps the last twelve months';
+export const PART_OF_A_YEAR =
+  'it covers part of a year, and the record keeps the last twelve months';
 /** The same as a reason, to follow a colon. */
 export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'>, string>> = {
   earlier: 'it is of an earlier date',
@@ -519,7 +525,7 @@ export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'
   entry: 'it is what it was at entry',
   forecast: FORECAST,
   estimate: FORECAST,
-  'part year': 'it covers part of a year, and the record keeps the last twelve months',
+  'part year': PART_OF_A_YEAR,
 };
 
 /** Words that only fill a heading out. A statement's "total" and "to date" say something, so they stay there. */

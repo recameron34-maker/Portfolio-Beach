@@ -204,7 +204,7 @@ describe('one more record from the page that lists them', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: /^Add / }));
       await waitFor(() =>
         expect(screen.getByTestId('panel-refusal')).toHaveTextContent(
-          'The portal did not answer. Check your connection, then try again.',
+          'No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.',
         ),
       );
       // Whatever the page asks for again meanwhile fails as well, a second time after a second.

@@ -10,6 +10,7 @@ import {
   weeklyReportFixture,
   withQueries,
 } from '../assistants/test-support.js';
+import { commitmentFixture } from '../../test/fixtures-capital.js';
 import { ClientsPage, WeeklyReportPage } from './Reporting.js';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -369,6 +370,46 @@ describe('clients page and client look-through', () => {
     expect(within(two!).getAllByRole('cell').at(-1)).toHaveTextContent(
       '- Not calculable: no position with figures on record.',
     );
+  });
+  it("lists a client's own commitments under its vehicles, and says that no figure counts them", async () => {
+    const list = clientListFixture();
+    const own = commitmentFixture({
+      sponsorFundName: 'Sample Harvest Fund II',
+      sponsorName: 'Kelpwood Capital Partners',
+      vehicleName: 'Beach Primary Program',
+      clientName: 'Client Alpha Pension',
+      nav: '7000000',
+      navDate: '2025-03-31',
+      navSource: 'schedule',
+      markReason: null,
+    });
+    list.items = list.items.map((client) => ({ ...client, ownCommitments: [own] }));
+    expect(() => clientList.parse(list)).not.toThrow();
+    mockApi({ '/api/v1/clients': { body: list } });
+    const { unmount } = render(withQueries(<ClientLookThrough />));
+    const table = await screen.findByRole('table', {
+      name: "Client Alpha Pension's own commitments",
+    });
+    const cells = within(table).getAllByRole('cell');
+    expect(cells[0]).toHaveTextContent(/^Sample Harvest Fund IIBeach Primary Program$/);
+    expect(cells.slice(1, 6).map((cell) => cell.textContent)).toEqual([
+      '$25.0MMar 31, 2015',
+      '$22.8M',
+      '$3.8M',
+      '$2.2M',
+      '$7.0MStated for Mar 31, 2025, holdings schedule',
+    ]);
+    // It has no share of a vehicle in them, so the strip above is not their total.
+    expect(
+      screen.getByText(
+        'Made for this client alone. None of the figures above counts these commitments.',
+      ),
+    ).toBeInTheDocument();
+    unmount();
+    mockApi({ '/api/v1/clients': { body: clientListFixture() } });
+    render(withQueries(<ClientLookThrough />));
+    await screen.findByRole('table', { name: 'Client Alpha Pension vehicles' });
+    expect(screen.queryByText('Own commitments')).not.toBeInTheDocument();
   });
 
   it('says who can see client data when the list is empty', async () => {

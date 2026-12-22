@@ -39,6 +39,7 @@ const WEEKLY_KEYS: QueryKey[] = [
   ['valuations'],
   ['investment'],
   ['data-health'],
+  ['missing'],
   ['audit'],
 ];
 

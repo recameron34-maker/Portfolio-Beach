@@ -358,7 +358,7 @@ function topPositions(
 }
 
 /** What shows that payments into a position are missing (docs/08 section 18), in words. */
-const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string) => string> = {
+export const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string) => string> = {
   receipt: (date) => `No payment is on record before the first money received, on ${date}`,
   mark: (date) => `No payment is on record on or before the Locked valuation for ${date}`,
   statement: (date) => `The statement of ${date} says that more was paid in than is on record`,
@@ -496,8 +496,9 @@ function lateFlag(
  * Monitoring flags for one active position (docs/04 M9): what a person should look at. Every
  * threshold comes from config. A figure that is not calculable raises no flag of its own, and
  * neither does a quarter nobody gave us: the pages that show the figure say why it is missing.
- * Each limit is judged by the newest quarter that gives its figures, and the sentence names that
- * quarter: a newer one that leaves a figure out does not clear what the last one said of it.
+ * What a company or a loan reports is judged, limit by limit, by the newest quarter that gives the
+ * figures of that limit, and the sentence names that quarter: a newer one that leaves a figure out
+ * does not clear what the last one said of it.
  */
 export function evaluateFlags(
   input: WatchInputs,
@@ -521,10 +522,14 @@ export function evaluateFlags(
   flags.push(...lateFlag('valuation', locked?.periodEnd ?? null, input, asOf, t));
   flags.push(...cashFlags(input, asOf));
 
-  const newestGiving = (...figures: (keyof OperatingRow)[]): OperatingView | null =>
-    operatingView(giving(input.operating, ...figures), asOf, t.priorYearToleranceDays);
-  const operating = newestGiving('ebitdaLtm');
-  const indebted = newestGiving('ebitdaLtm', 'netDebt');
+  const newestGiving = (by: string, ...figures: (keyof OperatingRow)[]): OperatingView | null =>
+    operatingView(giving(input.operating, ...figures), by, t.priorYearToleranceDays);
+  const operating = newestGiving(asOf, 'ebitdaLtm');
+  const indebted = newestGiving(asOf, 'ebitdaLtm', 'netDebt');
+  // A fall is measured against the same quarter last year: the newest quarter that has it.
+  let compared = operating;
+  while (compared?.priorYear === null)
+    compared = newestGiving(addDays(compared.periodEnd, -1), 'ebitdaLtm');
   if (operating !== null) {
     if (operating.ebitdaLtm !== null && D(operating.ebitdaLtm).lte(0)) {
       flags.push({
@@ -550,15 +555,15 @@ export function evaluateFlags(
         });
       }
     }
-    if (operating.ebitdaYoy !== null) {
-      const yoy = D(operating.ebitdaYoy);
+    if (compared !== null && compared.ebitdaYoy !== null) {
+      const yoy = D(compared.ebitdaYoy);
       const limit = t.ebitdaYoYDeclinePct.neg();
       if (yoy.lte(limit)) {
         flags.push({
           code: 'ebitda_decline',
           severity: 'watch',
-          message: `EBITDA LTM for ${fmtDate(operating.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
-          value: operating.ebitdaYoy,
+          message: `EBITDA LTM for ${fmtDate(compared.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
+          value: compared.ebitdaYoy,
           threshold: str(limit),
         });
       }
@@ -659,15 +664,19 @@ async function loadLabels(tx: Tx): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.code, r.label]));
 }
 
+/** A quarter of a company with the id of its record. */
+export type QuarterRow = OperatingRow & { id: string };
+
 /** The company quarters of a set of positions, oldest first, as the caller may read them. */
 export async function loadOperatingRows(
   tx: Tx,
   ids: readonly string[],
-): Promise<Map<string, OperatingRow[]>> {
-  const out = new Map<string, OperatingRow[]>();
+): Promise<Map<string, QuarterRow[]>> {
+  const out = new Map<string, QuarterRow[]>();
   if (ids.length === 0) return out;
   const rows = await tx
     .select({
+      id: schema.quarterlyPerformance.id,
       investmentId: schema.quarterlyPerformance.investmentId,
       periodEnd: schema.quarterlyPerformance.periodEnd,
       status: schema.quarterlyPerformance.status,

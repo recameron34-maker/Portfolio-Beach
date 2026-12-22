@@ -7,7 +7,13 @@ import {
   bookRecordQuery,
   bookUploadBody,
 } from '@pb/contracts';
-import type { BookFile, BookReading, BookRecordList, BookUploadBody } from '@pb/contracts';
+import type {
+  BookFile,
+  BookReading,
+  BookRecordCounts,
+  BookRecordList,
+  BookUploadBody,
+} from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ProblemError } from '../common/problem.js';
@@ -86,6 +92,15 @@ export class BookController {
     // The values are checked one by one, so what cannot be read is said beside its own field.
     const { values, ...said } = parseOrProblem(bookEntryBody, body, 'body');
     return this.service.entry(principal, req.id ?? 'unknown', { ...legible(said), values });
+  }
+
+  @Get('records')
+  @Roles('operations', 'deal_team', 'approver', 'auditor')
+  counts(
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<BookRecordCounts> {
+    return this.service.counts(principal, req.id ?? 'unknown');
   }
 
   @Get('records/:kind')

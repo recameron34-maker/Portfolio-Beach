@@ -1,5 +1,5 @@
 import { registeredStatistic, statisticLabel } from '@pb/contracts';
-import type { StatisticPosition } from '@pb/contracts';
+import type { RegisteredStatistic, StatisticPosition } from '@pb/contracts';
 import { inArray } from 'drizzle-orm';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -13,6 +13,8 @@ import type {
 import { citedStatisticRefusals, statisticCiter } from '@pb/workflows';
 import type { RegisterStatistic } from '@pb/workflows';
 import { noteRefusalProblem } from '../disclosures/library.js';
+import { loadPositionRecords } from '../portfolio/loaders.js';
+import { isEntryDateKnown } from '../portfolio/metrics.js';
 
 const { approvedStatistic: register } = schema;
 
@@ -23,6 +25,13 @@ const { approvedStatistic: register } = schema;
  * and when it is refused is the register's one rule (@pb/workflows), which the static preview
  * runs too.
  */
+/** A position as the register's rules read it, with what tells whether its entry date is known. */
+interface RegisterPosition extends StatisticPosition {
+  id: string;
+  entryDateBasis: string;
+  exitDate: string | null;
+}
+
 /**
  * The positions the register's rules read, each with whether a wall covers it. The system reads
  * them, so every proposer counts the same positions whatever walls they are on; a rule counts
@@ -30,7 +39,7 @@ const { approvedStatistic: register } = schema;
  * position's sponsor is a wall on the position (decision 0031, "Amended: D17"), the pair that
  * pb.client_position_counts asks.
  */
-export const statisticPositions = (tx: Tx): Promise<StatisticPosition[]> =>
+const statisticPositions = (tx: Tx): Promise<RegisterPosition[]> =>
   asSystemActor(tx, async (system) => {
     const walls = await system
       .select({ entity: schema.walledRecord.entity, id: schema.walledRecord.entityId })
@@ -46,14 +55,46 @@ export const statisticPositions = (tx: Tx): Promise<StatisticPosition[]> =>
         sponsorId: schema.investment.sponsorId,
         dealType: schema.investment.dealType,
         entryDate: schema.investment.entryDate,
+        entryDateBasis: schema.investment.entryDateBasis,
+        exitDate: schema.investment.exitDate,
       })
       .from(schema.investment);
-    return positions.map((p) => ({
-      dealType: p.dealType,
-      entryDate: p.entryDate,
-      walled: walledPositions.has(p.id) || walledSponsors.has(p.sponsorId),
+    return positions.map(({ sponsorId, ...p }) => ({
+      ...p,
+      walled: walledPositions.has(p.id) || walledSponsors.has(sponsorId),
     }));
   });
+
+/**
+ * A statistic at its as-of date, and what it would be had every position that may have been
+ * bought by then been bought: one nobody says when it was bought is on record only from the first
+ * day anything is known of it (docs/08 rule 18.8). Where the two differ nobody can state it.
+ */
+export async function countStatistic(
+  tx: Tx,
+  entry: RegisteredStatistic,
+  asOf: string,
+  today: string,
+): Promise<{ count: string; most: string }> {
+  const positions = await statisticPositions(tx);
+  const later = positions.filter((p) => p.entryDate > asOf && p.entryDateBasis !== 'stated');
+  const recordOf = await asSystemActor(tx, (system) =>
+    loadPositionRecords(
+      system,
+      later.map((p) => p.id),
+    ),
+  );
+  const undated = new Set(
+    later.filter((p) => !isEntryDateKnown({ ...p, ...recordOf(p.id) }, today)),
+  );
+  return {
+    count: entry.valueAt(positions, asOf),
+    most: entry.valueAt(
+      positions.map((p) => (undated.has(p) ? { ...p, entryDate: asOf } : p)),
+      asOf,
+    ),
+  };
+}
 
 /**
  * Every statistic of the register, each Approved one with the rule counted again at its own

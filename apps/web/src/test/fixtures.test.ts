@@ -10,6 +10,7 @@ import {
   investmentPage,
   investmentPerformance,
   clientList,
+  missingData,
   principal,
   problemDetails,
   reportPackageDetail,
@@ -25,6 +26,7 @@ import {
   intakeImportResultFixture,
   rejectedDetailFixture,
 } from './fixtures-intake.js';
+import { missingFixture, nothingHeldFixture } from './fixtures-missing.js';
 import {
   generatedDetailFixture,
   packageClientsFixture,
@@ -63,6 +65,8 @@ describe('test fixtures match the contracts', () => {
     ['reporting package draft', reportPackageDetail, packageDetailFixture()],
     ['reporting package after a generation', reportPackageDetail, generatedDetailFixture()],
     ['clients behind the package start form', clientList, packageClientsFixture()],
+    ['what is missing', missingData, missingFixture()],
+    ['what is missing from an empty book', missingData, nothingHeldFixture()],
     ['problem', problemDetails, problemFixture(501, '/api/v1/x')],
   ])('%s', (_name, schema, fixture) => {
     const result = schema.safeParse(fixture);

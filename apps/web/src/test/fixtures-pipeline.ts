@@ -667,6 +667,7 @@ export function clientListFixture(): ClientList {
         coverage: null,
       },
     ],
+    ownCommitments: [],
     totals: { commitment: null, invested: null, distributions: null, nav: null, grossMoic: null },
   });
   return {

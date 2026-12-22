@@ -274,7 +274,20 @@ def worth_on_date(inp: Row) -> Worth:
     return _account_of(mark, flows, inp["asOf"], statements, inp["exitDate"])[0]
 
 
-def _gap(inp: Row, known: Row) -> Row | None:
+def _told_next(inp: Row, known: Row, worth: Worth) -> Row | None:
+    """What the next statement says more of than we know, where it has to be heard at all.
+
+    Totals stated by the day answer for what was paid up to their own, and for a value of that day
+    or before. A value given after them may hold what was paid since.
+    """
+    counts, behind = known["statement"], worth.account
+    if counts is not None and (behind is None or _day(behind["date"]) <= _day(counts["asOf"])):
+        return None
+    everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+    return payments.told_next(everything, statements, known, inp["asOf"])
+
+
+def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     """What shows that some payment is neither on record nor stated, and its day; None with none.
 
     The first money back, or the first value above zero, that no payment on record came before:
@@ -282,6 +295,9 @@ def _gap(inp: Row, known: Row) -> Row | None:
     there. Only somebody who states the totals does; and somebody who first states them on a later
     day may show that they are short on this one too. One who leaves out what was paid in is heard
     last: more came back than we know of, or more is left at cost than ever went in.
+
+    With totals stated by the day it takes more paid in, or more left at cost: when only more came
+    back, that alone is open.
     """
     everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
 
@@ -291,11 +307,11 @@ def _gap(inp: Row, known: Row) -> Row | None:
     at_cost = shown(
         "statement", payments.more_left_at_cost(everything, statements, known, inp["asOf"])
     )
-    if known["statement"] is not None:
+    counts = known["statement"] is not None
+    if told is not None and (told["paidIn"] or (told["received"] and not counts)):
+        return shown("statement", told["asOf"])
+    if counts:
         return at_cost
-    first_told = payments.next_falls_short(everything, statements, inp["asOf"])
-    if first_told is not None:
-        return shown("statement", first_told)
     flows = _paid_by(everything, inp["asOf"])
 
     def unpaid(by: date) -> bool:
@@ -333,14 +349,16 @@ def position_on_date(inp: Row) -> Row:
         runs_over = [f for f in signed if _day(f[0]) <= _day(opens)]
         runs_over.append((opens, _decimal(reported["amount"])))
     known = payments.totals(everything, statements, inp["asOf"])
+    told = _told_next(inp, known, worth)
     # What went in is known unless something shows a payment in that nobody recorded; what came
     # back is not known either while the price of a sale was never seen.
-    into = _gap(inp, known)
+    into = _gap(inp, known, told)
     unseen = {"shownBy": "sale", "date": inp["exitDate"]} if worth.price_missing else None
     gap = into or unseen
     # Somebody else says that more came back: how much did, nobody can say then.
-    told_all = gap is None and known["moreBack"] is None
-    dated = into is None and known["moreBack"] is None and known["basis"] == "dated"
+    more_back = known["moreBack"] is not None or (told is not None and told["received"])
+    told_all = gap is None and not more_back
+    dated = into is None and not more_back and known["basis"] == "dated"
     whole = dated and worth.has_an_end
     paid_on = [f["date"] for f in flows if f["kind"] in PAID_IN]
     return {
@@ -371,7 +389,9 @@ def moved_between(inp: Row, start: str | None, end: str) -> Row:
     second = worth_on_date({**inp, "asOf": end})
     by = max(second.held_to).isoformat()
     now = payments.totals(flows, statements, by)
-    gap = _gap({**inp, "asOf": by}, now) is not None
+    # Beside totals that count the next statement is not heard here: each source is asked below.
+    later = payments.told_next(flows, statements, now, by) if now["statement"] is None else None
+    gap = _gap({**inp, "asOf": by}, now, later) is not None
     sold = None if inp["exitDate"] is None else _day(inp["exitDate"])
 
     def between(what: str, side: int) -> Fraction | None:

@@ -2,7 +2,8 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { BookKind, BookValues } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { namedSponsor } from './model.js';
+import { FIRST_ON_RECORD, namedSponsor } from './model.js';
+import type { Text } from './model.js';
 import { plain } from './record.js';
 import type { RecordRow, RecordsOf } from './records.js';
 
@@ -137,6 +138,9 @@ async function withPictures(
   });
 }
 
+/** The date something began, once somebody stated it: the first one known is not shown as if they had. */
+const statedDate = (date: string, basis: string): Text => (basis === FIRST_ON_RECORD ? null : date);
+
 /** What the record itself says stands before what a schedule says of it: a commitment is what was committed. */
 const own = (values: BookValues): BookValues =>
   Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
@@ -162,6 +166,7 @@ export const POSITION_RECORDS = {
         fund: f.name,
         dealType: i.dealType,
         entryDate: i.entryDate,
+        basis: i.entryDateBasis,
         exitDate: i.exitDate,
         sector: c.sector,
         geography: c.geography,
@@ -182,12 +187,16 @@ export const POSITION_RECORDS = {
       .limit(list.limit);
     return withPictures(
       tx,
-      rows.map(({ id, sort: at, updatedAt, ...values }) => ({
+      rows.map(({ id, sort: at, updatedAt, basis, ...values }) => ({
         id,
         sort: at,
         updatedAt,
         positionId: id,
-        values: { ...values, sponsor: namedSponsor(values.sponsor) },
+        values: {
+          ...values,
+          sponsor: namedSponsor(values.sponsor),
+          entryDate: statedDate(values.entryDate, basis),
+        },
       })),
       'investment',
     );
@@ -209,6 +218,7 @@ export const POSITION_RECORDS = {
         committed: cm.amount,
         currency: cm.currency,
         commitmentDate: cm.commitmentDate,
+        basis: cm.dateBasis,
         vintage: f.vintage,
         strategy: f.strategy,
       })
@@ -222,7 +232,7 @@ export const POSITION_RECORDS = {
       .limit(list.limit);
     return withPictures(
       tx,
-      rows.map(({ id, sort: at, updatedAt, positionId, ...values }) => ({
+      rows.map(({ id, sort: at, updatedAt, positionId, basis, ...values }) => ({
         id,
         sort: at,
         updatedAt,
@@ -230,6 +240,7 @@ export const POSITION_RECORDS = {
         values: {
           ...values,
           sponsor: namedSponsor(values.sponsor),
+          commitmentDate: statedDate(values.commitmentDate, basis),
           vintage: values.vintage === null ? null : String(values.vintage),
         },
       })),

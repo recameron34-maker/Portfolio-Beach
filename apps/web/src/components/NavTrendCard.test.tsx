@@ -25,7 +25,7 @@ describe('NavTrendCard', () => {
       screen.getByText('Each at its latest Locked mark with cash since, last 4 quarters'),
     ).toBeInTheDocument();
     expect(screen.getByTestId('nav-gaps')).toHaveTextContent(
-      'Not calculable for Q4 2024: a position held then had no Locked mark for that quarter or an earlier one.',
+      'Not calculable for Q4 2024: a position held then, or one with no investment date on record, had no Locked mark for that quarter or an earlier one.',
     );
     // Two runs, a lone point at Q3 2024 and a line from Q1 2025: nothing is drawn across Q4 2024.
     expect(container.querySelectorAll('path[fill="none"]')).toHaveLength(1);
@@ -69,7 +69,10 @@ describe('NavTrendCard', () => {
         emptyTestId="nav-empty"
       />,
     );
-    expect(screen.getByTestId('nav-empty')).toHaveTextContent('No NAV trend yet');
+    expect(screen.getByTestId('nav-empty')).toHaveTextContent(
+      'No NAV trend yet' +
+        'The trend needs at least two quarters in which every position held has a Locked mark. A position with no investment date on record counts as held.',
+    );
     expect(screen.queryByRole('group', { name: 'NAV by quarter' })).not.toBeInTheDocument();
     // The section keeps its heading with no chart under it.
     expect(screen.getByRole('heading', { level: 2, name: 'NAV by quarter' })).toBeInTheDocument();

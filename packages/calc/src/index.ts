@@ -7,6 +7,7 @@ export {
   ONE,
   RESULT_PLACES,
   toCents,
+  decimalStringOf,
   toDecimalString,
   trimFractionZeros,
   wide,

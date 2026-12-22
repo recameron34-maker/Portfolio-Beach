@@ -22,8 +22,10 @@ import {
   ReasonCell,
   SectionHeader,
   StatTile,
+  Subhead,
   TableWrap,
 } from './ui.js';
+import { CommitmentFigures, CommitmentHeads } from '../pages/capital/commitment-figures.js';
 import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { coverageNotes } from '../lib/value-words.js';
@@ -141,7 +143,47 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
       {client.vehicles.length === 0 ? (
         <p className="pb-meta">This client has no commitment to a firm vehicle on record.</p>
       ) : null}
+      <OwnCommitments client={client} />
     </Card>
+  );
+}
+
+/**
+ * The commitments made for the client alone, in the words of the commitments page. No position of
+ * ours carries one, so its value is what a statement states, and it is in none of the figures of
+ * the client's vehicles (docs/08 rule 18.9).
+ */
+function OwnCommitments({ client }: { client: ClientSummary }): ReactNode {
+  if (client.ownCommitments.length === 0) return null;
+  const name = `${client.name}'s own commitments`;
+  return (
+    <>
+      <Subhead>Own commitments</Subhead>
+      <TableWrap label={name}>
+        <table className="pb-table" aria-label={name}>
+          <thead>
+            <tr>
+              <th>Sponsor fund</th>
+              <CommitmentHeads />
+            </tr>
+          </thead>
+          <tbody>
+            {client.ownCommitments.map((row) => (
+              <tr key={row.id}>
+                <td className="pb-col-text">
+                  {row.sponsorFundName}
+                  <span className="pb-cell-sub">{row.vehicleName}</span>
+                </td>
+                <CommitmentFigures row={row} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      <p className="pb-meta">
+        Made for this client alone. None of the figures above counts these commitments.
+      </p>
+    </>
   );
 }
 
