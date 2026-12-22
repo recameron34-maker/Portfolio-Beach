@@ -61,9 +61,12 @@ function wordsFor(status: number, asked: Asked): string {
 
 /**
  * How long one file may take. A save of the book waits for every request before it, so a store
- * that never answers would hold back all of them.
+ * that never answers would hold back all of them. Asking again by itself comes to every
+ * connection at once, where they are put together (docs/17 section 5).
  */
 const LONGEST_WAIT_MS = 120_000;
+/** A file that is sent has longer the larger it is: these bytes a millisecond are a slow line's. */
+const SLOW_LINE_BYTES = 50;
 
 /** The kept files at `<address>/<hash>`, with the session of the page that opened the engine. */
 export function filesAt(
@@ -72,8 +75,13 @@ export function filesAt(
   longestWaitMs = LONGEST_WAIT_MS,
 ): FilePort {
   const base = address.replace(/\/$/, '');
-  const ask = async (asked: Asked, name: string, init: RequestInit): Promise<Response> => {
-    const signal = AbortSignal.timeout(longestWaitMs);
+  const ask = async (
+    asked: Asked,
+    name: string,
+    init: RequestInit,
+    sent = 0,
+  ): Promise<Response> => {
+    const signal = AbortSignal.timeout(longestWaitMs + Math.ceil(sent / SLOW_LINE_BYTES));
     const answer = await reached(send(`${base}/${name}`, { ...init, signal }));
     if (answer.ok) return answer;
     if (answer.status === 404 && asked === 'read') throw new Error(NOT_KEPT);
@@ -86,11 +94,12 @@ export function filesAt(
       return new Uint8Array(await reached(answer.arrayBuffer()));
     },
     async put(name, bytes) {
-      await ask('saved', name, {
+      const init = {
         method: 'PUT',
         headers: { 'content-type': 'application/octet-stream' },
         body: bytes as Uint8Array<ArrayBuffer>,
-      });
+      };
+      await ask('saved', name, init, bytes.byteLength);
     },
   };
 }

@@ -3,6 +3,7 @@ import type { PGliteOptions } from '@electric-sql/pglite';
 import { MIGRATIONS_DIR, loadMigrations } from '@pb/db';
 import { Engine } from './engine.js';
 import type { EngineParts } from './engine.js';
+import { HostClock, hostAhead } from './host-clock.js';
 import { pageLogger } from './page-logger.js';
 import { readyMadeOr } from './ready-made.js';
 import { serveEngine } from './serve.js';
@@ -39,14 +40,26 @@ const program = async (name: string): Promise<WebAssembly.Module> =>
     new Response(await unpacked(name), { headers: { 'content-type': 'application/wasm' } }),
   );
 
+/** Asks for this program itself, past every cache: a kept answer names the time it was kept. */
+const anyAnswer = (): Promise<Response> =>
+  fetch(import.meta.url, {
+    method: 'HEAD',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  });
+
 async function load(): Promise<EngineParts> {
   try {
-    const [pgliteWasmModule, initdbWasmModule, fsBundle, readyMade] = await Promise.all([
+    const [pgliteWasmModule, initdbWasmModule, fsBundle, readyMade, ahead] = await Promise.all([
       program(files.wasm),
       program(files.initdb),
       unpacked(files.data).then((content) => new Response(content).blob()),
       shipped(files.readyMade),
+      hostAhead(anyAnswer),
     ]);
+    const clock = new HostClock(ahead);
+    // Where the database reads the time for every moment it writes down.
+    Date.now = () => clock.nowMs();
     const options: Omit<PGliteOptions, 'dataDir'> = {
       pgliteWasmModule,
       initdbWasmModule,
@@ -59,6 +72,7 @@ async function load(): Promise<EngineParts> {
       migrations,
       createDatabase: readyMadeOr(database, migrations, options),
       logger: pageLogger(),
+      clock,
     };
   } catch (cause) {
     throw new Error(

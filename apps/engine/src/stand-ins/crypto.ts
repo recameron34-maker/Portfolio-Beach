@@ -4,10 +4,11 @@
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import { PageBuffer } from './buffer.js';
+import type { TextEncoding } from './buffer.js';
 import { refuse } from './refuse.js';
 
 export interface Hash {
-  update(data: string | Uint8Array, encoding?: 'utf8'): Hash;
+  update(data: string | Uint8Array, encoding?: TextEncoding): Hash;
   digest(): PageBuffer;
   digest(encoding: 'hex' | 'base64' | 'base64url'): string;
 }
@@ -23,8 +24,8 @@ export function createHash(name: string): Hash {
     return encoding === undefined ? bytes : bytes.toString(encoding);
   }
   const made: Hash = {
-    update(data) {
-      hash.update(typeof data === 'string' ? PageBuffer.from(data) : data);
+    update(data, encoding) {
+      hash.update(typeof data === 'string' ? PageBuffer.from(data, encoding) : data);
       return made;
     },
     digest,

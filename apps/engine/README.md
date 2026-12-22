@@ -34,7 +34,8 @@ const answer = await engine.request({
 ## What the site has to do
 - Serve the files of `dist-browser` from one folder of its own origin. Every name but `manifest.json` carries a hash of the content, so they may be kept for good.
 - Send the policy with the worker's file too, not only with the page: a worker goes by the policy of its own response. It runs under `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'`.
-- Answer `GET` and `PUT` at `<filesUrl>/<SHA-256 of the file>`: 404 for one that is not there, 401 when the session has ended, 413 for one that is too large. A refusal may bring its own sentence, as `{ "error": "..." }`: the person is shown that. The hash of what comes back is checked before it is shown.
+- Answer a `HEAD` for the worker's address, with the `Date` that hosts put on every answer. The engine goes by that clock, so that a computer whose own is wrong changes neither the audit trail nor what counts as the latest. Without it the computer's clock is used.
+- Answer `GET` and `PUT` at `<filesUrl>/<SHA-256 of the file>`: 404 for one that is not there, 401 when the session has ended, 413 for one that is too large. A refusal may bring its own sentence, as `{ "error": "..." }`: the person is shown that. The hash of what comes back is checked before it is shown. A file is given up on after two minutes, and one that is sent later the larger it is, because a save of the book waits for it.
 
 ## What differs from the API on a server
 - **Bank details** are not kept (D11). Every wire route answers 409, the same for everyone, before the request is read, and nothing can be sealed or opened. So a trade ticket cannot be approved here: that needs a verified wire instruction.
@@ -49,6 +50,7 @@ const answer = await engine.request({
 | `src/book-file.ts` | A saved book: every row of every table as `COPY` text, the migrations it was saved under, the sequences |
 | `src/ready-made.ts` | The empty database the build makes once, so that a start does not have to |
 | `src/database.ts` | The in-process database, and its end when its program fails |
+| `src/host-clock.ts` | One clock for the whole team: the host's, not each computer's |
 | `src/engine.ts`, `src/serve.ts`, `src/worker.ts` | The engine, the conversation with the page, the program of the worker |
 | `src/stand-ins/` | What the API uses of Node, for a browser. Each is tested against Node's own |
 
@@ -59,6 +61,6 @@ What the build cannot see is a new method asked of a `Buffer`, because the API i
 A new migration needs nothing here. A book saved before it is opened as it was and then brought forward, which takes about two seconds more until it is saved again.
 
 ## Where the time goes
-Measured in Chromium on four shared cores, with the files on the same machine. An empty book starts in about a second: 0.2 for the browser to read the program, 0.1 to unpack and compile the database, 0.4 to open the ready-made one, the rest for the API itself. Making the database and running the migrations at every start instead would add 1.5 to 2.5 seconds. A made-up book of 200 investments over 12 quarters is a file of 1.6 MB: the engine starts with it in 2 seconds and saves it in half a second. With a book open the worker takes 300 to 400 MB of memory, and twice that for a moment when another version is opened, because the one before stays until the new one is there.
+Measured in Chromium on four shared cores, with the files on the same machine. An empty book starts in about a second: 0.2 for the browser to read the program, 0.1 to unpack and compile the database, 0.4 to open the ready-made one, the rest for the API itself. Making the database and running the migrations at every start instead would add 1.5 to 2.5 seconds. A made-up book of 200 investments over 12 quarters is a file of 1.6 MB: the engine starts with it in 2 seconds and saves it in half a second. With a book open the page takes 450 to 520 MB of memory, and reading more does not add to it. Once other versions have been opened it takes up to 1 GB, because the one before stays until the new one is there and the browser clears it away when it sees fit; it stayed at that over ten versions opened one after another.
 
 All of it is read once: 10 MB, or 8 MB where the host compresses the program.
