@@ -73,7 +73,7 @@ describe('what the funds of a sponsor hold', () => {
       total: { companies: 1, cost: '120000000', value: '200000000', multiple: '1.6666666667' },
     });
     expect(lines()).toEqual([
-      ['Company', 'As of', "Fund's cost", "Fund's value", 'Multiple', "Fund's ownership"],
+      ['Company', 'As of', "Fund's cost", "Fund's value", 'Value / cost', "Fund's ownership"],
       // Only what is of one date adds up, so the row says of how many companies it is the sum.
       ['Kelpwood Fund I1 of 3 companies', 'Jun 30, 2025', '$120.0M', '$200.0M', '1.67x', ''],
       ['Trial Oak GroupSoftware', 'Jun 30, 2025', '$120.0M', '$200.0M', '1.67x', '62.0%'],

@@ -905,7 +905,7 @@ export const fundCompany = z.object({
   currency: z.string().nullable(),
   cost: decimalString.nullable(),
   value: decimalString.nullable(),
-  /** Value over cost; null with either missing, or with no cost. */
+  /** Value over cost, without what it has paid back; null with either missing, or with no cost. */
   multiple: decimalString.nullable(),
   /** The fund's share of the company. */
   ownership: decimalString.nullable(),

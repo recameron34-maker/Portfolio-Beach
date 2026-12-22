@@ -13,7 +13,8 @@ import './sponsors.css';
 
 /*
  * What a sponsor's funds hold, as their reports state it (docs/04 M6; decision 0041, D22). Every
- * figure is the whole fund's: our part of it is not worked out here.
+ * figure is the whole fund's: our part of it is not worked out here. Its value over its cost goes
+ * by those words: a multiple would count what the company has paid back, which nobody has given.
  */
 
 type Fund = SponsorDetail['funds'][number];
@@ -126,7 +127,7 @@ export function FundCompaniesCard({ sponsor }: { sponsor: SponsorDetail }): Reac
                       <th>As of</th>
                       <th className="num">Fund&apos;s cost</th>
                       <th className="num">Fund&apos;s value</th>
-                      <th className="num">Multiple</th>
+                      <th className="num">Value / cost</th>
                       <th className="num">Fund&apos;s ownership</th>
                     </>
                   ) : (
