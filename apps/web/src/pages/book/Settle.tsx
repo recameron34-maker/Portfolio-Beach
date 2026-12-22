@@ -33,7 +33,7 @@ import {
 } from './choices.js';
 import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
-import { readTyped } from './form-values.js';
+import { asTyped, readTyped } from './form-values.js';
 import { say } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
@@ -99,7 +99,10 @@ function wordsBeforeList(reason: string, domain: string, answered: boolean): str
   return answered ? which : `${which} ${then}`;
 }
 
-/** A fact typed or chosen once for a sheet. It is said as soon as it can be read. */
+/**
+ * A fact typed or chosen once for a sheet. It is said as soon as it can be read, and taken back as
+ * soon as it cannot: what stands in the field is what counts.
+ */
 function FactAnswer({
   field,
   said,
@@ -112,16 +115,22 @@ function FactAnswer({
   known: { value: string; words: string; from: string } | undefined;
   onSay: (value: string | null) => void;
 }): ReactNode {
-  const [typed, setTyped] = useState(said ?? '');
+  // What is typed until the person is done; after that the field follows what was said, here or
+  // under "How it was read".
+  const [typed, setTyped] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const { records } = useKnownRecords(field.party);
-  const read = readTyped(field, typed);
+  const shown = typed ?? asTyped(field, said);
+  const read = readTyped(field, shown);
   const party = field.party;
   // A date, a currency or a choice is whole at once; a name or a text only once the person is done.
   const atOnce = field.type !== 'name' && field.type !== 'text' && field.type !== 'email';
-  const give = (text: string): void => {
+  const give = (text: string): boolean => {
     const now = readTyped(field, text);
-    if ('value' in now && now.value !== said) onSay(now.value);
+    const isRead = 'value' in now;
+    const value = isRead ? now.value : null;
+    if (value !== said) onSay(value);
+    return isRead;
   };
   return (
     <>
@@ -131,8 +140,8 @@ function FactAnswer({
           answers={[known]}
           given={said ?? undefined}
           onAnswer={() => {
-            setTyped(known.value);
-            give(known.value);
+            setTyped(null);
+            onSay(known.value);
           }}
         />
       )}
@@ -144,7 +153,7 @@ function FactAnswer({
       >
         <FieldInput
           field={field}
-          typed={typed}
+          typed={shown}
           names={party === undefined ? undefined : records.map((record) => nameOf(party, record))}
           onTyped={(text) => {
             setTyped(text);
@@ -153,7 +162,7 @@ function FactAnswer({
           }}
           onDone={(text) => {
             setDone(true);
-            give(text);
+            if (give(text)) setTyped(null);
           }}
         />
       </FluentField>
@@ -551,7 +560,10 @@ export function SettleSection({
   onSaid: OnSaid;
 }): ReactNode {
   const [all, setAll] = useState(false);
-  const questions = questionsNow(file.asked, file.choices, reading, settled);
+  /** What had been said when the file was read as it is shown. */
+  const [readWith, setReadWith] = useState<BookChoices>({});
+  if (settled && readWith !== file.choices) setReadWith(file.choices);
+  const questions = questionsNow(file.asked, file.choices, reading, readWith);
   const problems = rowsWithProblems(reading);
   if (questions.length === 0 && problems === 0) return null;
   const left = questions.filter((one) => !one.answered).length + (problems > 0 ? 1 : 0);

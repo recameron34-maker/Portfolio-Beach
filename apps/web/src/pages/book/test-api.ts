@@ -1350,7 +1350,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       if (row.kind === 'commitment' && row.effect === 'new') open('commitment', row.title);
     }
     const contentHash = `hash-of-${body.fileName}`;
-    const before = [...files.values()].find((file) => file.contentHash === contentHash);
+    // Read another way it is another taking in: the newest is the one that is named.
+    const before = [...files.values()].filter((file) => file.contentHash === contentHash).at(-1);
     return {
       fileName: body.fileName,
       contentHash,
@@ -1400,7 +1401,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       source,
       fileName: reading.fileName,
       contentHash,
-      receivedAt: '2026-12-21T09:15:00.000Z',
+      // Each a minute after the one before.
+      receivedAt: new Date(Date.UTC(2026, 11, 21, 9, 15 + files.size)).toISOString(),
       receivedBy: 'Operations One',
       status: 'validated' as const,
       rows: reading.rows.map((row): BookRow => ({

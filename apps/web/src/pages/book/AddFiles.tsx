@@ -21,13 +21,23 @@ import { MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { dayOf } from '../intake/intake.js';
 import { takenInQuery } from './api.js';
-import { addable, canUse, count, leftWords, readingSentence, thingsToSettle } from './book.js';
+import type { TakenInFile } from './api.js';
+import {
+  addable,
+  canUse,
+  count,
+  leftWords,
+  notInBook,
+  readingSentence,
+  thingsToSettle,
+} from './book.js';
 import { useFileDrop } from './file-drop.js';
 import {
   holdFiles,
   LARGEST_FILE_BYTES,
   letGo,
   sizeWords,
+  TAKING_WORDS,
   useHeldFiles,
   useReading,
 } from './held-files.js';
@@ -92,14 +102,24 @@ interface Line {
 
 const READING_WORDS = 'Reading it and comparing it with what is on record.';
 
+/** The file taken in with the same content, from here or before. */
+const fileIdOf = ({ taken, reading }: HeldFile): string | null =>
+  taken?.fileId ?? reading?.fileId ?? null;
+
 /** What a file is and what it needs, from where its reading stands. */
-function lineOf(file: HeldFile, { reading, problem }: ReadingNow, roles: readonly string[]): Line {
+function lineOf(
+  file: HeldFile,
+  { reading, problem }: ReadingNow,
+  listed: TakenInFile | undefined,
+  roles: readonly string[],
+): Line {
+  const fileId = fileIdOf(file);
   const line = (tone: Tone, state: string, words: string, more: Partial<Line> = {}): Line => ({
     tone,
     state,
     words,
     open: null,
-    fileId: null,
+    fileId,
     canRetry: false,
     ...more,
   });
@@ -110,46 +130,57 @@ function lineOf(file: HeldFile, { reading, problem }: ReadingNow, roles: readonl
       return line('neutral', 'Already here', file.problem ?? '');
     case 'refused':
       return line('bad', 'Cannot be read', file.problem ?? '');
-    case 'taken':
-      return line('good', 'Taken in', `${file.taken?.words ?? ''}.`, {
-        fileId: file.taken?.fileId ?? null,
-      });
+    case 'taken': {
+      if (file.taken === null) break;
+      // As the list of files has it: someone else may have added its rows since it was taken in.
+      const now = listed ?? file.taken;
+      const { tone, words } = leftWords(now.counts);
+      const then = notInBook(file.taken) === null ? `${file.taken.words}.` : '';
+      return line(tone, words, notInBook(now) ?? then);
+    }
     case 'held':
       break;
   }
-  if (problem !== null)
-    return line('bad', 'Cannot be read', problem.words, { canRetry: problem.canRetry });
+  if (file.taking !== null)
+    return line('neutral', file.taking === 'add' ? 'Adding' : 'Sending', TAKING_WORDS[file.taking]);
+  const look = canUse(roles, 'take') ? 'Check and add' : 'See what was read';
+  if (file.notTaken !== null) return line('bad', 'Not added', file.notTaken, { open: look });
+  if (problem !== null) {
+    const again = problem.help === 'again';
+    const state = !again ? 'Cannot be read' : reading === null ? 'Not read yet' : 'Not read again';
+    return line(again ? 'watch' : 'bad', state, problem.words, {
+      canRetry: again,
+      open: reading === null ? null : 'See what was read',
+    });
+  }
   if (reading === null) return line('neutral', 'Reading', READING_WORDS);
-  const words = readingSentence(reading);
-  const { fileId } = reading;
+  const waits = listed === undefined ? null : notInBook(listed);
+  const words = `${readingSentence(reading)}${waits === null ? '' : ` ${waits}`}`;
   const things = thingsToSettle(reading, file.choices);
   if (reading.rows.length === 0 && things === 0)
-    return line('bad', 'No rows read', words, { open: 'See how it was read', fileId });
+    return line('bad', 'No rows read', words, { open: 'See how it was read' });
   const { rows, forApprover } = addable(reading.rows, roles);
-  const open =
-    things + rows.length + forApprover.length === 0
-      ? 'See the rows'
-      : canUse(roles, 'take')
-        ? 'Check and add'
-        : 'See what was read';
+  const ready = rows.length + forApprover.length;
+  const open = things + ready === 0 ? 'See the rows' : look;
   if (things > 0)
     return line('watch', things === 1 ? '1 thing to settle' : `${things} things to settle`, words, {
       open,
-      fileId,
     });
-  if (fileId !== null) return line('neutral', 'Already taken in', words, { open, fileId });
-  if (rows.length + forApprover.length === 0)
-    return line('neutral', 'On record already', words, { open });
+  if (fileId !== null) return line('neutral', 'Already taken in', words, { open });
+  if (ready === 0) return line('neutral', 'On record already', words, { open });
   return line('good', 'Ready', words, { open });
 }
 
 function FileLine({
   file,
+  listed,
   roles,
   lead,
   onGone,
 }: {
   file: HeldFile;
+  /** The same content on the list of files taken in, once that has it. */
+  listed: TakenInFile | undefined;
   roles: readonly string[];
   /** The one file the page leads with: its button is the page's own. */
   lead: boolean;
@@ -157,7 +188,7 @@ function FileLine({
 }): ReactNode {
   const navigate = useNavigate();
   const now = useReading(file);
-  const line = lineOf(file, now, roles);
+  const line = lineOf(file, now, listed, roles);
   return (
     <li className="pb-book-file">
       <div className="pb-book-file-what">
@@ -166,7 +197,7 @@ function FileLine({
           {line.words}{' '}
           {line.fileId === null || !canUse(roles, 'open') ? null : (
             <Link to="/data/files/$id" params={{ id: line.fileId }}>
-              See what was added
+              See what became of it
             </Link>
           )}
         </span>
@@ -202,6 +233,7 @@ function FileLine({
           size="small"
           appearance="subtle"
           aria-label={`Remove, ${file.name}`}
+          disabledFocusable={file.taking !== null}
           onClick={() => {
             letGo(file.key);
             onGone();
@@ -214,6 +246,16 @@ function FileLine({
   );
 }
 
+/** Whether a file has something to settle or to add: the first that does is what the page leads with. */
+function hasWork(
+  { status, taking, reading, choices }: HeldFile,
+  roles: readonly string[],
+): boolean {
+  if (status !== 'held' || taking !== null || reading === null) return false;
+  const { rows, forApprover } = addable(reading.rows, roles);
+  return rows.length + forApprover.length + thingsToSettle(reading, choices) > 0;
+}
+
 /** The files added on this page, each with what it is and what it needs. */
 function FilesToAdd({
   files,
@@ -224,7 +266,8 @@ function FilesToAdd({
   roles: readonly string[];
   onGone: () => void;
 }): ReactNode {
-  const lead = files.find((file) => file.status === 'held' && file.reading !== null)?.key;
+  const lead = files.find((file) => hasWork(file, roles))?.key;
+  const listed = useQuery({ ...takenInQuery, enabled: canUse(roles, 'list') }).data?.items;
   return (
     <Card testId="files-to-add">
       <SectionHeader>Files to add</SectionHeader>
@@ -233,6 +276,7 @@ function FilesToAdd({
           <FileLine
             key={file.key}
             file={file}
+            listed={listed?.find(({ id }) => id === fileIdOf(file))}
             roles={roles}
             lead={file.key === lead}
             onGone={onGone}
