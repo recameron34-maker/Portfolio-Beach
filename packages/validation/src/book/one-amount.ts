@@ -54,7 +54,8 @@ export function oneAmount(grid: BookGrid): GridTable | null {
   // On the very first row nothing can stand over it that says whose they are.
   if (lines === null || lines.first === 0) return null;
   const table = tableFrom(grid, lines.first, lines.amounts);
-  return figureRows({ table, given: {}, names: new FileNames() }) === null ? null : table;
+  const rows = figureRows({ table, given: {}, names: new FileNames(), sections: null });
+  return rows === null ? null : table;
 }
 
 /** Whether such a sheet says of whom it is, or is by its lines the account of somebody. */

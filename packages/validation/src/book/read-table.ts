@@ -43,7 +43,7 @@ import type { RecordRow, SortedRows } from './rows.js';
 import { cellsOf, positionsOf } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
-import { DAY_OF, IDENTITY } from './sections.js';
+import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
@@ -1477,13 +1477,8 @@ class TableReader {
   private askSections({ unnamed }: SortedRows): void {
     if (unnamed.length === 0) return;
     if (this.given.get('sections')?.value === 'none') return;
-    const names = unnamed.slice(0, 3).map(({ text }) => `"${text}"`);
-    const rows = unnamed.map(({ row }) => row);
-    this.need(
-      'sections',
-      'The headings over the rows name',
-      `${rows.length === 1 ? `Row ${spans(rows)} (${listed(names)}) stands` : `Rows ${spans(rows)} (${listed(names)}${unnamed.length > 3 ? ' and more' : ''}) stand`} over a group of rows, and nothing says what a name there is of.`,
-    );
+    const { question, label, reason } = askNames(unnamed);
+    this.need(question, label, reason);
   }
 
   /** How sure the reading is once everything around the table has been read. */

@@ -47,8 +47,11 @@ import type { FileNames } from './names.js';
 import { isActual, isPlanned } from './plan-words.js';
 import { SAYS_WHICH, plannedBy, plannedPeriods } from './planned.js';
 import type { PlannedRows } from './planned.js';
+import { BOOK_ANSWERS } from './questions.js';
 import type { BookCell } from './reading.js';
 import { REASONS, isNote, isTotalName, rowText } from './rows.js';
+import type { NamedRow } from './sections.js';
+import { titlesOf } from './sheet-facts.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { covering, inTheirTimes, inTime, timesOf } from './times.js';
 import type { Time, ValueColumn } from './times.js';
@@ -66,7 +69,7 @@ export interface Group {
   /** The cells that say it, by their column on the sheet. */
   who: ReadonlyMap<number, Place>;
   /** A name alone over the rows, with the label it stands beside. */
-  over: { text: string; label: string | null; at: Place } | null;
+  over: { text: string; label: string | null; at: Place; isOpen: boolean } | null;
 }
 
 /** What a line over some rows says their amounts are in. */
@@ -108,15 +111,19 @@ export interface FigureRows {
   lines: readonly Line[];
   /** The cell of a title that is the name of the first group, as the others have theirs over them. */
   title: Place | null;
+  /** The names over groups, by row from 1, that can be the next company or a part of the last one. */
+  open: readonly NamedRow[];
+  /** A person said what such names are of. */
+  isTold: boolean;
   /** The rows that give no figure, with a name over a group last said by its reason. */
   skipped: BookSheet['skipped'];
   /** What there is to say of how a row was read. */
   findings: readonly BookFinding[];
 }
 
-/** The heading over all the figures of a table, where it says that they are planned: "Budget". */
-export interface OnlyPlanned {
-  onlyPlanned: { text: string; cell: string };
+/** The heading over the figures of a table where none is left to read, and why: "Budget". */
+export interface NoneLeft {
+  noneLeft: { text: string; cell: string; why: 'planned' | 'answered' };
 }
 
 export interface FigureRowsInput {
@@ -125,6 +132,8 @@ export interface FigureRowsInput {
   given: Readonly<Record<string, string | null>>;
   /** The names other sheets of the file list. */
   names: FileNames;
+  /** What a person said the names over groups of rows are of; null when nobody did. */
+  sections: string | null;
 }
 
 /* ---- Words ---- */
@@ -154,6 +163,12 @@ const PARTS_APART = keysOf(
   'adjusted|trading|other|memo|pro forma|last twelve months|quarterly|annual|current|latest|most ' +
     'recent|today|original',
 );
+/** What the names over groups can be that a record is of. */
+const PARTIES = new Set<string>(['vehicle', 'sponsor', 'fund', 'client', 'company']);
+/** Headings over what the parts before them add up to. */
+const WHOLE = keysOf('consolidated|combined|group|overall|total group|group total|whole group');
+/** Titles that say that the names under them are those of companies, and not of parts of one. */
+const OF_MANY = /\b(?:portfolio|companies|investments|investees)\b/i;
 const IS_OF_PARTS =
   /\b(?:summary|schedule|breakdown|analysis|reconciliation|calculation|details?|statement|components?) (?:of|for)\b/i;
 const PART_ENDS =
@@ -242,34 +257,56 @@ type Sort =
   /** A row whose only use is the name it holds in its column. */
   | { is: 'none' };
 
+/** The rows of some figures, each by the key of its name. */
+type RowsByFigure = Map<string, number>;
 /** A name over some rows, with the figures under it. */
 interface Named {
   row: number;
   sort: Alone;
-  figures: Set<string>;
+  figures: RowsByFigure;
 }
 /** The names that could stand over the rows, or over those of one date where dates stand over names. */
 interface CouldBeNames {
   could: Named[];
   /** The figures of the rows before the first of them. */
-  before: Set<string>;
+  before: RowsByFigure;
 }
+/** What stands over the groups of rows. */
+interface NamesOver {
+  /** The rows of the names whose figures stand under them. */
+  named: ReadonlySet<number>;
+  /** The title that is the name of the first group. */
+  title: Alone | null;
+  /** Names that nothing settles: each gives the figures of another one with other amounts. */
+  open: readonly Named[];
+  /** The rows of the headings that end what stands under a name nobody records. */
+  ends: ReadonlySet<number>;
+}
+const NO_NAMES: NamesOver = { named: new Set(), title: null, open: [], ends: new Set() };
 
 /** What a heading such as "Budget" or "Since inception" says of the rows under it. */
 interface Part {
   /** Why they are not on record. */
   reason: string | null;
-  /** The heading, where it says that they are planned. */
-  plan: OnlyPlanned['onlyPlanned'] | null;
+  /** The heading, where it says that they are planned, or a person said that it names nobody. */
+  over: NoneLeft['noneLeft'] | null;
   /** They are of the last twelve months. */
   ltm: boolean;
   time: Time | null;
   /** No other part came before it under its name, so the ones after it can be inside it. */
   isFirst?: boolean;
+  /** It stands under a name that a person said is none to record. */
+  isOfNobody?: true;
 }
-const NO_PART: Part = { reason: null, plan: null, ltm: false, time: null };
+const NO_PART: Part = { reason: null, over: null, ltm: false, time: null };
 const NOBODY: Group = { key: '', who: new Map(), over: null };
 const NO_DAYS: DaysOver = { days: new Map(), lines: new Set(), findings: [] };
+
+const saidOver = ({ text, at }: Alone, why: 'planned' | 'answered'): NoneLeft['noneLeft'] => ({
+  text,
+  cell: cellReference(at),
+  why,
+});
 
 /** What a line over some rows says of their amounts; null when it says nothing. */
 const overRows = ({ line, at }: Alone): OverRows | null =>
@@ -283,8 +320,8 @@ class Finder {
   private readonly isDated: boolean;
   /** The figures are those of companies, and not of an account. */
   private ofCompany = false;
-  /** The first heading that said of figures under it that they are planned. */
-  private onlyPlanned: OnlyPlanned['onlyPlanned'] | null = null;
+  /** The first heading over figures that are not read. */
+  private noneLeft: NoneLeft['noneLeft'] | null = null;
 
   constructor(private readonly input: FigureRowsInput) {
     this.contents = contentsOf(input.table);
@@ -333,7 +370,7 @@ class Finder {
     return days * 2 > filled;
   }
 
-  run(): FigureRows | OnlyPlanned | null {
+  run(): FigureRows | NoneLeft | null {
     const { table } = this.input;
     const found = this.labelColumn();
     if (found === null) return null;
@@ -362,10 +399,9 @@ class Finder {
     for (const column of planned.keys()) unread.set(column, { reason: SAYS_WHICH, lost: false });
     const others = beside.filter((column) => !planned.has(column));
     const plans = [...planned.values(), ...(day === undefined ? [] : [plannedPeriods(table, day)])];
-    const { lines: all, title, findings } = this.lines({ label, unit, values, who, day, plans });
+    const { lines: all, ...over } = this.lines({ label, unit, values, who, day, plans });
     const lines = ofCompany ? all : this.withoutInner(all, label);
-    if (lines.length === 0)
-      return this.onlyPlanned === null ? null : { onlyPlanned: this.onlyPlanned };
+    if (lines.length === 0) return this.noneLeft === null ? null : { noneLeft: this.noneLeft };
     const isTimed = values.some(({ time }) => time !== null);
     if (!this.isDated && !ofCompany && !isTimed && this.isLedger(lines, day)) return null;
     const isOfDays = this.isDated || day !== undefined || ofCompany;
@@ -376,8 +412,8 @@ class Finder {
           amountsOf: (row) => values.map(({ column }) => this.textOf(row, column.index)).join('|'),
         });
     const { skipped } = this;
-    const own = { lines: read.lines, findings: [...findings, ...read.findings] };
-    return { label, values, who, day, unit, others, unread, title, skipped, ...own };
+    const own = { lines: read.lines, findings: [...over.findings, ...read.findings] };
+    return { label, values, who, day, unit, others, unread, skipped, ...over, ...own };
   }
 
   /** The lines of an account without those of another balance that is worked out in the middle of it. */
@@ -572,6 +608,8 @@ class Finder {
   }): {
     lines: Line[];
     title: Place | null;
+    open: readonly NamedRow[];
+    isTold: boolean;
     findings: readonly BookFinding[];
   } {
     const { table } = this.input;
@@ -580,8 +618,13 @@ class Finder {
       const sort = this.sortOf(row, { label, unit, values });
       if (sort !== null) rows.set(row, sort);
     }
-    const { named, title } =
-      who.length > 0 ? { named: new Set<number>(), title: null } : this.namesOver(rows);
+    const {
+      named,
+      title,
+      open: unsure,
+      ends,
+    } = who.length > 0 ? NO_NAMES : this.namesOver(rows, values);
+    const open = new Set(unsure.map(({ row }) => row));
     for (let row = table.top; row < table.headerTop; row += 1) {
       const isEmpty = !(table.grid.rows[row] ?? []).some(isFilled);
       this.skip(row, row === title?.at.row ? GIVES_NAME : isEmpty ? REASONS.empty : REASONS.title);
@@ -602,13 +645,19 @@ class Finder {
     const findings = [...days.findings];
     for (const [row, sort] of rows) {
       if (sort.is === 'alone' && named.has(row)) {
-        group = this.groupUnder(sort);
+        const isOpen = open.has(row) && this.input.sections === null;
+        group = this.groupUnder(sort, isOpen);
         over = overRows(sort);
         part = NO_PART;
         isFirst = true;
         const beside = isDayGiven ? dayBesideName(sort.line, sort.at) : null;
         if (beside !== null) findings.push(dayNotRead(beside));
-        this.skip(row, GIVES_NAME);
+        this.skip(row, isOpen || this.isTotalGroup(group) ? OVER_ROWS : GIVES_NAME);
+        continue;
+      }
+      if (sort.is === 'alone' && open.has(row)) {
+        part = this.partOfNobody(sort);
+        this.skip(row, OVER_ROWS);
         continue;
       }
       if (sort.is === 'alone' && sort.day !== null && isDayGiven) {
@@ -638,9 +687,11 @@ class Finder {
           row,
           own.length > 0 ? GIVES_NAME : says === null ? this.whyAlone(sort.text) : SAYS_UNIT,
         );
+        if (part.isOfNobody && ends.has(row)) part = NO_PART;
         if (own.length > 0 || sort.line.isNobody) continue;
         const next = this.partOf(sort, times.get(row) ?? null);
-        if (!this.isInside(sort, next, part)) part = { ...next, isFirst };
+        const isIn = part.isOfNobody ?? this.isInside(sort, next, part);
+        if (!isIn) part = { ...next, isFirst };
         isFirst = false;
       } else if (sort.is === 'line') {
         const { heading } = sort;
@@ -649,7 +700,7 @@ class Finder {
         if (this.isTotalGroup(group)) this.skip(row, REASONS.totalApart);
         else if (planned !== undefined) this.skip(row, planned);
         else if (part.reason !== null) {
-          this.onlyPlanned ??= part.plan;
+          this.noneLeft ??= part.over;
           this.skip(row, sentence(part.reason));
         } else if (moved !== null && 'reason' in moved) this.skip(row, sentence(moved.reason));
         else {
@@ -659,7 +710,14 @@ class Finder {
         }
       }
     }
-    return { lines, title: title?.at ?? null, findings };
+    const asked = this.input.sections === null ? unsure : [];
+    return {
+      lines,
+      title: title?.at ?? null,
+      open: asked.map(({ row, sort }) => ({ row: row + 1, text: sort.text })),
+      isTold: unsure.length > asked.length,
+      findings,
+    };
   }
 
   /** What a line alone says of when the rows under it are, with its label where it has one. */
@@ -671,8 +729,14 @@ class Finder {
     const ltm = heading.key.split(' ').includes('ltm');
     const isPlan = isPlanned(alone.text);
     const why = whyNotOnRecord(heading) ?? (isPlan ? FORECAST : null);
-    const plan = isPlan ? { text: alone.text, cell: cellReference(alone.at) } : null;
-    return { reason: time === null ? why : null, plan, ltm, time };
+    const over = isPlan ? saidOver(alone, 'planned') : null;
+    return { reason: time === null ? why : null, over, ltm, time };
+  }
+  /** What stands under a name that a person said is none to record. */
+  private partOfNobody(alone: Alone): Part {
+    const answer = BOOK_ANSWERS.sections.find(({ value }) => value === this.input.sections);
+    const reason = `it stands under "${alone.text}" in row ${alone.at.row + 1}, and your answer for such a name is "${answer?.words ?? ''}"`;
+    return { ...NO_PART, reason, over: saidOver(alone, 'answered'), isOfNobody: true };
   }
   /** Whether a heading such as "Leverage" stands inside a budget, and does not end it. */
   private isInside({ text }: Alone, next: Part, part: Part): boolean {
@@ -731,18 +795,23 @@ class Finder {
   }
 
   /** The group under a name alone, called as the file lists it when it lists it at all. */
-  private groupUnder({ line, at }: Alone): Group {
+  private groupUnder({ line, at }: Alone, isOpen = false): Group {
     const isListed = (['company', 'fund', 'vehicle', 'client', 'sponsor'] as const).some((party) =>
       this.input.names.has(party, line.whole),
     );
     const text = isListed ? line.whole : line.name;
-    return { key: normalizeName(text), who: new Map(), over: { text, label: line.label, at } };
+    const over = { text, label: line.label, at, isOpen };
+    return { key: normalizeName(text), who: new Map(), over };
   }
 
   private isTotalGroup({ who, over }: Group): boolean {
     const [first] = who.values();
-    const text = over?.text ?? (first === undefined ? '' : this.textOf(first.row, first.column));
-    return isTotalName(text);
+    if (over !== null) return this.isOfWhole(over.text);
+    return first !== undefined && isTotalName(this.textOf(first.row, first.column));
+  }
+  /** Whether a name over some rows is that of a total: "Total", "Consolidated". */
+  private isOfWhole(text: string): boolean {
+    return isTotalName(text) || WHOLE.has(this.read(text).key);
   }
 
   /** What one row is; null when it is set aside at once, and said to be. */
@@ -806,10 +875,7 @@ class Finder {
    * is the first of them: each block of such a sheet has its name over it, and the first stands
    * over the headings.
    */
-  private namesOver(rows: ReadonlyMap<number, Sort>): {
-    named: ReadonlySet<number>;
-    title: Alone | null;
-  } {
+  private namesOver(rows: ReadonlyMap<number, Sort>, values: readonly ValueColumn[]): NamesOver {
     const alone = [...rows].flatMap(([row, sort]) => (sort.is === 'alone' ? [{ row, sort }] : []));
     const nobody = new Set(alone.filter(({ sort }) => this.isNobody(sort)).map(({ row }) => row));
     // Under each of several dates the same names come again.
@@ -825,38 +891,99 @@ class Finder {
       keys.set(row, key);
       times.set(key, (times.get(key) ?? 0) + 1);
     }
-    let own: CouldBeNames = { could: [], before: new Set() };
+    let own: CouldBeNames = { could: [], before: new Map() };
     const blocks = [own];
     for (const [row, sort] of rows) {
-      if (sort.is === 'line') (own.could.at(-1)?.figures ?? own.before).add(sort.heading.key);
+      if (sort.is === 'line') {
+        const figures = own.could.at(-1)?.figures ?? own.before;
+        if (!figures.has(sort.heading.key)) figures.set(sort.heading.key, row);
+      }
       if (sort.is !== 'alone') continue;
       if (isByDay && sort.day !== null) {
-        own = { could: [], before: new Set() };
+        own = { could: [], before: new Map() };
         blocks.push(own);
       }
       if ((times.get(keys.get(row) ?? '') ?? 0) > 1 || nobody.has(row)) continue;
-      own.could.push({ row, sort, figures: new Set() });
+      own.could.push({ row, sort, figures: new Map() });
     }
-    const isBare = blocks.every(({ before }) => before.size === 0);
-    const title = isBare || isByDay ? null : this.titleOver(own.could);
-    // The same figures under one name after another are those of one investment after another.
-    const isAgain = blocks.some(({ could, before }) => {
-      const all = [...(title === null ? [] : [before]), ...could.map(({ figures }) => figures)];
-      const keys = all.flatMap((figures) => [...figures]);
-      return new Set(keys).size < keys.length;
-    });
-    const all = isAgain && (isBare || title !== null);
     const could = blocks.flatMap((one) => one.could);
+    const isBare = blocks.every(({ before }) => before.size === 0);
+    const isAnySure = could.some(({ sort }) => this.isName(sort));
+    const titles = this.titlesAbove();
+    const title = isBare || isByDay ? null : this.titleOver(could, titles, isAnySure);
+    // The same figures under one name after another are those of one investment after another. The
+    // same amounts too are only said again, unless the headings show where each one begins.
+    const again = blocks.map((one) => this.givenAgain(one, title === null ? values : []));
+    const all = again.some(({ size }) => size > 0) && (isBare || title !== null);
     const names = all ? could : could.filter(({ sort }) => this.isName(sort));
     const isOfFirst = title !== null && names.length > 0 && (all || this.isName(title));
-    return { named: new Set(names.map(({ row }) => row)), title: isOfFirst ? title : null };
+    const found = { named: new Set(names.map(({ row }) => row)), title: isOfFirst ? title : null };
+
+    const nearest = titles.find((one) => one.isOnly || this.isName(one.title))?.title ?? null;
+    const isUnsure = isBare ? all && !isAnySure && this.isOfOneCompany(nearest) : title === null;
+    const open = isUnsure
+      ? blocks.flatMap((one, i) => this.namesInDoubt(one, again[i] ?? new Set<string>()))
+      : [];
+    if (open.length === 0) return { ...found, open, ends: new Set() };
+
+    const whole = alone.filter(({ sort }) => this.isOfWhole(sort.text)).map(({ row }) => row);
+    const sure = isBare ? [] : [...found.named];
+    const { sections } = this.input;
+    if (sections === null || PARTIES.has(sections)) {
+      const named = new Set([...sure, ...whole, ...open.map(({ row }) => row)]);
+      return { named, title: isByDay ? null : nearest, open, ends: new Set() };
+    }
+    // What comes once and after them all is of the one they are parts of.
+    const last = Math.max(...open.map(({ row }) => row));
+    const after = could.flatMap(({ row }) => (row > last ? [row] : []));
+    return { named: new Set(sure), title: null, open, ends: new Set([...whole, ...after]) };
   }
 
-  /** The title that names the first group when the later ones have a name over each. */
-  private titleOver(could: readonly Named[]): Alone | null {
-    const { table } = this.input;
-    const { grid, top, headerTop, repeats } = table;
-    const labels = new Set(could.map(({ sort }) => headingKey(sort.line.label ?? '')));
+  /** The figures that rows under several names give, each with other amounts in some columns, or in none. */
+  private givenAgain(
+    { could, before }: CouldBeNames,
+    values: readonly ValueColumn[],
+  ): ReadonlySet<string> {
+    const amountsOf = (row: number): string =>
+      values.length === 0
+        ? `row ${row}`
+        : values.map(({ column }) => this.textOf(row, column.index)).join('|');
+    const first = new Map<string, string>();
+    const again = new Set<string>();
+    for (const figures of [before, ...could.map((one) => one.figures)])
+      for (const [key, row] of figures) {
+        const amounts = amountsOf(row);
+        if ((first.get(key) ?? amounts) !== amounts) again.add(key);
+        if (!first.has(key)) first.set(key, amounts);
+      }
+    return again;
+  }
+
+  /** The names that most of another one's figures stand under again, or two of them at least. */
+  private namesInDoubt({ could }: CouldBeNames, again: ReadonlySet<string>): Named[] {
+    return could.filter(({ sort, figures }) => {
+      if (this.isName(sort) || this.isOfWhole(sort.text)) return false;
+      const count = [...figures.keys()].filter((key) => again.has(key)).length;
+      return count > 1 || count * 2 > figures.size;
+    });
+  }
+
+  /** Whether a sheet is of the one company its title names, so that names on it can be parts of that. */
+  private isOfOneCompany(title: Alone | null): boolean {
+    if (title === null || titlesOf(this.input.table).some((text) => OF_MANY.test(text)))
+      return false;
+    const { names } = this.input;
+    return [title.text, title.line.whole].some(
+      (name) =>
+        names.has('company', name) ||
+        (isCompanyLike(name) && !isFundLike(name) && !isVehicleLike(name)),
+    );
+  }
+
+  /** The lines over the headings that can be a name, the nearest first. */
+  private titlesAbove(): { row: number; title: Alone; isOnly: boolean }[] {
+    const { grid, top, headerTop } = this.input.table;
+    const found: { row: number; title: Alone; isOnly: boolean }[] = [];
     for (let row = headerTop - 1; row >= top; row -= 1) {
       const filled = (grid.rows[row] ?? []).flatMap((cell, i) => (isFilled(cell) ? [i] : []));
       const [first, second] = filled;
@@ -864,16 +991,32 @@ class Finder {
       const isPair = filled.length === 2 && isLabel(this.textOf(row, first));
       const title = this.alone(row, first, isPair ? second : undefined);
       if (this.isNobody(title) || isNote(this.textOf(row, first))) continue;
-      if (!labels.has(headingKey(title.line.label ?? ''))) continue;
-      if (this.isName(title)) return title;
-      // A plain name is one only where every block has its own headings under its name.
-      const isBlock = could.every((one) => {
-        const next = [...repeats].find((at) => at > one.row);
-        return next !== undefined && next - one.row <= headerTop - row;
-      });
-      return isBlock && filled.length === 1 ? title : null;
+      found.push({ row, title, isOnly: isPair || filled.length === 1 });
     }
-    return null;
+    return found;
+  }
+
+  /**
+   * The title that names the first group when the later ones have a name over each: every block has
+   * its own headings under its name, or the title is surely a name and one of the others is too.
+   */
+  private titleOver(
+    could: readonly Named[],
+    titles: ReturnType<Finder['titlesAbove']>,
+    isAnySure: boolean,
+  ): Alone | null {
+    const { headerTop, repeats } = this.input.table;
+    const labels = new Set(could.map(({ sort }) => headingKey(sort.line.label ?? '')));
+    const own = titles.find(({ title }) => labels.has(headingKey(title.line.label ?? '')));
+    if (own === undefined) return null;
+    const { row, title, isOnly } = own;
+    const isName = this.isName(title);
+    if (isName && isAnySure) return title;
+    const isBlock = could.every((one) => {
+      const next = [...repeats].find((at) => at > one.row);
+      return next !== undefined && next - one.row <= headerTop - row;
+    });
+    return isBlock && (isName || isOnly) ? title : null;
   }
 
   /** Whether a line is surely the name of an investment, by its label, its form or the file. */
@@ -932,5 +1075,5 @@ class Finder {
 }
 
 /** Finds the rows of a sheet that give a figure each, or null when it is laid out another way. */
-export const figureRows = (input: FigureRowsInput): FigureRows | OnlyPlanned | null =>
+export const figureRows = (input: FigureRowsInput): FigureRows | NoneLeft | null =>
   new Finder(input).run();
