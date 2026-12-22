@@ -1,4 +1,5 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
+import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import { describesRow, headingUnder, knownHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
@@ -7,9 +8,9 @@ import { numberParts } from './values.js';
 
 /*
  * The table in a sheet (decision 0041, D7): which row holds the headings, whether they are two
- * rows deep, which columns there are and where the rows end. Titles, a logo, facts and blank
- * rows may stand above; a second table lower down is a table of its own; headings repeated on
- * each page are not. What a column or a row means is decided elsewhere.
+ * or three rows deep, which columns there are and where the rows end. Titles, a logo, facts and
+ * blank rows may stand above; a second table lower down is a table of its own; headings repeated
+ * on each page are not. What a column or a row means is decided elsewhere.
  */
 
 export interface TableColumn {
@@ -34,6 +35,8 @@ export interface GridTable {
   /** The first and the last row of the headings, zero-based. */
   headerTop: number;
   header: number;
+  /** A title that stands in the row of the dates or the groups, over the heading of the names. */
+  corner?: Place | undefined;
   columns: TableColumn[];
   /** One past the last row of its part of the sheet. */
   end: number;
@@ -61,6 +64,29 @@ export const cellAt = ({ origin }: GridTable, row: number, column: number): stri
   cellReference(origin?.cell(row, column) ?? { row, column });
 /** The row of the sheet a row of a table stands on, as the spreadsheet counts. */
 export const rowAt = ({ origin }: GridTable, row: number): number => (origin?.row(row) ?? row) + 1;
+
+export interface PlacedCell {
+  cell: BookCell;
+  at: string;
+}
+/** The cells of a row with something in them, and where they stand. */
+export const filledIn = ({ rows }: BookGrid, row: number): PlacedCell[] =>
+  (rows[row] ?? []).flatMap((cell, column) =>
+    isFilled(cell) ? [{ cell, at: cellReference({ row, column }) }] : [],
+  );
+/** The title in the corner of a table, over the heading of its names, or null. */
+export function cornerOf({ grid, corner }: GridTable): PlacedCell | null {
+  if (corner === undefined) return null;
+  const at = cellReference(corner);
+  return filledIn(grid, corner.row).find((placed) => placed.at === at) ?? null;
+}
+/** The titles over a table, row by row. */
+export function titlesOver(table: GridTable): PlacedCell[][] {
+  const rows: PlacedCell[][] = [];
+  for (let row = table.top; row < table.headerTop; row += 1) rows.push(filledIn(table.grid, row));
+  const corner = cornerOf(table);
+  return corner === null ? rows : [...rows, [corner]];
+}
 
 /** The merged ranges of a sheet by row: the text of a group stands in the first cell of one. */
 interface Range {
@@ -133,6 +159,8 @@ interface RowLook {
   score: number;
   /** The quarters or dates it names, each once. */
   periods: number;
+  /** The cells that name one. "Q1" to "Q4" come again under each year. */
+  dated: number;
   /** Cells that are a known word, a period or a unit. */
   understood: number;
 }
@@ -249,7 +277,8 @@ const saysOnlyHow = ({ heading, known }: HeadingCell): boolean =>
 const dayOf = ({ period, yearless }: Heading): string | null => period ?? yearless;
 
 function lookOf(cells: HeadingCell[]): RowLook {
-  const periods = new Set(cells.flatMap(({ heading }) => dayOf(heading) ?? [])).size;
+  const days = cells.flatMap(({ heading }) => dayOf(heading) ?? []);
+  const periods = new Set(days).size;
   let score = periods > 1 ? periods / 2 : 0;
   let understood = 0;
   for (const cell of cells) {
@@ -257,7 +286,7 @@ function lookOf(cells: HeadingCell[]): RowLook {
     else if (cell.known === 'loose') score += 0.6;
     if (cell.known !== null || dayOf(cell.heading) !== null || saysOnlyHow(cell)) understood += 1;
   }
-  return { cells, score, periods, understood };
+  return { cells, score, periods, dated: days.length, understood };
 }
 
 const knownIn = ({ cells }: RowLook): number => cells.filter(({ known }) => known !== null).length;
@@ -271,7 +300,7 @@ function isHeadings(look: RowLook): boolean {
   const enough =
     (known >= 2 && certain >= 1) ||
     (known >= 1 && look.periods >= 2) ||
-    (look.periods >= 2 && look.cells.length - look.periods <= 2);
+    (look.periods >= 2 && look.cells.length - look.dated <= 2);
   return enough && look.understood >= look.cells.length * 0.4;
 }
 
@@ -308,20 +337,26 @@ interface Header {
   columns: { column: number; heading: Heading; row: number }[];
   score: number;
   facts: boolean;
+  corner?: Place | undefined;
 }
+/** The headings under a row, by column: those of one row, or of two that are put together. */
+type Under = ReadonlyMap<number, Heading>;
+const underOf = ({ columns }: Header): Under =>
+  new Map(columns.map(({ column, heading }) => [column, heading]));
 
 /** Words that want another after them: "Date of", "% of", "Gain /", and a percent sign alone. */
 const HANGING =
   /(?:\b(?:of|of the|in|to|at|for|per|by|on|from|and|with|vs\.?)|[&/,-])\s*$|^\s*%\s*$/i;
-/** Whether a row is the first line of headings written on two: a word over a column is left hanging. */
-const isFirstLine = (sheet: Sheet, upper: number): boolean =>
-  sheet
-    .filled(upper)
-    .some(
-      (column) =>
-        HANGING.test(sheet.row(upper)[column]?.text ?? '') &&
-        isFilled(sheet.row(upper + 1)[column]),
-    );
+/**
+ * Whether a row is the first line of headings written on several: a word over a column is left
+ * hanging, and the day beside it is not what it waits for, as it is in "As of | Sep 30, 2026".
+ */
+const isFirstLine = (sheet: Sheet, upper: number, under: Under): boolean =>
+  sheet.filled(upper).some((column) => {
+    const [text = '', beside = ''] = [column, column + 1].map((at) => sheet.row(upper)[at]?.text);
+    const isLabel = sheet.read(text).known !== null && dayOf(sheet.read(beside).heading) !== null;
+    return under.has(column) && HANGING.test(text) && !isLabel;
+  });
 
 /** A text of the upper row and the columns it can stand for. */
 interface Over {
@@ -343,28 +378,28 @@ interface Over {
  * their group; and where some headings stand in the upper row, over nothing, one in the lower row
  * would stand there too if it were in no group.
  */
-function spread(sheet: Sheet, upper: number, lower: number, last: number): string[] {
-  const [above, own] = [sheet.row(upper), sheet.row(lower)];
+function spread(sheet: Sheet, upper: number, under: Under, last: number): string[] {
+  const above = sheet.row(upper);
   const tops = sheet.filled(upper);
-  const after = sheet
-    .filled(lower)
-    .filter((column) => column > (tops[0] ?? last) && !isFilled(above[column])).length;
-  const firstLine = isFirstLine(sheet, upper);
+  const after = [...under.keys()].filter(
+    (column) => column > (tops[0] ?? last) && !isFilled(above[column]),
+  ).length;
+  const firstLine = isFirstLine(sheet, upper, under);
   const isTime = (column: number): boolean => {
     const { heading } = sheet.read(above[column]?.text ?? '');
     return dayOf(heading) !== null || heading.flags.size > 0;
   };
   const times = tops.filter(isTime);
-  const hasSingles = tops.some((column) => !isFilled(own[column]));
+  const hasSingles = tops.some((column) => !under.has(column));
   const lead = times.some((column) => rangeOver(sheet, upper, column) !== undefined)
     ? 0
-    : leadOf(sheet, upper, lower, times);
+    : leadOf(above, under, times);
   const starts = new Map(
     tops.map((column): [number, Over] => {
       const range = rangeOver(sheet, upper, column);
       const [isMerged, isOfTime] = [range !== undefined, times.includes(column)];
       const isGroup =
-        (isOfTime && (firstLine || times.length > 1)) || (hasSingles && isFilled(own[column]));
+        (isOfTime && (firstLine || times.length > 1)) || (hasSingles && under.has(column));
       const until = range?.right ?? (firstLine && !isOfTime ? column : last);
       const text = above[column]?.text ?? '';
       return [
@@ -381,12 +416,14 @@ function spread(sheet: Sheet, upper: number, lower: number, last: number): strin
   const texts = over.map((found, column) => {
     if (found === undefined || column > found.until) return '';
     if (column === found.column || found.isMerged) return found.text;
-    const { heading, known } = sheet.read(own[column]?.text ?? '');
+    const heading = under.get(column);
+    if (heading === undefined) return found.text;
     if (found.isTime && describesRow(heading)) return '';
-    return found.isGroup || after >= tops.length || known !== 'certain' ? found.text : '';
+    const isSure = !found.isGroup && after < tops.length && knownHeading(heading) === 'certain';
+    return isSure ? '' : found.text;
   });
   // A year stands over the quarters after it only while they run on: "2025" over "Q4 | Q1" does not.
-  if (yearsRunOn(sheet, lower, texts)) return texts;
+  if (yearsRunOn(sheet, under, over, texts)) return texts;
   return texts.map((text, column) => {
     const found = over[column];
     const isOwn = found === undefined || found.isMerged || found.column === column;
@@ -401,56 +438,126 @@ const rangeOver = (sheet: Sheet, row: number, column: number): Range | undefined
  * How many columns before a date its group begins: a date typed over the middle or the end of its
  * group leaves headings before it that come back before the next date.
  */
-function leadOf(sheet: Sheet, upper: number, lower: number, times: readonly number[]): number {
+function leadOf(above: readonly BookCell[], under: Under, times: readonly number[]): number {
   const [first, second] = times;
   if (first === undefined || second === undefined) return 0;
-  const [above, own] = [sheet.row(upper), sheet.row(lower)];
-  const keyOf = (column: number): string => sheet.read(own[column]?.text ?? '').heading.key;
   const between = new Set<string>();
-  for (let column = first + 1; column < second; column += 1) between.add(keyOf(column));
+  for (let column = first + 1; column < second; column += 1)
+    between.add(under.get(column)?.key ?? '');
   let lead = 0;
   for (let column = first - 1; column >= 0; column -= 1) {
-    if (isFilled(above[column]) || !isFilled(own[column]) || !between.has(keyOf(column))) break;
+    const heading = under.get(column);
+    if (isFilled(above[column]) || heading === undefined || !between.has(heading.key)) break;
     lead += 1;
   }
   return lead;
 }
 
-/** Whether the quarters of a row run on in one order in the years given over them. */
-function yearsRunOn(sheet: Sheet, lower: number, over: readonly string[]): boolean {
-  const days = over.flatMap((text, column) => {
+/**
+ * Whether the quarters of a row run on in one order in the years given over them. They start
+ * again where the year of the first is written again, as it is under "Cost" and "Fair value",
+ * and where another group begins between the two, as "Budget" does after "Actual".
+ */
+function yearsRunOn(
+  sheet: Sheet,
+  under: Under,
+  over: readonly (Over | undefined)[],
+  texts: readonly string[],
+): boolean {
+  const days = texts.flatMap((text, column) => {
     const { isYear: ofAYear, period } = sheet.read(text).heading;
-    const { yearless } = sheet.read(sheet.row(lower)[column]?.text ?? '').heading;
-    return ofAYear && period !== null && yearless !== null
-      ? `${period.slice(0, 4)}-${yearless}`
-      : [];
+    const { yearless = null, groups = [] } = under.get(column) ?? {};
+    if (!ofAYear || period === null || yearless === null) return [];
+    const isWritten = over[column]?.column === column;
+    return [{ day: `${period.slice(0, 4)}-${yearless}`, isWritten, group: groups.join() }];
   });
   const goes = (isNext: (day: string, before: string) => boolean): boolean =>
-    days.every((day, i) => isNext(day, days[i - 1] ?? day));
+    days.every(({ day, isWritten, group }, i) => {
+      const before = days[i - 1];
+      const isAgain = day === days[0]?.day && (isWritten || group !== before?.group);
+      return isAgain || isNext(day, before?.day ?? day);
+    });
   return goes((day, before) => day >= before) || goes((day, before) => day <= before);
 }
 
-const lastColumn = (sheet: Sheet, ...rows: number[]): number =>
-  Math.max(0, ...rows.map((row) => sheet.filled(row).at(-1) ?? 0));
+/** Whether a text over the heading of the names is a title of the sheet: a name, and no word of the heading. */
+function isTitle(sheet: Sheet, text: string, { text: under }: Heading): boolean {
+  if (![isVehicleLike, isCompanyLike, isFundLike].some((isLike) => isLike(text))) return false;
+  return sheet.read(text).known === null && sheet.read(`${text} ${under}`).known === null;
+}
+
+/** A row put over the headings under it, each of its words over the columns it stands for. */
+function joined(sheet: Sheet, upper: number, lower: Header): Header {
+  const above = sheet.row(upper);
+  const own = new Map(lower.columns.map((one) => [one.column, one]));
+  const last = Math.max(sheet.filled(upper).at(-1) ?? 0, lower.columns.at(-1)?.column ?? 0);
+  const groups = spread(sheet, upper, underOf(lower), last);
+  const columns: Header['columns'] = [];
+  let { corner } = lower;
+  for (let column = 0; column <= last; column += 1) {
+    const below = own.get(column);
+    // A group runs on over a column only where that column has a heading of its own.
+    const isOver = below !== undefined || isFilled(above[column]);
+    const group = isOver ? (groups[column] ?? '') : '';
+    if (below === undefined) {
+      if (group !== '') columns.push({ column, heading: sheet.read(group).heading, row: upper });
+    } else if (columns.length === 0 && isTitle(sheet, group, below.heading)) {
+      corner = { row: upper, column };
+      columns.push(below);
+    } else columns.push({ ...below, heading: headingUnder(group, below.heading) });
+  }
+  const cells = columns.map(({ column, heading }) => {
+    const known = knownHeading(heading);
+    return { column, heading, known };
+  });
+  const { bottom } = lower;
+  return { top: upper, bottom, columns, score: lookOf(cells).score, facts: false, corner };
+}
 
 /** The two rows as one row of headings, the upper one spread over the columns it stands for. */
-function paired(sheet: Sheet, upper: number, lower: number): Header {
-  const last = lastColumn(sheet, upper, lower);
-  const groups = spread(sheet, upper, lower, last);
-  const columns: Header['columns'] = [];
-  const cells: HeadingCell[] = [];
-  for (let column = 0; column <= last; column += 1) {
-    const [above, own] = [sheet.row(upper)[column], sheet.row(lower)[column]];
-    // A group runs on over a column only where that column has a heading of its own.
-    const group = isFilled(own) || isFilled(above) ? (groups[column] ?? '') : '';
-    const text = isFilled(own) ? own.text : '';
-    if (group === '' && text === '') continue;
-    const heading = headingUnder(group, text);
-    columns.push({ column, heading, row: isFilled(own) ? lower : upper });
-    cells.push({ column, heading, known: knownHeading(heading) });
-  }
-  return { top: upper, bottom: lower, columns, score: lookOf(cells).score, facts: false };
+const paired = (sheet: Sheet, upper: number, lower: number): Header =>
+  joined(sheet, upper, plainHeader(sheet, lower));
+
+/**
+ * Whether the row over headings two rows deep groups their columns once more: years over the
+ * quarters, "Budget" over the years, or a word for each of several groups that have the same
+ * headings or nothing but dates under it. A title with a remark beside it does none of these.
+ */
+function groupsAgain(sheet: Sheet, upper: number, header: Header): boolean {
+  const look = sheet.look(upper);
+  if (look === null || isFacts(look, sheet.row(upper))) return false;
+  const under = underOf(header);
+  if (isFirstLine(sheet, upper, under)) return true;
+  const [first] = header.columns;
+  const isOverNames = ({ column }: HeadingCell): boolean =>
+    column === first?.column && first.heading.core !== '';
+  const groups = look.cells.filter((cell) => under.has(cell.column) && !isOverNames(cell));
+  if (groups.length < (look.cells.some(isOverNames) ? 2 : 1)) return false;
+  const headings = groups.map(({ column }) => sheet.read(sheet.row(upper)[column]?.text ?? ''));
+  const isAlone = groups.length < 2;
+  const own = header.columns.map(({ heading }) => heading);
+  if (
+    headings.some(({ heading }) => heading.isYear) &&
+    own.some(({ yearless }) => yearless !== null)
+  )
+    return true;
+  if (headings.some(({ heading: { flags, core } }) => flags.size > 0 && (!isAlone || core === '')))
+    return true;
+  if (isAlone) return false;
+  if (new Set(own.map(({ key }) => key)).size < own.length) return true;
+  // "Cost" and "Fair value" over dates say what the figures under the dates are.
+  const from = groups[0]?.column ?? 0;
+  return (
+    headings.every(({ known }) => known !== null) &&
+    header.columns.every(({ column, heading }) => column < from || knownHeading(heading) === null)
+  );
 }
+
+/** Headings two rows deep, with the row over them where that groups their columns. */
+const withRowAbove = (sheet: Sheet, header: Header): Header =>
+  header.top > 0 && header.top < header.bottom && groupsAgain(sheet, header.top - 1, header)
+    ? joined(sheet, header.top - 1, header)
+    : header;
 
 /** Whether two rows give a date between them: years over quarters, or days over their years. */
 function areOneDate({ cells: upper }: RowLook, { cells: lower }: RowLook): boolean {
@@ -483,7 +590,7 @@ function groupsColumns(sheet: Sheet, upper: number, own: RowLook, single: Header
       return only.heading.isYear && own.cells[0]?.heading.yearless !== null;
     return only.known !== null || dayOf(only.heading) !== null || only.heading.flags.size > 0;
   }
-  if (isFirstLine(sheet, upper)) return true;
+  if (isFirstLine(sheet, upper, underOf(single))) return true;
   // A title with its date beside it names one period and groups nothing, unless it is the year of
   // the quarters and the word beside it heads the column of the names.
   const isOverNames = look.cells.every(
@@ -544,17 +651,18 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
     facts: isFacts(look, sheet.row(row)),
   };
   if (single.facts) return single;
-  let header = single;
-  if (row > 0 && groupsColumns(sheet, row - 1, look, single)) header = paired(sheet, row - 1, row);
+  let two = single;
+  if (row > 0 && groupsColumns(sheet, row - 1, look, single)) two = paired(sheet, row - 1, row);
+  const header = withRowAbove(sheet, two);
   const below = sheet.look(row + 1);
   if (below === null || isFacts(below, sheet.row(row + 1)) || yearsAreAmounts(below, single))
     return header;
-  if (areOneDate(look, below)) return paired(sheet, row, row + 1);
+  if (areOneDate(look, below)) return withRowAbove(sheet, paired(sheet, row, row + 1));
   if (below.cells.every(saysOnlyHow)) return withRowBelow(sheet, header, row + 1);
   const stacked = paired(sheet, row, row + 1);
   // Two rows of words are one heading only when together they say more than either does alone.
-  const better = stacked.score > header.score && stacked.score > below.score;
-  return better && isHeadings(below) ? stacked : header;
+  const better = stacked.score > two.score && stacked.score > below.score;
+  return better && isHeadings(below) ? withRowAbove(sheet, stacked) : header;
 }
 
 /** A header with a row of units under it: "($000s)" on a line of its own. */
@@ -608,7 +716,8 @@ function headersOf(sheet: Sheet): Header[] {
     const header = headerAt(sheet, row, look);
     if (last !== undefined && header.top <= last.bottom) {
       // The same rows seen again from the row below: the fuller reading stays.
-      if (header.score > last.score) found[found.length - 1] = header;
+      const isDeeper = header.top <= last.top && header.bottom - header.top > 1;
+      if (isDeeper || header.score > last.score) found[found.length - 1] = header;
     } else found.push(header);
     row = Math.max(row, header.bottom);
   }
@@ -731,6 +840,7 @@ function tableOf(
     top,
     headerTop: header.top,
     header: header.bottom,
+    corner: header.corner,
     columns: columnsOf(sheet, header, end),
     end,
     repeats,
@@ -764,9 +874,11 @@ export function tablesOf(grid: BookGrid): GridTable[] {
 
 /** One row as headings, whatever its cells look like. */
 function plainHeader(sheet: Sheet, row: number): Header {
-  const columns = sheet
-    .filled(row)
-    .map((column) => ({ column, heading: readHeading(sheet.row(row)[column]?.text ?? ''), row }));
+  const columns = sheet.filled(row).map((column) => ({
+    column,
+    heading: sheet.read(sheet.row(row)[column]?.text ?? '').heading,
+    row,
+  }));
   return { top: row, bottom: row, columns, score: 0, facts: false };
 }
 
@@ -804,8 +916,8 @@ export function tableUnder(grid: BookGrid, row: number, top: number, end: number
   const look = sheet.look(row);
   const plain = plainHeader(sheet, row);
   const found = look === null ? plain : headerAt(sheet, row, look);
-  // Whatever is found around it, the row the person named is where the headings end.
-  const header = found.bottom === row || found.top === row ? found : plain;
+  // Whatever is found around it, the row the person named is one of the headings.
+  const header = found.top <= row && row <= found.bottom ? found : plain;
   return tableOf(
     sheet,
     header,

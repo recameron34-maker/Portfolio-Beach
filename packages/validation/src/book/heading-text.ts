@@ -34,6 +34,8 @@ export interface Heading {
   flags: ReadonlySet<HeadingFlag>;
   /** Of a heading two rows deep: what it is without the words above it, tried when the whole is not known. */
   or?: readonly string[];
+  /** The words of the rows over it, from the top, where they group columns. */
+  groups?: readonly string[];
 }
 
 interface Beside {

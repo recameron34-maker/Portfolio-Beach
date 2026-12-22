@@ -1,6 +1,5 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { cellReference } from '@pb/xlsx';
 import { isFundLike, isVehicleLike } from './contents.js';
 import { currencyNamed } from './currencies.js';
 import {
@@ -19,7 +18,8 @@ import type { DateAmong, DayNamed, Heading } from './headings.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import { bookField } from './kinds.js';
 import type { BookCell } from './reading.js';
-import type { GridTable } from './table.js';
+import { filledIn, titlesOver } from './table.js';
+import type { GridTable, PlacedCell } from './table.js';
 import { dayOfNoYear, isGap, lastTime } from './values.js';
 import type { Unit } from './values.js';
 
@@ -155,21 +155,20 @@ function pairInside(text: string): { label: string; value: string } | null {
   return isLabel(label) ? { label, value } : null;
 }
 
-/** The rows outside a table that hold what is said of it, zero-based. */
+/** The rows outside a table that hold what is said of it: its titles, and the notes under it. */
 function rowsAround(
-  { grid, top, headerTop, header, end }: GridTable,
+  table: GridTable,
   titleRows: number,
-): number[][] {
-  const range = (from: number, to: number): number[] =>
-    Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
-  const filled = (row: number): number =>
-    (grid.rows[row] ?? []).filter(({ kind }) => kind !== 'empty').length;
+): { titles: PlacedCell[][]; notes: PlacedCell[][] } {
+  const { grid, top, header, end } = table;
+  const range = (from: number, to: number): PlacedCell[][] =>
+    Array.from({ length: Math.max(0, to - from) }, (_, i) => filledIn(grid, from + i));
   // Notes stand under the last row that holds more than one cell.
   let last = end;
-  while (last > header + 1 && filled(last - 1) < 2) last -= 1;
+  while (last > header + 1 && filledIn(grid, last - 1).length < 2) last -= 1;
   // What stands over the first table of a sheet is said of the whole of it.
   const above = range(0, Math.min(titleRows, top));
-  return [range(top, headerTop), above, range(last, end)];
+  return { titles: [...titlesOver(table), ...above], notes: range(last, end) };
 }
 
 /** The text around a table: labels with their values, and lines. */
@@ -180,15 +179,10 @@ function readAround(
 ): { pairs: Pair[]; lines: Line[] } {
   const pairs: Pair[] = [];
   const lines: Line[] = [];
-  const [own = [], above = [], below = []] = rowsAround(table, titleRows);
-  const titles = [...own, ...above];
-  for (const row of [...titles, ...below]) {
+  const { titles, notes } = rowsAround(table, titleRows);
+  for (const row of [...titles, ...notes]) {
     const where = titles.includes(row) ? 'title' : 'note';
-    const cells = (table.grid.rows[row] ?? []).flatMap((cell, column) =>
-      cell.kind === 'empty' || cell.kind === 'error'
-        ? []
-        : [{ cell, at: cellReference({ row, column }) }],
-    );
+    const cells = row.filter(({ cell }) => cell.kind !== 'error');
     for (let i = 0; i < cells.length; i += 1) {
       const { cell, at } = cells[i] ?? { cell: asText(''), at: '' };
       const from = where === 'title' ? `the title in ${at}` : `the note in ${at}`;
@@ -224,13 +218,10 @@ export function tabAndFile(
 }
 
 /** The lines of text over a table, for telling what it holds. */
-export function titlesOf(table: GridTable): string[] {
-  const titles: string[] = [];
-  for (let row = table.top; row < table.headerTop; row += 1)
-    for (const { kind, text } of table.grid.rows[row] ?? [])
-      if (kind === 'text') titles.push(text.trim());
-  return titles;
-}
+export const titlesOf = (table: GridTable): string[] =>
+  titlesOver(table)
+    .flat()
+    .flatMap(({ cell: { kind, text } }) => (kind === 'text' ? [text.trim()] : []));
 
 /* ---- Units and currencies ---- */
 

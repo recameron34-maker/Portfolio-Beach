@@ -359,11 +359,10 @@ export function describesRow(heading: Heading): boolean {
   );
 }
 
-/** A heading two rows deep: the words of a merged group over the words of its column. */
-export function headingUnder(group: string, own: string): Heading {
-  if (group.trim() === '') return readHeading(own);
-  if (own.trim() === '') return readHeading(group);
-  const [over, under] = [readHeading(group), readHeading(own)];
+/** A heading two rows deep, or three: the words of a group over the heading of its column. */
+export function headingUnder(group: string, under: Heading): Heading {
+  if (group.trim() === '') return under;
+  const over = readHeading(group);
   const whole = readHeading(`${over.text} ${under.text}`);
   // A quarter under a day is of the year of that day, and neither of the two is a word of it.
   const isInside = under.yearless !== null && over.period !== null;
@@ -374,7 +373,8 @@ export function headingUnder(group: string, own: string): Heading {
     unit: under.unit ?? over.unit,
     currency: under.currency ?? over.currency,
     flags: new Set([...over.flags, ...under.flags]),
-    or: under.core === '' ? [over.core] : [under.core],
+    or: under.core === '' ? [over.core] : [under.core, ...(under.or ?? [])],
+    groups: [over.text, ...(under.groups ?? [])],
   };
 }
 

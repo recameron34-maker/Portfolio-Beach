@@ -44,7 +44,7 @@ import { DAY_OF, IDENTITY } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { trustOf } from './sheet-facts.js';
-import { IN_THE_HEADINGS, cellAt, rowAt } from './table.js';
+import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
@@ -154,8 +154,17 @@ function unsavedIn({ grid, top, end, origin }: GridTable): BookFinding[] {
   return [say('formulas_unsaved', 'warning', message)];
 }
 
+/** The title in the corner of a table: its row is one of headings, so nothing else says what became of it. */
+function titleInCorner(table: GridTable): BookFinding[] {
+  const corner = cornerOf(table);
+  if (corner === null) return [];
+  const message = `"${corner.cell.text}" is taken for a title of the sheet, and not for a part of the heading under it.`;
+  return [say('title_in_corner', 'note', message, null, corner.at)];
+}
+
 /** What is true of the cells of a table whether they are read or not. */
 export const tableNotes = (table: GridTable): BookFinding[] => [
+  ...titleInCorner(table),
   ...hiddenIn(table),
   ...unsavedIn(table),
 ];
