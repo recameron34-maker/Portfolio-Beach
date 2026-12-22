@@ -15,7 +15,10 @@ import type { Name } from './vocabulary.js';
 export type Scope = 'ours' | 'fund' | 'partners' | 'gp';
 
 export interface Heading {
+  /** All that stands over the column. */
   text: string;
+  /** Of that, the words its name is read from. */
+  named: string;
   when: When | null;
   prior: 'period' | 'year' | null;
   asOf: IsoDate | null;
@@ -40,6 +43,7 @@ export type Fees = 'net' | 'gross';
 
 export const NO_HEADING: Heading = {
   text: '',
+  named: '',
   when: null,
   prior: null,
   asOf: null,
@@ -181,7 +185,13 @@ function basisIn(text: string): { rest: string; basis: Basis | null } {
 
 const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
 
+/** "+13.4% YoY", "19.6% margin", "vs. 3.1x at close": words on the figure above them. "100% basis" is none. */
+const REMARK =
+  /^(?:(?:vs\.?|versus|up|down|from|against|of) )?(?:[~+\-\u2212(]{0,2}(?!100%)\d[\d.,]*(?:%|x\b)|\+[$\u20ac\u00a3]?\d[\d.,]*)\)? ?[^\s)]/i;
+export const isRemark = (text: string): boolean => REMARK.test(text);
+
 export function readHeading(text: string, label: LabelReader): Heading {
+  if (isRemark(text)) return { ...NO_HEADING, text };
   const whole = readWords(text, label);
   if (whole.name !== null) return whole;
   const { rest, basis } = basisIn(text);
@@ -298,10 +308,10 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
     return richer && !lost(first, lower.heading, joined) ? joined : null;
   }
   const same = above.some((kind) => under.includes(kind));
-  return same && both.length > 0 ? joined : null;
+  return same && both.length > 0 && !lost(first, lower.heading, joined) ? joined : null;
 }
 
-/** Whether joining a heading to words that mean nothing took away what it said. */
+/** Whether joining two headings took away what one of them said. */
 function lost(first: Heading, second: Heading, joined: Heading): boolean {
   return [first, second].some(
     (heading) =>
@@ -339,6 +349,7 @@ export function headingsOver(
     heading.year = time?.asOf === null || time === null ? (year?.year ?? null) : null;
     heading.scope = of('scope')?.scope ?? null;
     heading.name = of('name')?.name ?? null;
+    heading.named = of('name')?.text ?? '';
     heading.note = of('note')?.note ?? null;
     heading.percent = of('percent') !== null;
     heading.total = of('total') !== null;

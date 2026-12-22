@@ -247,7 +247,7 @@ function namedIn({ facts }: Sheet, concepts: ReadonlySet<Concept>): string[] {
   const seen = new Map<Concept, string>();
   for (const { name, value, label, heading, across } of facts)
     if (value !== null && concepts.has(name.concept) && !seen.has(name.concept))
-      seen.set(name.concept, across ? heading.text : label.text);
+      seen.set(name.concept, across ? heading.named : label.text);
   return [...seen.values()];
 }
 

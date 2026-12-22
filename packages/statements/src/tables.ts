@@ -1,10 +1,20 @@
 import type { IsoDate } from '@pb/calc';
 import type { Amount } from './amounts.js';
 import { saysWhere } from './bank.js';
+import { withoutCharts } from './charts.js';
+import { withoutComments } from './comments.js';
 import { datesIn, withoutDates } from './dates.js';
-import { feesOf, headingsOver, kindsOf, overlap, readHeading, scopeOf } from './headings.js';
+import {
+  feesOf,
+  headingsOver,
+  isRemark,
+  kindsOf,
+  overlap,
+  readHeading,
+  scopeOf,
+} from './headings.js';
 import type { Fees, Heading, Place, Scope } from './headings.js';
-import { carriesFigures } from './lines.js';
+import { carriesFigures, isProse } from './lines.js';
 import type { LabelReader, Piece, ReadLine } from './lines.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
@@ -83,7 +93,9 @@ export function tablesOf(lines: readonly ReadLine[], label: LabelReader): Table[
     else page.push(line);
   }
   return [...pages.values()].flatMap((page) =>
-    streamsOf(page, label).flatMap((stream) => tablesIn(stream, label)),
+    streamsOf(withoutCharts(withoutComments(page, label), label), label).flatMap((stream) =>
+      tablesIn(stream, label),
+    ),
   );
 }
 
@@ -181,7 +193,7 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
   let done = -1;
   const close = (): void => {
     if (open === null) return;
-    tables.push(tableOf(stream, open, done, label));
+    tables.push(tableOf(...ownPart(stream, open, done, label), label));
     done = open.last;
     open = null;
   };
@@ -266,6 +278,34 @@ const standsOver = (piece: Piece, region: Region): boolean => {
   );
 };
 
+/** Whether some words start left of where a table ends: a title and a label do. */
+const startsIn = (piece: Piece, { right }: Region): boolean => piece.left < right + REGION_SLACK;
+
+/**
+ * The lines since the table before with only what can be this table's own on them, and so without
+ * the words that start right of where its columns end. The line below it is kept, for a name under
+ * a card.
+ */
+function ownPart(
+  stream: readonly ReadLine[],
+  stretch: Stretch,
+  done: number,
+  label: LabelReader,
+): [ReadLine[], Stretch] {
+  const region = regionOf(stretch.columns);
+  const lines = stream.slice(done + 1, stretch.last + 2).flatMap((line, index) => {
+    // Beside a row and among the headings words may stand in a column right of the figures.
+    const all = line.figures || done + 1 + index < stretch.first;
+    const pieces = all ? line.pieces : line.pieces.filter((piece) => startsIn(piece, region));
+    if (pieces.length === 0) return [];
+    const prose =
+      line.prose && pieces.some((piece) => startsIn(piece, region) && isProse(piece.text, label));
+    return [{ ...line, pieces, prose }];
+  });
+  const at = (index: number): number => lines.findIndex((line) => line.at === stream[index]?.at);
+  return [lines, { ...stretch, first: at(stretch.first), last: at(stretch.last) }];
+}
+
 /** Words that have a date or a year for their answer: "Vintage 2021" is no heading of a column. */
 const ASKS_A_DATE =
   /:$|\b(?:date|as of|as at|period|vintage|year|inception|clos(?:e|ing)|due|dated|formed|formation|since|term|matur|expir)/i;
@@ -286,18 +326,14 @@ function isHeadingLine(line: ReadLine, region: Region, label: LabelReader): bool
 const HEADING_LINES = 6;
 const LINES_BETWEEN = 3;
 
-function tableOf(
-  stream: readonly ReadLine[],
-  stretch: Stretch,
-  done: number,
-  label: LabelReader,
-): Table {
+function tableOf(stream: readonly ReadLine[], stretch: Stretch, label: LabelReader): Table {
   const region = regionOf(stretch.columns);
   const over: number[] = [];
   let apart = 0;
-  for (let index = stretch.first - 1; index > done && over.length < HEADING_LINES; index -= 1) {
+  for (let index = stretch.first - 1; index >= 0 && over.length < HEADING_LINES; index -= 1) {
     const line = at(stream, index);
-    if (line.prose) break;
+    // Remarks belong to the figures above them, and so does all that stands higher.
+    if (line.prose || line.pieces.every((piece) => isRemark(piece.text))) break;
     if (
       line.pieces.every((piece) => standsOver(piece, region)) ||
       isHeadingLine(line, region, label)
@@ -314,13 +350,13 @@ function tableOf(
   let headings = headingsOver(over.map(placed), stretch.columns, label);
   if (headings.every((heading) => heading.name === null))
     headings = namesBelow(stream, stretch, headings, label);
-  const top = Math.max(done + 1, (over[0] ?? stretch.first - LINES_BETWEEN) - 2, 0);
+  const top = Math.max((over[0] ?? stretch.first - LINES_BETWEEN) - 2, 0);
   const words: Loose[] = [];
   for (let index = top; index < stretch.first; index += 1) {
     const line = at(stream, index);
-    const beside = over.includes(index)
-      ? line.pieces.filter((piece) => !standsOver(piece, region))
-      : line.pieces;
+    const beside = line.pieces.filter(
+      (piece) => startsIn(piece, region) && !(over.includes(index) && standsOver(piece, region)),
+    );
     if (!line.prose && beside.length > 0 && !answers(beside))
       words.push(looseOf(line, index, beside));
   }
@@ -347,7 +383,11 @@ function namesBelow(
     stretch.first === stretch.last && line.pieces.every((piece) => piece.amount !== null);
   if (!alone || below === undefined || below.figures || below.prose) return headings;
   const under = headingsOver([below.pieces], stretch.columns, label);
-  return headings.map((heading, index) => ({ ...heading, name: under[index]?.name ?? null }));
+  return headings.map((heading, index) => ({
+    ...heading,
+    name: under[index]?.name ?? null,
+    named: under[index]?.named ?? '',
+  }));
 }
 
 // The rows.
@@ -543,7 +583,7 @@ function groupsOf(line: ReadLine, label: LabelReader): { words: Piece[]; figures
   for (const piece of line.pieces) {
     const last = groups[groups.length - 1];
     if (piece.amount === null) words.push(piece);
-    else if (last !== undefined && isRemark(textOf(words), label)) {
+    else if (last !== undefined && isAside(textOf(words), label)) {
       last.figures.push(piece);
       words = [];
     } else {
@@ -564,7 +604,7 @@ function recallOn({ pieces }: ReadLine, heads: readonly Piece[]): Label['recall'
 }
 
 /** Words between two figures of one row. A number behind "Account number" is not of the row before it. */
-const isRemark = (words: string, label: LabelReader): boolean =>
+const isAside = (words: string, label: LabelReader): boolean =>
   words === '' || (label(words).name === null && !saysWhere(words));
 
 const textOf = (pieces: readonly { text: string }[]): string =>

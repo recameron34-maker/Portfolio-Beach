@@ -152,7 +152,7 @@ function partsOf(facts: readonly Fact[], adds: Adds): string {
 }
 /** A line's own words, without the colon they may end in. */
 export const nameOn = ({ label, heading, across }: Fact): string => {
-  const text = (across ? heading.text : label.text).trim();
+  const text = (across ? heading.named : label.text).trim();
   return text.endsWith(':') ? text.slice(0, -1).trim() : text;
 };
 

@@ -50,6 +50,36 @@ describe('a quarterly report on a company', () => {
     });
   });
 
+  it('reads a slide with cards, a chart and comments beside its tables', async () => {
+    expect(await told(REPORTS.companyDeck())).toEqual({
+      kind: 'company_report in USD: Q2 2026 Quarterly Report to Investors | LTM Revenue | LTM Adj. EBITDA | Employees',
+      names: [`company ?= Trial Cedar Holdings, Inc., p1 "Trial Cedar Holdings, Inc.". ${HEAD}`],
+      figures: [
+        'period_end = 2026-06-30 DATE, p2 "As of June 30, 2026"',
+        'revenue_ltm = 187.4 USD_M, p1 "Revenue 42.6 47.0 48.2 165.3 187.4"',
+        'ebitda_ltm = 36.8 USD_M, p1 "Adj. EBITDA 8.1 9.3 9.6 31.2 36.8"',
+        'revenue_ltm_prior_year = 165.3 USD_M, p1 "Revenue 42.6 47.0 48.2 165.3"',
+        'ebitda_ltm_prior_year = 31.2 USD_M, p1 "Adj. EBITDA 8.1 9.3 9.6 31.2"',
+        'enterprise_value = 404.8 USD_M, p2 "Enterprise value 388.3 404.8"',
+        'net_debt = 91.5 USD_M, p1 "Net debt 96.3 94.0 91.5"',
+        'cash = 12.5 USD_M, p1 "Cash and equivalents 9.7 11.0 12.5"',
+        'total_equity = 313.3 USD_M, p2 "Equity value 295.4 313.3"',
+        'gross_debt = 104.0 USD_M, p1 "Total debt 106.0 105.0 104.0"',
+        'capex_ltm = 5.2 USD_M, p1 "Capital expenditures 1.1 1.3 1.4 4.4 5.2"',
+        'sponsor_ownership_pct = 0.625 PCT, p2 "Fund ownership 62.5% 62.5%"',
+        'fund_fair_value = 195.8 USD_M, p2 "Fund fair value 184.6 195.8"',
+        'fund_cost = 120.0 USD_M, p2 "Fund cost 120.0 120.0"',
+        'headcount = 1240 COUNT, p1 "1,240"',
+      ],
+      missing: '',
+      checks: [
+        'yes Debt less cash: 104.0 of debt - 12.5 of cash = 91.5, as the net debt says (in millions).',
+        'yes Enterprise value less net debt: 404.8 of enterprise value - 91.5 of net debt = 313.3, as the total equity says (in millions).',
+      ],
+      notes: [],
+    });
+  });
+
   it('leaves twelve months a gap when the paper has the quarter only', async () => {
     expect(await told(REPORTS.companyQuarter())).toEqual({
       kind: 'company_report in USD: Q2 2026 Operating Review | Net sales | EBITDA | Capital expenditures',

@@ -264,6 +264,80 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('reads on past comments that stand beside its rows', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('', 'Jun-25', 'Jun-26', 'Commentary');
+        p.rowAt([left(40), right(200), right(260)], ['Contributions', '97', '125'], { leading: 7 });
+        p.text('The fund called capital twice in the year for its new companies.', {
+          x: 300,
+          leading: 8,
+        });
+        p.row('Distributions', '60', '40', 'Nothing was paid out in the first quarter');
+        p.row('Ending balance', '137', '185');
+      },
+      { stops: [left(40), right(200), right(260), left(300)], size: 8 },
+    );
+    expect(read).toEqual([
+      'contributions: 97 [2025-06-30] | 125 [2026-06-30]',
+      'distributions: 60 [2025-06-30] | 40 [2026-06-30]',
+      'balance, closing: 137 [2025-06-30] | 185 [2026-06-30]',
+    ]);
+  });
+
+  it('leaves the numbers of a chart beside the table out of its rows', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([left(40), left(330)], ['Account summary', 'Balance by quarter']);
+        p.row('', 'Q2 2025', 'Q2 2026');
+        for (const [bar, x] of [
+          ['185', 500],
+          ['170', 460],
+          ['150', 380],
+          ['0', 330],
+        ] as const) {
+          const [name, before, now] = {
+            185: ['Beginning balance', '100', '160'],
+            170: ['Contributions', '97', '125'],
+            150: ['Distributions', '60', '40'],
+            0: ['Ending balance', '137', '185'],
+          }[bar];
+          p.row(name ?? '', before ?? '', now ?? '');
+          p.skip(-7);
+          p.text(bar, { x, leading: 7 });
+        }
+        p.skip(-7);
+        p.rowAt([left(40), right(200), right(260), left(420)], ['Net gain', '0', '-60', '165']);
+      },
+      { stops: [left(40), right(200), right(260)], size: 8 },
+    );
+    expect(read).toEqual([
+      'balance, opening: 100 [2025-06-30] | 160 [2026-06-30]',
+      'contributions: 97 [2025-06-30] | 125 [2026-06-30]',
+      'distributions: 60 [2025-06-30] | 40 [2026-06-30]',
+      'balance, closing: 137 [2025-06-30] | 185 [2026-06-30]',
+      'gain: 0 [2025-06-30] | -60 [2026-06-30]',
+    ]);
+  });
+
+  it('takes a remark under a card for no heading of the table below', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([center(130), center(300), center(470)], ['Commitment', 'Balance', 'Net TVPI']);
+        p.rowAt([center(130), center(300), center(470)], ['$25.0', '$20.9', '1.6x']);
+        p.rowAt(
+          [center(130), center(300), center(470)],
+          ['74% called', '+13.4% YoY', 'vs. 1.5x at year end'],
+        );
+        p.row('Account summary');
+        p.row('', 'Quarter', 'Year');
+        p.row('Contributions', '2.0', '3.0');
+      },
+      { stops: [left(72), right(320), right(490)] },
+    );
+    expect(read.slice(1)).toEqual(['contributions: 2.0 [quarter] | 3.0 [year]']);
+  });
+
   it('lays our account and the whole fund over their periods', async () => {
     const read = await rows(
       (p) => {

@@ -2,7 +2,7 @@ import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
 import { dayBefore } from './dates.js';
-import { feesOf, scopeOf } from './headings.js';
+import { feesOf, kindsOf, scopeOf } from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
@@ -115,10 +115,11 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
     );
     const listed = table.rows.filter((row) => isDay(row.label));
     const periods = listed.length > 0 && listed.every((row) => isMonthEnd(row.label.asOf));
+    const timed = table.headings.filter((heading) => kindsOf(heading).includes('time')).length > 1;
     return table.rows.flatMap((row, place) =>
       row.figures.flatMap((figure): Fact[] => {
         const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
-        if (named === null) return [];
+        if (named === null || (timed && isSilent(figure.heading))) return [];
         const { name, under, part, account, across: beside } = named;
         const { amount, heading, column } = figure;
         const day = isDay(row.label);
@@ -157,6 +158,10 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
     );
   });
 }
+
+/** No word over a column where others have their times: its figures are of no time that can be told. */
+const isSilent = (heading: Heading): boolean =>
+  heading.text === '' && kindsOf(heading).length === 0;
 
 // What a figure is named.
 

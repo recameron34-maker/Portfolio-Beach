@@ -100,7 +100,8 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
   });
 }
 
-function isProse(text: string, label: LabelReader): boolean {
+/** Whether some words are running text by their length alone. */
+export function isProse(text: string, label: LabelReader): boolean {
   if (text.length < 40) return false;
   if (label(text).name !== null) return false;
   return text.length >= PROSE_CHARACTERS || text.split(' ').length >= PROSE_WORDS;

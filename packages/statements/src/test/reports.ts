@@ -49,6 +49,84 @@ export const REPORTS = {
     }),
   ],
 
+  /** A slide: cards with remarks under them, a chart and comments beside the tables, and a bridge on the next page. */
+  companyDeck: (): PaperPage[] => {
+    const slide = { width: 792, height: 612, margin: 43, size: 9 };
+    const cards = [130, 310, 490, 670].map(center);
+    return [
+      page((p) => {
+        p.text('Trial Cedar Holdings, Inc.', { size: 14, leading: 14 });
+        p.text('Q2 2026 Quarterly Report to Investors | $ in millions unless noted', {
+          leading: 28,
+        });
+        p.stops(cards);
+        p.row('LTM Revenue', 'LTM Adj. EBITDA', 'Net leverage', 'Employees');
+        p.row('$187', '$36.8', '2.5x', '1,240');
+        p.row('+13.4% YoY', '19.6% margin', 'vs. 3.1x at close');
+        p.rowAt([left(43), left(441)], ['Financial summary', 'LTM revenue by quarter']);
+        p.stops([left(46), ...[189, 236, 284, 354, 425].map(right)]);
+        p.row('($ in millions)', 'Q2 2025', 'Q1 2026', 'Q2 2026', 'LTM Q2 2025', 'LTM Q2 2026');
+        p.row('Revenue', '42.6', '47.0', '48.2', '165.3', '187.4');
+        p.row('% growth', '9.8%', '12.1%', '13.1%', '8.9%', '13.4%');
+        p.row('Gross profit', '19.2', '21.4', '22.1', '74.0', '85.3');
+        p.row('Adj. EBITDA', '8.1', '9.3', '9.6', '31.2', '36.8');
+        p.row('% margin', '19.0%', '19.8%', '19.9%', '18.9%', '19.6%');
+        p.row('Capital expenditures', '1.1', '1.3', '1.4', '4.4', '5.2');
+        const bars: [string, number, number][] = [
+          ['187.4', 658, 448],
+          ['181.8', 613, 440],
+          ['176.2', 568, 432],
+          ['170.9', 523, 418],
+          ['165.3', 478, 403],
+          ['150', 451, 425],
+          ['75', 451, 388],
+          ['0', 451, 358],
+        ];
+        for (const [value, x, up] of bars) p.put(x, up, value, { size: 7 });
+        p.rowAt(
+          [left(43), ...[477, 522, 567, 612, 657].map(left)],
+          ['Balance sheet and leverage', "Q2'25", "Q3'25", "Q4'25", "Q1'26", "Q2'26"],
+        );
+        p.stops([left(46), right(301), right(364), right(425), left(452)]);
+        p.row('', 'Jun-25', 'Dec-25', 'Jun-26', 'Commentary');
+        p.row('Cash and equivalents', '9.7', '11.0', '12.5');
+        p.row('Total debt', '106.0', '105.0', '104.0');
+        p.row(
+          'Net debt',
+          '96.3',
+          '94.0',
+          '91.5',
+          'The company repaid $1.0 million of its term loan.',
+        );
+        p.row('Net debt / LTM Adj. EBITDA', '3.1x', '2.8x', '2.5x');
+        p.put(
+          452,
+          308,
+          'Revenue grew 13.1% against the second quarter of 2025, led by the services line.',
+          { size: 8 },
+        );
+        p.put(452, 293, 'Three new sites opened in the quarter at a cost of $1.2 million.', {
+          size: 8,
+        });
+      }, slide),
+      page((p) => {
+        p.text('Valuation', { size: 14, leading: 18 });
+        p.text('As of June 30, 2026 | $ in millions', { leading: 24 });
+        p.stops([left(46), right(343), right(464)]);
+        p.row('', 'Mar 31, 2026', 'Jun 30, 2026');
+        p.row('LTM Adj. EBITDA', '35.3', '36.8');
+        p.row('EV / EBITDA multiple', '11.0x', '11.0x');
+        p.row('Enterprise value', '388.3', '404.8');
+        p.row('Less: net debt', '(92.9)', '(91.5)');
+        p.row('Equity value', '295.4', '313.3');
+        p.row('Fund ownership', '62.5%', '62.5%');
+        p.row('Fund fair value', '184.6', '195.8');
+        p.row('Fund cost', '120.0', '120.0');
+        p.row('Gross MOIC', '1.54x', '1.63x');
+      }, slide),
+    ];
+  },
+
   /** The quarter and the half year only, so nothing is of twelve months. */
   companyQuarter: (): PaperPage[] => [
     page((p) => {

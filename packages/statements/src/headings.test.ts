@@ -190,6 +190,17 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it('does not join a title to the name of a card under it', () => {
+    const lines = [
+      [at('Net asset value at June 30, 2026 for all', 330)],
+      [at('Called to date', 270), at('Total value to date', 370)],
+    ];
+    expect(over(lines, columns(300, 400))).toEqual([
+      'contributions, to_date',
+      'total_value, to_date',
+    ]);
+  });
+
   it('knows a column of percentages', () => {
     const lines = [[at('US$', 270), at('% of commitment', 370), at('Amount', 470)]];
     expect(over(lines, three)).toEqual(['in USD', '%', '']);
@@ -238,6 +249,27 @@ describe('readHeading', () => {
     ['At Close (March 2021)', 'from 2021-03-01, 2021-03-31, entry'],
     ['LTM Revenue', 'revenue, ltm'],
   ])('reads "%s"', (text, expected) => {
+    expect(brief(readHeading(text, company))).toBe(expected);
+  });
+
+  it.each([
+    '+13.4% YoY',
+    '19.6% margin',
+    '74% called',
+    'vs. 3.1x at close',
+    'up 2.4% on the quarter',
+    '+$22.1 against Q2 2025',
+  ])('takes "%s" for a remark on the figure above it', (text) => {
+    expect(brief(readHeading(text, company))).toBe('');
+  });
+
+  it.each([
+    ['vs. 2025', '2025, change'],
+    ['12 months to June 30, 2026', 'ltm, from 2025-07-01, 2026-06-30'],
+    ['1Q26', 'from 2026-01-01, 2026-03-31'],
+    ['100% basis', '%'],
+    ['4.00%', '%'],
+  ])('and "%s" for a heading', (text, expected) => {
     expect(brief(readHeading(text, company))).toBe(expected);
   });
 
