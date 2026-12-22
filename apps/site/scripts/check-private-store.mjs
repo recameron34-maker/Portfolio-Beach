@@ -1,8 +1,9 @@
 // Checks the private store in Cloudflare's own runtime: that a book and a file of real size go in
-// and come out byte for byte, that old versions are thinned out, and that the limits answer in
-// words. The rules themselves are tested in apps/site/src/private and ChatGPT/hosting; this is
-// about what only the runtime can say (row sizes, streamed bodies, memory, time).
-//   node scripts/check-private-store.mjs
+// and come out byte for byte, also for several people at once, that old versions are thinned out
+// and what is sent twice is kept once, and that the limits answer in words. The rules themselves
+// are tested in apps/site/src/private and ChatGPT/hosting; this is about what only the runtime can
+// say (its SQL, row sizes, streamed bodies, time).
+//   node apps/site/scripts/check-private-store.mjs
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { startPrivateWorker } from './lib/private-worker.mjs';
@@ -26,10 +27,16 @@ try {
   const large = gzip(30 * MB);
   const kept = await timed('save a book of 30 MB', () => save(0, large));
   assert.equal(kept.status, 200, await kept.clone().text());
-  const back = await timed('open it', async () =>
-    Buffer.from(await (await office.ask('GET', 'book', { cookie })).arrayBuffer()),
+  const open = async () =>
+    Buffer.from(await (await office.ask('GET', 'book', { cookie })).arrayBuffer());
+  assert.ok((await timed('open it', open)).equals(large), 'the book came back changed');
+  const several = await timed('open it in three places at once', () =>
+    Promise.all([open(), open(), open()]),
   );
-  assert.ok(back.equals(large), 'the book came back changed');
+  assert.ok(
+    several.every((book) => book.equals(large)),
+    'one of several people got a changed book',
+  );
   const over = await save(1, gzip(41 * MB));
   assert.equal(over.status, 413);
   assert.match((await over.json()).error, /larger/);
@@ -45,9 +52,10 @@ try {
   assert.ok(read.equals(file), 'the file came back changed');
   assert.ok(!(await put('0'.repeat(64), file)).ok, 'a file was kept under another name');
 
+  const second = gzip(64 * 1024);
   await timed('save 60 more versions', async () => {
     for (let base = 1; base <= 60; base += 1) {
-      const answer = await save(base, gzip(64 * 1024));
+      const answer = await save(base, base === 1 ? second : gzip(64 * 1024));
       assert.equal(
         answer.status,
         200,
@@ -59,6 +67,15 @@ try {
   assert.equal(versions[0].version, 61);
   assert.equal(versions.length, 50, 'the last 50 of a day are kept');
   assert.ok(used.books < 50 * 65 * 1024, 'a version that is gone still takes room');
+
+  // What is sent again because its answer was lost is known, also when its version is gone.
+  const again = await (await save(1, second)).json();
+  assert.equal(again.saved?.version, 2, 'a save sent twice was taken for a new one');
+  assert.equal(again.newest.version, 61);
+  const goBack = () =>
+    office.ask('POST', 'book/restore?version=12', { cookie, headers: { 'x-pb-base': '61' } });
+  for (let time = 0; time < 2; time += 1)
+    assert.equal((await (await goBack()).json()).saved?.version, 62);
   log(`private store: all checks passed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 } finally {
   await office.stop();
