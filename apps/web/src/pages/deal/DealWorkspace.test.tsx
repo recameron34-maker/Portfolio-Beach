@@ -31,7 +31,7 @@ const EM_DASH = String.fromCharCode(0x2014);
 const COMMITMENTS = '/api/v1/commitments';
 
 /** The commitments list with the fund position's own commitment in it: 40.0 committed, 23.5 called. */
-const withFundCommitment = () => {
+const withFundCommitment = (row: Parameters<typeof commitmentFixture>[0] = {}) => {
   const list = commitmentListFixture();
   return {
     ...list,
@@ -56,6 +56,7 @@ const withFundCommitment = () => {
         nav: '22180000',
         navDate: '2025-06-30',
         markReason: null,
+        ...row,
       }),
     ],
   };
@@ -458,16 +459,12 @@ describe('deal workspace', () => {
   });
 
   it('says the same of what was called from a fund commitment', async () => {
-    const list = withFundCommitment();
     const answers = (
       row: Parameters<typeof commitmentFixture>[0],
       detail: Parameters<typeof fundDetailFixture>[0] = {},
     ) => ({
       [DEAL_PATHS.detail]: ok(fundDetailFixture(detail)),
-      [COMMITMENTS]: ok({
-        ...list,
-        items: list.items.map((c) => (c.id === FUND_COMMITMENT_ID ? { ...c, ...row } : c)),
-      }),
+      [COMMITMENTS]: ok(withFundCommitment(row)),
     });
     mockApi(
       answers({
@@ -527,6 +524,18 @@ describe('deal workspace', () => {
       expect(tile).toHaveTextContent(words);
       leave();
     }
+  });
+
+  it('gives no date to a fund commitment nobody dated', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [COMMITMENTS]: ok(withFundCommitment({ commitmentDateKnown: false })),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Committed' })).toHaveTextContent(
+      'Committed$40.0MNo commitment date on record',
+    );
   });
 
   it('hints a realized position with its exit date, not a Locked mark', async () => {

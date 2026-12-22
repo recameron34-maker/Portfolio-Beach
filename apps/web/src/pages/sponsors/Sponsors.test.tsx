@@ -258,7 +258,7 @@ describe('sponsor 360', () => {
     expect(
       within(commitments).getByRole('rowheader', { name: 'Total' }).closest('tr'),
     ).toHaveTextContent('$33.0M');
-    expect(screen.getByText(/no recorded cash flow yet shows -/)).toBeInTheDocument();
+    expect(screen.getByText(/no cash flow and no statement on record .* shows -/)).toBeVisible();
 
     // Contacts and interactions are sections of their own (Relationships.test.tsx); what M6 still
     // owes is one line under them, and no section is titled by what is missing.
@@ -326,7 +326,26 @@ describe('sponsor 360', () => {
     expect(
       within(commitments).queryByRole('columnheader', { name: 'Client' }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText(/no recorded cash flow yet shows -/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/no (recorded )?cash flow/);
+  });
+
+  it('does not say of a commitment whose payments are missing that nothing was called', async () => {
+    params.id = VS_ID.sponsorCliffside;
+    const open = { called: null, distributed: null, recallable: null, unfunded: null } as const;
+    mockApi({
+      [sponsorPath(VS_ID.sponsorCliffside)]: ok(
+        sponsorDetailFixture({
+          id: VS_ID.sponsorCliffside,
+          commitments: [fundCommitmentFixture({ ...open, payments: 'missing' })],
+        }),
+      ),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const commitments = await screen.findByRole('table', { name: 'Commitments' });
+    expect(rowWith(commitments, 'Kelpwood Fund I')).toHaveTextContent(
+      'Payments missing from the record',
+    );
+    expect(document.body.textContent).not.toMatch(/no (recorded )?cash flow/);
   });
 
   it('says which positions leave the figures open, and what the others come to', async () => {

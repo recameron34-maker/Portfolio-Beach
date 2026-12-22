@@ -43,7 +43,8 @@ import type { Harness } from './harness.js';
  *     EV-009  its cost alone          7.0 in                    no value
  *   Trial Beach Primary Program
  *     a pooled commitment of 40.0, by statement: 31.5 called, 9.25 back, 9.7 unfunded, 36.8
- *     a client's own of 10.0, paid 5.0 on 2023-01-15 and 3.0 on 2023-11-15, and stated since
+ *     a client's own of 10.0, of no given date, paid 5.0 on 2023-01-15 and 3.0 on 2023-11-15,
+ *     and stated since
  */
 
 const ONE = 'Sample Beach Co-Invest I';
@@ -194,7 +195,6 @@ const book: readonly GivenRow[] = [
       sponsor: 'Sample Harvest Partners',
       client: PENSION,
       committed: '10000000.00',
-      commitmentDate: '2022-12-31',
     },
   },
   ...(
@@ -477,6 +477,22 @@ describe('a position whose investment date nobody gave', () => {
     expect(await refusalOf('EV-009', '2024-12-31')).toBe(
       'valuation: the investment was not yet held at this period end',
     );
+  });
+
+  it('goes for a commitment too: its first day on record is not the day it was made', async () => {
+    const { items } = commitmentList.parse(await get('/commitments'));
+    const dated = (fund: string) => {
+      const { commitmentDate, commitmentDateKnown } = items.find(
+        (c) => c.sponsorFundName === fund,
+      )!;
+      return { commitmentDate, commitmentDateKnown };
+    };
+    expect(dated(FUND)).toEqual({ commitmentDate: '2022-02-15', commitmentDateKnown: true });
+    // Of the client's own nobody gave the date: 2023-01-15 is the day of its first call.
+    expect(dated(CLIENT_FUND)).toEqual({
+      commitmentDate: '2023-01-15',
+      commitmentDateKnown: false,
+    });
   });
 
   it('leaves the number of co-investments completed open at a day it may have been bought by', async () => {

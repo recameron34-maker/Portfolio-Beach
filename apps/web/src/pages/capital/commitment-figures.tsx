@@ -5,6 +5,7 @@ import { formatDate, formatMoic, formatMoneyM, irrDisplay } from '../../lib/form
 import { irrFlagHint, noMarkTitle } from '../../lib/labels.js';
 import { statedValueBasis } from '../../lib/stated-words.js';
 import {
+  NO_COMMITMENT_DATE,
   noMoicReason,
   PAYMENTS_MISSING,
   paymentsBasis,
@@ -74,7 +75,10 @@ export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNod
   const again = row.recallable === null || Number(row.recallable) === 0 ? null : row.recallable;
   return (
     <>
-      <ReasonCell text={formatMoneyM(row.amount)} sub={formatDate(row.commitmentDate)} />
+      <ReasonCell
+        text={formatMoneyM(row.amount)}
+        sub={row.commitmentDateKnown ? formatDate(row.commitmentDate) : NO_COMMITMENT_DATE}
+      />
       <ReasonCell
         text={formatMoneyM(row.called)}
         why={noCalls}

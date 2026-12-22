@@ -55,6 +55,9 @@ export const entryDay = ({
 }: Pick<InvestmentSummary, 'entryDate' | 'entryDateKnown'>): string | null =>
   entryDateKnown ? entryDate : null;
 
+/** In place of the day a commitment was made, where nobody gave it: its first call does not show it. */
+export const NO_COMMITMENT_DATE = 'No commitment date on record';
+
 /** Money as a page shows it, or null when it would show as nothing. */
 const shown = (value: string): string | null => {
   const text = formatMoneyM(value);

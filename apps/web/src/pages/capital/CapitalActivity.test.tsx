@@ -287,7 +287,7 @@ describe('commitments and unfunded', () => {
     expect(within(total).getByText('$120.0M')).toBeInTheDocument();
     expect(within(total).getByText('$6.1M')).toBeInTheDocument();
     expect(screen.getByTestId('commitments-note')).toHaveTextContent(
-      "Totals add the commitments whose figures are known; one with no recorded cash flow shows -. TVPI and IRR are our own account in each fund, after its manager's fees and carry. Figures use calculation rules version 0.1.0.",
+      "Totals add the commitments whose figures are known; one with no cash flow and no statement on record shows -. TVPI and IRR are our own account in each fund, after its manager's fees and carry. Figures use calculation rules version 0.1.0.",
     );
   });
 
@@ -530,6 +530,23 @@ describe('commitments and unfunded', () => {
     // vehicle stands alone, with no second line.
     const vehicle = within(fund.closest('tr')!).getByText(first.vehicleName).closest('td')!;
     expect(vehicle.querySelector('.pb-cell-sub')).toBeNull();
+  });
+
+  it('says of a commitment nobody dated that no date is on record, not the first day there is', async () => {
+    const list = commitmentListFixture();
+    const items = list.items.map((c) => ({
+      ...c,
+      commitmentDateKnown: c.sponsorFundName !== 'Oysterbed Credit Fund I',
+    }));
+    mockApi({ [COMMITMENTS]: ok({ ...list, items }) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const committed = (fund: string): HTMLElement =>
+      within(within(table).getByText(fund).closest('tr')!).getAllByRole('cell')[2]!;
+    expect(committed('Oysterbed Credit Fund I')).toHaveTextContent(
+      /^\$31\.0MNo commitment date on record$/,
+    );
+    expect(committed('Kelpwood Fund I')).toHaveTextContent(/^\$25\.0MMar 31, 2015$/);
   });
 
   it('filters by vehicle, dropping the client column and the all-vehicle total', async () => {
