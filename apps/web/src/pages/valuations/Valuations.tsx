@@ -772,12 +772,15 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
     missingMarks(activeItems, page.items, period ?? '').length === 0
       ? `Every active position has a version for ${formatDate(period)}`
       : 'Each position under Missing marks needs its investment date first';
+  // With no version at all the board has no quarter to start one for.
   const newTitle =
     activeItems.length === 0
       ? 'No active positions loaded'
-      : positions.length === 0
-        ? noneOpen
-        : undefined;
+      : period === undefined
+        ? 'Add the first value on the page of its position, or from a file'
+        : positions.length === 0
+          ? noneOpen
+          : undefined;
   const clearSelection = (): void => setSelected(new Set());
 
   const newBlocked = isOps && newTitle !== undefined;
@@ -835,7 +838,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         <Card>
           <EmptyState
             title="No valuations yet"
-            detail="Valuation versions appear here once operations starts a Draft for a position and period."
+            detail="Valuation versions appear here once a position has a value on record."
           />
           <AddFilesLine />
         </Card>

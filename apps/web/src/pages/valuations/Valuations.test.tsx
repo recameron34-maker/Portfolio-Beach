@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
@@ -646,6 +646,20 @@ describe('valuation board', () => {
       'Every active position has a version for Jun 30, 2025',
     );
     expect(screen.getByText('Every active position has a version for Jun 30, 2025')).toBeVisible();
+  });
+
+  it('says under New valuation where the first value goes in, while no position has one', async () => {
+    const nothing = { ...valuationPageFixture(), items: [], periods: [], nextCursor: null };
+    mockApi(routes({ [BOARD]: ok(nothing) }));
+    renderWithQuery(<ValuationsPage />);
+    expect(await screen.findByText(/No valuations yet/)).toBeInTheDocument();
+    const start = screen.getByRole('button', { name: 'New valuation' });
+    expect(start).toBeDisabled();
+    await waitFor(() =>
+      expect(start).toHaveAccessibleDescription(
+        'Add the first value on the page of its position, or from a file',
+      ),
+    );
   });
 
   it('never shows an em dash', async () => {
