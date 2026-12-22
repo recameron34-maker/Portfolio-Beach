@@ -3336,7 +3336,7 @@ export const valueCreationPosition = z
     /** The calendar year of entryDate. */
     entryYear: z.number().int().nullable(),
     exitDate: isoDate.nullable(),
-    /** Held on the as-of date; a realized position holds no NAV. */
+    /** Held on the as-of date; the NAV of a position sold by then is what is still owed for it. */
     isActive: z.boolean(),
     /** `active` while held on the as-of date, `realized` once exited. */
     status: valueCreationStatus,

@@ -1894,6 +1894,42 @@ def test_an_exit_date_alone_makes_no_gain_and_no_loss(
     assert settled["received"] == held["received"]
 
 
+@settings(max_examples=120, deadline=None)
+@given(
+    cents(1_000_000, 40_000_000),
+    cents(1_000_000, 60_000_000),
+    st.integers(91, 1500),
+    st.integers(1, 1500),
+    st.integers(0, 1500),
+)
+def test_after_the_time_to_pay_a_sale_is_open_only_where_somebody_gives_a_day(
+    first: Decimal, mark: Decimal, waited: int, later: int, earlier: int
+) -> None:
+    flows = [{"date": "2020-01-15", "kind": "contribution", "amount": str(-first)}]
+    exit_date = shifted(MARKED_ON, 1)
+    as_of, on = shifted(exit_date, waited), shifted(exit_date, waited + later)
+    last = (MARKED_ON, mark)
+    price = {"date": on, "kind": "distribution", "amount": str(mark)}
+    # The day of a payment is known, and so is that of a value for what was owed.
+    for paid_or_valued in (
+        sold_on(exit_date, [*flows, price], [last], as_of),
+        sold_on(exit_date, flows, [last, (on, mark)], as_of),
+    ):
+        assert (paid_or_valued["nav"], paid_or_valued["missing"]) == (Fraction(mark), None)
+    # Zero says that nothing was to come, whenever it is given: it holds no value up until then.
+    nothing = sold_on(exit_date, flows, [last, (on, 0)], as_of)
+    assert (nothing["nav"], nothing["received"], nothing["missing"]) == (0, 0, None)
+    # A total gives no day for the price. One before it that has not got it does, if it is given
+    # once the time to pay is up.
+    day_before = min(earlier, waited + later - 1)
+    counted = said(on, first, mark)
+    waiting = said(shifted(exit_date, day_before), first, 0)
+    alone = sold_on(exit_date, flows, [last], as_of, statements=[counted])
+    beside = sold_on(exit_date, flows, [last], as_of, statements=[waiting, counted])
+    assert (alone["nav"], alone["payments"]) == (0, "missing")
+    assert beside["nav"] == (Fraction(mark) if day_before > 90 else 0)
+
+
 @settings(max_examples=80, deadline=None)
 @given(
     cents(1_000_000, 40_000_000),

@@ -2427,7 +2427,15 @@ function run(seed: number, perKind: number): Case[] {
           kind: 'contribution',
           amount: `-${amount(1_000_000, 40_000_000)}`,
         });
-      for (let n = int(0, 3); n > 0; n--)
+      // A price that came late, with a total on each side of it, the first one near the 90th day.
+      const isLate = rnd() < 0.15;
+      if (isLate)
+        history.push({
+          date: addDays(sale, int(120, 240)),
+          kind: 'distribution',
+          amount: worth.toFixed(2),
+        });
+      for (let n = isLate ? 0 : int(0, 3); n > 0; n--)
         history.push({
           date: addDays(sale, pick([0, 0, 1, -1, 12, int(1, 90), int(91, 140), -int(1, 120)])),
           kind: pick(cameBack),
@@ -2439,7 +2447,7 @@ function run(seed: number, perKind: number): Case[] {
           kind: pick(paidOut),
           amount: `-${amount(1_000, 2_000_000)}`,
         });
-      const kept = pick([0, 0.5, 0.8, 1, 1, 1]);
+      const kept = pick(isLate ? [0, 0.5, 1] : [0, 0.5, 0.8, 1, 1, 1]);
       const marks: ValuedMark[] = [];
       if (rnd() < 0.85)
         marks.push({
@@ -2453,8 +2461,11 @@ function run(seed: number, perKind: number): Case[] {
           state: rnd() < 0.95 ? 'Locked' : pick(states),
           fairValue: rnd() < 0.25 ? '0.00' : shareOf(['0.05', '0.1', '0.25', '0.5', '1']),
         });
-      const statements = Array.from({ length: pick([0, 0, 1, 1, 2, 3]) }, (): StatedTotals => {
-        const asOf = addDays(quarterEnd, pick([0, 0, -92, -92, -184, 92, 92, int(-200, 200)]));
+      const statedOn = Array.from({ length: isLate ? 0 : pick([0, 0, 1, 1, 2, 3]) }, () =>
+        addDays(quarterEnd, pick([0, 0, -92, -92, -184, 92, 92, int(-200, 200)])),
+      );
+      if (isLate) statedOn.push(addDays(sale, int(86, 119)), addDays(sale, int(240, 320)));
+      const statements = statedOn.map((asOf): StatedTotals => {
         const source = pick(STATEMENT_SOURCES);
         const periodStart = rnd() < 0.3 ? null : addDays(asOf, -pick([89, 91, 91, 364, 5, -1]));
         // A figure of the history as this source gives it, a little off or not at all.
