@@ -5,11 +5,14 @@ import { ApiError } from '../../api/client.js';
 import {
   candidatesIn,
   enteredWords,
+  fieldsNeeded,
   fieldsShown,
+  groupsAsked,
   isTouched,
   namesSaid,
   readForm,
   refusalOf,
+  standingAt,
   startOf,
 } from './record-entry.js';
 import { nameKey } from './book.js';
@@ -94,7 +97,7 @@ describe('a new record in a form', () => {
 
   it('counts what the page it opened from has settled, and sends it with the rest', () => {
     const fixed = { investmentNumber: 'INV-0012', vehicle: 'Sample Beach Co-Invest I' };
-    expect(fieldsShown('mark', fixed).map((field) => field.key)).toEqual([
+    expect(fieldsShown('mark', fixed, null).map((field) => field.key)).toEqual([
       'company',
       'fund',
       'asOf',
@@ -111,6 +114,42 @@ describe('a new record in a form', () => {
     });
     expect(problems).toEqual({});
     expect(values).toEqual({ ...fixed, asOf: '2026-09-30', value: '-250' });
+  });
+
+  it('asks for a cash flow in one way, a type and an amount, and needs the amount', () => {
+    const shown = fieldsShown('cash_flow', NONE, null).map((field) => field.key);
+    expect(shown).toContain('flowType');
+    expect(shown).toContain('amount');
+    expect(shown).not.toContain('contribution');
+    expect([...fieldsNeeded('cash_flow', NONE, null)].sort()).toEqual(['amount', 'date']);
+    expect(groupsAsked('cash_flow', NONE)).toEqual([
+      'Give at least one of Investment number, Company or Sponsor fund.',
+    ]);
+    const { problems } = readForm({ kind: 'cash_flow', record: null, fixed: NONE, typed: {} });
+    expect(problems).toEqual({
+      date: 'This is needed.',
+      amount: 'This is needed.',
+      investmentNumber: 'Give at least one of Investment number, Company or Sponsor fund.',
+    });
+  });
+
+  it('keeps the column a flow is recorded in when that flow is changed', () => {
+    const flow: BookRecord = {
+      ...fund,
+      title: 'Trial Cedar Holdings, Mar 15, 2026',
+      values: { date: '2026-03-15', company: 'Trial Cedar Holdings', contribution: '-250000.00' },
+    };
+    const shown = fieldsShown('cash_flow', NONE, flow).map((field) => field.key);
+    expect(shown).toContain('contribution');
+    expect(shown).not.toContain('fee');
+    expect(
+      readForm({
+        kind: 'cash_flow',
+        record: flow,
+        fixed: NONE,
+        typed: { ...startOf('cash_flow', flow), contribution: '-260,000' },
+      }),
+    ).toEqual({ values: { contribution: '-260000' }, problems: {} });
   });
 
   it.each(BOOK_KIND_ORDER.map((kind) => [kind]))('says what an empty %s needs', (kind) => {
@@ -173,6 +212,69 @@ describe('a change of a record in a form', () => {
   });
 });
 
+describe('the figures of a date', () => {
+  const holding: BookRecord = {
+    id: '00000000-0000-4000-8000-000000000003',
+    title: 'Trial Cedar Holdings, Sample Beach Co-Invest I',
+    values: {
+      investmentNumber: 'T-101',
+      company: 'Trial Cedar Holdings',
+      vehicle: 'Sample Beach Co-Invest I',
+      currency: 'USD',
+      asOf: '2026-09-30',
+      cost: '3250000.00',
+      value: '4700000.00',
+      note: 'As the sponsor states it',
+    },
+    source: null,
+    updatedAt: null,
+  };
+  const read = (typed: Record<string, string>): ReturnType<typeof readForm> =>
+    readForm({ kind: 'holding', record: holding, fixed: NONE, typed });
+
+  it('stay with that date: another one starts without them, and none is carried over', () => {
+    const at = standingAt('holding', holding, { asOf: '2026-12-31' });
+    expect(startOf('holding', at)).toMatchObject({
+      company: 'Trial Cedar Holdings',
+      currency: 'USD',
+      cost: '',
+      value: '',
+      note: '',
+    });
+    expect(read({ asOf: '2026-12-31' }).problems).toEqual({
+      cost: 'Give at least one of Cost, Paid in to date, Value or Commitment.',
+    });
+    // Only what was typed for the new date is sent for it.
+    expect(read({ asOf: '2026-12-31', value: '4,900,000' })).toEqual({
+      values: { asOf: '2026-12-31', value: '4900000' },
+      problems: {},
+    });
+  });
+
+  it('come back when the date does, and while no date is given', () => {
+    for (const asOf of ['2026-09-30', ''])
+      expect(standingAt('holding', holding, { asOf })).toBe(holding);
+    expect(standingAt('holding', holding, {})).toBe(holding);
+    // A sponsor has no figures of a date, and a value is one date's record itself.
+    expect(standingAt('fund', fund, { asOf: '2026-12-31' })).toBe(fund);
+    expect(standingAt('mark', holding, { asOf: '2026-12-31' })).toBe(holding);
+  });
+
+  it('are not asked for when something else of a record without any is changed', () => {
+    const bare: BookRecord = {
+      ...holding,
+      values: { ...holding.values, asOf: null, cost: null, value: null, note: null },
+    };
+    const typed = { entryDate: '2025-02-28' };
+    expect(readForm({ kind: 'holding', record: bare, fixed: NONE, typed })).toEqual({
+      values: typed,
+      problems: {},
+    });
+    expect([...fieldsNeeded('holding', NONE, bare)]).toEqual(['company', 'vehicle']);
+    expect([...fieldsNeeded('holding', NONE, holding)]).toEqual(['company', 'vehicle', 'asOf']);
+  });
+});
+
 describe('a name that is close to one on record', () => {
   const other: BookRecord = {
     ...fund,
@@ -205,7 +307,7 @@ describe('a name that is close to one on record', () => {
 });
 
 describe('a refusal', () => {
-  const shown = fieldsShown('commitment', NONE);
+  const shown = fieldsShown('commitment', NONE, null);
 
   it('stands beside the fields it is about', () => {
     const error = refused(400, 'Some of what was entered needs another look.', [
@@ -224,7 +326,7 @@ describe('a refusal', () => {
   });
 
   it('is said for the whole form when its field is not in it', () => {
-    const fixed = fieldsShown('commitment', { vehicle: 'Sample Beach Co-Invest I' });
+    const fixed = fieldsShown('commitment', { vehicle: 'Sample Beach Co-Invest I' }, null);
     const error = refused(400, 'Some of what was entered needs another look.', [
       { path: 'values.vehicle', message: 'This vehicle cannot be used here.' },
       { path: 'values', message: 'Give one of these: value, paid in to date' },
@@ -317,6 +419,40 @@ describe('what a form did', () => {
       ),
     ).toBe(
       'Sponsor fund changed: Example Growth Partners III. Target size from $750,000,000 to $800,000,000. Vintage from no value to 2021. Currency stays as it was.',
+    );
+  });
+
+  const kept = (field: string, message: string): BookRow['findings'][number] => ({
+    code: 'kept',
+    severity: 'note',
+    message,
+    field,
+    cell: null,
+  });
+
+  it('says a thing once: a date in the label of its figure, and why a value was kept', () => {
+    const file = row('holding', {
+      title: 'Trial Cedar Holdings',
+      effect: 'changed',
+      changes: [
+        { label: 'Value at Dec 31, 2026', field: 'value', before: null, after: '4900000.00' },
+      ],
+      findings: [kept('investmentNumber', 'An investment always has a number, so it is kept.')],
+    });
+    const sent = { investmentNumber: null, asOf: '2026-12-31', value: '4900000' };
+    expect(enteredWords('holding', file, sent, true)).toBe(
+      'Holding changed: Trial Cedar Holdings. Value at Dec 31, 2026 from no value to $4,900,000. An investment always has a number, so it is kept.',
+    );
+  });
+
+  it('says why nothing changed when the record kept what was asked to go', () => {
+    const file = row('holding', {
+      title: 'Trial Cedar Holdings',
+      effect: 'unchanged',
+      findings: [kept('entryDate', 'Investment date: the one on record is kept.')],
+    });
+    expect(enteredWords('holding', file, { entryDate: null }, true)).toBe(
+      'Nothing changed on Trial Cedar Holdings. Investment date: the one on record is kept.',
     );
   });
 

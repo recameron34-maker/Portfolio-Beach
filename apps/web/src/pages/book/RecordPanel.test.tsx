@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BookKind, BookRecord } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from '@pb/validation';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { fieldsNeeded, fieldsShown } from './record-entry.js';
 import { RecordPanel } from './RecordPanel.js';
 
 let api: BookApi;
@@ -101,10 +102,12 @@ describe('the form for a new record', () => {
       expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
         `Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
       );
+      const shown = fieldsShown(kind, {}, null);
+      const needed = fieldsNeeded(kind, {}, null);
       const sent: Record<string, string> = {};
-      for (const field of bookFieldsOf(kind)) {
+      for (const field of shown) {
         const control = input(field.label);
-        if (field.required === true) expect(control).toBeRequired();
+        if (needed.has(field.key)) expect(control).toBeRequired();
         else expect(control).not.toBeRequired();
         sent[field.key] = await give(field);
       }
@@ -112,8 +115,8 @@ describe('the form for a new record', () => {
       await waitFor(() => expect(entries()).toHaveLength(1));
       const [body] = entries() as { kind: BookKind; values: Record<string, string> }[];
       expect(body?.kind).toBe(kind);
-      expect(Object.keys(body?.values ?? {})).toEqual(bookFieldsOf(kind).map((f) => f.key));
-      for (const field of bookFieldsOf(kind))
+      expect(Object.keys(body?.values ?? {})).toEqual(shown.map((field) => field.key));
+      for (const field of shown)
         if (field.type === 'term')
           expect(body?.values[field.key]).toMatch(new RegExp(`^${field.domain ?? ''}\\.`));
         else expect(body?.values[field.key]).toBe(sent[field.key]);
@@ -274,7 +277,7 @@ describe('the form for a change', () => {
       { kind: 'holding', recordId: record.id, values: { value: '9000000' } },
     ]);
     expect(onSaid.mock.calls[0]?.[1]).toBe(
-      `Holding changed: ${record.title}. Value from $${before} to $9,000,000.`,
+      `Holding changed: ${record.title}. Value at Jun 30, 2026 from $${before} to $9,000,000.`,
     );
   });
 
@@ -286,6 +289,41 @@ describe('the form for a change', () => {
     await press('Save changes');
     await waitFor(() => expect(entries()).toHaveLength(1));
     expect(entries()[0]).toMatchObject({ values: { description: null } });
+  });
+
+  it('starts the figures of another date from none, and brings them back with the date', async () => {
+    const record = holding();
+    await open({ kind: 'holding', record });
+    const shown = (): string[] =>
+      ['Cost', 'Value'].map((label) => (input(label) as HTMLInputElement).value);
+    const date = (value: string): void => {
+      fireEvent.change(input('As of'), { target: { value } });
+    };
+    const before = shown();
+    expect(before).not.toContain('');
+    date('2026-12-31');
+    expect(shown()).toEqual(['', '']);
+    expect(under('As of')).toContain('stay on record. Give the ones at this date.');
+    expect(under('Cost')).not.toContain('Was');
+    // What the holding is stays in the form: only its figures are of a date.
+    expect(input('Company')).toHaveValue(record.values.company);
+    date(record.values.asOf ?? '');
+    expect(shown()).toEqual(before);
+
+    date('2026-12-31');
+    fireEvent.change(input('Value'), { target: { value: '9,000,000' } });
+    await press('Save changes');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entries()).toEqual([
+      {
+        kind: 'holding',
+        recordId: record.id,
+        values: { asOf: '2026-12-31', value: '9000000' },
+      },
+    ]);
+    expect(onSaid.mock.calls[0]?.[1]).toBe(
+      `Holding changed: ${record.title}. Value at Dec 31, 2026 from no value to $9,000,000.`,
+    );
   });
 
   it('says that nothing is changed yet, and sends nothing', async () => {

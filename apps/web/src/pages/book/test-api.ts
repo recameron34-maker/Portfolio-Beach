@@ -572,6 +572,9 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   notice: 'dueDate',
 };
 
+/** A record of these shows its position at the latest date there are figures of. */
+const isPosition = (kind: BookKind): boolean => kind === 'holding' || kind === 'commitment';
+
 const listNames = (names: readonly string[]): string =>
   names.length < 2
     ? (names[0] ?? '')
@@ -1109,8 +1112,16 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const spec = BOOK_KIND_SPECS[body.kind];
     const known = of(body.kind).find((one) => one.id === body.recordId);
     if (body.recordId !== undefined && known === undefined) return problem(404, 'Record not found');
-    // What a form leaves out stays as the record has it.
-    const values: BookValues = { ...known?.values, ...body.values };
+    // What a form leaves out stays as the record has it, but the figures of a date stay with it.
+    const keys = spec.fields.map(({ key }) => key);
+    const figures = isPosition(body.kind) ? keys.slice(keys.indexOf('asOf') + 1) : [];
+    const date = body.values.asOf ?? null;
+    const isAnother = known !== undefined && date !== null && date !== known.values.asOf;
+    const before: BookValues = {
+      ...known?.values,
+      ...(isAnother ? Object.fromEntries(figures.map((key) => [key, null])) : {}),
+    };
+    const values: BookValues = { ...before, ...body.values };
     const lacks = (key: string): boolean => (values[key] ?? null) === null;
     const errors = spec.fields
       .filter((field) => field.required === true && lacks(field.key))
@@ -1154,9 +1165,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       // A form that changes a record says what became of a name as well.
       row.effect = 'changed';
       row.changes = spec.fields.flatMap((field): BookChange[] => {
-        const { key, label } = field;
-        const [before, after] = [known.values[key] ?? null, now[key] ?? null];
-        return isSame(field, before, after) ? [] : [{ label, field: key, before, after }];
+        const { key } = field;
+        const [was, after] = [before[key] ?? null, now[key] ?? null];
+        if (isSame(field, was, after) || (figures.length > 0 && key === 'asOf')) return [];
+        const at = figures.includes(key) ? ` at ${dayWords(now.asOf ?? '')}` : '';
+        return [{ label: `${field.label}${at}`, field: key, before: was, after }];
       });
       if (row.changes.length === 0) row.effect = 'unchanged';
       Object.assign(known, {

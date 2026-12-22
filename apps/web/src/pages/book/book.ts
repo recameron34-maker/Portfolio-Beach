@@ -10,6 +10,7 @@ import type {
   BookLink,
   BookParty,
   BookReading,
+  BookRecord,
   BookRow,
   BookScale,
   BookSheet,
@@ -393,6 +394,25 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   fund_holding: ['fund', 'sector'],
 };
 
+/**
+ * A flow is a type and an amount, or an amount under the heading of its type. Beside each other
+ * the two read as twice the money, so the second way stands only where a record uses it.
+ */
+const SECOND_WAY: Partial<Record<BookKind, readonly string[]>> = {
+  cash_flow: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
+};
+
+/** The fields a form, a list or a sheet of these records has a place for. */
+export const fieldsUsed = (
+  kind: BookKind,
+  records: readonly Pick<BookRecord, 'values'>[],
+): BookField[] =>
+  bookFieldsOf(kind).filter(
+    ({ key }) =>
+      SECOND_WAY[kind]?.includes(key) !== true ||
+      records.some(({ values }) => (values[key] ?? null) !== null),
+  );
+
 export interface ToldFact {
   field: string;
   label: string;
@@ -746,11 +766,10 @@ export function oneOfWords(kind: BookKind, group: readonly string[]): string {
 }
 
 /** What a record of a kind must say, in one line: its required fields, then one of each group. */
-export function neededWords(kind: BookKind): string {
-  const spec = BOOK_KIND_SPECS[kind];
-  const required = bookFieldsOf(kind)
-    .filter((field) => field.required === true)
-    .map((field) => field.label);
-  const groups = (spec.oneOf ?? []).map((group) => `one of ${oneOfWords(kind, group)}`);
+export function neededWords(kind: BookKind, fields = bookFieldsOf(kind)): string {
+  const required = fields.filter((field) => field.required === true).map((field) => field.label);
+  const groups = (BOOK_KIND_SPECS[kind].oneOf ?? [])
+    .map((group) => group.filter((key) => fields.some((field) => field.key === key)))
+    .map((group) => (group.length > 1 ? 'one of ' : '') + oneOfWords(kind, group));
   return joinList([...required, ...groups]);
 }

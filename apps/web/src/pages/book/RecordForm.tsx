@@ -10,7 +10,13 @@ import { partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
 import { LONG_TEXTS, readTyped } from './form-values.js';
 import { isOwnName, nameOf, useKnownRecords } from './names.js';
-import { candidatesIn, fieldsShown, groupsAsked } from './record-entry.js';
+import {
+  candidatesIn,
+  fieldsNeeded,
+  fieldsShown,
+  groupsAsked,
+  isDateOfFigures,
+} from './record-entry.js';
 import type { Facts, Typed } from './record-entry.js';
 import './book.css';
 
@@ -23,10 +29,11 @@ const inFull = (party: BookParty, record: BookRecord): string => {
 interface RecordFieldProps {
   kind: BookKind;
   field: BookField;
-  /** The record the form changes; null for a new one. */
+  needed: boolean;
+  /** The record the form changes, as it stands for the date typed; null for a new one. */
   record: BookRecord | null;
   typed: string;
-  /** What it held when the form was opened. */
+  /** What it holds when nobody has typed in it. */
   start: string;
   /** What is wrong with it, once the person tried to send it. */
   problem: string | undefined;
@@ -42,6 +49,7 @@ interface RecordFieldProps {
 function RecordField({
   kind,
   field,
+  needed,
   record,
   typed,
   start,
@@ -75,8 +83,11 @@ function RecordField({
 
   const hint = ((): string | undefined => {
     if (record !== null && typed !== start) {
+      if (start === '') return 'Nothing was on record.';
       const was = valueText(field, record.values[field.key], record.values.currency ?? null);
-      return start === '' ? 'Nothing was on record.' : `Was ${was}.`;
+      return isDateOfFigures(kind, field) && typed !== ''
+        ? `The figures at ${was} stay on record. Give the ones at this date.`
+        : `Was ${was}.`;
     }
     if (party !== undefined && isLeft && known && name !== '') {
       if (own && same !== undefined) return 'On record already.';
@@ -100,7 +111,7 @@ function RecordField({
     <div ref={cell} className={LONG_TEXTS.has(field.key) ? 'is-long' : undefined}>
       <FluentField
         label={field.label}
-        required={field.required === true}
+        required={needed}
         {...(hint === undefined ? {} : { hint })}
         {...(message === undefined
           ? {}
@@ -156,6 +167,7 @@ export function RecordForm({
   kind: BookKind;
   record: BookRecord | null;
   fixed: Facts;
+  /** Only the fields that somebody typed in; the others hold what they start with. */
   typed: Typed;
   start: Typed;
   /** What is wrong, by field, once the person tried to send it. */
@@ -168,6 +180,7 @@ export function RecordForm({
   onSubmit: () => void;
 }): ReactNode {
   const asked = record === null ? groupsAsked(kind, fixed) : [];
+  const needed = fieldsNeeded(kind, fixed, record);
   const form = useRef<HTMLFormElement>(null);
   // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
   const [onPhone] = useState(useNarrowScreen());
@@ -194,13 +207,14 @@ export function RecordForm({
     >
       {asked.length === 0 ? null : <p className="pb-meta pb-book-form-asks">{asked.join(' ')}</p>}
       <div className="pb-form-grid pb-book-form">
-        {fieldsShown(kind, fixed).map((field) => (
+        {fieldsShown(kind, fixed, record).map((field) => (
           <RecordField
             key={field.key}
             kind={kind}
             field={field}
+            needed={needed.has(field.key)}
             record={record}
-            typed={typed[field.key] ?? ''}
+            typed={typed[field.key] ?? start[field.key] ?? ''}
             start={start[field.key] ?? ''}
             problem={problems[field.key]}
             refusal={refusals[field.key]}
