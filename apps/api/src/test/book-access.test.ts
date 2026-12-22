@@ -347,6 +347,10 @@ describe('a wall around investments', () => {
     const seen = await outside.file(asked.id);
     expect(seen.rows).toEqual([]);
     silent(seen);
+    // The same file added by someone outside answers none of them.
+    const again = await outside.take(questions.map(([, row]) => row));
+    expect(again).toMatchObject({ id: asked.id, duplicate: true, rows: [] });
+    expect((await inside.file(asked.id)).rows).toEqual(asked.rows);
   });
 
   it('is not given away by the investment that proves how a ledger writes its signs', async () => {

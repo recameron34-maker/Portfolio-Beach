@@ -19,6 +19,7 @@ import type {
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import type { BookLists } from '@pb/validation';
+import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
@@ -35,7 +36,7 @@ import {
 } from '../intake/stage.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
-import { refreshStatus, rejectRows, rowsFor } from './commands.js';
+import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
@@ -211,7 +212,8 @@ export class BookService {
   /**
    * Takes a file in: read as above and staged for approval, once for the same content and the same
    * choices (stage.ts). The same file with other choices is another taking in, because its rows
-   * read otherwise.
+   * read otherwise. Added again as it was, its rows with a problem are compared again: what they
+   * lacked may be on record by now.
    */
   async take(principal: Principal, requestId: string, body: BookUploadBody): Promise<BookFile> {
     const known = await this.known(principal, requestId);
@@ -265,7 +267,9 @@ export class BookService {
         },
       },
     );
-    return { ...received.book, duplicate: received.duplicate };
+    const { book, duplicate, counts } = received;
+    if (!duplicate || counts.flagged === 0) return { ...book, duplicate };
+    return { ...(await this.compareAgain(principal, requestId, book.id)), duplicate };
   }
 
   /** A file taken in, with every row the caller may read. */
@@ -347,14 +351,20 @@ export class BookService {
     return taking.length;
   }
 
-  /** The rows of a file that still wait, compared with the record as it has become. */
+  /**
+   * The rows of a file that still wait, compared with the record as it has become. One that had a
+   * problem and has none any more waits for approval like the others. A row the person may not read
+   * stays as it is: what was asked about it is for whoever reads what it names.
+   */
   private async compareAgain(
     principal: Principal,
     requestId: string,
     fileId: string,
-  ): Promise<void> {
-    await this.db.run(principal, requestId, async (tx) => {
+  ): Promise<BookFile> {
+    return this.db.run(principal, requestId, async (tx, audit) => {
       await lockBook(tx);
+      const { book, rows } = await mustLoad(tx, fileId);
+      const theirs = new Set(rows.map((row) => row.id));
       const every = (await loadEveryRow(tx, fileId)).filter(stillSpeaks);
       const names = choicesOf(every);
       const planned = await compareRows(tx, {
@@ -363,25 +373,43 @@ export class BookService {
         ...this.against(await whatReaderSees(tx)),
       });
       const now = new Map(stagedRows(fileId, planned.rows, names).map((row) => [row.rowNo, row]));
+      const { ok: maySettle } = attempt(stagingMachine, 'flagged', 'revalidate', {
+        actorId: principal.userId,
+        actorRoles: principal.roles,
+        record: { comparedAgain: true },
+      });
       const items = every.flatMap((row) => {
         const again = now.get(row.no);
+        if (again === undefined || !theirs.has(row.id) || !WAITING.includes(row.status)) return [];
         // A row that no longer reads well keeps what was shown; approving it says what is wrong.
-        return row.status === 'validated' && again?.status === 'validated'
-          ? [{ id: row.id, payload: again.payload, diff: again.diff, validation: again.validation }]
-          : [];
+        if (row.status === 'flagged' ? !maySettle : again.status === 'flagged') return [];
+        const { status, payload, diff, validation } = again;
+        return [{ id: row.id, was: row.status, status, payload, diff, validation }];
       });
       await systemStep(tx, principal, () =>
         updateEach(
           tx,
           (list) => sql`
             update stg.intake_row r
-               set payload = x.payload, diff = x.diff, validation = x.validation
-              from jsonb_to_recordset(${list}) as x(id uuid, payload jsonb, diff jsonb, validation jsonb)
-             where r.id = x.id and r.status = 'validated'
+               set status = x.status, payload = x.payload, diff = x.diff, validation = x.validation
+              from jsonb_to_recordset(${list})
+                as x(id uuid, was stg.staging_status, status stg.staging_status, payload jsonb, diff jsonb, validation jsonb)
+             where r.id = x.id and r.status = x.was
             returning r.id`,
           items,
         ),
       );
+      const settled = items.filter(({ was, status }) => was !== status).length;
+      if (settled > 0) {
+        await refreshStatus(tx, principal, fileId);
+        await audit({
+          action: 'intake.revalidate',
+          entity: 'stg.intake_file',
+          entityId: fileId,
+          details: { fileName: book.fileName, rows: settled },
+        });
+      }
+      return (await mustLoad(tx, fileId)).book;
     });
   }
 

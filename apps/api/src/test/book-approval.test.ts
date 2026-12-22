@@ -11,6 +11,8 @@ import {
   changesOf,
   countOf,
   effectsOf,
+  eventsOf,
+  problemsOf,
   rowsReader,
   smallBook,
   takeAndApprove,
@@ -237,6 +239,59 @@ describe('the rows a person names', () => {
       .get('/api/v1/book/files/not-an-id')
       .set('authorization', h.as('ops.one'))
       .expect(404);
+  });
+});
+
+describe('a file added again', () => {
+  const call = (investmentNumber: string, contribution: string): GivenRow => ({
+    kind: 'cash_flow',
+    values: { investmentNumber, date: '2025-02-14', contribution },
+  });
+  const rows = [call('SB-001', '1000.00'), call('SB-020', '2000.00'), call('SB-021', '3000.00')];
+  const standing = (file: BookFile) => file.rows.map((row) => `${row.effect}, ${row.status}`);
+
+  it('has what it lacked by now: its rows are compared again, and can be approved', async () => {
+    const staged = await ops.take(rows);
+    expect(standing(staged)).toEqual(['new, validated', 'problem, flagged', 'problem, flagged']);
+    await ops.command(staged.id, { command: 'approve' });
+    await ops.enter({
+      kind: 'holding',
+      values: {
+        investmentNumber: 'SB-020',
+        company: 'Trial Willow Freight',
+        vehicle: CO_INVEST,
+        sponsor: 'Placeholder Capital',
+        dealType: 'deal_type.co_invest_equity',
+        entryDate: '2025-01-31',
+        asOf: '2025-03-31',
+        cost: '2000.00',
+      },
+    });
+    const again = await ops.take(rows);
+    expect(again).toMatchObject({ id: staged.id, duplicate: true });
+    expect(standing(again)).toEqual(['new, promoted', 'new, validated', 'problem, flagged']);
+    expect(again.rows[1]?.title).toContain('Trial Willow Freight');
+    expect(problemsOf(again.rows)).toEqual([
+      'Sheet 1 4: Investment number SB-021 is not on record. Correct it, or add the investment as a holding first.',
+    ]);
+    expect((await eventsOf(h, staged.id)).at(-1)).toMatchObject({
+      action: 'intake.revalidate',
+      details: { fileName: 'holdings.xlsx', rows: 1 },
+    });
+
+    const done = await ops.command(staged.id, { command: 'approve' });
+    expect(done.rows.map((row) => row.status)).toEqual(['promoted', 'promoted', 'flagged']);
+    const flows = (await ops.records('cash_flow', '?q=willow')).items;
+    expect(flows.map((flow) => flow.values.amount)).toEqual(['2000.00']);
+  });
+
+  it('changes nothing when nothing of it can be settled yet', async () => {
+    const before = await countOf(h, 'mon.cash_flow');
+    const again = await ops.take(rows);
+    expect(again.duplicate).toBe(true);
+    expect(again.rows.map((row) => row.status)).toEqual(['promoted', 'promoted', 'flagged']);
+    await ops.command(again.id, { command: 'approve' });
+    expect(await countOf(h, 'mon.cash_flow')).toBe(before);
   });
 });
 

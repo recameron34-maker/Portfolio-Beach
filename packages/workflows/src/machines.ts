@@ -168,6 +168,15 @@ export const statedValueMachine: Machine<StatedValueState, StatedValueCommand> =
 export type StagingState = 'new' | 'validated' | 'flagged' | 'approved' | 'rejected' | 'promoted';
 export type StagingCommand = 'validate' | 'flag' | 'revalidate' | 'reject' | 'approve' | 'promote';
 
+/**
+ * A flagged row reads well once it is put right itself; a row of the book also once it is compared
+ * again and the record has what the row lacked (decision 0041).
+ */
+const rowIsSettled: Check = (ctx) =>
+  ctx.record.edited === true || ctx.record.comparedAgain === true
+    ? null
+    : 'a flagged row must be edited before revalidation';
+
 export const stagingMachine: Machine<StagingState, StagingCommand> = {
   name: 'staging',
   states: ['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted'],
@@ -182,7 +191,7 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       to: 'validated',
       command: 'revalidate',
       roles: ['operations'],
-      precondition: flag('edited', true, 'a flagged row must be edited before revalidation'),
+      precondition: rowIsSettled,
     },
     {
       from: 'flagged',

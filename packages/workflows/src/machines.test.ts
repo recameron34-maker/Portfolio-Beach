@@ -23,6 +23,7 @@ import {
   extractionRunMachine,
   reportOverrideMachine,
   reportingPackageMachine,
+  stagingMachine,
   underwritingCaseMachine,
   valuationMachine,
   valuationSuggestionMachine,
@@ -361,6 +362,24 @@ describe('valuation: the source reviewers of a suggested mark (docs/18 sections 
         attempt(valuationMachine, from, command, ctx([role], { actorId: HEAD, record })).ok,
         command,
       ).toBe(true);
+  });
+});
+
+describe('a staged row with a problem (docs/18 section 2)', () => {
+  it('reads well again once it was edited, or compared again with the record', () => {
+    const again = (role: string, record: TransitionContext['record']) =>
+      attempt(stagingMachine, 'flagged', 'revalidate', ctx([role], { record }));
+    for (const record of [{ edited: true }, { comparedAgain: true }]) {
+      expect(again('operations', record)).toEqual({ ok: true, to: 'validated' });
+      for (const role of EVERY_ROLE.filter((r) => r !== 'operations'))
+        expect(again(role, record).ok, role).toBe(false);
+    }
+    for (const record of [{}, { edited: false }, { edited: false, comparedAgain: 'yes' }])
+      expect(again('operations', record)).toEqual({
+        ok: false,
+        code: 'precondition',
+        message: 'staging: a flagged row must be edited before revalidation',
+      });
   });
 });
 
