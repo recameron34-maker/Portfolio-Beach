@@ -101,17 +101,23 @@ function PanelForm({
  */
 export function RecordPanel({
   kind,
+  title: name,
   record: opened = null,
   fixed = NO_FACTS,
+  given = NO_FACTS,
   about,
   onSaid,
   onClosed,
 }: {
   kind: BookKind;
+  /** What adding this one is called where it opens from, in the place of "Add cash flow". */
+  title?: string | undefined;
   /** The record to change; left out for a new one. */
   record?: BookRecord | null | undefined;
   /** What the page it opens from has settled for a new record: not asked, and sent with the rest. */
   fixed?: Facts | undefined;
+  /** What the page knows of a new record: the form starts with it, and it may be typed over. */
+  given?: Facts | undefined;
   /** What a new record is for, in the place of what the kind says of itself. */
   about?: ReactNode;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
@@ -142,10 +148,10 @@ export function RecordPanel({
 
   const spec = BOOK_KIND_SPECS[kind];
   const what = lowerFirst(spec.label);
-  const title = record === null ? `Add ${what}` : record.title;
+  const title = record === null ? (name ?? `Add ${what}`) : record.title;
   const standing = standingAt(kind, record, typed);
-  const start = startOf(kind, standing);
-  const read = readForm({ kind, record, fixed, typed });
+  const start = startOf(kind, standing, given);
+  const read = readForm({ kind, record, fixed, given, typed });
   const problems = tries === 0 ? {} : read.problems;
   // What was refused stands only as long as the field holds what was sent.
   const refusals = Object.fromEntries(
@@ -307,11 +313,11 @@ export function RecordPanel({
         }}
         onOpen={(known) => {
           // What was typed so far is kept, over what is on record; the name is that record's own.
-          const given = Object.entries(typed).filter(
+          const kept = Object.entries(typed).filter(
             ([key, text]) => key !== kind && text.trim() !== '',
           );
           setRecord(known);
-          setTyped(Object.fromEntries(given));
+          setTyped(Object.fromEntries(kept));
           setTries(0);
           setRefused(null);
         }}

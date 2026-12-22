@@ -21,8 +21,10 @@ import { RecordPanel } from './RecordPanel.js';
 export function RecordButton({
   kind,
   fixed,
+  given,
   about,
   label,
+  title,
   primary = false,
   quiet = false,
   onSaid,
@@ -30,8 +32,12 @@ export function RecordButton({
   kind: BookKind;
   /** What the page has settled for the record, by field: the form does not ask for it. */
   fixed?: Facts | undefined;
+  /** What the page knows of the record, by field: the form starts with it, and it may be typed over. */
+  given?: Facts | undefined;
   about?: ReactNode;
   label?: string | undefined;
+  /** What the form is called, where that is more than "Add" and the kind. */
+  title?: string | undefined;
   primary?: boolean;
   /** Without a frame and in one word, for a button in a row of a table that says what it is for. */
   quiet?: boolean;
@@ -55,7 +61,9 @@ export function RecordButton({
       {isOpen ? (
         <RecordPanel
           kind={kind}
+          title={title}
           fixed={fixed}
+          given={given}
           about={about}
           onSaid={onSaid}
           onClosed={() => setIsOpen(false)}

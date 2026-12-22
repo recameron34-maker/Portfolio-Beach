@@ -153,6 +153,39 @@ describe('a new record in a form', () => {
     });
   });
 
+  it('starts with what the page knows of it, which is sent as it stands or as it is typed over', () => {
+    const given = {
+      flowType: 'flow_type.contribution',
+      amount: '1800000.00',
+      date: '2026-12-18',
+      currency: 'USD',
+    };
+    const fixed = { investmentNumber: 'INV-0012', company: null, fund: null, vehicle: null };
+    const form = { kind: 'cash_flow' as const, record: null, fixed, given };
+    const start = startOf('cash_flow', null, given);
+    expect(start).toMatchObject({ amount: '1,800,000', date: '2026-12-18', note: '' });
+    expect(isTouched(start, {})).toBe(false);
+    expect(readForm({ ...form, typed: {} })).toEqual({
+      values: { investmentNumber: 'INV-0012', ...given, amount: '1800000' },
+      problems: {},
+    });
+    const { values, problems } = readForm({
+      ...form,
+      typed: { date: '2026-12-15', amount: '1,800,000.50', currency: '' },
+    });
+    expect(problems).toEqual({});
+    expect(values).toEqual({
+      investmentNumber: 'INV-0012',
+      flowType: 'flow_type.contribution',
+      amount: '1800000.5',
+      date: '2026-12-15',
+    });
+    // What it cannot be without is asked for again once it is emptied.
+    expect(readForm({ ...form, typed: { amount: '' } }).problems).toEqual({
+      amount: 'This is needed.',
+    });
+  });
+
   it('keeps the column a flow is recorded in when that flow is changed', () => {
     const flow: BookRecord = {
       ...fund,
