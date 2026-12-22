@@ -1,5 +1,4 @@
 import type { BookKind } from '@pb/contracts';
-import { cellReference } from '@pb/xlsx';
 import { isMoney } from './columns.js';
 import { FLAG_REASONS, OF_ONE_PERIOD } from './heading-words.js';
 import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
@@ -7,6 +6,7 @@ import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import { inSentence } from './say.js';
 import { tabAndFile } from './sheet-facts.js';
+import { titlesOver } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 
 /*
@@ -104,12 +104,11 @@ export interface Words {
 
 /** The words around a table that say what its figures are: its titles, its tab, and its file when it is the only sheet. */
 export function wordsAround(table: GridTable, fileName: string, only: boolean): Words[] {
-  const words: Words[] = [];
-  for (let row = table.top; row < table.headerTop; row += 1)
-    (table.grid.rows[row] ?? []).forEach(({ kind, text }, column) => {
-      const from = `the title in ${cellReference({ row, column })}`;
-      if (kind === 'text') words.push({ text, from, loose: false });
-    });
+  const words = titlesOver(table)
+    .flat()
+    .flatMap(({ cell: { kind, text }, at }): Words[] =>
+      kind === 'text' ? [{ text, from: `the title in ${at}`, loose: false }] : [],
+    );
   for (const { text, from, where } of tabAndFile(table, fileName))
     if (where === 'sheet' || only) words.push({ text, from, loose: true });
   return words;
