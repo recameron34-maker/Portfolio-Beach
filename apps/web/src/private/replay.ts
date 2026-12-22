@@ -2,13 +2,14 @@ import { IF_MATCH_HEADER, problemDetails } from '@pb/contracts';
 import { ApiError } from '../api/client.js';
 import { describeActionError } from '../app/mutations.js';
 import type { EngineRequest, EngineResponse } from './engine.js';
-import { subjectWithRecord } from './what.js';
+import { changesOf, formRow, subjectWithRecord } from './what.js';
 
 /**
  * Putting changes on top of a version someone else saved (decision 0041, D3): the same requests
  * run again in order. A record made the second time has another id than the first time, so later
  * requests that name it are changed to say the new one. A decision about a record that someone
- * changed meanwhile is not repeated: the person took it about other figures.
+ * changed meanwhile is not repeated, and a form never puts its figure over one its writer did
+ * not see: the person took it about other figures.
  */
 
 /** A change waiting to be saved: the request, and what the engine answered. */
@@ -23,6 +24,7 @@ export interface LostChange {
 }
 
 const CHANGED_FIRST = 'Someone changed the record first.';
+const ADDED_FIRST = 'Someone added the same record first.';
 const FOLLOWED = 'It followed a change that no longer applies.';
 
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -108,14 +110,15 @@ export function requestNow(request: EngineRequest, ids: Ids): EngineRequest {
   };
 }
 
-/** An answer's JSON, or undefined when it is not JSON (a file). */
-export function jsonOf(body: Uint8Array): unknown {
+const parsed = (text: string): unknown => {
   try {
-    return JSON.parse(new TextDecoder().decode(body)) as unknown;
+    return JSON.parse(text) as unknown;
   } catch {
     return undefined;
   }
-}
+};
+/** An answer's JSON, or undefined when it is not JSON (a file). */
+export const jsonOf = (body: Uint8Array): unknown => parsed(new TextDecoder().decode(body));
 export const worked = (answer: EngineResponse): boolean =>
   answer.status >= 200 && answer.status < 300;
 
@@ -142,6 +145,16 @@ export function decidesOn({ method, path, body }: EngineRequest): string[] {
   return at < 0 ? [] : [address.slice(0, at + ID_LENGTH)];
 }
 
+/**
+ * Whether a request puts something in the place of what the page shows, so that the person must
+ * have seen it: a decision, or a form that names the record it corrects.
+ */
+export function replaces(request: EngineRequest): boolean {
+  if (decidesOn(request).length > 0) return true;
+  const form = request.body === null ? undefined : parsed(request.body);
+  return isObject(form) && isId(form.recordId);
+}
+
 /** Records by their addresses, as the API answers with them; one that is not there is left out. */
 export type Records = ReadonlyMap<string, unknown>;
 
@@ -151,51 +164,135 @@ export type Records = ReadonlyMap<string, unknown>;
  * not matter. The API checks that version too, but after someone went back to an earlier version
  * of the book, another record can have the same one.
  */
-function isChanged({ headers }: EngineRequest, then: unknown, now: unknown): boolean {
+function isChanged(
+  { headers }: EngineRequest,
+  then: unknown,
+  now: unknown,
+  textOf: (record: unknown) => string | undefined = JSON.stringify,
+): boolean {
   if (then === undefined) return false;
   const part = headers[IF_MATCH_HEADER] === undefined ? (record: unknown) => record : ownValues;
-  return JSON.stringify(part(then)) !== JSON.stringify(part(now));
+  return textOf(part(then)) !== textOf(part(now));
 }
 
 /**
- * Runs the changes again, in order, on the version that is open now, and notes the new ids. The
- * records they decide about are given as they were when the changes were made, and as they are.
+ * Why a form does not hold on another version, from its two answers; null when it does. The API
+ * holds it against the record as it is and writes it, so it can take the place of a figure its
+ * writer never saw. It may do what it did the first time, or less, or fill a gap: the rule the
+ * API has for the rows of a file (apps/api/src/book/approve.ts).
+ */
+function overwrites(first: unknown, second: unknown): string | null {
+  const [then, now] = [formRow(first), formRow(second)];
+  if (now?.status !== 'promoted') return null;
+  const holds =
+    then !== null &&
+    (now.effect !== 'new' || then.effect === 'new') &&
+    now.changes.every(
+      ({ field, label, before, after }) =>
+        (before === null && then.effect !== 'unchanged') ||
+        then.changes.some(
+          (one) =>
+            one.field === field &&
+            one.label === label &&
+            one.before === before &&
+            one.after === after,
+        ),
+    );
+  if (holds) return null;
+  return then?.effect === 'new' && now.effect !== 'new'
+    ? `${ADDED_FIRST} Yours would change ${changesOf(now)}.`
+    : CHANGED_FIRST;
+}
+
+/** What a lost form had changed, for whoever entered it: nothing else shows those figures now. */
+function yours(answer: unknown): string {
+  const row = formRow(answer);
+  return row === null || row.changes.length === 0 ? '' : ` You had changed ${changesOf(row)}.`;
+}
+
+type Ask = (request: EngineRequest) => Promise<EngineResponse>;
+interface OnTop {
+  kept: Change[];
+  lost: LostChange[];
+  /** The ids of what was made again. */
+  ids: Ids;
+}
+
+/**
+ * Runs the changes again, in order, on the version that `open` opens. The records they decide
+ * about are given as they were when the changes were made; `open` answers with them as they are.
+ *
+ * What a form does is known once it is done. When one does not hold, the version is opened anew
+ * and everything else is put on top without it.
  */
 export async function putOnTop(
   changes: readonly Change[],
+  then: Records,
+  open: () => Promise<Records>,
+  ask: Ask,
+): Promise<OnTop> {
+  const without = new Map<Change, string>();
+  for (;;) {
+    const known = without.size;
+    const result = await runAgain(changes, { then, now: await open() }, without, ask);
+    if (without.size === known) return result;
+  }
+}
+
+/** One run over the changes. `without` holds the forms that do not hold, and is told of others. */
+async function runAgain(
+  changes: readonly Change[],
   { then, now }: { then: Records; now: Records },
-  ids: Ids,
-  ask: (request: EngineRequest) => Promise<EngineResponse>,
-): Promise<{ kept: Change[]; lost: LostChange[] }> {
+  without: Map<Change, string>,
+  ask: Ask,
+): Promise<OnTop> {
   const kept: Change[] = [];
   const lost: LostChange[] = [];
+  const ids: Ids = new Map();
   // What was done later to the record of a lost change was done on top of it, and what it made
   // is not there. A request that only mentions the record goes on.
   const behind = new Set<string>();
   const unmade = new Set<string>();
+  // What was made since the last save is in neither version: its two answers say what it was and is.
+  const made = new Map<string, readonly [unknown, unknown]>();
   for (const change of changes) {
     const { request, answer, subject } = change;
     const about = decidesOn(request);
     const named = idsIn([request.path, ...about].join(' '));
+    const { id: of } = isObject(answer) ? answer : {};
     const again = async (): Promise<string | null> => {
+      const known = without.get(change);
+      if (known !== undefined) return known;
       if (about.some((address) => isChanged(request, then.get(address), now.get(address))))
         return CHANGED_FIRST;
       if (named.some((id) => behind.has(id))) return FOLLOWED;
       if ([...named, ...idsIn(request.body ?? '')].some((id) => unmade.has(id))) return FOLLOWED;
+      if (
+        idsIn(about.join(' ')).some((id) => {
+          const [first, second] = made.get(id) ?? [];
+          return isChanged(request, first, second, wordsOf);
+        })
+      )
+        return CHANGED_FIRST;
       const renamed = requestNow(request, ids);
       const said = await ask(renamed);
       if (!worked(said)) return whyOf(said);
       const result = jsonOf(said.body);
+      const why = overwrites(answer, result);
+      if (why !== null) {
+        without.set(change, why);
+        return why;
+      }
       noteIds(answer, result, ids);
+      if (isId(of)) made.set(of.toLowerCase(), [answer, result]);
       kept.push({ request: renamed, answer: result, subject });
       return null;
     };
     const why = await again();
     if (why === null) continue;
-    lost.push({ what: subjectWithRecord(subject, answer), why });
+    lost.push({ what: subjectWithRecord(subject, answer), why: why + yours(answer) });
     for (const id of named) behind.add(id);
-    const { id: made } = isObject(answer) ? answer : {};
-    if (isId(made) && !named.includes(made)) unmade.add(made);
+    if (isId(of) && !named.includes(of)) unmade.add(of);
   }
-  return { kept, lost };
+  return { kept, lost, ids };
 }

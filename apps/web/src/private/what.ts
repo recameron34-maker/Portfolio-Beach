@@ -1,5 +1,7 @@
-import { API_PREFIX } from '@pb/contracts';
-import { formatDate } from '../lib/format.js';
+import { API_PREFIX, bookFile } from '@pb/contracts';
+import type { BookRow } from '@pb/contracts';
+import { BOOK_KIND_SPECS } from '@pb/validation';
+import { formatDate, formatUsdExact, joinList, labelOf } from '../lib/format.js';
 
 /**
  * What a change was about, in the words of the pages: for the note of a saved version and for
@@ -54,9 +56,47 @@ const valueAt = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
+/** What a form did, from its answer: a form is a file of one row. Null for any other answer. */
+export function formRow(answer: unknown): BookRow | null {
+  if (valueAt(answer, 'source') !== 'entry') return null;
+  const file = bookFile.safeParse(answer);
+  return file.success ? (file.data.rows[0] ?? null) : null;
+}
+
+/** As many changes as one line can say; the record itself shows the rest. */
+const MOST_CHANGES = 4;
+
+/** "Value at Sep 30, 2026 from $110.00 to $112.00 and Sector from no value to Software". */
+export function changesOf({
+  kind,
+  values,
+  changes,
+}: Pick<BookRow, 'kind' | 'values' | 'changes'>): string {
+  const { currency } = values;
+  const textOf = (key: string, value: string | null): string => {
+    if (value === null) return 'no value';
+    const type = BOOK_KIND_SPECS[kind].fields.find((field) => field.key === key)?.type;
+    if (type === 'date' || type === 'quarter_end') return formatDate(value);
+    if (type === 'term') return labelOf(value);
+    if (type !== 'amount' && type !== 'signed') return value;
+    // A figure whose currency is not given carries no sign.
+    const sign = currency === 'USD' ? '$' : currency ? `${currency} ` : '';
+    return formatUsdExact(value).replace('$', sign);
+  };
+  const said = changes
+    .slice(0, MOST_CHANGES)
+    .map(
+      ({ field, label, before, after }) =>
+        `${label} from ${textOf(field, before)} to ${textOf(field, after)}`,
+    );
+  const more = changes.length - said.length;
+  return joinList(more === 0 ? said : [...said, `${String(more)} more`]);
+}
+
 /** "Valuations (Trial Cedar Holdings, Sample Beach Co-Invest I, Jun 30, 2025)": which record. */
 export function subjectWithRecord(subject: string, answer: unknown): string {
   const names = [
+    formRow(answer)?.title,
     ...NAMES.map((key) => valueAt(answer, key)),
     valueAt(valueAt(answer, 'client'), 'name'),
   ];

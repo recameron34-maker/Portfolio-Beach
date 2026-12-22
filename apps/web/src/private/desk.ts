@@ -1,6 +1,6 @@
 import { API_PREFIX } from '@pb/contracts';
 import type { Engine, EngineRequest, EngineResponse, Seat } from './engine.js';
-import { decidesOn, jsonOf, putOnTop, requestNow, withNewIds, worked } from './replay.js';
+import { decidesOn, jsonOf, putOnTop, replaces, requestNow, withNewIds, worked } from './replay.js';
 import type { Change, Ids, LostChange, Records } from './replay.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PortalState, PrivateServer, SavedBook } from './server.js';
@@ -273,7 +273,7 @@ export class BookDesk {
       return await this.alone(async () => {
         // The page did not show this version yet: the person decided about figures that may be
         // other ones.
-        if (shown !== this.turns && decidesOn(input).length > 0) throw new Error(NOT_SEEN_YET);
+        if (shown !== this.turns && replaces(input)) throw new Error(NOT_SEEN_YET);
         const request = requestNow(input, this.ids);
         const answer = await this.asked((engine) => engine.request(request), NOT_DONE);
         if (worked(answer) && this.maySave) {
@@ -500,8 +500,7 @@ export class BookDesk {
     const version = opened?.book.version ?? 0;
     // The same version again: only the engine is another one.
     const same = version === this.version;
-    const ids: Ids = new Map();
-    const open = async (): Promise<{ kept: Change[]; lost: LostChange[] }> => {
+    const open = async (): Promise<{ kept: Change[]; lost: LostChange[]; ids: Ids }> => {
       const decided = new Map(
         this.changes.flatMap(({ request }) =>
           decidesOn(request).map((address) => [address, request.headers] as const),
@@ -509,20 +508,22 @@ export class BookDesk {
       );
       const then: Records =
         same || decided.size === 0 ? new Map() : await this.openWith(this.standing, decided);
-      const now = await this.openWith(opened?.bytes ?? null, decided);
-      const result = await putOnTop(this.changes, { then, now }, ids, (request) =>
-        this.ask((engine) => engine.request(request)),
+      const result = await putOnTop(
+        this.changes,
+        then,
+        () => this.openWith(opened?.bytes ?? null, decided),
+        (request) => this.ask((engine) => engine.request(request)),
       );
       // Only now: had the engine stopped on the way, every change would still be waiting.
       this.sent = null;
       this.standing = opened?.bytes ?? null;
       this.changes = result.kept;
-      for (const [old, id] of this.ids) this.ids.set(old, withNewIds(id, ids));
-      for (const [old, id] of ids) this.ids.set(old, id);
+      for (const [old, id] of this.ids) this.ids.set(old, withNewIds(id, result.ids));
+      for (const [old, id] of result.ids) this.ids.set(old, id);
       if (!same) this.turns += 1;
       return result;
     };
-    const { kept, lost } = await this.unseen(() => this.alone(open));
+    const { kept, lost, ids } = await this.unseen(() => this.alone(open));
     const { news, trouble } = this.state;
     const book = opened?.book ?? null;
     this.patch({
