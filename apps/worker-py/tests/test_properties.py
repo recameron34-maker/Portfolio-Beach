@@ -2363,7 +2363,9 @@ def test_a_position_sold_by_the_date_is_worth_its_last_mark_for_a_quarter_or_not
     assert Fraction(gone["nav"]) == 0
     assert (gone["navDate"], gone["reported"], gone["markReason"]) == (None, None, None)
     assert gone["irrFlag"] != "no_valuation"
-    assert gone["payments"] == (held["payments"] if paid else "missing")
+    # A fee is not what was paid in: with no contribution nobody knows what the sale had cost.
+    bought = any(row["kind"] in payments.PAID_IN for row in rows)
+    assert gone["payments"] == (held["payments"] if paid and bought else "missing")
     if gone["payments"] == "missing":
         assert (gone["dpi"], gone["tvpi"], gone["irr"]) == (None, None, None)
     elif gone["tvpi"] is not None:
