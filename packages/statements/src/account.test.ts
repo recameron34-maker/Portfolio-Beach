@@ -349,6 +349,100 @@ describe('a capital account statement', () => {
     });
   });
 
+  it('reads the commitment under the account by the columns of the account, ours behind the whole fund\u2019s', async () => {
+    const paper = page(
+      (p) => {
+        p.text('Example Meridian Partners V, L.P.');
+        p.text('Partner\u2019s Capital Account Statement');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('For the quarter ended September 30, 2026 (in US dollars)');
+        p.rowAt(
+          [left(72), center(330), center(610)],
+          ['', 'Total Fund', 'Investor\u2019s Allocation'],
+        );
+        p.row('', 'QTD', 'YTD', 'Since Inception', 'QTD', 'YTD', 'Since Inception');
+        const accounts = [
+          ['Beginning NAV', '412,600,000', '390,100,000', '-', '20,630,000', '19,505,000', '-'],
+          [
+            'Contributions',
+            '18,000,000',
+            '42,000,000',
+            '356,000,000',
+            '900,000',
+            '2,100,000',
+            '17,800,000',
+          ],
+          [
+            'Distributions',
+            '(6,000,000)',
+            '(6,000,000)',
+            '(6,000,000)',
+            '(300,000)',
+            '(300,000)',
+            '(300,000)',
+          ],
+          ['Net gain', '5,400,000', '3,900,000', '80,000,000', '270,000', '195,000', '4,000,000'],
+          [
+            'Ending NAV',
+            ...Array<string>(3).fill('430,000,000'),
+            ...Array<string>(3).fill('21,500,000'),
+          ],
+        ];
+        for (const cells of accounts) p.row(...cells);
+        p.skip(12);
+        p.stops([left(72), ...[300, 390, 480, 570, 650, 730].map(right)]);
+        const commitments = [
+          [
+            'Total Commitment',
+            ...Array<string>(3).fill('500,000,000'),
+            ...Array<string>(3).fill('25,000,000'),
+          ],
+          [
+            '(Less Contributions)',
+            '(18,000,000)',
+            '(42,000,000)',
+            '(356,000,000)',
+            '(900,000)',
+            '(2,100,000)',
+            '(17,800,000)',
+          ],
+          [
+            'Plus Recallable Distributions',
+            '6,000,000',
+            '6,000,000',
+            '6,000,000',
+            '300,000',
+            '300,000',
+            '300,000',
+          ],
+          [
+            'Ending Unfunded Commitment',
+            ...Array<string>(3).fill('150,000,000'),
+            ...Array<string>(3).fill('7,500,000'),
+          ],
+        ];
+        for (const cells of commitments) p.row(...cells);
+      },
+      {
+        width: 792,
+        height: 612,
+        size: 8,
+        stops: [left(72), ...[270, 360, 450, 550, 640, 730].map(right)],
+      },
+    );
+    const { figures, checks } = await told([paper]);
+    expect(figures.filter((figure) => /_(?:to_date|commitment) /.test(figure))).toEqual([
+      'total_commitment = 25000000 USD, p1 "Total Commitment 500,000,000 500,000,000 500,000,000 25,000,000"',
+      'contributions_to_date = 17800000 USD, p1 "Contributions 18,000,000 42,000,000 356,000,000 900,000 2,100,000 17,800,000"',
+      'distributions_to_date = 300000 USD, p1 "Distributions (6,000,000) (6,000,000) (6,000,000) (300,000) (300,000) (300,000)"',
+      'unfunded_commitment = 7500000 USD, p1 "Ending Unfunded Commitment 150,000,000 150,000,000 150,000,000 7,500,000"',
+      'recallable_to_date = 300000 USD, p1 "Plus Recallable Distributions 6,000,000 6,000,000 6,000,000 300,000 300,000 300,000"',
+    ]);
+    expect(checks.at(-1)).toBe(
+      'yes Commitment less contributions: 25,000,000 committed - 17,800,000 paid in + 300,000 that may be called again = 7,500,000, as the unfunded commitment says.',
+    );
+  });
+
   it('reads labels set over two lines', async () => {
     expect(await told(STATEMENTS.longLabels())).toEqual({
       kind: 'capital_account in USD: Individual Partner\u2019s Capital Account',

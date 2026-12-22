@@ -216,7 +216,11 @@ say({ when: 'to_date' }, [
   'period since inception',
   'since inception to date',
   'since initial closing',
+  'since first closing',
   'since initial investment',
+  'since commencement',
+  'since commencement of operations',
+  'si',
 ]);
 say({ when: 'ltm' }, [
   'ltm',

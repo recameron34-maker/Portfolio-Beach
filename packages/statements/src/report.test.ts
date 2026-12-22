@@ -428,6 +428,95 @@ describe('what a report is held against', () => {
     );
     expect(figures[2]).toBe('net_debt = 12000 USD_K, p1 "Net debt (12,000)"');
   });
+
+  it('takes what was spent for an amount, though cash flows print it in brackets', async () => {
+    const { figures } = await told(
+      company([
+        ['Cash from operations', '6,100', '5,400'],
+        ['Capital expenditures', '(2,380)', '(2,010)'],
+      ]),
+    );
+    expect(figures.slice(1)).toEqual(['capex_ltm = 2380 USD_K, p1 "Capital expenditures (2,380)"']);
+  });
+
+  it('joins a word that cannot stand alone with the line under it', async () => {
+    const { figures } = await told(
+      company([
+        ['Revenue', '50,000', '45,000'],
+        ['LTM adjusted', '9,000', '8,000'],
+        ['EBITDA'],
+        ['Total debt', '12,000', '10,000'],
+      ]),
+    );
+    expect(figures.slice(3)).toEqual([
+      'revenue_ltm_prior_year = 45000 USD_K, p1 "Revenue 50,000 45,000"',
+      'ebitda_ltm_prior_year = 8000 USD_K, p1 "LTM adjusted 9,000 8,000"',
+      'gross_debt = 12000 USD_K, p1 "Total debt 12,000"',
+    ]);
+    expect(figures[2]).toBe('ebitda_ltm = 9000 USD_K, p1 "LTM adjusted 9,000"');
+  });
+
+  it('knows the signs of debt and cash by what the two make', async () => {
+    const debtOf = async (...rows: (readonly string[])[]): Promise<string[]> =>
+      (await told(company(rows), { as: 'company_report' })).figures.slice(1);
+    // Cash is taken off.
+    expect(
+      await debtOf(
+        ['Total debt', '112,500', ''],
+        ['Cash', '(12,000)', ''],
+        ['Net debt', '100,500', ''],
+      ),
+    ).toEqual([
+      'net_debt = 100500 USD_K, p1 "Net debt 100,500"',
+      'cash = 12000 USD_K, p1 "Cash (12,000)"',
+      'gross_debt = 112500 USD_K, p1 "Total debt 112,500"',
+    ]);
+    // What is owed is printed below nought.
+    expect(
+      await debtOf(
+        ['Cash', '12,000', ''],
+        ['Total debt', '(112,500)', ''],
+        ['Net debt', '(100,500)', ''],
+      ),
+    ).toEqual([
+      'net_debt = 100500 USD_K, p1 "Net debt (100,500)"',
+      'cash = 12000 USD_K, p1 "Cash 12,000"',
+      'gross_debt = 112500 USD_K, p1 "Total debt (112,500)"',
+    ]);
+    // There is more cash than debt.
+    expect(
+      await debtOf(
+        ['Total debt', '45,000', ''],
+        ['Cash', '57,400', ''],
+        ['Net debt', '(12,400)', ''],
+      ),
+    ).toEqual([
+      'net_debt = -12400 USD_K, p1 "Net debt (12,400)"',
+      'cash = 57400 USD_K, p1 "Cash 57,400"',
+      'gross_debt = 45000 USD_K, p1 "Total debt 45,000"',
+    ]);
+  });
+
+  it('goes by the word in brackets where a line may be debt or cash, and is not sure without one', async () => {
+    const netDebt = async (label: string, figure: string): Promise<string | undefined> =>
+      (await told(company([[label, figure, '']]), { as: 'company_report' })).figures[1];
+    const WHY = 'The paper prints it in brackets, which may mean cash in hand or a debt.';
+    expect(await netDebt('Net debt / (net cash)', '(12,400)')).toBe(
+      'net_debt = -12400 USD_K, p1 "Net debt / (net cash) (12,400)"',
+    );
+    expect(await netDebt('Net debt/(cash)', '12,400')).toBe(
+      'net_debt = 12400 USD_K, p1 "Net debt/(cash) 12,400"',
+    );
+    expect(await netDebt('Net (debt) / cash', '(12,400)')).toBe(
+      'net_debt = 12400 USD_K, p1 "Net (debt) / cash (12,400)"',
+    );
+    expect(await netDebt('Net cash / (debt)', '12,400')).toBe(
+      'net_debt = -12400 USD_K, p1 "Net cash / (debt) 12,400"',
+    );
+    expect(await netDebt('Net debt', '(12,400)')).toBe(
+      `net_debt ?= -12400 USD_K, p1 "Net debt (12,400)". ${WHY}`,
+    );
+  });
 });
 
 describe('a report that gives our own part as well', () => {

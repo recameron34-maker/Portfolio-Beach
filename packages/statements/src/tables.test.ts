@@ -5,7 +5,7 @@ import { tablesOf } from './tables.js';
 import type { Heading } from './headings.js';
 import type { Row, Section } from './tables.js';
 import { center, left, page, pdfOf, right } from './test/papers.js';
-import type { Page, PageOptions } from './test/papers.js';
+import type { Page, PageOptions, PaperPage } from './test/papers.js';
 import { ACCOUNT_WORDS } from './vocabulary.js';
 
 const words = (parts: (string | number | null | undefined | false)[]): string =>
@@ -36,8 +36,10 @@ const brief = (row: Row): string => {
   return `${section === '' ? '' : `{${section}} `}${name}: ${figures(row)}`;
 };
 
-async function rows(draw: (page: Page) => void, options?: PageOptions): Promise<string[]> {
-  const paper = paperOfPdf(await pdfOf(page(draw, options)));
+const rows = (draw: (page: Page) => void, options?: PageOptions): Promise<string[]> =>
+  rowsOf(page(draw, options));
+async function rowsOf(...pages: PaperPage[]): Promise<string[]> {
+  const paper = paperOfPdf(await pdfOf(...pages));
   const manner = mannerOf(paper);
   const label = labelReader(ACCOUNT_WORDS, manner.order);
   return tablesOf(readLines(paper, manner, label), label).flatMap((table) => table.rows.map(brief));
@@ -445,6 +447,117 @@ describe('tablesOf', () => {
       { stops: [left(72), right(320), right(490)] },
     );
     expect(read.slice(1)).toEqual(['contributions: 2.0 [quarter] | 3.0 [year]']);
+  });
+
+  it('lays headings set left in their cells on the figures set right in them', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([left(72), left(236), left(386)], ['Description', 'Fund', 'Investor']);
+        p.row('Contributions', '58,000,000', '1,160,000');
+        p.row('Distributions', '4,500,000', '90,000');
+        p.row('Net asset value', '62,500,000', '1,250,000');
+      },
+      { stops: [left(72), right(376), right(526)] },
+    );
+    expect(read).toEqual([
+      'contributions: 58000000 [fund] | 1160000 [ours]',
+      'distributions: 4500000 [fund] | 90000 [ours]',
+      'balance: 62500000 [fund] | 1250000 [ours]',
+    ]);
+  });
+
+  it('lays a heading that starts with the first of its columns on all of them', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([left(180), left(360)], ['Quarter to date', 'Inception to date']);
+        p.rowAt(
+          [left(180), left(270), left(360), left(450)],
+          ['Fund', 'Investor', 'Fund', 'Investor'],
+        );
+        p.row('Contributions', '4,000,000', '100,000', '80,000,000', '2,000,000');
+        p.row('Distributions', '1,000,000', '25,000', '20,000,000', '500,000');
+      },
+      { stops: [left(72), right(265), right(355), right(445), right(535)] },
+    );
+    expect(read).toEqual([
+      'contributions: 4000000 [quarter, fund] | 100000 [quarter, ours] | 80000000 [to_date, fund] | 2000000 [to_date, ours]',
+      'distributions: 1000000 [quarter, fund] | 25000 [quarter, ours] | 20000000 [to_date, fund] | 500000 [to_date, ours]',
+    ]);
+  });
+
+  it('lays headings set in the middle of wide cells on the figures at their right', async () => {
+    const read = await rows(
+      (p) => {
+        const middles = [center(130), center(260), center(390), center(505)];
+        p.rowAt(middles, ['Description', 'Current period', 'Year to date', 'Inception to date']);
+        p.row('Beginning balance', '7,900,000', '8,350,000', '-');
+        p.row('Contributions', '250,000', '500,000', '9,000,000');
+        p.row('Ending balance', '7,700,000', '7,700,000', '7,700,000');
+      },
+      { stops: [left(72), right(323), right(453), right(560)] },
+    );
+    expect(read).toEqual([
+      'balance, opening: 7900000 [period] | 8350000 [year] | nothing [to_date]',
+      'contributions: 250000 [period] | 500000 [year] | 9000000 [to_date]',
+      'balance, closing: 7700000 [period] | 7700000 [year] | 7700000 [to_date]',
+    ]);
+  });
+
+  it('lays the headings of a table on the one under it that has as many columns and none', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('', 'Fund', 'Investor');
+        p.row('Beginning balance', '412,600,000', '20,630,000');
+        p.row('Ending balance', '430,000,000', '21,500,000');
+        p.skip(10);
+        p.text('Commitment reconciliation');
+        p.stops([left(72), right(330), right(540)]);
+        p.row('Total commitment', '500,000,000', '25,000,000');
+        p.row('Unfunded commitment', '150,000,000', '7,500,000');
+      },
+      { stops: [left(72), right(400), right(540)] },
+    );
+    expect(read).toEqual([
+      'balance, opening: 412600000 [fund] | 20630000 [ours]',
+      'balance, closing: 430000000 [fund] | 21500000 [ours]',
+      'commitment: 500000000 [fund] | 25000000 [ours]',
+      'unfunded: 150000000 [fund] | 7500000 [ours]',
+    ]);
+  });
+
+  it('leaves a heading over nothing out of the column beside it', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('', 'Quarter to date', 'Year to date');
+        p.row('Beginning balance', '20,630,000', '');
+        p.row('Ending balance', '21,500,000', '');
+      },
+      { stops: [left(72), right(400), right(540)] },
+    );
+    expect(read).toEqual([
+      'balance, opening: 20630000 [quarter]',
+      'balance, closing: 21500000 [quarter]',
+    ]);
+  });
+
+  it('goes on with the headings of the page before where the columns do', async () => {
+    const stops = [left(72), right(400), right(540)];
+    const head = page(
+      (p) => {
+        p.row('', 'Quarter to date', 'Inception to date');
+        p.row('Beginning balance', '20,630,000', '-');
+        p.row('Ending balance', '21,500,000', '21,500,000');
+      },
+      { stops },
+    );
+    const same = page((p) => p.row('Management fees', '(90,000)', '(1,900,000)'), { stops });
+    const other = page((p) => p.row('Management fees', '(90,000)', '(1,900,000)'), {
+      stops: [left(72), right(300), right(480)],
+    });
+    expect(await rowsOf(head, same)).toContain(
+      'management_fees: -90000 [quarter] | -1900000 [to_date]',
+    );
+    expect(await rowsOf(head, other)).toContain('management_fees: -90000 | -1900000');
   });
 
   it('lays our account and the whole fund over their periods', async () => {

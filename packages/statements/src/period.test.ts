@@ -134,6 +134,30 @@ describe('periodOf', () => {
     expect(read.figures.period_start).toMatchObject({ value: '2026-04-01', quote: 'Apr-26' });
   });
 
+  it('reads a time over the columns that takes two lines, and quotes the line of each day', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement as at 30.06.2026');
+      p.row('', '01.04.2026 -', '01.01.2026 -');
+      p.row('', '30.06.2026', '30.06.2026');
+      p.row('Net asset value', '1.200.000,00', '1.200.000,00');
+    });
+    expect(read).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+    expect(said(read)).toBe('2026-06-30: Capital Account Statement as at 30.06.2026');
+    expect(read.figures.period_start).toMatchObject({ value: '2026-04-01', quote: '01.04.2026' });
+  });
+
+  it('finds the first day of the quarter in its title over the columns', async () => {
+    const read = await period((p) => {
+      p.text('For the quarter ended September 30, 2026');
+      const stops = [right(400), right(500)];
+      p.rowAt(stops, ['(Jul 1, 2026 - Sep 30,', '(Jan 1, 2026 - Sep 30,'], { size: 8 });
+      p.rowAt(stops, ['2026)', '2026)'], { size: 8 });
+      p.row('Net asset value', '1,200,000', '1,200,000');
+    });
+    expect(said(read)).toBe('2026-09-30: For the quarter ended September 30, 2026');
+    expect(read.figures.period_start).toMatchObject({ value: '2026-07-01', quote: 'Jul 1, 2026' });
+  });
+
   it('takes the shortest time over the columns when nothing else says one', async () => {
     const read = await period((p) => {
       p.row('', 'Jan 1 - Jun 30, 2026', 'Apr 1 - Jun 30, 2026');
