@@ -17,6 +17,7 @@ import {
   SectionHeader,
 } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
+import { useNarrowScreen } from '../../lib/media.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
 import { bookFileQuery, useBookWrite } from './api.js';
 import { arriveWith } from './arrival.js';
@@ -60,12 +61,9 @@ function OpenedNames({ names }: { names: readonly string[] }): ReactNode {
     <>
       {shown.join(', ')}
       {shown.length < names.length ? (
-        <>
-          {' '}
-          <button type="button" className="pb-btn-quiet" onClick={() => setAll(true)}>
-            and {count(names.length - shown.length)} more
-          </button>
-        </>
+        <button type="button" className="pb-btn-quiet" onClick={() => setAll(true)}>
+          and {count(names.length - shown.length)} more
+        </button>
       ) : null}
     </>
   );
@@ -138,7 +136,7 @@ function AddBar({
     if (body === null) return;
     setAsking(false);
     take.mutate(
-      { body, roles, review, ...(reason === undefined ? {} : { reason }) },
+      { body, shown: reading.rows, roles, review, ...(reason === undefined ? {} : { reason }) },
       {
         onSuccess: (taken) => {
           const { fileId } = taken.arrival;
@@ -154,7 +152,13 @@ function AddBar({
   };
   const nothingToDo = settled && mayTake && ready === 0 && left === null;
   const addWords = left === null ? 'Add to the book' : `Add ${rowsText(rows.length)}`;
-  const note = blocked ?? left;
+  const note = (
+    <span id="book-bar-note" className="pb-meta pb-book-bar-note" aria-live="polite">
+      {blocked ?? left}
+    </span>
+  );
+  // On a phone only the buttons stay in sight: the note would take a fifth of the window with them.
+  const narrow = useNarrowScreen();
   return (
     <>
       <div className="pb-book-bar" data-testid="add-bar">
@@ -185,10 +189,9 @@ function AddBar({
             ) : null}
           </span>
         )}
-        <span id="book-bar-note" className="pb-meta pb-book-bar-note" aria-live="polite">
-          {note}
-        </span>
+        {narrow ? null : note}
       </div>
+      {narrow ? note : null}
       <ActionStatus latest={log.latest} testId="reading-status" />
       {asking ? (
         <ReasonDialog
@@ -310,7 +313,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
       <KeepPlace>
         {file.taken !== null ? (
           <Notice testId="taken-before">
-            You took this file in: {file.taken.words}. What you settle here is added to it.
+            You took this file in: {file.taken.words}. What you settle here is added to it.{' '}
             <Link to="/data/files/$id" params={{ id: file.taken.fileId }}>
               See what was added
             </Link>

@@ -74,7 +74,8 @@ export const canUse = (roles: readonly string[], what: keyof typeof BOOK_ROLES):
 
 /* ---- Words ---- */
 
-const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+/** The words of a heading, in the middle of a sentence. */
+export const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** A count as a person reads it: 2,000. */
 export const count = (n: number): string => groupThousands(String(n));
@@ -219,6 +220,18 @@ export function readingSentence(reading: Pick<BookReading, 'sheets' | 'rows' | '
     } on record already.`;
   return `${whatItIs(reading.sheets)}, ${rows}: ${countsWords(counts)}.`;
 }
+
+/** How many more rows are in the book after a command than before it: told by the answer, not the request. */
+export function addedSince(
+  before: readonly Pick<BookRow, 'status' | 'effect'>[],
+  after: readonly Pick<BookRow, 'status' | 'effect'>[],
+): number {
+  const added = (rows: typeof before): number =>
+    rows.filter((row) => standingOf(row) === 'added').length;
+  return added(after) - added(before);
+}
+
+export const addedWords = (n: number): string => `${rowsText(n)} added to the book.`;
 
 /** What became of the rows of a file taken in: "41 added, 1 to settle". */
 export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]): string {
@@ -402,9 +415,11 @@ export function cellOf(
   return column === undefined ? null : `${column.letter}${row.row}`;
 }
 
-/** Where a value that has no cell of its own came from: "the title in A2". */
-export const fixedFrom = (sheet: BookSheet | undefined, field: string): string | null =>
-  sheet?.fixed.find((fact) => fact.field === field)?.from ?? null;
+/** Where a value that has no cell of its own came from: "The title in A2". */
+export function fixedFrom(sheet: BookSheet | undefined, field: string): string | null {
+  const from = sheet?.fixed.find((fact) => fact.field === field)?.from;
+  return from === undefined ? null : from.charAt(0).toUpperCase() + from.slice(1);
+}
 
 /** What the reader says of a column: a finding on the cell of its heading ("H4"), not on a figure under it. */
 export const columnFinding = (sheet: BookSheet, letter: string): BookFinding | undefined =>

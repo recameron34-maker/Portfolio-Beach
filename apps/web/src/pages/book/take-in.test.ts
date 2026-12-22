@@ -24,10 +24,22 @@ async function take(
     roles = ['operations'],
     review = false,
     reason,
-  }: { choices?: BookChoices; roles?: string[]; review?: boolean; reason?: string } = {},
+    between,
+  }: {
+    choices?: BookChoices;
+    roles?: string[];
+    review?: boolean;
+    reason?: string;
+    /** What happens after the file was read and before it is taken in. */
+    between?: () => void;
+  } = {},
 ) {
+  const body = bodyOf(name, choices);
+  const read = api.answer('POST', '/api/v1/book/readings', body)?.body as BookReading;
+  between?.();
   return takeIn({
-    body: bodyOf(name, choices),
+    body,
+    shown: read.rows,
     roles,
     review,
     ...(reason === undefined ? {} : { reason }),
@@ -53,7 +65,7 @@ describe('taking a file in', () => {
     const taken = await take(STAND_IN_FILES.holdings);
     expect(taken.arrival).toMatchObject({
       tone: 'good',
-      words: '41 rows added to the book. 1 row is left to settle.',
+      words: '41 rows added to the book.',
     });
     expect(taken.leftToSettle).toBe(true);
     expect(taken.words).toBe('41 added, 1 to settle');
@@ -66,7 +78,7 @@ describe('taking a file in', () => {
     const taken = await take(STAND_IN_FILES.holdings, { review: true });
     expect(taken.arrival).toMatchObject({
       tone: 'good',
-      words: '41 rows wait here for someone to check and add them. 1 row is left to settle.',
+      words: '41 rows wait here for someone to check and add them.',
     });
     expect(commands()).toEqual([]);
     expect(api.records('holding').length).toBe(3);
@@ -74,9 +86,8 @@ describe('taking a file in', () => {
 
   it('leaves a change of a locked value for an approver, by naming the other rows', async () => {
     const taken = await take(STAND_IN_FILES.values);
-    expect(taken.arrival.words).toBe(
-      '2 rows added to the book. 1 row changes a locked value and waits for an approver.',
-    );
+    expect(taken.arrival.words).toBe('2 rows added to the book.');
+    expect(taken.words).toBe('2 added, 1 already on record, 1 waiting');
     const [body] = commands() as { rowIds?: string[] }[];
     // Every row but the locked one: a row on record already is closed with the rest.
     expect(body?.rowIds?.length).toBe(3);
@@ -97,6 +108,28 @@ describe('taking a file in', () => {
     expect(commands()).toEqual([]);
     const taken = await take(STAND_IN_FILES.takenIn);
     expect(taken.arrival.words).toBe('This file was taken in before. Nothing was added again.');
+  });
+
+  it('adds nothing the person has not seen when the record moved on since the reading', async () => {
+    const taken = await take(STAND_IN_FILES.holdings, {
+      between: () => {
+        const [known] = api.records('holding');
+        if (known === undefined) throw new Error('a holding is on record');
+        const answer = api.answer('POST', '/api/v1/book/entries', {
+          kind: 'holding',
+          recordId: known.id,
+          values: { ...known.values, cost: '4600000.00' },
+        });
+        expect(answer?.status).toBe(200);
+      },
+    });
+    expect(taken.arrival).toMatchObject({
+      tone: 'bad',
+      words:
+        'Nothing was added yet: the record changed after this file was read. The rows below are compared with it as it is now. Look them over, then add them.',
+    });
+    expect(commands()).toEqual([]);
+    expect(taken.words).toBe('41 waiting, 1 to settle');
   });
 
   it('says so when the file is in and its rows could not be added', async () => {

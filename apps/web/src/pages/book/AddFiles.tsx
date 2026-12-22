@@ -18,6 +18,7 @@ import {
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
 import { MISSING } from '../../lib/format.js';
+import { useNarrowScreen } from '../../lib/media.js';
 import { dayOf, MAX_WORKBOOK_BYTES, megabytes } from '../intake/intake.js';
 import { takenInQuery } from './api.js';
 import { addable, canUse, count, leftWords, readingSentence, thingsToSettle } from './book.js';
@@ -41,6 +42,8 @@ function DropZone({
   chooseRef: (el: HTMLButtonElement | null) => void;
 }): ReactNode {
   const over = useFileDrop(holdFiles);
+  // There is nothing to drop on a phone.
+  const title = useNarrowScreen() ? 'Your files' : 'Drop your files here';
   const input = useRef<HTMLInputElement>(null);
   const choose = (event: ChangeEvent<HTMLInputElement>): void => {
     holdFiles([...(event.target.files ?? [])]);
@@ -49,7 +52,7 @@ function DropZone({
   };
   return (
     <div className="pb-book-drop" data-over={over ? '' : undefined}>
-      <p className="pb-book-drop-title">{over ? 'Let go to add them' : 'Drop your files here'}</p>
+      <p className="pb-book-drop-title">{over ? 'Let go to add them' : title}</p>
       <p className="pb-meta">
         Excel, CSV and PDF, up to {megabytes(MAX_WORKBOOK_BYTES)} each. Add them as they are: the
         tables are found and the columns read for you.

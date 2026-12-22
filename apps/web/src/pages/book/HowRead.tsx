@@ -6,7 +6,7 @@ import type { BookChoices, BookKind, BookReading, BookSheet } from '@pb/contract
 import { BOOK_KIND_SPECS, bookField, bookFieldsOf } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, SectionHeader, TableWrap } from '../../components/ui.js';
-import { columnFinding, count, rowsText, SCALE_WORDS, sheetFindings } from './book.js';
+import { columnFinding, count, lowerFirst, rowsText, SCALE_WORDS, sheetFindings } from './book.js';
 import { sayColumn, sayFact, sayHeaderRow, sayScale } from './choices.js';
 import { FieldInput } from './FieldInput.js';
 import { asTyped, readTyped } from './form-values.js';
@@ -229,11 +229,11 @@ function ColumnsTable({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): React
   );
 }
 
-/** What a sheet was read as, in the line that folds it: "Holdings, 42 rows, headings in row 4". */
+/** What a sheet was read as, in the line that folds it: "Read as holdings, 42 rows, headings in row 4". */
 function sheetLine(sheet: BookSheet): string {
   if (!sheet.use || sheet.kind === null) return 'Left out';
   const row = sheet.headerRow === null ? '' : `, headings in row ${count(sheet.headerRow)}`;
-  return `${BOOK_KIND_SPECS[sheet.kind].plural}, ${rowsText(sheet.rowCount)}${row}`;
+  return `Read as ${lowerFirst(BOOK_KIND_SPECS[sheet.kind].plural)}, ${rowsText(sheet.rowCount)}${row}`;
 }
 
 function SheetRead({
@@ -246,7 +246,8 @@ function SheetRead({
   onSay: Say;
 }): ReactNode {
   const said = sheetFindings(sheet);
-  const check = sheet.confidence !== 'sure' || said.some((finding) => finding.severity !== 'note');
+  const pointed = said.some((finding) => finding.severity !== 'note');
+  const check = sheet.confidence !== 'sure' || pointed;
   // Folded away when there is nothing to check. Once open it stays, so an answer never folds it.
   const [open, setOpen] = useState(check);
   const facts = sheet.fixed.filter((fact) => WRITING_ANSWERS[fact.field] === undefined);
@@ -275,6 +276,12 @@ function SheetRead({
               <FindingLine finding={finding} />
             </p>
           ))}
+          {sheet.confidence === 'likely' && !pointed ? (
+            <p className="pb-book-said pb-meta">
+              This is the likeliest reading of its headings. See that each column holds what it
+              says.
+            </p>
+          ) : null}
           <div className="pb-form-grid">
             <KindChoice sheet={sheet} choices={choices} onSay={onSay} />
             {sheet.use ? (

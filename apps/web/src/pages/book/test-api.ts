@@ -199,8 +199,8 @@ function holdingsSheet(count: number, named: (i: number) => string): StandInShee
       null,
     ],
     fixed: [
-      { field: 'asOf', value: '2026-09-30', from: 'the line above the headings, cell A2' },
-      { field: 'currency', value: 'USD', from: 'the line above the headings, cell A2' },
+      { field: 'asOf', value: '2026-09-30', from: 'the title in A2' },
+      { field: 'currency', value: 'USD', from: 'the title in A2' },
     ],
     notRows: { [last + 1]: 'A total', [last + 2]: 'A note under the table' },
     totals: [{ row: last + 1, letter: 'H' }],
@@ -353,8 +353,8 @@ function lastQuarterSheet(): StandInSheet {
     ...sheet,
     rows,
     fixed: [
-      { field: 'asOf', value: '2026-06-30', from: 'the line above the headings, cell A2' },
-      { field: 'currency', value: 'USD', from: 'the line above the headings, cell A2' },
+      { field: 'asOf', value: '2026-06-30', from: 'the title in A2' },
+      { field: 'currency', value: 'USD', from: 'the title in A2' },
     ],
   };
 }
@@ -504,6 +504,32 @@ const problem = (
 const given = (values: BookValues): [string, string][] =>
   Object.entries(values).filter((pair): pair is [string, string] => pair[1] !== null);
 
+/** Who each route admits (decision 0041, D5). */
+const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }[] = [
+  { method: 'POST', path: /^\/book\/readings$/, roles: ['operations', 'deal_team'] },
+  { method: 'POST', path: /^\/book\/files$/, roles: ['operations'] },
+  { method: 'GET', path: /^\/book\/files\/[^/]+$/, roles: ['operations', 'deal_team'] },
+  {
+    method: 'POST',
+    path: /^\/book\/files\/[^/]+\/commands$/,
+    roles: ['operations', 'deal_team', 'approver'],
+  },
+  { method: 'POST', path: /^\/book\/entries$/, roles: ['operations', 'deal_team', 'approver'] },
+  {
+    method: 'GET',
+    path: /^\/book\/records\/[^/]+$/,
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+  },
+];
+
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** A date in words, as the titles of records give it; any other text as it is. */
+const dayWords = (text: string): string => {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text) ?? [];
+  return year === undefined ? text : `${MONTHS[Number(month) - 1] ?? ''} ${Number(day)}, ${year}`;
+};
+
 export function standInBook(options: StandInOptions = {}): StandInBook {
   let next = 0x1000;
   const newId = (): string => id(next++);
@@ -519,22 +545,25 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
 
   const titleOf = (kind: BookKind, values: BookValues): string => {
     const what = values.company ?? values.fund ?? values.investmentNumber ?? '';
+    /** The rest of a title, when the row gives what it says. */
+    const and = (words: string, value: string | null | undefined): string =>
+      value === null || value === undefined ? '' : `${words}${dayWords(value)}`;
     switch (kind) {
       case 'holding':
-        return `${what} in ${values.vehicle ?? ''}`;
+        return `${what}${and(' in ', values.vehicle)}`;
       case 'commitment':
-        return `${values.vehicle ?? ''} to ${values.fund ?? ''}`;
+        return `${values.vehicle ?? ''}${and(' to ', values.fund)}`;
       case 'client_commitment':
-        return `${values.client ?? ''} to ${values.vehicle ?? ''}`;
+        return `${values.client ?? ''}${and(' to ', values.vehicle)}`;
       case 'cash_flow':
-        return `${what} on ${values.date ?? ''}`;
+        return `${what}${and(', ', values.date)}`;
       case 'mark':
       case 'statement':
-        return `${what} at ${values.asOf ?? ''}`;
+        return `${what}${and(', ', values.asOf)}`;
       case 'quarter':
-        return `${what}, quarter to ${values.periodEnd ?? ''}`;
+        return `${what}${and(', quarter to ', values.periodEnd)}`;
       case 'notice':
-        return `${what}, due ${values.dueDate ?? ''}`;
+        return `${what}${and(', due ', values.dueDate)}`;
       case 'vehicle':
       case 'sponsor':
       case 'fund':
@@ -1085,6 +1114,10 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
   const answer: StandInBook['answer'] = (method, url, body) => {
     const { pathname, searchParams } = new URL(url, 'http://stand-in.local');
     const path = pathname.replace(/^\/api\/v1/, '');
+    const gate = GATES.find((one) => one.method === method && one.path.test(path));
+    const roles = options.roles?.() ?? gate?.roles ?? [];
+    if (gate !== undefined && !roles.some((role) => gate.roles.includes(role)))
+      return problem(403, `This needs one of: ${gate.roles.join(', ')}`);
     if (method === 'GET' && path === '/intake/files' && searchParams.get('source') === 'book')
       return filesTakenIn();
     if (method === 'POST' && path === '/book/readings') {

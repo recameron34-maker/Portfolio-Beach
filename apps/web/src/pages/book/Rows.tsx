@@ -6,7 +6,7 @@ import type { BookFinding, BookKind, BookLink, BookRow, BookSheet } from '@pb/co
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
-import { groupThousands, MISSING, plural } from '../../lib/format.js';
+import { groupThousands, joinList, MISSING, plural } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import {
   cellOf,
@@ -17,6 +17,7 @@ import {
   findingsInOrder,
   findingTone,
   fixedFrom,
+  lowerFirst,
   matchesText,
   partyWord,
   sheetOf,
@@ -107,13 +108,37 @@ function FactCell({ row, field }: { row: BookRow; field: BookField }): ReactNode
   return <Change before={before} after={after} />;
 }
 
-/** What is said under a row's name: changes that have no column, and what is wrong or worth a look. */
-function UnderName({ row, columns }: { row: BookRow; columns: readonly BookField[] }): ReactNode {
+/** What a sheet needs and does not say. */
+type Needs = BookSheet['needs'];
+const NO_NEEDS: Needs = [];
+
+/**
+ * What is said under a row's name: changes that have no column, and what is wrong or worth a look.
+ * A fact its whole sheet lacks is asked once over the rows, so here the row only names it.
+ */
+function UnderName({
+  row,
+  columns,
+  needs,
+}: {
+  row: BookRow;
+  columns: readonly BookField[];
+  needs: Needs;
+}): ReactNode {
   const changes = row.changes.filter(
     (change) => !columns.some((column) => column.key === change.field),
   );
-  const findings = findingsInOrder(row).filter((finding) => finding.severity !== 'note');
-  if (changes.length + findings.length === 0) return null;
+  const said = findingsInOrder(row).filter(
+    (finding) =>
+      finding.severity !== 'note' &&
+      // A lock is behind it once the row is added.
+      !(row.status === 'promoted' && finding.code.includes('locked')),
+  );
+  const waits = needs.filter((need) =>
+    said.some((finding) => finding.severity === 'error' && finding.field === need.field),
+  );
+  const findings = said.filter((finding) => !waits.some((need) => need.field === finding.field));
+  if (changes.length + waits.length + findings.length === 0) return null;
   return (
     <span className="pb-book-under">
       {changes.map((change) => (
@@ -121,6 +146,11 @@ function UnderName({ row, columns }: { row: BookRow; columns: readonly BookField
           {change.label}: <Change {...changeText(change, row)} />
         </span>
       ))}
+      {waits.length === 0 ? null : (
+        <span className="pb-book-finding" data-tone="bad">
+          Waits for {joinList(waits.map((need) => need.label))}, asked above.
+        </span>
+      )}
       {findings.map((finding, at) => (
         <FindingLine key={at} finding={finding} />
       ))}
@@ -131,6 +161,7 @@ function UnderName({ row, columns }: { row: BookRow; columns: readonly BookField
 interface LineProps {
   entry: NamedRow;
   columns: readonly BookField[];
+  needs: Needs;
   by: By;
   selected: boolean;
   onOpen: (key: string) => void;
@@ -153,6 +184,7 @@ function RowName({ entry, onOpen }: Pick<LineProps, 'entry' | 'onOpen'>): ReactN
 const TableLine = memo(function TableLine({
   entry,
   columns,
+  needs,
   by,
   selected,
   onOpen,
@@ -163,7 +195,7 @@ const TableLine = memo(function TableLine({
       <td className="num pb-book-row-number">{row.row}</td>
       <td className="pb-book-row-what">
         <RowName entry={entry} onOpen={onOpen} />
-        <UnderName row={row} columns={columns} />
+        <UnderName row={row} columns={columns} needs={needs} />
       </td>
       {columns.map((field) => (
         <td key={field.key} className={isFigure(field) ? 'num' : 'pb-nowrap'}>
@@ -177,7 +209,13 @@ const TableLine = memo(function TableLine({
   );
 });
 
-const CardLine = memo(function CardLine({ entry, columns, by, onOpen }: LineProps): ReactNode {
+const CardLine = memo(function CardLine({
+  entry,
+  columns,
+  needs,
+  by,
+  onOpen,
+}: LineProps): ReactNode {
   const { row } = entry;
   const told = columns.filter((field) => typeof row.values[field.key] === 'string');
   return (
@@ -199,26 +237,30 @@ const CardLine = memo(function CardLine({ entry, columns, by, onOpen }: LineProp
           ))}
         </dl>
       )}
-      <UnderName row={row} columns={columns} />
+      <UnderName row={row} columns={columns} needs={needs} />
     </li>
   );
 });
 
 /** Rows shown at first, and with each step further down: enough to fill the frame twice over. */
-const FIRST_ROWS = 100;
-const MORE_ROWS = 200;
+const TABLE_STEPS = { first: 100, more: 200 };
+/** On a phone the rows are cards in the page itself, so what stands below them stays in reach. */
+const CARD_STEPS = { first: 20, more: 40 };
 
 /**
  * How many rows of a long list are in the page: more follow as the reader nears the end, so two
  * thousand rows open as fast as fifty, and a button adds them where nothing watches the scroll.
  */
-function useGrowing(total: number): {
+function useGrowing(
+  total: number,
+  { first, more }: { first: number; more: number },
+): {
   shown: number;
   grow: () => void;
   end: (el: HTMLElement | null) => (() => void) | undefined;
 } {
-  const [shown, setShown] = useState(FIRST_ROWS);
-  const grow = useCallback(() => setShown((n) => n + MORE_ROWS), []);
+  const [steps, setSteps] = useState(0);
+  const grow = useCallback(() => setSteps((n) => n + 1), []);
   const end = useCallback(
     (el: HTMLElement | null) => {
       if (el === null || typeof IntersectionObserver === 'undefined') return undefined;
@@ -233,7 +275,7 @@ function useGrowing(total: number): {
     },
     [grow],
   );
-  return { shown: Math.min(shown, total), grow, end };
+  return { shown: Math.min(first + steps * more, total), grow, end };
 }
 
 interface Group {
@@ -241,6 +283,8 @@ interface Group {
   sheet: string;
   kind: BookKind;
   columns: BookField[];
+  /** What its sheet needs, where the page asks for it over the rows. */
+  needs: Needs;
   rows: NamedRow[];
 }
 
@@ -259,13 +303,14 @@ function GroupRows({
   onOpen: (key: string) => void;
 }): ReactNode {
   const narrow = useNarrowScreen();
-  const { rows, columns } = group;
-  const { shown, grow, end } = useGrowing(rows.length);
+  const { rows, columns, needs } = group;
+  const { shown, grow, end } = useGrowing(rows.length, narrow ? CARD_STEPS : TABLE_STEPS);
   const visible = rows.slice(0, shown);
-  const label = `${group.sheet}: ${BOOK_KIND_SPECS[group.kind].plural.toLowerCase()}`;
+  const label = `${group.sheet}: ${lowerFirst(BOOK_KIND_SPECS[group.kind].plural)}`;
   const line = (entry: NamedRow): LineProps => ({
     entry,
     columns,
+    needs,
     by,
     selected: entry.key === open,
     onOpen,
@@ -472,11 +517,12 @@ export function RowsSection({
                 first.row.kind,
                 entries.map((entry) => entry.row),
               ),
+              needs: by === 'effect' ? (sheetOf(sheets, first.row)?.needs ?? NO_NEEDS) : NO_NEEDS,
               rows: entries,
             },
           ];
     });
-  }, [all]);
+  }, [all, by, sheets]);
   const counted = useMemo(
     () => views.map((one) => ({ ...one, count: rows.filter(one.of).length })),
     [rows, views],

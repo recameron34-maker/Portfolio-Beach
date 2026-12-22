@@ -92,6 +92,11 @@
 .pb-book-bar-note:empty {
   display: none;
 }
+/* The bar's own line parts it from the first section under it. */
+.pb-book-place > .pb-card:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
 /* The page keeps the reader's place itself while a file is read again (KeepPlace). What is brought
    to the top of the window stops below the bar. */
 .pb-book-place {
@@ -161,6 +166,9 @@
   max-width: 88ch;
   overflow-wrap: anywhere;
 }
+.pb-book-opens dd > .pb-btn-quiet {
+  display: flex;
+}
 
 /* ---- Rows ---- */
 
@@ -218,7 +226,8 @@
   content: '';
   position: absolute;
   left: 0;
-  top: 0.55em;
+  top: 0.4em;
+  top: calc(0.5lh - 3px);
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -284,6 +293,11 @@
   margin: 0;
   max-width: 88ch;
 }
+/* A list is as wide as its column of the form, not the width it would take by itself. */
+.pb-book-sheet-body :is(.fui-Dropdown, .fui-Combobox),
+.pb-book-question-answer :is(.fui-Dropdown, .fui-Combobox) {
+  min-width: 0;
+}
 .pb-book-columns {
   width: auto;
   min-width: min(100%, 720px);
@@ -294,7 +308,12 @@
 .pb-book-holds > .fui-Dropdown {
   width: 240px;
 }
+.pb-book-samples {
+  min-width: 26ch;
+}
+/* One cell of the file stays in one piece while it fits. */
 .pb-book-samples > span {
+  display: inline-block;
   margin-right: var(--pb-space-3);
 }
 .pb-book-samples > span:not(:last-child)::after {
@@ -395,9 +414,15 @@
     width: 200px;
     min-width: 200px;
   }
-  /* The note under the buttons would take a fifth of the window: it is read once, at the top. */
   .pb-book-bar {
-    padding-block: var(--pb-space-2);
+    margin-bottom: var(--pb-space-3);
+  }
+  .pb-book-bar + .pb-book-bar-note {
+    display: block;
+    margin-bottom: var(--pb-space-4);
+  }
+  .pb-book-bar + .pb-book-bar-note:empty {
+    display: none;
   }
   .fui-DrawerBody.pb-drawer-body.pb-book-panel-body,
   .fui-DrawerFooter.pb-book-panel-foot {

@@ -5,10 +5,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
-import { Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
+import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { rolesLabel } from '../../lib/states.js';
@@ -18,13 +19,14 @@ import { bookFileQuery, useFileCommand } from './api.js';
 import { useArrival } from './arrival.js';
 import {
   addable,
+  addedSince,
+  addedWords,
   approveBody,
   BOOK_ROLES,
   canUse,
   changesLocked,
   isWaiting,
   rowsText,
-  standingOf,
   takenWords,
   turnedDownBy,
   whatItIs,
@@ -48,12 +50,10 @@ const lockedSubject = (rows: readonly BookRow[]): string => {
 
 /** What a command did, from the answer: counted from the rows, never from what was asked. */
 function resultWords(before: readonly BookRow[], after: BookFile, body: BookCommandBody): string {
-  const standing = body.command === 'approve' ? 'added' : 'turned_down';
-  const were = before.filter((row) => standingOf(row) === standing).length;
-  const n = after.rows.filter((row) => standingOf(row) === standing).length - were;
-  return body.command === 'approve'
-    ? `${rowsText(n)} added to the book.`
-    : `${rowsText(n)} turned down.`;
+  if (body.command === 'approve') return addedWords(addedSince(before, after.rows));
+  const down = (rows: readonly BookRow[]): number =>
+    rows.filter((row) => row.status === 'rejected').length;
+  return `${rowsText(down(after.rows) - down(before))} turned down.`;
 }
 
 /** Issues commands on one file and says what each did. */
@@ -380,14 +380,27 @@ function FileTakenIn(): ReactNode {
     return (
       <>
         <PageHeader crumbs={[{ label: 'Add files', to: '/data/add' }]} title="File taken in" />
-        <UnavailableState
-          error={file.error}
-          subject="File"
-          forbidden={{
-            title: 'You cannot open this file',
-            detail: `Files taken in are read by ${rolesLabel(BOOK_ROLES.open)}.`,
-          }}
-        />
+        {file.error instanceof ApiError && file.error.status === 404 ? (
+          <>
+            <EmptyLine
+              title="There is no file here"
+              detail="It may belong to an earlier version of the book."
+              testId="no-file"
+            />
+            <p>
+              <Link to="/data/add">Go to Add files</Link>
+            </p>
+          </>
+        ) : (
+          <UnavailableState
+            error={file.error}
+            subject="File"
+            forbidden={{
+              title: 'You cannot open this file',
+              detail: `Files taken in are read by ${rolesLabel(BOOK_ROLES.open)}.`,
+            }}
+          />
+        )}
       </>
     );
   return <TakenInFile key={file.data.id} file={file.data} roles={me.data?.roles ?? []} />;

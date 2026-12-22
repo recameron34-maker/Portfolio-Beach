@@ -51,13 +51,13 @@ const NEVER_TYPED = '\u200b';
 function SuggestInput({
   typed,
   suggestions,
-  className,
+  placeholder,
   onTyped,
   onDone,
 }: {
   typed: string;
   suggestions: readonly Suggestion[];
-  className?: string | undefined;
+  placeholder?: string | undefined;
   onTyped: (typed: string) => void;
   onDone: (typed: string) => void;
 }): ReactNode {
@@ -73,7 +73,7 @@ function SuggestInput({
       freeform
       disableAutoFocus
       inlinePopup
-      className={className}
+      {...(placeholder === undefined ? {} : { placeholder })}
       value={typed}
       selectedOptions={[]}
       open={open && matching.length > 0}
@@ -209,7 +209,7 @@ export function FieldInput({
   if (field.type === 'currency')
     return (
       <SuggestInput
-        className="pb-w-m"
+        placeholder="Choose or type a code"
         typed={typed}
         suggestions={CURRENCIES}
         onTyped={onTyped}

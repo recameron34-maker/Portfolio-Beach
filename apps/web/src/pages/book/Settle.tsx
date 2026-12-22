@@ -55,7 +55,7 @@ function Answers({
   );
 }
 
-/** One question: its words at the left, its answer at the right, and whether it is settled. */
+/** One question: its words at the left, its answer at the right, and a word once it is settled. */
 function Question({
   answered,
   children,
@@ -75,7 +75,7 @@ function Question({
       </div>
       <div className="pb-book-question-answer">{answer}</div>
       <span className="pb-book-question-state">
-        {answered ? <Badge tone="good">Settled</Badge> : <Badge tone="watch">To settle</Badge>}
+        {answered ? <Badge tone="good">Settled</Badge> : null}
       </span>
     </li>
   );
@@ -405,7 +405,11 @@ export function SettleSection({
         {problems === 0 ? null : (
           <Question
             answered={false}
-            meta="Correct them in the file and add it again, or leave them out."
+            meta={
+              problems === 1
+                ? 'Correct it in the file and add the file again, or leave the row out.'
+                : 'Correct them in the file and add the file again, or leave the rows out.'
+            }
             answer={
               <button type="button" className="pb-btn-quiet" onClick={onShowProblems}>
                 Show {problems === 1 ? 'it' : 'them'}
