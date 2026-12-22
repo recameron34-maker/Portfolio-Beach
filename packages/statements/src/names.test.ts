@@ -389,6 +389,26 @@ describe('the names on a paper', () => {
     ).toEqual(['company: Trial Cedar Holdings (Investment Trial Cedar Holdings)']);
   });
 
+  it.each([
+    'Summary financials',
+    'Operating results',
+    'Financial highlights',
+    'Key performance metrics',
+    'Capitalisation and leverage',
+    'Management discussion and analysis',
+    'Trading update',
+  ])('takes the heading "%s" for nobody\u2019s name', async (heading) => {
+    expect(
+      await names((p) => {
+        p.text('Trial Cedar Holdings, Inc.');
+        p.text('Quarterly Report');
+        p.text('March 31, 2026');
+        p.text(heading);
+        p.row('LTM revenue', '275,919,800');
+      }, 'company_report'),
+    ).toEqual(['company?: Trial Cedar Holdings, Inc. (Trial Cedar Holdings, Inc.)']);
+  });
+
   it('never takes a name from the lines that say where to pay', async () => {
     expect(
       await names((p) => {

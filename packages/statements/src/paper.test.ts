@@ -155,6 +155,50 @@ describe('paperOfPdf', () => {
     expect(texts(paperOfPdf(words))).toEqual([['This call is ours']]);
   });
 
+  it('parts a label from the figure set over the end of it, as a sheet too narrow for it prints', async () => {
+    const long = 'Net realized and unrealized gain on investments and foreign currency';
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.row('Contributions', '250,000');
+          p.put(72, 700, long);
+          p.put(72 + measureText(long, 'Helvetica', 10) - 14, 700, '1,234,567');
+          p.put(420, 700, '98,765');
+          p.put(72, 680, 'Q4 2025');
+          p.put(72 + measureText('Q4 2025', 'Helvetica', 10) - 6, 680, 'LTM December 2025');
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['Contributions', '250,000'],
+      [long, '1,234,567', '98,765'],
+      ['Q4 2025', 'LTM December 2025'],
+    ]);
+  });
+
+  it('parts two headings that touch where a column of figures ends, and no name in two', async () => {
+    const heading = 'Twelve months ended';
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.put(430 - measureText(heading, 'Helvetica', 10), 700, heading);
+          p.put(430, 700, heading);
+          p.put(72, 680, 'Sample Pitch');
+          p.put(72 + measureText('Sample Pitch', 'Helvetica', 10), 680, 'Book Holdings');
+          p.skip(60);
+          p.rowAt([left(72), right(430), right(524)], ['Revenue', '627.50', '602.51']);
+          p.rowAt([left(72), right(430), right(524)], ['EBITDA', '154.93', '142.74']);
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      [heading, heading],
+      ['Sample PitchBook Holdings'],
+      ['Revenue', '627.50', '602.51'],
+      ['EBITDA', '154.93', '142.74'],
+    ]);
+  });
+
   it('reads columns a typist made with spaces', async () => {
     const paper = paperOfPdf(
       await pdfOf(

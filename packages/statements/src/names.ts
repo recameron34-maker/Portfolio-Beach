@@ -13,7 +13,7 @@ import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
-import { isSetOver } from './tables.js';
+import { isSetOver } from './headings.js';
 import type { Concept } from './vocabulary.js';
 import { plainWords } from './words.js';
 
@@ -234,6 +234,21 @@ const FIELD_WORDS = new Set(
     'country region geography currency domicile stage security instrument cost value fair invested'
   ).split(' '),
 );
+/** Words the headings inside a report are made of: "Financial highlights", "Trading update". */
+const HEADING_WORDS = new Set([
+  ...FIELD_WORDS,
+  ...(
+    'financial result operating operation operational performance highlight key metric kpi ' +
+    'capitalization capitalisation capital structure leverage valuation commentary update review ' +
+    'outlook trading business executive management discussion and analysis income balance sheet ' +
+    'cash flow selected consolidated unaudited audited portfolio market data figure statistic ' +
+    'dashboard snapshot glance return covenant liquidity debt strategy table content introduction ' +
+    'appendix disclaimer confidential strictly private presentation quarterly monthly annual ' +
+    'letter month asset liability profit loss revenue sale earning margin ebitda bridge financing ' +
+    'recent event development activity note other additional supplemental schedule comparison ' +
+    'budget actual plan variance historical condensed main our your to'
+  ).split(' '),
+]);
 /** "For Capital Calls to Finance Purchases": what money is for, in capitals or not. */
 const PURPOSE = /^(?:for|to|by|from|with|used|per|see|pursuant|due|under) /i;
 const ADDRESS =
@@ -246,7 +261,7 @@ function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(name) || !/\p{Lu}/u.test(name)) return null;
   if (EVERYBODY.test(name) || ADDRESS.test(name) || isBareTitle(name)) return null;
   if (PURPOSE.test(name) && !FORMS.has(wordsOf(name).at(-1) ?? '')) return null;
-  if (plainWords(name).every((word) => FIELD_WORDS.has(word))) return null;
+  if (plainWords(name).every((word) => HEADING_WORDS.has(word))) return null;
   const said = label(name);
   // A date, a period, a unit and the name of a figure are no names of anybody.
   if (said.name !== null || said.asOf !== null || said.note !== null) return null;

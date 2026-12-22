@@ -348,6 +348,25 @@ function columnsUnder(text: Place, columns: readonly Place[]): Place[] {
   return covered.length > 0 ? covered : touched.toSorted((a, b) => cover(b) - cover(a)).slice(0, 1);
 }
 const middle = (place: Place): number => (place.left + place.right) / 2;
+/**
+ * A heading set to the right ends where the figures under it do, however far to the left it
+ * starts, and one set to the left starts where they do.
+ */
+export const FLUSH = 2;
+/** Whether words end where a column does, or stand on its middle. */
+export const isSetOver = (words: Place, column: Place): boolean =>
+  Math.abs(words.right - column.right) <= FLUSH ||
+  Math.abs(middle(words) - middle(column)) <= FLUSH;
+
+/** "Three months ended", "LTM": a stretch of time that a day below it ends. */
+const isSpan = ({ when, prior, asOf, open, year, name }: Heading): boolean =>
+  when !== null &&
+  !NO_SPANS.has(when) &&
+  [prior, asOf, open, year, name].every((one) => one === null);
+const NO_SPANS: ReadonlySet<When> = new Set<When>(['opening', 'closing', 'to_date']);
+/** "June 30, 2026", "Jun-26", "Q2 2026": what such a stretch may end with. */
+const isEnd = ({ when, asOf, name }: Heading): boolean =>
+  asOf !== null && when === null && name === null;
 
 /** The pieces of the lines over a table joined downwards into whole headings. */
 function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Block[] {
@@ -355,13 +374,17 @@ function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Bl
   for (let row = lines.length - 1; row >= 0; row -= 1) {
     const pieces = lines[row] ?? [];
     const below = blocks.filter((block) => block.top === row + 1);
+    // "Three months ended" over two days is the time of both, whichever of them it touches.
+    const spans = pieces.filter(({ text }) => isSpan(readHeading(text, label)));
+    const shared = below.filter(({ heading }) => isEnd(heading)).length > spans.length;
     const pairs = pieces.map((piece) => {
       const under = below.filter((block) => overlap(piece, block) > 0);
       const [only] = under;
       const alone =
         only !== undefined &&
         under.length === 1 &&
-        pieces.filter((other) => overlap(other, only) > 0).length === 1;
+        pieces.filter((other) => overlap(other, only) > 0).length === 1 &&
+        !(shared && isSpan(readHeading(piece.text, label)));
       if (!alone) return { piece, only: undefined, joined: null };
       return { piece, only, joined: joinedHeading(piece, only, label) };
     });
@@ -445,16 +468,20 @@ export function headingsOver(
       layOn(saying(kind), { columns, all: blocks, fields, kind, isOver }),
     ]),
   );
+  const spans = spansOver(blocks, columns, laid.get('time') ?? []);
   columns.forEach((column, index) => {
     const heading = out[index];
     if (heading === undefined) return;
     const of = (kind: Kind): Heading | null => laid.get(kind)?.[index]?.heading ?? null;
     const year = of('year');
     const over = of('time');
+    const span = spans[index] ?? null;
     const time =
       year !== null && over !== null && over.open !== null
         ? readHeading(`${over.text} ${year.text}`, label)
-        : over;
+        : span !== null && over !== null
+          ? readHeading(`${span.text} ${over.text}`, label)
+          : over;
     heading.when = time?.when ?? null;
     heading.call = of('call')?.call ?? null;
     heading.prior = time?.prior ?? null;
@@ -478,6 +505,79 @@ export function headingsOver(
       .join(' ');
   });
   return summedOver(out);
+}
+
+/** A heading with a name of its own set nearer to the figures: what the name says goes first. */
+export function overlaid(own: Heading, heading: Heading): Heading {
+  const dated = own.asOf !== null || own.open !== null || own.year !== null;
+  const { asOf, start, open, year } = dated ? own : heading;
+  return {
+    text: heading.text,
+    named: own.named,
+    name: own.name,
+    when: own.when ?? heading.when,
+    call: own.call ?? heading.call,
+    prior: own.prior ?? heading.prior,
+    asOf,
+    start,
+    open,
+    year,
+    scope: own.scope ?? heading.scope,
+    owner: own.owner ?? heading.owner,
+    note: own.note ?? heading.note,
+    percent: own.percent || heading.percent,
+    total: own.total || heading.total,
+    basis: own.basis ?? heading.basis,
+    fees: own.fees ?? heading.fees,
+  };
+}
+
+/**
+ * The stretch of time over each column that has only the day it ends on: "Three months ended" and
+ * "Nine months ended" over "June 30, 2026" and "June 30, 2025" twice, or once over several days.
+ */
+function spansOver(
+  blocks: readonly Block[],
+  columns: readonly Place[],
+  times: readonly (Block | null)[],
+): (Block | null)[] {
+  const all = blocks
+    .filter(({ heading, text }) => isSpan(heading) || AS_OF.test(text))
+    .toSorted((a, b) => middle(a) - middle(b));
+  const ends = columns.flatMap((column, index) => {
+    const block = times[index] ?? null;
+    if (block === null || !isEnd(block.heading) || AS_OF.test(block.text)) return [];
+    return all.some(({ bottom }) => bottom < block.top) ? [{ column, index, block }] : [];
+  });
+  // "Q2 2026" is a stretch of its own, and beside a day "Twelve months ended" is about the day.
+  const days = ends.filter(({ block }) => isDay(block.heading));
+  const meant = days.length > 0 ? days : ends;
+  const lowest = meant.map(({ block }) => block);
+  const places = meant.map(({ column }) => column);
+  const out: (Block | null)[] = columns.map(() => null);
+  const spread =
+    eachOver(all, lowest) ??
+    byTurns(all, places, lowest) ??
+    shareOut(all, places, pitchOf(places)) ??
+    [];
+  meant.forEach(({ index }, place) => {
+    const block = spread[place] ?? null;
+    out[index] = block !== null && isSpan(block.heading) ? block : null;
+  });
+  return out;
+}
+/** "As of" over days says that what stands under them is of the day itself. */
+const AS_OF = /^as (?:of|at)\b/i;
+/** A day alone, or a month that stands for its last one. */
+const isDay = ({ start, asOf }: Heading): boolean =>
+  asOf !== null && (start === null || start.slice(0, 7) === asOf.slice(0, 7));
+
+/** One heading over each of several others that are times by themselves: "LTM" over the last "Q2 2026" of three. */
+function eachOver(blocks: readonly Block[], lowest: readonly Block[]): (Block | null)[] | null {
+  if (lowest.some(({ heading }) => isDay(heading))) return null;
+  const own = blocks.map((block) => lowest.filter((other) => isSetOver(block, other)));
+  if (own.length === 0 || own.some(({ length }) => length !== 1)) return null;
+  return lowest.map((other) => blocks.find((_block, index) => own[index]?.[0] === other) ?? null);
 }
 
 /** Text over a column that names nobody. */
@@ -617,6 +717,8 @@ function directlyOver(
 
 /** Above this many columns or headings a table is not laid out by trying every way. */
 const MOST = 14;
+/** What a column left without a heading costs, in distances between two columns. */
+const WITHOUT = 0.25;
 
 /**
  * Headings that stand once over a group of columns: every way of parting the columns into
@@ -637,13 +739,13 @@ function shareOut(
     if (best !== null && cost >= best.cost) return;
     const heading = blocks[block];
     if (heading === undefined) {
-      const left = (columns.length - from) * pitch * 0.25;
+      const left = (columns.length - from) * pitch * WITHOUT;
       if (best === null || cost + left < best.cost)
         best = { cost: cost + left, owners: [...owners] };
       return;
     }
     for (let first = from; first < columns.length; first += 1) {
-      const skipped = (first - from) * pitch * 0.25;
+      const skipped = (first - from) * pitch * WITHOUT;
       for (let last = first; last < columns.length; last += 1) {
         const [start, end, cell] = [columns[first], columns[last], cells[first]];
         if (start === undefined || end === undefined || cell === undefined) continue;

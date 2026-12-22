@@ -1,5 +1,5 @@
-import { D, ZERO } from '@pb/calc';
-import type { DecimalValue } from '@pb/calc';
+import { D, ZERO, parseIso } from '@pb/calc';
+import type { DecimalValue, IsoDate } from '@pb/calc';
 import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
 import { NO_TIME, meets, nameOn } from './balances.js';
@@ -62,14 +62,16 @@ export function readCompany(sheet: Sheet): Draft {
     ({ basis, account, single }) => basis === null && account === null && !single,
   );
   const flows = new Map<string, Fact>();
-  for (const flow of FLOWS) readFlow(flow, all, { draft, flows });
+  for (const flow of FLOWS) readFlow(flow, all, { draft, flows, end: sheet.period.end });
   checkMargin(flows, all, draft);
   const now = bridged(
     all.filter(({ prior, moment }) => prior === null && moment !== 'opening').map(withoutLess),
   );
   const chosen = new Map<string, Fact>();
   for (const [key, concept] of STANDING) {
-    const answer = choose(standing(now, concept, 'plain'));
+    const answer = choose(
+      concept === 'fund_fair_value' ? valued(now) : standing(now, concept, 'plain'),
+    );
     if (answer === null) continue;
     draft.figures[key] = answer.figure;
     if (answer.fact.value !== null) chosen.set(key, answer.fact);
@@ -138,24 +140,49 @@ const standing = (now: readonly Fact[], concept: Concept, kind: Fact['kind']): C
     .filter((fact) => fact.name.concept === concept && fact.kind === kind && !fact.name.bare)
     .map((fact) => ({ fact, rank: 0, order: fact.span === null ? 0 : 1 }));
 
-const isTwelve = ({ span, months }: Fact): boolean => span === 'ltm' || months === 12;
+/** "Fair value" is our investment's beside what it cost, or beside our share of the company. */
+function valued(now: readonly Fact[]): Candidate[] {
+  const ours = new Set(
+    now
+      .filter(({ name }) => name.concept === 'fund_cost' || name.concept === 'ownership')
+      .map(({ table }) => table),
+  );
+  const alone = now.filter(
+    ({ name, kind }) => name.concept === 'fund_fair_value' && kind === 'plain' && name.bare,
+  );
+  return [
+    ...standing(now, 'fund_fair_value', 'plain'),
+    ...alone.map((fact): Candidate => {
+      const beside = ours.has(fact.table);
+      const doubt = beside ? null : `The paper says "${nameOn(fact)}" and not of what.`;
+      return { fact, rank: beside ? 0 : 1, order: fact.span === null ? 0 : 1, doubt };
+    }),
+  ];
+}
+
+/** Twelve months by name, by their days, or as a year alone over a column of a paper that ends with one. */
+function isTwelve({ span, months, prior, heading }: Fact, end: IsoDate | null): boolean {
+  if (span === 'ltm' || months === 12) return true;
+  if (span !== null || heading.year === null || end?.endsWith('-12-31') !== true) return false;
+  return heading.year === parseIso(end).year - (prior === 'year' ? 1 : 0);
+}
 
 function readFlow(
   { key, before, concepts, words }: Flow,
   all: readonly Fact[],
-  { draft, flows }: { draft: Draft; flows: Map<string, Fact> },
+  { draft, flows, end }: { draft: Draft; flows: Map<string, Fact>; end: IsoDate | null },
 ): void {
   const named = all.filter(({ name, kind }) => concepts.includes(name.concept) && kind === 'plain');
   const pick = (facts: readonly Fact[]): Answer | null =>
     choose(facts.map((fact) => ({ fact, rank: 0 })));
   const now = named.filter(({ prior }) => prior === null);
-  const twelve = pick(now.filter(isTwelve));
+  const twelve = pick(now.filter((fact) => isTwelve(fact, end)));
   if (twelve !== null) {
     draft.figures[key] = twelve.figure;
     flows.set(key, twelve.fact);
   } else draft.figures[key] = shorter(now, words) ?? gap();
   if (before === null) return;
-  const earlier = pick(named.filter((fact) => fact.prior === 'year' && isTwelve(fact)));
+  const earlier = pick(named.filter((fact) => fact.prior === 'year' && isTwelve(fact, end)));
   if (earlier !== null) draft.figures[before] = earlier.figure;
 }
 

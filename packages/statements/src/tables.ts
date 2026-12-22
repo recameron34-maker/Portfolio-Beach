@@ -5,10 +5,13 @@ import { withoutCharts } from './charts.js';
 import { withoutComments } from './comments.js';
 import { datesIn, withoutDates } from './dates.js';
 import {
+  FLUSH,
   feesOf,
   headingsOver,
   isRemark,
+  isSetOver,
   kindsOf,
+  overlaid,
   overlap,
   readHeading,
   scopeOf,
@@ -147,21 +150,27 @@ const at = (lines: readonly ReadLine[], index: number): ReadLine => {
   return line;
 };
 
+/** "Cost | 61.5 | Fair value | 117.9": the known labels of a line that have an answer on both sides. */
+const innerLabels = (
+  { pieces }: ReadLine,
+  label: LabelReader,
+  isAnswer: (piece: Piece | undefined) => boolean = isFigure,
+): Piece[] =>
+  pieces.filter(
+    (piece, place) =>
+      piece.amount === null &&
+      isAnswer(pieces[place - 1]) &&
+      isAnswer(pieces[place + 1]) &&
+      label(piece.text).name !== null,
+  );
+
 /** Where a second table starts across the page: a known label with figures on both sides, twice or more. */
 function panelEdge(
   lines: readonly ReadLine[],
   label: LabelReader,
 ): { left: number; from: number; to: number } | null {
   const inner = lines.flatMap((line, index) =>
-    line.pieces.flatMap((piece, place) =>
-      place > 0 &&
-      piece.amount === null &&
-      isFigure(line.pieces[place - 1]) &&
-      isFigure(line.pieces[place + 1]) &&
-      label(piece.text).name !== null
-        ? [{ index, left: piece.left }]
-        : [],
-    ),
+    innerLabels(line, label).map(({ left }) => ({ index, left })),
   );
   for (const first of inner) {
     const same = inner.filter((other) => Math.abs(other.left - first.left) <= PANEL_SLACK);
@@ -176,14 +185,11 @@ function panelEdge(
   return null;
 }
 
-/** Whether a line falls in two at a place: nothing stands across it, and no label is cut from its figure. */
-function partsCleanly(line: ReadLine, left: number): boolean {
-  if (line.prose) return false;
-  if (line.pieces.some((piece) => piece.left < left && piece.right > left + 4)) return false;
-  const before = line.pieces.filter((piece) => piece.left < left);
-  const after = line.pieces.filter((piece) => piece.left >= left);
-  const cut = before.length > 0 && before.every((piece) => piece.amount === null);
-  return !(cut && isFigure(after[0]));
+/** Whether a line falls in two at a place: nothing stands across it, and no figure is cut from its row. */
+function partsCleanly({ prose, pieces }: ReadLine, left: number): boolean {
+  if (prose || pieces.some((piece) => piece.left < left && piece.right > left + 4)) return false;
+  const first = pieces.find((piece) => piece.left >= left);
+  return !isFigure(first) || first === pieces[0];
 }
 
 // One table after another down the page.
@@ -217,7 +223,11 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader, titles: Title
       const figures = line.pieces.filter((piece) => piece.amount !== null);
       const grown: Place[] | null =
         open === null ? null : grow(open.columns, figures, open.answers);
-      if (open !== null && grown !== null && !startsBelow(stream, open, line, label)) {
+      const goesOn =
+        open !== null &&
+        !startsBelow(stream, open, line, label) &&
+        !startsPairs(stream, open, index, label);
+      if (open !== null && grown !== null && goesOn) {
         open.columns = grown;
         open.last = index;
       } else {
@@ -230,6 +240,7 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader, titles: Title
     } else if (
       open !== null &&
       (isHeadingLine(line, regionOf(open.columns), label) ||
+        headsColumns(stream, index) ||
         opensColumns(stream, index, open.columns, label) ||
         setElsewhere(stream, index, open))
     )
@@ -265,6 +276,21 @@ function startsBelow(
   return amounts.filter((amount) => over.some((piece) => overlap(piece, amount) > 0)).length > 1;
 }
 
+/** Whether a row with two labels, each with its figure, follows words of its own under rows with one. */
+function startsPairs(
+  stream: readonly ReadLine[],
+  { first, last }: Stretch,
+  index: number,
+  label: LabelReader,
+): boolean {
+  const isAnswer = (piece: Piece | undefined): boolean =>
+    isFigure(piece) || (piece !== undefined && isDate(piece));
+  const isPaired = (line: ReadLine): boolean => innerLabels(line, label, isAnswer).length > 0;
+  return (
+    index > last + 1 && isPaired(at(stream, index)) && !stream.slice(first, last + 1).some(isPaired)
+  );
+}
+
 /** Whether a line of words is the heading of columns that begin below it, beside those of the table so far. */
 function opensColumns(
   stream: readonly ReadLine[],
@@ -279,6 +305,21 @@ function opensColumns(
     (piece) => piece.amount !== null && columns.every((column) => overlap(column, piece) <= 0),
   );
   return fresh.length > 0 && isHeadingLine(at(stream, index), regionOf(fresh), label);
+}
+
+/** "Amount | Multiple": words that stand each over a figure of the next row, with nothing beside them, are headings whatever they say. */
+function headsColumns(stream: readonly ReadLine[], index: number): boolean {
+  const { pieces } = at(stream, index);
+  const next = stream
+    .slice(index + 1, index + 1 + HEADING_LINES)
+    .find((line) => line.figures || line.prose);
+  if (pieces.length < 2 || next === undefined || next.prose) return false;
+  const figures = next.pieces.filter(isFigure);
+  return pieces.every((piece) =>
+    figures.some(
+      (figure) => isSetOver(piece, figure) || Math.abs(piece.left - figure.left) <= FLUSH,
+    ),
+  );
 }
 
 /** How far apart two edges may stand that a table sets on one line: a bracket hangs out a little. */
@@ -366,11 +407,6 @@ const regionOf = (columns: readonly Place[]): Region => ({
 
 /** How far outside the columns the middle of a heading may stand. */
 const REGION_SLACK = 12;
-/**
- * A heading set to the right ends where the figures under it do, however far to the left it
- * starts, and one set to the left starts where they do.
- */
-const FLUSH = 2;
 const standsOver = (piece: Piece, region: Region): boolean => {
   const middle = (piece.left + piece.right) / 2;
   return (
@@ -420,7 +456,8 @@ const ASKS_A_DATE =
 /** "Year to date" and "Prior period" are times, and wait for no answer. */
 const A_TIME =
   /\b(?:to[ -]date|since inception|(?:current|prior|previous|this|last) (?:period|year|quarter))\b/i;
-const asksADate = (text: string): boolean => ASKS_A_DATE.test(text) && !A_TIME.test(text);
+const asksADate = (text: string): boolean =>
+  ASKS_A_DATE.test(text) && !A_TIME.test(text) && datesIn(text, null).length === 0;
 
 /** Whether a line without figures stands over the columns and says something about them. */
 function isHeadingLine(line: ReadLine, region: Region, label: LabelReader): boolean {
@@ -481,7 +518,7 @@ function tableOf(
     const head = isOfPaper(index);
     const own = head === null ? beside : line.pieces;
     if (head === 'title') words.push({ ...looseOf(line, index, own), head: true });
-    else if (own.length > 0 && !answers(own)) words.push(looseOf(line, index, own));
+    else if (own.length > 0 && !answers(own, label)) words.push(looseOf(line, index, own));
   }
   const heads = over
     .map((index) => at(stream, index).pieces.filter((piece) => !standsOver(piece, region)))
@@ -537,17 +574,12 @@ const PARTY_FIELD =
 function isField(pieces: readonly Piece[], label: LabelReader): boolean {
   const [first, second, third] = pieces;
   if (first === undefined || second === undefined) return false;
-  if (answers(pieces)) return true;
+  if (answers(pieces, label)) return true;
   const isNext = third === undefined || PARTY_FIELD.test(third.text) || asksADate(third.text);
   return (
     isNext && PARTY_FIELD.test(first.text) && kindsOf(readHeading(second.text, label)).length === 0
   );
 }
-
-/** Whether words end where a column does, or stand on its middle. */
-export const isSetOver = (words: Place, column: Place): boolean =>
-  Math.abs(words.right - column.right) <= FLUSH ||
-  Math.abs(words.left + words.right - column.left - column.right) <= 2 * FLUSH;
 
 /** Whether a table is one line of figures without a word beside them. */
 const isBare = (stream: readonly ReadLine[], { first, last }: Stretch): boolean =>
@@ -589,9 +621,7 @@ function namesBelow(
   return {
     headings: headings.map((heading, index) => {
       const own = under[index];
-      if (own === undefined) return heading;
-      const { name, named, when } = own;
-      return { ...heading, name, named, when: when ?? heading.when };
+      return own === undefined ? heading : overlaid(own, heading);
     }),
     taken,
   };
@@ -644,12 +674,16 @@ function looseOf(line: ReadLine, index: number, pieces: readonly Piece[]): Loose
   };
 }
 
-/** "Commitment date: March 1, 2021" answers its own label and says nothing about the rows below. */
-function answers(pieces: readonly Piece[]): boolean {
+/**
+ * "Commitment date: March 1, 2021" answers its own label and says nothing about the rows below.
+ * "Investment date | Investment cost" are two headings: the name of a figure answers nothing.
+ */
+function answers(pieces: readonly Piece[], label: LabelReader): boolean {
   const [first, second] = pieces;
   const text = textOf(pieces);
   if (first === undefined || ACCOUNT.test(text)) return false;
-  return second === undefined ? /^[^:]{2,40}: \S/.test(text) : asksADate(first.text);
+  if (second === undefined) return /^[^:]{2,40}: \S/.test(text);
+  return asksADate(first.text) && label(second.text).name === null;
 }
 
 export const NO_SECTION: Section = {
@@ -676,8 +710,17 @@ const NOT_NAMING =
 /** A date and nothing else: the day of an investment, in a column of its own. */
 function isDate({ text }: Piece): boolean {
   const dates = datesIn(text, null);
-  return dates.length > 0 && plainWords(withoutDates(text, dates)).length === 0;
+  return MONTH.test(text) || (dates.length > 0 && !plainWords(withoutDates(text, dates)).length);
 }
+/** "03/2022", "Mar-22", "March 2022", "Q1 2022". */
+const MONTH =
+  /^(?:\d{1,2}[/.]|q[1-4][ -]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ -])'?\d{2,4}$/i;
+
+/** "Initial investment | Cost | Fair value" over one row: the date in it is the day of the deal, and no row's name. */
+const isOneDeal = ({ first, last }: Stretch, heads: readonly Piece[]): boolean =>
+  first === last && heads.length === 1 && DAY_OF_DEAL.test(heads[0]?.text ?? '');
+const DAY_OF_DEAL =
+  /\b(?:invest(?:ment|ed)|acqui(?:sition|red)|clos(?:e|ed|ing)|entry|purchased?)\b/i;
 
 /** Whom a row is about: its words under the heading of names, or the first of them. */
 function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null {
@@ -714,7 +757,7 @@ function rowsOf(
     const line = at(stream, index);
     if (index <= spent) continue;
     if (!line.figures) {
-      if (!answers(line.pieces)) waiting.push(looseOf(line, index, line.pieces));
+      if (!answers(line.pieces, label)) waiting.push(looseOf(line, index, line.pieces));
       continue;
     }
     const groups = groupsOf(line, label);
@@ -722,7 +765,7 @@ function rowsOf(
     for (const { words: all, figures } of groups) {
       // In a list the day of an investment stands in a column of its own, and dates no figure.
       const undated = across ? all.filter((piece) => !isDate(piece)) : all;
-      const words = undated.length === 0 ? all : undated;
+      const words = undated.length === 0 && !isOneDeal(stretch, heads) ? all : undated;
       // "Net asset value" over "Beginning of period" and "End of period" is the name of both.
       const listed = saysWhen(line, label) && saysWhen(stream[index + 1], label);
       const around =

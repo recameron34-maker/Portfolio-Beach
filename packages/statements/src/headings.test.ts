@@ -146,6 +146,68 @@ describe('headingsOver', () => {
     expect(over(lines, three)).toEqual(['commitment, total', 'unfunded', 'balance']);
   });
 
+  it('lays a stretch of time on every day that ends it', () => {
+    const four = columns(270, 360, 450, 540);
+    const days = [2026, 2025, 2026, 2025].map((year, index) =>
+      at(`June 30, ${String(year)}`, 240 + index * 90),
+    );
+    const read = [
+      'quarter, from 2026-04-01, 2026-06-30',
+      'quarter, from 2025-04-01, 2025-06-30',
+      'year, from 2026-01-01, 2026-06-30',
+      'year, from 2025-01-01, 2025-06-30',
+    ];
+    // Over the middle of its two days, and over the first of them.
+    const spans = (first: number, second: number): Placed[] => [
+      at('Three months ended', first),
+      at('Six months ended', second),
+    ];
+    expect(over([spans(285, 465), days], four)).toEqual(read);
+    expect(over([spans(240, 420), days], four)).toEqual(read);
+    const two = ['ltm, 2026-06-30', 'ltm, 2025-06-30'];
+    expect(over([[at('LTM', 285)], days.slice(0, 2)], four.slice(0, 2))).toEqual(two);
+  });
+
+  it('leaves the quarters beside "LTM" as they are', () => {
+    const lines = [
+      [at('LTM', 500)],
+      [at('Q2 2026', 240), at('Q2 2025', 370), at('June 30, 2026', 500)],
+    ];
+    expect(over(lines, columns(270, 400, 530))).toEqual([
+      'from 2026-04-01, 2026-06-30',
+      'from 2025-04-01, 2025-06-30',
+      'ltm, 2026-06-30',
+    ]);
+  });
+
+  it('leaves the days under "As of" to what stands at a day', () => {
+    const four = columns(270, 360, 450, 540);
+    const days = ['June 30, 2026', 'June 30, 2025', 'June 30, 2026', 'December 31, 2025'];
+    const lines = [
+      [at('Three months ended', 285), at('As of', 465)],
+      days.map((text, index) => at(text, 240 + index * 90)),
+    ];
+    expect(over(lines, four)).toEqual([
+      'quarter, from 2026-04-01, 2026-06-30',
+      'quarter, from 2025-04-01, 2025-06-30',
+      '2026-06-30',
+      '2025-12-31',
+    ]);
+  });
+
+  it('gives a stretch of time to the day beside quarters, though it hangs over a year', () => {
+    const lines = [
+      [at('Twelve months ended', 490)],
+      [at('Q2 2026', 240), at('Q2 2025', 320), at('YTD 2025', 400), at('June 30, 2026', 505)],
+    ];
+    expect(over(lines, columns(270, 350, 430, 535))).toEqual([
+      'from 2026-04-01, 2026-06-30',
+      'from 2025-04-01, 2025-06-30',
+      'year, 2025',
+      'ltm, from 2025-07-01, 2026-06-30',
+    ]);
+  });
+
   it('does not let a page title take the place of the headings under it', () => {
     const lines = [
       [at('For the quarter ended June 30, 2026', 370)],

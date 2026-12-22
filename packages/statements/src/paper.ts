@@ -71,7 +71,10 @@ function linesOfPage(page: PdfPage): PaperLine[] {
   const edges = columnEnds(words);
   const lines = words.flatMap((line, index): SetLine[] => {
     const [first] = line;
-    const cells = cellsOf(line, edges);
+    const cells = cellsOf(
+      line.flatMap((word) => withoutTouch(word, edges)),
+      edges,
+    );
     if (first === undefined || cells.length === 0) return [];
     const text = page.lines[index]?.text ?? cells.map((cell) => cell.text).join(' ');
     return [{ line: index + 1, text, cells, up: first.up, size: first.size }];
@@ -245,6 +248,10 @@ interface Word {
   size: number;
   /** How many space characters were drawn before it. */
   spaces: number;
+  /** It was drawn over the end of the words before it, and so is none of them. */
+  apart: boolean;
+  /** Where a printer went on inside it with a capital behind a small letter: "ended" and "Twelve". */
+  joints: { at: number; right: number }[];
 }
 
 /** The words of a line, joined from its runs by position. The runs come left to right. */
@@ -257,7 +264,8 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
   for (const run of runs) {
     if (kept !== null && drawnAgain(run, kept)) continue;
     const width = widthOf(run);
-    if (run.x - end > Math.max(kept?.size ?? 0, run.size) * GAP_FRACTION) growing = false;
+    const apart = kept !== null && isLaidOver(run, kept);
+    if (apart || run.x - end > Math.max(kept?.size ?? 0, run.size) * GAP_FRACTION) growing = false;
     end = reach.get(run) ?? run.x + width;
     // A printer that sets a line letter by letter draws its spaces like letters.
     if (run.text.trim() === '') {
@@ -277,6 +285,8 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
       } else {
         const last = words[words.length - 1];
         if (growing && last !== undefined) {
+          if (at === 0 && /\p{Lu}/u.test(char) && /\p{Ll}$/u.test(last.text))
+            last.joints.push({ at: last.text.length, right: last.right });
           last.text += char;
           last.right = right;
           last.reach = right;
@@ -290,6 +300,8 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
             up: run.y,
             size: run.size,
             spaces,
+            apart: apart && at === 0,
+            joints: [],
           });
           growing = true;
           spaces = 0;
@@ -302,6 +314,13 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
   }
   return words;
 }
+
+/** Words of one cell never overlap: a sheet prints a label too long for its cell under the figure beside it. */
+const LAP = 0.3;
+const isLaidOver = (run: PdfRun, before: PdfRun): boolean =>
+  before.width > 0 &&
+  [run, before].every(({ text }) => text.trim().length > 2) &&
+  before.x + before.width - run.x > run.size * LAP;
 
 /** The same words drawn again a hair to the side, which printers do to make text bold. */
 function drawnAgain(run: PdfRun, before: PdfRun): boolean {
@@ -364,11 +383,24 @@ function closeHeadings(words: readonly Word[], edges: ReadonlySet<number>): Read
     return gap > GAP_FRACTION && gap <= CELL_GAP ? [{ word, end: before.right }] : [];
   });
   const typed = words.some((word) => word.spaces > 0);
-  const placed = untyped.every(({ end }) =>
-    [-1, 0, 1].some((off) => edges.has(Math.round(end) + off)),
-  );
+  const placed = untyped.every(({ end }) => isEdge(end, edges));
   return new Set(typed && placed ? untyped.map(({ word }) => word) : []);
 }
+
+/** "Twelve months endedTwelve months ended": two headings that touch where a column of figures ends. */
+function withoutTouch(word: Word, edges: ReadonlySet<number>): Word[] {
+  const joint = word.joints.find(({ right }) => isEdge(right, edges));
+  if (joint === undefined) return [word];
+  const { at, right } = joint;
+  const [first, second] = [word.text.slice(0, at), word.text.slice(at)];
+  return [
+    { ...word, text: first, right, reach: right, joints: [] },
+    { ...word, text: second, left: right, spaces: 0, apart: true, joints: [] },
+  ];
+}
+
+const isEdge = (place: number, edges: ReadonlySet<number>): boolean =>
+  [-1, 0, 1].some((off) => edges.has(Math.round(place) + off));
 
 /** Where columns of figures end on a page: the right edges two or more of them share. */
 function columnEnds(lines: readonly (readonly Word[])[]): ReadonlySet<number> {
@@ -396,6 +428,7 @@ function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[
       const apart =
         !open ||
         index > 0 ||
+        word.apart ||
         gap > word.size * CELL_GAP ||
         edge ||
         typed ||
