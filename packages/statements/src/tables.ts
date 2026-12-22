@@ -91,6 +91,8 @@ export interface Row {
 export interface Table {
   page: number;
   headings: Heading[];
+  /** What stands over the names of its rows: "Portfolio company", "Sector". */
+  naming: string | null;
   rows: Row[];
 }
 
@@ -677,6 +679,7 @@ function tableOf(
   const table = {
     page: at(stream, stretch.first).line.page,
     headings,
+    naming: namingIn(heads ?? [])?.text ?? null,
     rows: rowsOf(
       stream,
       stretch,
@@ -869,9 +872,12 @@ const isOneDeal = ({ first, last }: Stretch, heads: readonly Piece[]): boolean =
 const DAY_OF_DEAL =
   /\b(?:invest(?:ment|ed)|acqui(?:sition|red)|clos(?:e|ed|ing)|entry|purchased?)\b/i;
 
+const namingIn = (heads: readonly Piece[]): Piece | undefined =>
+  heads.find(({ text }) => NAMING.test(text) && !NOT_NAMING.test(text)) ?? heads[0];
+
 /** Whom a row is about: its words under the heading of names, or the first of them. */
 function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null {
-  const naming = heads.find(({ text }) => NAMING.test(text) && !NOT_NAMING.test(text)) ?? heads[0];
+  const naming = namingIn(heads);
   const near = (piece: Piece): Piece | undefined =>
     heads.toSorted((a, b) => overlap(b, piece) - overlap(a, piece))[0];
   const own =
@@ -942,7 +948,7 @@ function rowsOf(
       }
       rows.push({
         label: recall === null ? named.label : { ...named.label, recall },
-        who: across ? whoOf(words, heads) : null,
+        who: whoOf(words, heads),
         parts: named.parts,
         figures: figures.map((piece) => figureOf(piece, stretch.columns, headings)),
         section,

@@ -1278,6 +1278,10 @@ const COMPANY = {
     'remaining fair value',
     'fair value of investments',
     'investments at fair value',
+    'fv',
+    'carrying amount',
+    'ending fair value',
+    'ending value',
   ],
   fund_cost: [
     'cost',
@@ -1301,6 +1305,8 @@ const COMPANY = {
     'invested to date',
     'cost of investments',
     'investments at cost',
+    'amortized cost',
+    'gross cost',
   ],
   headcount: [
     'headcount',

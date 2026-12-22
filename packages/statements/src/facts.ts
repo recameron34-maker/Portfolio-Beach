@@ -100,14 +100,17 @@ export function wholeUnits(fact: Pick<Fact, 'value' | 'scale'>): DecimalValue | 
   return toDollars(fact.value, UNITS[fact.scale]);
 }
 
-/** Half of the last printed place of every line, and never less than one unit. */
-export function roomFor(facts: readonly Fact[]): DecimalValue {
-  const half = facts.reduce((total, { scale, places }) => {
-    const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
-    return total.plus(unit.div(D('10').pow(places)).div('2'));
-  }, ZERO);
-  return half.gt('1') ? half : D('1');
+/** Half of the last printed place of a figure, which is as far as it may be from what it rounds. */
+export function halfPlaceOf({ scale, places }: Fact): DecimalValue {
+  const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
+  return unit.div(D('10').pow(places)).div('2');
 }
+
+/** What the roundings of some figures may come to, and never less than one unit. */
+export function roomFor(facts: readonly Fact[]): DecimalValue {
+  return roomOf(facts.reduce((total, fact) => total.plus(halfPlaceOf(fact)), ZERO));
+}
+export const roomOf = (halves: DecimalValue): DecimalValue => (halves.gt('1') ? halves : D('1'));
 
 export interface Clock {
   start: IsoDate | null;

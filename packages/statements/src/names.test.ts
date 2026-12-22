@@ -430,6 +430,18 @@ describe('the names on a paper', () => {
     ).toEqual([]);
   });
 
+  it('names no company for a report on a fund, which is on none of those it holds', async () => {
+    expect(
+      await names((p) => {
+        p.text('Quarterly Report');
+        p.stops([left(72), right(330), right(440), right(540)]);
+        p.row('Company', 'Original Cost', 'Remaining Cost', 'Fair Value');
+        p.row('Trial Cedar Holdings', '61.2', '50.0', '94.8');
+        p.row('Example Fern Clinics', '55.4', '55.4', '71.9');
+      }, 'fund_report'),
+    ).toEqual([]);
+  });
+
   it('names the company at the head of the paper before what stands over its figures', async () => {
     const under = (...columns: string[]): Promise<string[]> =>
       names((p) => {

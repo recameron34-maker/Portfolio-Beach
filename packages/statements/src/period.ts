@@ -412,7 +412,10 @@ const TIMED: ReadonlySet<Concept> = new Set<Concept>([
   'gross_debt',
   'enterprise_value',
   'total_equity',
+  'fund_cost',
+  'fund_fair_value',
 ]);
+const isTimed = (name: Heading['name']): boolean => name !== null && TIMED.has(name.concept);
 
 /** The latest day such a figure is put at, in its own row or over its column. */
 function closingDay(
@@ -427,18 +430,17 @@ function closingDay(
   };
   for (const table of tables)
     for (const row of table.rows) {
-      const [part] = row.parts;
-      const { name } = row.label;
-      if (part === undefined || name === null || !TIMED.has(name.concept)) continue;
-      const [last] = row.parts.slice(-1);
-      offer(row.label.asOf, () =>
-        foundAt(paper.lines, row.parts, last?.at ?? part.at, {
-          from: last?.from ?? part.from,
-          end: (last?.from ?? part.from) + (last?.text.length ?? 0),
-        }),
-      );
+      const { name, asOf } = row.label;
+      const last = row.parts.at(-1);
+      if (last !== undefined && isTimed(name))
+        offer(asOf, () =>
+          foundAt(paper.lines, row.parts, last.at, {
+            from: last.from,
+            end: last.from + last.text.length,
+          }),
+        );
       for (const { heading } of row.figures)
-        if (heading.basis === null)
+        if (heading.basis === null && (isTimed(name) || isTimed(heading.name)))
           offer(heading.asOf, () => overColumn(paper, lines, table, heading.asOf));
     }
   return best;
