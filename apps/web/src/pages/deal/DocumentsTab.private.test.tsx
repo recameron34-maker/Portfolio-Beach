@@ -115,6 +115,15 @@ describe('the documents of a position in the private portal', () => {
     expect(await screen.findByRole('link', { name: 'Trial operating model' })).toBeInTheDocument();
   });
 
+  it('sets no hidden stop for the Tab key on the page before the form is opened', async () => {
+    open();
+    await screen.findByRole('button', { name: 'Add a document' });
+    await screen.findByTestId('deal-documents-empty', {}, TIMEOUT);
+    // Fluent's focus manager sets two around a page that has a dialog, open or not: hidden from a
+    // screen reader and still reached with the Tab key.
+    expect(document.querySelectorAll('[data-tabster-dummy]')).toHaveLength(0);
+  });
+
   it('keeps the form open with the reason when the file is not taken', async () => {
     open(['operations'], () => ({
       status: 200,
