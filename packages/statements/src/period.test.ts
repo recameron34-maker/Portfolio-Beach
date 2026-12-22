@@ -1,0 +1,247 @@
+import { describe, expect, it } from 'vitest';
+import { labelReader, mannerOf, readLines } from './lines.js';
+import { paperOfPdf } from './paper.js';
+import { periodOf } from './period.js';
+import { tablesOf } from './tables.js';
+import { left, page, pdfOf, right } from './test/papers.js';
+import type { Page } from './test/papers.js';
+import { ACCOUNT_WORDS } from './vocabulary.js';
+
+async function period(...draws: ((page: Page) => void)[]): Promise<ReturnType<typeof periodOf>> {
+  const stops = [left(72), right(400), right(500)];
+  const paper = paperOfPdf(await pdfOf(...draws.map((draw) => page(draw, { stops }))));
+  const manner = mannerOf(paper);
+  const label = labelReader(ACCOUNT_WORDS, manner.order);
+  const lines = readLines(paper, manner, label);
+  return periodOf(paper, lines, tablesOf(lines, label), manner);
+}
+
+const said = ({ figures: { period_end: end } }: ReturnType<typeof periodOf>): string =>
+  `${end.value ?? 'gap'}${end.sure || end.value === null ? '' : ' (not sure)'}: ${end.quote ?? end.why ?? ''}`;
+
+describe('periodOf', () => {
+  it.each([
+    ['Period end 2026-06-30', '2026-06-30: Period end 2026-06-30'],
+    ['As of June 30, 2026', '2026-06-30: As of June 30, 2026'],
+    ['for the quarter ended 30 June 2026', '2026-06-30: for the quarter ended 30 June 2026'],
+    [
+      "Statement of Partner's Capital as of June 30, 2026",
+      "2026-06-30: Statement of Partner's Capital as of June 30, 2026",
+    ],
+    [
+      'Capital Account Statement: June 30, 2026',
+      '2026-06-30: Capital Account Statement: June 30, 2026',
+    ],
+    ['June 30, 2026', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 (Unaudited)', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 ($ in thousands, except per unit data)', '2026-06-30: June 30, 2026'],
+    [
+      '(Unaudited, in millions of US dollars) 30 June 2026',
+      '2026-06-30: (Unaudited, in millions of US dollars) 30 June 2026',
+    ],
+    ['June 30, 2026, all amounts in EUR', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 (signed)', 'gap: The paper does not say which day its period ends.'],
+    [
+      'For the period April 1, 2026 to June 30, 2026',
+      '2026-06-30: For the period April 1, 2026 to June 30, 2026',
+    ],
+    ...[
+      'For the period from April 1, 2026 to June 30, 2026',
+      'Period from 1 April 2026 to 30 June 2026',
+      'From 01-Apr-2026 to 30-Jun-2026',
+      '04/01/2026 to 06/30/2026',
+      'April 1 to June 30, 2026',
+      'April 1 - June 30, 2026',
+      'Q2 2026: April 1 to June 30, 2026',
+      'QE June 30, 2026',
+      'Q/E June 30, 2026',
+      'As of close of business June 30, 2026',
+      'Year to date June 30, 2026',
+      'Tuesday, June 30, 2026',
+      'As of Jun-30-2026',
+      'As of date: June 30, 2026',
+      'As-of Date 06/30/2026',
+    ].map((text) => [text, `2026-06-30: ${text}`]),
+    ['June 30, 2026 (Q2 2026)', '2026-06-30: June 30, 2026'],
+    ['Q2 2026 | June 30, 2026', '2026-06-30: June 30, 2026'],
+    ['Quarter ended June 30, 2026 (Q2 2026)', '2026-06-30: Quarter ended June 30, 2026'],
+    [
+      'Management fee from July 1, 2026 to September 30, 2026',
+      'gap: The paper does not say which day its period ends.',
+    ],
+    [
+      'Investment period: April 1, 2021 to June 30, 2026',
+      'gap: The paper does not say which day its period ends.',
+    ],
+    ['Second Quarter 2026 Report', '2026-06-30 (not sure): Second Quarter 2026'],
+    ['July 28, 2026', 'gap: The paper does not say which day its period ends.'],
+    ['Statement date: July 28, 2026', 'gap: The paper does not say which day its period ends.'],
+    ['Statement date: June 30, 2026', '2026-06-30 (not sure): Statement date: June 30, 2026'],
+  ])('finds the last day of the period in "%s"', async (text, expected) => {
+    expect(
+      said(
+        await period((p) => {
+          p.text('Sample Growth Fund III, L.P.');
+          p.text(text);
+        }),
+      ),
+    ).toBe(expected);
+  });
+
+  it('takes the first day as printed, and works it out for itself without answering it', async () => {
+    const printed = await period((p) => p.text('Period: April 1, 2026 to June 30, 2026'));
+    expect(printed).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+    expect(printed.figures.period_start).toMatchObject({
+      value: '2026-04-01',
+      quote: 'Period: April 1, 2026',
+      sure: true,
+    });
+    const named = await period((p) => p.text('For the three months ended June 30, 2026'));
+    expect(named).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+    expect(named.figures.period_start).toMatchObject({
+      value: null,
+      why: 'The paper names the time ended Jun 30, 2026 and not its first day.',
+    });
+  });
+
+  it('takes a first and a last month for the days they start and end on', async () => {
+    const read = await period((p) => p.text('Reporting period: April 2026 to June 2026'));
+    expect(said(read)).toBe('2026-06-30: Reporting period: April 2026 to June 2026');
+    expect(read.figures.period_start).toMatchObject({
+      value: '2026-04-01',
+      quote: 'Reporting period: April 2026',
+      sure: true,
+    });
+  });
+
+  it('reads a first day that leaves its year to the last one', async () => {
+    const read = await period((p) => p.text('For the period April 1 through June 30, 2026'));
+    expect(read).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+    expect(read.figures.period_start).toMatchObject({
+      value: '2026-04-01',
+      quote: 'For the period April 1',
+    });
+  });
+
+  it('settles a quarter in the title by the months over the columns', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement (Q2 2026) for Sample Beach Co-Invest I, L.P.', { size: 9 });
+      p.row('', '(Apr-26 - Jun-26)', '(Jan-26 - Jun-26)');
+      p.row('Net asset value', '1,200,000', '1,200,000');
+    });
+    expect(read).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+    expect(said(read)).toBe('2026-06-30: (Apr-26 - Jun-26)');
+    expect(read.figures.period_start).toMatchObject({ value: '2026-04-01', quote: 'Apr-26' });
+  });
+
+  it('takes the shortest time over the columns when nothing else says one', async () => {
+    const read = await period((p) => {
+      p.row('', 'Jan 1 - Jun 30, 2026', 'Apr 1 - Jun 30, 2026');
+      p.row('Capital contributions', '200,000', '100,000');
+      p.row('Net asset value', '1,200,000', '1,200,000');
+    });
+    expect(read).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+  });
+
+  it('reads a title whose date stands on the next line', async () => {
+    const read = await period((p) => {
+      p.text('For the quarter ended');
+      p.text('June 30, 2026');
+    });
+    expect(read.start).toBe('2026-04-01');
+    expect(said(read)).toBe('2026-06-30: For the quarter ended June 30, 2026');
+  });
+
+  it('does not take the days over the columns for the day of the paper', async () => {
+    const over = await period((p) => {
+      p.text('Capital Account Statement');
+      p.text('December 31, 2025');
+      p.row(null, 'Current', 'Quarter ended');
+      p.row(null, 'quarter', 'September 30, 2025');
+      p.row('Beginning balance', '50,450,000', '48,840,000');
+      p.row('Ending balance', '51,540,000', '50,450,000');
+    });
+    expect(said(over)).toBe('2025-12-31: December 31, 2025');
+    const named = await period((p) => {
+      p.text('Capital Account Statement');
+      p.text('Q2 2026');
+      p.row(null, 'Current quarter', 'Q1 2026');
+      p.row('Beginning balance', '19,624,000', '18,812,000');
+      p.row('Ending balance', '19,226,000', '19,624,000');
+    });
+    expect(said(named)).toBe('2026-06-30 (not sure): Q2 2026');
+  });
+
+  it('does not take a day in a row of figures for a title', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.row('Capital call', 'March 15, 2026', '500,000');
+      p.row('Capital call', 'May 20, 2026', '250,000');
+    });
+    expect(said(read)).toBe('gap: The paper does not say which day its period ends.');
+  });
+
+  it('gives a label the date beside it, and none on the line below', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.rowAt([left(72), left(180)], ['Statement date', '30 September 2026']);
+      p.text('September 30, 2026');
+      p.row(null, null, 'Quarter ended');
+      p.row(null, 'Current period', 'June 30, 2026');
+      p.row('Beginning balance', '8,130,955', '7,758,336');
+      p.row('Ending balance', '8,627,034', '8,130,955');
+    });
+    expect(said(read)).toBe('2026-09-30: September 30, 2026');
+  });
+
+  it('falls back on the day of the closing balance', async () => {
+    const read = await period((p) => {
+      p.text('Account summary');
+      p.row("Partners' capital, March 31, 2026", '1,000,000');
+      p.row('Capital contributions', '200,000');
+      p.row("Partners' capital, June 30, 2026", '1,200,000');
+    });
+    expect(said(read)).toBe("2026-06-30: Partners' capital, June 30, 2026");
+    expect(read.start).toBeNull();
+  });
+
+  it('falls back on the dates over the columns', async () => {
+    const read = await period((p) => {
+      p.row('', 'June 30, 2026', 'March 31, 2026');
+      p.row('Net asset value', '1,200,000', '1,000,000');
+      p.row('Unfunded commitment', '200,000', '400,000');
+    });
+    expect(said(read)).toBe('2026-06-30: June 30, 2026');
+  });
+
+  it('is not sure when the paper says two days, and quotes both', async () => {
+    const read = await period((p) => {
+      p.text('For the quarter ended June 30, 2026');
+      p.text('Valuation date: March 31, 2026');
+    });
+    expect(read.figures.period_end).toMatchObject({
+      value: '2026-06-30',
+      sure: false,
+      why: 'The paper also says "Valuation date: March 31, 2026".',
+    });
+  });
+
+  it('keeps both readings of a day that can be read two ways', async () => {
+    const read = await period((p) => p.text('Period end: 07/06/2026'));
+    expect(read.figures.period_end).toMatchObject({
+      value: '2026-07-06',
+      sure: false,
+      why: 'The date can be read as Jul 6, 2026 or Jun 7, 2026.',
+    });
+  });
+
+  it('does not take the day of something else for the end of the period', async () => {
+    const read = await period((p) => {
+      p.text('Fund inception date: December 31, 2020');
+      p.text('Investment period end date: December 31, 2027');
+      p.text('Agreement dated as of March 31, 2021');
+      p.text('Period ended: June 30, 2026');
+    });
+    expect(said(read)).toBe('2026-06-30: Period ended: June 30, 2026');
+  });
+});
