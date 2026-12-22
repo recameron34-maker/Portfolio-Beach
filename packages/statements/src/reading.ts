@@ -23,6 +23,8 @@ export interface ReadFigure {
   why: string | null;
   /** A money figure in whole units of the paper's own currency, whatever that is. */
   amount: string | null;
+  /** Its unit is printed with it, as in "$25.0 million": what the paper or a person says of the others does not change it. */
+  ownUnit?: true;
 }
 
 export interface PaperCheck {

@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import { readAccount } from './account.js';
-import { doubted, mayBeInFull } from './answers.js';
+import { doubted, mayBeInFull, mayBeInThousands } from './answers.js';
 import { bankLines } from './bank.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
@@ -19,7 +19,7 @@ import { asPrinted, pageOf } from './quotes.js';
 import { gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
-import { grouped, listed } from './say.js';
+import { grouped, listed, pagesSaid } from './say.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
@@ -179,7 +179,7 @@ export function blankNotes({ blankPages, sideways = [], lost = [], lines }: Pape
   ];
 }
 const ofPages = (pages: readonly number[], one: string, several: string): string[] => {
-  const named = listed(pages.map(String));
+  const named = pagesSaid(pages);
   if (pages.length === 0) return [];
   return [pages.length === 1 ? `Page ${named} ${one}` : `Pages ${named} ${several}`];
 };
@@ -240,8 +240,10 @@ const MOST: Readonly<Record<PaperKind, string>> = {
 
 /** "(In thousands)" left standing over amounts that are printed in full. */
 function doubtScale(draft: Draft, kind: PaperKind): void {
-  const scaled = Object.entries(draft.figures).flatMap(([key, { value, amount }]) =>
-    value === null || amount === null || D(value).eq(D(amount)) ? [] : [{ key, amount: D(amount) }],
+  const scaled = Object.entries(draft.figures).flatMap(([key, { value, amount, ownUnit }]) =>
+    value === null || amount === null || ownUnit === true || D(value).eq(D(amount))
+      ? []
+      : [{ key, amount: D(amount) }],
   );
   const beyond = scaled.find(({ amount }) => amount.abs().gt(MOST[kind]));
   if (beyond === undefined) return;
@@ -265,21 +267,22 @@ const LEAST: Readonly<Partial<Record<PaperKind, Readonly<Record<Assumed, string>
 /** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
 function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
   const plain = facts.filter(
-    ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
+    ({ kind: one, value, ownUnit, name }) =>
+      one === 'plain' && value !== null && !ownUnit && isMoney(name.concept),
   );
   const assumed = new Set(plain.flatMap(({ assumed }) => assumed ?? []));
   const named = plain.some(({ assumed, scale }) => assumed === null && scale !== null);
   const least = LEAST[kind]?.[assumed.has('currency') ? 'currency' : 'size'];
   if (least === undefined || assumed.size === 0 || named) return;
-  const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
-    amount === null ? [] : [{ key, amount: D(amount).abs() }],
+  const money = Object.entries(draft.figures).flatMap(([key, { amount, ownUnit }]) =>
+    amount === null || ownUnit === true ? [] : [{ key, amount: D(amount).abs() }],
   );
   const [largest] = money.toSorted((a, b) => b.amount.cmp(a.amount));
   if (largest === undefined || largest.amount.gte(least)) return;
   doubt(
     draft,
     money.map(({ key }) => key),
-    `The paper does not name the unit of its amounts, and in whole units the largest would be only ${grouped(largest.amount.toFixed())}: they may be in thousands.`,
+    mayBeInThousands(grouped(largest.amount.toFixed())),
   );
 }
 

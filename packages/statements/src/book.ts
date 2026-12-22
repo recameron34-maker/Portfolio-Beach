@@ -25,7 +25,7 @@ import type { Paper } from './paper.js';
 import { blankNotes, papersIn, readPaper } from './read.js';
 import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
-import { grouped, listed } from './say.js';
+import { grouped, listed, pagesSaid } from './say.js';
 import { plainWords } from './words.js';
 
 /*
@@ -68,15 +68,9 @@ export function readBookPaper(input: BookPaperInput): BookFileReading {
 const pagesOf = ({ lines, blankPages }: Paper): number[] =>
   [...new Set([...lines.map(({ page }) => page), ...blankPages])].toSorted((a, b) => a - b);
 
-/** "page 3", "pages 3 to 5". The pages of a paper that is interrupted by another are listed. */
-function pageWords(pages: readonly number[]): string {
-  const [first = 1] = pages;
-  const last = pages.at(-1) ?? first;
-  if (first === last) return `page ${String(first)}`;
-  return last - first + 1 === pages.length
-    ? `pages ${String(first)} to ${String(last)}`
-    : `pages ${listed(pages.map(String))}`;
-}
+/** "page 3", "pages 3 to 5", or "pages 1 and 4" of a paper that another one interrupts. */
+const pageWords = (pages: readonly number[]): string =>
+  `${pages.length > 1 ? 'pages' : 'page'} ${pagesSaid(pages)}`;
 
 const say = (
   code: string,
@@ -204,6 +198,20 @@ const MAIN: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
 const DECIDING = new Set(['asOf', 'periodEnd', 'dueDate']);
 const YOU = 'you';
 
+/** What a paper names beside its figures: what it is, and whom it is about. */
+const NAMED = ['type', 'fund', 'vehicle', 'company', 'sponsor'];
+
+/**
+ * The letters a person's answers go by: each figure's place among all that papers of this kind can
+ * say. It moves neither with what one paper leaves out nor with another answer, so what was said
+ * of a figure is never taken for the one beside it.
+ */
+function lettersOf(kind: BookKind): ReadonlyMap<string, string> {
+  const figures = Object.values(PAPER_KINDS).filter((spec) => AS_BOOK[spec.kind] === kind);
+  const keys = figures.flatMap((spec) => spec.figures.map(({ key }) => key));
+  return new Map([...new Set([...NAMED, ...keys])].map((key, index) => [key, letterAt(index)]));
+}
+
 class PaperSheet {
   private readonly kind: BookKind;
   private readonly findings: BookFinding[] = [];
@@ -213,6 +221,8 @@ class PaperSheet {
   private readonly given = new Map<string, string>();
   private readonly facts: Fact[];
   private readonly unit: BookScale | null;
+  /** The unit of some of its amounts is open. */
+  private readonly isUnitOpen: boolean;
   private readonly asPrinted: string | null;
 
   constructor(
@@ -227,6 +237,9 @@ class PaperSheet {
     this.sayKind();
     this.takeAnswers();
     this.facts = this.place(this.said());
+    this.isUnitOpen = this.facts.some(
+      ({ field, figure }) => field !== null && doubtsOf(figure.why).unit !== null,
+    );
   }
 
   run(): Read {
@@ -375,11 +388,10 @@ class PaperSheet {
   }
 
   private place(facts: readonly Omit<Fact, 'letter' | 'moved'>[]): Fact[] {
-    let letters = 0;
+    const letters = lettersOf(this.kind);
     return facts.map((fact): Fact => {
-      if (fact.figure.value === null) return { ...fact, letter: null, moved: false };
-      const letter = letterAt(letters);
-      letters += 1;
+      const letter = fact.figure.value === null ? undefined : letters.get(fact.key);
+      if (letter === undefined) return { ...fact, letter: null, moved: false };
       const to = this.input.choice?.columns?.[letter];
       const known = to === null || (to !== undefined && bookField(this.kind, to) !== undefined);
       return known
@@ -397,7 +409,7 @@ class PaperSheet {
               letter,
               heading,
               field,
-              scale: type === 'money' ? (this.unit ?? unitOf(figure) ?? '1') : '1',
+              scale: type === 'money' ? (this.givenUnit(figure) ?? unitOf(figure) ?? '1') : '1',
               samples: figure.quote === null ? [] : [figure.quote],
             },
           ],
@@ -408,10 +420,21 @@ class PaperSheet {
   private scale(): BookScale {
     if (this.unit !== null) return this.unit;
     const units = new Set(
-      this.facts.flatMap(({ type, figure }) => (type === 'money' ? (unitOf(figure) ?? []) : [])),
+      this.facts.flatMap(({ type, figure }) =>
+        type === 'money' && figure.ownUnit !== true ? (unitOf(figure) ?? []) : [],
+      ),
     );
     const [only, ...others] = units;
     return only === undefined || others.length > 0 ? '1' : only;
+  }
+
+  /**
+   * The unit a person gave, for the amounts it is said of: those whose unit is open, or where none
+   * is, all that are printed without one.
+   */
+  private givenUnit({ why, ownUnit }: ReadFigure): BookScale | null {
+    const isMeant = this.isUnitOpen ? doubtsOf(why).unit !== null : ownUnit !== true;
+    return isMeant ? this.unit : null;
   }
 
   /** A figure as the record writes it. */
@@ -419,7 +442,8 @@ class PaperSheet {
     const { value, amount } = figure;
     if (value === null) return null;
     if (type === 'money') {
-      const whole = this.unit === null ? amount : D(value).times(this.unit).toFixed();
+      const unit = this.givenUnit(figure);
+      const whole = unit === null ? amount : D(value).times(unit).toFixed();
       return whole === null ? null : cents(whole);
     }
     return type === 'percent' || type === 'multiple' ? D(value).toFixed() : value;

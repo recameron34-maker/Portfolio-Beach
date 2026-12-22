@@ -1768,6 +1768,27 @@ describe('the unit of a statement', () => {
       expect(small).toBe('total_commitment = 650000 (650000), p1 "Total commitment 650,000"');
     },
   );
+
+  it('is not that of an amount with a unit of its own', async () => {
+    const own = 'total_commitment = 25.0 USD_M, p1 "Total commitment $25.0 million"';
+    const thousands =
+      'and in whole units the largest would be only 12,400: they may be in thousands.';
+    const full =
+      'The unit the paper names would make one of its amounts 11,650,000,000: they may be printed in full.';
+    expect(await figures('All amounts in USD', '$25.0 million', '11,650', '12,400')).toEqual([
+      own,
+      `contributions_to_date ?= 11650 USD, p1 "Contributions since inception 11,650". The paper does not name the unit of its amounts, ${thousands}`,
+      `ending_capital_balance ?= 12400 USD, p1 "Ending capital balance 12,400". The paper does not name the unit of its amounts, ${thousands}`,
+    ]);
+    const [commitment, contributed] = await figures(
+      '(USD in thousands)',
+      '$25.0 million',
+      '11,650,000',
+      '12,400,000',
+    );
+    expect(commitment).toBe(own);
+    expect(contributed).toContain(full);
+  });
 });
 
 describe('a statement that gives the whole fund and our part of it in one column', () => {

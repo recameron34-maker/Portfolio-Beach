@@ -49,6 +49,8 @@ export interface Fact {
   /** How many decimals were printed. */
   places: number;
   scale: Scale | null;
+  /** Its unit is printed with it, as in "$25.0 million", and says nothing of the amounts beside it. */
+  ownUnit: boolean;
   /** Why it is taken for whole units where the paper names none: for its size, or for a currency that stands alone. */
   assumed: Assumed | null;
   /** An ISO code, or null when the paper names no currency. */
@@ -170,6 +172,7 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
               kind,
               places: amount.places,
               scale: kind === 'plain' ? unit.scale : null,
+              ownUnit: amount.scale !== null,
               assumed: kind === 'plain' ? unit.assumed : null,
               currency: kind === 'plain' ? unit.currency : null,
               ...time,
