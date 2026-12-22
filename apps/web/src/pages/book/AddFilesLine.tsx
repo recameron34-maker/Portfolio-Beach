@@ -9,8 +9,11 @@ import { useNoneOnRecord } from './nothing-on-record.js';
  * roles that add files, and not in the demo, which takes in nobody's.
  */
 export function AddFilesLine({
+  purpose = 'to fill this page',
   without = [],
 }: {
+  /** What the files are for, after "Add files". */
+  purpose?: string;
   /**
    * The kinds the page is drawn from, when it can be empty with some of them on record (nothing
    * flagged, nothing realized): the line is there while there is none of them.
@@ -22,7 +25,7 @@ export function AddFilesLine({
   if (!mayRead || !isNone) return null;
   return (
     <p className="pb-meta">
-      <Link to="/data/add">Add files</Link> to fill this page from the workbooks your team keeps.
+      <Link to="/data/add">Add files</Link> {purpose} from the workbooks your team keeps.
     </p>
   );
 }

@@ -495,7 +495,8 @@ export const watchlistFixture = (over: Partial<Watchlist> = {}): Watchlist => ({
       ],
     },
   ],
-  counts: { watch: 0, bad: 1, clear: 2 },
+  withoutFigures: [],
+  counts: { watch: 0, bad: 1, clear: 2, unknown: 0 },
   calcVersion: '0.1.0',
   ...over,
 });

@@ -93,16 +93,32 @@ describe('answers assembled from the recorded figures', () => {
   });
 
   it('says how many positions were checked when none is flagged, and never that none is a clean book', () => {
-    const none = (clear: number) =>
+    const none = (clear: number, unknown = 0) =>
       answerQuestion('attention', {
         ...inputs(),
-        watchlist: watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear } }),
+        watchlist: watchlistFixture({
+          items: [],
+          counts: { watch: 0, bad: 0, clear, unknown },
+        }),
       });
     expect(none(5).complete).toBe(true);
     expect(none(5).paragraphs).toEqual([
-      'Nothing needs attention. All 5 positions held on Jun 30, 2025 were checked and none is flagged.',
+      'Nothing needs attention. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged.',
     ]);
-    expect(none(0).paragraphs).toEqual(['No position was held on Jun 30, 2025.']);
+    expect(none(0).paragraphs).toEqual(['No position you can see was held on Jun 30, 2025.']);
+    expect(none(4, 1).paragraphs).toEqual([
+      'No position is flagged. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged. One of them has no quarterly figures since entry, so what its company reports could not be checked.',
+    ]);
+  });
+
+  it('says which part of the positions without a flag could not be looked at', () => {
+    const a = answerQuestion('attention', {
+      ...inputs(),
+      watchlist: watchlistFixture({ counts: { watch: 0, bad: 1, clear: 2, unknown: 3 } }),
+    });
+    expect(a.paragraphs[0]).toBe(
+      'As of Jun 30, 2025, 1 position carries a bad flag, 0 a watch flag and 5 have none. 3 of them have no quarterly figures since entry, so what their companies report could not be checked.',
+    );
   });
 
   it('states NAV, the quarter move and the largest movers', () => {

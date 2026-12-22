@@ -429,8 +429,9 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       }
       expect(w.counts.bad).toBe(ranks.filter((r) => r === 0).length);
       expect(w.counts.watch).toBe(ranks.filter((r) => r === 1).length);
-      expect(w.counts.bad + w.counts.watch + w.counts.clear).toBe(activeVisibleToViewer());
-      expect(w.counts.clear).toBeGreaterThan(0);
+      const { bad, watch, clear, unknown } = w.counts;
+      expect(bad + watch + clear + unknown).toBe(activeVisibleToViewer());
+      expect(clear).toBeGreaterThan(0);
       const audit = await h.runtime.db.query<{ n: number }>(
         "select count(*)::int as n from audit.event where action = 'watchlist.read' and request_id = 'req-watchlist-audit-1'",
       );
@@ -438,8 +439,8 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
     });
 
     it('includes the walled position in the active count for a wall member', async () => {
-      const member = await watchlistFor('deal.three');
-      expect(member.counts.bad + member.counts.watch + member.counts.clear).toBe(
+      const { bad, watch, clear, unknown } = (await watchlistFor('deal.three')).counts;
+      expect(bad + watch + clear + unknown).toBe(
         h.dataset.investments.filter((i) => i.isActive).length,
       );
     });

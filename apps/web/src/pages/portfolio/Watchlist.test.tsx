@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Watchlist } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { ID, watchlistFixture } from '../../test/fixtures.js';
+import { ID, watchlistFixture, withoutFiguresFixture } from '../../test/fixtures.js';
 import { renderWithQuery } from '../../test/render.js';
 import { WatchlistPage } from './Watchlist.js';
 
@@ -172,10 +173,10 @@ describe('watchlist page', () => {
     expect(screen.getByText('1 of 2 flagged')).toBeInTheDocument();
   });
 
-  const clean = (clear: number): void => {
-    mockApi({
-      [WATCHLIST]: ok(watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear } })),
-    });
+  /** A list with no flag: so many positions clear, and these without figures. */
+  const clean = (clear: number, withoutFigures: Watchlist['withoutFigures'] = []): void => {
+    const counts = { watch: 0, bad: 0, clear, unknown: withoutFigures.length };
+    mockApi({ [WATCHLIST]: ok(watchlistFixture({ items: [], counts, withoutFigures })) });
     renderWithQuery(<WatchlistPage />);
   };
 
@@ -184,10 +185,11 @@ describe('watchlist page', () => {
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'All 5 positions held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('None of 5 positions')).toBeInTheDocument();
+    expect(screen.queryByText('Positions without figures')).not.toBeInTheDocument();
     // Under a zero, what the tile counts would read as something it found.
     expect(tileWords()).toEqual([
       'No position needs action',
@@ -209,29 +211,92 @@ describe('watchlist page', () => {
   it.each([
     [
       1,
-      'The one position held on Jun 30, 2025 was checked against the limits below and is not flagged.',
+      'The one position you can see that was held on Jun 30, 2025 was checked against the limits below and is not flagged.',
     ],
     [
       2,
-      'Both positions held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+      'Both positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
     ],
   ])('counts a small book in words: %i', async (positions, words) => {
     clean(positions);
     expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
-  it('does not say "No flags" when every position has one', async () => {
-    mockApi({ [WATCHLIST]: ok(watchlistFixture({ counts: { watch: 1, bad: 1, clear: 0 } })) });
+  it('does not say "No flags" when no position is clear', async () => {
+    mockApi({
+      [WATCHLIST]: ok(watchlistFixture({ counts: { watch: 1, bad: 1, clear: 0, unknown: 0 } })),
+    });
     renderWithQuery(<WatchlistPage />);
     await screen.findByTestId('watchlist-tiles');
-    expect(tileWords().at(-1)).toBe('Every position has a flag');
+    expect(tileWords().at(-1)).toBe('No position is clear');
   });
 
   it('never calls a portal with no position clean', async () => {
     clean(0);
     expect(await screen.findByText('No positions to check')).toBeInTheDocument();
-    expect(screen.getByText('No position was held on Jun 30, 2025.')).toBeInTheDocument();
+    expect(screen.getByText('No position you can see was held on Jun 30, 2025.')).toBeVisible();
     expect(screen.queryByText('Nothing needs attention')).not.toBeInTheDocument();
+  });
+
+  it('never calls a position clear whose company has reported nothing, and names it', async () => {
+    clean(3, withoutFiguresFixture());
+    expect(await screen.findByText('No position is flagged')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing needs attention')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged. 2 of them have no quarterly figures since entry, so what their companies report could not be checked.',
+      ),
+    ).toBeInTheDocument();
+    // The counts still add up to the positions checked.
+    const tiles = within(screen.getByTestId('watchlist-tiles')).getAllByRole('group');
+    expect(tiles.map((tile) => tile.querySelector('.pb-stat-value')?.textContent)).toEqual([
+      '5',
+      '0',
+      '0',
+      '3',
+      '2',
+    ]);
+    expect(tiles.at(-1)).toHaveAccessibleName('No figures');
+    expect(tiles.at(-1)).toHaveTextContent('No flags, and no quarterly figures to check');
+
+    const table = screen.getByRole('table', { name: 'Positions without figures' });
+    expect(within(table).getByRole('link', { name: 'Sample Juniper Clinics' })).toHaveAttribute(
+      'href',
+      `/portfolio/${ID.inv3}`,
+    );
+    expect(within(table).getByText(/^INV-0015 · Beach Private Credit I/)).toBeInTheDocument();
+    const card = table.closest('section');
+    expect(card).toHaveTextContent(/^Positions without figures\s*2 positions/);
+    expect(card).toHaveTextContent('The figures due now are those for Mar 31, 2025.');
+    // One of the two is a loan, whose quarters no file and no form takes in.
+    expect(card).toHaveTextContent('The quarters of a loan cannot be put in from a file or a form');
+  });
+
+  it('counts a position without figures once, under its flag, and says that it is flagged', async () => {
+    const [flagged] = watchlistFixture().items;
+    if (flagged === undefined) throw new Error('the fixture has a flagged position');
+    const { flags: _flags, ...position } = flagged;
+    const [company] = withoutFiguresFixture();
+    if (company === undefined) throw new Error('the fixture has a company without figures');
+    mockApi({
+      [WATCHLIST]: ok(
+        watchlistFixture({
+          counts: { watch: 1, bad: 1, clear: 2, unknown: 1 },
+          withoutFigures: [position, company],
+        }),
+      ),
+    });
+    renderWithQuery(<WatchlistPage />);
+    const table = await screen.findByRole('table', { name: 'Positions without figures' });
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    const card = table.closest('section');
+    expect(card).toHaveTextContent(
+      /^Positions without figures\s*2 positions, 1 of them flagged above/,
+    );
+    expect(card).not.toHaveTextContent('loan');
+    expect(
+      within(screen.getByTestId('watchlist-tiles')).getByRole('group', { name: 'No figures' }),
+    ).toHaveTextContent('1');
   });
 
   it('degrades to an empty state when the watchlist is not available', async () => {

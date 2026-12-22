@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
-import type { Watchlist, WatchlistItem } from '@pb/contracts';
+import type { Watchlist, WatchlistItem, WatchlistPosition } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import { watchlistQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -25,7 +25,7 @@ import { formatDate, labelOf, plural } from '../../lib/format.js';
 import { watchFlagLabel } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
-import { checkedCount, cleanTitle, cleanWords } from '../../lib/watch-words.js';
+import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../../lib/watch-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 
@@ -38,11 +38,14 @@ const SEVERITY_LABELS: Record<Severity, string> = {
 };
 
 /**
- * What the table of limits cannot say: a figure that is not on record is not tested, and what
- * raises a flag with no limit to set. With it the page says everything a clean list was checked for.
+ * What raises a flag with no limit to set. With it, and with where a limit is tested at all, the
+ * page says everything a clean list was checked for.
  */
 const CHECKED_WITHOUT_A_LIMIT =
-  'A limit is tested where the figures for it are on record. Also flagged: no value on record or none left, payments missing from the record, EBITDA at or below zero, and for a loan a covenant breached or waived, a payment not current or a maturity passed.';
+  'Also flagged: no value on record or none left, payments missing from the record, EBITDA at or below zero, and for a loan a covenant breached or waived, a payment not current or a maturity passed.';
+
+/** A loan's quarters have no way in yet: the book turns them away with the same words (is_loan). */
+const LOAN = 'deal_type.private_credit';
 
 const needsAction = (item: WatchlistItem): boolean => item.flags.some((f) => f.severity === 'bad');
 
@@ -50,7 +53,7 @@ function isSeverity(value: string): value is Severity {
   return value === 'all' || value === 'bad' || value === 'watch';
 }
 
-function PositionCell({ item }: { item: WatchlistItem }): ReactNode {
+function PositionCell({ item }: { item: WatchlistPosition }): ReactNode {
   return (
     <>
       <Link to="/portfolio/$id" params={{ id: item.investmentId }}>
@@ -124,6 +127,50 @@ function FlaggedTable({ items }: { items: WatchlistItem[] }): ReactNode {
   );
 }
 
+/**
+ * The positions that owe the figures of their company or loan and have given none since entry,
+ * flagged for something else or not. No figure is late there that was ever on record, so it is no
+ * flag; and nobody could look at what they report, so they are named.
+ */
+function WithoutFigures({ list }: { list: Watchlist }): ReactNode {
+  const { withoutFigures: positions, counts, due } = list;
+  const flagged = positions.length - counts.unknown;
+  const loans = positions.filter((p) => p.dealType === LOAN).length;
+  return (
+    <Card>
+      <SectionHeader
+        aside={`${plural(positions.length, 'position')}${flagged > 0 ? `, ${flagged} of them flagged above` : ''}`}
+      >
+        Positions without figures
+      </SectionHeader>
+      <TableWrap label="Positions without figures">
+        <table className="pb-table" aria-label="Positions without figures">
+          <thead>
+            <tr>
+              <th>Position</th>
+            </tr>
+          </thead>
+          <tbody>
+            {positions.map((p) => (
+              <tr key={p.investmentId}>
+                <td>
+                  <PositionCell item={p} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      <p className="pb-meta">
+        No quarter since entry is on record here, so what these companies report could not be
+        checked. The figures due now are those for {formatDate(due.financials.quarterEnd)}.
+        {loans > 0 ? ' The quarters of a loan cannot be put in from a file or a form yet.' : ''}
+      </p>
+      {loans < positions.length ? <AddFilesLine purpose="with their quarters" /> : null}
+    </Card>
+  );
+}
+
 function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
   const [severity, setSeverity] = useState<Severity>('all');
   const shown =
@@ -131,15 +178,15 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
       ? data.items
       : data.items.filter((i) => (severity === 'bad' ? needsAction(i) : !needsAction(i)));
   const checked = checkedCount(data);
-  const { bad, watch, clear } = data.counts;
+  const { bad, watch, clear, unknown } = data.counts;
   const none = data.items.length === 0;
   const outOf = none
     ? `None of ${plural(checked, 'position')}`
     : `${shown.length} of ${data.items.length} flagged`;
   return (
     <>
-      {/* How many positions were looked at comes first: the three counts after it add up to it.
-          Under a zero the words say that there is none: what a tile counts would read as found. */}
+      {/* How many positions were looked at comes first: the counts after it add up to it. Under a
+          zero the words say that there is none: what a tile counts would read as found. */}
       <div ref={balanceTiles} className="pb-tiles" data-testid="watchlist-tiles">
         <StatTile
           label="Positions checked"
@@ -161,9 +208,16 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
         <StatTile
           label="Clear"
           value={String(clear)}
-          hint={clear === 0 && checked > 0 ? 'Every position has a flag' : 'No flags'}
+          hint={clear === 0 && checked > 0 ? 'No position is clear' : 'No flags'}
           tone={clear > 0 ? 'good' : undefined}
         />
+        {unknown > 0 ? (
+          <StatTile
+            label="No figures"
+            value={String(unknown)}
+            hint="No flags, and no quarterly figures to check"
+          />
+        ) : null}
       </div>
       <Card>
         <SectionHeader aside={checked === 0 ? undefined : outOf}>Flagged positions</SectionHeader>
@@ -211,9 +265,10 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
         <WatchLimits list={data} />
         <p className="pb-meta">
           {none ? '' : 'Each flag above names the limit it was tested against. '}
-          {CHECKED_WITHOUT_A_LIMIT}
+          {WHERE_ON_RECORD} {CHECKED_WITHOUT_A_LIMIT}
         </p>
       </Card>
+      {data.withoutFigures.length > 0 ? <WithoutFigures list={data} /> : null}
     </>
   );
 }

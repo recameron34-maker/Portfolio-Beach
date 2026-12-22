@@ -743,11 +743,15 @@ describe('Portfolio Beach API', () => {
       ] as const) {
         const health = dataHealthSchema.parse(await read(`data-health?asOf=${asOf}`));
         expect(health.financialsDue, asOf).toEqual({ quarterEnd, since, days: 75 });
-        const { items } = watchlistSchema.parse(await read(`monitoring/watchlist?asOf=${asOf}`));
+        const { items, withoutFigures } = watchlistSchema.parse(
+          await read(`monitoring/watchlist?asOf=${asOf}`),
+        );
         const late = items
           .filter((i) => i.flags.some((f) => f.code === 'late_financials'))
           .map((i) => i.investmentId);
         expect(late, asOf).toHaveLength(health.staleInvestments);
+        // Every company and loan of the book has given a quarter at some time.
+        expect(withoutFigures, asOf).toEqual([]);
         if (asOf === '2025-12-14') expect(late).toHaveLength(health.activeInvestments);
         else expect(late, asOf).toEqual(behind);
       }

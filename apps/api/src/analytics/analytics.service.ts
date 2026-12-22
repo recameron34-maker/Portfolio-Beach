@@ -25,6 +25,7 @@ import type {
   ValueCreationFilters,
   Watchlist,
   WatchlistItem,
+  WatchlistPosition,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -920,10 +921,13 @@ export class AnalyticsService {
 
   /**
    * Monitoring watchlist (docs/04 M9): every visible active position evaluated against the
-   * thresholds in config/definitions.json. Only flagged positions are listed, bad before watch.
+   * thresholds in config/definitions.json. Only flagged positions are listed, bad before watch;
+   * those that owe figures and have never given any are named apart, for a position nobody could
+   * look at is not a clear one.
    */
   async watchlist(principal: Principal, requestId: string, asOf: string): Promise<Watchlist> {
     const thresholds = this.thresholds();
+    const due = dueOn(asOf, thresholds);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
       const labels = await loadLabels(tx);
@@ -932,27 +936,32 @@ export class AnalyticsService {
         positions.map((p) => p.row),
       );
       const items: WatchlistItem[] = [];
-      let bad = 0;
-      let watch = 0;
+      const withoutFigures: WatchlistPosition[] = [];
+      const counts = { watch: 0, bad: 0, clear: 0, unknown: 0 };
       for (const p of positions) {
         const { flows, statements, valuations } = p;
-        const flags = evaluateFlags(
-          { ...quarterly.get(p.row.id)!, flows, statements, valuations },
-          asOf,
-          thresholds,
-          labels,
-        );
-        if (flags.length === 0) continue;
-        const item: WatchlistItem = {
+        const input = { ...quarterly.get(p.row.id)!, flows, statements, valuations };
+        const position: WatchlistPosition = {
           investmentId: p.row.id,
           investmentNumber: p.row.investmentNumber,
           companyName: p.row.companyName,
           vehicleName: p.row.vehicleName,
           dealType: p.row.dealType,
-          flags,
         };
-        if (severityRank(item) === 0) bad += 1;
-        else watch += 1;
+        const standing = figuresStanding(
+          input,
+          asOf,
+          due.financials,
+          thresholds.priorYearToleranceDays,
+        );
+        if (standing === 'none_on_record') withoutFigures.push(position);
+        const flags = evaluateFlags(input, asOf, thresholds, labels);
+        if (flags.length === 0) {
+          counts[standing === 'none_on_record' ? 'unknown' : 'clear'] += 1;
+          continue;
+        }
+        const item = { ...position, flags };
+        counts[severityRank(item) === 0 ? 'bad' : 'watch'] += 1;
         items.push(item);
       }
       items.sort(
@@ -963,9 +972,10 @@ export class AnalyticsService {
       return {
         asOf,
         thresholds: thresholds.raw,
-        due: dueOn(asOf, thresholds),
+        due,
         items,
-        counts: { watch, bad, clear: positions.length - items.length },
+        withoutFigures,
+        counts,
         calcVersion: CALC_VERSION,
       };
     });
