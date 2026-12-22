@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
 import { joinList } from '../common/format.js';
-import { finding, labelOf, mention } from './model.js';
+import { factNow, finding, labelOf, mention } from './model.js';
 import type {
   ClientCommitment,
   Contact,
@@ -12,7 +12,9 @@ import type {
   FundHolding,
   Party,
   PartyKind,
+  RestrictedName,
 } from './model.js';
+import { DEAL_FACTS, answerOfDeal, leadOf, offerIsAShare } from './plan-deals.js';
 import type { KindPlanner, Plan } from './plan.js';
 
 /*
@@ -24,12 +26,31 @@ import type { KindPlanner, Plan } from './plan.js';
 const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
   vehicle: ['vehicleType', 'vintage', 'currency', 'finalCloseDate'],
   sponsor: ['tier', 'geography', 'description'],
-  fund: ['vintage', 'strategy', 'sizeTarget', 'sizeHardCap', 'sizeFinal', 'currency'],
+  fund: [
+    'vintage',
+    'strategy',
+    'sizeTarget',
+    'sizeHardCap',
+    'sizeFinal',
+    'currency',
+    'nextRaise',
+    'investedShare',
+    'investedAsOf',
+    'decidedBy',
+    'wantedToSee',
+  ],
   company: ['sector', 'geography', 'description'],
   client: [],
 };
 /** A fact its table cannot leave empty: a form that empties it is told so. */
-const NEVER_EMPTY = new Set(['vehicleType', 'tier', 'currency', 'dealType', 'receivedDate']);
+const NEVER_EMPTY = new Set([
+  'vehicleType',
+  'tier',
+  'currency',
+  'dealType',
+  'receivedDate',
+  'reason',
+]);
 
 /** The new record of a kind that is no party and no position. */
 const opened = <T extends Entity>(
@@ -80,6 +101,7 @@ export const PARTY_PLANNERS = {
   fund_holding: { link: linkFundHolding },
   contact: { link: linkContact },
   deal: { link: linkDeal },
+  restricted_name: { link: linkRestrictedName },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
@@ -90,8 +112,18 @@ function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
   const sponsor = kind === 'fund' ? plan.party(row, 'sponsor') : null;
   if (party === null) return;
   facts(plan, row, party, FACTS[kind]);
+  if (kind === 'fund') investedOnADay(plan, row, party);
   if (sponsor !== null) fundSponsor(plan, row, party, sponsor, row.recordId !== null);
   if (kind === 'company') otherNames(plan, row, party);
+}
+
+/** How much of a fund is invested is true of a day: without one nobody can tell how old it is. */
+function investedOnADay(plan: Plan, row: DraftRow, fund: Party): void {
+  plan.notYet(row, 'investedAsOf');
+  if ((row.values.investedShare ?? null) === null || factNow(fund, 'investedAsOf') !== null) return;
+  const message =
+    'No day is given for the share invested, so nobody can tell how old it is. Give it in "Invested as of".';
+  finding(row, 'warning', 'no_day_of_share', message, 'investedAsOf');
 }
 
 /** The record a form changes, under its new name when the form gives one. Its old name is kept as another name. */
@@ -330,6 +362,50 @@ function linkContact(plan: Plan, row: DraftRow): void {
   facts(plan, row, contact, ['fullName', 'email', 'title']);
 }
 
+/**
+ * A restricted name is known by the name itself, once on the register: one that is restricted again
+ * gets other days and another reason, and its history keeps the ones before.
+ */
+function linkRestrictedName(plan: Plan, row: DraftRow): void {
+  const name = row.values.name ?? null;
+  if (name === null) return;
+  const key = normalizeName(name);
+  const all = plan.input.record.restrictedNames;
+  const byName = all.find((held) => normalizeName(held.facts.name ?? '') === key);
+  const found = row.recordId === null ? byName : all.find((held) => held.id === row.recordId);
+  if (byName !== undefined && found !== byName)
+    return finding(
+      row,
+      'error',
+      'name_taken',
+      `"${name}" is on the register already. Change that entry.`,
+      'name',
+    );
+  const again = plan.newPairs.get(`restricted|${key}`);
+  const held =
+    found ??
+    (again?.kind === 'restricted_name'
+      ? again
+      : opened<RestrictedName>(row, { kind: 'restricted_name' }));
+  if (!held.onRecord) {
+    row.opens.add(held);
+    plan.newPairs.set(`restricted|${key}`, held);
+  }
+  row.subject = held;
+  // A file that writes a name in another way means the entry it finds, and does not rename it.
+  const isRenamed = row.recordId !== null || !held.onRecord;
+  facts(plan, row, held, [...(isRenamed ? ['name'] : []), 'reason', 'startsOn', 'endsOn']);
+  const [starts, ends] = [factNow(held, 'startsOn'), factNow(held, 'endsOn')];
+  if (starts !== null && ends !== null && ends < starts)
+    finding(
+      row,
+      'error',
+      'days_in_order',
+      'It ends before it begins. Correct one of the days.',
+      'endsOn',
+    );
+}
+
 /** A deal is known by its name and its sponsor. A file adds what it knows of one; its stage is moved in the pipeline. */
 function linkDeal(plan: Plan, row: DraftRow): void {
   plan.currency(row);
@@ -372,7 +448,14 @@ function linkDeal(plan: Plan, row: DraftRow): void {
     found ??
     (again?.kind === 'deal'
       ? again
-      : opened<Deal>(row, { kind: 'deal', sponsor, fund, stage: null }));
+      : opened<Deal>(row, {
+          kind: 'deal',
+          sponsor,
+          fund,
+          previousFund: null,
+          stage: null,
+          ended: null,
+        }));
   if (!deal.onRecord) {
     row.opens.add(deal);
     plan.newPairs.set(key, deal);
@@ -387,9 +470,14 @@ function linkDeal(plan: Plan, row: DraftRow): void {
     'receivedDate',
     'targetCommitment',
     'source',
+    ...DEAL_FACTS,
   ]);
   if (fund !== null || (deal.onRecord && plan.speaks(row, 'fund')))
     plan.fact(row, deal, 'fund', { after: fund?.name ?? null, points: fund });
+  offerIsAShare(plan, row);
+  leadOf(plan, row, deal);
+  fundBefore(plan, row, deal, sponsor, fund);
+  answerOfDeal(plan, row, deal);
   if (!deal.onRecord) {
     if ((row.values.receivedDate ?? null) === null)
       finding(
@@ -408,4 +496,25 @@ function linkDeal(plan: Plan, row: DraftRow): void {
         'dealType',
       );
   }
+}
+
+/** The fund of the same manager before the one a deal is for. */
+function fundBefore(
+  plan: Plan,
+  row: DraftRow,
+  deal: Deal,
+  sponsor: Party,
+  fund: Party | null,
+): void {
+  if (!plan.speaks(row, 'previousFund')) return;
+  const before = plan.party(row, 'fund', 'previousFund', deal.previousFund);
+  // A name that is a question is asked first.
+  if (before === null && (row.values.previousFund ?? null) !== null) return;
+  if (before !== null && before === (fund ?? deal.fund)) {
+    const message = 'The fund before it is the fund the deal is for. Give the one before that.';
+    finding(row, 'error', 'same_fund', message, 'previousFund');
+    return;
+  }
+  if (before !== null && !fundSponsor(plan, row, before, sponsor, false)) return;
+  plan.fact(row, deal, 'previousFund', { after: before?.name ?? null, points: before });
 }

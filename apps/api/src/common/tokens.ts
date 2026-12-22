@@ -16,6 +16,8 @@ export const BOOK_READER = 'PB_BOOK_READER';
 export const CLOSING_CHECKLIST = 'PB_CLOSING_CHECKLIST';
 /** config/diligence_templates.json, parsed and checked at startup (DiligenceTemplates from @pb/contracts). */
 export const DILIGENCE_TEMPLATES = 'PB_DILIGENCE_TEMPLATES';
+/** config/deal_papers.json with the look its papers take (DealPapersSet of deals/settings.ts; decision 0041, D33). */
+export const DEAL_PAPERS = 'PB_DEAL_PAPERS';
 /** config/pacing.json, parsed and checked at startup (PacingConfig from @pb/contracts). */
 export const PACING_CONFIG = 'PB_PACING_CONFIG';
 /** config/report_templates.json, parsed and linted at startup (ReportTemplates from @pb/contracts; decision 0031, D6). */

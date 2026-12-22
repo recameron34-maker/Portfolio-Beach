@@ -10,6 +10,7 @@ import type { AuditWriter } from '../db/db.service.js';
 import type { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
+import { changesLocked } from './finish.js';
 import type { Planned } from './finish.js';
 import type { PlannedRow } from './model.js';
 import { inFillOrder } from './plan.js';
@@ -118,7 +119,9 @@ export async function approveRows(
     const row = now.get(shown.no);
     if (row === undefined) throw new ComparedAgain(shown);
     holdAgainst(shown, row);
-    if (row.needsApprover) mayChangeLocked(shown, approver, input.given);
+    if (changesLocked(row)) mayChangeLocked(shown, approver, input.given);
+    else if (row.needsApprover && !approver)
+      throw new ProblemError(403, 'forbidden', `${where(shown)} is for an approver to add.`);
     return Object.assign(row, { stagedId: shown.id });
   });
   try {

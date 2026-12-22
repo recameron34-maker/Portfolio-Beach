@@ -19,6 +19,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
@@ -53,7 +54,7 @@ import { filingOf, notKept } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
-import { loadLists, readsAll, whatReaderSees } from './record.js';
+import { loadLists, readsKind, readsRow, whatReaderSees } from './record.js';
 import type { ReaderSees } from './record.js';
 import { countRecords, loadRecordOf, loadRecords } from './records.js';
 import type { RecordPage } from './records.js';
@@ -128,7 +129,7 @@ export class BookService {
 
   private known(principal: Principal, requestId: string): Promise<Known> {
     return this.db.run(principal, requestId, async (tx) => ({
-      sees: await whatReaderSees(tx),
+      sees: await whatReaderSees(tx, principal.roles),
       lists: await loadLists(tx),
     }));
   }
@@ -185,7 +186,7 @@ export class BookService {
         names: body.choices?.names ?? [],
         ...this.against(sees),
       });
-      const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
+      const shown = inFileOrder(planned.rows).filter((row) => readsRow(row, sees));
       const contentHash = contentHashOf(bytes);
       return {
         fileName: body.fileName,
@@ -376,7 +377,7 @@ export class BookService {
       at,
       suggestions: this.suggestions,
       settlement: this.settings().settlement,
-      against: this.against(await whatReaderSees(tx)),
+      against: this.against(await whatReaderSees(tx, principal.roles)),
     });
     // A paper may be for a position its own rows open: it belongs to that one from now on.
     if (fileHash !== null && documentId !== null && taking.length === every.length) {
@@ -408,7 +409,7 @@ export class BookService {
       const planned = await compareRows(tx, {
         rows: every.map(inputOf),
         names,
-        ...this.against(await whatReaderSees(tx)),
+        ...this.against(await whatReaderSees(tx, principal.roles)),
       });
       const now = new Map(stagedRows(fileId, planned.rows, names).map((row) => [row.rowNo, row]));
       const { ok: maySettle } = attempt(stagingMachine, 'flagged', 'revalidate', {
@@ -461,7 +462,7 @@ export class BookService {
       const held = recordId === undefined ? null : await loadRecordOf(tx, kind, recordId, lists);
       if (recordId !== undefined && held === null)
         throw new ProblemError(404, 'not-found', NO_RECORD);
-      const against = this.against(await whatReaderSees(tx));
+      const against = this.against(await whatReaderSees(tx, principal.roles));
       const names = body.names ?? [];
       const form = formName(kind);
       const planned = await compareRows(tx, {
@@ -482,7 +483,7 @@ export class BookService {
       const row = planned.rows[0];
       if (row === undefined) throw new Error('the form was not compared');
       if (held !== null) requireAsShown(body.shown ?? {}, held.values, row.changes);
-      const shown = readsAll(row.about, against.sees);
+      const shown = readsRow(row, against.sees);
       // What a person outside a wall cannot settle is not said to them: the form waits for someone who may.
       if (shown && row.effect === 'problem') throw toCorrect(row.findings);
       const staged = await this.stageEntry(tx, principal, row, planned, names, form);
@@ -547,9 +548,10 @@ export class BookService {
     return { file: { id, source: 'entry', fileName, documentId: null }, row: only };
   }
 
-  /** How many records of each kind are on record. */
+  /** How many records of each kind are on record. A kind the person does not read is left out, never none. */
   async counts(principal: Principal, requestId: string): Promise<BookRecordCounts> {
-    return this.db.run(principal, requestId, countRecords);
+    const { kinds } = await this.db.run(principal, requestId, countRecords);
+    return { kinds: kinds.filter(({ kind }) => readsKind(kind, principal.roles)) };
   }
 
   /** What is on record of a kind, as the forms show it. */
@@ -559,6 +561,12 @@ export class BookService {
     kind: BookKind,
     page: RecordPage,
   ): Promise<BookRecordList> {
+    if (!readsKind(kind, principal.roles))
+      throw new ProblemError(
+        403,
+        'forbidden',
+        `Only an approver or an auditor reads the ${BOOK_KIND_SPECS[kind].plural.toLowerCase()}`,
+      );
     return this.db.run(principal, requestId, async (tx) =>
       loadRecords(tx, kind, page, await loadLists(tx)),
     );

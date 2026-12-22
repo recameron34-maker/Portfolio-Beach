@@ -1,12 +1,20 @@
 import { and, eq } from 'drizzle-orm';
-import type { IcDecisionBody } from '@pb/contracts';
+import type { Principal } from '@pb/adapters';
+import type { IcConditionInput, IcDecisionBody } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { icConditionTasks, icDecisionApproved } from '@pb/workflows';
+import {
+  attempt,
+  decisionRefusal,
+  icConditionTasks,
+  icDecisionApproved,
+  voteRoundMachine,
+} from '@pb/workflows';
 import type { IcConditionTaskConfig } from '@pb/workflows';
 import { configError } from '../common/definitions.js';
-import { ProblemError } from '../common/problem.js';
+import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
+import { loadVoteRound, paperInForce, tallyKept } from './committee.js';
 import { createTask } from './diligence.js';
 import { instantOf, loadStageMoves, requireMoney } from './rows.js';
 
@@ -61,19 +69,30 @@ export function icConditionTaskConfigOf(definitions: {
   return { workstream, titlePrefix };
 }
 
+/** A condition as it was given: its words, and who sees to it by when, where somebody said so. */
+const conditionOf = (
+  given: IcConditionInput,
+): { text: string; ownerId?: string | undefined; dueDate?: string | undefined } =>
+  typeof given === 'string' ? { text: given } : given;
+
 /**
  * Records the decision and, for an approval, makes each of its conditions an open diligence task
- * of the deal lead in the same write (docs/04 M7, decision 0033): through createTask, so each is
- * audited as a task created and moves by the task table like any other. Which conditions make a
- * task, and that each does once only, is the shared rule icConditionTasks. A condition is not
- * required for IC (the committee has sat) and takes no due date, since the decision records none.
+ * in the same write (docs/04 M7, decision 0033): through createTask, so each is audited as a task
+ * created and moves by the task table like any other. It is the task of whoever the condition
+ * names, with the due date it gives, and of the deal lead where it names nobody. Which conditions
+ * make a task, and that each does once only, is the shared rule icConditionTasks. A condition is
+ * not required for IC: the committee has sat.
+ *
+ * Where the team has a committee, the decision is the one its votes carry (docs/18 section 4.2),
+ * and it keeps the votes and the rule it stood on. Without one, a single recorded decision is the
+ * rule as it was.
  */
 export async function recordDecision(
   tx: Tx,
   audit: (entry: AuditEntry) => Promise<void>,
   opportunity: { id: string; stage: string; currency: string; ownerId: string | null },
   body: IcDecisionBody,
-  actorId: string,
+  principal: Principal,
   config: IcConditionTaskConfig,
 ): Promise<void> {
   if (opportunity.stage !== 'IC')
@@ -83,6 +102,22 @@ export async function recordDecision(
       'an IC decision is recorded while the deal is at IC (docs/18 section 4)',
     );
   requireMoney(body.amount, 'amount');
+  const conditions = body.conditions.map(conditionOf);
+  const round = await loadVoteRound(tx, opportunity.id);
+  if (round !== null) {
+    const says = decisionRefusal(round.rule, round.tally, body.decision);
+    const result = attempt(
+      voteRoundMachine,
+      round.isDecided ? 'Decided' : 'Voting',
+      body.decision === 'deferred' ? 'defer' : 'decide',
+      {
+        actorId: principal.userId,
+        actorRoles: principal.roles,
+        record: { votesCarry: says === null, votesSay: says },
+      },
+    );
+    if (!result.ok) throw workflowProblem(result);
+  }
   const sameDay = await tx
     .select({ id: decision.id })
     .from(decision)
@@ -104,8 +139,10 @@ export async function recordDecision(
       decision: body.decision,
       amount: body.amount ?? null,
       currency: opportunity.currency,
-      conditions: body.conditions,
-      recordedBy: actorId,
+      conditions: conditions.map((c) => c.text),
+      recordedBy: principal.userId,
+      paperId: await paperInForce(tx, opportunity.id),
+      tally: round === null ? null : tallyKept(round),
     })
     .returning();
   const recorded = inserted[0];
@@ -115,7 +152,7 @@ export async function recordDecision(
     .from(schema.diligenceTask)
     .where(eq(schema.diligenceTask.opportunityId, opportunity.id));
   const tasks = icConditionTasks(
-    body,
+    { decision: body.decision, conditions: conditions.map((c) => c.text) },
     titles.map((t) => t.title),
     config,
   );
@@ -128,11 +165,14 @@ export async function recordDecision(
       decisionDate: body.decisionDate,
       decision: body.decision,
       amount: body.amount ?? null,
-      conditions: body.conditions.length,
+      conditions: conditions.length,
       conditionTasks: tasks.length,
+      ...(round === null ? {} : { votes: tallyKept(round).votes.length }),
     },
   });
-  for (const made of tasks)
+  for (const made of tasks) {
+    const { ownerId = opportunity.ownerId ?? undefined, dueDate } =
+      conditions[made.condition] ?? {};
     await createTask(
       tx,
       audit,
@@ -140,9 +180,11 @@ export async function recordDecision(
       {
         workstream: config.workstream,
         title: made.title,
-        ...(opportunity.ownerId === null ? {} : { ownerId: opportunity.ownerId }),
+        ...(ownerId === undefined ? {} : { ownerId }),
+        ...(dueDate === undefined ? {} : { dueDate }),
         requiredForIc: false,
       },
       { icDecisionId: recorded.id, condition: made.condition },
     );
+  }
 }

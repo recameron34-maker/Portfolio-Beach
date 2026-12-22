@@ -818,7 +818,9 @@ export class ReportsService {
    * The pipeline section (decision 0031, As built: S38): every deal received on or before the
    * as-of date as the reader reads it, under their own row-level security (roles and the wall on
    * a deal, SEC-5.3), with its stage history and the labels of its deal type and pass reason.
-   * The engine reads each deal's stage on the as-of date from that history.
+   * The engine reads each deal's stage on the as-of date from that history. A deal brought in with
+   * its answer (docs/18 section 4.5) has no history here: it was settled on the day it was
+   * decided, and is left out when that day is not known.
    */
   private async pipeline(
     tx: Tx,
@@ -826,9 +828,9 @@ export class ReportsService {
     activityDays: number,
     agingDays: Record<string, number>,
   ): Promise<WeeklyReport['pipeline']> {
-    const deals = await loadOpportunities(tx, {
-      where: lte(schema.opportunity.receivedDate, asOf),
-    });
+    const deals = (
+      await loadOpportunities(tx, { where: lte(schema.opportunity.receivedDate, asOf) })
+    ).filter((d) => d.outcome === null || (d.decidedOn !== null && d.decidedOn <= asOf));
     const h = schema.opportunityStageHistory;
     const history =
       deals.length === 0
@@ -888,7 +890,10 @@ export class ReportsService {
         targetCommitment: d.targetCommitment,
         currency: d.currency,
         passReasonLabel: d.passReasonCode === null ? null : labelOf(d.passReasonCode),
-        moves: moves.get(d.id) ?? [],
+        moves:
+          d.decidedOn === null
+            ? (moves.get(d.id) ?? [])
+            : [{ on: d.decidedOn, fromStage: null, toStage: stageOf(d.stage) }],
       })),
       { asOf, activityDays, liveStages: LIVE_STAGES, agingDays },
     );

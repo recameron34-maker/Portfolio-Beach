@@ -1,0 +1,584 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { addDays } from '@pb/calc';
+import { committee, dealDossier, opportunityDetail, problemDetails } from '@pb/contracts';
+import type { DealDossier, OpportunityDetail } from '@pb/contracts';
+import type { Response } from 'supertest';
+import { dealKit, wordsOf } from './deal-kit.js';
+import type { DealKit } from './deal-kit.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+
+/**
+ * What stands between a deal and its decision (docs/18 section 4, decision 0041 D33): the look
+ * for a conflict, the votes of a committee, the shares between our vehicles and that a background
+ * check was made. Each is walked with and without it, by the person it is for and by the one it
+ * is not for, and a book saved before any of this still moves its deals.
+ */
+
+describe('the gates of a deal', () => {
+  let h: Harness;
+  let kit: DealKit;
+  let sponsorId: string;
+  let vehicles: { id: string; name: string }[];
+  let clientLine: { vehicleId: string; clientId: string };
+
+  beforeAll(async () => {
+    h = await startHarness({
+      // One person with every part to play: what nobody may do to their own work is not a matter
+      // of roles.
+      extraUsers: () => [
+        {
+          id: '00000000-0000-4000-8000-0000000000aa',
+          externalId: 'every.one',
+          displayName: 'Every One',
+          email: 'every.one@portfolio-beach.example',
+          roles: ['deal_team', 'operations', 'approver'],
+          clientIds: [],
+        },
+      ],
+    });
+    kit = dealKit(h);
+    sponsorId = h.dataset.opportunities!.find((o) => o.stage === 'Sourced')!.sponsorId;
+    vehicles = h.dataset.vehicles.slice(0, 2);
+    const lp = h.dataset.lpCommitments.find((l) => l.vehicleId === vehicles[0]!.id)!;
+    clientLine = { vehicleId: lp.vehicleId, clientId: lp.clientId };
+  });
+  afterAll(() => h.close());
+
+  const at = (id: string, rest = ''): string => `/api/v1/opportunities/${id}${rest}`;
+  const dossierOf = (res: Response, status: number): DealDossier => {
+    expect(res.status, JSON.stringify(res.body)).toBe(status);
+    return dealDossier.parse(res.body);
+  };
+  const dossier = async (who: string, id: string): Promise<DealDossier> =>
+    dossierOf(await kit.send(who, 'get', at(id, '/dossier')), 200);
+  const post = (who: string, id: string, rest: string, body: object): Promise<Response> =>
+    kit.send(who, 'post', at(id, rest), body);
+  const put = (who: string, path: string, body: object): Promise<Response> =>
+    kit.send(who, 'put', path, body);
+  const problem = (res: Response) => problemDetails.parse(res.body);
+  const refused = (res: Response, status: number, detail: RegExp): void => {
+    expect(res.status, JSON.stringify(res.body)).toBe(status);
+    expect(problem(res).detail).toMatch(detail);
+  };
+  const advance = (who: string, id: string, extra: object = {}): Promise<Response> =>
+    post(who, id, '/commands', { command: 'advance', ...extra });
+
+  let made = 0;
+  const create = async (over: object = {}, who = 'deal.one'): Promise<OpportunityDetail> => {
+    made += 1;
+    const res = await kit.send(who, 'post', '/api/v1/opportunities', {
+      name: `Project Gate ${made}`,
+      companyName: `Gate Holdings ${made}`,
+      sponsorId,
+      dealType: 'deal_type.co_invest_equity',
+      receivedDate: h.dataset.asOf,
+      ...over,
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return opportunityDetail.parse(res.body);
+  };
+  /** At Diligence with every required task done: only what this file is about is left. */
+  const atDiligence = async (over: object = {}, who = 'deal.one'): Promise<string> => {
+    const { id } = await create(over, who);
+    for (let i = 0; i < 3; i += 1) expect((await advance(who, id)).status).toBe(200);
+    for (const t of (await kit.detail(who, id)).diligenceTasks.filter((x) => x.requiredForIc))
+      expect(
+        (await post(who, id, `/diligence-tasks/${t.id}/commands`, { command: 'complete' })).status,
+      ).toBe(200);
+    return id;
+  };
+  const atIc = async (over: object = {}): Promise<string> => {
+    const id = await atDiligence(over);
+    dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+    expect((await advance('deal.one', id)).status).toBe(200);
+    return id;
+  };
+  /** What the audit trail holds of one action on a deal, oldest first. */
+  const audited = (
+    id: string,
+    action: string,
+  ): Promise<{ details: Record<string, unknown>; reason: string | null }[]> =>
+    h.runtime.db.query(
+      "select details, reason from audit.event where action = $1 and details->>'opportunityId' = $2 order by id",
+      [action, id],
+    );
+
+  describe('the look for a conflict', () => {
+    it('holds the committee until somebody other than the lead says there is none, whatever reason an approver gives', async () => {
+      const id = await atDiligence();
+      expect((await kit.detail('deal.one', id)).gates.conflict).toEqual({
+        required: true,
+        ok: false,
+        result: null,
+      });
+      refused(await advance('deal.one', id), 422, /somebody other than the deal lead/);
+      refused(
+        await advance('head.one', id, { reason: 'the committee meets today' }),
+        422,
+        /somebody other than the deal lead/,
+      );
+      expect((await post('deal.one', id, '/conflict-checks', { result: 'none' })).status).toBe(403);
+      expect((await post('ops.one', id, '/conflict-checks', { result: 'none' })).status).toBe(403);
+
+      const after = dossierOf(
+        await post('head.one', id, '/conflict-checks', { result: 'none' }),
+        201,
+      );
+      expect(after.conflicts.checks).toMatchObject([{ result: 'none', conditions: null }]);
+      expect((await advance('deal.one', id)).status).toBe(200);
+    });
+
+    it('names the open tasks first where both hold it, so nobody waits for the second to hear of the first', async () => {
+      const { id } = await create();
+      for (let i = 0; i < 3; i += 1) await advance('deal.one', id);
+      refused(await advance('deal.one', id), 422, /required diligence tasks are open/);
+    });
+
+    it('is never by the person who leads the deal, though they are an approver', async () => {
+      const { id } = await create({}, 'every.one');
+      refused(await post('every.one', id, '/conflict-checks', { result: 'none' }), 422, /lead/);
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+    });
+
+    it('needs the words of its conditions, keeps every answer, and holds the deal again once one is not cleared', async () => {
+      const id = await atDiligence();
+      const say = (body: object): Promise<Response> =>
+        post('head.one', id, '/conflict-checks', body);
+      expect((await say({ result: 'cleared_with_conditions' })).status).toBe(400);
+      expect((await say({ result: 'not_cleared' })).status).toBe(400);
+      dossierOf(
+        await say({
+          result: 'cleared_with_conditions',
+          conditions: 'Our board member takes no part',
+        }),
+        201,
+      );
+      expect((await kit.detail('viewer.one', id)).gates.conflict.ok).toBe(true);
+      const no = dossierOf(
+        await say({ result: 'not_cleared', note: 'The board member would have to vote' }),
+        201,
+      );
+      expect(no.conflicts.checks.map((c) => c.result)).toEqual([
+        'not_cleared',
+        'cleared_with_conditions',
+      ]);
+      refused(await advance('deal.one', id), 422, /somebody other than the deal lead/);
+      // The audit trail says what was answered and never which name.
+      const events = await audited(id, 'conflict_check.record');
+      expect(events.map(({ details }) => details.result)).toEqual([
+        { before: null, after: 'cleared_with_conditions' },
+        { before: 'cleared_with_conditions', after: 'not_cleared' },
+      ]);
+      expect(JSON.stringify(events)).not.toContain('Gate Holdings');
+    });
+
+    it('is asked for again after the deal was passed and came back', async () => {
+      const id = await atDiligence();
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+      const move = (body: object): Promise<Response> => post('deal.one', id, '/commands', body);
+      expect((await move({ command: 'pass', passReasonCode: 'pass_reason.timing' })).status).toBe(
+        200,
+      );
+      expect((await move({ command: 'reopen', reason: 'the sponsor came back' })).status).toBe(200);
+      const back = await kit.detail('deal.one', id);
+      expect(back.gates.conflict).toEqual({ required: true, ok: false, result: null });
+      while ((await kit.detail('deal.one', id)).stage !== 'Diligence')
+        expect((await advance('deal.one', id)).status).toBe(200);
+      refused(
+        await advance('head.one', id, { reason: 'looked at last time' }),
+        422,
+        /somebody other than the deal lead/,
+      );
+    });
+  });
+
+  describe('a book from before', () => {
+    it('moves the deals it held at every stage: nothing asks a deal past the committee for a look, and one in diligence is cleared on its page', async () => {
+      // The synthetic deals were written as a book of before: no look, no vote and no split.
+      const at_ = (stage: string) =>
+        h.dataset.opportunities!.find((o) => o.stage === stage && o.targetCommitment !== null)!;
+      const ic = h.dataset.opportunities!.find((o) => o.stage === 'IC')!;
+      const decided = await post('head.one', ic.id, '/ic-decisions', {
+        decisionDate: addDays(h.dataset.asOf, -1),
+        decision: 'approved',
+        amount: '5000000.00',
+        conditions: [],
+      });
+      expect(decided.status, JSON.stringify(decided.body)).toBe(201);
+      expect((await advance('head.one', ic.id)).status).toBe(200);
+      for (const stage of ['Sourced', 'Screening', 'Prescreen'])
+        expect((await advance('deal.one', at_(stage).id)).status, stage).toBe(200);
+      const diligence = h.dataset.opportunities!.find(
+        (o) => o.stage === 'Diligence' && o.dealType === 'deal_type.cv_multi_asset',
+      )!;
+      dossierOf(await post('head.one', diligence.id, '/conflict-checks', { result: 'none' }), 201);
+      expect(
+        (await advance('head.one', diligence.id, { reason: 'the tasks are held on paper' })).status,
+      ).toBe(200);
+    });
+  });
+
+  describe('the votes of a committee', () => {
+    const names = ['head.one', 'deal.one', 'ops.one'];
+    const idOf = (externalId: string): string =>
+      h.dataset.users.find((u) => u.externalId === externalId)!.id;
+    const setCommittee = (members: string[], quorum?: number): Promise<Response> =>
+      put('head.one', '/api/v1/committee', { memberIds: members.map(idOf), quorum });
+    const vote = (who: string, id: string, choice: string, comment = 'As discussed') =>
+      post(who, id, '/votes', { vote: choice, comment });
+    const decide = (
+      id: string,
+      decision: string,
+      decisionDate = addDays(h.dataset.asOf, -1),
+      conditions: unknown[] = [],
+    ): Promise<Response> =>
+      post('head.one', id, '/ic-decisions', {
+        decisionDate,
+        decision,
+        amount: '5000000.00',
+        conditions,
+      });
+    afterAll(async () => {
+      expect((await setCommittee([])).status).toBe(200);
+    });
+
+    it('is nobody until an approver says so: one recorded decision is enough, and a vote has no committee to go to', async () => {
+      const id = await atIc();
+      expect(
+        committee.parse((await kit.send('viewer.one', 'get', '/api/v1/committee')).body),
+      ).toMatchObject({ members: [], quorum: 0, setBy: null });
+      expect((await dossier('viewer.one', id)).votes).toEqual({
+        mayVote: false,
+        votes: [],
+        tally: null,
+      });
+      refused(await vote('head.one', id, 'for'), 422, /committee/);
+      expect((await decide(id, 'approved')).status).toBe(201);
+      expect((await advance('head.one', id)).status).toBe(200);
+    });
+
+    it('is made of people who work here, each once, by an approver alone', async () => {
+      expect((await put('deal.one', '/api/v1/committee', { memberIds: [] })).status).toBe(403);
+      const twice = await setCommittee(['head.one', 'head.one']);
+      expect(twice.status).toBe(400);
+      expect(problem(twice).errors).toEqual([
+        { path: 'memberIds', message: 'A member may be named once' },
+      ]);
+      const nobody = await put('head.one', '/api/v1/committee', { memberIds: [sponsorId] });
+      expect(problem(nobody).errors).toEqual([
+        { path: 'memberIds.0', message: 'Not a person who works here now' },
+      ]);
+      expect((await setCommittee(names, 4)).status).toBe(400);
+      expect(committee.parse((await setCommittee(names)).body)).toMatchObject({
+        quorum: 2,
+        setBy: { id: idOf('head.one') },
+      });
+    });
+
+    it('decides nothing without its quorum or on a tie, counts the last vote of each, and is closed once decided', async () => {
+      expect((await setCommittee(names)).status).toBe(200);
+      const id = await atIc();
+      refused(await decide(id, 'approved'), 422, /./);
+      // Somebody who is not a member, and a vote with no word of why.
+      refused(await vote('deal.two', id, 'for'), 422, /member/);
+      expect((await vote('deal.one', id, 'for', '')).status).toBe(400);
+      dossierOf(await vote('deal.one', id, 'for'), 201);
+      refused(await decide(id, 'approved'), 422, /./);
+      const tie = dossierOf(await vote('head.one', id, 'against'), 201);
+      expect(tie.votes.tally).toMatchObject({ for: 1, against: 1, carries: null });
+      expect(tie.votes.tally?.waiting.map((p) => p.id)).toEqual([idOf('ops.one')]);
+      // A tie decides nothing, either way.
+      refused(await decide(id, 'approved'), 422, /./);
+      refused(await decide(id, 'declined'), 422, /./);
+
+      const changed = dossierOf(await vote('head.one', id, 'for', 'The price came down'), 201);
+      expect(changed.votes.votes.map((v) => [v.member.id, v.vote, v.counts])).toEqual([
+        [idOf('head.one'), 'for', true],
+        [idOf('head.one'), 'against', false],
+        [idOf('deal.one'), 'for', true],
+      ]);
+      // What the votes do not carry nobody records.
+      refused(await decide(id, 'declined'), 422, /./);
+      expect((await decide(id, 'approved')).status).toBe(201);
+      refused(await vote('ops.one', id, 'against'), 409, /./);
+      expect((await dossier('ops.one', id)).votes.mayVote).toBe(false);
+      expect((await advance('head.one', id)).status).toBe(200);
+      // The audit trail holds how each voted and never the words they gave.
+      const cast = await audited(id, 'ic_vote.cast');
+      expect(cast).toHaveLength(3);
+      expect(JSON.stringify(cast)).not.toContain('The price came down');
+    });
+
+    it('needs those who are there: one who stands aside is not counted, and a deferral starts the votes again', async () => {
+      expect((await setCommittee(names, 2)).status).toBe(200);
+      const id = await atIc();
+      dossierOf(await vote('deal.one', id, 'for'), 201);
+      dossierOf(await vote('head.one', id, 'aside', 'I sit on their board'), 201);
+      refused(await decide(id, 'approved'), 422, /./);
+      expect((await decide(id, 'deferred', addDays(h.dataset.asOf, -3))).status).toBe(201);
+      const again = await dossier('deal.one', id);
+      expect(again.votes.mayVote).toBe(true);
+      expect(again.votes.tally).toMatchObject({ for: 0, aside: 0 });
+      expect(again.votes.votes.map((v) => v.counts)).toEqual([false, false]);
+      dossierOf(await vote('deal.one', id, 'for'), 201);
+      dossierOf(await vote('ops.one', id, 'abstain'), 201);
+      expect((await decide(id, 'approved')).status).toBe(201);
+    });
+
+    it('says on which paper each was given, also to whoever may not open that paper', async () => {
+      expect((await setCommittee(names)).status).toBe(200);
+      const id = await atIc();
+      dossierOf(await vote('deal.one', id, 'for'), 201);
+      dossierOf(await post('deal.one', id, '/papers', { kind: 'committee' }), 201);
+      dossierOf(await vote('head.one', id, 'for'), 201);
+      const versions = async (who: string) =>
+        (await dossier(who, id)).votes.votes.map((v) => v.paperVersion);
+      expect(await versions('ops.one')).toEqual([1, null]);
+
+      // The paper names the sponsor, and a wall goes up around the sponsor.
+      const open = await kit.wall('sponsor', sponsorId, 'head.one');
+      try {
+        dossierOf(await vote('ops.one', id, 'for'), 201);
+        for (const who of ['ops.one', 'head.one'])
+          expect(await versions(who), who).toEqual([1, 1, null]);
+        const { icDecisions } = opportunityDetail.parse((await decide(id, 'approved')).body);
+        const minute = at(id, `/ic-decisions/${icDecisions[0]!.id}/minute`);
+        const [paper] = (await dossier('ops.one', id)).papers.versions;
+        expect(paper).toMatchObject({ version: 1, mayOpen: false });
+        for (const who of ['ops.one', 'head.one']) {
+          const words = await wordsOf(await kit.file(who, minute));
+          expect(words, who).toMatch(/Paper decided on\nVersion 1, sent on/);
+          expect(words, who).toContain(paper!.sha256);
+        }
+      } finally {
+        await open();
+      }
+    });
+
+    it('turns each condition into a task with its owner and its day, and keeps them in the minute', async () => {
+      expect((await setCommittee([])).status).toBe(200);
+      const id = await atIc();
+      const due = addDays(h.dataset.asOf, 21);
+      const decided = await decide(id, 'approved', undefined, [
+        { text: 'See the lender letter', ownerId: idOf('deal.two'), dueDate: due },
+        'Read the side letter',
+      ]);
+      expect(decided.status, JSON.stringify(decided.body)).toBe(201);
+      const { diligenceTasks, icDecisions } = opportunityDetail.parse(decided.body);
+      expect(icDecisions[0]?.conditions).toEqual(['See the lender letter', 'Read the side letter']);
+      const task = diligenceTasks.find((t) => t.title.includes('See the lender letter'));
+      expect(task).toMatchObject({ owner: { id: idOf('deal.two') }, dueDate: due });
+      const minute = await kit.send(
+        'viewer.one',
+        'get',
+        at(id, `/ic-decisions/${icDecisions[0]!.id}/minute`),
+      );
+      expect(minute.status).toBe(200);
+      expect(minute.headers['content-disposition']).toMatch(/\.docx/);
+    });
+  });
+
+  describe('the shares between our vehicles', () => {
+    const lines = (a: string, b: string, asked: [string, string] = ['600000.00', '600000.00']) => [
+      { vehicleId: vehicles[0]!.id, asked: asked[0], amount: a },
+      { vehicleId: vehicles[1]!.id, asked: asked[1], amount: b },
+    ];
+    const received = async (id: string): Promise<(string | null)[][]> =>
+      (await kit.detail('head.one', id)).allocations.map((a) => [
+        a.vehicle.id,
+        a.requested,
+        a.received,
+      ]);
+
+    it('add up to the offer to the cent, and what follows the policy is in force at once', async () => {
+      const { id } = await create({ offeredAmount: '1000000.01' });
+      expect((await dossier('deal.one', id)).split).toMatchObject({
+        amount: '1000000.01',
+        amountFrom: 'offered',
+        versions: [],
+      });
+      const send = (a: string, b: string): Promise<Response> =>
+        post('deal.one', id, '/splits', { amount: '1000000.01', lines: lines(a, b) });
+      refused(await send('500000.00', '500000.00'), 400, /./);
+      refused(await send('500000.01', '500000.01'), 400, /./);
+      expect(await received(id)).toEqual([]);
+      const used = dossierOf(await send('500000.01', '500000.00'), 201);
+      expect(used.split.versions).toMatchObject([
+        { version: 1, state: 'Approved', followsPolicy: true, reason: null, decidedBy: null },
+      ]);
+      expect(await received(id)).toEqual([
+        [vehicles[0]!.id, '600000.00', '500000.01'],
+        [vehicles[1]!.id, '600000.00', '500000.00'],
+      ]);
+      // A line typed by hand cannot leave the split in force.
+      refused(
+        await put('deal.one', at(id, '/allocations'), {
+          allocations: [
+            { vehicleId: vehicles[0]!.id, requested: '600000.00', received: '500000.02' },
+            { vehicleId: vehicles[1]!.id, requested: '600000.00', received: '500000.00' },
+          ],
+        }),
+        422,
+        /the split in force gives/,
+      );
+    });
+
+    it('leave the lines of a client to a person: a client is never given a share by the app', async () => {
+      const { id } = await create({ offeredAmount: '1000000.00' });
+      await kit.allocate(id, [{ ...clientLine, received: '600000.00' }]);
+      const other = await post('deal.one', id, '/splits', {
+        amount: '1000000.00',
+        lines: lines('500000.00', '500000.00'),
+      });
+      refused(other, 422, /change those lines first/);
+      const fits = await post('deal.one', id, '/splits', {
+        amount: '1000000.00',
+        lines: lines('600000.00', '400000.00'),
+        reason: 'The client line stands',
+      });
+      expect(dossierOf(fits, 201).split.versions[0]).toMatchObject({ state: 'Sent' });
+    });
+
+    it('need a reason and an approver who did not prepare them where they are not the policy, one at a time', async () => {
+      const { id } = await create({ offeredAmount: '1000000.00' }, 'every.one');
+      const body = { amount: '1000000.00', lines: lines('700000.00', '300000.00') };
+      refused(await post('every.one', id, '/splits', body), 422, /reason/);
+      const sent = dossierOf(
+        await post('every.one', id, '/splits', { ...body, reason: 'More for the first' }),
+        201,
+      );
+      const [version] = sent.split.versions;
+      expect(version).toMatchObject({ state: 'Sent', followsPolicy: false });
+      expect(await received(id)).toEqual([]);
+      refused(
+        await post('deal.one', id, '/splits', { ...body, reason: 'And again' }),
+        409,
+        /waits for an approver/,
+      );
+      const answer = (who: string, command: object): Promise<Response> =>
+        post(who, id, `/splits/${version!.id}/commands`, command);
+      refused(await answer('every.one', { command: 'approve' }), 422, /./);
+      expect((await answer('head.one', { command: 'withdraw' })).status).toBe(403);
+      expect((await answer('head.one', { command: 'return' })).status).toBe(400);
+      dossierOf(await answer('head.one', { command: 'return', note: 'Half each' }), 200);
+      expect(await received(id)).toEqual([]);
+      expect((await answer('head.one', { command: 'approve' })).status).toBe(409);
+      const again = dossierOf(
+        await post('every.one', id, '/splits', { ...body, reason: 'Agreed with them since' }),
+        201,
+      );
+      expect(again.split.versions.map((v) => [v.version, v.state])).toEqual([
+        [2, 'Sent'],
+        [1, 'Returned'],
+      ]);
+      const approved = await post(
+        'head.one',
+        id,
+        `/splits/${again.split.versions[0]!.id}/commands`,
+        { command: 'approve', note: 'Agreed' },
+      );
+      dossierOf(approved, 200);
+      expect(await received(id)).toEqual([
+        [vehicles[0]!.id, '600000.00', '700000.00'],
+        [vehicles[1]!.id, '600000.00', '300000.00'],
+      ]);
+    });
+  });
+
+  describe('that a background check was made', () => {
+    const record = (outcome: string, madeOn = addDays(h.dataset.asOf, -5)) => ({
+      command: 'record',
+      madeBy: 'Example Checks Ltd',
+      madeOn,
+      outcome,
+    });
+    const ask = async (who: string, id: string, body: object): Promise<Response> =>
+      post(who, id, '/background-checks', body);
+
+    it('holds the committee by a task no other command closes, and says of it only what everybody may read', async () => {
+      const id = await atDiligence();
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+      expect((await ask('ops.one', id, { subject: 'sponsor' })).status).toBe(403);
+      const contact = (await dossier('deal.one', id)).background!.subjects.find(
+        (s) => s.kind === 'contact',
+      )!;
+      const asked = dossierOf(
+        await ask('deal.one', id, { subject: 'contact', contactId: contact.contactId }),
+        201,
+      );
+      const [check] = asked.background!.checks;
+      expect(check).toMatchObject({ name: contact.name, state: 'Open', outcome: null });
+      refused(
+        await ask('deal.one', id, { subject: 'contact', contactId: contact.contactId }),
+        409,
+        /asked for already/,
+      );
+      const task = (await kit.detail('viewer.one', id)).diligenceTasks.find(
+        (t) => t.isBackgroundCheck,
+      )!;
+      expect(task).toMatchObject({ title: 'Background check: sponsor contact', status: 'open' });
+      refused(await advance('deal.one', id), 422, /required diligence tasks are open/);
+      for (const command of [{ command: 'complete' }, { command: 'waive', reason: 'known' }])
+        expect(
+          (await post('deal.one', id, `/diligence-tasks/${task.id}/commands`, command)).status,
+          command.command,
+        ).toBe(422);
+
+      const rest = `/background-checks/${check!.id}/commands`;
+      // Who asked for it does not say how it went.
+      refused(await post('deal.one', id, rest, record('clear')), 422, /./);
+      const future = await post('head.one', id, rest, record('clear', addDays(h.dataset.asOf, 1)));
+      expect(problem(future).errors).toEqual([
+        {
+          path: 'madeOn',
+          message: 'A check is recorded once it is made: this day is still to come',
+        },
+      ]);
+      const done = dossierOf(await post('head.one', id, rest, record('clear')), 200);
+      expect(done.background!.checks[0]).toMatchObject({
+        state: 'Recorded',
+        madeBy: 'Example Checks Ltd',
+        outcome: 'clear',
+      });
+      expect((await advance('deal.one', id)).status).toBe(200);
+    });
+
+    it('is read by the desk, the approvers and the auditor alone', async () => {
+      const { id } = await create();
+      dossierOf(await ask('deal.one', id, { subject: 'sponsor' }), 201);
+      for (const who of ['deal.two', 'head.one', 'audit.one'])
+        expect((await dossier(who, id)).background?.checks, who).toHaveLength(1);
+      for (const who of ['viewer.one', 'ops.one', 'ir.one'])
+        expect((await dossier(who, id)).background, who).toBeNull();
+    });
+
+    it('that was not accepted lets nobody on but an approver who says why', async () => {
+      const id = await atDiligence();
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+      const asked = dossierOf(await ask('deal.one', id, { subject: 'sponsor' }), 201);
+      const rest = `/background-checks/${asked.background!.checks[0]!.id}/commands`;
+      dossierOf(await post('head.one', id, rest, record('not_accepted')), 200);
+      refused(
+        await advance('deal.one', id, { reason: 'we know them well' }),
+        422,
+        /required diligence tasks are open/,
+      );
+      expect((await advance('head.one', id)).status).toBe(422);
+      expect((await advance('head.one', id, { reason: 'we know them well' })).status).toBe(200);
+    });
+
+    it('that is not needed after all is cancelled, and its task with it', async () => {
+      const { id } = await create();
+      const asked = dossierOf(await ask('deal.one', id, { subject: 'sponsor' }), 201);
+      const rest = `/background-checks/${asked.background!.checks[0]!.id}/commands`;
+      const gone = dossierOf(await post('deal.one', id, rest, { command: 'cancel' }), 200);
+      expect(gone.background!.checks[0]).toMatchObject({ state: 'Cancelled', outcome: null });
+      const task = (await kit.detail('deal.one', id)).diligenceTasks.find(
+        (t) => t.isBackgroundCheck,
+      );
+      expect(task?.status).toBe('waived');
+      expect((await post('head.one', id, rest, record('clear'))).status).toBe(409);
+    });
+  });
+});

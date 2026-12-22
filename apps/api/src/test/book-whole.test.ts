@@ -13,6 +13,9 @@ import type { Harness } from './harness.js';
  * D6): nothing is asked, nothing is lost, and the pages show the same figures.
  */
 
+/** The kinds operations keep: the names that are restricted are for an approver (docs/05 SEC-5.3). */
+const KINDS = BOOK_KIND_ORDER.filter((kind) => kind !== 'restricted_name');
+
 let full: Harness;
 let empty: Harness;
 let from: BookAs;
@@ -31,7 +34,7 @@ beforeAll(async () => {
   empty = await startHarness({ emptyBook: true, bookReader: rowsReader });
   from = bookAs(full, 'ops.one');
   to = bookAs(empty, 'ops.one');
-  for (const kind of BOOK_KIND_ORDER)
+  for (const kind of KINDS)
     given.push(...(await recordsOf(from, kind)).map((values) => ({ kind, sheet: kind, values })));
 }, 120_000);
 afterAll(async () => {
@@ -47,7 +50,7 @@ describe('a whole portfolio put into an empty book', () => {
     expect(new Set(file.rows.map(({ status }) => status))).toEqual(new Set(['promoted']));
 
     const asOne = (values: BookValues): string => JSON.stringify(Object.entries(values).sort());
-    for (const kind of BOOK_KIND_ORDER) {
+    for (const kind of KINDS) {
       const before = given.filter((row) => row.kind === kind).map(({ values }) => values);
       const numbered = new Set(before.map((values) => values.investmentNumber ?? null));
       const back = (await recordsOf(to, kind)).map((values) =>

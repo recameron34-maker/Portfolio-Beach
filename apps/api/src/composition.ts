@@ -7,6 +7,7 @@ import type { ExtractionSchemas, Truth } from '@pb/ai';
 import {
   ADAPTER_SLOTS,
   closingChecklist,
+  dealPapersConfig,
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
@@ -55,9 +56,12 @@ import { createLogger } from './common/logging.js';
 import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
+import { dealPapersSet } from './deals/settings.js';
+import type { DealPapersSet } from './deals/settings.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
 import { fitFlagFloorsOf } from './pipeline/fit.js';
 import { icConditionTaskConfigOf } from './pipeline/ic.js';
+import { checkPipelineSettings } from './pipeline/settings.js';
 import { captureSettingsOf } from './relationships/settings.js';
 import { suggestionSchemasOf, suggestionSettingsOf } from './suggestions/settings.js';
 
@@ -93,6 +97,8 @@ export interface Runtime {
   closingChecklist: ClosingChecklist;
   /** config/diligence_templates.json, checked at startup: the tasks per deal type on entering Diligence (docs/04 M7). */
   diligenceTemplates: DiligenceTemplates;
+  /** config/deal_papers.json, checked at startup with the templates it takes its look from: the papers of a deal (docs/04 M5). */
+  dealPapers: DealPapersSet;
   /** config/pacing.json, checked at startup (each plan's vehicle against the record too): each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
   pacing: PacingConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
@@ -324,6 +330,20 @@ export function loadWeeklyFileRenderer(
   return weeklyFileRenderer(loadRenderSettings(configDir, definitions));
 }
 
+/** config/deal_papers.json: the papers of a deal, with the look of the report files (decision 0041, D33). */
+export function loadDealPapers(
+  configDir: string,
+  definitions: Record<string, unknown>,
+  templates: ReportTemplates,
+): DealPapersSet {
+  const { brand } = loadRenderSettings(configDir, definitions);
+  return dealPapersSet(
+    loadStrict(configDir, 'deal_papers.json', dealPapersConfig),
+    templates,
+    brand,
+  );
+}
+
 /** config/extraction_schema.json through @pb/ai's loader (docs/04 M4): a missing or unusable file stops the process. */
 export function loadExtractionSchemaConfig(configDir: string): ExtractionSchemas {
   const fileName = 'extraction_schema.json';
@@ -459,6 +479,8 @@ export async function buildRuntime(
   // where its conditions are filed as tasks (decision 0033).
   fitFlagFloorsOf(definitions);
   icConditionTaskConfigOf(definitions);
+  // So do the days a deal is due, its gates, its committee and its split (decision 0041, D33).
+  checkPipelineSettings(definitions);
   // The book reads its currency and its limits at every file and form (decision 0041).
   bookSettingsOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
@@ -479,6 +501,7 @@ export async function buildRuntime(
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
+    dealPapers: loadDealPapers(config.PB_CONFIG_DIR, definitions, templates),
     pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
     reportTemplates: templates,
     clientReports: loadClientReports(config.PB_CONFIG_DIR, templates),

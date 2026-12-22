@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { problemDetails } from '@pb/contracts';
+import { dealPapersConfig, problemDetails } from '@pb/contracts';
+import type { DealPapersConfig } from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
 import { settlementRuleOf } from '../capital/settlement.js';
 import {
@@ -216,6 +217,32 @@ describe('the Phase 3 control settings in config (decision 0013)', () => {
     };
     for (const [dealType, tasks] of Object.entries(config.templates)) checkTasks(tasks, dealType);
     checkTasks(config.default, 'default');
+  });
+
+  it('deal_papers.json opens each paper with the facts, and no part of it is written for nobody', () => {
+    const file = dealPapersConfig.parse(readConfig('deal_papers.json'));
+    for (const { sections } of Object.values(file.papers)) {
+      expect(sections[0]).toBe('deal');
+      expect(sections.some((key) => key in file.parts)).toBe(true);
+    }
+    const refused = (change: (copy: DealPapersConfig) => void): string[] => {
+      const copy = structuredClone(file);
+      change(copy);
+      const read = dealPapersConfig.safeParse(copy);
+      return read.success ? [] : read.error.issues.map((issue) => issue.path.join('.'));
+    };
+    const last = file.papers.first_look.sections.length;
+    expect(refused((f) => f.papers.first_look.sections.push('deal'))).toEqual([
+      `papers.first_look.sections.${last}`,
+    ]);
+    expect(refused((f) => f.papers.first_look.sections.push('no_such_part'))).toEqual([
+      `papers.first_look.sections.${last}`,
+    ]);
+    expect(
+      refused((f) => {
+        f.parts.in_no_paper = { title: 'In no paper', help: 'Nobody would read it.' };
+      }),
+    ).toEqual(['parts.in_no_paper']);
   });
 });
 

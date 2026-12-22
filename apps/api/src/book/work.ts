@@ -205,11 +205,12 @@ function dependsOn(entity: Entity): Entity[] {
     case 'contact':
       return [entity.sponsor];
     case 'deal':
-      return named(entity.sponsor, entity.fund);
+      return named(entity.sponsor, entity.fund, entity.previousFund);
     case 'vehicle':
     case 'sponsor':
     case 'company':
     case 'client':
+    case 'restricted_name':
       return [];
   }
 }

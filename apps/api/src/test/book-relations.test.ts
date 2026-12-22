@@ -76,19 +76,20 @@ describe('a deal', () => {
     ]);
     await takeAndApprove(ops, rows);
     const record = await only('deal', 'kite');
-    expect(record.values).toEqual({
+    const { owner, ...values } = record.values;
+    // Whoever approved it leads it, and what the file does not say of it stays empty.
+    expect(owner).not.toBeNull();
+    expect(Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null))).toEqual({
       name: 'Project Example Kite',
       company: 'Trial Kite Works',
       sponsor: GROWTH,
       fund: FUND_THREE,
       dealType: 'deal_type.co_invest_equity',
-      sector: null,
-      geography: null,
       receivedDate: '2025-03-03',
-      targetCommitment: null,
       currency: 'USD',
       source: 'Sponsor call',
     });
+    expect(values).toMatchObject({ sector: null, geography: null, targetCommitment: null });
     expect(effectsOf((await ops.read(rows)).rows)).toEqual(['unchanged']);
   });
 

@@ -244,6 +244,8 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       expect(closing.closing!.allocationTieOut.difference).toBe('0.00');
       expect(closing.gates).toEqual({
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+        // Nobody looked for a conflict on a deal that was past the committee before there was a look.
+        conflict: { required: true, ok: false, result: null },
         icDecision: { ok: true },
         closing: {
           checklistComplete: false,
@@ -464,6 +466,27 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         waivedReason: null,
       });
       expect(reopened.gates.diligence).toEqual({ requiredOpen: 0, ok: true, carriedOver: 0 });
+
+      // Diligence > IC needs somebody other than the deal's lead to have looked for a conflict.
+      expect(reopened.gates.conflict).toEqual({ required: true, ok: false, result: null });
+      expect(
+        expectProblem(
+          await command('deal.one', id, { command: 'advance' }),
+          422,
+          'workflow-precondition',
+        ),
+      ).toMatch(/conflict/);
+      await post('deal.one', `/api/v1/opportunities/${id}/conflict-checks`, {
+        result: 'none',
+      }).expect(403);
+      await post('head.one', `/api/v1/opportunities/${id}/conflict-checks`, {
+        result: 'none',
+      }).expect(201);
+      expect((await detail('deal.one', id)).gates.conflict).toEqual({
+        required: true,
+        ok: true,
+        result: 'none',
+      });
 
       // Diligence > IC, then the decision gate (approver only).
       const ic = await commandOk('deal.one', id, { command: 'advance' });
@@ -1130,6 +1153,51 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         requiredForIc: true,
       });
       expect(added.gates.diligence.requiredOpen).toBe(before + 1);
+    });
+
+    it('gives an open task to somebody else and another day, with what stood before in the audit trail', async () => {
+      const id = tagged('sourced_deal');
+      const added = opportunityDetail.parse(
+        (
+          await post('deal.one', `/api/v1/opportunities/${id}/diligence-tasks`, {
+            workstream: 'diligence_workstream.references',
+            title: 'Calls with two former executives',
+            ownerId: user('deal.one').id,
+            requiredForIc: false,
+          }).expect(201)
+        ).body,
+      );
+      const task = added.diligenceTasks.find((t) => t.title === 'Calls with two former executives');
+      if (task === undefined) throw new Error('the task was not added');
+      const assign = { command: 'assign', ownerId: user('deal.two').id, dueDate: h.dataset.asOf };
+      await taskCommand('viewer.one', id, task.id, assign).expect(403);
+      await taskCommand('deal.one', id, task.id, { ...assign, ownerId: NO_SUCH_ID }).expect(400);
+      // Both are said, so that a day left out is never one taken away by mistake.
+      await taskCommand('deal.one', id, task.id, {
+        command: 'assign',
+        ownerId: user('deal.two').id,
+      }).expect(400);
+
+      const path = `/api/v1/opportunities/${id}/diligence-tasks/${task.id}/commands`;
+      const given = opportunityDetail.parse(
+        (await post('deal.one', path, assign, 'req-task-assign').expect(200)).body,
+      );
+      expect(given.diligenceTasks.find((t) => t.id === task.id)).toMatchObject({
+        owner: { id: user('deal.two').id },
+        dueDate: h.dataset.asOf,
+        status: 'open',
+      });
+      expect((await audits('diligence_task.assign', 'req-task-assign'))[0]!.details).toMatchObject({
+        status: { before: 'open', after: 'open' },
+        ownerId: { before: user('deal.one').id, after: user('deal.two').id },
+        dueDate: { before: null, after: h.dataset.asOf },
+      });
+
+      await taskCommand('deal.one', id, task.id, { command: 'complete' }).expect(200);
+      const refused = await taskCommand('deal.one', id, task.id, assign);
+      expect(expectProblem(refused, 409, 'workflow-transition')).toBe(
+        'diligence task: assign is not allowed from done',
+      );
     });
   });
 

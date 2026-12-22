@@ -5,9 +5,12 @@ import type { Tx } from '@pb/db';
 import { inChunks } from '../common/batch.js';
 import { canonicalName } from '../pipeline/convert.js';
 import { openOpportunities } from '../pipeline/open.js';
-import type { AliasWrite, Facts, Party, PartyKind, Text } from './model.js';
+import { sourcesOf } from '../pipeline/offer.js';
+import { TO_DEAL_COLUMNS } from './deal-columns.js';
+import type { AliasWrite, Deal, Facts, Party, PartyKind, Text } from './model.js';
 import { asNew, notWritten } from './work.js';
 import type { ApprovedRow, NewFact, Work } from './work.js';
+import { answerPutRight, sourcesPatch, termSource } from './write-deals.js';
 
 /* The records that say who and what there is, written once each (work.ts). */
 
@@ -45,6 +48,11 @@ const FUND: To<typeof schema.sponsorFund> = {
   sizeHardCap: (v) => ({ sizeHardCap: v }),
   sizeFinal: (v) => ({ sizeFinal: v }),
   currency: (v) => ({ currency: sure(v) }),
+  nextRaise: (v) => ({ nextRaiseOn: v }),
+  investedShare: (v) => ({ investedShare: v }),
+  investedAsOf: (v) => ({ investedAsOf: v }),
+  decidedBy: (v) => ({ decidedBy: v }),
+  wantedToSee: (v) => ({ wantedToSee: v }),
 };
 const COMPANY: To<typeof schema.portfolioCompany> = {
   company: (v) => named(v),
@@ -58,6 +66,12 @@ const CONTACT: To<typeof schema.contact> = {
   email: (v) => ({ email: sure(v) }),
   title: (v) => ({ title: v }),
 };
+const RESTRICTED_NAME: To<typeof schema.restrictedName> = {
+  name: (v) => ({ name: sure(v) }),
+  reason: (v) => ({ reason: sure(v) }),
+  startsOn: (v) => ({ startsOn: v }),
+  endsOn: (v) => ({ endsOn: v }),
+};
 const DEAL: To<typeof schema.opportunity> = {
   name: (v) => ({ name: sure(v) }),
   company: (v) => ({ companyName: sure(v) }),
@@ -69,6 +83,9 @@ const DEAL: To<typeof schema.opportunity> = {
   receivedDate: (v) => ({ receivedDate: sure(v) }),
   targetCommitment: (v) => ({ targetCommitment: v }),
   source: (v) => ({ source: v }),
+  ...TO_DEAL_COLUMNS,
+  previousFund: (_v, points) => ({ previousFundId: points?.id ?? null }),
+  ownerId: (v) => ({ ownerId: v }),
 };
 const CLIENT_COMMITMENT: To<typeof schema.lpCommitment> = {
   committed: (v) => ({ amount: sure(v) }),
@@ -265,12 +282,15 @@ export async function writeRelations(work: Work): Promise<void> {
       });
   }
 
+  await writeRestrictedNames(work);
+
   const deals = work.newOf('deal');
   if (deals.length > 0)
     await openOpportunities(
       tx,
       work.audit,
       deals.map(({ entity, row }) => ({
+        ...columnsOf<typeof schema.opportunity>(TO_DEAL_COLUMNS, entity.facts),
         id: entity.id,
         name: sure(entity.facts.name ?? null),
         companyName: entity.facts.company ?? sure(entity.facts.name ?? null),
@@ -283,18 +303,62 @@ export async function writeRelations(work: Work): Promise<void> {
         targetCommitment: entity.facts.targetCommitment ?? null,
         currency,
         source: entity.facts.source ?? null,
+        termSources: sourcesOf(entity.facts, termSource(work, row, entity.facts.termsFrom)),
+        previousFundId: entity.previousFund?.id ?? null,
+        ownerId: entity.facts.ownerId ?? null,
         details: work.source(row),
       })),
       principal.userId,
     );
-  for (const { entity, facts } of work.changesOf('deal')) {
-    const o = schema.opportunity;
+  for (const { entity, facts } of work.changesOf('deal')) await writeDeal(work, entity, facts);
+}
+
+/**
+ * The register of restricted names. That a name is on it is for those who read it, so an event says
+ * which entry was written and which of its facts, and never the name (its history keeps the rest).
+ */
+async function writeRestrictedNames(work: Work): Promise<void> {
+  const { tx } = work.approval;
+  const r = schema.restrictedName;
+  const opened = work.newOf('restricted_name');
+  for (const batch of inChunks(opened))
+    await tx.insert(r).values(
+      batch.map(({ entity }) => ({
+        name: '',
+        reason: '',
+        ...columnsOf(RESTRICTED_NAME, entity.facts),
+        id: entity.id,
+      })),
+    );
+  for (const { entity, row } of opened)
+    work.event('restricted_name.create', 'core.restricted_name', entity.id, row, {});
+  for (const { entity, facts } of work.changesOf('restricted_name')) {
     const written = await tx
-      .update(o)
-      .set(patchOf(DEAL, facts))
-      .where(eq(o.id, entity.id))
+      .update(r)
+      .set(patchOf(RESTRICTED_NAME, facts))
+      .where(eq(r.id, entity.id))
       .returning();
-    if (written.length !== 1) throw notWritten('A deal');
-    work.changeEvents('opportunity.update', 'deal.opportunity', entity.id, facts);
+    if (written.length !== 1) throw notWritten('A restricted name');
+    for (const row of new Set(facts.map((f) => f.row)))
+      work.event('restricted_name.update', 'core.restricted_name', entity.id, row, {
+        fields: facts.filter((f) => f.row === row).map((f) => f.write.field),
+      });
   }
+}
+
+/** A deal on file as the rows change it: where its terms were read and where it stands go with it. */
+async function writeDeal(work: Work, deal: Deal, facts: readonly NewFact[]): Promise<void> {
+  const { tx } = work.approval;
+  const o = schema.opportunity;
+  const patch = {
+    ...patchOf(DEAL, facts),
+    ...(await sourcesPatch(work, deal, facts)),
+    ...(await answerPutRight(work, deal, facts)),
+  };
+  // Only a lead's name changes when a member is renamed: there is no column to write.
+  if (Object.keys(patch).length > 0) {
+    const written = await tx.update(o).set(patch).where(eq(o.id, deal.id)).returning();
+    if (written.length !== 1) throw notWritten('A deal');
+  }
+  work.changeEvents('opportunity.update', 'deal.opportunity', deal.id, facts);
 }

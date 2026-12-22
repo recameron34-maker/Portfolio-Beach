@@ -1,11 +1,13 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { D } from '@pb/calc';
-import type { BookKind } from '@pb/contracts';
+import type { AppRole, BookKind } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { bookField } from '@pb/validation';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
+import { loadEnds } from '../deals/ended.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { DEAL_COLUMNS, dealFacts } from './deal-columns.js';
 import type { NameGuard } from './names.js';
 import { positionOf } from './model.js';
 import type {
@@ -19,6 +21,7 @@ import type {
   Party,
   PartyKind,
   Position,
+  RestrictedName,
   Said,
   Text,
   Walled,
@@ -43,6 +46,9 @@ export interface OnRecord {
   fundHoldings: readonly FundHolding[];
   contacts: readonly Contact[];
   deals: readonly Deal[];
+  restrictedNames: readonly RestrictedName[];
+  /** The members of the portal, whom a deal can be led by. Read with the deals alone. */
+  people: readonly { id: string; name: string }[];
   /**
    * The latest date others have stated each position at, by the id of its investment or commitment:
    * what a schedule of an earlier date says of the position does not take the place of a later one.
@@ -60,6 +66,8 @@ export interface ReaderSees {
   /** Never named to the reader (companiesPastWalls). */
   hiddenCompanies: ReadonlySet<string>;
   clientIds: readonly string[];
+  /** The kinds of record the reader's roles do not read (BookKindSpec.readBy). */
+  closedKinds: ReadonlySet<BookKind>;
 }
 
 /** Whether a wall stands around a position, or around the sponsor it is held with. */
@@ -81,6 +89,16 @@ export const readsAll = (about: ReadonlyMap<string, Walled>, sees: ReaderSees): 
   );
 
 /**
+ * True when the reader may be shown a row: every record behind a wall it is about, and its kind.
+ * What a row of a kind they do not read would do is not said to them either, because that says
+ * what is on record.
+ */
+export const readsRow = (
+  { kind, about }: { kind: BookKind; about: ReadonlyMap<string, Walled> },
+  sees: ReaderSees,
+): boolean => !sees.closedKinds.has(kind) && readsAll(about, sees);
+
+/**
  * The companies the reader may not know are held: every position in them is past a wall, its own
  * or its sponsor's. A company's own record has no wall, so this is asked of the positions; what
  * the system reads here only takes names out of an answer.
@@ -100,7 +118,7 @@ export async function companiesPastWalls(tx: Tx): Promise<ReadonlySet<string>> {
 }
 
 /** Read in the person's own transaction, under row-level security. */
-export async function whatReaderSees(tx: Tx): Promise<ReaderSees> {
+export async function whatReaderSees(tx: Tx, roles: readonly AppRole[]): Promise<ReaderSees> {
   const [sponsors, investments, opportunities, clients] = [
     await tx.select({ id: schema.sponsor.id }).from(schema.sponsor),
     await tx.select({ id: schema.investment.id }).from(schema.investment),
@@ -114,8 +132,15 @@ export async function whatReaderSees(tx: Tx): Promise<ReaderSees> {
     opportunities: ids(opportunities),
     hiddenCompanies: await companiesPastWalls(tx),
     clientIds: clients.map((c) => c.id),
+    closedKinds: new Set(BOOK_KIND_ORDER.filter((kind) => !readsKind(kind, roles))),
   };
 }
+
+/** Whether these roles read the records of a kind: everyone who keeps the book, unless it says who. */
+export const readsKind = (kind: BookKind, roles: readonly AppRole[]): boolean => {
+  const { readBy } = BOOK_KIND_SPECS[kind];
+  return readBy === undefined || readBy.some((role) => roles.includes(role));
+};
 
 /** The lists a coded value is chosen from, as the reader and the checks take them. */
 export async function loadLists(tx: Tx): Promise<BookLists> {
@@ -219,6 +244,11 @@ async function loadParties(
         sizeHardCap: f.sizeHardCap,
         sizeFinal: f.sizeFinal,
         currency: f.currency,
+        nextRaise: f.nextRaiseOn,
+        investedShare: f.investedShare,
+        investedAsOf: f.investedAsOf,
+        decidedBy: f.decidedBy,
+        wantedToSee: f.wantedToSee,
       })
       .from(f)
       .orderBy(asc(f.name), asc(f.id))
@@ -227,7 +257,13 @@ async function loadParties(
     return party(
       'fund',
       { id, name },
-      { fund: name, sponsor: sponsor.name, vintage: year(vintage), ...facts },
+      {
+        fund: name,
+        sponsor: sponsor.name,
+        vintage: year(vintage),
+        ...facts,
+        investedShare: plain(facts.investedShare),
+      },
       { sponsor },
     );
   });
@@ -404,6 +440,8 @@ export function loadRecord(
         deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
           ? await loadDeals(stx, find)
           : [],
+        people: kinds.has('deal') ? await loadPeople(stx) : [],
+        restrictedNames: kinds.has('restricted_name') ? await loadRestrictedNames(stx) : [],
         statedUntil:
           kinds.has('holding') || kinds.has('commitment') ? await loadStatedUntil(stx) : new Map(),
         walled: new Set(
@@ -504,6 +542,7 @@ async function loadContacts(tx: Tx, find: Find): Promise<Contact[]> {
 
 async function loadDeals(tx: Tx, find: Find): Promise<Deal[]> {
   const o = schema.opportunity;
+  const ends = await loadEnds(tx);
   return (
     await tx
       .select({
@@ -520,15 +559,48 @@ async function loadDeals(tx: Tx, find: Find): Promise<Deal[]> {
         targetCommitment: o.targetCommitment,
         currency: o.currency,
         source: o.source,
+        previousFundId: o.previousFundId,
+        owner: schema.appUser.displayName,
+        ownerId: o.ownerId,
+        ...DEAL_COLUMNS,
       })
       .from(o)
+      .leftJoin(schema.appUser, eq(schema.appUser.id, o.ownerId))
       .orderBy(asc(o.id))
-  ).map(({ id, sponsorId, fundId, stage, ...facts }) => ({
+  ).map(({ id, sponsorId, fundId, previousFundId, stage, ...facts }) => ({
     kind: 'deal' as const,
     id,
     sponsor: known(find.sponsor, sponsorId, 'sponsor'),
     fund: fundId === null ? null : known(find.fund, fundId, 'fund'),
+    previousFund: previousFundId === null ? null : known(find.fund, previousFundId, 'fund'),
     stage,
-    ...kept(facts),
+    ended: ends.get(id) ?? null,
+    ...kept(dealFacts(facts)),
   }));
+}
+
+async function loadRestrictedNames(tx: Tx): Promise<RestrictedName[]> {
+  const r = schema.restrictedName;
+  return (
+    await tx
+      .select({
+        id: r.id,
+        name: r.name,
+        reason: r.reason,
+        startsOn: r.startsOn,
+        endsOn: r.endsOn,
+      })
+      .from(r)
+      .orderBy(asc(r.id))
+  ).map(({ id, ...facts }) => ({ kind: 'restricted_name' as const, id, ...kept(facts) }));
+}
+
+/** Everyone who is a member of the portal now, by name. */
+async function loadPeople(tx: Tx): Promise<{ id: string; name: string }[]> {
+  const u = schema.appUser;
+  return tx
+    .select({ id: u.id, name: u.displayName })
+    .from(u)
+    .where(eq(u.isActive, true))
+    .orderBy(asc(u.displayName), asc(u.id));
 }

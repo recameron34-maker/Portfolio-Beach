@@ -70,6 +70,8 @@ const ITEM_MOVES: Record<
   { from: readonly string[]; to: string }
 > = {
   receive: { from: ['open', 'waived'], to: 'received' },
+  // Who signed a paper that is in, said later or put right.
+  sign: { from: ['received'], to: 'received' },
   waive: { from: ['open'], to: 'waived' },
   reopen: { from: ['received', 'waived'], to: 'open' },
 };
@@ -112,8 +114,11 @@ export class ClosingService {
   }
 
   /**
-   * receive (with the hub document), waive (with a reason) or reopen one checklist item. Refused
-   * while the closing is confirmed: the items are what operations confirmed (docs/18 section 12).
+   * receive (with the hub document, and who signed it when), waive (with a reason) or reopen one
+   * checklist item. Refused while the closing is confirmed: the items are what operations confirmed
+   * (docs/18 section 12). sign says who signed a paper that is in and on which day; it changes
+   * neither what is in nor an amount, so it is open after the confirmation too, when the signed
+   * pages often come.
    */
   async itemCommand(
     principal: Principal,
@@ -133,13 +138,15 @@ export class ClosingService {
             status: item.status,
             required: item.required,
             documentId: item.documentId,
+            signedBy: item.signedBy,
+            signedOn: item.signedOn,
           })
           .from(item)
           .where(and(eq(item.closingId, id), eq(item.itemCode, itemCode)))
           .for('update')
       )[0];
       if (locked === undefined) throw new ProblemError(404, 'not-found', ITEM_NOT_FOUND);
-      if (current.state === 'OpsConfirmed') throw closingConfirmed();
+      if (current.state === 'OpsConfirmed' && body.command !== 'sign') throw closingConfirmed();
       const move = ITEM_MOVES[body.command];
       if (!move.from.includes(locked.status))
         throw new ProblemError(
@@ -147,7 +154,12 @@ export class ClosingService {
           'workflow-transition',
           `closing item: ${body.command} is not allowed from ${locked.status}`,
         );
-      const patch: Partial<typeof item.$inferInsert> = { status: move.to };
+      const isSigned = body.command === 'receive' || body.command === 'sign';
+      const patch: Partial<typeof item.$inferInsert> = {
+        status: move.to,
+        signedBy: isSigned ? (body.signedBy ?? null) : null,
+        signedOn: isSigned ? (body.signedOn ?? null) : null,
+      };
       if (body.command === 'receive') {
         await requireVisibleDocument(tx, body.documentId, 'documentId');
         patch.documentId = body.documentId;
@@ -155,7 +167,7 @@ export class ClosingService {
       } else if (body.command === 'waive') {
         patch.waivedReason = body.reason;
         patch.documentId = null;
-      } else {
+      } else if (body.command === 'reopen') {
         patch.waivedReason = null;
         patch.documentId = null;
       }
@@ -175,7 +187,12 @@ export class ClosingService {
           itemCode,
           required: locked.required,
           status: { before: locked.status, after: move.to },
-          documentId: { before: locked.documentId, after: patch.documentId ?? null },
+          documentId: {
+            before: locked.documentId,
+            after: 'documentId' in patch ? patch.documentId : locked.documentId,
+          },
+          signedBy: { before: locked.signedBy, after: patch.signedBy },
+          signedOn: { before: locked.signedOn, after: patch.signedOn },
         },
       });
       return this.loadDetail(tx, id);

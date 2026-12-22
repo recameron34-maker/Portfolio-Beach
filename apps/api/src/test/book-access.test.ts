@@ -547,9 +547,11 @@ describe('a wall around investments', () => {
 
   it('counts for each person what their own lists hold', async () => {
     const counted: Record<string, Record<string, number>> = {};
+    // The names that are restricted are for an approver and the auditor: neither read nor counted here.
+    const read = BOOK_KIND_ORDER.filter((kind) => kind !== 'restricted_name');
     for (const [name, who] of Object.entries({ inside, outside })) {
       const listed: Record<string, number> = {};
-      for (const kind of BOOK_KIND_ORDER) {
+      for (const kind of read) {
         const list = await who.records(kind, '?limit=200');
         expect([kind, list.nextCursor]).toEqual([kind, null]);
         listed[kind] = list.items.length;
