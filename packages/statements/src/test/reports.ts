@@ -1,5 +1,5 @@
 import { center, left, page, right } from './papers.js';
-import type { PaperPage } from './papers.js';
+import type { Page, PaperPage } from './papers.js';
 
 /*
  * Made-up quarterly reports, on a company and on a whole fund, and papers that are none of the
@@ -328,6 +328,58 @@ export const REPORTS = {
       p.row('Total', '78,000', '95,500');
     }),
   ],
+
+  /** As a browser prints it: long names set around the figures of their row, a schedule over two pages. */
+  fundWrapped: (): PaperPage[] => {
+    const stops = [left(54), left(170), right(330), right(420), right(500)];
+    const row = (p: Page, names: readonly string[], ...cells: string[]): void => {
+      const [first = '', second] = names;
+      if (second === undefined) {
+        p.rowAt(stops, [first, ...cells], { leading: 17 });
+        return;
+      }
+      p.skip(5.5);
+      p.rowAt([left(54)], [first], { leading: 5.5 });
+      p.rowAt(stops, ['', ...cells], { leading: 5.5 });
+      p.rowAt([left(54)], [second], { leading: 22.5 });
+    };
+    const heads = ['Company', 'Sector', 'Ownership', 'Cost', 'Fair value'];
+    return [
+      page(
+        (p) => {
+          p.text('Example Meadow Growth Fund V, L.P.', { size: 14, leading: 18, x: 54 });
+          p.text('Quarterly Report, June 30, 2026', { x: 54, leading: 30 });
+          // Two tables side by side whose rows are not of one height.
+          const [summary, returns] = [
+            [left(54), right(270)],
+            [left(320), right(430), right(500)],
+          ];
+          p.rowAt(summary, ['Vintage year', '2022'], { leading: 4 });
+          p.rowAt(returns, ['', 'Gross', 'Net'], { leading: 11 });
+          p.rowAt(summary, ['Total commitments', '$300.0 million'], { leading: 5 });
+          p.rowAt(returns, ['IRR', '18.0%', '12.5%'], { leading: 10 });
+          p.rowAt(summary, ['Capital called to date', '$240.0 million'], { leading: 6 });
+          p.rowAt(returns, ['TVPI', '1.44x', '1.30x'], { leading: 9 });
+          p.rowAt(summary, ['Net asset value', '$312.0 million'], { leading: 34 });
+          p.text('Schedule of investments (in millions of U.S. dollars)', { x: 54, leading: 22 });
+          p.rowAt(stops, heads, { leading: 20 });
+          row(p, ['Trial Cedar Holdings'], 'Services', '62.5%', '66.0', '99.0');
+          row(p, ['Sample Quartz', 'Logistics'], 'Transport', '55.0%', '44.0', '71.5');
+          row(p, ['Example Alder Tools'], 'Industrials', '48.0%', '39.2', '43.1');
+        },
+        { size: 9 },
+      ),
+      page(
+        (p) => {
+          p.rowAt(stops, heads, { leading: 20 });
+          row(p, ['Example Compass', 'Security'], 'Software', '40.0%', '33.0', '52.2');
+          row(p, ['Trial Harbor Payments'], 'Software', '35.0%', '28.3', '38.9');
+          row(p, ['Grand total'], '', '', '$ 210.5', '$ 304.7');
+        },
+        { size: 9 },
+      ),
+    ];
+  },
 
   /** Pictures of pages and not a letter that can be read. */
   scan: (): PaperPage[] => [page(() => undefined), page(() => undefined)],

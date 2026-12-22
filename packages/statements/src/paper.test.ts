@@ -192,6 +192,136 @@ describe('paperOfPdf', () => {
     expect(paper.lines[0]!.line).toBe(2);
   });
 
+  /** A text as a browser prints it: every letter a run of its own. */
+  const letters = (text: string, { at, up = 0, size = 10 }: Partial<Piece> = {}): Piece[] =>
+    [...text].map((letter, index) => ({
+      text: letter,
+      up,
+      size,
+      ...(index === 0 && at !== undefined ? { at } : {}),
+    }));
+
+  it('keeps words drawn letter by letter half a line beside another', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        ...letters('Gross', { at: 400, up: 5 }),
+        ...letters('Net', { at: 500, up: 5 }),
+        ...letters('Commitment', { at: 72 }),
+        ...letters('1,500', { at: 300 }),
+        ...letters('Logistics', { at: 72, up: -5 }),
+      ),
+    );
+    expect(texts(paper)).toEqual([['Gross', 'Net'], ['Commitment', '1,500'], ['Logistics']]);
+  });
+
+  it('keeps a figure that stands between the two lines of its label', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Number of', at: 72, up: 5 },
+        { text: '7', at: 300 },
+        { text: 'companies', at: 72, up: -5 },
+      ),
+    );
+    expect(texts(paper)).toEqual([['Number of companies', '7']]);
+  });
+
+  it.each([
+    ['on the line of its figure', 1.9],
+    ['on a line of its own', 4],
+  ])('drops a mark drawn letter by letter %s', async (_where, up) => {
+    const paper = paperOfPdf(
+      await pieces(
+        ...letters('Net value', { at: 72 }),
+        ...letters('1', { up, size: 8.3 }),
+        ...letters('5,678', { at: 300 }),
+        ...letters('(2)', { up, size: 8.3 }),
+        ...letters('9,012', { at: 400 }),
+        ...letters('*', { up, size: 8.3 }),
+      ),
+    );
+    expect(texts(paper)).toEqual([['Net value', '5,678', '9,012']]);
+  });
+
+  it('drops a mark that shares its line with words of the column beside it', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: '5,678', at: 200 },
+        { text: '1', size: 8, up: 4 },
+        { text: 'Net IRR', at: 300, up: 4 },
+        { text: '14.2%', at: 400, up: 4 },
+      ),
+    );
+    expect(texts(paper)).toEqual([['Net IRR', '14.2%'], ['5,678']]);
+  });
+
+  it('keeps small capitals, which are small and not raised', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        ...letters('N', { at: 72 }),
+        ...letters('ET', { size: 7 }),
+        ...letters('A', { at: 96 }),
+        ...letters('SSETS', { size: 7 }),
+      ),
+    );
+    expect(texts(paper)).toEqual([['NET ASSETS']]);
+  });
+
+  it('reads a label over two lines around its figures as one row, as browsers and slides set it', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Trial Cedar Holdings', at: 72, up: 21 },
+        { text: '26,600', at: 300, up: 21 },
+        { text: 'Sample Quartz', at: 72, up: 5.5 },
+        { text: 'Field services', at: 200 },
+        { text: '23,900', at: 300 },
+        { text: '37,000', at: 400 },
+        { text: 'Logistics', at: 72, up: -5.5 },
+        { text: 'Example Alder Tools', at: 72, up: -22 },
+        { text: '39,200', at: 300, up: -22 },
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['Trial Cedar Holdings', '26,600'],
+      ['Sample Quartz Logistics', 'Field services', '23,900', '37,000'],
+      ['Example Alder Tools', '39,200'],
+    ]);
+    // The line keeps the page's own order, and the cell says which words stand behind the figures.
+    expect(paper.lines[1]!).toMatchObject({
+      line: 3,
+      text: 'Sample Quartz Field services 23,900 37,000 Logistics',
+    });
+    expect(paper.lines[1]!.cells[0]!.below).toBe(1);
+  });
+
+  it('reads a label over three lines with its figures on the second', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Number of', at: 72, up: 11 },
+        { text: 'companies in the', at: 72 },
+        { text: '12', at: 300 },
+        { text: 'portfolio', at: 72, up: -11 },
+        { text: 'Total', at: 72, up: -28 },
+        { text: '40', at: 300, up: -28 },
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['Number of companies in the portfolio', '12'],
+      ['Total', '40'],
+    ]);
+  });
+
+  it('leaves the lines of a list beside a table alone', async () => {
+    const list = ['Example Growth', 'Partners III', 'Sample Beach', 'Co-Invest I'];
+    const paper = paperOfPdf(
+      await pieces(
+        ...list.map((text, index) => ({ text, at: 72, up: 18 - index * 12 })),
+        { text: 'Net IRR', at: 300 },
+        { text: '14.2%', at: 400 },
+      ),
+    );
+    expect(texts(paper)).toHaveLength(5);
+  });
+
   it('reads text printed twice for weight once', async () => {
     const paper = paperOfPdf(
       await pieces(

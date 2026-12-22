@@ -209,6 +209,32 @@ describe('a quarterly report on a fund', () => {
     });
   });
 
+  it('reads names set around the figures of their row, and a schedule over two pages', async () => {
+    expect(await told(REPORTS.fundWrapped())).toEqual({
+      kind: 'fund_report in USD: Quarterly Report, June 30, 2026 | Total commitments | Capital called to date | TVPI',
+      names: ['fund = Example Meadow Growth Fund V, L.P., p1 "Example Meadow Growth Fund V, L.P."'],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "Quarterly Report, June 30, 2026"',
+        'net_asset_value = 312.0 USD_M, p1 "Net asset value $312.0 million"',
+        'total_commitments = 300.0 USD_M, p1 "Total commitments $300.0 million"',
+        'called_to_date = 240.0 USD_M, p1 "Capital called to date $240.0 million"',
+        'net_irr = 0.125 PCT, p1 "IRR 18.0% 12.5%"',
+        'gross_irr = 0.180 PCT, p1 "IRR 18.0%"',
+        'tvpi = 1.30, p1 "TVPI 1.44x 1.30x"',
+        'Trial Cedar Holdings: cost = 66.0 USD_M, p1 "Trial Cedar Holdings Services 62.5% 66.0"; value = 99.0 USD_M, p1 "Trial Cedar Holdings Services 62.5% 66.0 99.0"',
+        'Sample Quartz Logistics: cost = 44.0 USD_M, p1 "Sample Quartz Transport 55.0% 44.0"; value = 71.5 USD_M, p1 "Sample Quartz Transport 55.0% 44.0 71.5"',
+        'Example Alder Tools: cost = 39.2 USD_M, p1 "Example Alder Tools Industrials 48.0% 39.2"; value = 43.1 USD_M, p1 "Example Alder Tools Industrials 48.0% 39.2 43.1"',
+        'Example Compass Security: cost = 33.0 USD_M, p2 "Example Compass Software 40.0% 33.0"; value = 52.2 USD_M, p2 "Example Compass Software 40.0% 33.0 52.2"',
+        'Trial Harbor Payments: cost = 28.3 USD_M, p2 "Trial Harbor Payments Software 35.0% 28.3"; value = 38.9 USD_M, p2 "Trial Harbor Payments Software 35.0% 28.3 38.9"',
+      ],
+      missing: 'distributed_to_date unfunded dpi rvpi',
+      checks: [
+        'yes Schedule of investments: The 5 rows add up to the totals it prints: 210.5 of cost and 304.7 of value (in millions).',
+      ],
+      notes: [],
+    });
+  });
+
   it('reads this fund out of a table of all the manager has', async () => {
     expect(await told(REPORTS.fundFamily())).toEqual({
       kind: 'fund_report in USD: Q2 2026 Fund Performance Report | Commitments | Contributed | Distributed',

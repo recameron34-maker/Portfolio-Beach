@@ -18,6 +18,8 @@ export interface PaperCell {
   text: string;
   left: number;
   right: number;
+  /** For a label set around the figures of its row: how many of its words stand below them. */
+  below?: number;
 }
 
 export interface PaperLine {
@@ -41,10 +43,12 @@ export interface Paper {
 const CELL_GAP = 0.8;
 /** A gap wider than this many font sizes is a space (the rule `@pb/pdf` joins a line's text by). */
 const WORD_GAP = 1 / 3;
-/** A mark is set at least this much smaller than the text it stands on. */
-const MARK_SIZE = 0.8;
-/** Two lines closer than this many font sizes are one line and its raised or lowered marks. */
-const MARK_RISE = 0.6;
+/** A mark is set smaller than the text it stands on: at most this share of its size. */
+const MARK_SIZE = 0.9;
+/** And raised or lowered from its line by a share of its size between these. */
+const MARK_RISE = { from: 0.1, to: 0.6 };
+/** And no further from it than this many font sizes. */
+const MARK_GAP = 0.5;
 
 export function paperOfPdf(pdf: PdfDocument): Paper {
   const lines: PaperLine[] = [];
@@ -59,71 +63,210 @@ export function paperOfPdf(pdf: PdfDocument): Paper {
 
 function linesOfPage(page: PdfPage): PaperLine[] {
   const drawn = groupRuns(page.runs).map((runs) => runs.filter((run) => !run.undecodable));
-  const words = drawn.map(wordsOf);
-  const groups = drawn.map((runs) => runs.filter(({ text }) => text.trim() !== ''));
+  const { marks, reach } = marksOf(drawn);
+  const words = drawn.map((runs) =>
+    wordsOf(
+      runs.filter((run) => !marks.has(run)),
+      reach,
+    ),
+  );
   const edges = columnEnds(words);
-  const lines: PaperLine[] = [];
-  groups.forEach((runs, index) => {
-    if (runs.length === 0) return;
-    if (standsOn(runs, groups[index + 1]) || standsOn(runs, groups[index - 1])) return;
-    const cells = cellsOf(words[index] ?? [], edges);
-    if (cells.length === 0) return;
+  const lines = words.flatMap((line, index): SetLine[] => {
+    const [first] = line;
+    const cells = cellsOf(line, edges);
+    if (first === undefined || cells.length === 0) return [];
     const text = page.lines[index]?.text ?? cells.map((cell) => cell.text).join(' ');
-    lines.push({ page: page.number, line: index + 1, text, cells });
+    return [{ line: index + 1, text, cells, up: first.up, size: first.size }];
   });
-  return lines;
+  return withWrapped(lines).map(({ line, text, cells }) => ({
+    page: page.number,
+    line,
+    text,
+    cells,
+  }));
 }
 
-const sizeOf = (runs: readonly PdfRun[]): number => Math.max(...runs.map((run) => run.size));
+/** A line with how high it stands on the page. */
+interface SetLine extends Omit<PaperLine, 'page'> {
+  up: number;
+  size: number;
+}
 
-/** Whether a line holds nothing but the marks of the line beside it (a raised "1", the "th" of a date). */
-function standsOn(marks: readonly PdfRun[], line: readonly PdfRun[] | undefined): boolean {
-  if (line === undefined || line.length === 0) return false;
-  const size = sizeOf(line);
-  const rise = Math.abs((marks[0]?.y ?? 0) - (line[0]?.y ?? 0));
-  if (rise > size * MARK_RISE || sizeOf(marks) > size) return false;
-  return marks.every((run) => isMark(run.text) || ORDINAL.test(run.text.trim()));
+/** Two baselines this close, in font sizes, stand in one row: lines of text need more room. */
+const HALF_LINE = 0.95;
+/** The lines of one label are no further apart than this many font sizes. */
+const LINE_PITCH = 1.6;
+/** What two distances may differ by and be the same, in font sizes. */
+const SAME = 0.15;
+
+/**
+ * Browsers and slides set the figures of a row at the middle of its height. A label over two lines
+ * then stands around them, half a line up and half a line down, and one over three lines has them
+ * on its second. Such a label is put back together in the row of its figures.
+ */
+function withWrapped(lines: readonly SetLine[]): SetLine[] {
+  const out = lines.map((line) => ({ ...line }));
+  out.forEach((row, index) => {
+    const [above, below] = [out[index - 1], out[index + 1]];
+    if (above === undefined || below === undefined || !row.cells.some(isFigure)) return;
+    const pitch = above.up - row.up;
+    if (Math.abs(pitch - (row.up - below.up)) > row.size * SAME) return;
+    const between = pitch <= row.size * HALF_LINE;
+    if (!between && pitch > row.size * LINE_PITCH) return;
+    const reach = (between ? 2 : 1) * pitch + row.size * SAME;
+    const labels = above.cells.flatMap((over) => {
+      const under = below.cells.find((cell) => startsWith(cell, over));
+      const own = row.cells.filter((cell) => overlaps(cell, over) || overlaps(cell, under ?? over));
+      if (under === undefined || isFigure(over) || isFigure(under)) return [];
+      if (between ? own.length > 0 : !isMiddle(own, over, under)) return [];
+      // A list goes on above or below, where a label ends.
+      const more = lines.some(
+        ({ up, cells }) =>
+          ((up > above.up && up - above.up <= reach) ||
+            (up < below.up && below.up - up <= reach)) &&
+          cells.some((cell) => overlaps(cell, over) || overlaps(cell, under)),
+      );
+      return more ? [] : [{ over, own, under }];
+    });
+    if (labels.length === 0) return;
+    const words = [above.text, row.text, below.text].join(' ');
+    for (const { over, own, under } of labels) {
+      above.cells = above.cells.filter((cell) => cell !== over);
+      below.cells = below.cells.filter((cell) => cell !== under);
+      const parts = [over, ...own, under];
+      const whole = {
+        text: parts.map(({ text }) => text).join(' '),
+        left: Math.min(...parts.map(({ left }) => left)),
+        right: Math.max(...parts.map(({ right }) => right)),
+        below: under.text.split(' ').length,
+      };
+      row.cells = [whole, ...row.cells.filter((cell) => !own.includes(cell))].toSorted(
+        (a, b) => a.left - b.left,
+      );
+    }
+    row.text = words;
+  });
+  return out.filter(({ cells }) => cells.length > 0);
+}
+
+const isFigure = ({ text }: PaperCell): boolean => isStrongAmount(text) || /^\d{1,4}$/.test(text);
+const overlaps = (a: PaperCell, b: PaperCell): boolean => a.left < b.right && b.left < a.right;
+/** Whether two cells start at one place across the page, as the lines of a label do. */
+const startsWith = (a: PaperCell, b: PaperCell): boolean => Math.abs(a.left - b.left) <= 1.5;
+
+/** Whether the row's own cell is the second line of a label, which runs on in small letters. */
+function isMiddle(own: readonly PaperCell[], over: PaperCell, under: PaperCell): boolean {
+  const [only] = own;
+  return (
+    only !== undefined &&
+    own.length === 1 &&
+    startsWith(only, over) &&
+    /^[\p{Ll}(&/]/u.test(only.text) &&
+    /^[\p{Ll}(&/]/u.test(under.text)
+  );
 }
 
 const ORDINAL = /^(?:st|nd|rd|th)$/i;
 const MARK = /^(?:\d{1,2}|[*†‡§#]{1,3}|[([]?[a-z][)\]]?|[([]\d{1,2}[)\]])$/i;
 /** Letters that say how large a figure is are never taken for marks. */
 const SCALE_LETTER = /^[kmbx]$/i;
+const isMark = (text: string): boolean =>
+  ORDINAL.test(text) || (MARK.test(text) && !SCALE_LETTER.test(text));
 
-function isMark(text: string): boolean {
-  const trimmed = text.trim();
-  return MARK.test(trimmed) && !SCALE_LETTER.test(trimmed);
+const widthOf = (run: PdfRun): number =>
+  run.width > 0 ? run.width : run.text.length * run.size * 0.5;
+
+interface Marks {
+  /** The runs of the raised and lowered marks: a footnote's number, the "th" of a day. */
+  marks: ReadonlySet<PdfRun>;
+  /** Where the text a mark stands behind ends with it, so that no gap is left in its place. */
+  reach: ReadonlyMap<PdfRun, number>;
+}
+
+/**
+ * The marks on a page, which stand on the line of their text or on one of their own. A printer
+ * that sets a page letter by letter draws them so as well, and every word beside them.
+ */
+function marksOf(lines: readonly (readonly PdfRun[])[]): Marks {
+  const marks = new Set<PdfRun>();
+  const reach = new Map<PdfRun, number>();
+  lines.forEach((line, index) => {
+    for (const set of setTogether(line)) {
+      const [first] = set;
+      if (first === undefined || !isMark(set.map(({ text }) => text.trim()).join(''))) continue;
+      const end = Math.max(...set.map((run) => run.x + widthOf(run)));
+      const under = lines
+        .slice(Math.max(index - 2, 0), index + 3)
+        .flatMap((near) => near.filter((run) => carries(run, first, end)));
+      const before = under.findLast((run) => run.x < first.x);
+      if (before !== undefined) reach.set(before, end);
+      if (under.length > 0) for (const run of set) marks.add(run);
+    }
+  });
+  return { marks, reach };
+}
+
+/** Whether a mark from one place to another stands on a run: beside it, smaller, and off its line. */
+function carries(run: PdfRun, mark: PdfRun, end: number): boolean {
+  const rise = Math.abs(run.y - mark.y) / run.size;
+  const gap = Math.max(mark.x - (run.x + widthOf(run)), run.x - end) / run.size;
+  return (
+    run.text.trim() !== '' &&
+    mark.size <= run.size * MARK_SIZE &&
+    rise >= MARK_RISE.from &&
+    rise <= MARK_RISE.to &&
+    Math.abs(gap) <= MARK_GAP
+  );
+}
+
+/** The runs of a line in the sets that are drawn alike and touch: a word, or a mark. */
+function setTogether(line: readonly PdfRun[]): PdfRun[][] {
+  const sets: PdfRun[][] = [];
+  let last: PdfRun | undefined;
+  for (const run of line) {
+    if (run.text.trim() === '') {
+      last = undefined;
+      continue;
+    }
+    const alike = last?.size === run.size && last.y === run.y;
+    const near = last !== undefined && run.x - (last.x + widthOf(last)) <= run.size * WORD_GAP;
+    if (alike && near) sets[sets.length - 1]?.push(run);
+    else sets.push([run]);
+    last = run;
+  }
+  return sets;
 }
 
 interface Word {
   text: string;
   left: number;
   right: number;
+  /** Where it ends with the marks behind it. */
+  reach: number;
+  up: number;
   size: number;
   /** How many space characters were drawn before it. */
   spaces: number;
 }
 
 /** The words of a line, joined from its runs by position. The runs come left to right. */
-function wordsOf(runs: readonly PdfRun[]): Word[] {
+function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
   const words: Word[] = [];
   let growing = false;
   let spaces = 0;
   let end = Number.NEGATIVE_INFINITY;
   let kept: PdfRun | null = null;
-  runs.forEach((run, index) => {
-    if (kept !== null && drawnAgain(run, kept)) return;
-    const width = run.width > 0 ? run.width : run.text.length * run.size * 0.5;
+  for (const run of runs) {
+    if (kept !== null && drawnAgain(run, kept)) continue;
+    const width = widthOf(run);
     if (run.x - end > Math.max(kept?.size ?? 0, run.size) * WORD_GAP) growing = false;
-    end = run.x + width;
+    end = reach.get(run) ?? run.x + width;
     // A printer that sets a line letter by letter draws its spaces like letters.
     if (run.text.trim() === '') {
       growing = false;
       spaces += run.text.length;
-      return;
+      continue;
     }
-    const beside = kept ?? runs[index + 1] ?? null;
-    if (beside !== null && run.size < beside.size * MARK_SIZE && isMark(run.text)) return;
     kept = run;
     const weights = [...run.text].map((char) => weightOf(char, run.font));
     const unit = width / Math.max(sum(weights), 0.01);
@@ -138,16 +281,27 @@ function wordsOf(runs: readonly PdfRun[]): Word[] {
         if (growing && last !== undefined) {
           last.text += char;
           last.right = right;
+          last.reach = right;
           last.size = Math.max(last.size, run.size);
         } else {
-          words.push({ text: char, left: x, right, size: run.size, spaces });
+          words.push({
+            text: char,
+            left: x,
+            right,
+            reach: right,
+            up: run.y,
+            size: run.size,
+            spaces,
+          });
           growing = true;
           spaces = 0;
         }
       }
       x = right;
     });
-  });
+    const last = words[words.length - 1];
+    if (last !== undefined && growing) last.reach = end;
+  }
   return words;
 }
 
@@ -232,7 +386,7 @@ function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[
   for (const word of words) {
     const gap = word.left - end;
     const edge = touching.has(word);
-    end = word.right;
+    end = word.reach;
     const pieces = piecesOf(word);
     if (!word.text.startsWith(pieces[0]?.text ?? ' ')) open = false;
     pieces.forEach((piece, index) => {

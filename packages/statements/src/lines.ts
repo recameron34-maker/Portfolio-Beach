@@ -52,7 +52,7 @@ export interface Piece {
   from: number;
   end: number;
 }
-type Bare = Omit<Piece, 'from' | 'end'>;
+type Bare = Omit<Piece, 'from' | 'end'> & Pick<PaperCell, 'below'>;
 
 export interface ReadLine {
   /** Where the line stands among the paper's lines. */
@@ -90,7 +90,8 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
   let cursor = 0;
   return pieces.map((piece) => {
     let from = -1;
-    for (const word of piece.text.split(' ')) {
+    const words = piece.text.split(' ');
+    for (const word of words.slice(0, words.length - (piece.below ?? 0))) {
       const found = text.indexOf(word, cursor);
       if (found === -1) continue;
       if (from === -1) from = found;
@@ -216,10 +217,8 @@ function partsOf(cell: PaperCell, manner: Manner, label: LabelReader): Bare[] {
     });
     text = tail.label;
   }
-  return [
-    { text, left: cell.left, right: cell.left + text.length * share, amount: null },
-    ...figures,
-  ];
+  const words = { ...cell, text, right: cell.left + text.length * share, amount: null };
+  return [figures.length > 0 ? { ...words, below: 0 } : words, ...figures];
 }
 
 const endsInDate = (text: string, manner: Manner): boolean =>
