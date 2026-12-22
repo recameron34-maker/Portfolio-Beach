@@ -3,6 +3,9 @@ import { createDb } from './client.js';
 import type { DbHandle } from './client.js';
 import { loadMigrations, migrate } from './migrate.js';
 
+/** A rule as the database spells it, without its line breaks. */
+const onOneLine = (rule: string | undefined): string => (rule ?? '').replace(/\s+/g, ' ').trim();
+
 describe('migrations', () => {
   let handle: DbHandle;
   beforeAll(async () => {
@@ -528,22 +531,23 @@ describe('migrations', () => {
       expect(p.qual, p.table).toContain('sees_all_clients()');
       expect(p.qual, p.table).toContain('entitled_client(');
     }
-    // deal.allocation, read_visible: the deal's own visibility as migration 0013 has it, and for a
-    // client line the client rule on top; the system actor reads every line for the totals.
+    // deal.allocation, read_visible: the deal's own visibility as migration 0013 has it (since
+    // migration 0068 by reading the deal or the position itself), and for a client line the client
+    // rule on top; the system actor reads every line for the totals.
     const read = await handle.query<{ qual: string; cmd: string }>(
       "select qual, cmd from pg_policies where schemaname = 'deal' and tablename = 'allocation' and policyname = 'read_visible'",
     );
     expect(read).toHaveLength(1);
     expect(read[0]?.cmd).toBe('SELECT');
     for (const part of [
-      'opportunity_visible(opportunity_id)',
-      'investment_visible(investment_id)',
+      'EXISTS ( SELECT 1 FROM deal.opportunity o WHERE (o.id = allocation.opportunity_id))',
+      'EXISTS ( SELECT 1 FROM core.investment i WHERE (i.id = allocation.investment_id))',
       'client_id IS NULL',
       "has_role('service'",
       'sees_all_clients()',
       'entitled_client(client_id)',
     ])
-      expect(read[0]?.qual, part).toContain(part);
+      expect(onOneLine(read[0]?.qual), part).toContain(part);
     // The write policies are the ones migration 0013 made: the deal team, operations and the
     // system actor, who all read every line.
     const writes = await handle.query<{ policyname: string; roles: string }>(
@@ -619,18 +623,18 @@ describe('migrations', () => {
     ]);
     const rule = (table: string, name: string) =>
       policies.find((p) => p.table === table && p.policyname === name)?.rule ?? '';
-    expect(rule('underwriting_case', 'read_visible')).toContain(
-      'investment_visible(investment_id)',
+    // Reading asks the position itself since migration 0068, and so does whoever reads it.
+    expect(onOneLine(rule('underwriting_case', 'read_visible'))).toBe(
+      '(EXISTS ( SELECT 1 FROM core.investment i WHERE (i.id = underwriting_case.investment_id)))',
     );
-    expect(rule('underwriting_case', 'read_visible')).not.toContain('has_');
     expect(rule('underwriting_case', 'record_case')).toContain("has_role('deal_team'");
     expect(rule('underwriting_case', 'record_case')).toContain('investment_visible(investment_id)');
     expect(rule('underwriting_case', 'move_case')).toContain(
       "ARRAY['deal_team'::text, 'approver'::text]",
     );
     expect(rule('underwriting_case', 'move_case')).toContain('investment_visible(investment_id)');
-    expect(rule('underwriting_case_point', 'read_visible')).toContain(
-      'underwriting_case_visible(case_id)',
+    expect(onOneLine(rule('underwriting_case_point', 'read_visible'))).toBe(
+      '(EXISTS ( SELECT 1 FROM mon.underwriting_case c WHERE (c.id = underwriting_case_point.case_id)))',
     );
     // A point is written by the deal team member its case names as the last person to change
     // the figures (migration 0022), no longer by anyone who can see the case.
