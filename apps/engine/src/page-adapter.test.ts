@@ -172,6 +172,7 @@ describe('middleware', () => {
           next();
         });
         a.use('/area/shut', echo);
+        a.use('/whole/*rest', echo);
         a.get('/area/:id', echo);
         a.get('/areas', echo);
       },
@@ -181,6 +182,7 @@ describe('middleware', () => {
         { path: '/areas' },
         { path: '/area/shut' },
         { path: '/area/shut/deep/er?x=1' },
+        { path: '/whole/deep/er?x=1' },
       ],
     );
     expect(below!.headers['x-area']).toBe('/area|/1?x=2|/1');
@@ -277,6 +279,7 @@ describe('the body of a request', () => {
     const answers = await both(parse, [
       { method: 'POST', path: '/things', headers: json, body: '{"a":[1,null,"é"]}' },
       { method: 'POST', path: '/things', headers: json, body: '  [1]' },
+      { method: 'POST', path: '/things', headers: json, body: '\ufeff{"a":1}' },
       {
         method: 'POST',
         path: '/things',
@@ -293,10 +296,10 @@ describe('the body of a request', () => {
       { method: 'POST', path: '/things', headers: json, body: '   ' },
     ]);
     expect(answers.map((a) => a.status)).toEqual([
-      200, 200, 200, 200, 200, 200, 200, 400, 400, 400, 400,
+      200, 200, 200, 200, 200, 200, 200, 200, 400, 400, 400, 400,
     ]);
-    expect(JSON.parse(answers[3]!.body)).toMatchObject({ body: {} });
-    expect(JSON.parse(answers[6]!.body)).toMatchObject({ body: 'no body' });
+    expect(JSON.parse(answers[4]!.body)).toMatchObject({ body: {} });
+    expect(JSON.parse(answers[7]!.body)).toMatchObject({ body: 'no body' });
   });
 
   it('is measured in bytes against the limit', async () => {
@@ -368,6 +371,9 @@ describe('the answer', () => {
       ['/string', 'plain', undefined],
       ['/number', 7, undefined],
       ['/nothing', undefined, 202],
+      ['/truth', false, undefined],
+      ['/empty', '', undefined],
+      ['/bytes', bytes, undefined],
       ['/file', 'file', undefined],
       ['/named', 'named', undefined],
     ];

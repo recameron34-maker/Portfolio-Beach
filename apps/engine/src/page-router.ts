@@ -290,8 +290,8 @@ function compile(pattern: string, whole: boolean): (path: string) => Match | und
       if (part.kind === 'rest')
         params[part.name] = have.slice(i).map((value) => decoded(value, part.name));
     }
-    const covered = parts.length === 0 ? '' : `/${have.slice(0, parts.length).join('/')}`;
-    return { params, covered };
+    const taken = last?.kind === 'rest' ? have : have.slice(0, parts.length);
+    return { params, covered: taken.length === 0 ? '' : `/${taken.join('/')}` };
   };
 }
 
@@ -408,7 +408,8 @@ export function jsonBodyReader(limitBytes: number): Handler {
     // A browser sends the length of nothing for these two methods, and no length for the others.
     const hasBody = req.sent !== null || req.method === 'POST' || req.method === 'PUT';
     if (isJson !== 'application/json' || !hasBody) return next();
-    const text = req.sent ?? '';
+    // An unseen mark at its start is not a part of it.
+    const text = (req.sent ?? '').replace(/^\ufeff/, '');
     if (isOver(text, limitBytes))
       return next(new RequestRefusal(413, 'entity.too.large', 'request entity too large'));
     if (text === '') {
