@@ -1085,3 +1085,29 @@ describe('the forms', () => {
     expect(refused.errors?.[0]).toMatchObject({ path: 'values.fund' });
   });
 });
+
+describe('a file of 2,000 rows', () => {
+  it('is read, staged and approved in seconds: nothing in it is compared row against row', async () => {
+    const dates = ['2024-03-31', '2024-06-30', '2024-09-30', '2024-12-31', '2025-03-31'];
+    const rows = dates.flatMap((asOf) =>
+      Array.from({ length: 400 }, (_, i): GivenRow => ({
+        kind: 'holding',
+        values: {
+          investmentNumber: `T-${1000 + i}`,
+          company: `Trial Speedwell Company ${1 + (i % 200)}`,
+          vehicle: `Sample Speedwell Vehicle ${i < 200 ? 'One' : 'Two'}`,
+          sponsor: `Example Speedwell Partners ${1 + (i % 20)}`,
+          asOf,
+          cost: `${1000000 + i}.00`,
+          value: `${1500000 + i}.00`,
+        },
+      })),
+    );
+    const start = performance.now();
+    const done = await takeAndApprove(ops, rows);
+    // About six seconds on a shared core; a comparison that grew with the square would take minutes.
+    expect(performance.now() - start).toBeLessThan(45_000);
+    expect(done.counts).toEqual({ new: 2000, changed: 0, unchanged: 0, problem: 0 });
+    expect(new Set(done.rows.map((row) => row.status))).toEqual(new Set(['promoted']));
+  }, 60_000);
+});
