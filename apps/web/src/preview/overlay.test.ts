@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { missingData } from '@pb/contracts';
 import type {
   CapitalNoticePage,
   InvestmentPerformance,
+  MissingData,
   QuarterRow,
+  UnderwritingCaseVersion,
   ValuationPage,
 } from '@pb/contracts';
+import { caseFixture } from '../pages/deal/underwriting.fixtures.js';
+import { LACKING, missingFixture } from '../test/fixtures-missing.js';
 import { Recordings } from './fixtures.js';
 import { recordedNoticeDetail } from './routes/register.js';
 import {
@@ -15,6 +20,7 @@ import {
   overlayInvestmentDetail,
   overlayInvestmentPerformance,
   overlayLatestQuarter,
+  overlayMissing,
   overlayRecordedBody,
   overlayValuationPage,
   withPriorMark,
@@ -434,6 +440,58 @@ describe('flag overlay and the recorded-body dispatcher', () => {
     expect(read().lockedValuationsLatestQuarter).toBe(1);
     // The simulated exceptions still add to the same answer.
     expect(read().openExceptions).toBe(0);
+  });
+
+  it('takes a base case confirmed this session out of what is missing, and says when a draft waits', () => {
+    const data = missingFixture(['base_case', 'value']);
+    const { alder, cedar } = LACKING;
+    const version = (
+      investmentId: string,
+      state: UnderwritingCaseVersion['state'],
+    ): UnderwritingCaseVersion =>
+      caseFixture({ id: `${investmentId}-${state}`, investmentId, state });
+    // One position has a draft that waits and the other nothing, as recorded: to the letter.
+    expect(overlayMissing(data, [version(alder, 'Draft'), version(cedar, 'Withdrawn')])).toBe(data);
+    const gapOf = (answer: MissingData): (string | null)[][] =>
+      answer.gaps
+        .filter(({ need }) => need === 'base_case')
+        .flatMap(({ items }) => items.map(({ investmentId, why }) => [investmentId, why]));
+    expect(gapOf(data)).toEqual([
+      [alder, 'A draft of it waits for a second person to confirm it.'],
+      [cedar, null],
+    ]);
+    expect(
+      gapOf(overlayMissing(data, [version(alder, 'Draft'), version(cedar, 'Draft')])).map(
+        ([, why]) => why,
+      ),
+    ).toEqual([
+      'A draft of it waits for a second person to confirm it.',
+      'A draft of it waits for a second person to confirm it.',
+    ]);
+
+    const recordings = new Recordings(new FixtureBuilder([USERS.viewer]).build());
+    const state = createPreviewState();
+    const url = new URL('http://x.invalid/api/v1/data/missing');
+    const text = JSON.stringify(data);
+    const read = (): MissingData =>
+      missingData.parse(
+        JSON.parse(overlayRecordedBody(url, text, { credential: 'viewer.one', recordings, state })),
+      );
+    expect(read()).toEqual(data);
+    const lineOf = (answer: MissingData): MissingData['lines'][number] | undefined =>
+      answer.lines.find(({ need }) => need === 'base_case');
+    expect(lineOf(read())).toMatchObject({ has: 10, of: 12 });
+    state.underwritingCases = new Map(
+      [version(alder, 'Draft'), version(cedar, 'Confirmed')].map((one) => [one.id, one]),
+    );
+    expect(gapOf(read()).map(([id]) => id)).toEqual([alder]);
+    expect(lineOf(read())).toMatchObject({ has: 11, of: 12 });
+    // The last one confirmed: the gap is gone, and what else is missing stands.
+    state.underwritingCases = new Map(
+      [version(alder, 'Confirmed'), version(cedar, 'Confirmed')].map((one) => [one.id, one]),
+    );
+    expect(read().gaps.map(({ need }) => need)).toEqual(['value']);
+    expect(lineOf(read())).toMatchObject({ has: 12, of: 12 });
   });
 
   it('keeps the recorded count when the one recorded page cannot hold the whole latest quarter', () => {

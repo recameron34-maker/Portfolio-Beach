@@ -221,6 +221,35 @@ check('viewer: data health renders', true);
     await row.innerText(),
   );
 }
+{
+  // What is missing (decision 0041 D17): the page shows the API's own counts and a group for each
+  // gap, and the demo offers no form and no workbook, since nothing is added to it.
+  await page.goto(`${origin}/#/data/missing`);
+  await page.getByTestId('book-holds').waitFor();
+  const { lines, gaps } = recorded('viewer.one', '/api/v1/data/missing').json;
+  const rows = await page
+    .getByRole('table', { name: 'What the book holds' })
+    .locator('tbody tr')
+    .allInnerTexts();
+  const wrong = lines.flatMap(({ need, has, of }, at) =>
+    (rows[at] ?? '').includes(has === of && of > 1 ? `All ${of}` : `${has} of ${of}`) ||
+    (has === 0 && (rows[at] ?? '').includes(`None of ${of}`))
+      ? []
+      : [`${need}: ${rows[at]}`],
+  );
+  check(
+    'what is missing: a line for each thing a position needs, with the count the API gives',
+    lines.length > 0 && rows.length === lines.length && wrong.length === 0,
+    wrong.join(' | '),
+  );
+  const groups = await page.locator('[data-testid^="gap-"]').count();
+  const buttons = await page.getByRole('main').getByRole('button').count();
+  check(
+    'what is missing: a group for each gap, with no form and no workbook in the demo',
+    gaps.length > 0 && groups === gaps.length && buttons === 0,
+    `${groups} groups for ${gaps.length} gaps, ${buttons} buttons`,
+  );
+}
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
@@ -3038,6 +3067,12 @@ const confirmedCase = await api(
   { 'if-match': `"${draftCase.json.rowVersion}"` },
 );
 const comparedNow = (await api('viewer.one', 'GET', underwritingPath(journeyPosition.id))).json;
+const casesOnRecord = (data) => data?.lines.find(({ need }) => need === 'base_case')?.has;
+check(
+  'base case: once it is confirmed, the position no longer lacks one under "What is missing"',
+  casesOnRecord((await api('viewer.one', 'GET', '/api/v1/data/missing')).json) ===
+    casesOnRecord(recorded('viewer.one', '/api/v1/data/missing').json) + 1,
+);
 const journeyDetail = recorded('viewer.one', `/api/v1/investments/${journeyPosition.id}`).json;
 expectStatus(
   'base case: a second person confirms it, and the position is compared with it from its own recorded figures',
