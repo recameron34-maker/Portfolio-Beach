@@ -8,6 +8,7 @@ our payments after that day are added. Nothing is shared with packages/calc/src/
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from fractions import Fraction
@@ -127,6 +128,21 @@ def holds_from(statement: Row, flows: list[Row]) -> str | None:
     return None
 
 
+def _in_total_to(
+    stated: Fraction | None, first: date, ours: Callable[[date], list[Fraction]]
+) -> str:
+    """The last day whose payments a stated total holds; those after it are added to it.
+
+    The statement's own, unless our account is short of the total then and a payment of the month
+    after brings it there: that payment was in the total all along. An account with nothing in it
+    by the statement's day cannot show that.
+    """
+    if stated is None or ours(first)[0] == 0 or not _short(stated, max(ours(first))):
+        return first.isoformat()
+    month = (first + timedelta(days=n) for n in range(1, DAYS_AHEAD + 1))
+    return next((d for d in month if any(_same(stated, o) for o in ours(d))), first).isoformat()
+
+
 def next_falls_short(flows: list[Row], statements: list[Row], as_of: str) -> bool:
     """The first statement after a day says that more was paid by its own than we have on record.
 
@@ -158,19 +174,32 @@ def totals(flows: list[Row], statements: list[Row], as_of: str) -> Row:
             "recallable": ours.again,
             "statement": statement,
             "heldFrom": held_from,
+            "addedAfter": None,
         }
-    since = account(known, until, after=day(statement["asOf"]))
+    first = day(statement["asOf"])
+
+    def paid(d: date) -> list[Fraction]:
+        ours = account(known, d)
+        return [ours.paid_in, ours.paid_in + ours.beside]
+
+    # Each total is added to from a day of its own: the one it holds our payments up to.
+    paid_to = _in_total_to(statement["paidIn"], first, paid)
+    back_to = _in_total_to(
+        statement["distributions"], first, lambda d: [account(known, d).received]
+    )
+    back = account(known, until, after=day(back_to))
 
     def plus(stated: Fraction | None, more: Fraction) -> Fraction | None:
         return None if stated is None else stated + more
 
     return {
         "basis": "stated",
-        "paidIn": statement["paidIn"] + since.paid_in,
-        "received": plus(statement["distributions"], since.received),
-        "recallable": plus(statement["recallable"], since.again),
+        "paidIn": statement["paidIn"] + account(known, until, after=day(paid_to)).paid_in,
+        "received": plus(statement["distributions"], back.received),
+        "recallable": plus(statement["recallable"], back.again),
         "statement": statement,
         "heldFrom": None,
+        "addedAfter": (paid_to, back_to),
     }
 
 

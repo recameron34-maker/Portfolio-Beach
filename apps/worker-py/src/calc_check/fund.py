@@ -119,11 +119,15 @@ def _open_to_call(inp: Row, flows: list[Row], ours: Row) -> Fraction | None:
         said = payments.latest([s for s in statements if s["unfunded"] is not None], until)
     if said is None:
         return None
-    since = payments.account(flows, until, after=date.fromisoformat(said["asOf"]))
+    # Off the statement's own day, or off the day each of its totals holds our payments up to.
+    paid_to, back_to = ours["addedAfter"] or (said["asOf"], said["asOf"])
+    called = payments.account(flows, until, after=date.fromisoformat(paid_to)).paid_in
+    again = payments.account(flows, until, after=date.fromisoformat(back_to)).again
     if said["unfunded"] is not None:
-        return Fraction(said["unfunded"]) - since.paid_in + since.again
-    again = since.again if ours["recallable"] is None else ours["recallable"]
-    return Fraction(committed - ours["paidIn"] + again)
+        return Fraction(said["unfunded"]) - called + again
+    return Fraction(
+        committed - ours["paidIn"] + (again if ours["recallable"] is None else ours["recallable"])
+    )
 
 
 def commitment_account(inp: Row) -> Row:
@@ -165,8 +169,8 @@ def commitment_account(inp: Row) -> Row:
         return out
     # A total somebody states was never split: only what came after it has a character.
     split_after = date.min
-    if ours["payments"] == "stated":
-        split_after = date.fromisoformat(ours["stated"]["asOf"])
+    if ours["addedAfter"] is not None:
+        split_after = date.fromisoformat(ours["addedAfter"][1])
     received = [
         f
         for f in flows

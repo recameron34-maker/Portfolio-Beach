@@ -220,6 +220,130 @@ describe('what was paid in and received, from totals stated without their dates 
     expect(late.nav!.toString()).toBe('15000000');
   });
 
+  it('counts such a payment once where something else in the statement is not on record', () => {
+    const lots = cents(5 * M, 30 * M);
+    fc.assert(
+      fc.property(
+        fc.record({
+          onRecord: lots,
+          ahead: cents(M, 5 * M),
+          unseen: lots,
+          mark: cents(20 * M, 60 * M),
+        }),
+        fc.integer({ min: 1, max: 30 }),
+        fc.boolean(),
+        payments(31, 83, M),
+        ({ onRecord, ahead, unseen, mark }, days, call, later) => {
+          const day = addDays(STATED, days);
+          const kind = call ? 'contribution' : 'distribution';
+          const total = D(onRecord).plus(ahead).toFixed(2);
+          const position = {
+            flows: [flow(START, kind, onRecord), flow(day, kind, ahead), ...later],
+            marks: [locked(mark)],
+            // The other total is stated and nothing of it is on record, so there is no IRR.
+            statements: [call ? says(total, unseen) : says(unseen, total)],
+          };
+          const figures = (asOf: string): unknown => {
+            const p = at({ ...position, asOf });
+            expect(p.payments).toBe('stated');
+            return { ...pooledFigures(pooledOnDate([p])), gain: gainOf(p)?.toString() };
+          };
+          const before = figures(addDays(day, -1));
+          expect(before).toMatchObject(
+            call ? { invested: D(total).toString() } : { distributions: D(total).toString() },
+          );
+          expect(figures(day)).toEqual(before);
+          // What is paid after it is added, and still makes no gain and no loss.
+          const now = at(position);
+          fc.pre(!now.reported!.usedUp);
+          const [paidIn, back] = call ? [total, unseen] : [unseen, total];
+          expect(now.totals.contributions!.eq(sum(later, 'contribution').plus(paidIn))).toBe(true);
+          const received = sum(later, 'distribution', 'interest', 'principal', 'recallable');
+          expect(now.totals.distributions!.eq(received.plus(back))).toBe(true);
+          expect(gainOf(now)!.eq(gainOf(at({ ...position, asOf: STATED }))!)).toBe(true);
+        },
+      ),
+      { numRuns: 200 },
+    );
+    // Money that came back in between and is not in the statement comes off the value alone.
+    const between = at({
+      flows: [
+        flow(START, 'contribution', '9000000.00'),
+        flow('2023-10-03', 'distribution', '1500000.00'),
+        flow('2023-10-05', 'contribution', '1000000.00'),
+      ],
+      marks: [locked('14000000.00')],
+      statements: [says('10000000.00', '0.00')],
+    });
+    expect(pooledFigures(pooledOnDate([between]))).toMatchObject({
+      invested: '10000000',
+      distributions: '1500000',
+      nav: '12500000',
+      grossMoic: '1.4',
+    });
+  });
+
+  it('adds the first payment on record to totals that no payment on record came before', () => {
+    // 8,000,000.00 was stated with nothing on record, and as much is called ten days later: no
+    // payment shows that the statement had counted this one.
+    const twice = at({
+      flows: [flow('2023-10-10', 'contribution', '8000000.00')],
+      marks: [locked('9000000.00')],
+      statements: [says('8000000.00', '500000.00')],
+    });
+    expect(twice.totals.contributions!.toString()).toBe('16000000');
+    expect(twice.nav!.toString()).toBe('17000000');
+  });
+
+  it('what may still be called counts such a payment once too, and none of a total is split', () => {
+    const account = (asOf: string, paidBefore: string, distributed: string) =>
+      commitmentAccount({
+        commitment: '40000000.00',
+        asOf,
+        exitDate: null,
+        flows: [
+          { ...flow('2022-06-30', 'contribution', paidBefore), character: null },
+          { ...flow('2022-12-15', 'distribution', '4000000.00'), character: 'income' },
+          { ...flow('2023-10-05', 'contribution', '2000000.00'), character: null },
+          { ...flow('2023-10-10', 'recallable', '500000.00'), character: 'return_of_capital' },
+          { ...flow('2023-11-20', 'recallable', '100000.00'), character: 'return_of_capital' },
+        ],
+        marks: [locked('36800000.00')],
+        statements: [
+          says('31500000.00', distributed, { recallable: '1200000.00', unfunded: '9700000.00' }),
+        ],
+      });
+    // The call is in what was stated; 5,000,000.00 of what came back is not on record.
+    for (const asOf of ['2023-10-04', '2023-10-05'])
+      expect(account(asOf, '29500000.00', '9000000.00')).toMatchObject({
+        paidIn: '31500000',
+        unfunded: '9700000',
+      });
+    expect(account(AS_OF, '29500000.00', '9000000.00')).toMatchObject({
+      payments: 'stated',
+      paidIn: '31500000',
+      distributed: '9600000',
+      recallable: '1800000',
+      unfunded: '10300000',
+      incomeToDate: '0',
+      returnOfCapitalToDate: '600000',
+      notSplitToDate: '9000000',
+      nav: '36200000',
+    });
+    // The other way round: 2,000,000.00 paid in is not on record, and the total of what came back
+    // counts the 500,000.00 of ten days later.
+    expect(account(AS_OF, '27500000.00', '4500000.00')).toMatchObject({
+      payments: 'stated',
+      paidIn: '33500000',
+      distributed: '4600000',
+      recallable: '1300000',
+      unfunded: '7800000',
+      returnOfCapitalToDate: '100000',
+      notSplitToDate: '4500000',
+      nav: '38700000',
+    });
+  });
+
   it('a value older than the totals moves by what the same source says moved since', () => {
     fc.assert(
       fc.property(

@@ -1199,6 +1199,35 @@ def test_stated_totals_and_the_payments_since_are_the_multiple_and_no_rate(
 
 
 @settings(max_examples=60, deadline=None)
+@given(
+    cents(5_000_000, 30_000_000),
+    cents(1_000_000, 5_000_000),
+    cents(5_000_000, 30_000_000),
+    cents(20_000_000, 60_000_000),
+    st.integers(1, 30),
+    st.booleans(),
+)
+def test_a_payment_in_a_stated_total_is_counted_once(
+    on_record: Decimal, ahead: Decimal, unseen: Decimal, mark: Decimal, days: int, call: bool
+) -> None:
+    """A statement counts a payment made days after it, and its other total is not on record."""
+    day = shifted(MARKED_ON, days)
+    kind, sign = ("contribution", -1) if call else ("distribution", 1)
+    flows = [
+        {"date": "2020-01-15", "kind": kind, "amount": str(sign * on_record)},
+        {"date": day, "kind": kind, "amount": str(sign * ahead)},
+    ]
+    whole = on_record + ahead
+    stated = said(MARKED_ON, whole, unseen) if call else said(MARKED_ON, unseen, whole)
+    then = read(flows, mark, shifted(day, -1), statements=[stated])
+    now = read(flows, mark, statements=[stated])
+    assert (then["payments"], now["payments"]) == ("stated", "stated")
+    assert now["paidIn" if call else "received"] == Fraction(whole)
+    for key in ("paidIn", "received", "nav"):
+        assert now[key] == then[key]
+
+
+@settings(max_examples=60, deadline=None)
 @given(cents(1, 40_000_000), cents(1, 40_000_000), cents(1, 9_000_000), st.integers(31, 83))
 def test_a_value_with_no_payment_before_it_has_no_multiple_in_any_pool(
     mark: Decimal, other: Decimal, later: Decimal, days: int

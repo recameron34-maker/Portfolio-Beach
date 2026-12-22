@@ -78,7 +78,13 @@ def value_on_date(
     said = statements or []
     paid = payments.totals(known, said, as_of)
     opens = _opens_on(mark, known, paid)
-    paid_in, received = payments.moved(known, said, paid, opens, as_of)
+    if paid["basis"] == "stated" and opening > 0 and paid["statement"]["asOf"] == opens:
+        # The value on the statement that counts holds the payments its two totals hold.
+        paid_to, back_to = map(_day, paid["addedAfter"])
+        paid_in = payments.account(known, _day(as_of), after=paid_to).paid_in
+        received = payments.account(known, _day(as_of), after=back_to).received
+    else:
+        paid_in, received = payments.moved(known, said, paid, opens, as_of)
     balance = opening + paid_in - received
     return max(balance, Fraction(0)), {
         "amount": opening,
@@ -144,6 +150,7 @@ def position_on_date(inp: Row) -> Row:
         "received": None if nobody_knows else known["received"],
         "recallable": None if nobody_knows else known["recallable"],
         "stated": known["statement"],
+        "addedAfter": None if nobody_knows else known["addedAfter"],
         "nav": nav,
         "reported": reported,
         "returnFlows": runs_over,

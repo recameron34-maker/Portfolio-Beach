@@ -5,13 +5,20 @@ import { daysBetween } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { D, ZERO, travels } from './decimal.js';
 import type {
+  AddedAfter,
   PaymentRecord,
   PaymentsBasis,
   PaymentsOnDate,
   StatedTotals,
   StatementInForce,
 } from './payments.js';
-import { leastKnown, movedSince, nextStatementNotHeld, paymentsOnDate } from './payments.js';
+import {
+  leastKnown,
+  movedSince,
+  nextStatementNotHeld,
+  onRecordAfter,
+  paymentsOnDate,
+} from './payments.js';
 import type { MarkRow } from './periods.js';
 import type { PooledFigures, PooledReturns } from './pooled.js';
 import { pooledFigures, pooledReturns, sumOfAll } from './pooled.js';
@@ -105,7 +112,12 @@ function valueFrom(
   const amount = D(mark.fairValue);
   const known = record.flows.filter((f) => f.date <= record.asOf);
   const from = countedFrom(mark, known, payments);
-  const since = movedSince(from, payments, record);
+  const { addedAfter, statement } = payments;
+  // On stated totals the value on that statement counts a payment ahead as each of them does.
+  const since =
+    addedAfter !== null && amount.gt(ZERO) && statement?.asOf === from
+      ? onRecordAfter(record, addedAfter)
+      : movedSince(from, payments, record);
   const left = amount.plus(since.paidIn).minus(since.received);
   const usedUp = left.lt(ZERO);
   return {
@@ -172,6 +184,8 @@ export interface PositionOnDate {
   totals: PositionTotals;
   /** The statement in force, whether the totals rest on it or the record holds it; null with none. */
   stated: StatementInForce | null;
+  /** On stated totals, the day after which the payments on record were added to each; null otherwise. */
+  addedAfter: AddedAfter | null;
   /** Its value on the date: 0 once realized, null while held with no Locked mark. */
   nav: Decimal | null;
   /** The mark behind the value; null once realized and while unmarked. */
@@ -244,6 +258,7 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
         known?.basis === 'dated' ? summarizeFlows(flows).firstContributionDate : null,
     },
     stated: payments.statement,
+    addedAfter: known?.addedAfter ?? null,
     nav: input.isActive ? (held?.value ?? null) : ZERO,
     reported,
     signed: toSignedFlows(flows),

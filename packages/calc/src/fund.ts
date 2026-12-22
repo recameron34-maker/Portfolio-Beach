@@ -4,7 +4,7 @@ import type { Decimal, DecimalInput } from './decimal.js';
 import { CalcError, D, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
 import { unfunded, valueChange } from './multiples.js';
 import type { PaymentRecord, PaymentsBasis, StatedFacts, StatedTotals } from './payments.js';
-import { latestStatement, onRecordSince, statedAsItTravels } from './payments.js';
+import { latestStatement, onRecordAfter, statedAsItTravels } from './payments.js';
 import { lockedNear } from './periods.js';
 import type { IrrFlag } from './pooled.js';
 import { qtdGainLoss } from './rollforward.js';
@@ -236,7 +236,7 @@ function openOn(
   held: PositionOnDate,
   record: PaymentRecord,
 ): Decimal | null {
-  const { payments, stated, totals } = held;
+  const { payments, stated, addedAfter, totals } = held;
   if (payments !== 'missing' && totals.contributions !== null) {
     if (payments === 'dated' && (stated !== null || record.flows.length > 0))
       return unfunded(commitment, totals.contributions, totals.recallable ?? ZERO);
@@ -244,7 +244,7 @@ function openOn(
       return unfunded(
         commitment,
         totals.contributions,
-        totals.recallable ?? onRecordSince(record, stated.asOf).recallable,
+        totals.recallable ?? onRecordAfter(record, addedAfter ?? stated.asOf).recallable,
       );
   }
   const said =
@@ -253,8 +253,8 @@ function openOn(
       : latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
   const open = said?.unfunded ?? null;
   if (said === null || open === null) return null;
-  const since = onRecordSince(record, said.asOf);
-  return D(open).minus(since.contributions).plus(since.recallable);
+  const since = onRecordAfter(record, addedAfter ?? said.asOf);
+  return D(open).minus(since.paidIn).plus(since.recallable);
 }
 
 /**
@@ -285,7 +285,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     asOf,
     isActive: input.marks === null || input.exitDate === null || input.exitDate > asOf,
   });
-  const { nav, reported, payments, stated, totals } = held;
+  const { nav, reported, payments, stated, addedAfter, totals } = held;
   // Nothing is on record and nobody states anything: no figure of the flows, never a zero.
   const nothing = flows.length === 0 && stated === null;
   const distributed = nothing ? null : totals.distributions;
@@ -294,8 +294,8 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
   let split = ZERO;
   for (const flow of flows) {
     if (!isDistributed(flow) || flow.character === null) continue;
-    // What is stated as a total up to a date is not split, whatever is on record of it.
-    if (payments === 'stated' && stated !== null && flow.date <= stated.asOf) continue;
+    // What is in a stated total is not split, whatever is on record of it.
+    if (addedAfter !== null && flow.date <= addedAfter.received) continue;
     const amount = D(flow.amount).abs();
     byCharacter.set(flow.character, (byCharacter.get(flow.character) ?? ZERO).plus(amount));
     split = split.plus(amount);
