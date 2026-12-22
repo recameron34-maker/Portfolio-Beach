@@ -2,8 +2,10 @@ import type { BookFinding, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { recognizeByFigure } from './by-figure.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
+import { Details } from './details.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { nameByContents } from './identity.js';
+import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
 import { columnOf, hiddenIn, readTable } from './read-table.js';
@@ -12,6 +14,7 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
+import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { tableUnder, tablesOf } from './table.js';
 import type { GridTable } from './table.js';
 import { recognizeByParty, recognizeWide } from './wide.js';
@@ -148,6 +151,7 @@ function leftOut(
   finding: BookFinding,
   confidence: BookSheet['confidence'] = 'sure',
 ): BookSheet {
+  const rows = table === null ? filledRows(grid) : filledRows(grid, table.header + 1, table.end);
   return {
     name,
     use: false,
@@ -161,7 +165,7 @@ function leftOut(
     skipped: [],
     totals: [],
     findings: [finding, ...(table === null ? [] : hiddenIn(table))],
-    rowCount: table === null ? filledRows(grid) : filledRows(grid, table.header + 1, table.end),
+    rowCount: finding.code === 'no_rows' ? 0 : rows,
   };
 }
 
@@ -171,6 +175,8 @@ function withoutTable(draft: Draft): BookSheet {
   if (filledRows(grid) === 0) return leftOut(draft, say('empty_sheet', 'note', 'It is empty.'));
   const reason = noRecordsReason(name);
   if (reason !== null) return leftOut(draft, say('no_records', 'note', reason));
+  if (filledRows(grid) === 1)
+    return leftOut(draft, say('no_rows', 'note', 'It has one row and nothing under it.'));
   return leftOut(
     draft,
     say(
@@ -190,6 +196,9 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
   });
   if (choice?.use === false)
     return only(leftOut(draft, say('left_out', 'note', 'You left it out.')));
+  const own = file.isTemplate && choice?.kind === undefined;
+  const notKept = own ? templateReason(draft.name, filledRows(draft.grid) - 1) : null;
+  if (notKept !== null) return only(leftOut({ ...draft, recognition: null }, notKept));
   if (table === null || recognition === null) return only(withoutTable(draft));
   const { kind, use, finding, confidence } = recognition;
   if (kind === null || !use)
@@ -213,35 +222,88 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
   return { sheet: turned.entry(sheet), rows };
 }
 
+/** The entry of a sheet whose facts went to the rows of the investments they are about. */
+function asDetails(sheet: BookSheet, details: Details, hasFigures: boolean): BookSheet {
+  const { name, columns, findings, skipped, rowCount } = sheet;
+  if (!hasFigures)
+    return {
+      ...sheet,
+      use: false,
+      confidence: 'sure',
+      columns: columns.map((column) => ({ ...column, field: null })),
+      fixed: [],
+      needs: [],
+      skipped: [],
+      totals: [],
+      findings: [
+        say(
+          'details_alone',
+          'warning',
+          'It says more about investments and gives no cost, value or commitment for them, so nothing on it is read. Put the schedule with those figures in the same file, and the two are read together.',
+        ),
+      ],
+    };
+  const unmet = details.unmet(name).map(({ row, values }) => ({
+    row,
+    reason: 'No sheet of this file gives figures for this investment.',
+    text: [values.investmentNumber ?? [], values.company ?? []].flat().join(' | '),
+  }));
+  const joined =
+    'It says more about the investments whose figures stand on another sheet. What it says fills the gaps of their rows.';
+  return {
+    ...sheet,
+    confidence: 'sure',
+    fixed: [],
+    needs: [],
+    skipped: [...skipped, ...unmet].sort((a, b) => a.row - b.row),
+    findings: [say('details', 'note', joined), ...findings],
+    rowCount: rowCount - unmet.length,
+  };
+}
+
 /** Reads every sheet of a file. Pure: what a file says depends on nothing but the file, the lists and the answers. */
 export function readBookFile(input: BookReadInput): BookFileReading {
   const { fileName, grids, lists, bookCurrency, limits } = input;
   const choices = new Map((input.choices?.sheets ?? []).map((choice) => [choice.sheet, choice]));
   const context = { lists, bookCurrency, terms: new Map() };
+  const template = isTemplate(grids);
   const drafts = grids.flatMap((grid) => draftsOf(grid, choices));
   const contextOf = ({ table, choice }: Draft): SheetContext => ({
     ...context,
     titles: table === null ? [] : titlesOf(table),
     fileName,
     only: grids.length === 1,
-    kind: choice?.kind,
+    kind: choice?.kind ?? (template && table !== null ? templateKind(table.name) : undefined),
     given: choice?.columns,
     choice,
   });
   for (const draft of drafts) recognizeDraft(draft, contextOf(draft), new FileNames());
   const names = namesOf(drafts);
+  learnIds(
+    names,
+    drafts.flatMap((draft) => {
+      const { recognition } = draft;
+      const table = tableOf(draft);
+      return table === null || recognition?.use !== true ? [] : [{ table, recognition }];
+    }),
+  );
   for (const draft of drafts) {
     // A name alone over some figures is whose they are once another sheet lists it.
     if (draft.turned !== null) recognizeDraft(draft, contextOf(draft), names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null) continue;
     const byParty = draft.choice?.kind === undefined ? recognizeByParty(table, names) : null;
-    draft.recognition = byParty ?? nameByContents(table, draft.recognition, names);
+    draft.recognition =
+      byParty ?? linkIds(table, nameByContents(table, draft.recognition, names), names);
+    if (template && draft.choice?.kind === undefined)
+      draft.recognition = settled(draft.recognition);
   }
   const file: FileContext = {
     ...context,
     fileName,
     names,
+    details: new Details(),
+    isTemplate: template,
     writing: together(
       drafts.flatMap((draft) => {
         const { recognition } = draft;
@@ -253,9 +315,27 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       }),
     ),
   };
-  const read = drafts.map((draft) => readDraft(draft, file));
-  const rows = read.flatMap((one) => one.rows);
-  const sheets = read.map(({ sheet }) => sheet);
+  // What a sheet without figures says of the investments is read first: it fills the others' gaps.
+  const saysMore = new Map<Draft, BookSheet>();
+  for (const draft of drafts) {
+    if (draft.recognition?.details !== true || draft.choice?.use === false) continue;
+    const { sheet, rows } = readDraft(draft, file);
+    file.details.add(sheet.name, rows);
+    saysMore.set(draft, sheet);
+  }
+  const read = drafts.map((draft) => (saysMore.has(draft) ? null : readDraft(draft, file)));
+  const rows = read.flatMap((one) => one?.rows ?? []);
+  const hasFigures = rows.some(({ kind }) => kind === 'holding');
+  const sheets = drafts.flatMap((draft, i) => {
+    const more = saysMore.get(draft);
+    if (more !== undefined) return asDetails(more, file.details, hasFigures);
+    const sheet = read[i]?.sheet;
+    if (sheet === undefined) return [];
+    if (!template || sheet.name !== 'Control totals' || sheet.use) return sheet;
+    const holdings = rows.filter((row) => row.sheet === 'Holdings');
+    const compared = controlFindings(draft.grid, holdings, context);
+    return { ...sheet, findings: [...sheet.findings, ...compared] };
+  });
   if (rows.length > limits.maxRows) {
     const message = `The file has ${rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
     return { sheets, rows: [], findings: [say('too_many_rows', 'error', message)] };

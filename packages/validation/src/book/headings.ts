@@ -1,7 +1,7 @@
-import type { BookKind } from '@pb/contracts';
+import type { BookKind, BookParty } from '@pb/contracts';
 import { editDistance, foldAccents } from '../linking.js';
 import { currencyNamed } from './currencies.js';
-import { BOOK_KIND_SPECS } from './kinds.js';
+import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { dateParts, unitNamed } from './values.js';
 import type { DateParts, Unit } from './values.js';
 
@@ -410,6 +410,25 @@ const ENTRY_DATE =
   'investment date|entry date|date of investment|date invested|date of entry|initial investment date|original investment date|acquisition date|date acquired|date of acquisition|purchase date|closing date|deal closing|deal closing date|date closed|initial closing|initial closing date|inception date|funding date|initial funding date|first funding|first funding date|deal date|transaction date|start date|investitionsdatum|date d investissement';
 const VINTAGE = 'vintage|vintage year|fund vintage|year of vintage|vy|fund year|jahrgang|millesime';
 
+/** The parties a record is of or with, each known by its name. */
+export type NamedParty = Exclude<BookParty, 'investment' | 'commitment'>;
+/** Headings over the IDs that stand for the names of others, by whose they are. */
+const ID_OF: Readonly<Record<NamedParty, string>> = {
+  vehicle:
+    'vehicle id|vehicle code|vehicle number|vehicle ref|vehicle identifier|entity id|entity code',
+  sponsor: 'sponsor id|sponsor code|gp id|gp code|manager id|manager code|gp number|sponsor number',
+  fund: 'sponsor fund id|sponsor fund code|fund id|fund code|fund number|underlying fund id|partnership id',
+  company: 'portfolio company id|portfolio company code|company id|company code',
+  client: 'client id|client code|client number|investor id|investor code|lp id|lp code',
+};
+const idKeys = new Map(
+  (Object.entries(ID_OF) as [NamedParty, string][]).flatMap(([party, words]) =>
+    words.split('|').map((word): [string, NamedParty] => [headingKey(word), party]),
+  ),
+);
+/** Whose IDs stand under a heading such as "Vehicle ID", or null when it is over no IDs of others. */
+export const idsUnder = ({ key }: Heading): NamedParty | null => idKeys.get(key) ?? null;
+
 /** Fields that go by the same words wherever they stand. */
 const SHARED: Readonly<Record<string, Words>> = {
   investmentNumber: [NUMBER, 'id|ref|reference|code|number|identifier|unique id'],
@@ -471,6 +490,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       'portfolio|portfolio name|account|account name|investor|investor name|program|programme',
     ],
     value: [VALUE, 'balance'],
+    committed: [COMMITTED, 'amount|size'],
     commitmentDate: [
       'commitment date|date of commitment|date committed|subscription date|date of subscription|signing date|date signed|admission date|closing date|initial closing|initial closing date|first closing|first closing date|date closed|closing',
       'date|inception|inception date|effective date|start date|investment date',
@@ -740,6 +760,10 @@ const LEFT_OUT_EVERYWHERE: readonly (readonly [string, string])[] = [
     'row|row number|line|line number|item number|serial number|sequence|rank|sr number|s number',
     COUNTS_ROWS,
   ],
+  [
+    'canonical name|normalized name|search name|sort name|lookup name',
+    'it is the name again, in the form a computer compares names by',
+  ],
 ];
 const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
   deal: [
@@ -808,6 +832,9 @@ function dictionaryOf(kind: BookKind): Dictionary {
     const [certain, loose] = BY_KIND[kind][key] ?? SHARED[key] ?? [];
     if (certain !== undefined) add(certain, { field: key, strength: 'strong' }, strong);
     if (loose !== undefined) add(loose, { field: key, strength: 'weak' }, weak);
+    const party = bookField(kind, key)?.party;
+    if (party !== undefined && party in ID_OF)
+      add(ID_OF[party as NamedParty], { field: key, strength: 'weak' }, weak);
   }
   const words = new Map<string, HeadingMatch[]>(strong);
   for (const [key, matches] of weak) {

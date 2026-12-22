@@ -10,6 +10,7 @@ import {
   fieldsOfHeading,
   firstWord,
   headingKey,
+  idsUnder,
   kindOfSheetName,
   knownHeading,
 } from './headings.js';
@@ -49,6 +50,8 @@ export interface ColumnUse {
   either?: true;
   /** The day its heading gives, on a sheet with a column for each date. */
   of?: string;
+  /** Of a column of IDs: the name each stands for, or null when the file does not say. */
+  stands?: (id: string) => string | null;
   /** What it would be read as if another column did not give that already. */
   second?: { field: string; strength: Strength };
 }
@@ -112,7 +115,10 @@ export interface SheetContext extends TermLists {
  * kind needs can be the same for the whole sheet, and is then found around the table or asked.
  */
 const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
-  holding: [['company'], ['cost', 'paidIn', 'value', 'committed']],
+  holding: [
+    ['company', 'investmentNumber'],
+    ['cost', 'paidIn', 'value', 'committed'],
+  ],
   commitment: [['fund'], ['committed']],
   cash_flow: [['date'], ['amount', 'contribution', 'distribution', 'recallable', 'fee', 'expense']],
   quarter: [
@@ -146,6 +152,7 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
 const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>> = {
   notice: [['amount'], ['issueDate', 'dueDate', 'fund', 'company']],
   fund_holding: [['company']],
+  contact: [['fullName'], ['sponsor', 'title']],
 };
 
 /** Kinds whose figures can stand in several columns of one sort. */
@@ -301,19 +308,23 @@ class Trial {
         /* v8 ignore next -- the lists hold only fields of their kind */
         if (field === undefined) continue;
         const certain = match.strength === 'strong';
-        const fitting = fits(field, contents, certain, this.context);
+        const isId = idsUnder(heading) !== null;
+        const fitting = isId || fits(field, contents, certain, this.context);
         if (match.field === 'investmentNumber' && !certain && contents.counting) {
           use.reason = COUNTS_ROWS;
           continue;
         }
-        if (!fitting && !certain) {
+        // A name that is a number is a count: "Positions" over 12.
+        const isCount = field.type === 'name' && !fitting && contents.numbers === contents.filled;
+        if (!fitting && (!certain || isCount)) {
           use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
           continue;
         }
         claims.push({
           at,
           match,
-          rank: RANK[match.strength] + (fitting ? 0 : 1) + order * 0.1,
+          // An ID stands for a name only where no column gives the name.
+          rank: RANK[isId ? 'near' : match.strength] + (fitting ? 0 : 1) + order * 0.1,
           yields: this.yields(use.column, contents, fields.length - 1 - order),
         });
       }
@@ -644,6 +655,7 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       if (has(holding, ...MORE_THAN_VALUE)) return 'holding';
       if (dates || isHistory(table, mark)) return 'mark';
       if (named === 'mark' || named === 'holding') return named;
+      if (!has(holding, 'company')) return 'mark';
       return has(holding, 'vehicle') ? 'holding' : 'ask';
     },
   ],
@@ -652,7 +664,8 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'statement',
     (holding, statement, { dates, ofFunds }) => {
       const isOfFund = ofFunds || (dates && !has(holding, 'company') && has(statement, 'fund'));
-      return isAccount(statement) || isOfFund ? 'statement' : 'holding';
+      const onlyNumbered = !has(holding, 'company', 'cost');
+      return isAccount(statement) || isOfFund || onlyNumbered ? 'statement' : 'holding';
     },
   ],
   [
@@ -689,8 +702,9 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
   [
     'fund',
     'vehicle',
-    (fund, vehicle) => {
+    (fund, vehicle, { named }) => {
       if (has(fund, 'sponsor', 'sizeTarget', 'sizeHardCap', 'sizeFinal')) return 'fund';
+      if (named === 'vehicle') return 'vehicle';
       const type = vehicle.columns.find(({ field }) => field === 'vehicleType');
       if (has(fund, 'strategy'))
         return type?.strength === 'strong' && type.bears === true ? 'ask' : 'fund';
@@ -861,5 +875,15 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     // A rule outweighs the headings, so what it chose stands against the rest with the better score.
     if (told === other.kind) choice = { ...other, score: Math.max(choice.score, other.score) };
   }
+  if (choice.kind === 'contact' && !has(choice, 'email'))
+    return taken(choice, {
+      confidence: 'sure',
+      use: false,
+      finding: say(
+        'no_email',
+        'warning',
+        'It lists people without their email addresses, and a contact needs one. Add a column with them to have this sheet read.',
+      ),
+    });
   return taken(choice);
 }
