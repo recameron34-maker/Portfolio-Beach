@@ -6,6 +6,7 @@ import type { Tx } from '@pb/db';
 import type { BookLists } from '@pb/validation';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import type { NameGuard } from './names.js';
+import { positionOf } from './model.js';
 import type {
   ClientCommitment,
   Commitment,
@@ -13,11 +14,13 @@ import type {
   Deal,
   Facts,
   FundHolding,
+  Holder,
   Party,
   PartyKind,
   Position,
   Said,
   Text,
+  Walled,
 } from './model.js';
 
 /*
@@ -53,14 +56,20 @@ export interface ReaderSees {
   sponsors: ReadonlySet<string>;
   investments: ReadonlySet<string>;
   opportunities: ReadonlySet<string>;
+  /** Never named to the reader (companiesPastWalls). */
+  hiddenCompanies: ReadonlySet<string>;
   clientIds: readonly string[];
 }
 
+/** Whether a wall stands around a position, or around the sponsor it is held with. */
+export function isWalled({ walled }: Pick<OnRecord, 'walled'>, holder: Holder): boolean {
+  const position = positionOf(holder);
+  const sponsor = holder.kind === 'commitment' ? holder.fund.sponsor : holder.sponsor;
+  return [position, sponsor].some((record) => record !== null && walled.has(record.id));
+}
+
 /** True when the reader may read every record behind a wall that a row is about. */
-export const readsAll = (
-  about: ReadonlyMap<string, 'investment' | 'sponsor' | 'opportunity'>,
-  sees: ReaderSees,
-): boolean =>
+export const readsAll = (about: ReadonlyMap<string, Walled>, sees: ReaderSees): boolean =>
   [...about].every(([id, entity]) =>
     (entity === 'investment'
       ? sees.investments
@@ -69,6 +78,25 @@ export const readsAll = (
         : sees.opportunities
     ).has(id),
   );
+
+/**
+ * The companies the reader may not know are held: every position in them is past a wall, its own
+ * or its sponsor's. A company's own record has no wall, so this is asked of the positions; what
+ * the system reads here only takes names out of an answer.
+ */
+export async function companiesPastWalls(tx: Tx): Promise<ReadonlySet<string>> {
+  const i = schema.investment;
+  const companies = { id: i.portfolioCompanyId };
+  const shown = await tx
+    .selectDistinct(companies)
+    .from(i)
+    .innerJoin(schema.sponsor, eq(schema.sponsor.id, i.sponsorId));
+  const hidden = new Set(
+    (await asSystemActor(tx, (stx) => stx.selectDistinct(companies).from(i))).map((r) => r.id),
+  );
+  for (const { id } of shown) hidden.delete(id);
+  return hidden;
+}
 
 /** Read in the person's own transaction, under row-level security. */
 export async function whatReaderSees(tx: Tx): Promise<ReaderSees> {
@@ -83,6 +111,7 @@ export async function whatReaderSees(tx: Tx): Promise<ReaderSees> {
     sponsors: ids(sponsors),
     investments: ids(investments),
     opportunities: ids(opportunities),
+    hiddenCompanies: await companiesPastWalls(tx),
     clientIds: clients.map((c) => c.id),
   };
 }

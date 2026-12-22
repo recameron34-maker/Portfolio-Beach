@@ -16,10 +16,12 @@ const cf = schema.cashFlow;
 const val = schema.valuation;
 const ps = schema.positionStatement;
 const qp = schema.quarterlyPerformance;
+const cn = schema.capitalNotice;
 
 /**
  * Every investment and every fund account by its id, as a file names it. The position that
- * carries the value of a commitment is named as the commitment it belongs to.
+ * carries the value of a commitment is named as the commitment it belongs to. The sponsor is
+ * joined for its wall: what is held with a sponsor is shown only with it, as on every page.
  */
 const PLACE = sql`(
   select i.id, i.investment_number as number, case when k.id is null then c.name end as company,
@@ -27,6 +29,7 @@ const PLACE = sql`(
     from core.investment i
     join core.portfolio_company c on c.id = i.portfolio_company_id
     join core.vehicle v on v.id = i.vehicle_id
+    join core.sponsor s on s.id = i.sponsor_id
     left join core.sponsor_fund f on f.id = i.sponsor_fund_id
     left join core.commitment k on k.position_id = i.id
     left join core.client cl on cl.id = k.client_id
@@ -35,6 +38,7 @@ const PLACE = sql`(
     from core.commitment k
     join core.vehicle v on v.id = k.vehicle_id
     join core.sponsor_fund f on f.id = k.sponsor_fund_id
+    join core.sponsor s on s.id = f.sponsor_id
     left join core.investment i on i.id = k.position_id
     left join core.client cl on cl.id = k.client_id
 ) as place`;
@@ -205,5 +209,34 @@ export const FIGURE_RECORDS = {
         values,
       }),
     );
+  },
+
+  notice: async (tx, ask) => {
+    const list = ask({ sort: sortBy(cn.dueDate), id: cn.id, names: NAMES });
+    const rows = await tx
+      .select({
+        id: cn.id,
+        sort: list.sort,
+        updatedAt: cn.updatedAt,
+        fromDocument: sql<boolean>`${cn.sourceDocumentId} is not null`,
+        ...AT,
+        noticeType: cn.noticeType,
+        issueDate: cn.issueDate,
+        dueDate: cn.dueDate,
+        amount: cn.amount,
+        currency: cn.currency,
+      })
+      .from(cn)
+      .innerJoin(PLACE, isAt(cn))
+      .where(list.where)
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(({ id, sort, updatedAt, fromDocument, ...values }) => ({
+      id,
+      sort,
+      updatedAt,
+      ...(fromDocument ? { source: 'Read from a document' } : {}),
+      values,
+    }));
   },
 } satisfies Partial<Record<BookKind, RecordsOf>>;

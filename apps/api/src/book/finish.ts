@@ -1,5 +1,6 @@
 import type { BookEffect, BookFinding, BookKind, BookParty } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { plural } from '../common/format.js';
 import { partsOf } from './flows.js';
@@ -15,7 +16,16 @@ import {
   positionOf,
   rowWords,
 } from './model.js';
-import type { DraftRow, Entity, Holder, Party, PlannedRow, Position, Text } from './model.js';
+import type {
+  DraftRow,
+  Entity,
+  Holder,
+  Party,
+  PlannedRow,
+  Position,
+  Text,
+  Walled,
+} from './model.js';
 import type { Plan } from './plan.js';
 import { readsAll } from './record.js';
 import { titleOf } from './titles.js';
@@ -276,7 +286,7 @@ function completeNew(plan: Plan, rows: readonly DraftRow[], counts: Counts): voi
   for (const row of rows) if (!hasError(row) && !counts(row)) lay(row, true);
   // Funds before positions: a position takes its fund's sponsor.
   for (const [entity, row] of by) {
-    if (entity.kind === 'vehicle') vehicleNeeds(entity, row);
+    if (entity.kind === 'vehicle') vehicleNeeds(rows, entity, row);
     if (entity.kind === 'sponsor') sponsorNeeds(entity, row);
     if (entity.kind === 'fund') fundNeeds(plan, rows, entity, row);
     if (entity.kind === 'deal') entity.facts.dealType ??= CO_INVESTMENT;
@@ -296,14 +306,26 @@ function pointTo(entity: Entity, field: string, party: Party | null): void {
 const fieldOr = (row: DraftRow, field: string, name: string): string =>
   bookField(row.kind, field) === undefined ? name : field;
 
-function vehicleNeeds(vehicle: Party, row: DraftRow): void {
+/** The type nobody gives: a program of fund commitments while no row shows the vehicle holding a company itself. */
+function vehicleNeeds(rows: readonly DraftRow[], vehicle: Party, row: DraftRow): void {
   if ((vehicle.facts.vehicleType ?? null) !== null) return;
-  vehicle.facts.vehicleType = 'vehicle_type.co_invest';
+  const program =
+    row.subject?.kind === 'commitment' &&
+    !rows.some(
+      (other) =>
+        !hasError(other) &&
+        other.subject?.kind === 'investment' &&
+        other.subject.vehicle === vehicle,
+    );
+  vehicle.facts.vehicleType = program ? 'vehicle_type.primary_program' : 'vehicle_type.co_invest';
+  const as = program
+    ? 'a primary program, because what it holds is a commitment to a fund'
+    : 'a co-investment vehicle';
   finding(
     row,
     'warning',
     'vehicle_type_assumed',
-    `No type is given for the vehicle ${vehicle.name}: it is opened as a co-investment vehicle. Change it in the vehicle's form if it is another.`,
+    `No type is given for the vehicle ${vehicle.name}: it is opened as ${as}. Change it in the vehicle's form if it is another.`,
     fieldOr(row, 'vehicleType', 'vehicle'),
   );
 }
@@ -328,19 +350,27 @@ function fundNeeds(plan: Plan, rows: readonly DraftRow[], fund: Party, row: Draf
   fund.sponsor = notStated(plan, row, fund.name);
 }
 
+/** The word itself, or a place in a series at the end: "Example Growth Partners III, L.P." */
+const FUND_NAME = /\bfunds?\b|\s(?:[ivx]+|\d{1,2})(?:,? ?l\.?p\.?)?$/i;
+
 function positionNeeds(plan: Plan, position: Position, row: DraftRow): void {
   position.sponsor ??= position.fund?.sponsor ?? null;
   position.sponsor ??= notStated(plan, row, holderName(position));
   if ((position.facts.dealType ?? null) !== null) return;
   const type = dealTypeIn(position.vehicle.facts.vehicleType ?? null);
   position.facts.dealType = type;
-  const label =
-    plan.input.record.lists.get('deal_type')?.find((t) => t.code === type)?.label ?? type;
+  const label = (code: string): string =>
+    plan.input.record.lists.get('deal_type')?.find((t) => t.code === code)?.label ?? code;
+  const { name } = position.company;
+  const hint =
+    position.fund === null && FUND_NAME.test(name)
+      ? ` ${name} reads like the name of a fund: if this is a commitment to one, give ${label(FUND_COMMITMENT_DEAL_TYPE)} as its deal type.`
+      : '';
   finding(
     row,
     'warning',
     'deal_type_assumed',
-    `No deal type is given: ${label} is used, from the type of the vehicle.`,
+    `No deal type is given: ${label(type)} is used, from the type of the vehicle.${hint}`,
     'dealType',
   );
 }
@@ -386,28 +416,41 @@ function currencyTaken(plan: Plan, rows: readonly DraftRow[]): BookFinding[] {
   ];
 }
 
-/** The records behind walls a row is about: whoever may not read one of them is never shown the row. */
+/**
+ * The records behind walls a row is about: whoever may not read one of them is never shown the
+ * row. One that the file opens has no wall yet: the row keeps it once it is taken in (write.ts),
+ * for a wall that is put up later.
+ */
 function gatherWalls(plan: Plan, row: DraftRow): void {
+  const keep = (record: { id: string; onRecord: boolean }, what: Walled): void => {
+    (record.onRecord ? row.about : row.aboutNew).set(record.id, what);
+  };
   const sponsor = (party: Party | null): void => {
-    if (party?.onRecord === true) row.about.set(party.id, 'sponsor');
+    if (party !== null) keep(party, 'sponsor');
   };
   const position = (at: Position | null): void => {
     if (at === null) return;
-    if (at.onRecord) row.about.set(at.id, 'investment');
+    keep(at, 'investment');
     sponsor(at.sponsor);
   };
   const about = (entity: Entity): void => {
-    if (isHolder(entity)) position(positionOf(entity));
-    else if (entity.kind === 'sponsor') sponsor(entity);
+    if (entity.kind === 'investment') position(entity);
+    else if (entity.kind === 'commitment') {
+      // A new pooled commitment gets the position that carries its value in the same step.
+      position(entity.onRecord ? entity.position : plan.positions.positionFor(entity));
+      sponsor(entity.fund.sponsor);
+    } else if (entity.kind === 'sponsor') sponsor(entity);
     else if (entity.kind === 'company') plan.parties.behindWalls(entity).forEach(position);
-    else if (entity.kind === 'contact') sponsor(entity.sponsor);
+    else if (entity.kind === 'fund' || entity.kind === 'contact') sponsor(entity.sponsor);
     else if (entity.kind === 'deal') {
       sponsor(entity.sponsor);
-      if (entity.onRecord) row.about.set(entity.id, 'opportunity');
+      keep(entity, 'opportunity');
     }
   };
   row.holders.forEach(about);
   if (row.subject !== null) about(row.subject);
+  for (const party of row.named.values()) about(party);
+  row.mentions.forEach(about);
   for (const write of row.writes) {
     if (write.what === 'fact') {
       about(write.entity);

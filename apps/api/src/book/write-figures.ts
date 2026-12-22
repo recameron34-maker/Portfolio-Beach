@@ -5,6 +5,7 @@ import { lockStatedValues } from './stated-value.js';
 import type { StatedValue } from './stated-value.js';
 import { AS_STATED } from './stated.js';
 import type { ApprovedRow, Work } from './work.js';
+import { afterwards } from './write-positions.js';
 
 /* The figures of the positions, written once their positions are on record (work.ts). */
 
@@ -30,11 +31,12 @@ export async function writeValues(work: Work): Promise<void> {
     }
   const stated = [...values.values()].map(({ write, row }): StatedValue => {
     const position = positionOf(write.holder);
-    if (position?.number === null || position === null)
+    const number = position === null ? null : afterwards(work, position, 'investmentNumber');
+    if (position === null || number === null)
       throw new Error('a value was stated for something that carries none');
     return {
       investmentId: position.id,
-      investmentNumber: position.number,
+      investmentNumber: number,
       asOf: write.asOf,
       value: write.value,
       method: write.method ?? AS_STATED,

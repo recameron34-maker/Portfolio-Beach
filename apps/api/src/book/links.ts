@@ -3,8 +3,9 @@ import type { BookLink, BookNameChoice, BookParty } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
 import { NameBook } from './names.js';
 import type { NearName } from './names.js';
-import { NOT_STATED, entityName, finding, rowWords } from './model.js';
+import { NOT_STATED, entityName, finding, isNotStated, mention, rowWords } from './model.js';
 import type { DraftRow, Entity, Party, PartyKind, Position } from './model.js';
+import { isWalled } from './record.js';
 import type { OnRecord, ReaderSees } from './record.js';
 
 /*
@@ -30,8 +31,6 @@ export function newParty(kind: PartyKind, name: string, facts: Party['facts'] = 
   };
 }
 
-const isNotStated = (name: string): boolean => normalizeName(name) === normalizeName(NOT_STATED);
-
 export class PartyLinks {
   private readonly names: Record<PartyKind, NameBook<Party>>;
   private readonly choices = new Map<string, BookNameChoice>();
@@ -42,8 +41,6 @@ export class PartyLinks {
   private readonly firstUse = new Map<Party, DraftRow>();
   /** What a near name was answered with, so every row that uses it is told once each and searched for once. */
   private readonly nearNames = new Map<string, NearName<Party>[]>();
-  /** Companies whose every position is past the reader's walls: never named to them. */
-  private readonly hiddenCompanies = new Set<string>();
   /** The positions of a company that is held behind walls alone: a row that names it is about them. */
   private readonly walledCompanies = new Map<Party, Position[]>();
   private notStated: Party | null = null;
@@ -77,17 +74,13 @@ export class PartyLinks {
     for (const { party, name } of record.otherNames)
       if (!party.standsForFund) this.names[party.kind].add(party, name);
     for (const choice of choices) this.choices.set(choiceKey(choice.party, choice.name), choice);
-    const seen = new Set<string>();
     const open = new Set<Party>();
     for (const position of record.positions) {
-      const { company, sponsor } = position;
-      if (sees.investments.has(position.id)) seen.add(company.id);
-      else this.hiddenCompanies.add(company.id);
-      if (record.walled.has(position.id) || (sponsor !== null && record.walled.has(sponsor.id)))
+      const { company } = position;
+      if (isWalled(record, position))
         this.walledCompanies.set(company, [...(this.walledCompanies.get(company) ?? []), position]);
       else open.add(company);
     }
-    for (const id of seen) this.hiddenCompanies.delete(id);
     for (const company of open) this.walledCompanies.delete(company);
   }
 
@@ -106,12 +99,12 @@ export class PartyLinks {
     return this.byId.get(id);
   }
 
-  /** Whether this record may be named to the reader. */
+  /** Whether this record may be named to the reader: a fund only with its sponsor, whose name it carries. */
   mayName(party: Party): boolean {
+    if (party.sponsor !== null) return this.mayName(party.sponsor);
     if (!party.onRecord) return true;
     if (party.kind === 'sponsor') return this.sees.sponsors.has(party.id);
-    if (party.kind === 'company') return !this.hiddenCompanies.has(party.id);
-    return true;
+    return party.kind !== 'company' || !this.sees.hiddenCompanies.has(party.id);
   }
 
   /** The records that go by exactly this name. */
@@ -138,7 +131,6 @@ export class PartyLinks {
    * A new one is opened under this name and listed on the row.
    */
   link(row: DraftRow, kind: PartyKind, field: string, name: string): Party | null {
-    if (kind === 'sponsor' && isNotStated(name)) return null;
     const exact = this.names[kind].exact(name);
     const only = exact.length === 1 ? exact[0] : undefined;
     if (only !== undefined) return this.use(row, only, name);
@@ -175,7 +167,7 @@ export class PartyLinks {
       );
       return null;
     }
-    const inFile = near.find(({ record }) => !record.onRecord)?.record;
+    const inFile = near.find(({ record }) => !record.onRecord && this.mayName(record))?.record;
     if (inFile !== undefined) this.closeInFile(row, kind, field, name, inFile);
     return this.open(row, kind, name);
   }
@@ -239,6 +231,7 @@ export class PartyLinks {
       recordName: null,
       candidates: candidates.slice(0, 8).map((c) => ({ id: c.id, name: c.name })),
     });
+    mention(row, ...candidates);
     const names = listNames(candidates.map((c) => c.name));
     const same = this.names[kind].exact(name).length > 1;
     finding(
@@ -262,6 +255,7 @@ export class PartyLinks {
     other: Party,
   ): void {
     const first = this.firstUse.get(other);
+    mention(row, other);
     finding(
       row,
       'warning',

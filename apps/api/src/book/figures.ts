@@ -261,18 +261,14 @@ export function loadFigures(
               issueDate: n.issueDate,
               dueDate: n.dueDate,
               amount: n.amount,
+              state: n.state,
+              inParts: sql<boolean>`${n.split} <> '{}'::jsonb`,
             })
             .from(n)
             .where(noticesOf)
             .orderBy(asc(n.issueDate), asc(n.id)),
           (r) => r.commitmentId ?? r.investmentId,
-          ({ id, noticeType, issueDate, dueDate, amount }) => ({
-            id,
-            noticeType,
-            issueDate,
-            dueDate,
-            amount,
-          }),
+          ({ investmentId: _investment, commitmentId: _commitment, ...on }) => on,
         );
       return figures;
     },

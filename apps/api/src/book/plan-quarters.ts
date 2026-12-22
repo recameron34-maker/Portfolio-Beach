@@ -8,7 +8,7 @@ import { APPROVED, QUARTERLY_FIGURE_KEYS } from '../intake/promote.js';
 import { dealTypeIn } from './finish.js';
 import { linkFigure, meantBy } from './holders.js';
 import { listNames } from './links.js';
-import { NAMING, factNow, finding, holderName } from './model.js';
+import { NAMING, factNow, finding, holderName, mention } from './model.js';
 import type { DraftRow, Facts, Position, QuarterOnRecord, Text } from './model.js';
 import { sameRecord } from './plan-stated.js';
 import type { KindPlanner, Plan } from './plan.js';
@@ -83,13 +83,15 @@ function linkCompany(plan: Plan, row: DraftRow, at: Text): void {
   const keep = held.filter(keepsQuarters);
   const loans = held.filter((position) => !keep.includes(position));
   if (loans.length > 0 && keep.length === 0) return isLoan(row, loans);
-  if (loans.length > 0)
+  if (loans.length > 0) {
+    mention(row, ...loans);
     finding(
       row,
       'note',
       'loan_left_out',
       `${listNames(loans.map((p) => p.vehicle.name))} holds ${company.name} as a loan, and a loan keeps its own quarters: this one is not recorded there.`,
     );
+  }
   // The form of a quarter is about the one investment it stands on, whoever else holds the company.
   const from = plan.heldFigure(row);
   const own = keep.filter((position) => position === from);
@@ -107,6 +109,7 @@ const keepsQuarters = (position: Position): boolean =>
   );
 
 function isLoan(row: DraftRow, loans: readonly Position[]): void {
+  mention(row, ...loans);
   finding(
     row,
     'error',

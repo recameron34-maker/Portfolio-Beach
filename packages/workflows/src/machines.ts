@@ -168,6 +168,15 @@ export const statedValueMachine: Machine<StatedValueState, StatedValueCommand> =
 export type StagingState = 'new' | 'validated' | 'flagged' | 'approved' | 'rejected' | 'promoted';
 export type StagingCommand = 'validate' | 'flag' | 'revalidate' | 'reject' | 'approve' | 'promote';
 
+/**
+ * A flagged row reads well once it is put right itself; a row of the book also once it is compared
+ * again and the record has what the row lacked (decision 0041).
+ */
+const rowIsSettled: Check = (ctx) =>
+  ctx.record.edited === true || ctx.record.comparedAgain === true
+    ? null
+    : 'a flagged row must be edited before revalidation';
+
 export const stagingMachine: Machine<StagingState, StagingCommand> = {
   name: 'staging',
   states: ['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted'],
@@ -182,7 +191,7 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       to: 'validated',
       command: 'revalidate',
       roles: ['operations'],
-      precondition: flag('edited', true, 'a flagged row must be edited before revalidation'),
+      precondition: rowIsSettled,
     },
     {
       from: 'flagged',
@@ -233,6 +242,16 @@ export type CapitalNoticeCommand =
   | 'confirmFunding'
   | 'reconcile';
 
+/**
+ * What a notice says is read from its document. One from the team's own file or a form names no
+ * document: it was read in the row a person approved (decision 0041, D6), which only the approval
+ * itself says of the notice it opens.
+ */
+const noticeIsRead: Check = (ctx) =>
+  ctx.record.documentIndexed === true || ctx.record.rowApproved === true
+    ? null
+    : 'the notice document must be indexed first';
+
 export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeCommand> = {
   name: 'capital_notice',
   states: [
@@ -261,7 +280,7 @@ export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeComm
       to: 'Extracted',
       command: 'extract',
       roles: ['service'],
-      precondition: flag('documentIndexed', true, 'the notice document must be indexed first'),
+      precondition: noticeIsRead,
     },
     {
       from: 'Extracted',

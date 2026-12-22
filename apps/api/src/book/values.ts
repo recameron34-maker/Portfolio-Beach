@@ -3,6 +3,7 @@ import { D, isCalendarDate } from '@pb/calc';
 import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField, normalizeName } from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
+import { isNotStated } from './model.js';
 
 /*
  * Every value is checked once more before it is compared or written, whether a file's reader or a
@@ -15,9 +16,15 @@ const MAX_NAME = 300;
 /** numeric(20,2) holds eighteen digits before the point. */
 const AMOUNT = /^-?\d{1,18}(?:\.\d{1,2})?$/;
 const NUMBER = /^-?\d{1,18}(?:\.\d{1,30})?$/;
-/** Characters no keyboard types into a field: they come from a damaged file. Line breaks and tabs stay. */
+/**
+ * Characters no keyboard types into a field, and half a character (what a text cut in the middle
+ * of one ends with): they come from a damaged file. Line breaks and tabs stay.
+ */
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ud800-\udfff]/u;
+/** Those of them that no text of the database takes at all. */
+// eslint-disable-next-line no-control-regex
+const UNKEPT = /[\u0000\ud800-\udfff]/gu;
 const FIRST_YEAR = 1980;
 const LAST_YEAR = 2100;
 const FIRST_DAY = '1950-01-01';
@@ -101,6 +108,19 @@ const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
   }
 };
 
+const marked = (given: unknown): unknown => {
+  if (typeof given === 'string') return given.replace(UNKEPT, '\ufffd');
+  if (Array.isArray(given)) return given.map(marked);
+  if (typeof given !== 'object' || given === null) return given;
+  return Object.fromEntries(Object.entries(given).map(([key, held]) => [key, marked(held)]));
+};
+
+/**
+ * What is said beside the values (a sheet's name, a heading, a reason) with the usual mark in the
+ * place of what no database keeps, so one odd character never costs a whole file.
+ */
+export const legible = <T>(given: T): T => marked(given) as T;
+
 export interface CheckedValues {
   /** Every field of the kind, null where nothing is given or what is given cannot be kept. */
   values: BookValues;
@@ -131,7 +151,7 @@ export function checkValues(
   for (const field of BOOK_KIND_SPECS[kind].fields) {
     const text = given[field.key]?.trim() ?? '';
     values[field.key] = null;
-    if (text === '') continue;
+    if (text === '' || (field.key === 'sponsor' && isNotStated(text))) continue;
     const checked: Checked = CONTROL.test(text)
       ? { problem: 'It holds characters that cannot be read. Type it again' }
       : checkOf(field, text, lists);

@@ -36,7 +36,7 @@ const COMMITMENT: To<typeof schema.commitment> = {
 const isHeld = (exitDate: Text, today: string): boolean => exitDate === null || exitDate > today;
 
 /** What a record holds once this approval is written. */
-const afterwards = (work: Work, entity: Entity, field: string): Text => {
+export const afterwards = (work: Work, entity: Entity, field: string): Text => {
   const fact = work.changed.get(entity)?.find(({ write }) => write.field === field);
   return fact === undefined ? (entity.facts[field] ?? null) : fact.write.after;
 };

@@ -7,12 +7,13 @@ import {
   bookRecordQuery,
   bookUploadBody,
 } from '@pb/contracts';
-import type { BookFile, BookReading, BookRecordList } from '@pb/contracts';
+import type { BookFile, BookReading, BookRecordList, BookUploadBody } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ProblemError } from '../common/problem.js';
 import { parseOrProblem } from '../common/validate.js';
 import { BookService } from './book.service.js';
+import { legible } from './values.js';
 
 /**
  * The book (docs/04 M2, decision 0041): the team's own files and forms, read, staged, approved and
@@ -22,6 +23,13 @@ import { BookService } from './book.service.js';
 export class BookController {
   constructor(private readonly service: BookService) {}
 
+  /** The upload limit is config, so the body schema is built with it here (decision 0010). */
+  private uploadOf(body: unknown): BookUploadBody {
+    const schema = bookUploadBody(this.service.maxFileBase64Chars());
+    const { contentBase64, ...said } = parseOrProblem(schema, body, 'file');
+    return { ...legible(said), contentBase64 };
+  }
+
   @Post('readings')
   @Roles('operations', 'deal_team')
   @HttpCode(200)
@@ -30,9 +38,7 @@ export class BookController {
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<BookReading> {
-    // The upload limit is config, so the body schema is built with it here (decision 0010).
-    const upload = parseOrProblem(bookUploadBody(this.service.maxFileBase64Chars()), body, 'file');
-    return this.service.reading(principal, req.id ?? 'unknown', upload);
+    return this.service.reading(principal, req.id ?? 'unknown', this.uploadOf(body));
   }
 
   @Post('files')
@@ -43,8 +49,7 @@ export class BookController {
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<BookFile> {
-    const upload = parseOrProblem(bookUploadBody(this.service.maxFileBase64Chars()), body, 'file');
-    return this.service.take(principal, req.id ?? 'unknown', upload);
+    return this.service.take(principal, req.id ?? 'unknown', this.uploadOf(body));
   }
 
   @Get('files/:id')
@@ -66,7 +71,7 @@ export class BookController {
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<BookFile> {
-    const command = parseOrProblem(bookCommandBody, body, 'command');
+    const command = legible(parseOrProblem(bookCommandBody, body, 'command'));
     return this.service.command(principal, req.id ?? 'unknown', id, command);
   }
 
@@ -78,8 +83,9 @@ export class BookController {
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<BookFile> {
-    const entry = parseOrProblem(bookEntryBody, body, 'body');
-    return this.service.entry(principal, req.id ?? 'unknown', entry);
+    // The values are checked one by one, so what cannot be read is said beside its own field.
+    const { values, ...said } = parseOrProblem(bookEntryBody, body, 'body');
+    return this.service.entry(principal, req.id ?? 'unknown', { ...legible(said), values });
   }
 
   @Get('records/:kind')
@@ -93,7 +99,7 @@ export class BookController {
     const known = bookKind.safeParse(kind);
     if (!known.success)
       throw new ProblemError(404, 'not-found', 'There are no records of this kind');
-    const page = parseOrProblem(bookRecordQuery, query, 'query');
+    const page = legible(parseOrProblem(bookRecordQuery, query, 'query'));
     return this.service.records(principal, req.id ?? 'unknown', known.data, page);
   }
 }

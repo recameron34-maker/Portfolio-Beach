@@ -6,6 +6,7 @@ import type {
   BookLink,
   BookValues,
 } from '@pb/contracts';
+import { bookField, normalizeName } from '@pb/validation';
 
 /*
  * The book as the staging works on it (decision 0041): what is on record, with what the rows of a
@@ -27,8 +28,12 @@ export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
 /** The fields that say where a figure belongs. */
 export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
 
-/** The sponsor a position or a fund is kept under when nobody has said who manages it. */
+/** The sponsor a position or a fund is kept under when nobody has said who manages it: a gap, not a name. */
 export const NOT_STATED = 'Not stated';
+export const isNotStated = (name: string): boolean =>
+  normalizeName(name) === normalizeName(NOT_STATED);
+export const namedSponsor = (name: Text): Text =>
+  name !== null && isNotStated(name) ? null : name;
 
 /** Facts by the field keys of the kind that holds them (packages/validation/src/book/kinds.ts). */
 export type Facts = Record<string, Text>;
@@ -180,11 +185,15 @@ export interface QuarterWrite {
 export interface NoticeWrite {
   what: 'notice';
   holder: Holder;
-  vehicle: Party;
   noticeType: string;
   issueDate: string;
   dueDate: string;
+  /** Without a sign: the type says which way the money goes. */
   amount: string;
+  /** The notice on record its form puts right. */
+  corrects: NoticeOnRecord | null;
+  /** Where it stood, when the form moves it. */
+  movedFrom: Holder | null;
 }
 
 export type Write =
@@ -235,6 +244,10 @@ export interface NoticeOnRecord {
   issueDate: string;
   dueDate: string;
   amount: string;
+  /** How far its workflow has taken it (docs/18 section 3). */
+  state: string;
+  /** Its amount is split into parts, which add up to it. */
+  inParts: boolean;
 }
 
 /* ---- A row on its way ---- */
@@ -274,13 +287,27 @@ export interface DraftRow {
   /** The figure on record it is about: the one its form changes, or the one it says again. */
   figure: Text;
   readonly changes: DraftChange[];
+  /** The change that shows each fact the row changes, by record and field: a later row may take it back. */
+  readonly shown: Map<string, DraftChange>;
   readonly writes: Write[];
   /** New records the row names: taking it in opens the ones not open yet. */
   readonly opens: Set<Entity>;
   /** New records the row needs and cannot open itself: another row of the file does. */
   readonly needs: Set<Entity>;
-  /** The records behind information walls the row is about (stg.intake_row payload.about). */
-  readonly about: Map<string, 'investment' | 'sponsor' | 'opportunity'>;
+  /** Other records its questions and notes name: whoever reads the row reads their names. */
+  readonly mentions: Set<Entity>;
+  /** The records that may stand behind a wall and that the row is about (stg.intake_row payload.about). */
+  readonly about: Map<string, Walled>;
+  /** Those that are not on record yet: the row is about them once it is taken in. */
+  readonly aboutNew: Map<string, Walled>;
+}
+
+/** What a wall is put around (core.walled_record). */
+export type Walled = 'investment' | 'sponsor' | 'opportunity';
+
+/** Said beside a question that names records: the row is about them too, so their walls are the row's (SEC-5.3). */
+export function mention(row: DraftRow, ...records: Entity[]): void {
+  for (const record of records) row.mentions.add(record);
 }
 
 /** A row compared with the record: what taking it in would do. */
@@ -387,6 +414,10 @@ export function finding(
 
 export const hasError = (row: DraftRow): boolean =>
   row.findings.some((f) => f.severity === 'error');
+
+/** What a field of the row is called on its form. */
+export const labelOf = (row: DraftRow, field: string): string =>
+  bookField(row.kind, field)?.label ?? field;
 
 /** "Row 14", or "Row 14 of Holdings" when it is on another sheet. */
 export const rowWords = (row: DraftRow, from: DraftRow): string =>

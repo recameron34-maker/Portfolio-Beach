@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
-import { finding } from './model.js';
+import { joinList } from '../common/format.js';
+import { finding, labelOf, mention } from './model.js';
 import type {
   ClientCommitment,
   Contact,
@@ -51,8 +52,16 @@ const opened = <T extends Entity>(
 export function facts(plan: Plan, row: DraftRow, entity: Entity, fields: readonly string[]): void {
   for (const field of fields) {
     if (!plan.speaks(row, field)) continue;
-    if ((row.values[field] ?? null) === null && NEVER_EMPTY.has(field)) continue;
-    plan.fact(row, entity, field);
+    if ((row.values[field] ?? null) !== null || !NEVER_EMPTY.has(field))
+      plan.fact(row, entity, field);
+    else if (entity.onRecord)
+      finding(
+        row,
+        'note',
+        'never_empty',
+        `${labelOf(row, field)} is never empty, so the one on record is kept. Give another to change it.`,
+        field,
+      );
   }
 }
 
@@ -115,17 +124,34 @@ function renamed(plan: Plan, row: DraftRow, kind: PartyKind): Party | null {
 
 /** The names a company form lists beside its own: each one not kept yet is kept. None is taken away. */
 function otherNames(plan: Plan, row: DraftRow, company: Party): void {
-  for (const name of (row.values.alsoKnownAs ?? '').split(';').map((part) => part.trim())) {
+  const listed = (row.values.alsoKnownAs ?? '').split(';').map((part) => part.trim());
+  if (row.recordId !== null && row.given.has('alsoKnownAs')) {
+    const said = new Set(listed.map(normalizeName));
+    const left = plan.input.record.otherNames
+      .filter(({ party, name }) => party === company && !said.has(normalizeName(name)))
+      .map(({ name }) => `"${name}"`);
+    if (left.length > 0)
+      finding(
+        row,
+        'note',
+        'names_kept',
+        `${company.name} is still found by ${joinList(left)}: a name it goes by is not taken away.`,
+        'alsoKnownAs',
+      );
+  }
+  for (const name of listed) {
     if (normalizeName(name) === '') continue;
     const owners = plan.parties.exact('company', name);
     if (owners.includes(company)) continue;
     const other = owners[0];
     if (other !== undefined) {
+      const mayName = plan.parties.mayName(other);
+      if (mayName) mention(row, other);
       finding(
         row,
         'error',
         'name_taken',
-        `"${name}" is the name of ${plan.parties.mayName(other) ? other.name : 'another company'}, so it cannot be another name of ${company.name}.`,
+        `"${name}" is the name of ${mayName ? other.name : 'another company'}, so it cannot be another name of ${company.name}.`,
         'alsoKnownAs',
       );
       continue;
@@ -147,24 +173,27 @@ export function fundSponsor(
   fund: Party,
   sponsor: Party,
   mayMove: boolean,
-): void {
+): boolean {
+  const named = plan.sponsorOf(fund);
+  const inAnotherRow = (other: Party): false => {
+    mention(row, other);
+    finding(
+      row,
+      'error',
+      'fund_of_another',
+      `${fund.name} is a fund of ${other.name} in another row of the file, and of ${sponsor.name} here. Correct one of the two.`,
+      'sponsor',
+    );
+    return false;
+  };
   if (!fund.onRecord) {
     fund.sponsor ??= sponsor;
     plan.fact(row, fund, 'sponsor', { after: fund.sponsor.name, points: fund.sponsor, firm: true });
-    if (fund.sponsor !== sponsor)
-      finding(
-        row,
-        'error',
-        'fund_of_another',
-        `${fund.name} is a fund of ${fund.sponsor.name} in another row of the file, and of ${sponsor.name} here. Correct one of the two.`,
-        'sponsor',
-      );
-    return;
+    return fund.sponsor === sponsor || inAnotherRow(fund.sponsor);
   }
   const held = fund.sponsor;
-  if (held === null || held === sponsor) return;
-  // The sponsor on record is named to the reader below, so the row is about it too (SEC-5.3).
-  row.about.set(held.id, 'sponsor');
+  if (held === null || held === sponsor) return true;
+  mention(row, held);
   if (!mayMove && held !== plan.parties.sponsorNotStated()) {
     finding(
       row,
@@ -173,12 +202,14 @@ export function fundSponsor(
       `${fund.name} is on record as a fund of ${held.name}, not ${sponsor.name}. If the record is wrong, change it in the fund's own form first.`,
       'sponsor',
     );
-    return;
+    return false;
   }
+  if (named !== null && named !== held && named !== sponsor) return inAnotherRow(named);
   plan.fact(row, fund, 'sponsor', { after: sponsor.name, points: sponsor });
   for (const position of plan.input.record.positions)
     if (position.fund === fund && position.sponsor === held)
       plan.fact(row, position, 'sponsor', { after: sponsor.name, points: sponsor });
+  return true;
 }
 
 function linkClientCommitment(plan: Plan, row: DraftRow): void {
@@ -278,11 +309,13 @@ function linkContact(plan: Plan, row: DraftRow): void {
     return;
   }
   if (found !== undefined && found.sponsor !== sponsor) {
+    const mayName = plan.parties.mayName(found.sponsor);
+    if (mayName) mention(row, found.sponsor);
     finding(
       row,
       'error',
       'contact_of_another',
-      plan.parties.mayName(found.sponsor)
+      mayName
         ? `The person with this email address is on record at ${found.sponsor.name}. A person who moves is added with a new address.`
         : 'This email address cannot be used here.',
       'email',
@@ -291,6 +324,7 @@ function linkContact(plan: Plan, row: DraftRow): void {
   }
   const again = plan.newPairs.get(email);
   if (again?.kind === 'contact' && again.sponsor !== sponsor) {
+    mention(row, again.sponsor);
     finding(
       row,
       'error',
@@ -320,16 +354,14 @@ function linkDeal(plan: Plan, row: DraftRow): void {
   const name = row.values.name ?? null;
   if (sponsor === null || name === null || ((row.values.fund ?? null) !== null && fund === null))
     return;
-  if (fund !== null) {
-    fundSponsor(plan, row, fund, sponsor, false);
-    if (fund.sponsor !== sponsor) return;
-  }
+  if (fund !== null && !fundSponsor(plan, row, fund, sponsor, false)) return;
   const key = `${sponsor.id}|${normalizeName(name)}`;
   const all = plan.input.record.deals;
   const byName = all.filter(
     (d) => d.sponsor === sponsor && normalizeName(d.facts.name ?? '') === normalizeName(name),
   );
   if (row.recordId === null && byName.length > 1) {
+    mention(row, ...byName);
     finding(
       row,
       'error',
@@ -371,7 +403,8 @@ function linkDeal(plan: Plan, row: DraftRow): void {
     'targetCommitment',
     'source',
   ]);
-  if (fund !== null) plan.fact(row, deal, 'fund', { after: fund.name, points: fund });
+  if (fund !== null || (deal.onRecord && plan.speaks(row, 'fund')))
+    plan.fact(row, deal, 'fund', { after: fund?.name ?? null, points: fund });
   if (!deal.onRecord) {
     if ((row.values.receivedDate ?? null) === null)
       finding(

@@ -102,8 +102,10 @@ describe('the names of one kind of record', () => {
     };
     const written = Array.from({ length: 3000 }, (_, i) => `Trial ${word(i * 977)} ${word(i)}`);
     written.forEach((name, i) => names.add({ id: String(i) }, name));
-    const started = performance.now();
+    // The time spent on it, in microseconds: how busy the machine is with other things does not count.
+    const before = process.cpuUsage();
     for (const name of written) names.near(name);
-    expect(performance.now() - started).toBeLessThan(6000);
+    const { user, system } = process.cpuUsage(before);
+    expect(user + system).toBeLessThan(6_000_000);
   });
 });

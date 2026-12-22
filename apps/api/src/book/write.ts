@@ -1,9 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
+import { aboutOf } from './staged.js';
 import { writeStatements } from './statement.js';
 import { writeValues } from './write-figures.js';
 import { writeFlows } from './write-flows.js';
+import { writeNotices } from './write-notices.js';
 import { writeParties, writeRelations } from './write-parties.js';
 import { writePositions } from './write-positions.js';
 import { refreshAfterQuarters, writeQuarters } from './write-quarters.js';
@@ -26,6 +28,7 @@ export async function writeApproved(approval: Approval): Promise<void> {
       await writeStatements(work);
       await writeFlows(work);
       await writeQuarters(work);
+      await writeNotices(work);
     },
     // A client opened here is one the step may write about.
     work.newOf('client').map(({ entity }) => entity.id),
@@ -36,20 +39,32 @@ export async function writeApproved(approval: Approval): Promise<void> {
   await work.asSystem(() => claimRows(work));
 }
 
-/** The staged rows as promoted, each with the record it became; one that another command took meanwhile stops them all. */
+/**
+ * The staged rows as promoted, each with the record it became. A row is about what it opened from
+ * now on, so a wall that is put up around it later stands around the row as well. One that another
+ * command took meanwhile stops them all.
+ */
 async function claimRows(work: Work): Promise<void> {
   const { tx, rows, principal, reason, at } = work.approval;
+  const written = new Set(work.events.map((event) => event.entityId));
   const claimed = await updateEach(
     tx,
     (list) => sql`
       update stg.intake_row r
          set status = 'promoted', decision = ${reason}, reviewer_id = ${principal.userId}::uuid,
              decided_at = ${at.toISOString()}::timestamptz, promoted_at = ${at.toISOString()}::timestamptz,
-             target_id = x.target
-        from jsonb_to_recordset(${list}) as x(id uuid, target uuid)
+             target_id = x.target, payload = jsonb_set(r.payload, '{about}', x.about)
+        from jsonb_to_recordset(${list}) as x(id uuid, target uuid, about jsonb)
        where r.id = x.id and r.status = 'validated'
       returning r.id`,
-    rows.map((row) => ({ id: row.stagedId, target: work.targetOf(row) })),
+    rows.map((row) => {
+      const opened = [...row.aboutNew].filter(([id]) => written.has(id));
+      return {
+        id: row.stagedId,
+        target: work.targetOf(row),
+        about: aboutOf([...row.about, ...opened]),
+      };
+    }),
   );
   if (claimed !== rows.length)
     throw new ProblemError(

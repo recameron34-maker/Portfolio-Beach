@@ -644,6 +644,41 @@ describe('rows of one file about the same thing', () => {
     expect(n?.n).toBe(1);
   });
 
+  it('leave the day something began to the later one, and the earlier one shows none', async () => {
+    const sponsor = 'Sample Willow Partners';
+    const marine: BookValues = { company: 'Trial Willow Marine', vehicle: CO_INVEST, sponsor };
+    // An account of one client: its balances are its statements', so it has no position of its own.
+    const fund: BookValues = { vehicle: PROGRAM, sponsor };
+    await takeAndApprove(ops, [
+      holding({ ...marine, asOf: '2024-12-31', value: '100.00' }),
+      commitment({
+        ...fund,
+        fund: 'Sample Willow Fund I',
+        client: 'Client Example Pension',
+        committed: '300.00',
+        commitmentDate: '2023-01-31',
+      }),
+    ]);
+    const listed = { ...fund, company: 'Sample Willow Fund I' };
+    const { rows } = await ops.read([
+      // The day that was only the first one known, now stated; the next schedule knows better.
+      holding({ ...marine, asOf: '2025-03-31', entryDate: '2024-12-31', value: '110.00' }),
+      holding({ ...marine, asOf: '2025-06-30', entryDate: '2022-02-28', value: '120.00' }),
+      holding({ ...listed, asOf: '2025-03-31', entryDate: '2023-02-28', paidIn: '10.00' }),
+      holding({ ...listed, asOf: '2025-06-30', entryDate: '2023-03-31', paidIn: '20.00' }),
+    ]);
+    expect(problemsOf(rows)).toEqual([]);
+    const dates = rows.map((row) =>
+      changesOf(row).filter((change) => change.startsWith('Investment date')),
+    );
+    expect(dates).toEqual([
+      [],
+      ['Investment date: 2024-12-31 to 2022-02-28'],
+      [],
+      ['Investment date: 2023-01-31 to 2023-03-31'],
+    ]);
+  });
+
   it('are two investments when each has its own number', async () => {
     const tranche = (number: string, value: string): GivenRow =>
       holding({
@@ -834,6 +869,118 @@ describe('what vehicles committed to funds', () => {
   });
 });
 
+describe('a vehicle nobody gives a type for', () => {
+  const says = (row: BookRow | undefined): string | undefined =>
+    row?.findings.find((f) => f.code === 'vehicle_type_assumed')?.message;
+  const typeOf = async (vehicle: string) =>
+    (await ops.records('vehicle', `?q=${encodeURIComponent(vehicle)}`)).items[0]?.values
+      .vehicleType;
+  const committed = (vehicle: string, fund: string): GivenRow => ({
+    kind: 'commitment',
+    values: {
+      vehicle,
+      fund,
+      sponsor: 'Example Growth Partners',
+      committed: '5000000.00',
+      commitmentDate: '2024-05-31',
+    },
+  });
+
+  it('is a primary program when a commitment to a fund is what names it first', async () => {
+    const vehicle = 'Sample Dune Program';
+    const rows = [
+      committed(vehicle, 'Example Dune Partners I'),
+      committed(vehicle, 'Example Dune Partners II'),
+    ];
+    const reading = await ops.read(rows);
+    expect(reading.rows.map(says)).toEqual([
+      `No type is given for the vehicle ${vehicle}: it is opened as a primary program, because what it holds is a commitment to a fund. Change it in the vehicle's form if it is another.`,
+      undefined,
+    ]);
+    await takeAndApprove(ops, rows);
+    expect(await typeOf(vehicle)).toBe('vehicle_type.primary_program');
+    // From then on a schedule that lists funds as its holdings is read as what it is.
+    const [listed] = (
+      await ops.read([
+        {
+          kind: 'holding',
+          values: {
+            company: 'Example Dune Partners III',
+            vehicle,
+            asOf: '2025-03-31',
+            cost: '1.00',
+          },
+        },
+      ])
+    ).rows;
+    expect(codesOf(listed)).toContain('read_as_commitment');
+  });
+
+  it('goes by the number the team gives it, and so does its value', async () => {
+    const listed = (over: BookValues): GivenRow =>
+      holding({
+        company: 'Example Dune Partners IV',
+        vehicle: 'Sample Dune Program',
+        sponsor: 'Example Growth Partners',
+        dealType: 'deal_type.primary_fund',
+        asOf: '2024-12-31',
+        committed: '9000000.00',
+        ...over,
+      });
+    const five = { company: 'Example Dune Partners V' };
+    /** Each fund with its number, its value and the number its last value was locked under. */
+    const seen = async (): Promise<string[]> => {
+      const locked = await h.runtime.db.query<{ id: string; number: string }>(
+        `select v.investment_id as id, a.details ->> 'investmentNumber' as number
+           from mon.valuation v join audit.event a on a.entity_id = v.id
+          where a.action = 'valuation.lock' order by v.period_end`,
+        [],
+      );
+      const under = new Map(locked.map(({ id, number }) => [id, number]));
+      return (await investments())
+        .filter(({ companyName }) => /^Example Dune Partners I?V$/.test(companyName))
+        .map((i) => `${i.companyName}: ${i.investmentNumber}, ${i.nav}, ${under.get(i.id)}`)
+        .sort();
+    };
+    await takeAndApprove(ops, [
+      listed({ investmentNumber: 'SB-060', value: '4100000.00' }),
+      listed({ ...five, value: '4200000.00' }),
+    ]);
+    expect(await seen()).toEqual([
+      'Example Dune Partners IV: SB-060, 4100000, SB-060',
+      expect.stringMatching(/^Example Dune Partners V: (INV-\d+), 4200000, \1$/),
+    ]);
+    // The team's own number takes the place of the one the book gave.
+    await takeAndApprove(ops, [
+      listed({ ...five, investmentNumber: 'SB-061', asOf: '2025-03-31', value: '4300000.00' }),
+    ]);
+    expect((await seen())[1]).toBe('Example Dune Partners V: SB-061, 4300000, SB-061');
+  });
+
+  it('is a co-investment vehicle when the file shows it holding a company, wherever that row is', async () => {
+    const vehicle = 'Sample Ridge Vehicle';
+    const rows: GivenRow[] = [
+      committed(vehicle, 'Example Ridge Partners I'),
+      {
+        kind: 'holding',
+        values: {
+          company: 'Trial Ridge Bakeries',
+          vehicle,
+          sponsor: 'Example Growth Partners',
+          asOf: '2025-03-31',
+          cost: '1000000.00',
+        },
+      },
+    ];
+    expect((await ops.read(rows)).rows.map(says)).toEqual([
+      `No type is given for the vehicle ${vehicle}: it is opened as a co-investment vehicle. Change it in the vehicle's form if it is another.`,
+      undefined,
+    ]);
+    await takeAndApprove(ops, rows);
+    expect(await typeOf(vehicle)).toBe('vehicle_type.co_invest');
+  });
+});
+
 describe('the forms', () => {
   it('add a holding, and change what is on record of one', async () => {
     const saved = await deal.enter({
@@ -1013,4 +1160,30 @@ describe('the forms', () => {
     );
     expect(refused.errors?.[0]).toMatchObject({ path: 'values.fund' });
   });
+});
+
+describe('a file of 2,000 rows', () => {
+  it('is read, staged and approved in seconds: nothing in it is compared row against row', async () => {
+    const dates = ['2024-03-31', '2024-06-30', '2024-09-30', '2024-12-31', '2025-03-31'];
+    const rows = dates.flatMap((asOf) =>
+      Array.from({ length: 400 }, (_, i): GivenRow => ({
+        kind: 'holding',
+        values: {
+          investmentNumber: `T-${1000 + i}`,
+          company: `Trial Speedwell Company ${1 + (i % 200)}`,
+          vehicle: `Sample Speedwell Vehicle ${i < 200 ? 'One' : 'Two'}`,
+          sponsor: `Example Speedwell Partners ${1 + (i % 20)}`,
+          asOf,
+          cost: `${1000000 + i}.00`,
+          value: `${1500000 + i}.00`,
+        },
+      })),
+    );
+    const start = performance.now();
+    const done = await takeAndApprove(ops, rows);
+    // About six seconds on a shared core; a comparison that grew with the square would take minutes.
+    expect(performance.now() - start).toBeLessThan(45_000);
+    expect(done.counts).toEqual({ new: 2000, changed: 0, unchanged: 0, problem: 0 });
+    expect(new Set(done.rows.map((row) => row.status))).toEqual(new Set(['promoted']));
+  }, 60_000);
 });

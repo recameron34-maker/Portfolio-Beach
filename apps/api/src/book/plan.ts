@@ -1,16 +1,36 @@
 import type { TieTolerances } from '@pb/calc';
 import type { BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
-import { BOOK_KIND_ORDER, bookField } from '@pb/validation';
+import { BOOK_KIND_ORDER } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { NO_FIGURES } from './figures.js';
 import type { FiguresOnRecord } from './figures.js';
 import { finishRows } from './finish.js';
 import type { Planned } from './finish.js';
 import { PartyLinks } from './links.js';
-import { entityName, finding, hasError, pointedAt, rowWords } from './model.js';
-import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import {
+  beginning,
+  entityName,
+  finding,
+  hasError,
+  isHolder,
+  labelOf,
+  pointedAt,
+  rowWords,
+} from './model.js';
+import type {
+  DraftChange,
+  DraftRow,
+  Entity,
+  FactWrite,
+  Holder,
+  Party,
+  PartyKind,
+  Said,
+  Text,
+} from './model.js';
 import { PositionLinks } from './positions.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
+import { NOTICE_PLANNERS } from './plan-notices.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
 import { POSITION_PLANNERS } from './plan-positions.js';
 import { QUARTER_PLANNERS } from './plan-quarters.js';
@@ -89,6 +109,7 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...FLOW_PLANNERS,
   ...STATED_PLANNERS,
   ...QUARTER_PLANNERS,
+  ...NOTICE_PLANNERS,
 };
 
 export interface FactOptions {
@@ -185,7 +206,7 @@ export class Plan {
     const points = options.points;
     const after = options.after !== undefined ? options.after : (row.values[from] ?? null);
     const mark = points === undefined ? after : (points?.id ?? null);
-    const label = bookField(row.kind, from)?.label ?? from;
+    const label = labelOf(row, from);
     const said = entity.said.get(field);
     // What the row has said once already: a fund and its positions name their sponsor together.
     if (said?.row === row && said.value === mark) return;
@@ -217,11 +238,17 @@ export class Plan {
     const write: FactWrite = { what: 'fact', entity, field, before, after };
     if (points !== undefined) write.points = points;
     row.writes.push(write);
-    if (!entity.onRecord || options.silent === true) return;
-    // Two records that change alike read as one change.
-    if (row.changes.some((c) => c.field === from && c.before === before && c.after === after))
-      return;
-    row.changes.push({ label, field: from, before, after });
+    if (entity.onRecord && options.silent !== true)
+      this.show(row, entity, field, { label, field: from, before, after });
+  }
+
+  /** Shows what the row changes of a fact. Two records that change alike read as one change. */
+  show(row: DraftRow, entity: Entity, field: string, change: DraftChange): void {
+    const alike = [...row.shown.values()].find(
+      (c) => c.field === change.field && c.before === change.before && c.after === change.after,
+    );
+    if (alike === undefined) row.changes.push(change);
+    row.shown.set(factKey(entity, field), alike ?? change);
   }
 
   /**
@@ -302,15 +329,21 @@ export class Plan {
   }
 }
 
-/** A later row speaks of a later date: what this one said of the fact is not written. */
+const factKey = (entity: Entity, field: string): string => `${entity.id} ${field}`;
+
+/** A later row speaks of a later date: what this one said of the fact is neither written nor shown. */
 function takeBack(row: DraftRow, entity: Entity, field: string): void {
-  const at = row.writes.findIndex(
+  const written = row.writes.findIndex(
     (w) => w.what === 'fact' && w.entity === entity && w.field === field,
   );
-  if (at < 0) return;
-  row.writes.splice(at, 1);
-  const shown = row.changes.findIndex((c) => c.field === field && c.derived !== true);
-  if (entity.onRecord && shown >= 0) row.changes.splice(shown, 1);
+  if (written >= 0) row.writes.splice(written, 1);
+  const change = row.shown.get(factKey(entity, field));
+  row.shown.delete(factKey(entity, field));
+  if (change !== undefined && ![...row.shown.values()].includes(change))
+    row.changes.splice(row.changes.indexOf(change), 1);
+  // With the day a position began goes the word that somebody stated it.
+  if (isHolder(entity) && field === beginning(entity).field)
+    takeBack(row, entity, beginning(entity).basis);
 }
 
 function draftOf(input: RowInput): DraftRow {
@@ -337,10 +370,13 @@ function draftOf(input: RowInput): DraftRow {
     figureIsNew: null,
     figure: null,
     changes: [],
+    shown: new Map(),
     writes: [],
     opens: new Set(),
     needs: new Set(),
+    mentions: new Set(),
     about: new Map(),
+    aboutNew: new Map(),
   };
 }
 
