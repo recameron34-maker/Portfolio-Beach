@@ -49,7 +49,7 @@ const position: fc.Arbitrary<RollupPosition> = fc
     distributed: fc.option(cents(1, 80_000_000), { nil: null }),
     fee: fc.option(cents(1, 50_000), { nil: null }),
     mark: fc.option(cents(0, 90_000_000), { nil: null, freq: 9 }),
-    isActive: fc.boolean(),
+    held: fc.boolean(),
     parts: fc.option(fc.tuple(part, part, part), { nil: null, freq: 4 }),
     withRevenue: fc.boolean(),
     revenue: part,
@@ -68,15 +68,15 @@ const position: fc.Arbitrary<RollupPosition> = fc
     leverageBand: fc.constantFrom(...keysOf(BANDS.byEntryLeverage)),
   })
   .map((r): RollupPosition => {
-    // A realized position holds nothing; a held one has its mark less what came back since, never
-    // below zero, or no mark yet. A mark the cash used up is no value for the IRR to end in.
+    // A position sold and paid for holds nothing; any other has its mark less what came back since,
+    // never below zero, or no mark yet. A mark the cash used up is no value for the IRR to end in.
     const distributions = r.distributed ?? ZERO;
     const since = r.received > r.markedOn ? distributions : ZERO;
     const left = r.mark === null ? null : r.mark.minus(since);
     const usedUp = left?.lt(0) ?? false;
-    const nav = r.isActive && !usedUp ? left : ZERO;
+    const nav = r.held && !usedUp ? left : ZERO;
     const reported =
-      r.isActive && r.mark !== null
+      r.held && r.mark !== null
         ? {
             amount: s(r.mark),
             date: r.markedOn,
@@ -92,7 +92,6 @@ const position: fc.Arbitrary<RollupPosition> = fc
     if (r.fee !== null) flows.push({ date: r.contributed, amount: s(r.fee.neg()) });
     if (r.distributed !== null) flows.push({ date: r.received, amount: s(r.distributed) });
     return {
-      isActive: r.isActive,
       payments: 'dated',
       invested: s(r.invested),
       nav: nav === null ? null : s(nav),
@@ -245,8 +244,8 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
             }
             expect(cohort.invested).toBe(s(sum(members, (p) => p.invested)));
             expect(cohort.distributions).toBe(s(sum(members, (p) => p.distributions)));
-            // One held position without a mark leaves the cohort's NAV, MOIC and IRR unknown.
-            const unmarked = members.some((p) => p.isActive && p.nav === null);
+            // One position without a value leaves the cohort's NAV, MOIC and IRR unknown.
+            const unmarked = members.some((p) => p.nav === null);
             expect(cohort.nav === null).toBe(unmarked);
             expect(cohort.grossMoic === null).toBe(unmarked);
             if (unmarked) {
@@ -271,7 +270,7 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
   it('pools the IRR over the flows of each row up to its last mark, ending in that mark on its own date', () => {
     fc.assert(
       fc.property(fc.array(position, { minLength: 1, maxLength: 4 }), (rows) => {
-        fc.pre(rows.every((p) => !p.isActive || p.nav !== null));
+        fc.pre(rows.every((p) => p.nav !== null));
         const same = rows.map((p) => ({ ...p, entryMultipleBand: 'band_1' }));
         const cohort = valueCreationRollup(same, BANDS).cohorts.byEntryMultiple[1]!;
         const flows = same.flatMap((p) =>
@@ -293,7 +292,6 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
 
   it('weights EBITDA growth by invested capital over the positions that have both', () => {
     const row = (invested: string, growth: string | null, band: string): RollupPosition => ({
-      isActive: false,
       payments: 'dated',
       invested,
       nav: '0',
@@ -471,7 +469,6 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
 
 describe('valueCreationRollup over totals stated without their dates (docs/08 section 18)', () => {
   const row = (rest: Partial<RollupPosition>): RollupPosition => ({
-    isActive: true,
     payments: 'dated',
     invested: '100',
     nav: '120',
@@ -532,6 +529,29 @@ describe('valueCreationRollup over totals stated without their dates (docs/08 se
       rvpi: '1.2',
       grossMoic: null,
       irrFlag: 'undated_flows',
+    });
+  });
+
+  it('knows what a sold row paid in while the money of its sale is missing, and counts what is still owed', () => {
+    const unpaid = row({ payments: 'missing', nav: '0', reported: null, distributions: null });
+    expect(cohortOf(row({}), unpaid)).toMatchObject({
+      invested: '200',
+      distributions: null,
+      nav: '120',
+      rvpi: '0.6',
+      grossMoic: null,
+      irrFlag: 'payments_missing',
+    });
+    // Sold with 40 left in escrow: a value like any other, whoever holds the company now.
+    expect(cohortOf(row({}), row({ nav: '40', distributions: '90' }))).toMatchObject({
+      nav: '160',
+      distributions: '20',
+      grossMoic: '0.9',
+    });
+    // No value yet for one that was sold: the cohort has none either.
+    expect(cohortOf(row({}), row({ nav: null, reported: null }))).toMatchObject({
+      nav: null,
+      irrFlag: 'no_valuation',
     });
   });
 });

@@ -143,7 +143,7 @@ export interface LoadedCommitment {
  *
  * Our value in the fund (decision 0027: D3) is the latest Locked mark of the commitment's
  * position on or before the as-of date with the cash that moved since, by rule 13.2 of docs/08
- * (commitmentAccount), and 0 once that position is realized. A client's separate account has no
+ * (commitmentAccount), and what is still owed once that position is sold. A client's separate account has no
  * position and no mark of ours (D4): its value is the one its latest approved statement closes
  * on, brought to the date by the same rule. Where there is none the row says why: the commitment
  * has no position yet, it is a client's separate account nobody stated a value of by the date

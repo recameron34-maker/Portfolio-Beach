@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { D, isCalendarDate } from '@pb/calc';
 import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField, normalizeName } from '@pb/validation';
+import { BOOK_KIND_SPECS, bookField, normalizeName, opensAlone } from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { isNotStated } from './model.js';
 
@@ -169,12 +169,13 @@ const labelsOf = (kind: BookKind, keys: readonly string[]): string => {
 
 /**
  * What a row of a kind cannot do without and does not give. A field that already has an error is
- * not said to be missing as well.
+ * not said to be missing as well, and an investment that is only opened needs no figure and no date.
  */
 export function missingFrom(
   kind: BookKind,
   values: BookValues,
   said: readonly BookFinding[],
+  isOpenedAlone = opensAlone,
 ): BookFinding[] {
   const spec = BOOK_KIND_SPECS[kind];
   const wrong = new Set(said.filter((f) => f.severity === 'error').map((f) => f.field));
@@ -183,9 +184,13 @@ export function missingFrom(
   const missing = (field: string | null, message: string): void => {
     findings.push({ code: 'missing', severity: 'error', message, field, cell: null });
   };
-  for (const field of spec.fields)
-    if (field.required === true && absent(field.key) && !wrong.has(field.key))
+  const isAlone = isOpenedAlone(kind, (key) => !absent(key) || wrong.has(key));
+  for (const field of spec.fields) {
+    const isNeeded = field.required === true && !(isAlone && field.key === 'asOf');
+    if (isNeeded && absent(field.key) && !wrong.has(field.key))
       missing(field.key, `${field.label} is missing.`);
+  }
+  if (isAlone) return findings;
   for (const group of spec.oneOf ?? [])
     if (group.every((key) => absent(key) && !wrong.has(key)) && !wrong.has(null))
       missing(null, `Give at least one of: ${labelsOf(kind, group)}.`);

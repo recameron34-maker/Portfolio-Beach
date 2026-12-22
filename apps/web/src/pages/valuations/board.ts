@@ -2,6 +2,7 @@ import {
   API_PREFIX,
   canonicalJson,
   decimalString,
+  fairValueMoney,
   positiveMoney,
   ROUTES,
   valuationBatchCommand,
@@ -34,6 +35,9 @@ export const VARIANCE_TITLE = `Moved ${formatPct(String(VARIANCE_FLAG))} or more
  * one cache entry and the preview recorder one response per user.
  */
 export const ACTIVE_POSITIONS: InvestmentFilters = { active: 'true', limit: 200 };
+
+/** The positions sold since: a version may say what is still owed for one, or that nothing is. */
+export const SOLD_POSITIONS: InvestmentFilters = { active: 'false', limit: 200 };
 
 /** The five states in the order of docs/18 section 1. */
 export const VALUATION_STATES: readonly ValuationState[] = valuationMachine.states;
@@ -150,15 +154,15 @@ export function openForNewVersion(versions: readonly QuarterVersion[]): boolean 
 }
 
 /**
- * Active positions a new version may start for in the quarter, in investment number order: held
- * at the quarter end and open under the rule above. Needs the full version list for the quarter.
+ * The positions a new version may start for in the quarter, in investment number order: entered
+ * by the quarter end and open under the rule above. Needs the full version list for the quarter.
  */
 export function startablePositions(
-  active: readonly InvestmentSummary[],
+  positions: readonly InvestmentSummary[],
   rows: readonly ValuationRow[],
   period: string,
 ): InvestmentSummary[] {
-  return active
+  return positions
     .filter(
       (i) =>
         i.entryDate <= period &&
@@ -248,10 +252,14 @@ export function isFairValue(text: string): boolean {
  * Why the contract would refuse a fair value typed into a form, in the contract's own words
  * (positiveMoney: above zero, at most 18 digits before the decimal point and two after, the
  * value the column stores exactly as sent); null for a value the API takes. The new valuation
- * and the edit forms share it, so both refuse what the API would refuse and say the same.
+ * and the edit forms share it, so both refuse what the API would refuse and say the same. Zero
+ * passes with `orZero`: of a position that was sold it says that nothing is owed any more.
  */
-export function fairValueProblem(text: string): string | null {
-  const parsed = positiveMoney.safeParse(text);
+export function fairValueProblem(
+  text: string,
+  { orZero = false }: { orZero?: boolean } = {},
+): string | null {
+  const parsed = (orZero ? fairValueMoney : positiveMoney).safeParse(text);
   return parsed.success ? null : (parsed.error.issues[0]?.message ?? 'Not a valid amount');
 }
 

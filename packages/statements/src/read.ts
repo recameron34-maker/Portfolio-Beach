@@ -15,6 +15,7 @@ import { namesOf } from './names.js';
 import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
+import { asPrinted, pageOf } from './quotes.js';
 import { gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
@@ -81,7 +82,7 @@ function accountsOf(
 function withPages(paper: Paper, reading: PaperReading, others: readonly string[]): PaperReading {
   const { kind, notes } = reading;
   if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
-  return withScans(paper, {
+  return besideItsPage(paper, {
     ...reading,
     notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
   });
@@ -97,11 +98,12 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
   const ofAll = OF_ALL.test(title?.text ?? '');
   const draft = draftFor(kind, sheets, names);
+  if (TAKEN_BACK.test(title?.text ?? '')) doubt(draft, Object.keys(draft.figures), IS_TAKEN_BACK);
   if (kind === 'capital_account' && !names.investor.sure && (ofAll || title === null))
     doubt(draft, amountsIn(draft), ofAll ? OF_ALL_PARTNERS : UNTITLED);
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
-  const { currency, notes } = currencyOf(draft, sheet().facts);
+  const { currency, notes } = currencyOf(draft, [...sheet().facts, ...draft.said]);
   return {
     kind,
     evidence,
@@ -119,6 +121,10 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   };
 }
 
+/** "Cancellation of Capital Call Notice No. 7". */
+const TAKEN_BACK =
+  /\b(?:cancel(?:s|l?ed|l?ing|lation)?|void(?:ed)?|withdraw(?:n|al)|resci(?:nded|ssion)|revoked|superseded)\b/i;
+const IS_TAKEN_BACK = 'The title says that the paper is taken back.';
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
 const OF_ALL =
   /\b(?:partners|members|shareholders|investors)['\u2019] (?:capital|equity)\b|\bnet assets\b/i;
@@ -151,8 +157,8 @@ function unread(notes: readonly string[]): PaperReading {
   };
 }
 
-/** What a page has that was not read: a picture, or amounts turned another way than the rest. */
-export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
+/** What a page has that was not read: a picture, amounts turned another way than the rest, or signs nobody can tell. */
+export function blankNotes({ blankPages, sideways = [], lost = [], lines }: Paper): string[] {
   if (lines.length === 0) return [];
   return [
     ...ofPages(
@@ -164,6 +170,11 @@ export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[
       sideways,
       'has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
       'have amounts printed another way round than the rest of them, and they were not read. Look at them yourself.',
+    ),
+    ...ofPages(
+      lost,
+      'has letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+      'have letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
     ),
   ];
 }
@@ -181,12 +192,31 @@ const scanNotes = ({ recognized = [] }: Paper): string[] =>
   );
 const RECOGNIZED =
   'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+const LETTERS_LOST =
+  'The file does not say what some of the letters or digits on this page are, so the figure may be another one\u2019s. Compare it with the page.';
 
-/** Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading. */
-function withScans({ recognized = [] }: Paper, reading: PaperReading): PaperReading {
-  if (recognized.length === 0) return reading;
-  const look = (figure: ReadFigure): ReadFigure =>
-    figure.page !== null && recognized.includes(figure.page) ? doubted(figure, RECOGNIZED) : figure;
+/**
+ * Each figure held against its page. Nothing on a scan is sure, whatever its label: the digits
+ * themselves are a machine's reading. Nor is it beside what cannot be read: the figure under our
+ * own name may be the one that is lost.
+ */
+function besideItsPage(
+  { recognized = [], lost = [], lines }: Paper,
+  reading: PaperReading,
+): PaperReading {
+  const texts = new Map<number, string>();
+  const textOf = (page: number): string => {
+    const text = texts.get(page) ?? pageOf(lines.filter((line) => line.page === page));
+    texts.set(page, text);
+    return text;
+  };
+  const look = (figure: ReadFigure): ReadFigure => {
+    const { page, quote } = figure;
+    if (page === null || quote === null) return figure;
+    const found = { ...figure, quote: asPrinted(quote, textOf(page)) };
+    if (recognized.includes(page)) return doubted(found, RECOGNIZED);
+    return lost.includes(page) ? doubted(found, LETTERS_LOST) : found;
+  };
   const { fund, investor, manager, company, figures, holdings } = reading;
   return {
     ...reading,

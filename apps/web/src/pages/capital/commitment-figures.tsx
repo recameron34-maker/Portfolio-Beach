@@ -7,7 +7,7 @@ import { statedValueBasis } from '../../lib/stated-words.js';
 import {
   NO_COMMITMENT_DATE,
   noMoicReason,
-  paymentsBasis,
+  paidInBasis,
   valueBasis,
 } from '../../lib/value-words.js';
 import { isOverCalled } from './notices.js';
@@ -55,13 +55,13 @@ function UnfundedCell({
  * The figures of a commitment, one cell a column. What was called and what came back are its cash
  * flows, or what a statement states, and then the line under them says for when. The value is the
  * latest Locked mark of its position with the cash since, and under it the date the mark is for
- * and what moved; one whose position is realized holds nothing: 0 with no mark behind it (docs/08
- * section 2). A client's own commitment has no position: its value is what a statement states, and
- * the line says which and when (rule 18.9). The multiple and the IRR are our account's own (docs/08 rule 13.2). A figure that is
- * not there shows the placeholder, never a zero, and says why where there is more to say than that
- * nothing was called yet: payments are missing (all of them, or only what came back), it has no
- * position, its position has no Locked mark, or no statement of a client's own commitment gives a
- * value.
+ * and what moved; one whose position was sold and paid for holds nothing: 0 with no mark behind it
+ * (docs/08 section 2). A client's own commitment has no position: its value is what a statement
+ * states, and the line says which and when (rule 18.9). The multiple and the IRR are our account's
+ * own (docs/08 rule 13.2). A figure that is not there shows the placeholder, never a zero, and says
+ * why where there is more to say than that nothing was called yet: payments are missing (all of
+ * them, or only what came back), it has no position, its position has no Locked mark, or no
+ * statement of a client's own commitment gives a value.
  */
 export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNode {
   const noValue = noMarkTitle(row.markReason) ?? 'No value on record.';
@@ -84,7 +84,7 @@ export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNod
       <ReasonCell
         text={formatMoneyM(row.called)}
         why={noPayments}
-        sub={paymentsBasis(row, [row.called, row.distributed]) ?? undefined}
+        sub={paidInBasis(row, [row.called, row.distributed]) ?? undefined}
       />
       <ReasonCell
         text={formatMoneyM(row.distributed)}

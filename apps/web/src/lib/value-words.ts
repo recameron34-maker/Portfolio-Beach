@@ -1,4 +1,7 @@
+import { D, sumOfAll, toDecimalString } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import type {
+  AnalyticsSummary,
   ExposureBucket,
   InvestmentSummary,
   PoolCoverage,
@@ -10,6 +13,7 @@ import {
   formatMoic,
   formatMoneyM,
   formatPct,
+  formatWholeDollars,
   joinList,
   lowerFirst,
   plural,
@@ -21,7 +25,7 @@ import { irrFlagHint } from './labels.js';
  * latest Locked valuation with the cash since, so the line under it says which valuation, and what
  * moved. And what stands behind what was paid in and received (docs/08 section 18): every payment
  * on record, or the totals a schedule or a capital account statement states. The figures are the
- * API's; nothing is worked out here.
+ * API's; the one sum made here is of what the sales among listed positions still owe.
  */
 
 /** Under a value pooled over positions: each one's Locked mark with its own cash since. */
@@ -36,14 +40,17 @@ export const PAYMENTS_MISSING = 'Payments missing from the record';
 /** Under a figure that needs a value, while something still held has none. */
 export const NO_LOCKED_VALUATION = 'No Locked valuation';
 
-/** Under a figure that needs what came back, where a source says what was paid in and no more. */
+/** Under a figure that needs what came back, where only what was paid in is known. */
 export const RECEIVED_NOT_ON_RECORD = 'What was received is not on record';
 
-/** What a position of a set lacks, where a source says what was paid in and no more. */
+/** What a position of a set lacks, where only what was paid into it is known. */
 export const NOTHING_SAID_RECEIVED = 'no figure for what was received';
 
 /** In place of the day a position was bought, where nobody gave it and no payment shows it. */
 export const NO_INVESTMENT_DATE = 'No investment date on record';
+
+/** What leaves a NAV open though every position held has a value. */
+const SALE_WITHOUT_VALUE = 'a sale with no value on record yet';
 
 /**
  * The day a position was bought; null where the record has only the first day it knows of the
@@ -58,11 +65,20 @@ export const entryDay = ({
 /** In place of the day a commitment was made, where nobody gave it: its first call does not show it. */
 export const NO_COMMITMENT_DATE = 'No commitment date on record';
 
-/** Money as a page shows it, or null when it would show as nothing. */
-const shown = (value: string): string | null => {
-  const text = formatMoneyM(value);
-  return text === formatMoneyM('0') ? null : text;
-};
+/** What moved since a value, as `format` shows an amount; nothing for one it shows as nothing. */
+function movedSince(
+  { paidInSince, receivedSince }: ReportedValue,
+  format: (value: string) => string,
+): string {
+  const shown = (value: string): string | null =>
+    format(value) === format('0') ? null : format(value);
+  const paidIn = shown(paidInSince);
+  const received = shown(receivedSince);
+  return joinList([
+    ...(paidIn === null ? [] : [`plus ${paidIn} paid in`]),
+    ...(received === null ? [] : [`less ${received} received`]),
+  ]);
+}
 
 /** The line under a position's value: when it was Locked and, once cash has moved, how much was. */
 export function valueBasis(reported: ReportedValue | null): string {
@@ -71,25 +87,96 @@ export function valueBasis(reported: ReportedValue | null): string {
   const locked = `${formatMoneyM(reported.amount)} Locked ${date}`;
   if (reported.usedUp)
     return `No value left: ${formatMoneyM(reported.receivedSince)} received since the ${locked}`;
-  const paidIn = shown(reported.paidInSince);
-  const received = shown(reported.receivedSince);
-  const moved = [
-    ...(paidIn === null ? [] : [`plus ${paidIn} paid in`]),
-    ...(received === null ? [] : [`less ${received} received`]),
-  ];
-  return moved.length === 0 ? `Locked ${date}` : `${locked}, ${joinList(moved)} since`;
+  const moved = movedSince(reported, formatMoneyM);
+  return moved === '' ? `Locked ${date}` : `${locked}, ${moved} since`;
+}
+
+/** What the words of a sale read of a position. */
+type Sale = Pick<InvestmentSummary, 'exitDate' | 'nav' | 'reported' | 'payments' | 'invested'>;
+
+/** Whether what a sale brought in is not on record; what was paid in is known all the same. */
+const saleMissing = ({ payments, invested }: Pick<Sale, 'payments' | 'invested'>): boolean =>
+  payments === 'missing' && invested !== null;
+
+/**
+ * The line under the value of a position sold by the as-of date (docs/08 section 2, "After a
+ * sale"): what is still owed and when it was valued, that the last value stands until the money
+ * is on record, or what to add where the sale's money is missing. Once nothing is owed, the day
+ * it was sold.
+ */
+export function saleBasis(position: Sale): string {
+  const { exitDate, nav, reported } = position;
+  const sold = `Sold on ${formatDate(exitDate)}.`;
+  if (saleMissing(position))
+    return `${sold} What was received is not on record: add the payment, or a value of zero if nothing was.`;
+  if (nav === null)
+    return `${sold} No value is on record: add the payment, or a value for what is still owed.`;
+  if (reported === null || Number(nav) === 0) return `Realized ${formatDate(exitDate)}`;
+  const valued = formatWholeDollars(reported.amount);
+  const on = formatDate(reported.date);
+  if (exitDate !== null && reported.date < exitDate)
+    return `${sold} Its last value stands until the money is on record.`;
+  const moved = movedSince(reported, formatWholeDollars);
+  return moved === ''
+    ? `${sold} ${formatWholeDollars(nav)} is still owed, valued on ${on}.`
+    : `${sold} ${formatWholeDollars(nav)} is still owed: ${valued} valued on ${on}, ${moved} since.`;
 }
 
 /**
- * What a list says of a position's NAV; nothing for a realized one, or for a value that came
- * without the mark behind it (an answer recorded before the API gave it).
+ * What is still owed for one sale, as a list of them shows it: what the position is worth, and not
+ * known while nobody says what the sale brought, where a zero would say that nothing is owed.
  */
-export function navBasis({
-  isActive,
-  nav,
-  reported,
-}: Pick<InvestmentSummary, 'isActive' | 'nav' | 'reported'>): string | null {
-  return isActive && (reported !== null || nav === null) ? valueBasis(reported) : null;
+export const owedOn = (position: Pick<Sale, 'nav' | 'payments' | 'invested'>): string | null =>
+  saleMissing(position) ? null : position.nav;
+
+/** What the sales of a set of positions still owe, for the line under its value; null for nothing. */
+export function stillOwed(nav: string | null): string | null {
+  const text = formatMoneyM(nav ?? '0');
+  return text === formatMoneyM('0') ? null : `${text} still owed on sales`;
+}
+
+/**
+ * What the sales add to the NAV of all positions: the money still owed, or a sale with no value
+ * yet, which leaves that NAV open though every position held has one. Null when they add nothing.
+ */
+export function salesInNav({
+  totals,
+  active,
+  realized,
+}: Pick<AnalyticsSummary, 'totals' | 'active' | 'realized'>): string | null {
+  const open = totals.nav === null && active.nav !== null && realized.nav === null;
+  return open ? SALE_WITHOUT_VALUE : stillOwed(realized.nav);
+}
+
+/**
+ * The same for a page that lists the positions its NAV is of: what its sales still owe, summed as
+ * the pool sums them, so one with no value leaves it open and never makes a partial sum.
+ */
+export function salesAmong(
+  positions: readonly Pick<InvestmentSummary, 'isActive' | 'nav'>[],
+): string | null {
+  const navOf = (active: boolean): Decimal | null =>
+    sumOfAll(
+      positions.filter((p) => p.isActive === active).map((p) => (p.nav === null ? null : D(p.nav))),
+    );
+  const sales = navOf(false);
+  if (sales !== null) return stillOwed(toDecimalString(sales));
+  return navOf(true) === null ? null : SALE_WITHOUT_VALUE;
+}
+
+/** Under a NAV of several positions: how it is made, or what its sales add with that behind it. */
+export const pooledNavWords = (sales: string | null): { hint: string; title?: string } =>
+  sales === null ? { hint: NAV_BASIS } : { hint: `Includes ${sales}`, title: NAV_BASIS };
+
+/**
+ * What a list says of a position's NAV; nothing for a sale that is settled, or for a value that
+ * came without the mark behind it (an answer recorded before the API gave it).
+ */
+export function navBasis(position: Sale & Pick<InvestmentSummary, 'isActive'>): string | null {
+  const { isActive, nav, reported } = position;
+  if (!isActive)
+    return reported === null && nav !== null && !saleMissing(position) ? null : saleBasis(position);
+  return reported !== null || nav === null ? valueBasis(reported) : null;
 }
 
 /**
@@ -112,11 +199,21 @@ export function paymentsBasis(
   { payments, stated }: Pick<InvestmentSummary, 'payments' | 'stated'>,
   figures: readonly [invested: string | null, distributions: string | null],
 ): string | null {
-  if (payments === 'missing') return PAYMENTS_MISSING;
+  if (payments === 'missing')
+    return figures[0] === null ? PAYMENTS_MISSING : RECEIVED_NOT_ON_RECORD;
   if (payments === 'dated' || stated === null) return null;
   const words = `Stated for ${formatDate(stated.asOf)}`;
   const moved = differs(figures[0], stated.paidIn) || differs(figures[1], stated.distributions);
   return moved ? `${words}, with the payments since` : words;
+}
+
+/**
+ * The same line beside what was paid in alone. Where only what was received is missing it says
+ * nothing: what was paid in is right as it stands, and the figure that is missing says so itself.
+ */
+export function paidInBasis(...of: Parameters<typeof paymentsBasis>): string | null {
+  const words = paymentsBasis(...of);
+  return words === RECEIVED_NOT_ON_RECORD ? null : words;
 }
 
 /** Whether two amounts of one position are not the same; one that is not known says nothing. */
@@ -135,12 +232,12 @@ export function noMoicReason({
 }: Pick<InvestmentSummary, 'payments' | 'invested' | 'distributions' | 'grossMoic'>):
   string | null {
   if (grossMoic !== null) return null;
-  if (payments === 'missing') return PAYMENTS_MISSING;
-  return invested !== null && distributions === null ? RECEIVED_NOT_ON_RECORD : null;
+  if (invested !== null) return distributions === null ? RECEIVED_NOT_ON_RECORD : null;
+  return payments === 'missing' ? PAYMENTS_MISSING : null;
 }
 
-/** Under a figure that needs payments, of a position that has none yet. */
-const NO_PAYMENT = 'No payment on record';
+/** Why there is no figure where nothing was paid in yet: a fee may be on record all the same. */
+export const NO_CONTRIBUTION = 'No contribution on record';
 
 /**
  * Why each figure of a position is open, for the cell that shows the placeholder in its place
@@ -153,7 +250,7 @@ export function openReasons(
     'payments' | 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'irrFlag'
   >,
 ): Record<'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr', string | undefined> {
-  const unpaid = p.payments === 'missing' ? PAYMENTS_MISSING : NO_PAYMENT;
+  const unpaid = p.payments === 'missing' ? PAYMENTS_MISSING : NO_CONTRIBUTION;
   const invested = p.invested === null ? unpaid : undefined;
   const received = invested ?? RECEIVED_NOT_ON_RECORD;
   const distributions = p.distributions === null ? received : undefined;
@@ -171,16 +268,21 @@ export function openReasons(
   };
 }
 
+/** What a sale lacks, its own words say, with what to add. */
+const SAID_OF_A_SALE: readonly string[] = [RECEIVED_NOT_ON_RECORD, NO_LOCKED_VALUATION];
+
 /**
  * The same words on one line, for a row of a file, where no cell can say anything under the
- * pointer: what its amounts rest on and why a figure or the investment date is open, each once.
- * Empty where all of it is on record.
+ * pointer: what its amounts rest on and why a figure or the investment date is open, each once,
+ * and then what a sale still owes or lacks. Empty where all of it is on record.
  */
 export function rowNotes(p: InvestmentSummary): string {
   const why = openReasons(p);
   // Payments missing or no valuation is said of the other figures already.
   const said = p.irrFlag === 'payments_missing' || p.irrFlag === 'no_valuation';
   const irr = said || why.grossIrr === undefined ? [] : [`Gross IRR ${lowerFirst(why.grossIrr)}`];
+  const owed = owedOn(p);
+  const sale = p.isActive || (owed !== null && Number(owed) === 0) ? null : saleBasis(p);
   const notes = [
     paymentsBasis(p, [p.invested, p.distributions]),
     why.invested,
@@ -189,8 +291,11 @@ export function rowNotes(p: InvestmentSummary): string {
     why.grossMoic,
     ...irr,
     entryDay(p) === null ? NO_INVESTMENT_DATE : null,
-  ].flatMap((note) => note ?? []);
-  return [...new Set(notes)].map((note, i) => (i === 0 ? note : lowerFirst(note))).join('; ');
+  ]
+    .flatMap((note) => note ?? [])
+    .filter((note) => sale === null || !SAID_OF_A_SALE.includes(note));
+  const line = [...new Set(notes)].map((note, i) => (i === 0 ? note : lowerFirst(note))).join('; ');
+  return [line, sale].filter((part) => part !== null && part !== '').join('. ');
 }
 
 const hasOrHave = (n: number): string => (n === 1 ? 'has' : 'have');
@@ -248,35 +353,48 @@ export function leftOutNote(
   return notes.length === 0 ? null : notes.join(' ');
 }
 
+/** A set of positions as the words on what it leaves open need it. */
+type OpenSet = Pick<PooledMetrics, 'count' | 'coverage'> & Partial<Pick<PooledMetrics, 'invested'>>;
+
 /**
  * Why each total of a set of positions is open, for its cell: how many positions leave it so. The
  * line under the set's figures says what the others come to. Undefined where nothing is open.
  */
-export function openTotals({
-  count,
-  coverage,
-  irrFlag,
-}: Pick<PooledMetrics, 'count' | 'coverage' | 'irrFlag'>): ReturnType<typeof openReasons> {
-  const { value, payments, received } = lacks(coverage);
+export function openTotals(
+  set: Pick<PooledMetrics, 'count' | 'coverage' | 'invested' | 'irrFlag'>,
+): ReturnType<typeof openReasons> {
+  const { value, payments, paid, received } = lacks(set);
   const why = (...of: { n: number; what: string }[]): string | undefined =>
-    notCalculable(openNote(count, of));
+    notCalculable(openNote(set.count, of));
   return {
-    invested: why(payments),
-    distributions: why(payments, received),
+    invested: why(payments, paid),
+    distributions: why(payments, paid, received),
     nav: why(value),
-    grossMoic: why(value, payments, received),
-    grossIrr: irrFlagHint(irrFlag),
+    grossMoic: why(value, payments, paid, received),
+    grossIrr: irrFlagHint(set.irrFlag),
   };
 }
 
-/** What positions of a set lack, by kind, with how many of them do. */
-const lacks = (
-  coverage: PoolCoverage | null,
-): Record<'value' | 'payments' | 'received', { n: number; what: string }> => ({
-  value: { n: coverage?.withoutValue ?? 0, what: 'no Locked valuation' },
-  payments: { n: coverage?.withoutPayments ?? 0, what: 'payments missing from the record' },
-  received: { n: coverage?.withoutDistributions ?? 0, what: NOTHING_SAID_RECEIVED },
-});
+/**
+ * What positions of a set lack, by kind, with how many of them do. No figure for what was paid in,
+ * and no payment missing, means that nothing was paid into any of them yet.
+ */
+function lacks({
+  count,
+  coverage,
+  invested,
+}: OpenSet): Record<'value' | 'payments' | 'paid' | 'received', { n: number; what: string }> {
+  const withoutPayments = coverage?.withoutPayments ?? 0;
+  return {
+    value: { n: coverage?.withoutValue ?? 0, what: 'no Locked valuation' },
+    payments: { n: withoutPayments, what: 'payments missing from the record' },
+    paid: {
+      n: invested === null && withoutPayments === 0 ? count : 0,
+      what: lowerFirst(NO_CONTRIBUTION),
+    },
+    received: { n: coverage?.withoutDistributions ?? 0, what: NOTHING_SAID_RECEIVED },
+  };
+}
 
 /** The IRR of the others in words, when they have one that means something. */
 function rateOf(over: PoolCoverage['irrOver']): string | null {
@@ -290,7 +408,8 @@ const numberOrOne = (n: number): string => (n === 1 ? 'one' : String(n));
 /** What the positions that have all of it come to: each figure there is, or that nothing was paid. */
 function othersCome(over: NonNullable<PoolCoverage['multiplesOver']>, rate: string | null): string {
   const others = `The other ${numberOrOne(over.count)}`;
-  if (over.invested === null) return `${others} ${hasOrHave(over.count)} no payment on record.`;
+  if (over.invested === null)
+    return `${others} ${hasOrHave(over.count)} ${lowerFirst(NO_CONTRIBUTION)}.`;
   return `${others}: ${joinList([
     `${formatMoneyM(over.invested)} invested`,
     `${formatMoneyM(over.distributions)} distributed`,
@@ -306,19 +425,21 @@ function othersCome(over: NonNullable<PoolCoverage['multiplesOver']>, rate: stri
  * the placeholder, and this says which positions keep it from one and what the others come to.
  * Nothing when every position has all of it, and nothing of the IRR where the page shows none.
  */
-export function coverageNotes(
-  { count, coverage }: Pick<PooledMetrics, 'count' | 'coverage'>,
-  irr = true,
-): string[] {
-  if (coverage === null) return [];
+export function coverageNotes(set: OpenSet, irr = true): string[] {
+  const { count, coverage } = set;
+  const { value, payments, paid, received } = lacks(set);
+  const missing = openNote(count, [value, payments, paid, received]);
+  if (coverage === null) return missing === null ? [] : [`${missing}.`];
   const { multiplesOver, irrOver } = coverage;
   const rate = irr ? rateOf(irrOver) : null;
   const notes: string[] = [];
-  const { value, payments, received } = lacks(coverage);
-  const missing = openNote(count, [value, payments, received]);
   if (missing !== null) {
     const same = irrOver?.count === multiplesOver?.count;
-    const rest = multiplesOver === null ? '' : ` ${othersCome(multiplesOver, same ? rate : null)}`;
+    // Where nobody has paid in yet, the others come to nothing either.
+    const rest =
+      multiplesOver === null || paid.n > 0
+        ? ''
+        : ` ${othersCome(multiplesOver, same ? rate : null)}`;
     notes.push(`${missing}.${rest}`);
   }
   if (!irr) return notes;

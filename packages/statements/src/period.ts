@@ -12,7 +12,7 @@ import type { Paper } from './paper.js';
 import type { Words } from './quotes.js';
 import { dateFigure, foundAt, gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
-import { moneyNote } from './scale.js';
+import { withoutNote } from './scale.js';
 import type { Table } from './tables.js';
 import { plainWords } from './words.js';
 
@@ -337,9 +337,9 @@ const FROM_TO = new Set(
 );
 /** Whether the words beside a day are such, or the unit of the figures: "June 30, 2026 ($ in thousands)". */
 function saysNoDay(rest: string, isStretch: boolean): boolean {
-  const note = moneyNote(rest);
-  const words = note === null ? rest : `${rest.slice(0, note.from)} ${rest.slice(note.end)}`;
-  return plainWords(words).every((word) => ASIDE.has(word) || (isStretch && FROM_TO.has(word)));
+  return plainWords(withoutNote(rest).rest).every(
+    (word) => ASIDE.has(word) || (isStretch && FROM_TO.has(word)),
+  );
 }
 
 /** Words on the line above that lead to a date alone on its own line. */

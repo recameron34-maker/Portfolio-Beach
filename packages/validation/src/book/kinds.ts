@@ -116,7 +116,12 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       fund,
       { key: 'dealType', label: 'Deal type', type: 'term', domain: 'deal_type' },
       { key: 'entryDate', label: 'Investment date', type: 'date' },
-      { key: 'exitDate', label: 'Exit date', type: 'date' },
+      {
+        key: 'exitDate',
+        label: 'Exit date',
+        type: 'date',
+        help: 'The day it was sold. Give what is still owed for it as a value on that day or later.',
+      },
       { key: 'sector', label: 'Sector', type: 'term', domain: 'sector' },
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
       currency,
@@ -472,6 +477,31 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
 ];
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;
+
+const FIGURE_TYPES: ReadonlySet<BookFieldType> = new Set([
+  'amount',
+  'signed',
+  'percent',
+  'multiple',
+]);
+/** What a holding says of the investment itself and no heading over a group of rows does. */
+const OF_THE_INVESTMENT = ['investmentNumber', 'entryDate', 'exitDate'] as const;
+
+/** Whether a row gives any amount, share or multiple, by what it gives. */
+export const statesFigure = (kind: BookKind, gives: (field: string) => boolean): boolean =>
+  bookFieldsOf(kind).some(({ key, type }) => FIGURE_TYPES.has(type) && gives(key));
+
+/**
+ * A holding that states no figure opens the investment alone: what was paid in and what it is
+ * worth stand on other rows, or come later (decision 0041, D8). It then needs no date and no
+ * figure, and has to say something of the investment beside its names.
+ */
+export const opensAlone = (kind: BookKind, gives: (field: string) => boolean): boolean =>
+  kind === 'holding' && OF_THE_INVESTMENT.some(gives) && !statesFigure(kind, gives);
+
+/** The same of a form for a new one. A list may have its date in every row; a form's is there for a figure. */
+export const opensAloneInForm: typeof opensAlone = (kind, gives) =>
+  !gives('asOf') && opensAlone(kind, gives);
 
 export function bookField(kind: BookKind, key: string): BookField | undefined {
   return BOOK_KIND_SPECS[kind].fields.find((field) => field.key === key);

@@ -263,10 +263,11 @@
 .pb-book-was {
   font-size: var(--pb-text-sm);
   color: var(--pb-muted-strong);
-  white-space: nowrap;
 }
-/* Under the figure in a table, so that a column of figures still lines up. */
-.pb-table .num > .pb-book-was {
+/* Under the figure in a table, so that a column of figures still lines up. Old words start a line
+   of their own, so that the new ones are seen to end. */
+.pb-table .num > .pb-book-was,
+.pb-book-was.is-text {
   display: block;
 }
 /* A finding: a dot in its tone, the cell it is about, and the words, which say it without the dot. */
@@ -327,6 +328,15 @@
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* A name can be one long word, as a file's often is: it breaks before it widens the page. */
+.pb-book-answers > button,
+.pb-book-only > strong,
+.pb-book-panel-meta,
+.pb-book-row-facts dd,
+.pb-book-sheet-name {
+  overflow-wrap: anywhere;
 }
 
 /* ---- How it was read, and what was left out ---- */
@@ -395,10 +405,11 @@
 /* ---- What is missing ---- */
 
 /* One position, or one thing a position lacks: what it is, why, and the one thing to do about it.
-   On a phone the why goes under the two, and the hand finds the button beside the name. */
+   What is done about it is a button or a link, in a column of one width, so the lines stay under
+   each other. On a phone the why goes under the two, and the hand finds the button beside the name. */
 .pb-gap-line {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) minmax(5rem, auto);
   align-items: start;
   gap: var(--pb-space-1) var(--pb-space-4);
 }

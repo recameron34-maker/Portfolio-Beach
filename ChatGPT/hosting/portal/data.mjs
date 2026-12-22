@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- private browser data adapter */
-import { formatMoneyMIn } from '../../../apps/web/src/lib/format.ts';
+import { formatMoneyMIn, labelOf } from '../../../apps/web/src/lib/format.ts';
+import { POSITION_DEAL_TYPES } from '../../../apps/web/src/lib/labels.ts';
 import { xirr } from '../../../packages/calc/src/irr.ts';
 import { Decimal } from '../../../packages/calc/src/decimal.ts';
 import { inputIssues, positionFlows, approvedFlow } from './coverage.mjs';
@@ -75,7 +76,10 @@ export function selectSchedule(day, currency) {
       sponsorFundName: data.funds.get(idOf(d?.sponsor_fund_id || ''))?.name,
       sector: p.sector || company?.sector,
       geography: company?.geography,
-      dealType: d?.deal_type || p.strategy || null,
+      // The Field guide gives the plain word, the full portal's lists the code. Both are known.
+      dealType: d
+        ? 'deal_type.' + idOf(d.deal_type).replace(/^deal_type\./, '')
+        : p.strategy || null,
       entryDate: d?.entry_date || null,
       isActive: d?.exit_date ? d.exit_date > day : d?.is_active !== 'false',
       invested: raw(p.paidIn),
@@ -89,27 +93,13 @@ export function selectSchedule(day, currency) {
     };
   });
 }
+/** A deal type in words: one of the full portal's list, or the strategy as the schedule has it. */
+export const dealTypeWords = (v) =>
+  v?.startsWith('deal_type.')
+    ? (POSITION_DEAL_TYPES.find((t) => t.value === v)?.label ?? labelOf(v))
+    : v;
 export const portfolioMoney = (v) => formatMoneyMIn(v, data.currency);
 export const exportCell = ({ value }) =>
   typeof value === 'string' && /^[\s]*[=+@-]/.test(value) && !/^-[0-9]+(\.\d+)?$/.test(value)
     ? "'" + value
     : value;
-export function investmentsQuery(filters) {
-  const rows = data.items.filter(
-    (p) =>
-      (!filters.active || p.isActive) && (!filters.dealType || filters.dealType === p.dealType),
-  );
-  const start = Number(filters.cursor || 0),
-    end = start + filters.limit;
-  const result = {
-    items: rows.slice(start, end),
-    asOf: data.day,
-    nextCursor: end < rows.length ? String(end) : null,
-  };
-  return {
-    queryKey: ['saved', data.saved.version, data.day, data.currency, filters],
-    queryFn: () => result,
-    initialData: result,
-    staleTime: Infinity,
-  };
-}

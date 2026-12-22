@@ -27,21 +27,22 @@ export interface StackSegment {
 export interface StackDatum {
   label: string;
   segments: StackSegment[];
+  /** What the segments come to, in words, printed past the bar's tip. */
+  total: string;
 }
 
-/** Room right of the plot for the last tick label. */
-const PAD_R = 24;
-/** Room right of the plot when a one-segment bar prints its value past its tip. */
-const PAD_R_VALUE = 72;
+/** Room right of the plot for the figure past a bar's tip. */
+const PAD_R = 72;
 /** The plot never shrinks below this. */
 const MIN_PLOT = 40;
 
 /**
  * Part-to-whole per category: horizontal stacked bars, 12px tall with square ends, a 1px page
- * coloured rule between segments (six segments at most). A bar of one segment prints its value
- * past its tip, as single bars do; in a bar of several, each value that fits its segment is
- * printed inside it on a plate of the page colour. Labels follow the bar charts' layout: whole
- * above each bar under 480px of chart width, cut to fit beside it from there.
+ * coloured rule between segments (six segments at most). Each bar prints what it comes to past its
+ * tip, as single bars do; its parts are named under the pointer, for a screen reader and in the
+ * table. No figure stands inside a bar: neither text colour reads on every series colour, and a
+ * plate behind it cuts the bar in pieces. Labels follow the bar charts' layout: whole above each
+ * bar under 480px of chart width, cut to fit beside it from there.
  */
 export function StackedBars({
   title,
@@ -76,9 +77,7 @@ export function StackedBars({
     rows.layout === 'side'
       ? chartLabels(names, (label) => labelBudget(rows.labelWidth, label))
       : names;
-  const single = (d: StackDatum): boolean => d.segments.filter((s) => s.value > 0).length === 1;
-  const padR = data.some(single) ? PAD_R_VALUE : PAD_R;
-  const plotW = Math.max(MIN_PLOT, width - rows.plotLeft - padR);
+  const plotW = Math.max(MIN_PLOT, width - rows.plotLeft - PAD_R);
   const x = linearScale(0, hi, rows.plotLeft, rows.plotLeft + plotW);
   const stride = labelStride(ticks.length - 1, plotW);
   const height = data.length * ROW + 28;
@@ -98,10 +97,11 @@ export function StackedBars({
       hideCaption={hideCaption}
       series={series}
       table={{
-        columns: ['Category', ...segmentNames],
+        columns: ['Category', ...segmentNames, 'Total'],
         rows: data.map((d) => [
           d.label,
           ...segmentNames.map((n) => d.segments.find((s) => s.name === n)?.display ?? '-'),
+          d.total,
         ]),
       }}
       summary={summary}
@@ -144,12 +144,14 @@ export function StackedBars({
             let cursor = 0;
             const positives = d.segments.filter((s) => s.value > 0);
             const alone = positives.length === 1;
+            const parts = d.segments.map((s) => `${s.name} ${s.display}`).join(', ');
+            const tip = valueLabelPosition(x(totals[i] ?? 0), width);
             return (
               <g
                 key={d.label}
                 tabIndex={0}
                 role="img"
-                aria-label={`${d.label}: ${d.segments.map((s) => `${s.name} ${s.display}`).join(', ')}`}
+                aria-label={`${d.label}: ${alone ? parts : `${d.total} in total, ${parts}`}`}
                 className="pb-chart-mark"
                 style={{ '--i': i } as CSSProperties}
                 onPointerEnter={() => show(d, i)}
@@ -174,58 +176,24 @@ export function StackedBars({
                   const last = si === positives.length - 1;
                   const r = last ? Math.min(1, w) : 0;
                   const path = `M${start} ${y}H${end - r}a${r} ${r} 0 0 1 ${r} ${r}V${y + BAR - r}a${r} ${r} 0 0 1 ${-r} ${r}H${start}Z`;
-                  if (alone) {
-                    const value = valueLabelPosition(end, width);
-                    return (
-                      <g key={s.name}>
-                        <path d={path} fill={colorOf(s.name)} className="pb-chart-bar" />
-                        <text
-                          x={value.x}
-                          y={y + BAR / 2 + 4}
-                          className="pb-chart-value"
-                          textAnchor={value.anchor}
-                        >
-                          {s.display}
-                        </text>
-                      </g>
-                    );
-                  }
-                  const fits = w >= s.display.length * 7 + 12;
-                  // The label sits on a plate in the page colour: no series colour gives either
-                  // text colour 4.5:1 on its own (lib/theme.test.ts documents the pairs).
-                  const plateW = s.display.length * 6.6 + 8;
                   return (
-                    <g key={s.name}>
-                      <path
-                        d={path}
-                        fill={colorOf(s.name)}
-                        stroke="var(--pb-bg)"
-                        strokeWidth={1}
-                        className="pb-chart-bar"
-                      />
-                      {fits ? (
-                        <g className="pb-chart-inlabel">
-                          <rect
-                            x={start + w / 2 - plateW / 2}
-                            y={y + BAR / 2 - 7}
-                            width={plateW}
-                            height={14}
-                            rx={2}
-                            className="pb-chart-inlabel-plate"
-                          />
-                          <text
-                            x={start + w / 2}
-                            y={y + BAR / 2 + 4}
-                            className="pb-chart-inlabel-text"
-                            textAnchor="middle"
-                          >
-                            {s.display}
-                          </text>
-                        </g>
-                      ) : null}
-                    </g>
+                    <path
+                      key={s.name}
+                      d={path}
+                      fill={colorOf(s.name)}
+                      {...(alone ? {} : { stroke: 'var(--pb-bg)', strokeWidth: 1 })}
+                      className="pb-chart-bar"
+                    />
                   );
                 })}
+                <text
+                  x={tip.x}
+                  y={y + BAR / 2 + 4}
+                  className="pb-chart-value"
+                  textAnchor={tip.anchor}
+                >
+                  {d.total}
+                </text>
               </g>
             );
           })}

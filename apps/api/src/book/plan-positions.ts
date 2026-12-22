@@ -311,7 +311,7 @@ function compareHolding(plan: Plan, row: DraftRow): void {
   const asOf = dateOfFigures(row);
   if (asOf === null) return;
   beforeItBegan(row, holder, asOf, 'asOf');
-  if (isWorthMore(row)) afterItEnded(row, holder, asOf, 'asOf');
+  afterItEnded(row, holder, { date: asOf, field: 'asOf', what: 'value' });
   // What a vehicle committed to a fund is a fact of the commitment, whatever the date.
   const except = holder.kind === 'commitment' ? ['committed'] : [];
   compareStated(plan, row, { holder, kind: 'schedule', asOf, except });
@@ -582,10 +582,7 @@ export function beforeItBegan(row: DraftRow, holder: Holder, date: string, field
     );
 }
 
-/** Whether the row says that something is still held. */
-export const isWorthMore = (row: DraftRow): boolean => D(row.values.value ?? '0').gt(0);
-
-/** An exit before a value on record: it would count for nothing on a day it was still worth something. */
+/** An exit before a value on record: that value says what is still owed for the sale from then on. */
 function stillWorthMore(plan: Plan, row: DraftRow, position: Position, exit: string): void {
   const later = plan.figures.values
     .get(position.id)
@@ -596,20 +593,32 @@ function stillWorthMore(plan: Plan, row: DraftRow, position: Position, exit: str
       row,
       'warning',
       'after_it_ended',
-      `The record has a value of ${fmtAmount(later.value)} at ${fmtDate(later.asOf)}, after this exit date. Nothing of it counts from the exit on. Check the date.`,
+      `The record has a value of ${fmtAmount(later.value)} at ${fmtDate(later.asOf)}, after this exit date: it counts as what is still owed for the sale. Check the date if the investment was still held then.`,
       'exitDate',
     );
 }
 
-/** A figure from after the day an investment ended, when there was nothing left of it: a slip again. */
-export function afterItEnded(row: DraftRow, holder: Holder, date: string, field: string): void {
+/**
+ * A figure from after the day an investment ended: a slip again. A value above zero need not be
+ * one: it counts as what is still owed for the sale, and the row says so.
+ */
+export function afterItEnded(
+  row: DraftRow,
+  holder: Holder,
+  { date, field, what }: { date: string; field: string; what: 'figure' | 'value' },
+): void {
   const ended = holder.kind === 'investment' ? factNow(holder, 'exitDate') : null;
-  if (ended !== null && date > ended)
-    finding(
-      row,
-      'warning',
-      'after_it_ended',
-      `${fmtDate(date)} is after the exit date, ${fmtDate(ended)}. Check the two dates.`,
-      field,
-    );
+  if (ended === null || date <= ended) return;
+  const isValue = what === 'value';
+  if (isValue && !D(row.values.value ?? '0').gt(0)) return;
+  const dates = `${fmtDate(date)} is after the exit date, ${fmtDate(ended)}`;
+  finding(
+    row,
+    'warning',
+    'after_it_ended',
+    isValue
+      ? `${dates}: the value counts as what is still owed for the sale. Check the two dates if the investment was still held.`
+      : `${dates}. Check the two dates.`,
+    field,
+  );
 }

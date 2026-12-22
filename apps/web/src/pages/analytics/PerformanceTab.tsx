@@ -29,24 +29,31 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import {
-  NAV_BASIS,
+  leftOutNote,
   NO_LOCKED_VALUATION,
+  NOTHING_SAID_RECEIVED,
   openReasons,
   POOLED_IRR_BASIS,
+  pooledNavWords,
+  salesInNav,
 } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 
-/** Whose payments the flows by year do not hold: they are totals without dates, or missing. */
+/**
+ * Whose payments the flows by year do not hold: they are totals without dates, or missing, or
+ * only what was received is, as for a sale whose money is not on record.
+ */
 function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
   if (coverage === null) return null;
-  const { withoutDates, withoutPayments } = coverage;
+  const { withoutDates, withoutPayments, withoutDistributions } = coverage;
   const have = (n: number, what: string): string[] =>
-    n === 0 ? [] : [`${plural(n, 'position')} ${n === 1 ? 'has' : 'have'} payments ${what}`];
+    n === 0 ? [] : [`${plural(n, 'position')} ${n === 1 ? 'has' : 'have'} ${what}`];
   const parts = [
-    ...have(withoutDates, 'known only as totals, without their dates'),
-    ...have(withoutPayments, 'missing from the record'),
+    ...have(withoutDates, 'payments known only as totals, without their dates'),
+    ...have(withoutPayments, 'payments missing from the record'),
+    ...have(withoutDistributions, NOTHING_SAID_RECEIVED),
   ];
   return parts.length === 0
     ? null
@@ -145,18 +152,21 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   );
 }
 
-/** A share is of the whole active NAV, which one active position without a value leaves open. */
-const NO_SHARE = 'Not calculable: an active position has no Locked valuation';
+/** A share is of the NAV of every position that has a value, so only a NAV of zero leaves it open. */
+const NO_SHARE = 'Not calculable: the NAV is zero';
 
 function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
   if (first.nav === null) return 'No active position has a Locked valuation.';
-  const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of active NAV`;
+  const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of NAV`;
   return `The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}${share}.`;
 }
 
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
+  // How many positions have no value, and so are in no share, is said under the table.
+  const withoutValue = summary.active.coverage?.withoutValue ?? 0;
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
   // A phone holds one identity cell (the company, its number under it): two narrow columns
   // wrapped every company to a word a line and held only the number in view.
   const narrow = useNarrowScreen();
@@ -226,6 +236,11 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
               </tbody>
             </table>
           </TableWrap>
+          {leftOut === null ? null : (
+            <p className="pb-meta" data-testid="largest-left-out">
+              {leftOut}
+            </p>
+          )}
         </>
       )}
     </Card>
@@ -252,7 +267,11 @@ export function PerformanceAnalyticsTab(): ReactNode {
       <div ref={balanceTiles} className="pb-tiles" data-testid="performance-tiles">
         <StatTile label="Invested" value={formatMoneyM(t.invested)} hint="Contributions to date" />
         <StatTile label="Distributions" value={formatMoneyM(t.distributions)} />
-        <StatTile label="NAV" value={formatMoneyM(t.nav)} hint={NAV_BASIS} />
+        <StatTile
+          label="NAV"
+          value={formatMoneyM(t.nav)}
+          {...pooledNavWords(salesInNav(summary))}
+        />
         <StatTile label="DPI" value={formatMoic(t.dpi)} hint="Distributions / invested" />
         <StatTile label="RVPI" value={formatMoic(t.rvpi)} hint="NAV / invested" />
         <StatTile label="TVPI" value={formatMoic(t.tvpi)} hint="Total value / invested" />

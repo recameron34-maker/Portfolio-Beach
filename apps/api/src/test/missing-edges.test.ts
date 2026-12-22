@@ -389,6 +389,49 @@ describe('who is told what', () => {
   });
 });
 
+describe('a position that was sold', () => {
+  const UNPAID = 'Trial Juniper Tools';
+
+  it('lacks what the sale brought once 90 days have passed, and nothing that is on record', async () => {
+    await takeAndApprove(ops, [
+      holding('ED-009', UNPAID, {
+        entryDate: null,
+        exitDate: '2025-03-14',
+        asOf: '2024-12-31',
+        value: '14000000.00',
+      }),
+      payment({ investmentNumber: 'ED-009' }),
+    ]);
+    // Its last value stands while the money may be on its way.
+    const before = await missing('ops.one', Q1);
+    for (const need of ['value', 'payments', 'received', 'entry_date'] as const)
+      expect(itemOf(before, need, UNPAID), need).toBeUndefined();
+
+    const now = await missing();
+    for (const need of ['value', 'received', 'entry_date'] as const)
+      expect(itemOf(now, need, UNPAID), need).toBeUndefined();
+    expect(itemOf(now, 'payments', UNPAID)).toMatchObject({
+      since: ENTRY,
+      why: 'What was received for the sale on Mar 14, 2025 is not on record.',
+      holdsBack: ['received', 'multiple', 'irr'],
+      record: {
+        kind: 'cash_flow',
+        values: { investmentNumber: 'ED-009', flowType: 'flow_type.distribution', amount: null },
+        missing: ['date', 'amount'],
+      },
+    });
+  });
+
+  it('lacks nothing once a value of zero says that nothing came', async () => {
+    await takeAndApprove(ops, [
+      { kind: 'mark', values: { investmentNumber: 'ED-009', asOf: Q1, value: '0.00' } },
+    ]);
+    const now = await missing();
+    for (const need of ['value', 'payments', 'received'] as const)
+      expect(itemOf(now, need, UNPAID), need).toBeUndefined();
+  });
+});
+
 describe('an investment on record without any figure', () => {
   it('takes its date alone from its form, and its day and value with it from one row of the workbook', async () => {
     // As a closing leaves one: the names are there, and nobody has given a figure or a date yet.

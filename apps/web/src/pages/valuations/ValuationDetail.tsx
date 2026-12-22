@@ -365,6 +365,12 @@ function inputValue(value: unknown): ReactNode {
   return /^-?\$\d/.test(text) ? <span className="pb-val-money">{text}</span> : text;
 }
 
+/** What a file or a form of the book writes beside a value, as the page names it. */
+const BOOK_INPUTS: ReadonlyMap<string, string> = new Map([
+  ['note', 'Note'],
+  ['source', 'Source'],
+]);
+
 /**
  * The method inputs of the version (mon.valuation.inputs): what the value rests on. They are
  * shown in every state, since the lock covers them: whoever approves reads what will be locked,
@@ -396,7 +402,10 @@ function InputsCard({ detail }: { detail: ValuationDetail }): ReactNode {
             <KeyValueTable
               label="Method inputs"
               columns={1}
-              rows={rows.map(([name, value]) => ({ label: name, value: inputValue(value) }))}
+              rows={rows.map(([name, value]) => ({
+                label: BOOK_INPUTS.get(name) ?? name,
+                value: inputValue(value),
+              }))}
             />
           )}
           {facts.length === 0 ? null : (

@@ -83,6 +83,7 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         {
           dimension: 'sector',
           outOfRange: 2,
+          unplaced: null,
           lines: [
             {
               key: 'sector.energy_transition',
@@ -129,6 +130,7 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         {
           dimension: 'geography',
           outOfRange: 0,
+          unplaced: null,
           lines: [
             {
               key: 'geography.north_america',

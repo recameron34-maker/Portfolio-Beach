@@ -107,6 +107,11 @@ export function compareIso(a: IsoDate, b: IsoDate): number {
   return toDayNumber(a) - toDayNumber(b);
 }
 
+/** The later of two dates. */
+export const laterOf = (a: IsoDate, b: IsoDate): IsoDate => (a > b ? a : b);
+/** The earlier of two dates. */
+export const earlierOf = (a: IsoDate, b: IsoDate): IsoDate => (a < b ? a : b);
+
 export function addDays(iso: IsoDate, days: number): IsoDate {
   return fromDayNumber(toDayNumber(iso) + days);
 }

@@ -12,16 +12,16 @@ import {
   indexedLevel,
   latestPeriod,
   lockedNear,
+  movedBetween,
   netDebtToEbitda,
-  positionOnDate,
   sinceEntryMeasures,
+  statesInvestment,
   toSignedFlows,
   totalGain,
   turnBands,
   valueChange,
   valueCreationBridge,
   valueCreationRollup,
-  valueOnDate,
   yearOf,
 } from '@pb/calc';
 import type { Decimal, PositionOnDateInput, StatedTotals, ValueCreationBridge } from '@pb/calc';
@@ -347,22 +347,19 @@ export function leftOutOf(
 }
 
 /**
- * A mark per 100 of the capital it was given for: what was paid in by the date the mark is counted
- * from (docs/08 section 2), which a sponsor closing its books a few days early or late, or a deal
- * valued at its closing and paid after it, puts off the quarter end. Null where what was paid in by
- * then is neither on record nor stated (section 18).
+ * A mark per 100 of the capital it was given for: everything paid in that the mark holds, by the
+ * rule a client package's line goes by (docs/08 rule 18.10). A sponsor closing its books a few days
+ * early or late, a deal valued at its closing and paid after it, and totals that count a call before
+ * it is paid all put the last of it off the quarter end. Null where neither the payments on record
+ * nor a statement tells what was paid in by then.
  */
 function markIndexOf(
   mark: ValuationRow,
   position: Pick<PositionOnDateInput, 'flows' | 'statements' | 'marks'>,
-  asOf: string,
 ): string | null {
-  const { flows, statements } = position;
-  const { countedFrom } = valueOnDate(mark, flows, asOf, statements).reported;
-  const { totals } = positionOnDate({ ...position, asOf: countedFrom, isActive: true });
-  return totals.contributions === null
-    ? null
-    : str(indexedLevel(mark.fairValue, totals.contributions));
+  // An exit changes nothing of what was paid in.
+  const { paidIn } = movedBetween({ ...position, exitDate: null }, null, mark.periodEnd);
+  return paidIn === null ? null : str(indexedLevel(mark.fairValue, paidIn));
 }
 
 /**
@@ -398,8 +395,14 @@ export function seriesOf(
   const points: ValueCreationSeriesPoint[] = [];
   if (entry !== null)
     points.push({ periodEnd: entry.periodEnd, isEntry: true, ...company(entry), markIndex: null });
-  const marks = inputs.valuations.filter((v) => v.periodEnd <= asOf);
-  const position = { flows: typedFlows(inputs.flows), statements: inputs.statements, marks };
+  const flows = typedFlows(inputs.flows);
+  const { statements } = inputs;
+  // What is still owed after a sale is no value of the company, nor is the zero that settles it.
+  const marks = inputs.valuations.filter(
+    (v) =>
+      v.periodEnd <= asOf && statesInvestment(v, inputs.row.exitDate, { flows, statements, asOf }),
+  );
+  const position = { flows, statements, marks };
   const quarters = withCalcStatus(inputs.operating)
     .filter(
       (r) =>
@@ -419,7 +422,7 @@ export function seriesOf(
       periodEnd: quarter.periodEnd,
       isEntry: false,
       ...company(quarter),
-      markIndex: mark === null ? null : markIndexOf(mark, position, asOf),
+      markIndex: mark === null ? null : markIndexOf(mark, position),
     });
   }
   return points;

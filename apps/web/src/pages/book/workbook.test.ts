@@ -256,17 +256,11 @@ describe('the workbook of what is missing', () => {
 
   it('comes back as it was handed out: what is on record, and rows that wait to be filled in', async () => {
     const reading = readBack(await opened());
-    // The investment without a value has no day either: its row says what it still lacks, and the
-    // one question of the file is about its day.
-    const [open, ...others] = reading.rows.filter(({ findings }) =>
-      findings.some(({ severity }) => severity === 'error'),
-    );
-    expect(others).toEqual([]);
-    expect(open?.values.investmentNumber).toBe('MI-004');
-    expect(open?.findings.map(({ field }) => field)).toEqual(['asOf', null]);
-    expect(reading.sheets.flatMap(({ needs }) => needs.map(({ field }) => field))).toEqual([
-      'asOf',
-    ]);
+    // The investment without a value has no day either: its row is of the investment alone, and
+    // changes nothing of it until it is filled in.
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+    expect(reading.rows.map(({ values }) => values.investmentNumber)).toContain('MI-004');
+    expect(reading.sheets.flatMap(({ needs }) => needs)).toEqual([]);
     const completes = rows.filter(
       ({ kind, values }) =>
         !['cash_flow', 'mark', 'statement'].includes(kind) && values.periodEnd !== null,

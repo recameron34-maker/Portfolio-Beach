@@ -130,6 +130,12 @@ def _bound(raw: str | None) -> Fraction | None:
     return None if raw is None else Fraction(raw)
 
 
+def _standing(share: Fraction, low: Fraction | None, high: Fraction | None) -> str:
+    if low is not None and share < low:
+        return "below"
+    return "above" if high is not None and share > high else "within"
+
+
 def exposure_against_ranges(lines: list[Row], ranges: dict[str, Row]) -> Row:
     """Rule 14.2: the shares of one base by one dimension, beside the target range of each."""
     bounds: dict[str, tuple[Fraction | None, Fraction | None]] = {}
@@ -155,6 +161,9 @@ def exposure_against_ranges(lines: list[Row], ranges: dict[str, Row]) -> Row:
         if amount is not None and amount < 0:
             raise PacingError(f"the amount of {key} is below zero", "invalid_exposure_input")
         amounts[key] = amount
+    # What has no bucket on record may belong to any key but its own line.
+    unplaced = {line["key"] for line in lines if line.get("unplaced")}
+    free = sum((amounts[key] or Fraction(0) for key in unplaced), Fraction(0))
     there = [amount for amount in amounts.values() if amount is not None]
     whole = sum(there, Fraction(0)) if there else None
     based = whole is not None and whole > 0
@@ -169,21 +178,20 @@ def exposure_against_ranges(lines: list[Row], ranges: dict[str, Row]) -> Row:
             assert whole is not None
             share = _held(amount / whole)
         status: str | None = None
-        if share is not None and key in bounds:
-            if low is not None and share < low:
-                status = "below"
-            elif high is not None and share > high:
-                status = "above"
-            else:
-                status = "within"
-            out_of_range += status != "within"
         reason: str | None = None
-        if not based:
-            reason = "no_base"
-        elif amount is None:
-            reason = "no_amount"
+        if share is None or amount is None or whole is None:
+            reason = "no_amount" if based else "no_base"
         elif key not in bounds:
             reason = "no_range"
+        else:
+            # From none of what is unplaced to all of it: a status holds at both ends.
+            most = share if key in unplaced else _held((amount + free) / whole)
+            ends = {_standing(end, low, high) for end in (share, most)}
+            if len(ends) == 1:
+                status = ends.pop()
+            else:
+                reason = "unplaced"
+            out_of_range += status in ("below", "above")
         answered.append(
             {
                 "key": key,

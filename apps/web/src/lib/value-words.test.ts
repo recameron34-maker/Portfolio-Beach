@@ -8,8 +8,14 @@ import {
   noMoicReason,
   openReasons,
   openTotals,
+  owedOn,
+  paidInBasis,
   paymentsBasis,
   POOLED_IRR_BASIS,
+  pooledNavWords,
+  saleBasis,
+  salesAmong,
+  stillOwed,
   valueBasis,
 } from './value-words.js';
 
@@ -58,17 +64,153 @@ describe('the line under a value (docs/08 section 2, "Value on a date")', () => 
   });
 });
 
+/** A position sold on a day, paid for and with nothing still owed. */
+const sold = {
+  isActive: false,
+  exitDate: '2023-09-28',
+  nav: '0' as string | null,
+  reported: null as ReportedValue | null,
+  payments: 'dated' as const,
+  invested: '10000000' as string | null,
+};
+const held = { ...sold, isActive: true, exitDate: null };
+
 describe('what a position of a list says of its NAV', () => {
   it('says what a held position rests on, and that nothing is Locked when it has no value', () => {
-    expect(navBasis({ isActive: true, nav: '26886145.89', reported: reported() })).toBe(
+    expect(navBasis({ ...held, nav: '26886145.89', reported: reported() })).toBe(
       'Locked Mar 31, 2025',
     );
-    expect(navBasis({ isActive: true, nav: null, reported: null })).toBe('No Locked valuation');
+    expect(navBasis({ ...held, nav: null })).toBe('No Locked valuation');
   });
 
-  it('says nothing of a realized position, or of a value that came without its mark', () => {
-    expect(navBasis({ isActive: false, nav: '0', reported: null })).toBeNull();
-    expect(navBasis({ isActive: true, nav: '26886145.89', reported: null })).toBeNull();
+  it('says nothing of a sale that is settled, or of a value that came without its mark', () => {
+    expect(navBasis(sold)).toBeNull();
+    expect(navBasis({ ...held, nav: '26886145.89' })).toBeNull();
+  });
+
+  it('says what a sale still owes, and what is missing of it', () => {
+    const owed = {
+      ...sold,
+      nav: '1400000.00',
+      reported: reported({ amount: '1400000.00', date: '2023-12-31' }),
+    };
+    expect(navBasis(owed)).toBe(saleBasis(owed));
+    expect(navBasis({ ...sold, nav: null })).toBe(saleBasis({ ...sold, nav: null }));
+    const missing = { ...sold, payments: 'missing' as const };
+    expect(navBasis(missing)).toBe(saleBasis(missing));
+  });
+});
+
+describe('what is owed for one sale', () => {
+  it('is what the position is worth, and nothing once it is settled', () => {
+    expect(owedOn({ ...sold, nav: '1400000.00' })).toBe('1400000.00');
+    expect(owedOn(sold)).toBe('0');
+  });
+
+  it('is not known while nobody says what came of the sale, or what it is worth', () => {
+    expect(owedOn({ ...sold, payments: 'missing' })).toBeNull();
+    expect(owedOn({ ...sold, nav: null })).toBeNull();
+  });
+});
+
+describe('what a NAV says of the sales among the positions listed beside it', () => {
+  const position = (isActive: boolean, nav: string | null) => ({ isActive, nav });
+
+  it('adds up what the sales still owe, whatever the positions held are worth', () => {
+    const sales = [position(false, '1000000.40'), position(false, '399999.60')];
+    expect(salesAmong([position(true, '8746412.16'), ...sales])).toBe('$1.4M still owed on sales');
+    expect(salesAmong([position(true, null), ...sales])).toBe('$1.4M still owed on sales');
+  });
+
+  it('says nothing when no sale owes anything', () => {
+    expect(salesAmong([position(true, '8746412.16'), position(false, '0')])).toBeNull();
+    expect(salesAmong([position(true, null)])).toBeNull();
+    expect(salesAmong([])).toBeNull();
+  });
+
+  it('names the sale with no value that leaves the NAV open', () => {
+    expect(salesAmong([position(true, '8746412.16'), position(false, null)])).toBe(
+      'a sale with no value on record yet',
+    );
+  });
+
+  it('gives the basis of the NAV, or what the sales add with the basis under the pointer', () => {
+    expect(pooledNavWords(null)).toEqual({ hint: NAV_BASIS });
+    expect(pooledNavWords('$1.4M still owed on sales')).toEqual({
+      hint: 'Includes $1.4M still owed on sales',
+      title: NAV_BASIS,
+    });
+  });
+});
+
+describe('what the value of a sold position is (docs/08 section 2, "After a sale")', () => {
+  const owed = (overrides: Partial<ReportedValue> = {}) =>
+    reported({
+      amount: '1400000.00',
+      date: '2023-12-31',
+      countedFrom: '2023-12-31',
+      ...overrides,
+    });
+
+  it('says what is still owed, and when it was valued', () => {
+    expect(saleBasis({ ...sold, nav: '1400000.00', reported: owed() })).toBe(
+      'Sold on Sep 28, 2023. $1,400,000 is still owed, valued on Dec 31, 2023.',
+    );
+  });
+
+  it('says what moved since that value, so the two amounts add up', () => {
+    expect(
+      saleBasis({ ...sold, nav: '900000', reported: owed({ receivedSince: '500000.00' }) }),
+    ).toBe(
+      'Sold on Sep 28, 2023. $900,000 is still owed: $1,400,000 valued on Dec 31, 2023, less $500,000 received since.',
+    );
+    expect(
+      saleBasis({
+        ...sold,
+        nav: '950000',
+        reported: owed({ paidInSince: '50000', receivedSince: '500000.00' }),
+      }),
+    ).toBe(
+      'Sold on Sep 28, 2023. $950,000 is still owed: $1,400,000 valued on Dec 31, 2023, plus $50,000 paid in and less $500,000 received since.',
+    );
+  });
+
+  it('says that the last value from before the sale stands until the money is on record', () => {
+    expect(
+      saleBasis({
+        ...sold,
+        nav: '14000000',
+        reported: owed({ amount: '14000000', date: '2023-06-30', countedFrom: '2023-06-30' }),
+      }),
+    ).toBe('Sold on Sep 28, 2023. Its last value stands until the money is on record.');
+  });
+
+  it('says that what was received is missing, and what to add', () => {
+    expect(saleBasis({ ...sold, payments: 'missing' })).toBe(
+      'Sold on Sep 28, 2023. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    );
+  });
+
+  it('says that no value stands for a sale just made', () => {
+    expect(saleBasis({ ...sold, nav: null })).toBe(
+      'Sold on Sep 28, 2023. No value is on record: add the payment, or a value for what is still owed.',
+    );
+  });
+
+  it('says when it was sold and no more once the sale is settled', () => {
+    expect(saleBasis(sold)).toBe('Realized Sep 28, 2023');
+    expect(saleBasis({ ...sold, reported: owed({ usedUp: true }) })).toBe('Realized Sep 28, 2023');
+    // Payments that are missing for another reason are said where the payments are.
+    expect(saleBasis({ ...sold, payments: 'missing', invested: null })).toBe(
+      'Realized Sep 28, 2023',
+    );
+  });
+
+  it('says what is owed on the sales of a set, and nothing when nothing is', () => {
+    expect(stillOwed('1400000.00')).toBe('$1.4M still owed on sales');
+    expect(stillOwed('0')).toBeNull();
+    expect(stillOwed('40000')).toBeNull();
+    expect(stillOwed(null)).toBeNull();
   });
 });
 
@@ -125,6 +267,22 @@ describe('where what was paid in is known from (docs/08 section 18)', () => {
       'Payments missing from the record',
     );
   });
+
+  it('says that only what was received is missing when what was paid in is known', () => {
+    expect(paymentsBasis({ payments: 'missing', stated: null }, ['10000000', null])).toBe(
+      'What was received is not on record',
+    );
+  });
+
+  it('says nothing of that beside what was paid in, which is right as it stands', () => {
+    expect(paidInBasis({ payments: 'missing', stated: null }, ['10000000', null])).toBeNull();
+    expect(paidInBasis({ payments: 'missing', stated: null }, [null, null])).toBe(
+      'Payments missing from the record',
+    );
+    expect(paidInBasis({ payments: 'stated', stated }, ['8000000', '0'])).toBe(
+      'Stated for Mar 31, 2025',
+    );
+  });
 });
 
 describe('why a position has no MOIC', () => {
@@ -146,6 +304,10 @@ describe('why a position has no MOIC', () => {
     ).toBe('Payments missing from the record');
     expect(
       noMoicReason({ ...held, payments: 'stated', distributions: null, grossMoic: null }),
+    ).toBe('What was received is not on record');
+    // A sale whose money is not on record: what was paid in is known all the same.
+    expect(
+      noMoicReason({ ...held, payments: 'missing', distributions: null, grossMoic: null }),
     ).toBe('What was received is not on record');
   });
 });
@@ -169,7 +331,9 @@ describe('why each figure of a row is open', () => {
 
   it('says nothing over a figure that is there', () => {
     expect(openReasons(whole)).toEqual(nothing);
-    expect(openTotals({ count: 40, coverage: null, irrFlag: null })).toEqual(nothing);
+    expect(openTotals({ count: 40, coverage: null, invested: '1', irrFlag: null })).toEqual(
+      nothing,
+    );
   });
 
   it('names what a position lacks, and for its multiple the first thing that keeps it from one', () => {
@@ -183,8 +347,8 @@ describe('why each figure of a row is open', () => {
     });
     // Nothing paid in yet is not a payment that is missing.
     expect(openReasons({ ...open, nav: null, irrFlag: 'no_valuation' })).toMatchObject({
-      invested: 'No payment on record',
-      grossMoic: 'No payment on record',
+      invested: 'No contribution on record',
+      grossMoic: 'No contribution on record',
       nav: 'No Locked valuation',
     });
     expect(
@@ -211,18 +375,29 @@ describe('why each figure of a row is open', () => {
       multiplesOver: null,
       irrOver: null,
     };
-    expect(openTotals({ count: 40, coverage, irrFlag: 'no_valuation' })).toEqual({
+    const pool = { coverage, invested: null, irrFlag: 'no_valuation' } as const;
+    expect(openTotals({ count: 40, ...pool })).toEqual({
       invested: 'Not calculable: 1 of 40 positions has payments missing from the record',
       distributions:
         'Not calculable: 1 of 40 positions has payments missing from the record and 3 have no figure for what was received',
       nav: 'Not calculable: 2 of 40 positions have no Locked valuation',
       grossMoic:
         'Not calculable: 2 of 40 positions have no Locked valuation, 1 has payments missing from the record and 3 have no figure for what was received',
-      grossIrr: 'Not calculable: a position still held has no Locked valuation',
+      grossIrr: 'Not calculable: a position has no Locked valuation',
     });
-    expect(openTotals({ count: 1, coverage, irrFlag: 'no_valuation' }).invested).toBe(
+    expect(openTotals({ count: 1, ...pool }).invested).toBe(
       'Not calculable: the one position has payments missing from the record',
     );
+    // Signed, and nothing paid in yet: that is said, and not that a payment is missing.
+    const signed = { ...coverage, withoutPayments: 0, withoutDistributions: 0 };
+    const unpaid = 'Not calculable: 2 of 2 positions have no contribution on record';
+    expect(openTotals({ count: 2, ...pool, coverage: signed })).toMatchObject({
+      invested: unpaid,
+      distributions: unpaid,
+      nav: 'Not calculable: 2 of 2 positions have no Locked valuation',
+      grossMoic:
+        'Not calculable: 2 of 2 positions have no Locked valuation and 2 have no contribution on record',
+    });
   });
 });
 
@@ -283,16 +458,36 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
     const multiples = { dpi: null, rvpi: null, tvpi: null, grossMoic: null };
     const nothing = { count: 1, invested: null, distributions: null, nav: '0', ...multiples };
     expect(notes(6, { withoutPayments: 5, multiplesOver: nothing })).toEqual([
-      '5 of 6 positions have payments missing from the record. The other one has no payment on record.',
+      '5 of 6 positions have payments missing from the record. The other one has no contribution on record.',
     ]);
     expect(notes(7, { withoutPayments: 5, multiplesOver: { ...nothing, count: 2 } })).toEqual([
-      '5 of 7 positions have payments missing from the record. The other 2 have no payment on record.',
+      '5 of 7 positions have payments missing from the record. The other 2 have no contribution on record.',
     ]);
     // Bought, and nothing paid in yet: there is no multiple, and the rest is known.
     const unpaid = { ...nothing, invested: '0', distributions: '0' };
     expect(notes(6, { withoutPayments: 5, multiplesOver: unpaid })).toEqual([
       '5 of 6 positions have payments missing from the record. The other one: $0.0M invested, $0.0M distributed and NAV of $0.0M.',
     ]);
+  });
+
+  it('says once of a set nobody has paid into yet that no contribution is on record', () => {
+    const signed = { ...none, withoutValue: 5 };
+    expect(coverageNotes({ count: 5, coverage: signed, invested: null })).toEqual([
+      '5 of 5 positions have no Locked valuation and 5 have no contribution on record.',
+    ]);
+    // One of them is sold and so has a value, of nothing.
+    const multiples = { dpi: null, rvpi: null, tvpi: null, grossMoic: null };
+    const sold = { count: 1, invested: null, distributions: null, nav: '0', ...multiples };
+    const coverage = { ...none, withoutValue: 4, multiplesOver: sold };
+    expect(coverageNotes({ count: 5, coverage, invested: null })).toEqual([
+      '4 of 5 positions have no Locked valuation and 5 have no contribution on record.',
+    ]);
+    expect(coverageNotes({ count: 1, coverage: null, invested: null })).toEqual([
+      'The one position has no contribution on record.',
+    ]);
+    // Of no position there is nothing to say, nor where nobody says what was paid in.
+    expect(coverageNotes({ count: 0, coverage: null, invested: null })).toEqual([]);
+    expect(coverageNotes({ count: 2, coverage: null })).toEqual([]);
   });
 
   it('says why no IRR covers positions whose payments have no dates, and what it is over the rest', () => {

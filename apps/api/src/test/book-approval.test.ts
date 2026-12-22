@@ -285,7 +285,7 @@ describe('a record that moved between the reading and the approval', () => {
       'Jun 30, 2023 is before the investment date, Jan 31, 2024. Check the two dates.',
     ]);
     expect(await saysAfter(mark('2025-03-31'), () => edit({ exitDate: '2024-10-31' }))).toEqual([
-      'Mar 31, 2025 is after the exit date, Oct 31, 2024. Check the two dates.',
+      'Mar 31, 2025 is after the exit date, Oct 31, 2024: the value counts as what is still owed for the sale. Check the two dates if the investment was still held.',
     ]);
     const commits = {
       vehicle: PROGRAM,

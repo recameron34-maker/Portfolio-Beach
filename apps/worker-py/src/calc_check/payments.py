@@ -29,6 +29,8 @@ LEEWAY = Fraction(2, 100)
 DAYS_AHEAD = 30
 # Once the last of those is made, the two readings are no further apart than this share.
 CLOSE = Fraction(1, 1000)
+# A reading is good for its own day and the week on either side: a close is not always on the last.
+DAYS_A_READING_IS_GOOD = 7
 
 
 def day(iso: str) -> date:
@@ -60,7 +62,7 @@ def account(flows: list[Row], until: date, after: date = date.min) -> Account:
     return Account(of(*PAID_IN), of(*BESIDE), of(*RECEIVED), of("recallable"))
 
 
-def _amount(raw: str | None) -> Fraction | None:
+def _amount(raw: Any) -> Fraction | None:
     return None if raw is None else Fraction(raw)
 
 
@@ -462,6 +464,161 @@ def counted_by(now: Row, until: date) -> tuple[date, date]:
     return max(until, day(ahead[0])), max(until, day(ahead[1]))
 
 
+# ---- What moved between two days, as each source reads the account ----
+
+# The two sums of a reading: where a statement says how much of each moved in its period, how our
+# own account reads for it, and which of the two last days a statement holds is that of the sum.
+_IN_PERIOD = {"paidIn": "contributionsInPeriod", "distributions": "distributionsInPeriod"}
+_WAYS: dict[str, Ways] = {"paidIn": _went_in, "distributions": _came_back}
+_WHICH = {"paidIn": 0, "distributions": 1}
+
+
+def _on_its_day(statement: Row) -> Row:
+    """A statement as a reading of the two sums on its own day."""
+    return {
+        "asOf": statement["asOf"],
+        "source": statement["source"],
+        "paidIn": paid_in_as_stated(statement),
+        "distributions": _amount(statement["distributions"]),
+    }
+
+
+def _before_its_period(statement: Row) -> Row | None:
+    """A statement of a period read backwards: how the account stood the day before it began."""
+    begins = statement.get("periodStart")
+    if begins is None or day(begins) > day(statement["asOf"]):
+        return None
+    ended = _on_its_day(statement)
+    began: dict[str, Fraction | None] = {}
+    for what, key in _IN_PERIOD.items():
+        in_it = _amount(statement.get(key))
+        began[what] = None if in_it is None or ended[what] is None else ended[what] - in_it
+    told = [sum_ for sum_ in began.values() if sum_ is not None]
+    # More in the period than in all cannot be: then the period tells nothing.
+    if not told or min(told) < 0:
+        return None
+    the_day_before = day(begins) - timedelta(days=1)
+    return {"asOf": the_day_before.isoformat(), "source": statement["source"], **began}
+
+
+def readings(statements: list[Row], what: str) -> list[Row]:
+    """Every reading of one of the two sums. What somebody wrote down for a day comes before what
+    we work out for it: of two readings of one source and day the first counts."""
+    backwards = [r for r in map(_before_its_period, statements) if r is not None]
+    return [r for r in [*map(_on_its_day, statements), *backwards] if r[what] is not None]
+
+
+def _first_after(read: list[Row], on: date) -> Row | None:
+    """The first of some readings after a day, the manager's own first on one day."""
+    ahead = [day(r["asOf"]) for r in read if day(r["asOf"]) > on]
+    return latest(read, min(ahead)) if ahead else None
+
+
+def _holds_to(reading: Row, what: str, flows: list[Row]) -> date:
+    """The last day whose payments one sum of a reading already holds."""
+    return _holds_up_to(reading, flows)[_WHICH[what]]
+
+
+def _ours(what: str, flows: list[Row], after: date, until: date) -> Fraction:
+    """One of the two sums on our own account, from after one day up to another."""
+    return _WAYS[what](account(flows, until, after=after))[0]
+
+
+def _reads(
+    source: str,
+    what: str,
+    on: date,
+    flows: list[Row],
+    statements: list[Row],
+    counts: Row | None,
+    sold: date | None,
+) -> tuple[Fraction, Row] | None:
+    """How a source reads one sum by a day, and off which of its readings; None if nobody can say.
+
+    Its last reading by the day, with our own payments since, is good for a week and as far as a
+    payment it counted ahead; all the way to its next one, when our payments fill what lies
+    between the two; and with no next one, when it is the statement that counts, for nobody read
+    the account since. A later look by the other source that found more in it than that ends the
+    first and the last of these. A reading of the week after the day is good for it as well, less
+    our payments in between, but not for what a sale of that week brought.
+    """
+    own = [r for r in readings(statements, what) if r["source"] == source]
+    behind, beyond = latest(own, on), _first_after(own, on)
+    if behind is not None:
+        read_on, to = day(behind["asOf"]), _holds_to(behind, what, flows)
+
+        def brought(until: date) -> Fraction:
+            return Fraction(behind[what]) + _ours(what, flows, to, until)
+
+        def found_more(other: Row | None) -> bool:
+            def ways(until: date) -> list[Fraction]:
+                beside = account(flows, until).beside if what == "paidIn" else Fraction(0)
+                return [brought(until), brought(until) + beside]
+
+            return other is not None and not _known(other[what], other, date.min, ways)
+
+        others = [
+            r
+            for r in map(_on_its_day, statements)
+            if r["source"] != source and r[what] is not None and day(r["asOf"]) > read_on
+        ]
+        fresh = on <= max(read_on + timedelta(days=DAYS_A_READING_IS_GOOD), to)
+        last_word = (
+            beyond is None
+            and counts is not None
+            and (behind["source"], behind["asOf"]) == (counts["source"], counts["asOf"])
+            and not found_more(_first_after(others, on))
+        )
+        filled = beyond is not None and any(
+            _same(beyond[what] - behind[what], way)
+            for way in _WAYS[what](account(flows, _holds_to(beyond, what, flows), after=to))
+        )
+        if filled or ((fresh or last_word) and not found_more(latest(others, on))):
+            return brought(on), behind
+    if beyond is None or (day(beyond["asOf"]) - on).days > DAYS_A_READING_IS_GOOD:
+        return None
+    if what == "distributions" and sold is not None and on <= sold <= day(beyond["asOf"]):
+        return None
+    since = _ours(what, flows, on, _holds_to(beyond, what, flows))
+    return Fraction(beyond[what]) - since, beyond
+
+
+def told(
+    what: str,
+    span: tuple[date | None, date],
+    flows: list[Row],
+    statements: list[Row],
+    counts: Row | None,
+    sold: date | None = None,
+) -> list[tuple[Fraction, Row]]:
+    """What each source says moved after one day, or from the first of all, and up to another; that
+    of the statement that counts comes first. A source is only ever set against itself."""
+    start, end = span
+    ours_by = None if counts is None else counts["source"]
+    answers = []
+    for source in sorted(SOURCES, key=lambda name: name != ours_by):
+        closing = _reads(source, what, end, flows, statements, counts, sold)
+        opening = (
+            (Fraction(0), None)
+            if start is None
+            else _reads(source, what, start, flows, statements, counts, sold)
+        )
+        if closing is not None and opening is not None:
+            answers.append((closing[0] - opening[0], closing[1]))
+    return answers
+
+
+@dataclass(frozen=True)
+class Since:
+    """What moved since a value: the two sums, the most that can have come back, and the last days
+    whose payments they hold (a total may have counted one that is yet to be made)."""
+
+    paid_in: Fraction
+    received: Fraction
+    most_received: Fraction
+    up_to: tuple[date, date]
+
+
 def moved(
     flows: list[Row],
     statements: list[Row],
@@ -469,46 +626,90 @@ def moved(
     opens: str,
     held: tuple[date, date],
     as_of: str,
-) -> tuple[Fraction, Fraction]:
+    sold: date | None = None,
+) -> Since:
     """What went into a value and came out of it between the day it opens on and another day.
 
     `held` are the last days whose payments the value holds, for the two sums. Our own payments
     after them and up to those the totals hold, unless a later statement counted some we do not
-    have: then each sum is set against the last word on it by the opening day, whoever's it was.
+    have: then what a source tells of the time since, the one that counts first. Where no source
+    can, each sum is set against the last word on it by the opening day, whoever's it was and
+    however old.
     """
-    in_by, back_by = counted_by(now, day(as_of))
-    ours = (
-        account(flows, in_by, after=held[0]).paid_in,
-        account(flows, back_by, after=held[1]).received,
-    )
-    statement = now["statement"]
-    if now["basis"] == "dated" or day(statement["asOf"]) <= day(opens):
-        return ours
+    until, counts = day(as_of), now["statement"]
+    totals_hold = counted_by(now, until)
+    # Nobody has yet said what is stated later. A payment made later, that somebody had counted by
+    # the day, is in what was said.
+    given = [s for s in statements if day(s["asOf"]) <= until]
 
-    told = [
-        {
-            "asOf": s["asOf"],
-            "own": s["source"] == statement["source"],
-            "paidIn": paid_in_as_stated(s),
-            "distributions": _amount(s["distributions"]),
-        }
-        for s in statements
-        if day(s["asOf"]) <= day(opens)
-    ]
+    def since(what: str, total: Fraction | None) -> tuple[Fraction, Fraction, date]:
+        """One of the two sums, the most it can be, and the last day whose payments it holds."""
+        after, last = held[_WHICH[what]], totals_hold[_WHICH[what]]
+        ours, by = _ours(what, flows, after, last), min(day(opens), after)
+        if now["basis"] == "dated" or total is None or day(counts["asOf"]) <= by:
+            return ours, ours, last
 
-    def since(which: int, what: str, total: Fraction | None) -> Fraction:
-        """One of the two sums now, less that last word and what we paid or received since."""
-        words = [s for s in told if s[what] is not None]
-        if total is None or not words:
-            return ours[which]
+        def as_told(amount: Fraction, reading: Row) -> tuple[Fraction, Fraction, date]:
+            return amount, amount, max(until, _holds_to(reading, what, flows))
+
+        def is_own(reading: Row) -> bool:
+            return bool(reading["source"] == counts["source"])
+
+        for amount, reading in told(what, (after, until), flows, given, counts, sold):
+            if is_own(reading) or amount >= 0:
+                return as_told(amount, reading)
+
+        def grew(said: Row, to: date, to_there: Fraction) -> tuple[Fraction, Fraction, date]:
+            """How much the total is above an earlier word on it, good to a day."""
+            since_then = _ours(what, flows, to, last)
+            # The other source may count fees apart, or round: a small difference is no payment,
+            # and neither is a higher word than the later one.
+            if not is_own(said) and _same(total, to_there + since_then):
+                return since_then, since_then, last
+            if not is_own(said) and total < to_there:
+                return Fraction(0), Fraction(0), last
+            return as_told(total - to_there, counts)
+
+        every = readings(given, what)
+        behind = [r for r in every if day(r["asOf"]) <= by]
+        nearest = max if behind else min
+        on = nearest(day(r["asOf"]) for r in behind or every)
         # On one day the source of the later statement is believed first.
-        said = max(words, key=lambda s: (str(s["asOf"]), bool(s["own"])))
-        then = _carried(said, flows, held[which])[which]
-        assert then is not None
-        # The other source may count fees apart, or round: a small difference is no payment, and
-        # neither is a higher word than the later one.
-        if not said["own"] and _same(total, then + ours[which]):
-            return ours[which]
-        return total - then if said["own"] else max(total - then, Fraction(0))
+        said = min(
+            (r for r in every if day(r["asOf"]) == on),
+            key=lambda r: (not is_own(r), SOURCES.index(r["source"])),
+        )
+        to = _holds_to(said, what, flows)
+        if behind:
+            return grew(said, after, said[what] + _ours(what, flows, to, after))
+        # Nobody had looked by then: ours up to the first who did, and what grew from there.
+        amount, _, good_to = grew(said, to, Fraction(said[what]))
+        amount += _ours(what, flows, after, to)
+        unplaced = total - _ours(what, flows, date.min, by)
+        return amount, max(amount, unplaced), good_to
 
-    return since(0, "paidIn", now["paidIn"]), since(1, "distributions", now["received"])
+    paid_in, _, in_to = since("paidIn", now["paidIn"])
+    received, most, back_to = since("distributions", now["received"])
+    return Since(paid_in, received, most, (in_to, back_to))
+
+
+def all_ours(what: str, flows: list[Row], statements: list[Row], as_of: str) -> bool:
+    """Whether our own payments are the whole of one sum by a day, as far as anybody read it.
+
+    The last statement to give it has to find no more in it than we have. So has the next reading,
+    the same source's before anybody else's, unless that last one is of the week of the day.
+    """
+    until, every = day(as_of), readings(statements, what)
+
+    def finds_no_more(reading: Row) -> bool:
+        return _comes_to(reading, what, flows, _WAYS[what]) is not None
+
+    last = latest([r for r in map(_on_its_day, statements) if r[what] is not None], until)
+    if last is not None:
+        if not finds_no_more(last):
+            return False
+        if (until - day(last["asOf"])).days <= DAYS_A_READING_IS_GOOD:
+            return True
+    same = [] if last is None else [r for r in every if r["source"] == last["source"]]
+    beyond = _first_after(same, until) or _first_after(every, until)
+    return beyond is None or finds_no_more(beyond)

@@ -57,6 +57,21 @@ const activity = z.object({
 });
 export type ActivityEvent = z.infer<typeof activity>['events'][number];
 
+/** The book of the earlier portal (/secret/team/portal), which keeps its rows as text. */
+const earlierBook = z.object({
+  version: z.number().int().nonnegative(),
+  phase: z.enum(['draft', 'submitted', 'returned', 'approved']),
+  /** The version approved for its readers; 0 before the first. */
+  approved: z.number().int().nonnegative(),
+  /** In milliseconds since 1970; null when nothing was saved. */
+  savedAt: z.number().nullable(),
+  /** The dated positions, each with its cells in the order of their columns. */
+  rows: z.array(z.array(z.string())),
+  /** The rows of every other sheet, by the sheet's key. */
+  tables: z.record(z.string(), z.array(z.array(z.string()))),
+});
+export type EarlierBook = z.infer<typeof earlierBook>;
+
 /** The sign-in ended, was removed, or another one took its place. */
 export class SignedOutError extends Error {
   constructor() {
@@ -112,6 +127,10 @@ export class PrivateServer {
   /** The page to sign in from again without losing this one. */
   get againUrl(): string {
     return `${this.area}again`;
+  }
+  /** The portal that came before this one, behind the same sign-in. */
+  get earlierUrl(): string {
+    return `${this.area}portal`;
   }
 
   private async ask(path: string, init: RequestInit = {}, accepted = [200]): Promise<Response> {
@@ -241,6 +260,10 @@ export class PrivateServer {
   }
   async activity(): Promise<ActivityEvent[]> {
     return (await this.read(await this.ask('activity'), activity)).events;
+  }
+  /** What the earlier portal holds: its working copy for people who may change it. */
+  async earlier(): Promise<EarlierBook> {
+    return this.read(await this.ask('state'), earlierBook);
   }
 
   /**

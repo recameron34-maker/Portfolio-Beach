@@ -370,6 +370,10 @@ describe('readLabel on a notice', () => {
     ['Equalization payment', 'other'],
     ['Rebalancing', 'other'],
     ['Catch-up contribution', 'other'],
+    ['Catch-up contribution for investments', 'investments'],
+    ['Catch-up management fees', 'management_fees'],
+    ['True-up of management fees', 'management_fees'],
+    ['Equalisation contribution for expenses', 'partnership_expenses'],
     ['Fund operating costs', 'partnership_expenses'],
     ['Unfunded capital commitment post capital call', 'unfunded, after call'],
     ['Percentage of commitment called', 'nothing known'],
@@ -382,6 +386,12 @@ describe('readLabel on a notice', () => {
     ['Total capital due', 'amount, total'],
     ['Contribution for management fees', 'management_fees'],
     ['Remaining undrawn after this drawdown', 'unfunded, after call'],
+    ['Remaining after this call', 'unfunded, after call'],
+    ['Left to call', 'unfunded'],
+    ['Called so far', 'contributions, to_date'],
+    ['Already called', 'contributions, before call'],
+    ['Now called', 'contributions, this call'],
+    ['Called with this notice', 'contributions, this call'],
   ])('knows "%s" on a call', (text, expected) => {
     expect(said(text, CALL_WORDS)).toBe(expected);
   });

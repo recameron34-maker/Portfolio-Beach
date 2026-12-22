@@ -19,12 +19,12 @@ import {
   pooledFigures,
   pooledOnDate,
   positionOnDate,
+  positionValue,
   reportedAsItTravels,
   poolCoverage,
   sameQuarterPriorYear,
   statedAsItTravels,
   toDecimalString,
-  valueOnDate,
   yoyGrowth,
 } from '@pb/calc';
 import type {
@@ -52,22 +52,22 @@ export interface ValuationRow {
   method: string;
 }
 
-/** What the figures of a position are worked out from, and whether it is held on the as-of date. */
+/** What the figures of a position are worked out from. */
 export interface PositionInput {
   /** Its approved cash flows. */
   flows: readonly FlowRow[];
   /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
   statements: readonly StatedTotals[];
   valuations: readonly ValuationRow[];
-  isActive: boolean;
+  /** The day it was sold; from then on its value is what is still owed (docs/08 section 2). */
+  exitDate: string | null;
 }
 
-/** The same with the dates it was held between. */
+/** The same with the day it was entered. */
 export interface DatedPosition extends PositionInput {
   entryDate: string;
   /** `stated` when a person or a file gave the entry date, `first_on_record` when it is only the first date known. */
   entryDateBasis: string;
-  exitDate: string | null;
 }
 
 export interface PositionMetrics {
@@ -80,11 +80,12 @@ export interface PositionMetrics {
   payments: PaymentsBasis;
   /** What a statement says of them, whether the figures rest on it or the record holds it. */
   stated: StatedFacts | null;
-  /** The value on the as-of date: the latest Locked mark brought to it by the cash since. */
+  /** The value on the as-of date: the latest Locked mark brought to it by the cash since. For a
+   * sold position it is what is still owed. */
   nav: string | null;
   /** The date of that mark. */
   navDate: string | null;
-  /** That mark and what moved since; null once realized and while there is no Locked mark. */
+  /** That mark and what moved since; null while there is none, and once nothing is owed after a sale. */
   reported: ReportedFacts | null;
   grossMoic: string | null;
   grossIrr: string | null;
@@ -112,7 +113,7 @@ export const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
     statements: p.statements,
     marks: p.valuations,
     asOf,
-    isActive: p.isActive,
+    exitDate: p.exitDate,
   });
 
 /** The entry date as a person or a file gave it; null while it is only the first date known. */
@@ -123,12 +124,12 @@ export const statedEntryDate = ({
   entryDateBasis === 'stated' ? entryDate : null;
 
 /**
- * The day a holding period starts: the first contribution, while every payment is on record.
- * Where some are not, the first one on record is not the first there was, and the entry date
- * counts if somebody stated it.
+ * The day a holding period starts: the first contribution, while every one is on record. Where
+ * some are not, the first one on record is not the first there was, and the entry date counts if
+ * somebody stated it.
  */
 const heldSince = (p: DatedPosition, held: PositionOnDate): string | null =>
-  held.payments === 'dated' ? held.totals.firstContributionDate : statedEntryDate(p);
+  held.totals.firstContributionDate ?? (held.payments === 'dated' ? null : statedEntryDate(p));
 
 /**
  * The day a position was bought (docs/08 rule 18.8): as a person or a file gave it, otherwise the
@@ -177,7 +178,7 @@ export function positionMetrics(position: DatedPosition, asOf: string): Position
     holdingPeriodYears: str(
       holdingPeriodYears(
         heldSince(position, held),
-        position.isActive ? asOf : (position.exitDate ?? asOf),
+        position.exitDate !== null && position.exitDate < asOf ? position.exitDate : asOf,
       ),
     ),
     calcVersion: CALC_VERSION,
@@ -333,6 +334,10 @@ export function pooledPositionMetrics(
   return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
 }
 
+/** A mark of the day of a sale or later is read from the sale on, and not on a day before it. */
+const readsBy = (mark: ValuationRow, exitDate: string | null, day: string): boolean =>
+  exitDate === null || exitDate <= day || mark.periodEnd < exitDate;
+
 export interface NavSeriesOptions {
   /** How many of the latest points to keep (definitions.analytics.navSeriesQuarters). */
   quarters: number;
@@ -345,18 +350,19 @@ export interface NavSeriesOptions {
  * (docs/03 section 4) applied at every quarter end, the one NAV series rule for every view that
  * charts NAV by quarter (analytics, vehicle detail).
  *
- * Every position held on a quarter end (entered on or before it, not exited by it) counts at its
- * latest Locked mark reporting for that quarter or an earlier one, brought to the quarter end by
- * the cash since (valueOnDate). A mark within `toleranceDays` of a calendar quarter end reports
+ * Every position entered by a quarter end counts at its latest Locked mark reporting for that
+ * quarter or an earlier one, brought to the quarter end by the cash since, and one sold by then at
+ * what was still owed (positionValue). A mark within `toleranceDays` of a calendar quarter end reports
  * for it (alignedQuarterEnd, the prior-year tolerance of docs/08 section 5), so a sponsor closing
  * its books a few days early or late lands on the quarter; a mark further from any quarter end
  * reports from the next one. A position whose sponsor missed a quarter is carried at its earlier
  * mark and the cash since, as the NAV tiles carry it, so a missing mark never shows as a fall and
- * the last point of a quarter end is the tile. A quarter end at which a held position has no
- * Locked mark at all is not calculable (null), never a partial sum (CLAUDE.md rule 10). Nor is one
- * before the first day on record of a position nobody says when it was bought (docs/08 rule 18.8):
- * it may have been held then. Only marks dated on or before the as-of date count, and the series
- * ends at the last quarter end on or before it.
+ * the last point of a quarter end is the tile. A mark dated on or after a sale says what was owed
+ * from then on, so a quarter end before the sale does not read it. A quarter end at which a
+ * position has no value is not calculable (null), never a partial sum (CLAUDE.md rule 10). Nor is
+ * one before the first day on record of a position nobody says when it was bought (docs/08 rule
+ * 18.8): it may have been held then. Only marks dated on or before the as-of date count, and the
+ * series ends at the last quarter end on or before it.
  */
 export function lockedNavSeries(
   positions: readonly DatedPosition[],
@@ -383,14 +389,16 @@ export function lockedNavSeries(
   return quarterEnds.slice(-options.quarters).map((periodEnd) => {
     let total = ZERO;
     for (const { p, entryDateKnown, flows, marks } of marked) {
-      if (p.entryDate > periodEnd && entryDateKnown) continue;
-      if (p.exitDate !== null && p.exitDate <= periodEnd) continue;
-      let latest: ValuationRow | null = null;
-      for (const { v, reportsFor } of marks)
-        if (reportsFor <= periodEnd && (latest === null || v.periodEnd > latest.periodEnd))
-          latest = v;
-      if (latest === null) return { periodEnd, value: null };
-      total = total.plus(valueOnDate(latest, flows, periodEnd, p.statements).value);
+      const { entryDate, exitDate, statements } = p;
+      if (entryDate > periodEnd && entryDateKnown) continue;
+      const known = marks
+        .filter(({ v, reportsFor }) => reportsFor <= periodEnd && readsBy(v, exitDate, periodEnd))
+        .map(({ v }) => v);
+      // A mark given a few days late is read on its own day: it holds the cash up to then.
+      const asOf = known.reduce((day, v) => (v.periodEnd > day ? v.periodEnd : day), periodEnd);
+      const { nav } = positionValue({ flows, statements, marks: known, exitDate, asOf });
+      if (nav === null) return { periodEnd, value: null };
+      total = total.plus(nav);
     }
     return { periodEnd, value: str(total) };
   });

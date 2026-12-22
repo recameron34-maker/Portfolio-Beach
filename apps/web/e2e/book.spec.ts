@@ -12,10 +12,14 @@ import { loadDataset, seriousViolations, signInAs } from './fixtures.js';
 const d = loadDataset();
 const NOBODY = '00000000-0000-4000-8000-00000000dead';
 
+/** A fund of the stand-in's book, and the same under a name that is one long word. */
+const FUND = 'Example Growth Partners III';
+const LONG_NAME = 'Example Unternehmensbeteiligungsgesellschaft';
+
 /** Puts the stand-in before the API, and says who signs in to it. */
 async function openBook(
   page: Page,
-  { empty = false }: { empty?: boolean } = {},
+  { empty = false, fund = FUND }: { empty?: boolean; fund?: string } = {},
 ): Promise<(externalId: string) => Promise<void>> {
   let roles: readonly string[] = [];
   const book = standInBook({ empty, roles: () => roles });
@@ -27,7 +31,7 @@ async function openBook(
     return route.fulfill({
       status: answer.status,
       contentType: answer.status >= 400 ? 'application/problem+json' : 'application/json',
-      body: JSON.stringify(answer.body),
+      body: JSON.stringify(answer.body).replaceAll(FUND, fund),
     });
   });
   return async (externalId) => {
@@ -55,13 +59,39 @@ const choose = (page: Page, names: readonly string[]): Promise<void> =>
     })),
   );
 
+/** What cannot be read as it is set: a figure broken over two lines, or words over the next cell. */
+const badlySet = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const found: string[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const part = document.createRange();
+    for (let node = texts.nextNode(); node !== null; node = texts.nextNode())
+      for (const match of (node.textContent ?? '').matchAll(
+        /[-$(]*\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\d+\.\d+[%x]/g,
+      )) {
+        part.setStart(node, match.index);
+        part.setEnd(node, match.index + match[0].length);
+        const lines = new Set([...part.getClientRects()].map(({ top }) => Math.round(top)));
+        if (lines.size > 1) found.push(`${match[0]} is broken over two lines`);
+      }
+    for (const cell of document.querySelectorAll('td, th'))
+      if (cell.scrollWidth > cell.clientWidth + 1)
+        found.push(`${cell.textContent} runs over the next cell`);
+    return found;
+  });
+
 /** What is wrong with the page as it stands, under the name of its state. */
 async function look(page: Page, state: string): Promise<void> {
-  const wider = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  const wider = await page.evaluate(() =>
+    Math.max(
+      ...[document.documentElement, ...document.querySelectorAll('.pb-drawer-body')].map(
+        ({ scrollWidth, clientWidth }) => scrollWidth - clientWidth,
+      ),
+    ),
   );
   expect.soft(await seriousViolations(page), state).toEqual([]);
-  expect.soft(wider, `${state}: pixels wider than the window`).toBeLessThanOrEqual(0);
+  expect.soft(wider, `${state}: pixels wider than its window or panel`).toBeLessThanOrEqual(0);
+  expect.soft(await badlySet(page), state).toEqual([]);
 }
 
 /** Whether what has the focus can be seen: no bar or heading that stays in view lies over it. */
@@ -86,7 +116,11 @@ for (const width of [1280, 360]) {
       await signIn('ops.one');
       await page.goto('/data/add');
       await page.getByRole('button', { name: 'Choose files' }).waitFor();
-      await expect(page.getByTestId('taken-in')).toContainText(FILES.takenIn);
+      const before = page.getByTestId('taken-in');
+      await expect(before).toContainText(FILES.takenIn);
+      // What became of a file is said beside its name, also where the rest of the table is cut off.
+      await before.getByRole('link', { name: FILES.takenIn }).scrollIntoViewIfNeeded();
+      await expect(before.getByText('Added', { exact: true })).toBeInViewport({ ratio: 1 });
       await look(page, 'nothing chosen');
 
       const waiting = page.getByRole('list', { name: 'Files to add' });
@@ -119,6 +153,21 @@ for (const width of [1280, 360]) {
       await page.goto('/data/add/gone');
       await page.getByTestId('file-gone').waitFor();
       await look(page, 'a file that is no longer held');
+
+      // What a row changes stands beside what is on record, however much either of them says.
+      await page.getByRole('main').getByRole('link', { name: 'Add files' }).first().click();
+      await choose(page, [FILES.holdings]);
+      await waiting.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      await page.getByRole('button', { name: 'Changed 3' }).click();
+      await look(page, 'the rows that change what is on record');
+      // Old words start a line of their own, so that the new ones are seen to end.
+      const startOf = (words: RegExp): Promise<number | undefined> =>
+        page.getByText(words).evaluate((part) => part.getClientRects()[0]?.left);
+      expect(await startOf(/^was The manager/)).toBe(await startOf(/^Note: Orders came back/));
+      await page.getByRole('button', { name: /^Sample Dune Logistics in/ }).click();
+      const changed = page.getByRole('dialog').getByRole('row', { name: /^Note/ });
+      await expect(changed).toContainText('was The manager reports');
+      await look(page, 'a note that changes, beside the page');
     });
 
     test('a file is taken in, and what is left of it settled @a11y', async ({ page }) => {
@@ -188,7 +237,7 @@ for (const width of [1280, 360]) {
 
     test('papers are read, and what one does not say is given @a11y', async ({ page }) => {
       test.setTimeout(180_000);
-      const signIn = await openBook(page);
+      const signIn = await openBook(page, { fund: LONG_NAME });
       await signIn('ops.one');
       await page.goto('/data/add');
       const waiting = page.getByRole('list', { name: 'Files to add' });
@@ -205,6 +254,9 @@ for (const width of [1280, 360]) {
       await choose(page, [FILES.statement, FILES.doubtful, FILES.letter, FILES.report]);
       await expect(waiting.getByText('Reading', { exact: true })).toHaveCount(0);
       await look(page, 'papers read');
+      await open(FILES.report);
+      await look(page, 'the report of a fund with a long name');
+      await back();
 
       await open(FILES.letter);
       await expect(page.getByTestId('to-settle')).toContainText('This paper is');
@@ -233,7 +285,7 @@ for (const width of [1280, 360]) {
       await back();
       await open(FILES.report);
       await page
-        .getByRole('button', { name: /held by Example Growth/ })
+        .getByRole('button', { name: `held by ${LONG_NAME}` })
         .first()
         .click();
       await page.getByRole('dialog').waitFor();

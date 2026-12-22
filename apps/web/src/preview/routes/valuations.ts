@@ -1,6 +1,7 @@
 import { D, alignedQuarterEnd, isQuarterEnd } from '@pb/calc';
 import definitions from '../../../../../config/definitions.json';
 import {
+  fairValueRefusal,
   investmentDetail,
   problemDetails,
   valuationBatchCommandBody,
@@ -37,9 +38,10 @@ import { refreshPosition, sourceReviewersOn } from './suggestionDerivation.js';
  * Valuations through docs/18 section 1 (docs/04 M10, decision 0013), the way
  * apps/api/src/valuations/workflow.service.ts serves them. Create is the "(new) to Draft" row:
  * operations only (the contract's role guard), the investment must be one the credential can
- * open and must be active (404 otherwise, never a hint that it exists), the period a quarter end
- * or within the tolerance of one, on or after the entry date, and one chain per investment and
- * quarter (a Locked version is reopened first, a version in progress continued). Operations
+ * open (404 otherwise, never a hint that it exists), sold since or not, the period a quarter end
+ * or within the tolerance of one, on or after the entry date, the value above zero, or zero from
+ * the day it was sold on, and one chain per investment and quarter (a Locked version is
+ * reopened first, a version in progress continued). Operations
  * corrects a Draft, and only a Draft, with the edit: the method, the value and the method inputs,
  * which approves nothing and writes no approval row. Every other change goes through attempt()
  * on valuationMachine; each command writes one approval row the detail shows and one activity
@@ -61,7 +63,6 @@ import { refreshPosition, sourceReviewersOn } from './suggestionDerivation.js';
  */
 
 const NOT_FOUND = 'Valuation not found';
-const POSITIVE_DECIMAL = /^\d+(\.\d+)?$/;
 /** A core.taxonomy_term code of the valuation_method domain. */
 const METHOD_CODE = /^valuation_method\.[a-z0-9_]+$/;
 
@@ -80,14 +81,26 @@ export function readDetail(
 /** How far a period end may sit from its quarter end (config/definitions.json), as in the API. */
 const TOLERANCE_DAYS: number = definitions.priorYearPeriodEndToleranceDays;
 
-/** Fair value strictly above zero, read from the decimal string without floating point. */
-export function isPositiveDecimal(value: string): boolean {
-  return POSITIVE_DECIMAL.test(value) && /[1-9]/.test(value);
+/** The refusal of an amount a version may not carry for its position, in the API's words; null when it may. */
+function refusedFairValue(
+  fairValue: string,
+  periodEnd: string,
+  position: Pick<InvestmentDetail, 'exitDate'> | undefined,
+  instance: string,
+): Response | null {
+  const message = fairValueRefusal(fairValue, { periodEnd, exitDate: position?.exitDate ?? null });
+  return message === null
+    ? null
+    : problem(400, 'validation', 'Invalid body', {
+        instance,
+        simulated: true,
+        errors: [{ path: 'fairValue', message }],
+      });
 }
 
 /**
  * A fair value as the column answers it (mon.valuation.fair_value is numeric with two decimals):
- * the contract's positiveMoney admits at most two, so this adds zeros and never rounds, and a
+ * the contract's fairValueMoney admits at most two, so this adds zeros and never rounds, and a
  * value sent as 10.5 reads back as 10.50 the way the API reads it back from the row written.
  */
 const storedMoney = (value: string): string => D(value).toFixed(2);
@@ -305,19 +318,13 @@ export function openDraft(
         `valuation: the period end must be a quarter end or within ${TOLERANCE_DAYS} days of one`,
       ),
     );
-  if (!isPositiveDecimal(input.fairValue))
-    return refuse(
-      problem(400, 'validation', 'Invalid body', {
-        instance,
-        simulated: true,
-        errors: [{ path: 'fairValue', message: 'Must be above zero' }],
-      }),
-    );
   if (!METHOD_CODE.test(input.method)) return refuse(badMethod(instance, NOT_A_METHOD_CODE));
   const detail = readDetail(ctx, credential, input.investmentId);
-  // An investment the credential cannot open, or one no longer held, is not found: no hint that it exists.
-  if (detail?.isActive !== true)
+  // An investment the credential cannot open is not found: no hint that it exists.
+  if (detail === undefined)
     return refuse(problem(404, 'not-found', 'Investment not found', { instance, simulated: true }));
+  const badValue = refusedFairValue(input.fairValue, periodEnd, detail, instance);
+  if (badValue !== null) return refuse(badValue);
   if (!knownCode(ctx, credential, input.method)) return refuse(badMethod(instance, UNKNOWN_METHOD));
   const versions = versionsOf(ctx, credential, detail.id);
   if (periodEnd < detail.entryDate)
@@ -461,6 +468,16 @@ export function correctDraft(
       ),
     );
   const patch = change(inputsOf(ctx, credential, sim));
+  const badValue =
+    patch.fairValue === undefined
+      ? null
+      : refusedFairValue(
+          patch.fairValue,
+          row.periodEnd,
+          readDetail(ctx, credential, row.investmentId),
+          instance,
+        );
+  if (badValue !== null) return refuse(badValue);
   if (patch.method !== undefined && !knownCode(ctx, credential, patch.method))
     return refuse(badMethod(instance, UNKNOWN_METHOD));
 
@@ -532,7 +549,11 @@ export async function runValuationCommand(
     ...(reason !== undefined ? { reason } : {}),
     record: {
       inputsComplete: row.method.length > 0 && row.fairValue.length > 0,
-      validationPassed: isPositiveDecimal(row.fairValue),
+      validationPassed:
+        fairValueRefusal(row.fairValue, {
+          periodEnd: row.periodEnd,
+          exitDate: readDetail(ctx, credential, row.investmentId)?.exitDate ?? null,
+        }) === null,
       preparedBy: personFor(sim.preparedByIds, actor),
       lockHash,
       // Read for the two approvals that ask for it: no list bars nobody.

@@ -20,7 +20,7 @@ import type { ActorName } from './matrix.js';
  * deployment has (an administrator that is neither SUPERUSER nor BYPASSRLS). This file makes such a
  * role the owner of the wall tables and of the function, then reruns the whole read matrix
  * (migration 0009, SEC-5.3). pb.client_position_counts reads core.investment and
- * core.lp_commitment the same way (migrations 0035 and 0044): the same role owns them and the
+ * core.lp_commitment the same way (migrations 0035, 0044 and 0056): the same role owns them and the
  * function, and its answer must still take in the walled positions.
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
@@ -102,7 +102,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     }
   });
 
-  describe("the answer about a client's positions still takes in every position (migrations 0035 and 0044)", () => {
+  describe("the answer about a client's positions still takes in every position (migrations 0035, 0044 and 0056)", () => {
     for (const name of ACTOR_NAMES) {
       for (const [onDate, expected] of Object.entries(POSITION_ANSWERS[name])) {
         it(`${name} is answered ${expected.map((row) => `[${row.map(String).join(' ')}]`).join(', ')} on ${onDate}`, async () => {

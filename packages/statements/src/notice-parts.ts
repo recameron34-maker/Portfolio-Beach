@@ -7,7 +7,7 @@ import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { shownFor } from './say.js';
-import { WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
+import { UNSAID, WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
 import type { Stated } from './stated.js';
 import { OF_THE_WHOLE } from './strips.js';
 import type { Concept } from './vocabulary.js';
@@ -63,12 +63,18 @@ export interface Parts {
   others: Fact[];
   /** What the paper gives of a part for the whole fund alone. */
   whole: PartLine[];
+  /** Those of a sentence that does not say whose they are. */
+  unsaid: ReadonlySet<Fact>;
 }
 
 /** The lines the amount is made of: those that stand with it, or else the best there are. */
 export function partsIn(stated: readonly Stated[], amount: Fact | null, payment: boolean): Parts {
   const every = stated.filter(isCurrent);
-  const all = every.filter(({ owner }) => owner !== 'whole');
+  const size = sizeOf(amount);
+  // A part of which no word says whose it is, and which is more than our amount, is not ours.
+  const isWhole = ({ owner, doubt, fact }: Stated): boolean =>
+    owner === 'whole' || (doubt === UNSAID && size !== null && sizeOf(fact)?.gt(size) === true);
+  const all = every.filter((one) => !isWhole(one));
   const names = payment ? PAYMENT_PARTS : CALL_PARTS;
   const named = names.flatMap((part) => linesOf(part, all, amount).map((fact) => ({ part, fact })));
   const beside = all.filter(({ fact }) => amount !== null && standsWith(fact, amount));
@@ -79,6 +85,7 @@ export function partsIn(stated: readonly Stated[], amount: Fact | null, payment:
     gross: beside.find(of('gross'))?.fact ?? null,
     others: beside.filter((one) => !isKnown(one)).map(({ fact }) => fact),
     whole: [],
+    unsaid: new Set(all.filter(({ doubt }) => doubt === UNSAID).map(({ fact }) => fact)),
   };
   // "Recallable return of capital" is a line of its own where the sum needs it, and else says how
   // much of the line above it may be called again.
@@ -93,7 +100,7 @@ export function partsIn(stated: readonly Stated[], amount: Fact | null, payment:
   const whole = names.flatMap((part) => {
     const fact = lines.some((line) => line.part === part)
       ? undefined
-      : every.find((one) => one.owner === 'whole' && of(part.concept)(one))?.fact;
+      : every.find((one) => isWhole(one) && of(part.concept)(one))?.fact;
     return fact === undefined ? [] : [{ part, fact }];
   });
   return { ...parts, lines, whole };
@@ -120,7 +127,8 @@ export function makes(parts: Parts, amount: Fact | null): boolean {
 function linesOf({ concept }: Part, all: readonly Stated[], amount: Fact | null): Fact[] {
   const named = all.filter(of(concept));
   const tabled = named.filter(({ written }) => !written);
-  const some = tabled.length > 0 ? tabled : named;
+  const said = named.filter(({ doubt }) => doubt !== UNSAID);
+  const some = [tabled, said].find((ones) => ones.length > 0) ?? named;
   const beside = some.filter(({ fact }) => amount !== null && standsWith(fact, amount));
   if (beside.length > 0) return distinct(beside.map(({ fact }) => fact));
   const order = ranked(some, all);
@@ -134,7 +142,7 @@ const standsWith = (a: Fact, b: Fact): boolean =>
   a.table === b.table && (a.column === b.column || a.across !== b.across);
 
 /** The same line printed twice, on a summary and on its detail, is one line. */
-const distinct = (facts: readonly Fact[]): Fact[] =>
+export const distinct = (facts: readonly Fact[]): Fact[] =>
   facts.filter(
     (fact, index) =>
       facts.findIndex(
@@ -232,7 +240,7 @@ function waysOf(parts: Parts): Term[][] {
 
 /** Holds the parts to the amount, with a line of an unknown name taken in where the sum needs it. */
 export function checkParts(parts: Parts, amount: Fact, draft: Draft): void {
-  const { payment, lines, others } = parts;
+  const { payment, lines, others, unsaid } = parts;
   const total = wholeUnits(amount)?.abs();
   if (total === undefined) return;
   const sumOf = (way: readonly Term[]): DecimalValue =>
@@ -241,6 +249,13 @@ export function checkParts(parts: Parts, amount: Fact, draft: Draft): void {
     way.length > 0 && meets(sumOf(way).abs(), total, [amount, ...way.map(({ fact }) => fact)]);
   const ways = waysOf(parts);
   const fitting = ways.find(fits);
+  // Parts that make our amount are ours, whether their sentence says so or not. Where they do not,
+  // they say nothing against it.
+  if (fitting === undefined && unsaid.size > 0) {
+    const keys = lines.flatMap(({ part, fact }) => (unsaid.has(fact) ? (part.key ?? []) : []));
+    doubt(draft, keys, UNSAID);
+    return;
+  }
   // "Of which $50,000 for expenses" leaves the rest unsaid, and unsaid is no contradiction.
   const main = lines.some(
     ({ part }) => part.concept === (payment ? 'return_of_capital' : 'investments'),

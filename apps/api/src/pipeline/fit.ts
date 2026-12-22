@@ -17,7 +17,7 @@ import type { Tx } from '@pb/db';
 import { configDecimal, configError } from '../common/definitions.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
-import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { figuresInput, loadInvestmentsWithMetrics, withValue } from '../portfolio/loaders.js';
 import type { LoadedPosition } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
 
@@ -177,8 +177,9 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
   const { asOf, positions } = book;
   const held = positions.filter((p) => p.row.isActive);
 
-  // Shares of held NAV, as the Exposure tab takes them: over the positions with a Locked mark.
-  const marked = held.filter((p) => p.summary.nav !== null);
+  // Shares of held NAV, as the Exposure tab takes them: over the positions that have a value, and
+  // with them what is still owed on a sale.
+  const marked = withValue(positions).filter((p) => p.summary.nav !== null);
   const navOf = (rows: typeof marked): Decimal =>
     rows.reduce((sum, p) => sum.plus(p.summary.nav ?? '0'), ZERO);
   const totalNav = marked.length === 0 ? null : navOf(marked);
@@ -186,6 +187,9 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
     totalNav === null || totalNav.isZero()
       ? null
       : toDecimalString(navOf(marked.filter(belongs)).div(totalNav));
+  // What the record gives none for; a fund has none of its own, which is known (decision 0027).
+  const unplaced = (of: 'sector' | 'geography'): string =>
+    shareOf((p) => p.row[of] === null && p.row.dealType !== FUND_COMMITMENT_DEAL_TYPE) ?? '0';
 
   // The sponsor, as the sponsor page has it: every position with it, pooled, and its commitments.
   const withSponsor = positions.filter((p) => p.row.sponsorId === deal.sponsorId);
@@ -222,10 +226,12 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
     commitment,
     sector: deal.sector,
     sectorShare: deal.sector === null ? null : shareOf((p) => p.row.sector === deal.sector),
+    sectorUnplaced: unplaced('sector'),
     sponsorShare: shareOf((p) => p.row.sponsorId === deal.sponsorId),
     geography: deal.geography,
     geographyShare:
       deal.geography === null ? null : shareOf((p) => p.row.geography === deal.geography),
+    geographyUnplaced: unplaced('geography'),
     withoutValue: held.filter((p) => p.summary.nav === null).length,
     targetCommitment: deal.targetCommitment,
     currency: deal.currency,
@@ -241,8 +247,10 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
       sponsorMoic: inputs.sponsorMoic,
       commitment: inputs.commitment,
       sectorShare: inputs.sectorShare,
+      sectorUnplaced: inputs.sectorUnplaced,
       sponsorShare: inputs.sponsorShare,
       geographyShare: inputs.geographyShare,
+      geographyUnplaced: inputs.geographyUnplaced,
       targetCommitment: comparable,
       medianPosition,
     },

@@ -11,7 +11,10 @@ import { decimalString, isoDate, taxonomyCodeOf, uuid } from './schemas.js';
  * has no plan or no range, and none is assumed.
  */
 
-/** The base an exposure share is taken of: our value of the active positions (docs/08 section 2). */
+/**
+ * The base an exposure share is taken of: our value on the as-of date of the positions held, with
+ * what is still owed on sales (docs/08 section 2).
+ */
 export const EXPOSURE_BASES = ['held_nav'] as const;
 export type ExposureBase = (typeof EXPOSURE_BASES)[number];
 
@@ -177,7 +180,7 @@ export const pacingExposureLine = z.object({
   share: decimalString.nullable(),
   low: decimalString.nullable(),
   high: decimalString.nullable(),
-  /** On a bound is within; null when there is no share or no range (`reason` says which). */
+  /** On a bound is within; null where none stands (`reason` says why). */
   status: z.enum(EXPOSURE_STATUSES).nullable(),
   reason: z.enum(EXPOSURE_REASONS).nullable(),
 });
@@ -189,7 +192,7 @@ export const pacingView = z.object({
   vehicles: z.array(pacingVehicle),
   exposure: z.object({
     base: z.enum(EXPOSURE_BASES),
-    /** The base itself: our value on the as-of date of the active positions the caller may read. */
+    /** The base itself, of the positions the caller may read; what is owed on a sale is in it. */
     heldNav: decimalString.nullable(),
     activePositions: z.number().int(),
     /** How many of them have no Locked mark, so they are in neither the base nor a share. */
@@ -199,6 +202,11 @@ export const pacingView = z.object({
         dimension: z.enum(EXPOSURE_DIMENSIONS),
         /** The lines below their floor or above their ceiling. */
         outOfRange: z.number().int(),
+        /**
+         * The share in positions with no sector (or geography) on record, which may belong to any
+         * line; null where each has one, and by default in an answer recorded before the field.
+         */
+        unplaced: decimalString.nullable().default(null),
         /** Largest amount first, then by label; a range with nothing held is a line of zero. */
         lines: z.array(pacingExposureLine),
       }),

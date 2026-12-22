@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import type { ValuationRow } from '@pb/contracts';
-import { AS_OF, investmentPageFixture } from '../../test/fixtures.js';
+import { AS_OF, investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
 import {
   activePositions,
   POSITION_ID,
@@ -30,6 +30,7 @@ vi.mock('@tanstack/react-router', async () =>
 const ME = '/api/v1/auth/me';
 const BOARD = '/api/v1/valuations?limit=200';
 const ACTIVE = '/api/v1/investments?limit=200&active=true';
+const SOLD = '/api/v1/investments?limit=200&active=false';
 const SUFFIX = '(simulated in this preview, not audited)';
 /** Dialog journeys drive several Fluent popovers; give them room on a loaded test runner. */
 const TIMEOUT = { timeout: 15_000 };
@@ -285,6 +286,88 @@ describe('valuation board (preview)', () => {
       ).toHaveClass('pb-notice-bad');
       // The other version exists now: the board is read again so the person sees it.
       await waitFor(() => expect(boardReads()).toBe(before + 1));
+    },
+  );
+
+  it(
+    'offers the sold positions below those held, and takes zero for one sold by the quarter end',
+    TIMEOUT,
+    async () => {
+      const soldPosition = (id: string, investmentNumber: string, exitDate: string) =>
+        investmentFixture({
+          id,
+          investmentNumber,
+          companyName: 'Trial Birch Clinics',
+          isActive: false,
+          exitDate,
+        });
+      const birch = '00000000-0000-4000-8000-0000000000c1';
+      const late = '00000000-0000-4000-8000-0000000000c2';
+      const lists = valuationMethodTaxonomyFixture();
+      registerTaxonomyLabels(lists.domains.flatMap((d) => d.terms));
+      mockApi(
+        routes(['operations'], {
+          '/api/v1/taxonomy': ok(lists),
+          [SOLD]: ok(
+            investmentPageFixture([
+              soldPosition(late, 'INV-0032', '2025-07-02'),
+              soldPosition(birch, 'INV-0031', '2025-05-15'),
+            ]),
+          ),
+          '/api/v1/valuations': {
+            status: 201,
+            body: valuationRowFixture({ investmentId: birch, state: 'Draft', fairValue: '0.00' }),
+          },
+        }),
+      );
+      renderWithQuery(<ValuationsPage />);
+      const start = await screen.findByRole('button', { name: 'New valuation' });
+      await waitFor(() => expect(start).toBeEnabled());
+      await userEvent.click(start);
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.click(within(dialog).getByRole('combobox', { name: /Investment/ }));
+      const group = await screen.findByRole('group', { name: 'Sold' });
+      expect(
+        within(group)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual([
+        'INV-0031 Trial Birch Clinics, sold May 15, 2025',
+        'INV-0032 Trial Birch Clinics, sold Jul 2, 2025',
+      ]);
+      // Still held at the end of June, so it was worth something then.
+      await userEvent.click(within(group).getByRole('option', { name: /INV-0032/ }));
+      const value = within(dialog).getByRole('textbox', { name: /Fair value/ });
+      await userEvent.click(value);
+      await userEvent.paste('0');
+      await userEvent.click(within(dialog).getByText(/Starts a Draft version/));
+      expect(within(dialog).getByText('Must be above zero')).toBeInTheDocument();
+      // Sold in May: the value is what is still owed on that day, and it may be nothing.
+      await userEvent.click(within(dialog).getByRole('combobox', { name: /Investment/ }));
+      await userEvent.click(await screen.findByRole('option', { name: /INV-0031/ }));
+      await userEvent.clear(value);
+      expect(
+        within(dialog).getByText(
+          'What is still owed for the sale on that day, or 0 when nothing is.',
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(value);
+      await userEvent.paste('0');
+      await userEvent.click(within(dialog).getByRole('combobox', { name: /Method/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Sponsor mark' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Create draft' }));
+      await dialogClosed();
+      expect(posts()).toEqual([
+        [
+          '/api/v1/valuations',
+          {
+            investmentId: birch,
+            periodEnd: '2025-06-30',
+            method: 'valuation_method.sponsor_mark',
+            fairValue: '0',
+          },
+        ],
+      ]);
     },
   );
 

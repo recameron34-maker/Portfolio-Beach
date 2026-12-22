@@ -23,12 +23,12 @@ import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
 import { isFundLike } from './contents.js';
 import { bookCurrencyOf } from './currencies.js';
-import { OF_THE_FIGURES } from './details.js';
+import { OF_THE_FIGURES, withoutFigures } from './details.js';
 import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
-import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { BOOK_KIND_SPECS, bookField, opensAlone, statesFigure } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
@@ -271,6 +271,13 @@ const isOver = ({ sections }: RecordRow, key: string): boolean =>
 /** Whether a column of days is put together from the headings over the figures. */
 const isInHeadings = ({ use }: ReadColumn): boolean => use.column.place === IN_THE_HEADINGS;
 
+/** Whether a row gives a field: a cell that cannot be read was filled in all the same. */
+const givenBy =
+  ({ values, findings }: Draft) =>
+  (key: string): boolean =>
+    (values.get(key)?.value ?? null) !== null ||
+    findings.some(({ severity, field }) => severity === 'error' && field === key);
+
 class TableReader {
   /** The columns that give each field, on some row at least. */
   private readonly fields = new Map<string, ReadColumn[]>();
@@ -302,6 +309,8 @@ class TableReader {
   private readonly asked = new Map<Question, string>();
   /** Deals without a name of their own. */
   private namedByCompany = 0;
+  /** The rows that open an investment and state no figure of it. */
+  private openedAlone = 0;
   /** Answers a column says something else to, by field: how many rows. */
   private readonly differs = new Map<string, number>();
   /** Fields the headings over groups give for some rows only: an answer is for the others. */
@@ -368,6 +377,8 @@ class TableReader {
     this.askBlanks(drafts);
     this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
+    // Nobody is asked for the day of figures that no row states.
+    if (drafts.length > 0 && this.openedAlone === drafts.length) this.forget(DAY_OF[kind]);
     this.sayOnce();
     this.sayBlank();
     this.sayDifferences();
@@ -627,6 +638,11 @@ class TableReader {
 
   private need(field: string, label: string, reason: string): void {
     if (!this.needs.some((need) => need.field === field)) this.needs.push({ field, label, reason });
+  }
+  /** Takes back a question that no row turned out to need. */
+  private forget(field: string | undefined): void {
+    const at = this.needs.findIndex((need) => need.field === field);
+    if (at >= 0) this.needs.splice(at, 1);
   }
 
   /* ---- Facts of the sheet ---- */
@@ -1348,6 +1364,8 @@ class TableReader {
         const value = draft.values.get(key)?.value ?? null;
         // A cell that could not be read is no blank, and says so itself.
         if (value === null && draft.findings.some(({ field }) => field === key)) continue;
+        // Nor is the date of figures that a row does not state.
+        if (value === null && key === DAY_OF[kind] && opensAlone(kind, givenBy(draft))) continue;
         const same = said.get(value ?? '');
         if (same === undefined) said.set(value ?? '', [draft]);
         else same.push(draft);
@@ -1381,13 +1399,16 @@ class TableReader {
     );
   }
 
-  private sayMissing({ row, index, values, findings }: Draft): void {
+  private sayMissing(draft: Draft): void {
+    const { row, index, values, findings } = draft;
     const { kind, table } = this.input;
     const { fields, oneOf = [] } = BOOK_KIND_SPECS[kind];
     const held = new Set(
       findings.flatMap(({ severity, field }) => (severity === 'error' ? [field] : [])),
     );
     const lacks = (key: string): boolean => (values.get(key)?.value ?? null) === null;
+    const isAlone = opensAlone(kind, givenBy(draft));
+    if (isAlone) this.openedAlone += 1;
     const identity = IDENTITY[kind];
     const [main = ''] = identity;
     if (identity.every((key) => lacks(key) && !held.has(key))) {
@@ -1404,6 +1425,7 @@ class TableReader {
     }
     for (const { key, label, required } of fields) {
       if (required !== true || !lacks(key) || held.has(key)) continue;
+      if (isAlone && key === DAY_OF[kind]) continue;
       const [column] = this.fields.get(key) ?? [];
       const cell = column === undefined ? null : cellAt(table, index, column.index);
       const where = cell === null ? 'Give it once for the sheet.' : `Cell ${cell} is empty.`;
@@ -1411,11 +1433,20 @@ class TableReader {
       findings.push(say('missing', 'error', `${what} is missing. ${where}`, key, cell));
       held.add(key);
     }
+    if (isAlone) return;
+    const isOfNames = kind === 'holding' && !statesFigure(kind, givenBy(draft));
+    const orElse = isOfNames
+      ? ' With its investment date or its exit date it goes in without them.'
+      : '';
     for (const group of oneOf) {
       if (!group.every((key) => lacks(key) && !held.has(key)) || held.has(null)) continue;
       const labels = group.map((key) => labelOf(kind, key));
       findings.push(
-        say('missing', 'error', `Row ${row} gives none of these: ${listed(labels, 'or')}.`),
+        say(
+          'missing',
+          'error',
+          `Row ${row} gives none of these: ${listed(labels, 'or')}.${orElse}`,
+        ),
       );
       held.add(null);
     }
@@ -1424,6 +1455,7 @@ class TableReader {
   /* ---- What is said once ---- */
 
   private sayOnce(): void {
+    this.findings.push(...withoutFigures(this.openedAlone));
     if (this.namedByCompany > 0) {
       const which = this.fields.has('name')
         ? `${counted(this.namedByCompany, 'deal')} without a name ${this.namedByCompany === 1 ? 'is' : 'are'}`

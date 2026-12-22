@@ -28,6 +28,7 @@ import {
   bookFieldsOf,
   isNearMiss,
   normalizeName,
+  opensAloneInForm,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 
@@ -85,7 +86,7 @@ export const STAND_IN_FILES = {
   /** A PDF of a fund with no commitment on record. Its balances do not add up, and it names no vehicle. */
   doubtful: 'statement-to-check.pdf',
   /** A PDF of a fund's quarterly report: four companies on one paper. */
-  report: 'fund-report.pdf',
+  report: 'example_growth_partners_iii_quarterly_report_2026_q2_final.pdf',
   /** A PDF that does not say what it is. */
   letter: 'letter.pdf',
   /** Two statements in one PDF, a paper each. */
@@ -198,6 +199,13 @@ const textOf = (line: readonly string[]): string => line.filter((cell) => cell !
 
 const costOf = (i: number): number => 5_000_000 + i * 750_000;
 
+/** The note on the second position, as this quarter's schedule states it and as last quarter's did. */
+const NOTE = {
+  now: 'Orders came back in the third quarter and the company is on its plan for the year again. The manager holds its value and looks at it once more at year end, with the audited accounts.',
+  before:
+    'The manager reports a slow start to the year, with orders behind plan in two of three regions. It expects the second half to make up for it and keeps the value of the last quarter.',
+};
+
 /** Heading F of the schedule: the words under it are in the list of deal types, or they are not. */
 const TYPE_NOT_KNOWN: BookFinding = {
   code: 'column_unknown',
@@ -217,7 +225,7 @@ function holdingsSheet(
     ['As of September 30, 2026, in USD'],
     [],
     cells(
-      'Investment no.|Company|Vehicle|Manager|Fund|Type|Invested on|Cost|Distributions|Fair value|Own. %|MOIC|Desk code',
+      'Investment no.|Company|Vehicle|Manager|Fund|Type|Invested on|Cost|Distributions|Fair value|Own. %|MOIC|Desk code|Comment',
     ),
   ];
   let cost = 0;
@@ -242,6 +250,7 @@ function holdingsSheet(
       `${(1.25 + (i % 12) * 0.75).toFixed(2)}%`,
       `${(0.8 + (i % 9) / 10).toFixed(2)}x`,
       `D${100 + i}`,
+      i === 1 ? NOTE.now : '',
     ]);
   }
   const last = rows.length;
@@ -258,6 +267,7 @@ function holdingsSheet(
       typed ? 'dealType' : null,
       ...cells('entryDate|cost|distributions|value|ownership|statedMultiple'),
       null,
+      'note',
     ],
     ...(typed ? {} : { findings: [TYPE_NOT_KNOWN] }),
     fixed: [
@@ -472,7 +482,7 @@ const statementPaper = paper(
   Distributions in the period | distributionsInPeriod | 800,000 | Distributions (800,000)
   Ending capital balance | value | 20,050,000 | Ending capital account balance $20,050,000
   Contributions to date | paidIn | 19,500,000 | Contributions since inception 19,500,000
-  Distributions to date | distributions | 4,300,000 | Distributions since inception 4,300,000
+  Distributions to date | distributions | 14,300,000.50 | Distributions since inception 14,300,000.50
   Management fees in the period | | | Management fees (75,000)
   Partnership expenses in the period | | | Partnership expenses (12,500)`,
   {
@@ -564,7 +574,9 @@ function lastQuarterSheet(): StandInSheet {
   const rows = sheet.rows.map((line, at) =>
     at < 4 || at > 6
       ? [...line]
-      : line.map((cell, c) => (c === 7 ? grouped(earlier(at - 4)) : cell)),
+      : line.map((cell, c) =>
+          c === 7 ? grouped(earlier(at - 4)) : cell === NOTE.now ? NOTE.before : cell,
+        ),
   );
   const total = [0, 1, 2].reduce((sum, i) => sum + earlier(i), 0);
   rows[7] = ['Total', '', '', '', '', '', '', grouped(total)];
@@ -1502,10 +1514,12 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const numbered = investmentOf(body.kind, values);
     for (const key of ['company', 'vehicle'])
       if (numbered !== undefined && lacks(key)) values[key] = numbered.values[key] ?? null;
+    const isAlone = known === undefined && opensAloneInForm(body.kind, (key) => !lacks(key));
     const errors = spec.fields
       .filter((field) => field.required === true && lacks(field.key))
+      .filter((field) => !isAlone || field.key !== 'asOf')
       .map((field) => ({ path: `values.${field.key}`, message: `${field.label} is missing.` }));
-    for (const group of spec.oneOf ?? [])
+    for (const group of isAlone ? [] : (spec.oneOf ?? []))
       if (group.every(lacks)) {
         const labels = group.map((key) => bookField(body.kind, key)?.label.toLowerCase() ?? key);
         errors.push({ path: 'values', message: `Give one of these: ${labels.join(', ')}.` });

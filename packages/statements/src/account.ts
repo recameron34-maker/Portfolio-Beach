@@ -3,11 +3,12 @@ import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
 import { BALANCE_KEYS, NO_TIME, readBalances } from './balances.js';
 import { commitmentLines, readCommitment, sinceInception } from './commitment.js';
+import { startOf } from './dates.js';
 import { doubt, draftOf, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
 import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
-import { gap } from './reading.js';
+import { dateFigure, gap } from './reading.js';
 import { readReturns } from './returns.js';
 import { said } from './say.js';
 import type { Sheet } from './sheet.js';
@@ -43,6 +44,7 @@ export function readAccount(
   Object.assign(draft.figures, sheet.period.figures);
   const { proven, beside } = sinceInception(strips);
   readBalances(sheet, strips, draft, new Set([...proven, ...beside]));
+  readFirstDay(sheet, draft);
   const silent = readCommitment(strips, LINES, draft, { others: investor !== null });
   doubt(draft, silent, NO_TIME);
   leaveSinceInception(proven, silent, draft);
@@ -51,6 +53,18 @@ export function readAccount(
   doubtSize(draft);
   doubtShare(sheet, draft);
   return draft;
+}
+
+/** "Opening balance, April 1, 2026": the first day of the period, printed beside the balance it starts from. */
+function readFirstDay({ facts, period: { end, start } }: Sheet, { figures }: Draft): void {
+  const { beginning_capital_balance: opening, period_start: first } = figures;
+  if (end === null || first?.value !== null || opening === undefined) return;
+  const { page, quote } = opening;
+  const fact = facts.find(({ found }) => found.page === page && found.quote === quote);
+  const day = fact?.label.asOf ?? fact?.heading.asOf ?? null;
+  const days = start === null ? [1, 3, 6, 12].map((months) => startOf(end, months)) : [start];
+  if (fact !== undefined && day !== null && days.includes(day))
+    figures.period_start = dateFigure(day, fact.found, null);
 }
 
 /** A line that says no time and is known to be since inception is not of the period as well. */

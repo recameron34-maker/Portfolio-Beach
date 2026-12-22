@@ -254,6 +254,17 @@ export const CREDIT_BUCKET = bucket(
   '0.04',
 );
 
+/** The same summary with 1.4M still owed on its one sale: the NAV of all counts it. */
+export function owedOnASaleFixture(overrides: Partial<AnalyticsSummary> = {}): AnalyticsSummary {
+  const settled = analyticsFixture();
+  return {
+    ...settled,
+    totals: { ...settled.totals, nav: '465722597.06' },
+    realized: { ...settled.realized, nav: '1400000', grossMoic: '1.8890458525' },
+    ...overrides,
+  };
+}
+
 export function analyticsFixture(overrides: Partial<AnalyticsSummary> = {}): AnalyticsSummary {
   return {
     asOf: AS_OF,

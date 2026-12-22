@@ -116,13 +116,12 @@ describe('the form for a new record', () => {
       expect(dialog).not.toHaveTextContent(/column/i);
       const shown = fieldsShown(kind, {}, null);
       const needed = fieldsNeeded(kind, {}, null);
+      // As the empty form marks them: what is typed can take a mark away ("adds an investment ...").
+      for (const field of shown)
+        if (needed.has(field.key)) expect(input(field.label)).toBeRequired();
+        else expect(input(field.label)).not.toBeRequired();
       const sent: Record<string, string> = {};
-      for (const field of shown) {
-        const control = input(field.label);
-        if (needed.has(field.key)) expect(control).toBeRequired();
-        else expect(control).not.toBeRequired();
-        sent[field.key] = await give(field);
-      }
+      for (const field of shown) sent[field.key] = await give(field);
       await press(`Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
       await waitFor(() => expect(entries()).toHaveLength(1));
       const [body] = entries() as { kind: BookKind; values: Record<string, string> }[];
@@ -143,7 +142,9 @@ describe('the form for a new record', () => {
   it('sends nothing until what is needed is given, and goes to the first of it', async () => {
     await open({ kind: 'holding' });
     expect(
-      screen.getByText('Give at least one of Cost, Paid in to date, Value or Commitment.'),
+      screen.getByText(
+        'Give at least one of Cost, Paid in to date, Value or Commitment. To add its payments and values later, give its investment date or its exit date instead, and leave As of empty.',
+      ),
     ).toBeInTheDocument();
     await press('Add holding');
     expect(entries()).toEqual([]);
@@ -156,6 +157,27 @@ describe('the form for a new record', () => {
     // What was put right is not held against the person any longer.
     fireEvent.change(input('Company'), { target: { value: 'Trial Cedar Holdings' } });
     expect(under('Company')).not.toContain('This is needed.');
+  });
+
+  it('adds an investment whose payments and values come later, by its dates alone', async () => {
+    await open({ kind: 'holding' });
+    expect(input('As of')).toBeRequired();
+    fireEvent.change(input('Company'), { target: { value: 'Trial Heron Works' } });
+    fireEvent.change(input('Vehicle'), { target: { value: 'Sample Beach Co-Invest I' } });
+    fireEvent.change(input('Investment date'), { target: { value: '2020-03-31' } });
+    fireEvent.change(input('Exit date'), { target: { value: '2026-11-10' } });
+    expect(input('As of')).not.toBeRequired();
+    await press('Add holding');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toMatchObject({
+      kind: 'holding',
+      values: {
+        company: 'Trial Heron Works',
+        vehicle: 'Sample Beach Co-Invest I',
+        entryDate: '2020-03-31',
+        exitDate: '2026-11-10',
+      },
+    });
   });
 
   it('says what cannot be read once the person has left the field, and not while they type', async () => {

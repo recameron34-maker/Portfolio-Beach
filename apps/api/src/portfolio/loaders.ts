@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { yearOf } from '@pb/calc';
+import { D, ZERO, yearOf } from '@pb/calc';
 import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -287,11 +287,21 @@ export const figuresInput = (p: OnRecord & Pick<LoadedPosition, 'row'>): DatedPo
   flows: p.flows,
   statements: p.statements,
   valuations: p.valuations,
-  isActive: p.row.isActive,
   entryDate: p.row.entryDate,
   entryDateBasis: p.row.entryDateBasis,
   exitDate: p.row.exitDate,
 });
+
+/**
+ * The positions the value of a portfolio is in: those still held, and those sold for which
+ * something is still owed (docs/08 section 2, "After a sale"). Every cut of the NAV runs over
+ * these, so its parts add up to the NAV of all positions.
+ */
+export const withValue = <
+  P extends { row: { isActive: boolean }; summary: Pick<InvestmentSummary, 'nav'> },
+>(
+  positions: readonly P[],
+): P[] => positions.filter((p) => p.row.isActive || D(p.summary.nav ?? ZERO).gt(ZERO));
 
 /**
  * The grid row: base columns (with the vehicle and sponsor ids pages link to) plus the calculated

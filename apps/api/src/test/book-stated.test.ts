@@ -438,6 +438,31 @@ describe('a capital account statement', () => {
     expect(saysOf(rows[2], 'irr_scale')).toContain('If 17% is meant');
   });
 
+  it('asks about a 0 for what was paid in beside a value or money received, whoever states it', async () => {
+    const at = { ...ACCOUNT, asOf: '2024-09-30' };
+    const ask = 'If what was paid in is not known, leave it empty: a 0 says that nothing was.';
+    const { rows } = await ops.read([
+      statement({ ...at, paidIn: '0.00', distributions: '0.00', value: '9000000.00' }),
+      { kind: 'holding', values: { ...CEDAR, asOf: at.asOf, paidIn: '0', value: '9000000.00' } },
+      statement({ ...at, asOf: '2024-06-30', paidIn: '0.00', distributions: '500000.00' }),
+      // Nothing was called and nothing is there yet: no question.
+      statement({ ...at, asOf: '2024-03-31', paidIn: '0.00', distributions: '0.00', value: '0' }),
+      statement({ ...at, asOf: '2023-12-31', value: '9000000.00' }),
+    ]);
+    const worth = `It says that nothing was paid in by Sep 30, 2024 and gives a value of 9,000,000. ${ask}`;
+    expect(rows.map((row) => saysOf(row, 'nothing_paid_in'))).toEqual([
+      worth,
+      worth,
+      `It says that nothing was paid in by Jun 30, 2024 and that 500,000 was received. ${ask}`,
+      undefined,
+      undefined,
+    ]);
+    expect(rows[0]!.findings.find(({ code }) => code === 'nothing_paid_in')).toMatchObject({
+      severity: 'warning',
+      field: 'paidIn',
+    });
+  });
+
   it('may write what we paid as money out: its balances, or its whole sheet, show which way', async () => {
     const at = (asOf: string, values: BookValues): GivenRow =>
       statement({ ...ACCOUNT, asOf, value: '7000000.00', ...values });

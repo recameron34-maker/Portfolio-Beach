@@ -4,7 +4,7 @@ import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { isNumber } from './contents.js';
-import { Details, OF_THE_FIGURES } from './details.js';
+import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import { entryByHeadings, entryKindOf, entrySheetsOf } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { knownHeading, readHeading } from './headings.js';
@@ -425,8 +425,13 @@ const isOfFigures = (field: string | null): boolean => field !== null && OF_THE_
  * where it stands, because the row of figures it was meant for only shows a gap. What a question
  * already says is left to the question.
  */
-function troublesOf(name: string, { details, unlisted }: FileContext): BookFinding[] {
-  return details.rowsOf(name).flatMap(({ row, findings }) =>
+function troublesOf(
+  name: string,
+  { details, unlisted }: FileContext,
+  own: ReadonlySet<BookReadRow>,
+): BookFinding[] {
+  const others = details.rowsOf(name).filter((row) => !own.has(row));
+  return others.flatMap(({ row, findings }) =>
     findings.flatMap((finding): BookFinding[] => {
       const { code, field, cell, severity } = finding;
       const domain = field === null ? undefined : bookField('holding', field)?.domain;
@@ -442,6 +447,8 @@ function troublesOf(name: string, { details, unlisted }: FileContext): BookFindi
 /** The entry of a sheet whose facts went to the rows of the investments they are about. */
 function asDetails(sheet: BookSheet, file: FileContext, hasFigures: boolean): BookSheet {
   const { name, columns, findings, fixed, needs, skipped, rowCount } = sheet;
+  const own = new Set(file.details.own(name, hasFigures));
+  if (!hasFigures && own.size > 0) return sheet;
   if (!hasFigures)
     return {
       ...sheet,
@@ -456,15 +463,15 @@ function asDetails(sheet: BookSheet, file: FileContext, hasFigures: boolean): Bo
         say(
           'details_alone',
           'warning',
-          'It says more about investments and gives no cost, value or commitment for them, so nothing on it is read. Put the schedule with those figures in the same file, and the two are read together.',
+          'It lists investments and gives no figure, date or number for any of them, so nothing on it is read. Give each its investment date, or put the schedule with the figures in the same file, and the two are read together.',
         ),
       ],
     };
-  const unmet = file.details.unmet(name).map(({ row: { row, values }, reason }) => ({
-    row,
-    reason,
-    text: [values.investmentNumber ?? [], values.company ?? []].flat().join(' | '),
-  }));
+  const unmet = file.details.unmet(name).flatMap(({ row, reason }) => {
+    const { investmentNumber, company } = row.values;
+    const text = [investmentNumber ?? [], company ?? []].flat().join(' | ');
+    return own.has(row) ? [] : [{ row: row.row, reason, text }];
+  });
   const day = columns.flatMap(({ field, letter, heading }) =>
     field === 'asOf'
       ? say(
@@ -488,7 +495,14 @@ function asDetails(sheet: BookSheet, file: FileContext, hasFigures: boolean): Bo
     // What it lacks as a schedule is not asked. How its cells are written is, as on any sheet.
     needs: needs.filter(({ field }) => Object.hasOwn(BOOK_ANSWERS, field)),
     skipped: [...skipped, ...unmet].sort((a, b) => a.row - b.row),
-    findings: [say('details', 'note', joined), ...findings, ...day, ...troublesOf(name, file)],
+    findings: [
+      say('details', 'note', joined),
+      ...withoutFigures(own.size),
+      // How many of its rows state no figure is said of its own rows alone: it has none for any.
+      ...findings.filter(({ code }) => code !== WITHOUT_FIGURES),
+      ...day,
+      ...troublesOf(name, file, own),
+    ],
     rowCount: rowCount - unmet.length,
   };
 }
@@ -599,8 +613,11 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     saysMore.set(draft, sheet);
   }
   const read = drafts.map((draft) => (saysMore.has(draft) ? null : readDraft(draft, file)));
-  const rows = read.flatMap((one) => one?.rows ?? []);
-  const hasFigures = rows.some(({ kind }) => kind === 'holding');
+  const hasFigures = read.some((one) => one?.rows.some(({ kind }) => kind === 'holding') === true);
+  const rows = drafts.flatMap((draft, i) => {
+    const more = saysMore.get(draft);
+    return more === undefined ? (read[i]?.rows ?? []) : file.details.own(more.name, hasFigures);
+  });
   const sheets = drafts.flatMap((draft, i) => {
     const more = saysMore.get(draft);
     if (more !== undefined) return asDetails(more, file, hasFigures);

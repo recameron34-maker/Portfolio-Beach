@@ -2,7 +2,7 @@ import { D, alignedQuarterEnd } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
-import { fmtPct } from '../common/format.js';
+import { fmtAmount, fmtPct } from '../common/format.js';
 import { finding, hasError, holderName, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
@@ -98,7 +98,17 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
   if (twin !== null) keptAsOne(row, twin, kind === null ? 'value' : 'statement');
   if (kind !== null) keepStatement(plan, row, { ...at, kind }, { given, differs, position });
 
-  const { value = null, statedIrr: irr = null } = given;
+  const { value = null, paidIn = null, distributions: back = null, statedIrr: irr = null } = given;
+  // A 0 in the place of what is not known makes the first call to come all that was ever paid in.
+  const isAbove0 = (amount: string | null): amount is string => amount !== null && D(amount).gt(0);
+  if (paidIn !== null && D(paidIn).isZero() && (isAbove0(value) || isAbove0(back)))
+    finding(
+      row,
+      'warning',
+      'nothing_paid_in',
+      `It says that nothing was paid in by ${on} and ${isAbove0(value) ? `gives a value of ${fmtAmount(value)}` : `that ${fmtAmount(back ?? '0')} was received`}. If what was paid in is not known, leave it empty: a 0 says that nothing was.`,
+      'paidIn',
+    );
   // 12.5 for 12.5% would be shown as more than a thousand percent a year.
   if (irr !== null && D(irr).abs().gt(1))
     finding(

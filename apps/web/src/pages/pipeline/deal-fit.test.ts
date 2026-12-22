@@ -31,8 +31,10 @@ describe('deal fit: what the card says about each measure', () => {
         sponsorMoic: i.sponsorMoic,
         commitment: i.commitment,
         sectorShare: i.sectorShare,
+        sectorUnplaced: i.sectorUnplaced,
         sponsorShare: i.sponsorShare,
         geographyShare: i.geographyShare,
+        geographyUnplaced: i.geographyUnplaced,
         targetCommitment: i.targetCommitment,
         medianPosition: i.medianPosition,
       },
@@ -108,6 +110,39 @@ describe('deal fit: what the card says about each measure', () => {
     expect(row(rows, 'size_fit').rule).toBe(
       'From 0.5x to 1.5x the median scores 100; nothing and 3.0x or more score 0.',
     );
+  });
+
+  it('gives the two ends a share lies between where positions have no sector or geography on record', () => {
+    const { measures } = opportunityFitFixture();
+    const rows = fitRows(
+      opportunityFitFixture({
+        measures: measures.map((m) =>
+          m.key === 'sector_room'
+            ? { key: m.key, score: null, missing: 'unplaced_exposure' }
+            : m.key === 'geography_room'
+              ? { ...m, score: '0' }
+              : m,
+        ),
+        inputs: {
+          sectorShare: '0.1',
+          sectorUnplaced: '0.2',
+          geographyShare: '0.72',
+          geographyUnplaced: '0.1',
+        },
+      }),
+      DEAL,
+    );
+    expect(row(rows, 'sector_room')).toMatchObject({
+      value: null,
+      basis:
+        'Industrials is between 10.0% and 30.0% of held NAV: 20.0% is in positions with no sector on record. Add their sector to see a score.',
+    });
+    // At its cap already, so there is no room whatever else is in it.
+    expect(row(rows, 'geography_room')).toMatchObject({
+      value: 0,
+      basis:
+        'North america is between 72.0% and 82.0% of held NAV: 10.0% is in positions with no geography on record.',
+    });
   });
 
   it('says why a measure has no score, from what is and is not recorded', () => {

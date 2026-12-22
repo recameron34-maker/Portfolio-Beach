@@ -2939,3 +2939,30 @@ The owner asked for the full portal to work on data they give it, from workbooks
 - **From here on migration 0055 is frozen:** saved books are opened with it. A change to the record needs a new migration.
 - **Next:** notices settled by the payment on record; what is still owed after a sale, and package lines from totals; a page that says what is missing; the columns and sheets of the entry workbook that are not kept yet (other currencies with a rate, base cases, the commitment plan, fund and vehicle terms, securities and their rights); documents of a deal; calls and meetings recorded by hand.
 - **Open:** the row-level rule that decides what a reader may see runs a query for every row and is now the largest part of the slow pages (a decision of its own); the calculation package's own coverage gate is not run by CI and is short on twelve files; the engine was tried in Chromium only; and `CLAUDE.md` rule 1, `docs/05` and `docs/10` still say real data belongs only in the firm's Azure: the words that would match what the owner said are in decision 0041, for the owner to decide.
+
+### Session 58 (2026-12-22): issue 86, the second and the third release of the portal on the team's own files (pull requests 107, 108, 109, 101, 110, 112 and 113; decision 0041 D7, D10 and D14 to D17)
+
+"Keep working until the entire build is complete." Each part of the first release had one adversarial review running when it went live; what those reviews found, and the parts that were nearly ready, went out in seven more pull requests on the same day. Made-up data only.
+
+- **A notice is settled by its payment** (0041 D14, `docs/18` section 3). The private portal sends no money, so a call or a distribution read from a file could never be finished there. A payment on record that can only be its own settles it; where two could be, the page asks. A notice paid in another amount says so and how to put it right.
+- **Data > What is missing** (D17): every gap that keeps a figure from being worked out, the ones that hold back most first, each with the form that closes it. A gap is found by the functions the figures use. "As stated" sets a manager's or an administrator's statement beside our record.
+- **Reading.** The entry workbook however a program writes it again: 72 ways as a workbook and 23 as text files read as given or say why not. Statements in the names and the layouts administrators use, a paper that lists every partner, a PDF locked against changes. Budgets, forecasts and plans are never read as what happened. In a letter, each amount is read by whose it is.
+- **Figures** (`docs/08` section 18). Totals and values rest on the same payments on every day after a statement; a statement that nothing was paid in answers for its own day only; a day nobody gave is shown as missing.
+- **After a sale** (D16, `docs/08` sections 2 and 7, rule 18.4 (e), migration 0056). A sale is worth what is still owed until it is paid. The parts add up to the total, and a line of a client package says what moved between its two days or leaves it open.
+- **A saved book that does not open** lists the versions before it, on the page that says so. **A book of 8,016 made-up rows** opens every page: the Records overview went from 28 seconds to under one of processor time, because the database in the page now looks at its tables again after a write, as a server does by itself.
+- **Checks on GitHub** run in parts side by side (`.github/workflows/ci.yml`): every test still runs, `ci` stands for the first group and `e2e` for the browser's.
+
+**Verified.** Each pull request on the head that was merged: `ci`, `e2e`, `security` and the guard on GitHub, and a merged tree equal to the tested one; after each merge `main`'s own checks and the live site from outside, without signing in. The calculation library with the sales part: 454 tests, 48 Python tests, 111 properties, and the cross-check of 1,240 cases for each of the seeds 42, 7, 11 and 2026 with 0 mismatches. One property test failed once on the clock (one example took 261 ms where the tool allows 200): the file has no such limit any more.
+
+**Open.** What each review left is in decision 0041 beside its part. Not matched yet: a payment made in parts, one payment for two notices, a net payment. A duplicate notice cannot be withdrawn. A first instalment of a tenth or more of the last value is read as the whole price of a sale. A company that reports twice a year is flagged for the quarters it skips. The parts still to be built are in `docs/handoff/plan-86`.
+
+### Session 59 (2026-12-22): issue 86, the fourth release (pull request 116; decision 0041 D8, D10, D17; decisions 0018 and 0033)
+
+The second reviews of the parts that were live ended while the sales part was being checked. What they found went out together with one thing a made-up book of four sales showed. Made-up data only.
+
+- **An investment whose figures stand on other sheets.** A sold investment often has its payments and its values elsewhere, and its row of Holdings gives nothing but the vehicle, the company and two dates. That row was refused for want of a date of figures, and all the rest of the investment waited for it. It opens the investment now, in a schedule, in a list of all investments and in the form (0041 D8).
+- **Names over some figures of a report** are asked about once where nothing settles whether they are the next company or a part of this one. **A 0 paid in beside a value** is asked about before it is approved.
+- **Papers.** What a page does not show is not read; a letter or digit without a name in its file is said and never closed up; in a list of partners our row is found by our own name; a letter set to both margins reads as one text.
+- **Figures.** A target range and a deal's room in its sector have no verdict while positions without a sector could change it (`docs/08` section 8 and rule 14.2). The largest positions say how many positions are in no share.
+
+**Open.** A list of names alone is still refused, because a name alone may be the heading of a group.
