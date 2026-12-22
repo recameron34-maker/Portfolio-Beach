@@ -344,13 +344,15 @@ export const overlap = (a: Place, b: Place): number =>
   Math.min(a.right, b.right) - Math.max(a.left, b.left);
 /** How much of the narrower of two one has to cover to stand over the other, and not to hang over its edge. */
 const COVERS = 0.4;
+const coverOf = (text: Place, column: Place): number =>
+  overlap(text, column) / Math.min(text.right - text.left, column.right - column.left);
+export const covers = (text: Place, column: Place): boolean => coverOf(text, column) >= COVERS;
 /** The columns a heading stands over: those it covers well, or else the one it touches most. */
 function columnsUnder(text: Place, columns: readonly Place[]): Place[] {
-  const cover = (column: Place): number =>
-    overlap(text, column) / Math.min(text.right - text.left, column.right - column.left);
   const touched = columns.filter((column) => overlap(text, column) > 0);
-  const covered = touched.filter((column) => cover(column) >= COVERS);
-  return covered.length > 0 ? covered : touched.toSorted((a, b) => cover(b) - cover(a)).slice(0, 1);
+  const covered = touched.filter((column) => covers(text, column));
+  const most = touched.toSorted((a, b) => coverOf(text, b) - coverOf(text, a));
+  return covered.length > 0 ? covered : most.slice(0, 1);
 }
 const middle = (place: Place): number => (place.left + place.right) / 2;
 /**

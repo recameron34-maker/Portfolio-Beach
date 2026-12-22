@@ -260,12 +260,23 @@ function checkUnfunded(
   const [commitment, contributed, unfunded] = (
     ['commitment', 'contributions', 'unfunded'] as const
   ).map((concept) => chosen.get(concept));
-  const again = strips
-    .flatMap((strip) => strip.facts)
-    .find((fact) => fact.name.concept === 'recallable' && isPlain(fact) && fact.value !== null);
   const key = lines.find(({ concept }) => concept === 'unfunded')?.key;
   if (commitment === undefined || contributed === undefined || unfunded === undefined) return;
-  const value = again === undefined ? null : (wholeUnits(again)?.abs() ?? null);
+  // What may be called again is of the same owner as what was paid in, and of the same time.
+  const from = strips.find(({ facts }) => facts.includes(contributed));
+  const [again] = strips
+    .flatMap(({ owner, facts }) =>
+      facts
+        .filter(
+          (fact) => fact.name.concept === 'recallable' && isPlain(fact) && fact.value !== null,
+        )
+        .map((fact) => ({
+          fact,
+          far: (owner === from?.owner ? 0 : 2) + (fact.span === contributed.span ? 0 : 1),
+        })),
+    )
+    .toSorted((a, b) => a.far - b.far);
+  const value = again === undefined ? null : (wholeUnits(again.fact)?.abs() ?? null);
   const beside = [{ value, words: 'that may be called again' }];
   const agrees = holdUnfunded({ commitment, contributed, unfunded }, beside, draft);
   if (agrees === false && key !== undefined)
