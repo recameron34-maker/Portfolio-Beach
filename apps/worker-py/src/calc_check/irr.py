@@ -121,7 +121,8 @@ def _bisect(
     for _ in range(400):
         mid = (a + b) / 2
         fm = _npv(flows, years, mid)
-        if abs(fm) <= tol or abs(b - a) < Decimal("1e-18"):
+        # The tolerance alone ends nothing: where the value is flat, a tenth of a point meets it.
+        if b - a < (Decimal("1e-12") if abs(fm) <= tol else Decimal("1e-18")):
             return mid
         if (fm < 0) == (flo < 0):
             a, flo = mid, fm

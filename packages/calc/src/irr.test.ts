@@ -482,6 +482,41 @@ describe('rates close together', () => {
     expect(xirrBefore(flows).reason).toBe('multiple_irr');
     expect(xirr(flows).reason).toBe('multiple_irr');
   });
+  it('give one that stands alone to twelve places, however flat the value lies there', () => {
+    // The other two lie between the same two rates looked at, and are not seen. The middle of a
+    // tenth of a point was within the tolerance here, so 84.52% came out as 84.56%.
+    const { value } = xirr(meeting(1, ['0.8452', '0.8472', '0.8473']));
+    expect(value!.minus('0.8452').abs().toNumber()).toBeLessThan(1e-12);
+  });
+  it('are what a look at every rate would find', () => {
+    // Around 10%, to seven places, and never on a rate looked at (9.81%, 9.91% and so on).
+    const near = fc.integer({ min: 980_001, max: 1_019_999 }).filter((n) => n % 10_000 !== 1_000);
+    const rate = (n: number): string => `${n}e-7`;
+    const step = (n: number): number => Math.floor((n - 1_000) / 10_000);
+    const seen = [0, 0, 0];
+    fc.assert(
+      fc.property(
+        fc.constantFrom(1, 7, 30, 91, 365),
+        fc.uniqueArray(near, { minLength: 1, maxLength: 4 }),
+        (apart, all) => {
+          // Between two rates looked at, an odd number of them turns the sign and an even one hides.
+          const turning = all.filter(
+            (n) => all.filter((m) => step(m) === step(n)).length % 2 === 1,
+          );
+          const steps = new Set(turning.map(step)).size;
+          seen[Math.min(steps, 2)]! += 1;
+          const { value, reason } = xirr(meeting(apart, all.map(rate)));
+          expect(reason).toBe(steps === 0 ? 'no_root' : steps === 1 ? undefined : 'multiple_irr');
+          if (value === null) return;
+          const off = turning.map((n) => value.minus(rate(n)).abs().toNumber());
+          expect(Math.min(...off)).toBeLessThan(1e-12);
+        },
+      ),
+      { numRuns: 250, seed: 91 },
+    );
+    // None, one and several: the property was put to all three.
+    for (const times of seen) expect(times).toBeGreaterThan(10);
+  });
 });
 
 describe('spans of a lifetime', () => {

@@ -27,7 +27,10 @@ export interface IrrOptions {
   dayCountBasis?: 365 | 365.25;
   /** The rate to start from, taken when it lies in the bracket the root was found in. */
   initialGuess?: string;
-  /** Absolute NPV tolerance, for the halvings: Newton's steps end when the rate itself stands still. */
+  /**
+   * Absolute NPV tolerance, for the halvings: within it, twelve decimal places of the rate are
+   * enough. Newton's steps end when the rate itself stands still.
+   */
   tolerance?: string;
   /** The most of Newton's steps, never above 12, and then the most halvings. */
   maxIterations?: number;
@@ -48,6 +51,8 @@ const Work = Dec.clone({ precision: 48 });
 const NEWTON_STEPS = 12;
 /** As near as the growth of a day is brought: a rate of 0.01% or more is right to its 34th digit. */
 const SETTLED = new Work('1e-40');
+/** Near enough where the value is within the tolerance: twelve decimal places of any rate. */
+const CLOSE = new Work('1e-17');
 
 /** What a day comes to on one side: as a decimal, and as the number the search weighs. */
 interface DayTotal {
@@ -180,7 +185,9 @@ function solve(
   for (let halvings = 0; halvings < maxIterations; halvings++) {
     const middle = low.plus(high).div(2);
     const { net } = valueAt(middle);
-    if (net.abs().lte(tolerance) || high.minus(low).lt(SETTLED)) return { factor: middle, passes };
+    // The tolerance alone says little: where the value is flat, a tenth of a point lies within it.
+    const near = net.abs().lte(tolerance) ? CLOSE : SETTLED;
+    if (high.minus(low).lt(near)) return { factor: middle, passes };
     if (net.isNegative() === crossing.ahead) low = middle;
     else high = middle;
   }

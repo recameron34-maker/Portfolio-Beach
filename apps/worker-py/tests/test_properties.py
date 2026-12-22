@@ -101,10 +101,12 @@ def _meeting_a_day_apart(*rates: str) -> list[Flow]:
         return [(f"2020-01-0{i + 1}", 1_000_000 * x) for i, x in enumerate(amounts)]
 
 
-def test_irrs_close_together_are_told_apart() -> None:
-    # The value is so flat here that a float's last bit has its sign.
+def test_irrs_close_together_are_told_apart_and_one_alone_is_given_to_twelve_places() -> None:
+    # The value is so flat here that a float's last bit has its sign, and the tolerance its rate.
     assert xirr(_meeting_a_day_apart("-0.02", "0.0005", "0.02")).reason == "multiple_irr"
     assert xirr(_meeting_a_day_apart("0.1", "0.10015", "0.1012")).reason == "multiple_irr"
+    alone = xirr(_meeting_a_day_apart("0.8452", "0.8472", "0.8473"))
+    assert alone.value is not None and abs(alone.value - Decimal("0.8452")) < Decimal("1e-12")
 
 
 def test_a_day_comes_to_nothing_to_the_last_digit_however_many_its_payments_have() -> None:
