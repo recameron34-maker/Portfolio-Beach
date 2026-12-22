@@ -63,6 +63,14 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 
 **D13. More than one currency.** A position is recorded in its own currency. A total across currencies needs a rate on record for the date; with none it reads "not calculable" and names the rate that is missing. Until that slice is built, a row in another currency than the book's is held with that reason, never added up.
 
+**D14. A notice is settled by its payment.** The private portal releases no money (D11), so a notice there could never be finished: a trade ticket needs a verified wire. A notice loaded from a file, whose payment is on record as a cash flow, read as overdue for ever, and a team that loads its past notices saw a wall of false alarms. The team pays through its own bank or its administrator; the portal only has to know that it was paid. So the cash flow on record that answers a notice settles it: of the same commitment or investment, going the same way, for the whole amount to the cent, from the day of the notice to 45 days after its due date, and the only one it can be. Where a second payment or a second notice is nearly as close, less than a week further off, the portal settles nothing and the page of the notice asks which it is. A payment that is corrected and does not answer the notice any more opens it again. The exact rule, the two commands and their audit events are in `docs/18` section 3; the two numbers are in `config/definitions.json` (`capitalActivity`). It holds in every build, since it releases nothing; only the private portal shows a notice as received, reviewed and paid.
+
+- *Set aside: marking a notice paid by hand, without a payment.* It would say that a figure is settled which no record shows. Whoever knows that a notice was paid records the payment, from the notice's own page with the form filled in, and the rule does the rest.
+- *Set aside: matching by the nearest amount, or by a payment of a part of it.* A difference of a cent may be a bank charge or another call; a guess would hide it.
+- *Set aside: choosing the nearest of two payments whatever stands beside it.* Two equal calls in one quarter are common, and each payment would settle the other's notice as often as not.
+- *Set aside: opening a notice again at the state it was settled from.* One of the two records was wrong, so it is reviewed again; and the state is in the audit trail, not on the notice, where a column would have to keep it.
+- *Set aside: settling again what a person opened again.* The rule never overrules a person: it stays open until something new is on record.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.
