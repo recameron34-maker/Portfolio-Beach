@@ -353,23 +353,24 @@ describe('analytics tabs', () => {
     expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
-  it('performance: says why a large position has no multiple, and why there is no share of NAV', async () => {
+  it('performance: says why a large position has no multiple, and how many positions are in no share', async () => {
     const [valueAlone, costAlone, neverValued] = openPositions();
-    const line = (p: InvestmentSummary) => ({ ...p, navShare: null });
+    // As the API gives it: a share is of the NAV of the positions that have a value.
+    const half = (p: InvestmentSummary) => ({ ...p, navShare: '0.5' });
     mockApi({
       [ANALYTICS]: ok(
-        analyticsFixture({ topPositions: [valueAlone!, costAlone!, neverValued!].map(line) }),
+        analyticsFixture({
+          active: openPooledFixture({ count: 5, coverage: coverageFixture({ withoutValue: 3 }) }),
+          topPositions: [half(valueAlone!), half(costAlone!), { ...neverValued!, navShare: null }],
+        }),
       ),
     });
     renderWithQuery(<PerformanceAnalyticsTab />);
     const top = await screen.findByRole('table', { name: 'Largest positions' });
-    const share = 'Not calculable: an active position has no Locked valuation';
     expect(reasonsIn(top, 'Trial Elm Software')).toEqual({
-      'Share of NAV': share,
       'Gross MOIC': 'Payments missing from the record',
     });
     expect(reasonsIn(top, 'Trial Dune Foods')).toEqual({
-      'Share of NAV': share,
       'Gross MOIC': 'What was received is not on record',
     });
     expect(reasonsIn(top, 'Trial Iris Tools')).toEqual({
@@ -377,8 +378,21 @@ describe('analytics tabs', () => {
       'Share of NAV': 'No Locked valuation',
       'Gross MOIC': 'No Locked valuation',
     });
-    // The words over the bars leave out the share nobody can give.
-    expect(screen.getByText('The largest position is Trial Elm Software at $27.4M.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'The largest position is Trial Elm Software at $27.4M, 50.0% of active NAV.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByTestId('largest-left-out')).toHaveTextContent(
+      '3 active positions have no Locked valuation, so they are in no NAV here.',
+    );
+    // With a value of every position there is nothing to say.
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [ANALYTICS]: ok(analyticsFixture()) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    await screen.findByRole('table', { name: 'Largest positions' });
+    expect(screen.queryByTestId('largest-left-out')).toBeNull();
   });
 
   it('performance: on a phone the largest positions hold the company, with its number under it', async () => {

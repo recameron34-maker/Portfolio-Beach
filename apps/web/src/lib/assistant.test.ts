@@ -271,7 +271,8 @@ describe('answers assembled from the recorded figures', () => {
   });
 
   it('says why a large position has no multiple, and ranks only those with a value', () => {
-    const line = (p: InvestmentSummary) => ({ ...p, navShare: null });
+    // As the API gives it: a share is of the NAV of the positions that have a value.
+    const line = (p: InvestmentSummary) => ({ ...p, navShare: p.nav === null ? null : '0.5' });
     const analytics = analyticsFixture({
       topPositions: openPositions().map(line),
       active: openPooledFixture({
@@ -282,9 +283,10 @@ describe('answers assembled from the recorded figures', () => {
     });
     expect(answerQuestion('largest', { ...inputs(), analytics }).paragraphs).toEqual([
       'The 2 largest positions by NAV as of Jun 30, 2025:',
-      '1. Trial Elm Software (Beach Co-Invest Fund I): $27.4M, no gross MOIC: payments missing from the record.',
-      '2. Trial Dune Foods (Beach Co-Invest Fund I): $27.4M, no gross MOIC: what was received is not on record.',
-      '1 active position has no Locked valuation, so it is not ranked and no share of NAV is calculable.',
+      '1. Trial Elm Software (Beach Co-Invest Fund I): $27.4M, 50.0% of NAV, no gross MOIC: payments missing from the record.',
+      '2. Trial Dune Foods (Beach Co-Invest Fund I): $27.4M, 50.0% of NAV, no gross MOIC: what was received is not on record.',
+      'Together they hold 100.0% of NAV.',
+      '1 active position has no Locked valuation, so it is in no NAV here.',
     ]);
     // With no value anywhere there is nothing to rank, and no list of blanks.
     const [, , neverValued] = openPositions();

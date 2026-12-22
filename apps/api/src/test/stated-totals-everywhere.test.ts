@@ -640,7 +640,9 @@ describe('the footnotes of the weekly report', () => {
 
 describe('a sum by group', () => {
   it('says how many of its positions are in neither the value nor what was paid in', async () => {
-    const { exposures } = analyticsSummary.parse(await get('/analytics/summary', AS_OF, INSIDE));
+    const { exposures, topPositions } = analyticsSummary.parse(
+      await get('/analytics/summary', AS_OF, INSIDE),
+    );
     const by = (cut: 'sector' | 'vehicle' | 'sponsor', label: string) =>
       exposures[cut].find((b) => b.label === label);
     // Vehicle I holds the walled position, a value nobody gives the cost of: 24.5 is what went
@@ -665,6 +667,14 @@ describe('a sum by group', () => {
       withoutPayments: 2,
       withoutValue: 1,
     });
+    // A share is of the 77.9 the positions with a value come to: 36.8 and 14.4 of it. The one
+    // without a value comes last, with neither.
+    expect(topPositions).toHaveLength(8);
+    expect([topPositions[0], topPositions[1], topPositions[7]]).toMatchObject([
+      { nav: '36800000', navShare: '0.4724005135' },
+      { nav: '14400000', navShare: '0.1848523748' },
+      { nav: null, navShare: null },
+    ]);
     // The pacing page takes its shares of the same NAV, and says the same of it.
     const { exposure } = pacingView.parse(await get('/analytics/pacing', AS_OF, INSIDE));
     expect(exposure).toMatchObject({ activePositions: 8, heldNav: '77900000', withoutValue: 1 });

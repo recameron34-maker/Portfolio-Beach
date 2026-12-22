@@ -29,6 +29,7 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import {
+  leftOutNote,
   NAV_BASIS,
   NO_LOCKED_VALUATION,
   openReasons,
@@ -151,9 +152,6 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   );
 }
 
-/** A share is of the whole active NAV, which one active position without a value leaves open. */
-const NO_SHARE = 'Not calculable: an active position has no Locked valuation';
-
 function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
   if (first.nav === null) return 'No active position has a Locked valuation.';
   const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of active NAV`;
@@ -163,6 +161,9 @@ function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
+  // A share is of the NAV of the positions that have a value: how many have none is said under it.
+  const withoutValue = summary.active.coverage?.withoutValue ?? 0;
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
   // A phone holds one identity cell (the company, its number under it): two narrow columns
   // wrapped every company to a word a line and held only the number in view.
   const narrow = useNarrowScreen();
@@ -221,7 +222,7 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
                     <ReasonCell text={formatMoneyM(p.nav)} why={NO_LOCKED_VALUATION} />
                     <ReasonCell
                       text={formatPct(p.navShare)}
-                      why={p.nav === null ? NO_LOCKED_VALUATION : NO_SHARE}
+                      why={p.nav === null ? NO_LOCKED_VALUATION : undefined}
                     />
                     <ReasonCell
                       text={formatMoic(p.grossMoic)}
@@ -232,6 +233,11 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
               </tbody>
             </table>
           </TableWrap>
+          {leftOut === null ? null : (
+            <p className="pb-meta" data-testid="largest-left-out">
+              {leftOut}
+            </p>
+          )}
         </>
       )}
     </Card>

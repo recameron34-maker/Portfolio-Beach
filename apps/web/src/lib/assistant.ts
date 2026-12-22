@@ -494,21 +494,15 @@ function largest(analytics: AnalyticsSummary | null): Built {
     return `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}${share}, ${moic}.`;
   });
   const shares = top.map((p) => p.navShare);
-  // One active position without a value leaves the whole NAV open, and so every share of it.
-  const unvalued = analytics.active.coverage?.withoutValue ?? 0;
-  const [has, it, is] = unvalued === 1 ? ['has', 'it', 'is'] : ['have', 'they', 'are'];
-  const tail = !shares.includes(null)
-    ? [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]
-    : unvalued === 0
-      ? []
-      : [
-          `${plural(unvalued, 'active position')} ${has} no Locked valuation, so ${it} ${is} not ranked and no share of NAV is calculable.`,
-        ];
+  // A share is of the NAV of the positions that have a value: how many have none comes after it.
+  const withoutValue = analytics.active.coverage?.withoutValue ?? 0;
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
   return {
     paragraphs: [
       `The ${top.length} largest positions by NAV as of ${formatDate(analytics.asOf)}:`,
       ...lines,
-      ...tail,
+      ...(shares.includes(null) ? [] : [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]),
+      ...(leftOut === null ? [] : [leftOut]),
     ],
     sources,
     complete: true,

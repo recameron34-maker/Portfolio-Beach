@@ -526,7 +526,10 @@ export const exposureBucket = z.object({
   count: z.number().int(),
   invested: decimalString.nullable(),
   nav: decimalString.nullable(),
-  /** Share of total NAV, a rate between 0 and 1; null when total NAV is not calculable. */
+  /**
+   * Share of the NAV of the active positions that have a value, a rate between 0 and 1; null
+   * where none in the bucket has one, or that NAV is zero.
+   */
   navShare: decimalString.nullable(),
   /**
    * How many of the `count` are not in `nav`, having no Locked mark, and how many not in
@@ -597,6 +600,7 @@ export const analyticsSummary = z.object({
       companyName: z.string(),
       vehicleName: z.string(),
       nav: decimalString.nullable(),
+      /** Of the NAV of the active positions that have a value, as in the exposure buckets. */
       navShare: decimalString.nullable(),
       grossMoic: decimalString.nullable(),
       /** What the multiple stands on, so a page can say why there is none (docs/08 section 18). */
