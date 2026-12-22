@@ -1,0 +1,126 @@
+import { currencyNamed } from './currencies.js';
+import { headingKey, namesTwo, readHeading } from './headings.js';
+import type { Unit } from './values.js';
+
+/*
+ * What some words outside the cells of a table say of its amounts (decision 0041, D7): the unit
+ * they are in, the currency, or one that is none of those known. A title says it, a label, and
+ * the name over a group of rows.
+ */
+
+/** A text without some marks at its ends. */
+export function unmarked(text: string, marks: string): string {
+  let [from, to] = [0, text.length];
+  while (from < to && marks.includes(text[from] ?? '')) from += 1;
+  while (to > from && marks.includes(text[to - 1] ?? '')) to -= 1;
+  return text.slice(from, to);
+}
+
+/** Words around a unit that add nothing to it. */
+const AROUND_UNIT = new Set([
+  ...headingKey(
+    'all amounts figures values numbers are is unless otherwise noted stated indicated specified except ' +
+      'per share data shown expressed presented reported reporting functional rounded nearest currency ' +
+      'unaudited currencies note notes as units unit local base total totals dollar omitted',
+  ).split(' '),
+  ...'the to in of and or'.split(' '),
+]);
+/** Where a unit ends and what it does not hold for begins: "USD in thousands except per share data". */
+const EXCEPTIONS = /\b(?:except|excluding|unless|other than)\b/i;
+/** "Rounded to the nearest thousand" says how exact the amounts are, and not what they are written in. */
+const ROUNDED = /\bnearest\b/i;
+/** Units amounts are hardly ever written in, and that the reader does not apply. */
+const ODD_UNIT = /\b(?:tens?|hundreds?) of (?:thousands|millions)\b|\bhundreds\b/i;
+/** What says that amounts are in several currencies, or in one that it does not name. A fund can be called so. */
+export const NO_ONE_CURRENCY =
+  /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|foreign|transaction|investment|deal|fund|reporting|base|functional|home) (?:currency|currencies|ccy)\b(?! (?:bond|credit|debt|emerging|fund|income))|\bcurrency of (?:the|each|every)\b/i;
+/** A rate between two currencies, which is what no amount is in. */
+export const OF_A_RATE =
+  /\b(?:fx|exchange|conversion|translation|spot) rates?\b|\brates? of exchange\b/i;
+
+/** Whether a cell is nothing but two currencies, with or without a rate: "EUR/USD 1.10". */
+export function isPairOfCurrencies(text: string): boolean {
+  if (!/[/=]/.test(text)) return false;
+  const words = text.split(/[^\p{L}$\u20ac\u00a3]+/u).filter((word) => word !== '');
+  return words.length === 2 && words.every((word) => currencyNamed(word) !== null);
+}
+
+export interface Measure {
+  unit: Unit | null;
+  currency: string | null;
+  /** The words of a unit or a currency that is none of those known, or more than one. */
+  oddUnit: string | null;
+  noCurrency: string | null;
+}
+export const NO_MEASURE: Measure = { unit: null, currency: null, oddUnit: null, noCurrency: null };
+/** Whether words name a currency, by its code or its sign. */
+const NAMES_MONEY = /\b[A-Z]{3}\b|[$\u20ac\u00a3\u00a5]/;
+
+/** A phrase that is a unit, a currency or both, and nothing else; null when it says anything more. */
+export function measureOf(phrase: string): Measure | null {
+  const text = unmarked(phrase.split(EXCEPTIONS)[0] ?? '', ' .,;:');
+  const isOdd = ODD_UNIT.test(text);
+  const { unit, currency, core, flags } = readHeading(text.replace(ODD_UNIT, ' '));
+  // "USD / EUR" and "local currency" are both of no one currency.
+  const isOpen =
+    currency === null && flags.has('local') && (/\bcurrenc/i.test(text) || NAMES_MONEY.test(text));
+  if (unit === null && currency === null && !isOdd && !isOpen) return null;
+  const rest = core.split(' ').filter((word) => word !== '' && !AROUND_UNIT.has(word));
+  if (rest.length > 0) return null;
+  return {
+    unit: ROUNDED.test(text) || isOdd ? null : unit,
+    currency,
+    oddUnit: isOdd ? text : null,
+    noCurrency: isOpen ? text : null,
+  };
+}
+
+const BRACKETED = /[([]([^()[\]]*)[)\]]/g;
+/** The parts of a line, what stands in brackets first. A rate is said of no amount, with its label or without. */
+function partsOf(text: string): string[] {
+  const inside = [...text.matchAll(BRACKETED)].flatMap((found) => (found[1] ?? '').split(/[;,]/));
+  return [...inside, ...text.replace(BRACKETED, ' | ').split(/ - |[|;,_\u2013\u2014]/)]
+    .filter((part) => !OF_A_RATE.test(part))
+    .flatMap((part) => part.split(': '))
+    .filter((part) => part.trim() !== '' && !isPairOfCurrencies(part));
+}
+
+/** The parts of a line that could be a unit: each part, what follows an "in", and words of both in one. */
+function* phrasesOf(text: string): Generator<string> {
+  for (const part of partsOf(text)) {
+    yield part;
+    const at = part.search(/\bin\s/i);
+    if (at >= 0) yield part.slice(at + 3);
+  }
+  // "$000s" and "USDm" are a currency and a unit in one word, and can be nothing else.
+  for (const word of text.replace(BRACKETED, ' ').split(/\s+/)) {
+    const { unit, currency } = readHeading(word);
+    if (unit !== null && currency !== null) yield word;
+  }
+}
+
+/** The unit and the currency a line states. */
+export function measureIn(text: string): Measure {
+  if (isPairOfCurrencies(text)) return NO_MEASURE;
+  const measure = { ...NO_MEASURE };
+  const named = new Set<string>();
+  let several = false;
+  for (const phrase of phrasesOf(text)) {
+    const said = measureOf(phrase);
+    if (said === null) continue;
+    measure.unit ??= said.unit;
+    measure.oddUnit ??= said.oddUnit;
+    measure.noCurrency ??= said.noCurrency;
+    if (said.currency !== null) named.add(said.currency);
+    else if (said.noCurrency !== null && NAMES_MONEY.test(said.noCurrency)) several = true;
+  }
+  // "USD ($)" is the one dollar it names.
+  const currency = [...named].find((one) => one !== '$') ?? [...named][0] ?? null;
+  // "USD, EUR and GBP" is said by the parts of a line together.
+  if (namesTwo(named) || (several && currency !== null)) measure.noCurrency = text.trim();
+  else measure.currency = currency;
+  const open = partsOf(text).find((part) => NO_ONE_CURRENCY.test(part));
+  if (measure.currency === null && open !== undefined)
+    measure.noCurrency ??= unmarked(open, ' .,;:');
+  return measure;
+}

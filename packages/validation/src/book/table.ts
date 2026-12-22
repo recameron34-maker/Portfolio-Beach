@@ -54,9 +54,18 @@ export interface Place {
   row: number;
   column: number;
 }
+/** What the nearest heading over a row that says it has the amounts in, in its own words too. */
+export interface SaidOver<T> {
+  /** Null where the words name none that is known, or more than one: "in local currency". */
+  named: T | null;
+  words: string;
+  cell: string;
+}
 export interface Origin {
   row: (row: number) => number;
   cell: (row: number, column: number) => Place;
+  /** What the heading over its figures says of their currency, as the headings of a sheet do. */
+  currency: (row: number) => SaidOver<string> | null;
 }
 
 /** The reference on the sheet of a cell of a table: "F12". */

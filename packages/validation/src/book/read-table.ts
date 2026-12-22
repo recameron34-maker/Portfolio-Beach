@@ -15,11 +15,13 @@ import {
   isFilled,
   isMoney,
   isPageScale,
+  NOT_EVERY_GROUP,
   placeOf,
   readColumns,
   UNIT_WORDS,
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
+import { nameApart } from './beside-name.js';
 import { isFundLike } from './contents.js';
 import { bookCurrencyOf } from './currencies.js';
 import { OF_THE_FIGURES } from './details.js';
@@ -29,6 +31,8 @@ import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
+import { measureIn, unmarked } from './measures.js';
+import type { Measure } from './measures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import type { BookCell, BookReadRow } from './reading.js';
@@ -43,7 +47,7 @@ import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
-import { trustOf } from './sheet-facts.js';
+import { isSaidIn, trustOf } from './sheet-facts.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
@@ -52,7 +56,7 @@ import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
 import { LONGEST_TEXT, PLAIN_STYLE, isGap, isUnplaced, readCell } from './values.js';
-import type { CellReading, ColumnStyle, Question, Said, UpTo } from './values.js';
+import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
 
@@ -239,6 +243,17 @@ interface Draft extends PositionLine {
   said: RowSaid;
 }
 
+/** What stands beside a name and is said of the amounts, in its own words too. */
+type NameSays = Measure & { words: string };
+/** The unit some rows are said to be in; null where the words name none that is known. */
+interface UnitSaid {
+  named: Unit | null;
+  words: string;
+  from: string;
+}
+/** A name with nothing behind it cannot say more, and most rows have such a one. */
+const COULD_SAY_MORE = /[([,;:|]| [-\u2013\u2014] | in /;
+
 /** Whether a line over the group of a row gives it a field. */
 const isOver = ({ sections }: RecordRow, key: string): boolean =>
   sections.some(({ field }) => field === key);
@@ -279,6 +294,10 @@ class TableReader {
   private namedByCompany = 0;
   /** Answers a column says something else to, by field: how many rows. */
   private readonly differs = new Map<string, number>();
+  /** Fields the headings over groups give for some rows only: an answer is for the others. */
+  private readonly partly = new Set<string>();
+  /** What the names on the rows say of the amounts, by the name. */
+  private readonly inNames = new Map<string, NameSays | null>();
 
   constructor(private readonly input: TableInput) {
     const { table, kind, recognition, facts, choice, file } = input;
@@ -295,6 +314,7 @@ class TableReader {
       scale: scaleOf(choice),
       stated: facts.unit?.unit ?? null,
       unread: facts.unread.unit,
+      apart: facts.apart,
       currency: facts.currency?.value ?? null,
       answers,
       file: file.writing,
@@ -320,31 +340,20 @@ class TableReader {
   }
 
   run(): TableReading {
-    const { table, kind, recognition, facts, choice, file } = this.input;
+    const { table, kind, recognition } = this.input;
+    const sorted = this.sorted();
+    const again = this.withUnitOver(sorted.records);
+    if (again !== null) return new TableReader({ ...this.input, facts: again }).run();
     this.findings.push(...(recognition.notes ?? []), ...sayYears(this.input.years.taken));
     for (const { question, label, reason } of recognition.asked ?? [])
       this.need(question, label, reason);
     this.sayColumns();
     this.sayUnit();
-    const sorted = sortRows({
-      table,
-      kind,
-      columns: this.read.columns,
-      uses: recognition.columns,
-      leaveOut: new Set(choice?.leaveOut ?? []),
-      known: (party, name) => file.names.has(party, name),
-      answer: answerTo(choice, 'sections'),
-      upTo: this.upTo,
-      day: recognition.dated?.value ?? facts.days[0]?.value ?? null,
-      context: file,
-      exactOf: this.exactOf,
-      plain: recognition.plain === true,
-    });
     this.takeAround(sorted);
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
     const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
-    const currencies = this.settleCurrency(drafts);
+    const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(drafts);
     this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
@@ -389,6 +398,84 @@ class TableReader {
         findings: own,
       })),
     };
+  }
+
+  private sorted(): SortedRows {
+    const { table, kind, recognition, facts, choice, file } = this.input;
+    return sortRows({
+      table,
+      kind,
+      columns: this.read.columns,
+      uses: recognition.columns,
+      leaveOut: new Set(choice?.leaveOut ?? []),
+      known: (party, name) => file.names.has(party, name),
+      answer: answerTo(choice, 'sections'),
+      upTo: this.upTo,
+      day: recognition.dated?.value ?? facts.days[0]?.value ?? null,
+      context: file,
+      exactOf: this.exactOf,
+      plain: recognition.plain === true,
+    });
+  }
+
+  /**
+   * The facts of the sheet with the unit that the headings over its rows state, or with the
+   * question about it where not all of them do; null when they add nothing. One unit is for every
+   * amount of a sheet, as one answer is.
+   */
+  private withUnitOver(records: readonly RecordRow[]): SheetFacts | null {
+    const { facts, choice } = this.input;
+    if (facts.apart !== undefined || scaleOf(choice) !== null) return null;
+    const { unit: ofAll, unread } = facts;
+    const said = records.map((record) => this.unitOver(record));
+    const first = said.find((one) => one !== null);
+    if (first === undefined || first === null) return null;
+    const { words: value, from } = first;
+    if (said.some((one) => one !== null && one.named === null))
+      return unread.unit === undefined
+        ? { ...facts, unit: null, unread: { ...unread, unit: { value, from } } }
+        : null;
+    const [unit, another] = new Set(said.map((one) => one?.named ?? ofAll?.unit ?? null));
+    if (another === undefined && (ofAll === null || ofAll.unit === unit))
+      return ofAll !== null || unit === undefined || unit === null
+        ? null
+        : { ...facts, unit: { unit, from } };
+    const against =
+      ofAll !== null
+        ? `${ofAll.from} says ${UNIT_WORDS[ofAll.unit]}`
+        : records.some((record) => record.unit !== null)
+          ? NOT_EVERY_GROUP
+          : 'not every row says so';
+    return { ...facts, unit: null, apart: { value, from, against } };
+  }
+
+  /** The unit that the heading over a row says its amounts are in, or a name on it. */
+  private unitOver({ unit, index, carried }: RecordRow): UnitSaid | null {
+    if (unit !== null) return { ...unit, from: `the heading in ${unit.cell}` };
+    const { table, recognition } = this.input;
+    if (recognition.plain === true) return null;
+    for (const { field, index: column } of this.read.columns) {
+      if (field.party === undefined) continue;
+      const cell = carried.get(column)?.cell ?? table.grid.rows[index]?.[column];
+      const said = this.besideName(cell?.text ?? '');
+      if (said === null || (said.unit === null && said.oddUnit === null)) continue;
+      const from = `the name in cell ${carried.get(column)?.at ?? cellAt(table, index, column)}`;
+      return { named: said.unit, words: said.words, from };
+    }
+    return null;
+  }
+
+  /** What stands behind a name in a cell and is said of the amounts: "(EUR in thousands)". */
+  private besideName(name: string): NameSays | null {
+    if (!COULD_SAY_MORE.test(name)) return null;
+    let said = this.inNames.get(name);
+    if (said === undefined) {
+      const { beside, isNobody } = nameApart(name);
+      const words = beside.map((part) => unmarked(part, ' ()[]')).join(', ');
+      said = isNobody || words === '' ? null : { ...measureIn(beside.join('; ')), words };
+      this.inNames.set(name, said);
+    }
+    return said;
   }
 
   /** The lines of one position as one row, with the rows that are added to another. */
@@ -517,9 +604,8 @@ class TableReader {
 
   /* ---- Facts of the sheet ---- */
 
-  private takeAround(sorted: SortedRows): void {
-    const { records } = sorted;
-    const { kind } = this.input;
+  private takeAround({ records, titles }: SortedRows): void {
+    const { kind, facts } = this.input;
     if (records.length === 0) return;
     const day = DAY_OF[kind];
     const inSections = new Set(
@@ -530,6 +616,8 @@ class TableReader {
       inSections.delete(day);
     const { taken, needs, findings } = takeFacts({
       ...this.input,
+      // A title that is the heading of the first rows is said of those.
+      facts: { ...facts, names: facts.names.filter((name) => !isSaidIn(name, titles)) },
       hasColumn: (field) => this.fields.has(field),
       gives: (field) =>
         this.fields.has(field) ||
@@ -543,7 +631,37 @@ class TableReader {
     });
     this.taken = taken;
     this.needs.push(...needs);
+    this.askUncovered(records);
     this.findings.push(...findings);
+  }
+
+  /** Asks for what the headings over groups give, where some rows stand under none that does. */
+  private askUncovered(records: readonly RecordRow[]): void {
+    const { kind, table } = this.input;
+    const identity = IDENTITY[kind];
+    const isNamed = identity.some((key) => this.fields.has(key) || this.taken.has(key));
+    const isCovered = (record: RecordRow, key: string): boolean =>
+      identity.includes(key)
+        ? isNamed || identity.some((one) => isOver(record, one))
+        : isOver(record, key);
+    for (const { key, label, required } of BOOK_KIND_SPECS[kind].fields) {
+      const isWanted = (required === true && key !== DAY_OF[kind]) || identity.includes(key);
+      if (!isWanted || this.fields.has(key) || this.taken.has(key)) continue;
+      if (!records.some((record) => isOver(record, key))) continue;
+      const rows = records.flatMap((record) =>
+        isCovered(record, key) ? [] : [rowAt(table, record.index)],
+      );
+      if (rows.length === 0) continue;
+      this.partly.add(key);
+      if (this.given.has(key)) continue;
+      const stand = rows.length === 1 ? `row ${spans(rows)} stands` : `rows ${spans(rows)} stand`;
+      const them = rows.length === 1 ? 'that one' : 'those';
+      this.need(
+        key,
+        label,
+        `The headings over the rows give the ${inSentence(label)}, and ${stand} under none. An answer here is for ${them} alone.`,
+      );
+    }
   }
 
   /* ---- Rows ---- */
@@ -698,7 +816,8 @@ class TableReader {
     this.fillDetails(values, record, findings);
     for (const [key, { value }] of this.taken) this.fillFact(values, key, value);
     for (const [key, { value }] of this.given)
-      if (!this.isOfHeading(key, record, dated)) this.overrule(values, key, value);
+      if (!this.isOfHeading(key, record, dated) && !(this.partly.has(key) && isOver(record, key)))
+        this.overrule(values, key, value);
     this.route(values);
     this.nameDeal(values);
     findings.push(...this.waiting(values, record.index));
@@ -718,8 +837,26 @@ class TableReader {
       values,
       findings,
       part,
-      said: { row, amounts, column: currency, beside: this.currencyBeside(record) },
+      said: {
+        row,
+        amounts,
+        column: currency,
+        over: record.currency ?? undefined,
+        name: this.currencyInName(values),
+        beside: this.currencyBeside(record),
+      },
     };
+  }
+
+  /** A currency behind a name in the cells of a row: "Sample Beach Co-Invest II (EUR)". */
+  private currencyInName(values: ReadonlyMap<string, Filled>): RowSaid['name'] {
+    if (this.input.recognition.plain === true) return undefined;
+    for (const { field, value, cell } of values.values()) {
+      if (field.party === undefined || value === null || cell === null) continue;
+      const code = this.besideName(value)?.currency ?? null;
+      if (code !== null) return { code, cell };
+    }
+    return undefined;
   }
 
   /**
@@ -997,7 +1134,10 @@ class TableReader {
   /* ---- Currency ---- */
 
   /** Gives every row with an amount its currency, and says what it was taken from. */
-  private settleCurrency(drafts: readonly Draft[]): ReadonlyMap<number, string> {
+  private settleCurrency(
+    drafts: readonly Draft[],
+    titles: readonly string[],
+  ): ReadonlyMap<number, string> {
     const codes = new Map<number, string>();
     const field = bookField(this.input.kind, 'currency');
     const given = this.given.get('currency');
@@ -1011,11 +1151,15 @@ class TableReader {
       this.input.recognition.columns,
       inMoney.map(({ index, said }) => ({ index, code: said.column?.code ?? null })),
     );
+    // The currency of a title over the first rows alone is not the one of every group.
+    const { currencies, currency: ofTitle, unread } = this.input.facts;
+    const ofAll = currencies.find((fact) => !isSaidIn(fact, titles));
     const { rows, fixed, question, findings } = settleCurrencies({
       rows: inMoney.map(({ said }) => said),
       bookCurrency,
-      sheet: this.input.facts.currency,
-      open: this.input.facts.unread.currency,
+      sheet: ofAll ?? ofTitle,
+      isOfFirst: ofAll === undefined,
+      open: unread.currency,
       local: beside !== null || (column?.flags.has('local') ?? false),
       report,
     });
