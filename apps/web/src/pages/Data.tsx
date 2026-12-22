@@ -222,7 +222,7 @@ export function DataDictionaryPage(): ReactNode {
           </p>
         </Toolbar>
         {groups.map(({ title, figures }) => (
-          <section key={title} aria-label={title}>
+          <section key={title} className="pb-meaning-group" aria-label={title}>
             <Subhead>{title}</Subhead>
             <Meanings
               rows={figures}
