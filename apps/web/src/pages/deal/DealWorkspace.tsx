@@ -32,6 +32,7 @@ import {
   NO_COMMITMENT_DATE,
   NO_INVESTMENT_DATE,
   noMoicReason,
+  openReasons,
   paymentsBasis,
   valueBasis,
 } from '../../lib/value-words.js';
@@ -53,6 +54,13 @@ function DealBanner({
   actions: ReactNode;
 }): ReactNode {
   const bought = entryDay(d);
+  // Of a position with neither a value nor a quarter of its company, the header names no day.
+  const day =
+    d.navDate !== null
+      ? `Last valued ${formatDate(d.navDate)}`
+      : d.latestPeriodEnd !== null
+        ? `As of ${formatDate(d.latestPeriodEnd)}`
+        : null;
   return (
     <PageHeader
       testId="detail-banner"
@@ -73,11 +81,7 @@ function DealBanner({
           <span>
             {bought === null ? NO_INVESTMENT_DATE : `Investment date ${formatMonthYear(bought)}`}
           </span>
-          <span>
-            {d.navDate === null
-              ? `As of ${formatDate(d.latestPeriodEnd)}`
-              : `Last valued ${formatDate(d.navDate)}`}
-          </span>
+          {day === null ? null : <span>{day}</span>}
         </span>
       }
       actions={actions}
@@ -150,7 +154,8 @@ function DealTiles({
       </div>
     );
   }
-  const paid = paymentsBasis(d, [d.invested, d.distributions]) ?? undefined;
+  const unpaid = openReasons(d).invested;
+  const paid = paymentsBasis(d, [d.invested, d.distributions]) ?? unpaid;
   const irr = (
     <StatTile
       label="Gross IRR"
@@ -185,7 +190,7 @@ function DealTiles({
       <StatTile
         label="Gross MOIC"
         value={formatMoic(d.grossMoic)}
-        hint={noMoicReason(d) ?? undefined}
+        hint={noMoicReason(d) ?? unpaid}
       />
       {irr}
     </div>
