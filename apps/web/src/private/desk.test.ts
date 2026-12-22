@@ -115,6 +115,19 @@ describe('saving', () => {
     expect(desk.view.unsaved).toBe(0);
   });
 
+  it('takes a file that is only looked at for no change: nothing to save, copy or do again', async () => {
+    const { desk, engines, store } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'one' }]);
+    });
+    await desk.request(ask('POST', '/api/v1/book/readings', { trial: true }));
+    expect(desk.view.unsaved).toBe(0);
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'one, corrected' }]);
+    await desk.check();
+    expect(desk.view.news).toMatchObject({ kept: 0, lost: [] });
+    expect(engines[0]!.requests).toHaveLength(1);
+    expect(engines[0]!.copies).toBe(0);
+  });
+
   it('counts a change the engine still works on, and waits for it when asked to save', async () => {
     const { desk, store, engines } = await opened();
     let carryOn = (): void => undefined;

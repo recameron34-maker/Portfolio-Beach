@@ -1,3 +1,4 @@
+import { API_PREFIX } from '@pb/contracts';
 import type { Engine, EngineRequest, EngineResponse, Seat } from './engine.js';
 import { decidesOn, jsonOf, putOnTop, requestNow, withNewIds, worked } from './replay.js';
 import type { Change, Ids, LostChange, Records } from './replay.js';
@@ -93,8 +94,10 @@ const NOT_SAVED_YET = 'Your last changes are not saved yet. Try again when they 
 const NOT_SEEN_YET =
   'A newer version was opened a moment ago, so this was not done. Look at it and do it again.';
 
-const isWrite = (request: EngineRequest): boolean =>
-  request.method !== 'GET' && request.method !== 'HEAD';
+/** A file is sent there to be read and compared, again for every answer about it. Nothing is written. */
+const READINGS = `${API_PREFIX}/book/readings`;
+const isWrite = ({ method, path }: EngineRequest): boolean =>
+  method !== 'GET' && method !== 'HEAD' && path !== READINGS;
 
 function sameBytes(a: Uint8Array | null, b: Uint8Array): boolean {
   return a !== null && a.length === b.length && a.every((byte, index) => byte === b[index]);
