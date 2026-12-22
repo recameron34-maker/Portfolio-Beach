@@ -146,3 +146,7 @@ export const unfinished = (text: string): boolean =>
   /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the|adjusted|(?:un)?reali[sz]ed|remaining|carried|incentive|enterprise|management|partnership))$/i.test(
     text,
   );
+
+/** Where the last of some words stands in a text, or -1. The expression has to be a global one. */
+export const lastOf = (text: string, words: RegExp): number =>
+  [...text.matchAll(words)].at(-1)?.index ?? -1;

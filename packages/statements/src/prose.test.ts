@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import { paperOfPdf } from './paper.js';
 import { dueInProse, proseFacts } from './prose.js';
-import { page, pdfOf } from './test/papers.js';
+import { page, pdfOf, wrapped } from './test/papers.js';
 import { CALL_WORDS, PAYMENT_WORDS } from './vocabulary.js';
 
 /** A letter of some lines, and what its sentences say. */
 async function letter(
-  payment: boolean,
+  kind: boolean | { payment: boolean; investor: string },
   ...lines: string[]
 ): Promise<{ says: string[]; due: string[] }> {
+  const { payment, investor } =
+    typeof kind === 'boolean' ? { payment: kind, investor: null } : kind;
   const paper = paperOfPdf(
     await pdfOf(
       page((p) => {
@@ -21,7 +23,7 @@ async function letter(
   const label = labelReader(payment ? PAYMENT_WORDS : CALL_WORDS, manner.order);
   const read = readLines(paper, manner, label);
   return {
-    says: proseFacts(read, manner, { label, payment }).map(
+    says: proseFacts(read, manner, { label, payment, investor }).map(
       ({ name, value, scale, scope, span, label: { call }, found }) =>
         [
           name.concept,
@@ -38,6 +40,10 @@ async function letter(
     due: dueInProse(read, manner).map(({ date, found }) => `${date.iso} "${found.quote}"`),
   };
 }
+
+/** What a text says, without the words it is quoted with. */
+const saysOf = async (payment: boolean, text: string, wide = 90): Promise<string[]> =>
+  (await letter(payment, ...wrapped(text, wide))).says.map((one) => one.split(' "')[0] ?? '');
 
 describe('what a letter says in sentences', () => {
   it('reads the industry cover letter of a call', async () => {
@@ -207,5 +213,436 @@ describe('what a letter says in sentences', () => {
       'March 13, 2026.',
     );
     expect(next.due).toEqual(['2026-03-13 "Please remit your payment by March 13, 2026"']);
+  });
+
+  it.each([
+    // A share is taken of the whole call, and is ours itself.
+    [
+      'Your share of the capital call of $40,000,000 is $1,000,000.',
+      'amount 40000000 fund',
+      'amount 1000000 ours',
+    ],
+    ['Your share of $40,000,000 is $1,000,000.', 'amount 40000000 fund', 'amount 1000000 ours'],
+    ['Please remit your pro rata share of $1,000,000 by October 15, 2026.', 'amount 1000000 ours'],
+    [
+      'Of the $4,000,000 of management fees, your share is $100,000.',
+      'management_fees 4000000 ?',
+      'management_fees 100000 ours',
+    ],
+    [
+      'The enclosed schedule shows your share, $1,000,000, of the total drawdown of $40,000,000.',
+      'amount 1000000 ours',
+      'amount 40000000 fund',
+    ],
+    // Words to the reader do not make an amount ours.
+    ['Please be advised that the Fund is calling $40,000,000.', 'amount 40000000 fund'],
+    ['We are writing to give you notice of a capital call of $40,000,000.', 'amount 40000000 ?'],
+    [
+      'As you know, the Fund will buy Trial Cedar Holdings and is calling $40,000,000.',
+      'amount 40000000 fund',
+    ],
+    ['We hereby call $1,000,000 from each Limited Partner.', 'amount 1000000 ?'],
+    ['You are asked to note that $40,000,000 is being called.', 'amount 40000000 ?'],
+    ['You should be aware that the total call is $40,000,000.', 'amount 40000000 ?'],
+    // An amount asked for is the amount, whatever it is for, and never a running total.
+    ['Your contribution will be $1,000,000.', 'amount 1000000 ours'],
+    [
+      'You are asked to contribute $1,000,000 for the acquisition of Trial Cedar Holdings.',
+      'amount 1000000 ours',
+    ],
+    [
+      'We draw down 4% of your Commitment, i.e. $1,000,000, for value October 15, 2026.',
+      'amount 1000000 ours',
+    ],
+    [
+      'By this notice we call 4.0% of commitments, which in your case comes to $1,000,000.',
+      'amount 1000000 ours',
+    ],
+    // Where the commitment stands.
+    [
+      'After this call $9,500,000 of your commitment will remain unfunded.',
+      'unfunded 9500000 ours after',
+    ],
+    [
+      'After this call 38.0% of your commitment, or $9,500,000, remains unfunded.',
+      'unfunded 9500000 ours after',
+    ],
+    [
+      'Your remaining commitment will be reduced from $10,500,000 to $9,500,000.',
+      'unfunded 10500000 ours before',
+      'unfunded 9500000 ours after',
+    ],
+    [
+      'Your unfunded commitment falls to $9,500,000 from $10,500,000.',
+      'unfunded 9500000 ours after',
+      'unfunded 10500000 ours before',
+    ],
+    [
+      'Your unfunded commitment will be reduced by $1,000,000 to $9,500,000.',
+      'unfunded 9500000 ours after',
+    ],
+    [
+      'Following this drawdown $15,500,000 of your $25,000,000 commitment will have been called.',
+      'contributions 15500000 ours to_date after',
+      'commitment 25000000 ours',
+    ],
+    [
+      'After this call 62.0% of your commitment ($15,500,000) will have been drawn and 38.0% ($9,500,000) will remain.',
+      'contributions 15500000 ours to_date after',
+      'unfunded 9500000 ours after',
+    ],
+    ['You have committed $25,000,000 to the Partnership.', 'commitment 25000000 ours'],
+    [
+      'This brings your total contributions to $15,500,000, leaving $9,500,000 available to be called.',
+      'contributions 15500000 ours to_date after',
+      'unfunded 9500000 ours after',
+    ],
+    // What it is made of, by the words behind an amount or by those before it.
+    [
+      'Your contribution of $1,800,000 comprises an investment in Trial Cedar Holdings ($1,650,000), management fees ($100,000) and expenses ($50,000).',
+      'amount 1800000 ours',
+      'investments 1650000 ours',
+      'management_fees 100000 ours',
+      'partnership_expenses 50000 ours',
+    ],
+    [
+      'Your contribution is $1,800,000. Of this amount, $1,650,000 will be used for the purchase of Trial Cedar Holdings and $150,000 will cover management fees.',
+      'amount 1800000 ours',
+      'investments 1650000 ours',
+      'management_fees 150000 ours',
+    ],
+    [
+      'Your contribution is $1,800,000, plus $100,000 of management fees called outside of the commitment.',
+      'amount 1800000 ours',
+      'management_fees 100000 ours',
+    ],
+    [
+      'Your contribution is $1,000,000. Management fees for the quarter are $4,000,000.',
+      'amount 1000000 ours',
+      'management_fees 4000000 ?',
+    ],
+    [
+      'Your contribution is $1,280,000. Of your contribution, $1,000,000 will be invested in Trial Aspen Software and $280,000 will be used to pay down the subscription line.',
+      'amount 1280000 ours',
+      'investments 1000000 ours',
+      'other 280000 ours',
+    ],
+    // Where a share of a sum, a running total and what is left are said in other words.
+    ['Your 5.0% share of this comes to $1,000,000.', 'amount 1000000 ours'],
+    [
+      'A capital call in the amount of $1,000,000 is being made in respect of your interest.',
+      'amount 1000000 ours',
+    ],
+    ['You owe $1,000,000 by October 15, 2026.', 'amount 1000000 ours'],
+    [
+      'Contributions made by you to date, including this one, amount to $29,280,000. The remaining $10,720,000 may be called until December 31, 2028.',
+      'contributions 29280000 ours to_date after',
+      'unfunded 10720000 ours',
+    ],
+    [
+      'Your commitment of Twenty-Five Million Dollars ($25,000,000) has been drawn as to $15,500,000 after this call.',
+      'commitment 25000000 ours',
+      'contributions 15500000 ours to_date after',
+    ],
+    [
+      'Including this call 62% of commitments, or $620,000,000, has been called. Your part of this is $15,500,000, and $9,500,000 of your commitment is still open.',
+      'contributions 620000000 fund to_date after',
+      'contributions 15500000 ours to_date after',
+      'unfunded 9500000 ours',
+    ],
+    [
+      'Called before this notice: $14,500,000. Called now: $1,000,000. Left to be called: $9,500,000.',
+      'contributions 14500000 ? to_date before',
+      'amount 1000000 ?',
+      'unfunded 9500000 ?',
+    ],
+    // What is none of the notice's.
+    [
+      'We estimated in our last letter that this call would be about $1,250,000 for you. The final amount is $1,102,500.',
+      'amount 1102500 ?',
+    ],
+    [
+      'Your share of the fee, after an offset of $6,250 for transaction fees, is due. Please pay $87,500.',
+      'amount 87500 ours',
+    ],
+    [
+      'You are entitled to a refund of $400,000 of contributions made earlier, together with interest of $12,000. We call $1,000,000 from you.',
+      'amount 1000000 ours',
+    ],
+    ['Your contribution is $1,000,000. Please add $25 for wire fees.', 'amount 1000000 ours'],
+    [
+      'Your contribution is $1,000,000. We expect to call a further $2,000,000 from you in 2027.',
+      'amount 1000000 ours',
+    ],
+    [
+      'Your contribution is $1,000,000. Your management fee of $75,000 is waived.',
+      'amount 1000000 ours',
+    ],
+    [
+      'Your contribution is $1,000,000. Interest of $328 a day is due on late payments.',
+      'amount 1000000 ours',
+    ],
+    [
+      'Your contribution is $1,000,000. The purchase price is $120,000,000 and the last call was $2,000,000.',
+      'amount 1000000 ours',
+    ],
+  ])('reads a call: %s', async (text, ...said) => {
+    expect(await saysOf(false, text)).toEqual(said);
+  });
+
+  it.each([
+    ['Your distribution will be $3,000,000.', 'amount 3000000 ours'],
+    [
+      'We are pleased to announce a distribution of $180,000,000. Your 1.6667% interest entitles you to $3,000,000.',
+      'amount 180000000 ?',
+      'amount 3000000 ours',
+    ],
+    [
+      'Your share of the distribution of $10,000,000 is $3,000,000, of which $1,000,000 is recallable.',
+      'amount 10000000 fund',
+      'amount 3000000 ours',
+      'recallable 1000000 ours',
+    ],
+    [
+      'Your share is $3,000,000. $1,000,000 of this distribution is recallable.',
+      'amount 3000000 ours',
+      'recallable 1000000 ours',
+    ],
+    [
+      'Your share is $3,000,000. Amounts subject to recall now total $1,400,000.',
+      'amount 3000000 ours',
+      'recallable 1400000 ? to_date',
+    ],
+    [
+      'Your gross distribution is $3,000,000. After $150,000 of withholding tax, $2,850,000 will be wired to your account.',
+      'gross 3000000 ours',
+      'withheld 150000 ?',
+      'amount 2850000 ours',
+    ],
+    [
+      'Your share is $3,000,000: return of capital $2,000,000, realized gain $1,000,000.',
+      'amount 3000000 ours',
+      'return_of_capital 2000000 ours',
+      'realized_gain 1000000 ours',
+    ],
+    [
+      'The distribution consists of a return of capital of $2,000,000 and a realized gain of $1,000,000.',
+      'return_of_capital 2000000 ?',
+      'realized_gain 1000000 ?',
+    ],
+    [
+      'Your share is $3,000,000. Your remaining investment has a cost of $4,000,000 and a value of $7,000,000.',
+      'amount 3000000 ours',
+    ],
+    [
+      'Your share is $3,000,000. Your unfunded commitment rises by $1,000,000 and now stands at $8,500,000.',
+      'amount 3000000 ours',
+      'unfunded 8500000 ours after',
+    ],
+    [
+      'Your share is $3,000,000. To date you have received $9,300,000.',
+      'amount 3000000 ours',
+      'distributions 9300000 ours to_date',
+    ],
+    ['A dividend of $300,000 will be paid to you.', 'amount 300000 ours'],
+    // What is paid in the end, after a part of it is held back.
+    [
+      'Your share of the net proceeds is $2,100,000. We are holding back $100,000 of this for claims of the buyer and will wire $2,000,000 on October 15, 2026.',
+      'amount 2100000 ours',
+      'amount 2000000 ours',
+    ],
+    // Money called in the past is none of it, though it stands beside it.
+    [
+      'Of the $3,000,000 distributed to you with this notice, $500,000 was called from you in July.',
+      'amount 3000000 ours',
+    ],
+    [
+      'After this distribution the Partnership will have distributed $400,000,000 to its partners, of which $10,000,000 to you.',
+      'distributions 400000000 fund to_date after',
+      'distributions 10000000 ours to_date after',
+    ],
+    [
+      'You will receive $500,000. Of this, $310,000 is interest income and $190,000 is a repayment of principal.',
+      'amount 500000 ours',
+      'income 310000 ours',
+      'return_of_capital 190000 ours',
+    ],
+    [
+      'In accordance with the Agreement, $2,000,000 of this distribution is recallable.',
+      'recallable 2000000 ?',
+    ],
+  ])('reads a payment: %s', async (text, ...said) => {
+    expect(await saysOf(true, text)).toEqual(said);
+  });
+
+  it('reads a letter the same wherever its lines break', async () => {
+    const texts = [
+      'Your contribution is $1,000,000. Following this drawdown $15,500,000 of your $25,000,000 commitment will have been called.',
+      'The General Partner is calling $40,000,000, of which $1,000,000 is your share, for investments ($36,000,000) and fees ($4,000,000).',
+      'Your share of the capital call of $40,000,000 is $1,000,000, consisting of $900,000 for investments and $100,000 for management fees.',
+    ];
+    for (const text of texts) {
+      const whole = await saysOf(false, text, 200);
+      for (let wide = 40; wide <= 120; wide += 5)
+        expect([wide, ...(await saysOf(false, text, wide))]).toEqual([wide, ...whole]);
+    }
+    // The last word of a sentence is no field, though it may be the name of one.
+    const lines = ['After it you will have $9,500,000 of your commitment left to', 'fund.'];
+    expect((await letter(false, ...lines)).says).toEqual([
+      'unfunded 9500000 ours after "After it you will have $9,500,000 of your commitment left to fund"',
+    ]);
+  });
+
+  it('does not take the line that names the reader into the sentence under it', async () => {
+    const investor = 'Sample Beach Co-Invest I, L.P.';
+    for (const lead of [
+      'To:',
+      'Investor:',
+      'Limited Partner:',
+      'Re: Example Growth Partners III, L.P.,',
+    ]) {
+      const { says } = await letter(
+        { payment: false, investor },
+        `${lead} ${investor}`,
+        '$40,000,000 is being called for the purchase of Trial Cedar Holdings by October 15, 2026.',
+      );
+      expect([lead, ...says]).toEqual([lead, 'amount 40000000 ? "$40,000,000 is being called"']);
+    }
+  });
+
+  it('takes the name of the investor for "you"', async () => {
+    const investor = 'Sample Beach Co-Invest I, L.P.';
+    const call = await letter(
+      false,
+      ...wrapped(
+        `The Fund is calling $40,000,000. A contribution of $1,000,000 is required from ${investor}`,
+        90,
+      ),
+    );
+    expect(call.says).toEqual([
+      'amount 40000000 fund "The Fund is calling $40,000,000"',
+      'amount 1000000 ? "A contribution of $1,000,000 is required"',
+    ]);
+    const named = await letter(
+      { payment: false, investor },
+      ...wrapped(
+        `The Fund is calling $40,000,000. A contribution of $1,000,000 is required from ${investor}`,
+        90,
+      ),
+    );
+    expect(named.says).toEqual([
+      'amount 40000000 fund "The Fund is calling $40,000,000"',
+      `amount 1000000 ours "A contribution of $1,000,000 is required from ${investor}"`,
+    ]);
+    const behind = await letter(
+      { payment: true, investor },
+      'The distribution to Sample Beach Co-Invest I is $3,000,000.',
+    );
+    expect(behind.says).toEqual([
+      'amount 3000000 ours "The distribution to Sample Beach Co-Invest I is $3,000,000"',
+    ]);
+  });
+});
+
+describe('the day a letter says money moves', () => {
+  const dueOf = async (payment: boolean, text: string): Promise<string[]> =>
+    (await letter(payment, ...wrapped(text, 90))).due;
+
+  it.each([
+    [
+      'Payment of $1,000,000 falls due on October 15, 2026.',
+      'Payment of $1,000,000 falls due on October 15, 2026',
+    ],
+    [
+      'The General Partner requests $1,000,000 from you by October 15, 2026.',
+      'The General Partner requests $1,000,000 from you by October 15, 2026',
+    ],
+    [
+      'Your contribution is $1,000,000, for value October 15, 2026.',
+      'Your contribution is $1,000,000, for value October 15, 2026',
+    ],
+    [
+      'Your contribution is $1,000,000 with value date October 15, 2026.',
+      'Your contribution is $1,000,000 with value date October 15, 2026',
+    ],
+    [
+      'In total we ask you for $1,000,000 by October 15, 2026.',
+      'In total we ask you for $1,000,000 by October 15, 2026',
+    ],
+    ['The drawdown date is October 15, 2026.', 'The drawdown date is October 15, 2026'],
+    ['Funding is required on October 15, 2026.', 'Funding is required on October 15, 2026'],
+    [
+      'Funds must arrive by 5:00 p.m. New York time on Thursday, October 15, 2026.',
+      'Funds must arrive by 5:00 p.m. New York time on Thursday, October 15, 2026',
+    ],
+    [
+      'Your contribution must be received by the Fund on or before October 15, 2026.',
+      'Your contribution must be received by the Fund on or before October 15, 2026',
+    ],
+    [
+      'The record date is September 25, 2026 and the payment date October 15, 2026.',
+      'and the payment date October 15, 2026',
+    ],
+    [
+      'The sale closed on September 25, 2026 and we will pay you on October 15, 2026.',
+      'and we will pay you on October 15, 2026',
+    ],
+    [
+      'Your payment has to be in our account at the latest on October 15, 2026.',
+      'Your payment has to be in our account at the latest on October 15, 2026',
+    ],
+    [
+      'In accordance with Section 5.2 of the Partnership Agreement, payment is due on October 15, 2026.',
+      'In accordance with Section 5.2 of the Partnership Agreement, payment is due on October 15, 2026',
+    ],
+    // The day may stand before the words that say so.
+    [
+      'By October 15, 2026, please wire $1,000,000 to the Fund.',
+      'By October 15, 2026, please wire',
+    ],
+    [
+      'On October 15, 2026, you are required to pay $1,000,000.',
+      'On October 15, 2026, you are required to pay',
+    ],
+    [
+      'On September 25, 2026 the Fund sold Example Oak. On October 15, 2026 it will pay you $3,000,000.',
+      'On October 15, 2026 it will pay',
+    ],
+    [
+      'No later than October 15, 2026, your contribution of $1,000,000 must be received.',
+      'No later than October 15, 2026, your contribution of $1,000,000 must be received',
+    ],
+  ])('is read from "%s"', async (text, quote) => {
+    expect(await dueOf(false, text)).toEqual([`2026-10-15 "${quote}"`]);
+  });
+
+  it.each([
+    // What has been is no day to pay on.
+    'The last call, of $2,000,000, was paid on March 31, 2026.',
+    'We made a call on March 31, 2026.',
+    'The Fund received its first distribution on March 31, 2026.',
+    'The Fund received the proceeds on September 25, 2026.',
+    'On September 25, 2026 the Fund sold Example Oak.',
+    // Other days.
+    'The closing of the acquisition is expected on October 20, 2026.',
+    'Your contribution will be used for the purchase of Trial Cedar Holdings on October 20, 2026.',
+    'Your contribution will fund the acquisition, which is expected to close on October 20, 2026.',
+    'Interest is charged on amounts paid after October 15, 2026.',
+    'It may be recalled until December 31, 2027.',
+    'Management fees are payable for the quarter ending December 31, 2026.',
+    'Pursuant to the agreement dated October 15, 2021, your contribution is $1,000,000.',
+    // Money of another payment.
+    'We expect to call further capital by January 15, 2027.',
+    'Capital may be called until December 31, 2027.',
+    'If you do not pay by October 20, 2026, you will be in default.',
+    'The purchase price is payable on October 20, 2026 by the Fund to the seller.',
+    'On October 20, 2026 the Fund will pay the purchase price.',
+    'The buyer will pay the escrow amount to the Fund by October 20, 2027.',
+    'We expect to distribute the rest by June 30, 2027.',
+    // Papers are sent as well.
+    'Your tax form must be received by October 10, 2026.',
+    'The audited financial statements will be sent to you by April 30, 2027.',
+  ])('is not read from "%s"', async (text) => {
+    expect(await dueOf(false, text)).toEqual([]);
   });
 });

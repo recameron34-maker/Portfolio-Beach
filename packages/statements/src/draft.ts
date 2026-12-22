@@ -1,4 +1,5 @@
 import { doubted } from './answers.js';
+import type { Fact } from './facts.js';
 import { PAPER_KINDS } from './figures.js';
 import type { PaperKind } from './figures.js';
 import { gap } from './reading.js';
@@ -10,6 +11,8 @@ export interface Draft {
   checks: PaperCheck[];
   notes: string[];
   holdings: PaperHolding[];
+  /** The amounts of its sentences, which stand in no table. */
+  said: Fact[];
 }
 
 export const draftOf = (kind: PaperKind): Draft => ({
@@ -17,6 +20,7 @@ export const draftOf = (kind: PaperKind): Draft => ({
   checks: [],
   notes: [],
   holdings: [],
+  said: [],
 });
 
 /** Says of some figures that a person should look, and why. A gap stays the gap it is. */

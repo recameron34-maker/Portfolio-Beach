@@ -1680,6 +1680,7 @@ const PAYMENT = {
     'principal',
     'return of principal',
     'principal repayment',
+    'repayment of principal',
     'repayment of capital',
     'capital repayment',
     'repayment of acquisition cost',
