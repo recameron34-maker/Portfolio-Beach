@@ -86,7 +86,7 @@ Decision 0035 (the securities held in a company, and their rights) was written h
 ### mon
 | Table | Key fields |
 |---|---|
-| quarterly_performance | investment_id, period_end, revenue_ltm, ebitda_ltm, ev, net_debt, cash, total_equity, highlights (json), commentary, is_entry_snapshot, status |
+| quarterly_performance | investment_id, period_end, revenue_ltm, ebitda_ltm, ev, net_debt, cash, total_equity, highlights (json), commentary, is_entry_snapshot (the quarter the investment is measured from: at most one per investment, said by a person, `docs/18` section 2), status |
 | valuation | investment_id, period_end, version, method, inputs (json), fair_value, state, lock_hash, prepared_by, approved_by |
 | valuation_approval | valuation_id, approver_id, decision, comment, at |
 | valuation_staging | report_date, investment_number, reported_value, prior_value, variance_pct, flag, match_status, reviewer_id, decision |

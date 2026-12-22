@@ -30,7 +30,6 @@ const LATER_COLUMNS: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
   ],
   company: ['Head office city', 'Head office country'],
   fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  quarter: ['At entry'],
   deal: ['Stage'],
 };
 const INVESTMENT = 'Investment number|Company|Vehicle';

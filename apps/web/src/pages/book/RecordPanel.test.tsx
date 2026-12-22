@@ -76,6 +76,11 @@ async function give(field: BookField): Promise<string> {
     return 'any';
   }
   const { typed, sent } = GIVEN[field.type];
+  if (field.type === 'flag') {
+    await userEvent.click(control);
+    await userEvent.click(await screen.findByRole('option', { name: typed }));
+    return sent;
+  }
   fireEvent.change(control, { target: { value: typed } });
   fireEvent.blur(control);
   return sent;

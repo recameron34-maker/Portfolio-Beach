@@ -99,7 +99,11 @@ function opensOf(rows: readonly DraftRow[]): Planned['opens'] {
 }
 
 export const changesLocked = (row: DraftRow): boolean =>
-  row.writes.some((write) => write.what === 'value' && write.replaces !== null);
+  row.writes.some(
+    (write) =>
+      (write.what === 'value' && write.replaces !== null) ||
+      (write.what === 'quarter' && write.putsRight),
+  );
 
 function effectOf(row: DraftRow): BookEffect {
   if (hasError(row)) return 'problem';

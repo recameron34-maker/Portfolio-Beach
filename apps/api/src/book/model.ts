@@ -180,6 +180,10 @@ export interface QuarterWrite {
   /** What the record does not hold yet, by field key, the commentary among them. */
   figures: Facts;
   existing: QuarterOnRecord | null;
+  /** Whether it is the quarter the investment is measured from, from here on. */
+  atEntry: boolean;
+  /** It puts right what that quarter held: an approver does that, with a reason. */
+  putsRight: boolean;
 }
 
 export interface NoticeWrite {

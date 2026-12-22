@@ -48,6 +48,7 @@ function exampleOf({
     case 'email':
       return ['jordan@example.com', 'jordan@example.com'];
     case 'flag':
+      return ['true', 'Yes'];
     case 'name':
     case 'text': {
       const names: Readonly<Record<string, string>> = {

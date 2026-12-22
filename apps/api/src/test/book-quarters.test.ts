@@ -81,8 +81,8 @@ const saysOf = (row: BookRow | undefined, code: string): string | undefined =>
   row?.findings.find((f) => f.code === code)?.message;
 const idOf = async (number: string): Promise<string> =>
   (await ops.records('holding', `?q=${number}`)).items[0]?.id ?? '';
-/** The company's quarters of an investment, as its page shows them. */
-const quartersOf = async (number: string): Promise<InvestmentPerformance['quarters']> =>
+/** What the page of an investment shows of its company. */
+const performanceOf = async (number: string): Promise<InvestmentPerformance> =>
   investmentPerformance.parse(
     (
       await h
@@ -91,7 +91,9 @@ const quartersOf = async (number: string): Promise<InvestmentPerformance['quarte
         .set('authorization', h.as('ops.one'))
         .expect(200)
     ).body,
-  ).quarters;
+  );
+const quartersOf = async (number: string): Promise<InvestmentPerformance['quarters']> =>
+  (await performanceOf(number)).quarters;
 const listed = async (q: string) =>
   (await ops.records('quarter', `?q=${encodeURIComponent(q)}`)).items;
 
@@ -399,7 +401,7 @@ describe('what stops a quarter', () => {
     ]);
     expect(effectsOf(reading.rows)).toEqual(['unchanged', 'problem']);
     expect(saysOf(reading.rows[1], 'entry_quarter')).toBe(
-      'Mar 31, 2024 is the quarter this investment is measured from, and its figures are not changed here. Leave this row out.',
+      'Mar 31, 2024 is the quarter this investment is measured from. Answer Yes under "At entry" to fill in what its record lacks.',
     );
   });
 
@@ -515,5 +517,257 @@ describe('the form of a quarter', () => {
     expect(
       await refused({ revenueLtm: null, ebitdaLtm: null, netDebt: null, commentary: null }),
     ).toContain('Give at least one of: revenue');
+  });
+});
+
+describe('the figures at entry', () => {
+  const CEDAR = 'Trial Cedar Holdings';
+  const at = { investmentNumber: 'SB-001', periodEnd: '2022-06-30' };
+  const atEntry = (values: BookValues): GivenRow => quarter({ ...values, atEntry: 'true' });
+  const entryOf = async (number: string): Promise<InvestmentPerformance['entry']> =>
+    (await performanceOf(number)).entry;
+
+  it('are a quarter with Yes under "At entry", apart from the quarters after it', async () => {
+    const added = await ops.enter({
+      kind: 'quarter',
+      values: { ...at, revenueLtm: '50000000', ebitdaLtm: '10000000', atEntry: 'true' },
+    });
+    expect(added.rows[0]).toMatchObject({
+      title: `${CEDAR} in ${CO_INVEST}, Jun 30, 2022`,
+      effect: 'new',
+      status: 'promoted',
+    });
+    const { entry, quarters } = await performanceOf('SB-001');
+    expect(entry).toMatchObject({
+      periodEnd: '2022-06-30',
+      isEntrySnapshot: true,
+      revenueLtm: '50000000.00',
+      ebitdaLtm: '10000000.00',
+      ev: null,
+    });
+    expect(quarters).toEqual([]);
+    const [record] = await listed('cedar');
+    expect(record).toMatchObject({
+      source: 'The quarter the investment is measured from',
+      values: { atEntry: 'true' },
+    });
+    expect((await eventsOf(h, record?.id))[0]?.details).toMatchObject({
+      before: { revenueLtm: null, isEntrySnapshot: false },
+      after: { revenueLtm: '50000000.00', isEntrySnapshot: true },
+    });
+  });
+
+  it('are filled in where they have a gap, and never written over', async () => {
+    const reading = await ops.read([
+      atEntry({ ...at, revenueLtm: '50000000.00', ebitdaLtm: '10000000.00' }),
+      quarter({ ...at, revenueLtm: '50000000.00' }),
+      quarter({ ...at, ev: '95000000.00' }),
+      atEntry({ ...at, ev: '95000000.00' }),
+      atEntry({ ...at, ev: '95000000.00', ebitdaLtm: '10500000.00' }),
+    ]);
+    expect(effectsOf(reading.rows.slice(0, 4))).toEqual([
+      'unchanged',
+      'unchanged',
+      'problem',
+      'changed',
+    ]);
+    expect(saysOf(reading.rows[2], 'entry_quarter')).toBe(
+      'Jun 30, 2022 is the quarter this investment is measured from. Answer Yes under "At entry" to fill in what its record lacks.',
+    );
+    expect(changesOf(reading.rows[3])).toEqual([
+      'Enterprise value at Jun 30, 2022: none to 95000000.00',
+    ]);
+    const over = await ops.read([atEntry({ ...at, ev: '95000000.00', ebitdaLtm: '10500000.00' })]);
+    expect(problemsOf(over.rows)).toEqual([
+      'Sheet 1 2: Jun 30, 2022 is the quarter this investment is measured from. Its figures are not changed here: an approver puts them right in its own form, under Records.',
+    ]);
+    await takeAndApprove(ops, [atEntry({ ...at, ev: '95000000.00' })]);
+    // Its own form fills in the rest without saying again which quarter it is.
+    const [record] = await listed('cedar');
+    const saved = await ops.enter({
+      kind: 'quarter',
+      recordId: record?.id ?? '',
+      values: { netDebt: '38000000', commentary: 'Figures of the closing statement.' },
+    });
+    expect(changesOf(saved.rows[0])).toEqual([
+      'Net debt at Jun 30, 2022: none to 38000000.00',
+      'Commentary at Jun 30, 2022: none to Figures of the closing statement.',
+    ]);
+    expect(await entryOf('SB-001')).toMatchObject({
+      isEntrySnapshot: true,
+      revenueLtm: '50000000.00',
+      ebitdaLtm: '10000000.00',
+      ev: '95000000.00',
+      netDebt: '38000000.00',
+    });
+  });
+
+  it('are put right in their own form, by an approver who says why', async () => {
+    const [record] = await listed('cedar');
+    const change = { kind: 'quarter', recordId: record?.id ?? '', values: { netDebt: '39000000' } };
+    const refused = await ops.post('entries', change).expect(403);
+    expect(problemDetails.parse(refused.body).detail).toBe(
+      'Row 1 of Company quarter form changes the quarter an investment is measured from. An approver does that, with a reason.',
+    );
+    const unsaid = await head.post('entries', change).expect(422);
+    expect(problemDetails.parse(unsaid.body).errors).toEqual([
+      { path: 'reason', message: 'Say why the figures at entry change.' },
+    ]);
+    const reason = 'The closing statement was restated.';
+    const saved = await head.enter({
+      kind: 'quarter',
+      recordId: record?.id ?? '',
+      values: { netDebt: '39000000' },
+      reason,
+    });
+    expect(changesOf(saved.rows[0])).toEqual([
+      'Net debt at Jun 30, 2022: 38000000.00 to 39000000.00',
+    ]);
+    expect((await eventsOf(h, record?.id)).at(-1)).toMatchObject({
+      reason,
+      details: {
+        before: { netDebt: '38000000.00', isEntrySnapshot: true },
+        after: { netDebt: '39000000.00', isEntrySnapshot: true },
+      },
+    });
+    // The same goes for which quarter it is, with a figure left empty or the answer taken back.
+    for (const values of [{ ev: null }, { atEntry: 'false' }, { atEntry: null }])
+      await ops
+        .post('entries', { kind: 'quarter', recordId: record?.id ?? '', values })
+        .expect(403);
+    const back = await head.enter({
+      kind: 'quarter',
+      recordId: record?.id ?? '',
+      values: { atEntry: 'false' },
+      reason: 'It was the quarter after closing.',
+    });
+    expect(changesOf(back.rows[0])).toEqual(['Quarter at entry, Jun 30, 2022: true to none']);
+    const now = await performanceOf('SB-001');
+    expect(now.entry).toBeNull();
+    expect(now.quarters).toEqual([
+      expect.objectContaining({ periodEnd: '2022-06-30', netDebt: '39000000.00' }),
+    ]);
+    // And it may be the one again.
+    await ops.enter({
+      kind: 'quarter',
+      recordId: record?.id ?? '',
+      values: { atEntry: 'true' },
+    });
+    expect((await entryOf('SB-001'))?.periodEnd).toBe('2022-06-30');
+  });
+
+  it('stay with their quarter whatever a file says: No is not taken for a word against it', async () => {
+    const [held, later] = (
+      await ops.read([
+        quarter({ ...at, ebitdaLtm: '10000000.00', atEntry: 'false' }),
+        quarter({ ...at, periodEnd: '2024-12-31', ev: '110000000.00', atEntry: 'false' }),
+      ])
+    ).rows;
+    expect(held).toMatchObject({ effect: 'unchanged', changes: [] });
+    expect(saysOf(held, 'entry_kept')).toBe(
+      'Jun 30, 2022 stays the quarter this investment is measured from. An approver takes that back in its own form, under Records.',
+    );
+    // On a quarter that is not the one, No says nothing at all.
+    expect(later).toMatchObject({ effect: 'new' });
+    expect(codesOf(later)).toEqual([]);
+  });
+
+  it('are of one quarter: another is told which one it is', async () => {
+    const other = { ...at, periodEnd: '2022-09-30', ev: '99000000.00' };
+    const [taken] = (await ops.read([atEntry(other)])).rows;
+    expect(problemsOf([taken!])).toEqual([
+      'Sheet 1 2: Jun 30, 2022 is already the quarter this investment is measured from. Leave "At entry" empty, or have an approver take it back from that quarter first, in its own form under Records.',
+    ]);
+    // Nor do two rows of one file give two.
+    const willow = { investmentNumber: 'SB-008', revenueLtm: '9000000.00' };
+    const reading = await ops.read([
+      atEntry({ ...willow, periodEnd: '2023-12-31' }),
+      atEntry({ ...willow, periodEnd: '2024-03-31' }),
+    ]);
+    expect(effectsOf(reading.rows)).toEqual(['new', 'problem']);
+    expect(problemsOf(reading.rows)).toEqual([
+      `Sheet 1 3: Row 2 gives another quarter at entry for Sample Willow Bakeries in ${CO_INVEST}. Correct one of the two.`,
+    ]);
+  });
+
+  it('may be a quarter that is on record already, or be told by two rows', async () => {
+    const [record] = await listed('birch');
+    const before = (await performanceOf('SB-005')).quarters.length;
+    const saved = await ops.enter({
+      kind: 'quarter',
+      recordId: record?.id ?? '',
+      values: { atEntry: 'true' },
+    });
+    expect(saved.rows[0]?.effect).toBe('changed');
+    expect(saved.rows[0]?.changes).toEqual([
+      expect.objectContaining({
+        label: 'Quarter at entry, Dec 31, 2024',
+        field: 'atEntry',
+        before: null,
+        after: 'true',
+      }),
+    ]);
+    const now = await performanceOf('SB-005');
+    expect(now.entry).toMatchObject({ periodEnd: '2024-12-31', revenueLtm: '60000000.00' });
+    expect(now.quarters).toHaveLength(before - 1);
+    expect((await eventsOf(h, record?.id)).at(-1)?.details).toMatchObject({
+      before: { isEntrySnapshot: false },
+      after: { isEntrySnapshot: true },
+    });
+    const willow = { investmentNumber: 'SB-008', periodEnd: '2023-12-31' };
+    await takeAndApprove(ops, [
+      quarter({ ...willow, revenueLtm: '9000000.00' }),
+      atEntry({ ...willow, ebitdaLtm: '1800000.00' }),
+      quarter({ ...willow, netDebt: '4000000.00' }),
+    ]);
+    expect(await entryOf('SB-008')).toMatchObject({
+      isEntrySnapshot: true,
+      revenueLtm: '9000000.00',
+      ebitdaLtm: '1800000.00',
+      netDebt: '4000000.00',
+    });
+  });
+
+  it('are recorded for every holder that came in on one day, and ask for the vehicle otherwise', async () => {
+    const together = { company: FERN, periodEnd: '2023-09-30', revenueLtm: '66000000.00' };
+    const [both] = (await ops.read([atEntry(together)])).rows;
+    expect(both).toMatchObject({ effect: 'new' });
+    expect(codesOf(both)).toEqual(['every_holder']);
+    const aspen = (investmentNumber: string, vehicle: string, entryDate: string): GivenRow => ({
+      kind: 'holding',
+      values: {
+        investmentNumber,
+        company: 'Trial Aspen Dental',
+        vehicle,
+        sponsor: 'Placeholder Capital',
+        dealType: 'deal_type.co_invest_equity',
+        entryDate,
+        asOf: '2025-03-31',
+        cost: '1000000.00',
+      },
+    });
+    await takeAndApprove(ops, [
+      aspen('SB-009', CO_INVEST, '2022-01-31'),
+      aspen('SB-010', CO_INVEST_TWO, '2023-06-30'),
+    ]);
+    const apart = { company: 'Trial Aspen Dental', periodEnd: '2021-12-31', ev: '40000000.00' };
+    const reading = await ops.read([atEntry(apart), atEntry({ ...apart, vehicle: CO_INVEST })]);
+    expect(problemsOf(reading.rows)).toEqual([
+      `Sheet 1 2: ${CO_INVEST} and ${CO_INVEST_TWO} are not on record as investing in Trial Aspen Dental on one day, and each is measured from its own entry. Give the vehicle or the investment number this row is for.`,
+    ]);
+    expect(reading.rows[1]).toMatchObject({ effect: 'new' });
+  });
+
+  it('are checked once more when they are approved', async () => {
+    const aspen = { investmentNumber: 'SB-009', ev: '40000000.00' };
+    const first = await ops.take([atEntry({ ...aspen, periodEnd: '2021-12-31' })]);
+    const second = await ops.take([atEntry({ ...aspen, periodEnd: '2022-03-31' })]);
+    await ops.command(first.id, { command: 'approve' });
+    const refused = await ops.post(`files/${second.id}/commands`, { command: 'approve' });
+    expect(refused.status).toBe(422);
+    expect(problemDetails.parse(refused.body).detail).toContain(
+      'Dec 31, 2021 is already the quarter this investment is measured from.',
+    );
+    expect(await entryOf('SB-009')).toMatchObject({ periodEnd: '2021-12-31' });
   });
 });

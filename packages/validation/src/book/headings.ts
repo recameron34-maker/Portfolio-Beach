@@ -563,6 +563,8 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       `${NOTE}|highlight|update|quarterly update|management commentary|key development|business update|quarterly commentary|performance commentary|performance update|gp commentary|gp comment|gp update|sponsor commentary|sponsor comment|sponsor update|manager commentary|manager comment|company commentary|company update`,
       'summary|discussion|description|detail',
     ],
+    // Beside its label: "At entry" over a group of figures says when they are of, and is no field.
+    atEntry: ['is entry|entry flag|entry snapshot'],
   },
   mark: {
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],

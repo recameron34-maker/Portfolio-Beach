@@ -206,7 +206,7 @@ export const FIGURE_RECORDS = {
           : fromDocument
             ? { source: 'Read from a document' }
             : {}),
-        values,
+        values: { ...values, atEntry: isEntrySnapshot ? 'true' : null },
       }),
     );
   },

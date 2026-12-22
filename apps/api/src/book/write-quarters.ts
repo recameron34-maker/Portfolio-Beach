@@ -17,6 +17,7 @@ import type { ApprovedRow, Work } from './work.js';
 interface Written {
   id: string;
   said: Set<string>;
+  atEntry: boolean;
 }
 
 export async function writeQuarters(work: Work): Promise<void> {
@@ -29,14 +30,17 @@ export async function writeQuarters(work: Work): Promise<void> {
 async function writeQuarter(
   work: Work,
   row: ApprovedRow,
-  { position, periodEnd, figures, existing }: QuarterWrite,
+  { position, periodEnd, figures, existing, atEntry: saysEntry, putsRight }: QuarterWrite,
   written: Map<string, Written>,
 ): Promise<void> {
   const { tx, currency, principal, at, reason, file } = work.approval;
   const key = `${position.id}|${periodEnd}`;
   const mine = written.get(key);
   const left = Object.keys(figures).filter((field) => mine?.said.has(field) !== true);
-  if (mine !== undefined && left.length === 0) return stands(work, row, mine.id);
+  // A row of the file that says it is the quarter at entry says so for every other one.
+  const atEntry = saysEntry || mine?.atEntry === true;
+  if (mine !== undefined && left.length === 0 && atEntry === mine.atEntry)
+    return stands(work, row, mine.id);
   const onRecord = mine?.id ?? existing?.id ?? null;
   const said = left.includes('commentary');
   const { id } = await promoteQuarterlyPerformance(tx, work.audit, {
@@ -57,6 +61,7 @@ async function writeQuarter(
       modelId: null,
     },
     ...(said ? { narrative: { commentary: figures.commentary ?? null } } : {}),
+    ...(atEntry || putsRight ? { atEntry: { is: atEntry, putsRight } } : {}),
     check: (found) => {
       if ((found?.id ?? null) !== onRecord) throw notWritten('A quarter');
     },
@@ -69,7 +74,7 @@ async function writeQuarter(
     // Once for each position, after every quarter is written.
     suggestions: null,
   });
-  written.set(key, { id, said: new Set([...(mine?.said ?? []), ...left]) });
+  written.set(key, { id, said: new Set([...(mine?.said ?? []), ...left]), atEntry });
   stands(work, row, id);
 }
 
