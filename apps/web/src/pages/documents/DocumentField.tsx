@@ -6,6 +6,7 @@ import type { DocumentAddResult, DocumentSummary } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { documentsOfQuery, documentsQuery, meQuery } from '../../app/queries.js';
+import type { DocumentHome } from '../../app/queries.js';
 import { formatDate } from '../../lib/format.js';
 import { NEVER_TYPED } from '../../lib/never-typed.js';
 import { AddFile } from './AddFile.js';
@@ -43,9 +44,10 @@ const asChosen = ({ id, title }: ChosenDocument): ChosenDocument => ({ id, title
 type Said = FileSaid | { tone: 'success'; words: string };
 
 /**
- * A document of a deal chosen by its title or by words in it, the one way every form asks for one:
- * nobody types an id. Where the person may add documents, a file is added here too and is then the
- * one chosen, so a closing is not left to go and file its papers first. It is kept with the deal,
+ * A document chosen by its title or by words in it, the one way every form asks for one: nobody
+ * types an id. It is for a deal or for a position, whose own papers come first, every document of
+ * no deal by its words. Where the person may add documents, a file is added here too and is then the
+ * one chosen, so a closing is not left to go and file its papers first. It is kept with that record,
  * whose wall it takes (SEC-5.3).
  */
 export function DocumentField({
@@ -54,19 +56,20 @@ export function DocumentField({
   required = false,
   value,
   onChange,
-  opportunityId,
   fileType,
+  ...home
 }: {
   label: string;
   hint?: string;
   required?: boolean;
   value: ChosenDocument | null;
   onChange: (value: ChosenDocument | null) => void;
-  /** The deal it is for: its own papers come first, every document of no deal by its words. */
-  opportunityId: string;
-  /** What a file added here is, where the place says so. Left out, its own text is asked. */
+  /**
+   * What a file added here is, where the place says so. Left out, its own text is asked, which only
+   * a deal allows: a file is kept with a position under a type (docs/18 section 6).
+   */
   fileType?: string;
-}): ReactNode {
+} & DocumentHome): ReactNode {
   const me = useQuery(meQuery);
   const [open, setOpen] = useState(false);
   /** What stands in the field while it is typed in; null while it shows the one chosen. */
@@ -75,21 +78,25 @@ export function DocumentField({
   const words = useRested(typed?.trim() ?? '');
 
   const first = words === '';
-  const ofDeal = useQuery({ ...documentsOfQuery({ opportunityId }), enabled: open && first });
-  const showsDeal = first && (!ofDeal.isSuccess || ofDeal.data.items.length > 0);
+  const own = useQuery({ ...documentsOfQuery(home), enabled: open && first });
+  const showsOwn = first && (!own.isSuccess || own.data.items.length > 0);
   const hub = useInfiniteQuery({
     ...documentsQuery(first ? {} : { q: words }),
-    enabled: open && !showsDeal,
+    enabled: open && !showsOwn,
     placeholderData: keepPreviousData,
   });
-  const list = showsDeal ? ofDeal : hub;
-  const items = showsDeal ? ofDeal.data?.items : hub.data?.pages[0]?.items;
+  const list = showsOwn ? own : hub;
+  const items = showsOwn ? own.data?.items : hub.data?.pages[0]?.items;
+  /** A position's own papers hold those of the deal it came from, and of no other. */
+  const isOfAnotherDeal = (doc: DocumentSummary): boolean =>
+    doc.opportunityId !== null &&
+    ('opportunityId' in home
+      ? doc.opportunityId !== home.opportunityId
+      : own.data?.items.some(({ id }) => id === doc.id) !== true);
   // Two are left out: a copy, as the document it repeats is on the list, and the paper of another
-  // deal, which this one may not name.
+  // deal, which may not be named here.
   const documents = (items ?? []).filter(
-    (doc) =>
-      doc.reviewStatus !== 'Duplicate' &&
-      (doc.opportunityId === null || doc.opportunityId === opportunityId),
+    (doc) => doc.reviewStatus !== 'Duplicate' && !isOfAnotherDeal(doc),
   );
 
   const choose = (doc: ChosenDocument | null): void => {
@@ -122,6 +129,7 @@ export function DocumentField({
         }
       : null;
   const line = (typed === null ? said : null) ?? listed;
+  const takesFiles = 'opportunityId' in home || fileType !== undefined;
   return (
     <div className="pb-document-field">
       <Field
@@ -170,10 +178,10 @@ export function DocumentField({
           ))}
         </Combobox>
       </Field>
-      {!previewMode && mayAdd(me.data?.roles ?? []) ? (
+      {!previewMode && takesFiles && mayAdd(me.data?.roles ?? []) ? (
         <AddFile
           label="Add a file"
-          facts={{ opportunityId, ...(fileType === undefined ? {} : { docType: fileType }) }}
+          facts={{ ...home, ...(fileType === undefined ? {} : { docType: fileType }) }}
           onAdded={added}
           onSaid={setSaid}
         />

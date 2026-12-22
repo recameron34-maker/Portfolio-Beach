@@ -5,7 +5,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { mockApi, ok } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
-import { rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
+import { POSITION_ID, rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { DocumentField } from './DocumentField.js';
 import type { ChosenDocument } from './DocumentField.js';
@@ -31,6 +31,7 @@ const MEMO = memoFixture();
 /** What the field asks before anything is typed: the papers of its deal, then every document. */
 const OF_DEAL = `?limit=200&opportunityId=${DEAL.id}`;
 const EVERY = '?limit=200';
+const POSITION = { investmentId: POSITION_ID.meridian };
 
 /** The paper of a deal that is not this one. */
 const OTHER_DEALS = memoFixture({
@@ -46,15 +47,18 @@ let chosen: ChosenDocument | null;
 let asked: string[];
 
 function open({
+  home = { opportunityId: DEAL.id },
   roles = ['deal_team'],
   value = null,
-  ofDeal = [],
+  own = [],
   fileType,
   added = () => ({ status: 201, body: { document: KEPT, alreadyHere: false } }),
 }: {
+  home?: { opportunityId: string } | { investmentId: string };
   roles?: Parameters<typeof rolePrincipal>[0];
   value?: ChosenDocument | null;
-  ofDeal?: (typeof MODEL)[];
+  /** What is kept with the deal or the position. */
+  own?: (typeof MODEL)[];
   fileType?: string;
   added?: () => MockResponse;
 } = {}): HTMLElement {
@@ -66,8 +70,9 @@ function open({
       if (method === 'POST') return added();
       asked.push(url.search);
       const q = url.searchParams.get('q');
-      if (url.searchParams.get('opportunityId') !== null) return ok(documentPageFixture(ofDeal));
-      const all = [documentFixture(), MODEL, OTHER_DEALS];
+      if (url.searchParams.has('opportunityId') || url.searchParams.has('investmentId'))
+        return ok(documentPageFixture(own));
+      const all = [documentFixture(), MODEL, OTHER_DEALS, ...own];
       return ok(
         documentPageFixture(
           q === null ? all : all.filter((d) => d.title.toLowerCase().includes(q.toLowerCase())),
@@ -85,7 +90,7 @@ function open({
           chosen = next;
           setHeld(next);
         }}
-        opportunityId={DEAL.id}
+        {...home}
         {...(fileType === undefined ? {} : { fileType })}
       />
     );
@@ -155,7 +160,7 @@ describe('a field that holds a document', () => {
   });
 
   it("offers the deal's own papers first, and every document of no deal once words are typed", async () => {
-    const field = open({ ofDeal: [MEMO] });
+    const field = open({ own: [MEMO] });
     await userEvent.click(field);
     expect(await options()).toEqual([`${MEMO.title}Investment memo, Jul 1, 2025`]);
     expect(asked).toEqual([OF_DEAL]);
@@ -166,6 +171,35 @@ describe('a field that holds a document', () => {
       TIMEOUT,
     );
     expect(asked.at(-1)).toBe('?limit=200&q=entry');
+  });
+
+  it('serves a form of a position too, with the papers of the deal it came from among its own', async () => {
+    const field = open({ home: POSITION, own: [MEMO] });
+    await userEvent.click(field);
+    expect(await options()).toEqual([`${MEMO.title}Investment memo, Jul 1, 2025`]);
+    expect(asked).toEqual([`?limit=200&investmentId=${POSITION_ID.meridian}`]);
+    // The words find the memos of two deals, and the position names only the one of its own.
+    await userEvent.type(field, 'memo');
+    await waitFor(() => expect(asked.at(-1)).toBe('?limit=200&q=memo'), TIMEOUT);
+    await waitFor(
+      async () => expect(await options()).toEqual([expect.stringMatching(`^${MEMO.title}`)]),
+      TIMEOUT,
+    );
+  });
+
+  it('takes a file for a position only where the place says what it is', async () => {
+    const field = open({ home: POSITION });
+    await userEvent.click(field);
+    await options();
+    expect(screen.queryByRole('button', { name: 'Add a file' })).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+    open({ home: POSITION, fileType: 'doc_type.closing_set' });
+    await addFile(FILE);
+    await waitFor(() => expect(sentPosts()).toHaveLength(1));
+    expect(sentPosts()[0]?.[1]).toMatchObject({
+      filedAs: { docType: 'doc_type.closing_set', ...POSITION },
+    });
   });
 
   it('takes a file in on the spot, keeps it with the deal and chooses it: its own text says what it is', async () => {
