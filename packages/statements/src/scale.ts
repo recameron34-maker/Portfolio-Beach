@@ -1,5 +1,6 @@
 import { CURRENCY_CODES, currencyAt } from './amounts.js';
 import type { Scale } from './amounts.js';
+import { datesIn, withoutDates } from './dates.js';
 
 /*
  * How a paper says what its amounts are in: "(in thousands)", "US$ millions", "$000s", "Amounts
@@ -118,6 +119,9 @@ function scalesIn(text: string, currencies: readonly CurrencyMention[]): ScaleMe
 /** Words a note is made of besides its currency and its scale. */
 const FILLER =
   /\b(?:all|amounts?|figures?|values?|are|is|in|of|the|stated|expressed|reported|presented|shown|denominated|reporting|base|fund|currency|omitted|unless|otherwise|noted)\b|[(){}[\]:;,.*-]/gi;
+/** Words of the time a note may stand beside: "As of 30 June 2026, EUR in millions". */
+const TIME =
+  /\b(?:as|at|for|quarter|year|months?|period|ended|ending|three|six|nine|twelve|unaudited|audited)\b|\|/gi;
 /** Words that declare what follows as the unit of the figures. */
 const DECLARES = /(?:\bin(?: the)?|\bcurrency(?: is| of)?|\bdenominated)[ :(]*$/i;
 
@@ -155,8 +159,10 @@ function brokenBetween(text: string, a: Mention, b: Mention): boolean {
 function declared(text: string, from: number, end: number): boolean {
   const before = text.slice(0, from);
   const after = text.slice(end);
-  const alone = `${before} ${after}`.replace(FILLER, '').trim() === '';
-  return alone || insideBrackets(before, after) || DECLARES.test(before);
+  if (insideBrackets(before, after) || DECLARES.test(before)) return true;
+  const rest = `${before} ${after}`;
+  const words = withoutDates(rest, datesIn(rest, null)).replace(TIME, '');
+  return words.replace(FILLER, '').trim() === '';
 }
 
 /** Whether a bracket opened before a place closes after it. */

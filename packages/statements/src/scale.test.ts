@@ -46,6 +46,8 @@ describe('moneyNote', () => {
     ['Reporting currency USD', 'USD, no scale'],
     ['Expressed in Swiss francs', 'CHF, no scale'],
     ['stated in Canadian dollars', 'CAD, no scale'],
+    ['As of 30 June 2026, EUR in millions', 'EUR, millions'],
+    ['Quarter ended June 30, 2026 | USD thousands', 'USD, thousands'],
   ])('reads %s', (text, expected) => {
     expect(said(text)).toBe(expected);
   });

@@ -1,12 +1,13 @@
 import { datedLabels } from './dated.js';
 import type { DatedLabel } from './dated.js';
-import { factsOf } from './facts.js';
+import { factsOf, isOfNow } from './facts.js';
 import type { Fact, Unnamed } from './facts.js';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
 import { periodOf } from './period.js';
 import type { PaperPeriod } from './period.js';
+import { withoutStrays } from './strays.js';
 import { tablesOf } from './tables.js';
 import type { Table } from './tables.js';
 import type { Vocabulary } from './vocabulary.js';
@@ -34,10 +35,12 @@ export function sheetOf(paper: Paper, vocabulary: Vocabulary, options: SheetOpti
   const manner = mannerOf(paper);
   const label = labelReader(vocabulary, manner.order);
   const lines = readLines(paper, manner, label);
-  const tables = tablesOf(lines, label);
-  const period = periodOf(paper, lines, tables, manner);
+  const found = tablesOf(lines, label);
+  const period = periodOf(paper, lines, found, manner);
   const { unnamed, timeless } = options;
   const clock = timeless === true ? { start: null, end: null } : period;
+  const tables =
+    timeless === true ? found : withoutStrays(found, (heading) => isOfNow(heading, clock));
   const all = factsOf({ paper, lines, tables, manner, clock, unnamed });
   const facts = timeless === true ? all.map((fact) => ({ ...fact, prior: null })) : all;
   return { paper, manner, label, lines, tables, dated: datedLabels(lines, manner), period, facts };

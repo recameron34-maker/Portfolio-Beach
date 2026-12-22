@@ -32,8 +32,11 @@ export interface Heading {
   total: boolean;
   /** The column holds something else than what was: a budget, a change, the day of the investment. */
   basis: Basis | null;
+  /** Returns before the fund's fees and carried interest, or after them: "Gross | Net". */
+  fees: Fees | null;
 }
 export type Basis = 'plan' | 'change' | 'entry';
+export type Fees = 'net' | 'gross';
 
 export const NO_HEADING: Heading = {
   text: '',
@@ -49,6 +52,7 @@ export const NO_HEADING: Heading = {
   percent: false,
   total: false,
   basis: null,
+  fees: null,
 };
 
 /** Something with a place across the page. */
@@ -97,6 +101,22 @@ export function scopeOf(text: string): Scope | null {
     return 'ours';
   if (/\b(?:fund|partnership|vehicle)\b/.test(whose)) return 'fund';
   return null;
+}
+
+const FEE_WORDS = new Set(
+  (
+    'net gross return returns performance result results to the limited partner partners lp lps ' +
+    'investor investors of fee fees and carry carried interest expense expenses level fund since ' +
+    'inception basis'
+  ).split(' '),
+);
+
+/** Whether some words say that returns are before the fund's costs or after them, and nothing else. */
+export function feesOf(text: string): Fees | null {
+  const words: readonly string[] = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  if (words.some((word) => !FEE_WORDS.has(word))) return null;
+  const [net, gross] = [words.includes('net'), words.includes('gross')];
+  return net === gross ? null : net ? 'net' : 'gross';
 }
 
 /** Words that make a column one of plans, of changes, or of the day a deal was closed. */
@@ -198,6 +218,7 @@ function readWords(text: string, label: LabelReader): Heading {
     note: read.note,
     percent: read.percent || (name === null && /%|\bper ?cent/i.test(text)),
     total: read.total,
+    fees: feesOf(text),
   };
 }
 
@@ -212,6 +233,7 @@ const KINDS = {
   percent: (heading: Heading): boolean => heading.percent,
   total: (heading: Heading): boolean => heading.total,
   basis: (heading: Heading): boolean => heading.basis !== null,
+  fees: (heading: Heading): boolean => heading.fees !== null,
 } as const;
 type Kind = keyof typeof KINDS;
 const ALL_KINDS = Object.keys(KINDS) as Kind[];
@@ -321,6 +343,7 @@ export function headingsOver(
     heading.percent = of('percent') !== null;
     heading.total = of('total') !== null;
     heading.basis = of('basis')?.basis ?? null;
+    heading.fees = of('fees')?.fees ?? null;
     heading.text = blocks
       .filter((block) => overlap(block, column) > 0)
       .sort((a, b) => a.top - b.top)

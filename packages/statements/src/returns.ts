@@ -5,6 +5,7 @@ import type { Candidate } from './answers.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
+import type { Fees } from './headings.js';
 import type { ReadFigure } from './reading.js';
 import { said } from './say.js';
 import type { Strip } from './strips.js';
@@ -17,12 +18,17 @@ const MULTIPLES = ['tvpi', 'dpi', 'rvpi'] as const;
 /** The returns stated for us, or for the whole fund where the paper is about the fund. */
 export function readReturns(strips: readonly Strip[], draft: Draft, ofWhole = false): void {
   const { figures } = draft;
-  const candidates = (concept: Concept, kinds: readonly Fact['kind'][]): Candidate[] =>
+  const candidates = (
+    concept: Concept,
+    kinds: readonly Fact['kind'][],
+    other: Fees = 'gross',
+  ): Candidate[] =>
     strips.flatMap(({ owner, facts }) =>
       owner === 'other'
         ? []
         : facts
             .filter(({ name, kind }) => name.concept === concept && kinds.includes(kind))
+            .filter(({ fees }) => fees !== other)
             .map((fact) => ({
               fact,
               rank: owner === 'whole' && !ofWhole ? 1 : 0,
@@ -32,12 +38,18 @@ export function readReturns(strips: readonly Strip[], draft: Draft, ofWhole = fa
                   : null,
             })),
     );
-  const net = choose(candidates('net_irr', ['percent']), 'percent');
-  const bare = choose(candidates('irr', ['percent']), 'percent');
+  // "IRR" under "Net" is the net one, and under "Gross" the gross one.
+  const irr = (fees: Fees | null, other?: Fees): Candidate[] =>
+    candidates('irr', ['percent'], other).filter(({ fact }) => fact.fees === fees);
+  const net = choose([...candidates('net_irr', ['percent']), ...irr('net')], 'percent');
+  const bare = choose(irr(null), 'percent');
   if (net !== null) figures.net_irr = net.figure;
   else if (bare !== null)
     figures.net_irr = doubted(bare.figure, 'The paper does not say whether it is net or gross.');
-  const gross = choose(candidates('gross_irr', ['percent']), 'percent');
+  const gross = choose(
+    [...candidates('gross_irr', ['percent'], 'net'), ...irr('gross', 'net')],
+    'percent',
+  );
   if (gross !== null && 'gross_irr' in figures) figures.gross_irr = gross.figure;
   const chosen = MULTIPLES.map((key) => {
     const answer = choose(candidates(key, ['multiple', 'plain']), 'multiple');

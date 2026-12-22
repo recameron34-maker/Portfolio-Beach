@@ -122,6 +122,32 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('is sure of a numbered fund that stands alone over its own report', async () => {
+    const report = (p: Page): void => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Quarterly Report');
+      p.text('June 30, 2026 (in millions of US dollars)');
+    };
+    expect(await names(report, 'fund_report')).toEqual([
+      'fund: Example Growth Partners III, L.P. (Example Growth Partners III, L.P.)',
+    ]);
+    expect(await names(report, 'capital_account')).toEqual([
+      'fund?: Example Growth Partners III, L.P. (Example Growth Partners III, L.P.)',
+    ]);
+  });
+
+  it('takes the name in a title without the time in it', async () => {
+    expect(
+      await names((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement (Q2 2026) for Sample Beach Co-Invest I, L.P.');
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III, L.P. (Example Growth Partners III, L.P.)',
+      'investor: Sample Beach Co-Invest I, L.P. (Capital Account Statement (Q2 2026) for Sample Beach Co-Invest I, L.P.)',
+    ]);
+  });
+
   it('takes the name over our own column for the investor', async () => {
     expect(
       await names((p) => {
@@ -159,6 +185,17 @@ describe('the names on a paper', () => {
     ).toEqual([
       'fund?: Example Growth Partners III (Example Growth Partners III)',
       'company?: Trial Cedar Analytics (Trial Cedar Analytics)',
+    ]);
+    expect(
+      await names((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Trial Cedar Analytics, Inc.');
+        p.text('Quarterly Report');
+        p.text('All amounts in US$ thousands');
+      }, 'company_report'),
+    ).toEqual([
+      'fund?: Example Growth Partners III, L.P. (Example Growth Partners III, L.P.)',
+      'company?: Trial Cedar Analytics, Inc. (Trial Cedar Analytics, Inc.)',
     ]);
     expect(
       await names(

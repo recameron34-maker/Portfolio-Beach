@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import { readAccount } from './account.js';
 import { bankLines } from './bank.js';
 import { BALANCE_KEYS } from './balances.js';
@@ -14,7 +15,7 @@ import type { Paper } from './paper.js';
 import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading } from './reading.js';
 import { readCompany, readFund } from './report.js';
-import { listed } from './say.js';
+import { grouped, listed } from './say.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
@@ -39,7 +40,6 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
   if (kind === null) return unread(paper, settled.why, blankNotes(paper));
   const sheet = sheets[kind];
   const title = part?.title ?? null;
-  const draft = draftFor(kind, sheet(), sheets);
   const bank = bankLines(sheet().lines);
   const names = namesOf({
     sheet: sheet(),
@@ -48,12 +48,14 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     kind,
     bank,
   });
+  const draft = draftFor(kind, sheets, names.fund.value);
   if (
     kind === 'capital_account' &&
     names.investor.why === NOT_STATED &&
     OF_ALL.test(title?.text ?? '')
   )
     doubt(draft, BALANCE_KEYS, NOBODY_NAMED);
+  doubtScale(draft, kind);
   const { currency, notes } = currencyOf(draft, sheet().facts);
   return {
     kind,
@@ -110,6 +112,29 @@ function blankNotes({ blankPages, lines }: Paper): string[] {
       ? `Page ${pages} has no text that can be read: it is a scan or a picture. Look at it yourself.`
       : `Pages ${pages} have no text that can be read: they are scans or pictures. Look at them yourself.`,
   ];
+}
+
+/** Above this a figure is not an investor's account, a notice, a company or a fund, in whole units. */
+const MOST: Readonly<Record<PaperKind, string>> = {
+  capital_account: '10000000000',
+  capital_call: '10000000000',
+  distribution: '10000000000',
+  company_report: '1000000000000',
+  fund_report: '1000000000000',
+};
+
+/** "(In thousands)" left standing over amounts that are printed in full. */
+function doubtScale(draft: Draft, kind: PaperKind): void {
+  const scaled = Object.entries(draft.figures).flatMap(([key, { value, amount }]) =>
+    value === null || amount === null || D(value).eq(D(amount)) ? [] : [{ key, amount: D(amount) }],
+  );
+  const beyond = scaled.find(({ amount }) => amount.abs().gt(MOST[kind]));
+  if (beyond === undefined) return;
+  doubt(
+    draft,
+    scaled.map(({ key }) => key),
+    `The unit the paper names would make one of its amounts ${grouped(beyond.amount.toFixed())}: they may be printed in full.`,
+  );
 }
 
 // What it is.
@@ -273,7 +298,8 @@ const NOTICE_WORDS = {
 
 // Its figures.
 
-function draftFor(kind: PaperKind, sheet: Sheet, sheets: Sheets): Draft {
+function draftFor(kind: PaperKind, sheets: Sheets, fund: string | null): Draft {
+  const sheet = sheets[kind]();
   switch (kind) {
     case 'capital_account':
       return readAccount(sheet);
@@ -284,7 +310,7 @@ function draftFor(kind: PaperKind, sheet: Sheet, sheets: Sheets): Draft {
     case 'company_report':
       return readCompany(sheet);
     case 'fund_report': {
-      const draft = readFund(sheet);
+      const draft = readFund(sheet, fund);
       readHoldings(sheets.company_report(), draft);
       return draft;
     }

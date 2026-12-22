@@ -266,6 +266,7 @@ function factOf(
     prior: null,
     basis: null,
     scope,
+    fees: null,
     account: null,
     total: false,
     single: false,

@@ -212,7 +212,9 @@ function inTitle(paper: Paper, lines: readonly ReadLine[], index: number, manner
     if (period === null || ELSEWHERE.test(text)) return [];
     const rest = withoutDates(text, datesIn(text, manner.order)).trim();
     const before = text.slice(0, period.to);
-    const lone = plainWords(rest).length === 0 && (!period.exact || endsMonth(period.end));
+    // "30-Sep-24" in a row of figures is the day of an investment, and no title.
+    const alone = !line.figures && plainWords(rest).length === 0;
+    const lone = alone && (!period.exact || endsMonth(period.end));
     const asked = LEADS.test(withoutDates(before, datesIn(before, manner.order)));
     if (!lone && !asked && !(TITLES.test(text) && (!period.exact || endsMonth(period.end))))
       return [];

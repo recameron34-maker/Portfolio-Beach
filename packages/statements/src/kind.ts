@@ -46,7 +46,7 @@ const PHRASES: readonly { kind: TitleKind; words: RegExp; own: RegExp }[] = [
   {
     kind: 'report',
     words:
-      /\b(?:quarterly|annual|semi-?annual|half-?year(?:ly)?|interim|monthly) (?:(?:investor|financial|fund|performance|portfolio|company|partner|management|business) )?(?:report|update|review|letter|financials|results|summary)\b|\b(?:fund|investor|investors'?|limited partner|lp|portfolio company|company|portfolio|performance|financial|monitoring|investment|management|trading|board) (?:report|update|review|letter|performance|summary|overview)\b|\b(?:report|letter) to (?:the |our )?(?:limited partners|investors|partners|shareholders|members)\b|\b(?:q[1-4]|[1-4]q|h[12]|(?:first|second|third|fourth) quarter)\b[\w ,'/-]{0,24}\b(?:report|update|review|letter|results|performance|financials|summary)\b/i,
+      /\b(?:quarterly|annual|semi-?annual|half-?year(?:ly)?|interim|monthly) (?:(?:investor|financial|fund|performance|portfolio|company|partner|management|business|valuation|investment) )?(?:report|update|review|letter|financials|results|summary)\b|\b(?:fund|investor|investors'?|limited partner|lp|portfolio company|company|portfolio|performance|financial|monitoring|investment|management|trading|board|valuation) (?:report|update|review|letter|performance|summary|overview)\b|\b(?:report|letter) to (?:the |our )?(?:limited partners|investors|partners|shareholders|members)\b|\b(?:q[1-4]|[1-4]q|h[12]|(?:first|second|third|fourth) quarter)\b[\w ,'/-]{0,24}\b(?:report|update|review|letter|results|performance|financials|summary)\b/i,
     own: /\b(?:report|letter|update|review)\b/i,
   },
 ];
