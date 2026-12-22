@@ -1,6 +1,7 @@
 import type { PaperKind } from './figures.js';
 import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
+import { isBareTitle } from './kind.js';
 import type { Title } from './kind.js';
 import { paragraphsOf } from './prose.js';
 import { quoteOf, shortened } from './quotes.js';
@@ -240,7 +241,7 @@ function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
   const name = cutEnd(text.slice(0, Math.min(...cuts.filter((at) => at !== undefined))), BREAKS);
   if (name.length < 2 || name.length > 100 || name.split(' ').length > 14) return null;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(name) || !/\p{Lu}/u.test(name)) return null;
-  if (EVERYBODY.test(name) || ADDRESS.test(name)) return null;
+  if (EVERYBODY.test(name) || ADDRESS.test(name) || isBareTitle(name)) return null;
   if (PURPOSE.test(name) && !FORMS.has(wordsOf(name).at(-1) ?? '')) return null;
   if (plainWords(name).every((word) => FIELD_WORDS.has(word))) return null;
   const said = label(name);

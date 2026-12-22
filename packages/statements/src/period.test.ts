@@ -116,6 +116,26 @@ describe('periodOf', () => {
     expect(said(read)).toBe('2026-06-30: For the quarter ended June 30, 2026');
   });
 
+  it('does not take the days over the columns for the day of the paper', async () => {
+    const over = await period((p) => {
+      p.text('Capital Account Statement');
+      p.text('December 31, 2025');
+      p.row(null, 'Current', 'Quarter ended');
+      p.row(null, 'quarter', 'September 30, 2025');
+      p.row('Beginning balance', '50,450,000', '48,840,000');
+      p.row('Ending balance', '51,540,000', '50,450,000');
+    });
+    expect(said(over)).toBe('2025-12-31: December 31, 2025');
+    const named = await period((p) => {
+      p.text('Capital Account Statement');
+      p.text('Q2 2026');
+      p.row(null, 'Current quarter', 'Q1 2026');
+      p.row('Beginning balance', '19,624,000', '18,812,000');
+      p.row('Ending balance', '19,226,000', '19,624,000');
+    });
+    expect(said(named)).toBe('2026-06-30 (not sure): Q2 2026');
+  });
+
   it('falls back on the day of the closing balance', async () => {
     const read = await period((p) => {
       p.text('Account summary');

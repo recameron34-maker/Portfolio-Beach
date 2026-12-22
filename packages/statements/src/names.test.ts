@@ -46,6 +46,39 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('takes the words of a title for nobody\u2019s name', async () => {
+    for (const title of ['Investor Capital Account Statement', 'Limited Partner Statement'])
+      expect(
+        await names((p) => {
+          p.text('Example Ridge Buyout Fund V, LP');
+          p.text(title);
+          p.text('Prepared for: Sample Beach Co-Invest I, L.P.');
+        }),
+      ).toEqual([
+        'fund: Example Ridge Buyout Fund V, LP (Example Ridge Buyout Fund V, LP)',
+        'investor: Sample Beach Co-Invest I, L.P. (Prepared for: Sample Beach Co-Invest I, L.P.)',
+      ]);
+  });
+
+  it('keeps the end of a fund\u2019s name out of the title under it', async () => {
+    for (const lines of [
+      ['Example Ridge Buyout Fund V, LP', 'Statement of Capital Account'],
+      ['Example Ridge Buyout Fund V, LP Statement of Capital Account'],
+      ['Example Ridge Buyout Fund V LP - Statement of Account'],
+    ])
+      expect(
+        (
+          await names((p) => {
+            for (const line of lines) p.text(line);
+            p.text('Investor: Sample Beach Co-Invest I, L.P.');
+          })
+        ).map((name) => name.replace(/ \(.*/, '')),
+      ).toEqual([
+        `fund: ${(lines[0] ?? '').replace(/(LP).*/, '$1')}`,
+        'investor: Sample Beach Co-Invest I, L.P.',
+      ]);
+  });
+
   it('cuts off what stands behind a name', async () => {
     expect(
       await names((p) => {

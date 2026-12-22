@@ -149,10 +149,21 @@ export function ownLines(
 
 /** A line named like an investor or a fund, that says nothing else. It counts when it is our own name. */
 const NAMED: Name = { concept: 'unclear', loss: false, bare: true };
-export const accountSheet = (paper: Paper): Sheet =>
-  sheetOf(paper, ACCOUNT_WORDS, {
+export function accountSheet(paper: Paper): Sheet {
+  const sheet = sheetOf(paper, ACCOUNT_WORDS, {
     unnamed: ({ text }) => (endsName(wordsOf(text).at(-1) ?? '') ? NAMED : null),
   });
+  return { ...sheet, facts: sheet.facts.map(inYear) };
+}
+
+/** "Twelve months ended December 31, 2025" is the year to date, where only movements are asked for. */
+const inYear = (fact: Fact): Fact => {
+  const starts = [fact.label, fact.heading, fact.section].map(({ start }) => start);
+  const first = starts.find((start) => start !== null);
+  return fact.span === 'ltm' && first?.endsWith('-01-01') === true
+    ? { ...fact, span: 'year' }
+    : fact;
+};
 
 /** The sheet with every figure told that one column holds of the whole fund and of us. */
 export function withOwners(sheet: Sheet, investor: string | null = null): Sheet {

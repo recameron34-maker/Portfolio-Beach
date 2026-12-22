@@ -3,8 +3,8 @@ import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
-import { left, page, pdfOf, right, slipOf } from './test/papers.js';
-import type { PaperPage } from './test/papers.js';
+import { center, left, page, pdfOf, right, slipOf } from './test/papers.js';
+import type { Page, PaperPage } from './test/papers.js';
 import { STATEMENTS } from './test/statements.js';
 import { tell } from './test/telling.js';
 import type { Told } from './test/telling.js';
@@ -528,6 +528,7 @@ describe('a statement whose lines name no time', () => {
       ),
     );
     expect(quarter.figures.filter((figure) => figure.startsWith('contributions'))).toEqual([
+      `contributions_to_date ?= 300000 USD, p1 "Contributions $300,000". ${NO_TIME}`,
       `contributions_in_period ?= 300000 USD, p1 "Contributions $300,000". ${NO_TIME}`,
     ]);
     const alone = await told(
@@ -639,6 +640,278 @@ describe('an account in parts', () => {
       expect(
         figures.filter((figure) => figure.startsWith('ending_capital_balance ?=')),
       ).toHaveLength(1);
+  });
+});
+
+describe('a statement whose parts stand over one another', () => {
+  const head = (p: Page): void => {
+    p.middle('Example Growth Partners III, L.P.');
+    p.middle("Partner's Capital Account Statement");
+    p.middle('Quarter ended June 30, 2026');
+    p.middle('Partner: Sample Beach Co-Invest I, L.P.');
+    p.skip(8);
+  };
+  const figuresOf = async (draw: (p: Page) => void): Promise<string[]> =>
+    (await told([page(draw)])).figures.filter((figure) => !figure.startsWith('period'));
+
+  it('gives a summary set across its own time, whatever title stands over it', async () => {
+    const across = [center(110), center(230), center(350), center(480)];
+    const read = await figuresOf((p) => {
+      head(p);
+      p.rowAt(across, ['Commitment', 'Contributions', 'Distributed', 'Unfunded commitment']);
+      p.rowAt(across, ['$27,000,000', '$9,986,896', '$4,674,422', '$17,013,104']);
+      p.skip(8);
+      p.stops([left(72), right(430), right(540)]);
+      p.row('Amounts in USD', 'Investor', 'Total fund');
+      p.row('Opening balance', '8,226,941', '164,538,820');
+      p.row('Capital calls', '0', '0');
+      p.row('Distributions', '124,487', '2,489,740');
+      p.row('Management fee', '(108,000)', '(2,160,000)');
+      p.row('Unrealized gain', '1,572', '31,440');
+      p.row('Closing balance', '7,996,026', '159,920,520');
+    });
+    expect(read).toEqual([
+      'total_commitment = 27000000 USD, p1 "$27,000,000"',
+      'contributions_to_date = 9986896 USD, p1 "$9,986,896"',
+      'distributions_to_date = 4674422 USD, p1 "$4,674,422"',
+      'unfunded_commitment = 17013104 USD, p1 "$17,013,104"',
+      'beginning_capital_balance = 8226941 USD, p1 "Opening balance 8,226,941"',
+      'contributions_in_period = 0 USD, p1 "Capital calls 0"',
+      'distributions_in_period = 124487 USD, p1 "Distributions 124,487"',
+      'net_gain_loss: none. The paper gives the gain in parts and no total: Management fee -108,000 and Unrealized gain 1,572, together -106,428.',
+      'ending_capital_balance = 7996026 USD, p1 "Closing balance 7,996,026"',
+      'management_fees = 108000 USD, p1 "Management fee (108,000)"',
+      'unrealized_gain = 1572 USD, p1 "Unrealized gain 1,572"',
+    ]);
+  });
+
+  it('starts the account under a summary set across, though its figures stand beside it', async () => {
+    const across = [center(110), center(230), center(350), center(480)];
+    const read = await figuresOf((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement');
+      p.text('For the period ended June 30, 2026');
+      p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+      p.text('Amounts in USD');
+      p.rowAt(across, ['Commitment', 'Contributions to date', 'Distributions', 'Unfunded']);
+      p.rowAt(across, ['29,000,000', '11,899,000', '1,714,000', '17,101,000']);
+      p.skip(8);
+      p.stops([left(72), right(580)]);
+      p.row('', 'Amount');
+      p.row('Beginning NAV', '14,019,000');
+      p.row('Capital contributions', '368,000');
+      p.row('Distributions', '-');
+      p.row('Net gain', '841,000');
+      p.row('Closing balance', '15,228,000');
+    });
+    expect(read).toEqual([
+      'total_commitment = 29000000 USD, p1 "29,000,000"',
+      'contributions_to_date = 11899000 USD, p1 "11,899,000"',
+      'distributions_to_date = 1714000 USD, p1 "1,714,000"',
+      'unfunded_commitment = 17101000 USD, p1 "17,101,000"',
+      'beginning_capital_balance = 14019000 USD, p1 "Beginning NAV 14,019,000"',
+      'contributions_in_period = 368000 USD, p1 "Capital contributions 368,000"',
+      'distributions_in_period: none, p1 "Distributions -". The paper prints a dash here.',
+      'net_gain_loss = 841000 USD, p1 "Net gain 841,000"',
+      'ending_capital_balance = 15228000 USD, p1 "Closing balance 15,228,000"',
+    ]);
+  });
+
+  it('knows "to date" over a column for a time, and starts the account under it', async () => {
+    const read = await figuresOf((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement, June 30, 2026');
+      p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+      p.text('Amounts in USD');
+      p.stops([left(72), right(430), right(540)]);
+      p.row('Capital commitment', null, '15,000,000');
+      p.row('Contributed', null, '5,870,020');
+      p.row('Cumulative distributions', null, '0');
+      p.row('Capital remaining to be called', null, '9,129,980');
+      p.row('', 'Quarter to date', 'Year-to-date');
+      p.row('Balance at beginning of period', '7,777,893', '7,371,647');
+      p.row('Capital called', '643,458', '1,093,458');
+      p.row('Capital distributions', '(30,496)', '(330,496)');
+      p.row('Net income', '150,674', '406,920');
+      p.row('Net asset value, end of period', '8,541,529', '8,541,529');
+    });
+    expect(read).toEqual([
+      'total_commitment = 15000000 USD, p1 "Capital commitment 15,000,000"',
+      'contributions_to_date = 5870020 USD, p1 "Contributed 5,870,020"',
+      'distributions_to_date = 0 USD, p1 "Cumulative distributions 0"',
+      'unfunded_commitment = 9129980 USD, p1 "Capital remaining to be called 9,129,980"',
+      'beginning_capital_balance = 7777893 USD, p1 "Balance at beginning of period 7,777,893"',
+      'contributions_in_period = 643458 USD, p1 "Capital called 643,458"',
+      'distributions_in_period = 30496 USD, p1 "Capital distributions (30,496)"',
+      'net_gain_loss = 150674 USD, p1 "Net income 150,674"',
+      'ending_capital_balance = 8541529 USD, p1 "Net asset value, end of period 8,541,529"',
+    ]);
+  });
+
+  it.each(['This quarter', 'Current period', 'QTD'])(
+    'answers "%s" before a longer time whose days are printed',
+    async (words) => {
+      const read = await figuresOf((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement');
+        p.text('For the period ended June 30, 2026');
+        p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+        p.text('Amounts in USD');
+        p.stops([left(72), right(330), right(440), right(540)]);
+        p.row('', null, 'Six months ended', 'Since');
+        p.row('', words, 'June 30, 2026', 'inception');
+        p.row('Beginning capital balance', '22,243,000', '21,181,000', '0');
+        p.row('Drawdowns', '1,382,000', '2,402,000', '26,111,000');
+        p.row('Distributions', '(38,000)', '(718,000)', '0');
+        p.row('Net increase from operations', '477,000', '1,199,000', '(2,047,000)');
+        p.row('Closing net asset value', '24,064,000', '24,064,000', '24,064,000');
+      });
+      expect(read.filter((figure) => !figure.includes('to_date'))).toEqual([
+        'beginning_capital_balance = 22243000 USD, p1 "Beginning capital balance 22,243,000"',
+        'contributions_in_period = 1382000 USD, p1 "Drawdowns 1,382,000"',
+        'distributions_in_period = 38000 USD, p1 "Distributions (38,000)"',
+        'net_gain_loss = 477000 USD, p1 "Net increase from operations 477,000"',
+        'ending_capital_balance = 24064000 USD, p1 "Closing net asset value 24,064,000"',
+      ]);
+    },
+  );
+
+  it.each([
+    ['YTD', 'Since inception', 'It is for the year to date'],
+    ['Twelve months ended December 31, 2025', 'ITD', 'It is for the year to date'],
+  ])(
+    'takes the lines under "%s" for the period, and none of the summary over them',
+    async (words, other, why) => {
+      const { figures, notes } = await told([
+        page((p) => {
+          p.text('Example Growth Partners III, L.P.');
+          p.text('Capital Account Statement');
+          p.text('For the quarter ended December 31, 2025');
+          p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+          p.text('Amounts in USD');
+          p.stops([left(72), right(430), right(540)]);
+          p.row('Total commitment', null, '7,000,000');
+          p.row('Contributed', null, '6,213,971');
+          p.row('Distributions', null, '1,000,000');
+          p.row('Unfunded', null, '786,029');
+          p.skip(8);
+          p.row('', words, other);
+          p.row('Opening balance', '6,967,757', '0');
+          p.row('Drawdowns', '433,138', '6,213,971');
+          p.row('Capital distributions', '(170,240)', '(1,000,000)');
+          p.row('Net profit', '316,279', '2,332,963');
+          p.row('Closing balance', '7,546,934', '7,546,934');
+        }),
+      ]);
+      const late = `${why}, and the paper is for the time from Oct 1, 2025.`;
+      expect(figures.filter((figure) => !figure.startsWith('period'))).toEqual([
+        'total_commitment = 7000000 USD, p1 "Total commitment 7,000,000"',
+        'contributions_to_date = 6213971 USD, p1 "Drawdowns 433,138 6,213,971"',
+        'distributions_to_date = 1000000 USD, p1 "Capital distributions (170,240) (1,000,000)"',
+        'unfunded_commitment = 786029 USD, p1 "Unfunded 786,029"',
+        `beginning_capital_balance ?= 6967757 USD, p1 "Opening balance 6,967,757". ${late}`,
+        `contributions_in_period ?= 433138 USD, p1 "Drawdowns 433,138". ${late}`,
+        `distributions_in_period ?= 170240 USD, p1 "Capital distributions (170,240)". ${late}`,
+        `net_gain_loss ?= 316279 USD, p1 "Net profit 316,279". ${late}`,
+        'ending_capital_balance = 7546934 USD, p1 "Closing balance 7,546,934"',
+      ]);
+      expect(notes).toEqual([
+        'The lines of the period are for the year to date, from Jan 1, 2025: the paper gives no others.',
+      ]);
+    },
+  );
+
+  it('takes twelve months for the time of the paper when it says so', async () => {
+    const read = await figuresOf((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement');
+      p.text('For the twelve months ended June 30, 2026');
+      p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+      p.stops([left(72), right(540)]);
+      p.row('Amounts in USD', 'Twelve months ended June 30, 2026');
+      p.row('Opening balance', '20,517,000');
+      p.row('Paid-in capital', '1,651,000');
+      p.row('Distributions', '880,000');
+      p.row('Net gain', '2,226,000');
+      p.row('Closing balance', '23,514,000');
+    });
+    expect(read).toEqual([
+      'beginning_capital_balance = 20517000 USD, p1 "Opening balance 20,517,000"',
+      'contributions_in_period = 1651000 USD, p1 "Paid-in capital 1,651,000"',
+      'distributions_in_period = 880000 USD, p1 "Distributions 880,000"',
+      'net_gain_loss = 2226000 USD, p1 "Net gain 2,226,000"',
+      'ending_capital_balance = 23514000 USD, p1 "Closing balance 23,514,000"',
+    ]);
+  });
+
+  it('keeps the fields at the head of a statement out of the columns under them', async () => {
+    const across = [center(130), center(250), center(380), center(500)];
+    const read = await figuresOf((p) => {
+      p.text('Investor Capital Account Statement');
+      p.stops([left(72), left(180)]);
+      p.row('Fund', 'Example Growth Partners III, L.P.');
+      p.row('Limited Partner', 'Sample Beach Co-Invest I, L.P.');
+      p.row('Statement date', 'December 31, 2025');
+      p.text('Q4 2025');
+      p.text('Amounts in USD');
+      p.rowAt(across, ['Commitment', 'Cumulative contributions', 'Distributed', 'Undrawn']);
+      p.rowAt(across, ['55,000,000', '26,872,727', '8,171,074', '28,127,273']);
+      p.skip(8);
+      p.stops([left(72), right(430), right(540)]);
+      p.row('', 'Q4 2025', 'Q3 2025');
+      p.row('Opening balance', '40,612,905', '39,250,647');
+      p.row('Drawdowns', '-', '1,100,000');
+      p.row('Distributions', '(666,224)', '(550,000)');
+      p.row('Net income', '258,962', '812,258');
+      p.row('Closing balance', '40,205,643', '40,612,905');
+    });
+    expect(read).toEqual([
+      'total_commitment = 55000000 USD, p1 "55,000,000"',
+      'contributions_to_date = 26872727 USD, p1 "26,872,727"',
+      'distributions_to_date = 8171074 USD, p1 "8,171,074"',
+      'unfunded_commitment = 28127273 USD, p1 "28,127,273"',
+      'beginning_capital_balance = 40612905 USD, p1 "Opening balance 40,612,905"',
+      'contributions_in_period: none, p1 "Drawdowns -". The paper prints a dash here.',
+      'distributions_in_period = 666224 USD, p1 "Distributions (666,224)"',
+      'net_gain_loss = 258962 USD, p1 "Net income 258,962"',
+      'ending_capital_balance = 40205643 USD, p1 "Closing balance 40,205,643"',
+    ]);
+  });
+
+  it('lets the sum of a commitment say the time of its lines, against the column they stand in', async () => {
+    const summary = (paidOut: string, again: string | null) => (p: Page) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement, June 30, 2026');
+      p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+      p.stops([left(72), right(430), right(540)]);
+      p.row('Amounts in USD', 'This quarter', 'YTD');
+      p.row('Net asset value, beginning of period', '39,111,000', '37,382,000');
+      p.row('Paid-in capital', '1,943,000', '3,323,000');
+      p.row('Distributions', '788,000', '1,708,000');
+      p.row('Net profit', '2,043,000', '3,312,000');
+      p.row('Closing net asset value', '42,309,000', '42,309,000');
+      p.row('Committed capital', null, '46,000,000');
+      p.row('Contributed', null, '31,875,000');
+      p.row(paidOut, null, '9,580,000');
+      if (again !== null) p.row(again, null, '1,000,000');
+      p.row('Unfunded commitment', null, again === null ? '14,125,000' : '15,125,000');
+    };
+    const of = async (draw: (p: Page) => void): Promise<string[]> =>
+      (await figuresOf(draw)).filter((figure) => /_(?:to_date|commitment) /.test(figure));
+    expect(await of(summary('Distributions since inception', null))).toEqual([
+      'total_commitment = 46000000 USD, p1 "Committed capital 46,000,000"',
+      'contributions_to_date = 31875000 USD, p1 "Contributed 31,875,000"',
+      'distributions_to_date = 9580000 USD, p1 "Distributions since inception 9,580,000"',
+      'unfunded_commitment = 14125000 USD, p1 "Unfunded commitment 14,125,000"',
+    ]);
+    // The lines beside a proven one are of its time, and what may be called again is of the sum.
+    expect(await of(summary('Distributed', 'Recallable distributions'))).toEqual([
+      'total_commitment = 46000000 USD, p1 "Committed capital 46,000,000"',
+      'contributions_to_date = 31875000 USD, p1 "Contributed 31,875,000"',
+      'distributions_to_date = 9580000 USD, p1 "Distributed 9,580,000"',
+      'unfunded_commitment = 15125000 USD, p1 "Unfunded commitment 15,125,000"',
+      'recallable_to_date = 1000000 USD, p1 "Recallable distributions 1,000,000"',
+    ]);
   });
 });
 

@@ -157,6 +157,8 @@ export interface DatedLabel {
   end: number;
   /** Where the first day of the stretch stands, when it is printed. */
   first: { from: number; end: number } | null;
+  /** Its words are the heading of a column: "Current quarter" beside the day over the next one. */
+  heading: boolean;
 }
 
 /** "As of" is a label though it has no plain words; "(" is none. */
@@ -192,6 +194,7 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
         from: piece.from + start,
         end: piece.from + last.end,
         first: opens && { from: piece.from + opens.from, end: piece.from + opens.end },
+        heading: isOverFigures(lines, index, label.place ?? piece),
       });
     });
   });
@@ -207,12 +210,32 @@ function isDate(piece: Piece | undefined): boolean {
 
 const overlaps = (a: Piece, b: Piece): boolean => a.left < b.right && a.right > b.left;
 
+/** How many lines a heading may have below the one that is asked about. */
+const HEADINGS_BELOW = 3;
+
+/** Whether some words are the heading of a column: figures stand under them, with the name of their row to the left. */
+export function isOverFigures(lines: readonly ReadLine[], index: number, heading: Piece): boolean {
+  const own = lines[index];
+  const next = lines
+    .slice(index + 1, index + 2 + HEADINGS_BELOW)
+    .find((line) => line.figures || line.prose);
+  if (next?.line.page !== own?.line.page || next === undefined || next.prose) return false;
+  const [first] = next.pieces;
+  return (
+    first?.amount === null &&
+    first.right < heading.left &&
+    next.pieces.some((piece) => piece.amount !== null && overlaps(piece, heading))
+  );
+}
+
 /** The words a date answers, and the dates beside it that answer the same words. */
 interface Label {
   at: number;
   text: string;
   from: number;
   beside: readonly Piece[];
+  /** Where they stand, when that is on the date's own line and not in its own text. */
+  place?: Piece;
 }
 
 /** Before the date in its own cell, in the cell before, or on the line above. */
@@ -234,7 +257,13 @@ function labelBefore(
   if (before !== undefined && datesIn(before.text, null).length === 0) {
     if (before.amount !== null) return null;
     const beside = line.pieces.slice(first, last + 1).filter((other) => other !== piece);
-    return { at: line.at, text: withoutTail(before.text), from: before.from, beside };
+    return {
+      at: line.at,
+      text: withoutTail(before.text),
+      from: before.from,
+      beside,
+      place: before,
+    };
   }
   const above = lines[index - 1];
   if (above?.line.page !== line.line.page) return null;

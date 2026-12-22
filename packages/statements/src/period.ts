@@ -1,9 +1,10 @@
 import { addDays, addMonths, compareIso, dateWords, parseIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
-import { datesIn, periodIn, placesOf, readBothWays, withoutDates } from './dates.js';
+import { datesIn, periodIn, placesOf, readBothWays, startOf, withoutDates } from './dates.js';
 import type { FoundPeriod } from './dates.js';
-import { datedLabels, endOf } from './dated.js';
+import { datedLabels, endOf, isOverFigures } from './dated.js';
 import type { DatedLabel } from './dated.js';
+import type { Heading } from './headings.js';
 import { titlesOf } from './kind.js';
 import { readPhrase } from './labels.js';
 import type { Manner, Piece, ReadLine } from './lines.js';
@@ -44,17 +45,34 @@ export function periodOf(
 ): PaperPeriod {
   const dated = datedLabels(lines, manner);
   const ends = dated.filter(({ name }) => name === 'period_end');
-  const labelled = ends.map((one) => ofLabel(paper, one));
+  const labelled = ends.map((one): Titled => ({ ...ofLabel(paper, one), heading: one.heading }));
   // "Statement date: June 30, 2026" is the date of the statement and no title.
   const others = new Set(dated.filter(({ name }) => name !== 'period_end').map((one) => one.at));
   const titled = titleLines(paper, lines, manner)
     .filter((index) => !others.has(lines[index]?.at ?? -1))
     .flatMap((line) => inTitle(paper, lines, line, manner));
-  const said = [...labelled, ...titled];
-  const over = overColumns(paper, lines, manner);
+  // The day over a column is the paper's own where nothing else says one, or says the same.
+  const all = [...labelled, ...titled];
+  const own = all.filter(({ heading }) => !heading);
+  const said = all.filter(
+    ({ heading, period }) =>
+      !heading || own.length === 0 || own.some((one) => one.period.end === period.end),
+  );
+  const over = [
+    ...overColumns(paper, lines, manner),
+    ...all.filter(({ heading, period }) => heading && period.start !== null),
+  ];
+  // "Six months ended June 30, 2026" is not the paper's own time beside a column of the quarter.
+  const short = tables.some(({ headings }) => headings.some(isShortTime));
+  const stretchTo = (end: IsoDate): Said | null => {
+    const stretch = sameTime(over, { start: null, end });
+    const start = stretch?.period.start ?? null;
+    return short && start !== null && compareIso(start, startOf(end, 3)) < 0 ? null : stretch;
+  };
   const [named] = said.toSorted((a, b) => Number(b.period.exact) - Number(a.period.exact));
   // "Q2 2026" in the title is settled by "Apr-26 - Jun-26" over the columns.
-  const first = named?.period.exact === false ? (sameTime(over, named.period) ?? named) : named;
+  const settled = named?.period.exact === false ? sameTime(over, named.period) : null;
+  const first = settled ?? named;
   const other = said.find(({ period }) => first !== undefined && period.end !== first.period.end);
   if (first !== undefined) {
     const why =
@@ -65,7 +83,7 @@ export function periodOf(
           : first.period.exact
             ? null
             : `The paper names the time and not the day it ends: ${dateWords(first.period.end)} is its last.`;
-    const longest = [first, ...said].find(
+    const longest = [...(settled === null ? [] : [settled]), ...own].find(
       ({ period }) => period.end === first.period.end && period.start !== null,
     );
     // "Period end" beside a title of the same day is the plainer place to look it up.
@@ -75,12 +93,12 @@ export function periodOf(
     );
     const cited = plain === undefined ? first : ofLabel(paper, plain);
     // "As of June 30, 2026" says no more, and "(Apr-26 - Jun-26)" stands over the columns.
-    const stretch = longest ?? sameTime(over, { start: null, end: first.period.end });
-    return answer(paper, first.period.end, cited, why, stretch ?? first, dated);
+    const stretch = longest ?? stretchTo(first.period.end);
+    return answer(paper, first.period.end, cited, why, stretch, dated);
   }
   const closing = closingDay(paper, lines, tables);
   if (closing !== null) {
-    const stretch = sameTime(over, { start: null, end: closing.iso });
+    const stretch = stretchTo(closing.iso);
     return answer(paper, closing.iso, closing.found, null, stretch, dated);
   }
   const stated = dated.find(({ name, date }) => name === 'statement' && endsMonth(date.iso));
@@ -92,6 +110,10 @@ export function periodOf(
   const missing = gap('The paper does not say which day its period ends.');
   return { end: null, start: null, figures: { period_end: missing, period_start: gap() } };
 }
+
+/** "This quarter" and "Current period" over a column, without the days they are. */
+const isShortTime = ({ when, start }: Heading): boolean =>
+  (when === 'quarter' || when === 'period' || when === 'month') && start === null;
 
 const endsMonth = (iso: IsoDate): boolean => parseIso(addDays(iso, 1)).day === 1;
 
@@ -208,11 +230,21 @@ const TITLES =
 const ELSEWHERE =
   /\b(?:agreement|dated|inception|formed|formation|commenced|commencement|closing|commitment (?:date|period)|investment (?:date|period)|term|since|prior|previous|due|payable|prepared|issued|printed|generated|page|amended)\b/i;
 
+/** A time a title names, or the heading of a column: one says more of the paper than the other. */
+interface Titled extends Said {
+  heading: boolean;
+}
+
 /** The period a line of the title names, if it names one. */
-function inTitle(paper: Paper, lines: readonly ReadLine[], index: number, manner: Manner): Said[] {
+function inTitle(
+  paper: Paper,
+  lines: readonly ReadLine[],
+  index: number,
+  manner: Manner,
+): Titled[] {
   const line = lines[index];
   if (line === undefined) return [];
-  return line.pieces.flatMap((piece): Said[] => {
+  return line.pieces.flatMap((piece): Titled[] => {
     const lead = leadAbove(lines, index, piece, manner);
     const text = lead === null ? piece.text : `${lead.text} ${piece.text}`;
     const period = periodIn(text, manner.order);
@@ -234,7 +266,8 @@ function inTitle(paper: Paper, lines: readonly ReadLine[], index: number, manner
       foundAt(paper.lines, words, line.at, { from: piece.from, end: piece.from + end - shift });
     // "April 1, 2026 to June 30, 2026": a first day of its own stands in the text.
     const start = period.first && until(period.first.end);
-    return [{ ...until(period.to), period, first: start }];
+    const heading = isOverFigures(lines, index, piece);
+    return [{ ...until(period.to), period, first: start, heading }];
   });
 }
 

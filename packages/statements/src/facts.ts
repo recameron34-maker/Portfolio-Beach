@@ -294,6 +294,10 @@ function spanOf(said: Timed): Pick<Fact, 'span' | 'months'> {
 export const saysTime = ({ label, heading }: Fact): boolean =>
   [label, heading].some((said) => spanOf(said).span !== null);
 
+/** The time in a figure's own name: "Contributions to date", in front of it or over its column. */
+export const ownSpan = ({ label, heading, across }: Fact): Span | null =>
+  spanOf(across ? heading : label).span;
+
 /** Whether a day or a year is the paper's own or an earlier one. */
 function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
   if (said.prior !== null) return said.prior;
