@@ -119,6 +119,7 @@ const DONE: Record<string, string> = {
   send_back: 'sent back',
   set: 'changed',
   set_ticket: 'given a ticket number',
+  settle: 'settled by its payment',
   start: 'started',
   submit: 'sent for review',
   succeed: 'finished',
