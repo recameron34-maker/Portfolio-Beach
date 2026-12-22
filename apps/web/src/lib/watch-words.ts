@@ -8,7 +8,7 @@ import { formatDate } from './format.js';
  * counts are the API's.
  */
 
-/** A figure that is not on record is not tested: no list of the limits is shown without saying so. */
+/** A figure that is not on record is not tested: said wherever a list is called clean. */
 export const WHERE_ON_RECORD = 'A limit is tested where the figures for it are on record.';
 
 /** How many positions were looked at: each one held on the day is in one of the counts. */

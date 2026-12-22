@@ -400,7 +400,8 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
           {
             code: 'ebitda_decline',
             severity: 'watch',
-            message: 'EBITDA LTM fell 117.9% against the same quarter last year (limit 15.0%)',
+            message:
+              'EBITDA LTM for Jun 30, 2025 fell 117.9% against the same quarter last year (limit 15.0%)',
             value: '-1.179',
             threshold: '-0.15',
           },
