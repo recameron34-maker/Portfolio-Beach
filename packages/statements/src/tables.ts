@@ -707,9 +707,12 @@ function headOf(
     if (second !== undefined) return isField(pieces, label) ? 'field' : null;
     const text = withoutDates(only.text, datesIn(only.text, null));
     const timed = plainWords(text).length === 0 || saysOnly(text);
-    return timed && label(only.text).asOf !== null ? 'title' : null;
+    if (timed && label(only.text).asOf !== null) return 'title';
+    return isUnder(only) && ANSWERED.test(only.text) ? 'field' : null;
   };
 }
+/** "Payment date: October 15, 2026": a word that asks and its answer, in one piece. */
+const ANSWERED = /^[^:]{2,40}: ?\S/;
 const saysOnly = (text: string): boolean => readPhrase(text) !== null;
 
 const PARTY_FIELD =

@@ -12,6 +12,7 @@ import type { Found } from './reading.js';
 import { rollOf } from './roll.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
+import type { Strip } from './strips.js';
 import { ACCOUNT_WORDS } from './vocabulary.js';
 import type { Concept, Name } from './vocabulary.js';
 
@@ -90,6 +91,9 @@ export function isWhole(
 ): boolean {
   const [whole, part] = [sizeOf(large), sizeOf(small)];
   if (whole === null || part === null || part.isZero() || whole.lte(part)) return false;
+  // One investor's account is no part of another's, whatever their proportion.
+  if (large.account !== null && small.account !== null && large.account !== small.account)
+    return false;
   if ((large.scope !== null && large.scope !== 'fund') || !shareColumn(large, small)) return false;
   if ([...proofs, ...percentsIn(small.label.text)].some((proves) => proves(part, whole)))
     return true;
@@ -134,6 +138,28 @@ export const isShareInMoney = (fact: Fact): boolean =>
 
 const withoutForm = (words: readonly string[]): string[] =>
   words.slice(0, words.findLastIndex((word) => !FORMS.has(word)) + 1);
+
+/**
+ * The strips of a paper that lists the accounts of several investors, once our name is known: the
+ * account with our name is ours, no other is, and their total is of all of them.
+ */
+export function withOurAccount(strips: readonly Strip[], investor: string | null): Strip[] {
+  const nameOf = (text: string): string => withoutForm(wordsOf(text)).join(' ');
+  const own = nameOf(investor ?? '');
+  const isOwn = ({ account }: Strip): boolean =>
+    own !== '' && account !== null && nameOf(account) === own;
+  const isBeside = (strip: Strip): boolean =>
+    !isOwn(strip) && (strip.account ?? strip.total) !== false;
+  const lists = new Set(strips.filter(isOwn).map(({ table }) => table));
+  const several = new Set(strips.filter(isBeside).map(({ table }) => table));
+  return strips.map((strip): Strip => {
+    if (!lists.has(strip.table) || !several.has(strip.table) || strip.owner === 'whole')
+      return strip;
+    if (isOwn(strip)) return { ...strip, owner: 'ours' };
+    if (strip.total) return { ...strip, owner: 'whole' };
+    return strip.account === null ? strip : { ...strip, owner: 'other' };
+  });
+}
 
 /**
  * What a line says beside our own name: nothing for "Sample Beach Co-Invest I, L.P.", and "amount

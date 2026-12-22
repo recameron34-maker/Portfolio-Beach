@@ -8,7 +8,7 @@ import type { Draft } from './draft.js';
 import { ownSpan, saysTime, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
-import { shownFor } from './say.js';
+import { listed, shownFor } from './say.js';
 import { MIXED, timedStripsOf } from './strips.js';
 import type { Strip, TimedStrip } from './strips.js';
 import type { Concept } from './vocabulary.js';
@@ -43,13 +43,19 @@ export const commitmentLines = (keys: {
 /** "Paid-in capital" stands, as a commitment does; "Contributions" moved, and may be of any time. */
 const STANDS = /\bpaid[- ]in\b|\b(?:called|drawn|contributed|funded) (?:capital|commitments?)\b/i;
 
+interface CommitmentOptions {
+  /** The paper is about the whole vehicle, so its figures are the answer and not a stand-in for ours. */
+  ofWhole?: boolean;
+  /** Something on the paper says that the accounts it lists are not all ours. */
+  others?: boolean;
+}
+
 /** Answers with the keys of the lines that say no time and that nothing here proves to be since inception. */
 export function readCommitment(
   strips: readonly Strip[],
   lines: readonly CommitmentLine[],
   draft: Draft,
-  /** The paper is about the whole vehicle, so its figures are the answer and not a stand-in for ours. */
-  ofWhole = false,
+  { ofWhole = false, others = false }: CommitmentOptions = {},
 ): string[] {
   const owned = strips.some(({ owner }) => owner === 'ours');
   const timed = timedStripsOf(strips, { start: null, end: null });
@@ -97,7 +103,8 @@ export function readCommitment(
           }),
     );
     const answer =
-      overAccounts(candidates, { key, words }, draft) ?? inParts(timed, concept, key, draft);
+      overAccounts(candidates, { key, words, ofWhole, others }, draft) ??
+      inParts(timed, concept, key, draft);
     if (answer === null) continue;
     draft.figures[key] = answer.figure;
     chosen.set(concept, answer.fact);
@@ -204,7 +211,7 @@ function conceptOf({ name, under }: Fact): Concept {
 /** One answer, or the total where a statement lists several accounts, held against their sum. */
 function overAccounts(
   candidates: readonly Placed[],
-  { key, words }: { key: string; words: string },
+  { key, words, ofWhole, others }: { key: string; words: string } & Required<CommitmentOptions>,
   draft: Draft,
 ): Answer | null {
   const single = candidates.filter(({ total }) => !total);
@@ -220,7 +227,14 @@ function overAccounts(
   ];
   const sum = sumOf(parts);
   const total = wholeUnits(answer.fact);
-  if (sum === null || total === null) return answer;
+  const unsure = (why: string): Answer => ({
+    ...answer,
+    figure: { ...answer.figure, sure: false, why: answer.figure.why ?? why },
+  });
+  // The accounts of a statement that names nobody else are the ones it is made for.
+  const isOpen = !ofWhole && (others || accounts.some((account) => MANAGER.test(account)));
+  const all = isOpen ? unsure(ofAll(accounts)) : answer;
+  if (sum === null || total === null) return all;
   const agrees = meets(sum, total, [answer.fact, ...parts]);
   const { show, unit } = shownFor([answer.fact, ...parts]);
   draft.checks.push({
@@ -230,10 +244,12 @@ function overAccounts(
       ? `The ${String(accounts.length)} accounts add to ${show(sum)}, as the total says${unit}.`
       : `The ${String(accounts.length)} accounts add to ${show(sum)}, and the total says ${show(total)}: ${show(sum.minus(total).abs())} apart${unit}.`,
   });
-  if (agrees) return answer;
-  const why = 'The accounts do not add up to this total.';
-  return { ...answer, figure: { ...answer.figure, sure: false, why } };
+  return agrees ? all : unsure('The accounts do not add up to this total.');
 }
+/** "Example Growth GP, L.L.C.": where the manager has an account, the list is of all partners. */
+const MANAGER = /\b(?:GP|general partner)\b/i;
+const ofAll = (accounts: readonly string[]): string =>
+  `It is the total of ${String(accounts.length)} accounts, ${listed(accounts)}, and may be more than what is ours.`;
 
 /** The column since inception may give contributions in parts only: then the parts are said and nothing is answered. */
 function inParts(strips: readonly TimedStrip[], concept: Concept, key: string, draft: Draft): null {

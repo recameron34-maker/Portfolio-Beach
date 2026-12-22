@@ -48,6 +48,12 @@ describe('the kind of a paper from its title', () => {
       'Q2 2026 Capital Account Statement',
       'Example Growth Partners III, L.P. - Capital Account Statement',
       'RE: Capital Account Statement as of June 30, 2026',
+      "Schedule of Partners' Capital",
+      "Partners' Capital Accounts",
+      "Statement of Changes in Individual Partners' Capital",
+      "Statement of Changes in Members' Equity",
+      'Statement of Changes in Net Assets',
+      'Partner Statement',
     ];
     expect(await kindsOf(...titles)).toEqual(titles.map(() => 'capital_account'));
   });
@@ -65,6 +71,11 @@ describe('the kind of a paper from its title', () => {
       'Notice of Capital Contribution',
       'RE: Example Growth Partners III, L.P. - Capital Call Notice No. 7',
       'Capital Call and Distribution Notice',
+      'Capital Call and Return of Capital Notice',
+      'Draw-Down Notice',
+      'Drawdown No. 12',
+      'Advice of Drawdown',
+      'Notice of Funding',
     ];
     expect(await kindsOf(...titles)).toEqual(titles.map(() => 'capital_call'));
   });
@@ -78,6 +89,24 @@ describe('the kind of a paper from its title', () => {
       'Distribution Advice',
       'Distribution No. 4',
       'Subject: Distribution of Proceeds from Trial Cedar Holdings',
+      'Advice of Distribution',
+      'Distribution Notification',
+      'Distribution of Sale Proceeds',
+      'Notice of Income Distribution',
+      '12th Distribution',
+      'Notice of Proceeds',
+      'Dividend Notice',
+      'Repayment Notice',
+    ];
+    expect(await kindsOf(...titles)).toEqual(titles.map(() => 'distribution'));
+  });
+
+  it('takes capital that comes back for a distribution, though its title says "Capital Notice"', async () => {
+    const titles = [
+      'Return of Capital Notice',
+      'Notice of Return of Capital',
+      'Return of Excess Capital Call',
+      'RE: Example Growth Partners III, L.P. - Refund of Capital Contributions',
     ];
     expect(await kindsOf(...titles)).toEqual(titles.map(() => 'distribution'));
   });

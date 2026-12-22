@@ -29,19 +29,19 @@ const PHRASES: readonly { kind: TitleKind; words: RegExp; own: RegExp }[] = [
   {
     kind: 'capital_call',
     words:
-      /\bcapital call(?! account)\b|\bnotice of (?:an? |the )?(?:capital call|capital contribution|draw ?down|contribution)\b|\bdraw ?down (?:notice|request|letter)\b|\bcapital draw ?down\b|\bcall for (?:capital|funds|funding)\b|\b(?:call|funding|contribution) (?:notice|request)\b|\brequest for capital(?: contributions?)?\b|\bcapital (?:demand|notice)\b/i,
+      /\bcapital call(?! account)\b|\b(?:notice|advice) of (?:an? |the )?(?:capital call|capital contribution|draw[- ]?down|contribution|funding)\b|\bdraw[- ]?down (?:notice\b|request\b|letter\b|no\b|number\b|#|\d)|\bcapital draw[- ]?down\b|\bcall for (?:capital|funds|funding)\b|\b(?:call|funding|contribution) (?:notice|request)\b|\brequest for capital(?: contributions?)?\b|\bcapital (?:demand|notice)\b/i,
     own: /\bnotice\b|\brequest\b|\bcapital call (?:no|number|#|letter|\d)/i,
   },
   {
     kind: 'distribution',
     words:
-      /\bdistribution (?:notice|advice|letter|statement|payment|no\b|number|#|\d)|\bnotice of (?:an? |the )?(?:(?:cash|capital|interim|special|partnership) )?distribution\b|\b(?:cash|capital|interim|special|partnership|fund) distribution\b|\bdistribution of proceeds\b|\bproceeds notice\b|^distribution$/i,
+      /\bdistribution (?:notice|notification|advice|letter|statement|payment|no\b|number|#|\d)|\b(?:notice|advice) of (?:an? |the )?(?:(?:cash|capital|income|interim|final|special|partnership) )?distribution\b|\b(?:cash|capital|interim|special|partnership|fund|\d{1,3}(?:st|nd|rd|th)) distribution\b|\bdistribution of (?:sale )?proceeds\b|\bproceeds notice\b|\bnotice of proceeds\b|\b(?:dividend|repayment|redemption) notice\b|\b(?:return|refund) of (?:(?:excess|unused|uninvested) )?(?:capital|contributions)\b|^distribution$/i,
     own: /\bnotice\b|\badvice\b|\bdistribution (?:no|number|#|letter|\d)/i,
   },
   {
     kind: 'capital_account',
     words:
-      /\bcapital (?:account )?statement\b|\bcapital account\b|\bstatement of (?:the )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) accounts?\b|\bstatement of (?:(?:the )?(?:individual )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?|shareholders?'?s?'?) )?capital(?: accounts?)?\b|\bstatement of changes in (?:the )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) capital\b|\b(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) capital (?:account )?(?:summary|statement|report)\b|\b(?:investor|account|limited partner|lp|shareholder|holding|nav|net asset value) statement\b(?! (?:of|date|no|number|id)\b)|\bstatement of (?:account|holdings?|net asset value|investment)\b|\bpcaps?\b/i,
+      /\bcapital (?:account )?statement\b|\bcapital accounts?\b|\bstatement of (?:the )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) accounts?\b|\bstatement of (?:(?:the )?(?:individual )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?|shareholders?'?s?'?) )?capital(?: accounts?)?\b|\b(?:statement of changes in|schedule of) (?:the )?(?:individual )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) (?:capital|equity)\b|\bstatement of changes in net assets\b|\b(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) capital (?:account )?(?:summary|statement|report)\b|\b(?:investor|account|(?:limited )?partner|lp|member|shareholder|unitholder|holding|nav|net asset value) statement\b(?! (?:of|date|no|number|id)\b)|\bstatement of (?:account|holdings?|net asset value|investment)\b|\bpcaps?\b/i,
     own: /\bcapital (?:account )?statement\b|\bstatement of (?:the )?(?:individual )?(?:limited )?(?:partner'?s?|investor'?s?|member'?s?)? ?capital account\b|\b(?:investor|account|limited partner|lp) statement\b|\bstatement of account\b|\bpcaps?\b/i,
   },
   {
@@ -126,17 +126,21 @@ function phraseIn(printed: string): Pick<Title, 'kind' | 'phrase' | 'netted'> | 
       ? null
       : { kind: spaced[0], phrase: { from: 0, end: text.length }, netted: false };
   }
+  const asked = text.replace(BACK, (words) => ' '.repeat(words.length));
   for (const { kind, words } of PHRASES) {
-    const found = words.exec(text);
+    const found = words.exec(kind === 'capital_call' ? asked : text);
     if (found === null) continue;
     const phrase = { from: found.index, end: found.index + found[0].length };
     const netted =
-      (kind === 'capital_call' && /\bdistribution\b/i.test(text)) ||
-      (kind === 'distribution' && /\bcapital call\b|\bdraw ?down\b/i.test(text));
+      (kind === 'capital_call' && (asked !== text || /\bdistribution\b/i.test(text))) ||
+      (kind === 'distribution' && /\bcapital call\b|\bdraw[- ]?down\b/i.test(asked));
     return { kind, phrase, netted };
   }
   return null;
 }
+/** "Return of Capital Notice", "Refund of Excess Capital Call": money on its way to us, and no call. */
+const BACK =
+  /\b(?:return|refund) of (?:(?:excess|unused|uninvested) )?(?:capital|contributions)(?: (?:calls?|contributions?))?\b/i;
 
 /** Whether some words are the title of a paper and nothing more: "Capital Account Statement". */
 export function isBareTitle(text: string): boolean {
@@ -166,17 +170,19 @@ export function partsOf(paper: Paper, titles: readonly Title[]): PaperPart[] {
     const open = parts[parts.length - 1];
     if (open === undefined || title.page <= open.title.page || title.kind === open.title.kind)
       continue;
-    const own = PHRASES.find(({ kind }) => kind === title.kind)?.own;
-    if (own?.test(withPlainQuotes(title.text)) !== true) continue;
+    if (!isOwn(title)) continue;
     open.to = title.page - 1;
     parts.push({ title, from: title.page, to: paper.pages });
   }
   return parts;
 }
 
-/** The first title, where a page headed "Quarterly report" may go on to say which of its papers it is. */
+/**
+ * The title of the file: one on its first page, or behind a letter or a cover one that no report
+ * has inside it. A page headed "Quarterly report" may go on to say which of its papers it is.
+ */
 function mainTitle(titles: readonly Title[]): Title | null {
-  const [first] = titles;
+  const first = titles.find((title) => title.page === 1 || isOwn(title));
   if (first === undefined) return null;
   if (first.kind !== 'report') return first;
   const nearer = titles.find(
@@ -184,5 +190,7 @@ function mainTitle(titles: readonly Title[]): Title | null {
   );
   return nearer ?? first;
 }
+const isOwn = ({ kind, text }: Title): boolean =>
+  PHRASES.find((one) => one.kind === kind)?.own.test(withPlainQuotes(text)) === true;
 /** How many lines below the head of a page its own title may stand. */
 const NEAR = 6;

@@ -33,7 +33,7 @@ export function readNotice(
 ): Draft {
   const draft = draftOf(payment ? 'distribution' : 'capital_call');
   const sheet = { ...paper, facts: noticeLines(paper, investor) };
-  const stated = apart(statedIn(sheet, payment), sheet, payment);
+  const stated = apart(statedIn(sheet, payment, investor), sheet, payment);
   if (!listsAccounts(stated, draft)) {
     const against = sizeOfHalf(otherHalf(stated, payment));
     const amount = readAmount(stated, against, draft, payment);

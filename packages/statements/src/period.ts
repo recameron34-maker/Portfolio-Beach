@@ -277,7 +277,7 @@ const LEADS =
   /\b(?:as (?:of|at)|close of business(?: on)?|ended|ending|q\/?e|(?:year|quarter)[ -]to[ -]date|[yq]td|for the (?:period|quarter|month|year)(?: from)?|through)[\s:]*$/i;
 /** The words a title is made of beside its date. */
 const TITLES =
-  /\b(?:statements?|reports?|reporting|summary|review|update|letter|financials?|quarterly|valuation|nav)\b/i;
+  /\b(?:statements?|reports?|reporting|summary|review|update|letter|financials?|quarterly|valuation|nav|overview|snapshot|(?:fact|tear) ?sheet|highlights|schedule|presentation|profile|results|commentary)\b/i;
 /** Words that make a date the date of something else. */
 const ELSEWHERE =
   /\b(?:agreement|dated|inception|formed|formation|commenced|commencement|closing|commitment (?:date|period)|investment (?:date|period)|term|since|prior|previous|due|payable|prepared|issued|printed|generated|page|amended)\b/i;
