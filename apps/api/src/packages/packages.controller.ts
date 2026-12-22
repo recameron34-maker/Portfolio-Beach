@@ -11,8 +11,8 @@ import {
   Query,
   Req,
   Res,
-  StreamableFile,
 } from '@nestjs/common';
+import type { StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Principal } from '@pb/adapters';
 import {
@@ -26,19 +26,10 @@ import {
 import type { ReportPackageDetail, ReportPackageList } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
+import { attachment } from '../common/attachment.js';
 import { ifMatchVersions, withEtag } from '../common/row-version.js';
 import { parseOrProblem } from '../common/validate.js';
 import { PackagesService } from './packages.service.js';
-import type { KeptFile } from './packages.service.js';
-
-/** The bytes of a file as an attachment, under the name the file carries. */
-function attachment(made: KeptFile): StreamableFile {
-  return new StreamableFile(made.bytes, {
-    type: made.mediaType,
-    disposition: `attachment; filename="${made.fileName}"`,
-    length: made.bytes.length,
-  });
-}
 
 /**
  * Reporting packages (docs/04 M14, docs/18 section 5). The role lists mirror the contract's

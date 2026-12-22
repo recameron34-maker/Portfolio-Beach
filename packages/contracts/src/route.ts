@@ -37,6 +37,15 @@ export type FileMediaType =
   | typeof CSV_MEDIA_TYPE
   | typeof UNKNOWN_MEDIA_TYPE;
 
+/**
+ * The largest file any route takes in, in bytes: what the private area's store keeps of one file
+ * (decision 0041). Config sets the limit a person meets and may not go over this one.
+ */
+export const MAX_FILE_BYTES = 24 * 1024 * 1024;
+
+/** How many characters of base64 text carry this many bytes. */
+export const base64Chars = (bytes: number): number => Math.ceil(bytes / 3) * 4;
+
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export interface RouteDefinition {
@@ -61,6 +70,11 @@ export interface RouteDefinition {
     | typeof CSV_MEDIA_TYPE
     | typeof WORKBOOK_MEDIA_TYPE
     | readonly FileMediaType[];
+  /**
+   * The body holds a whole file as base64 text, so it may be larger than any other body. Such a
+   * path has no parameter: the reader of the body matches it as it stands.
+   */
+  carriesFile?: boolean;
   /**
    * The route accepts an Idempotency-Key header and a repeat returns the original result (docs/17
    * section 3): every command and create that changes a financial record.

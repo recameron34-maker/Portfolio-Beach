@@ -6,6 +6,7 @@ import { REPORTING_ROUTES } from './routes-reporting.js';
 import { STATISTIC_ROUTES } from './routes-statistics.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
 import { pacingView } from './pacing.js';
+import { reportFileBytes } from './reporting.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX, UNKNOWN_MEDIA_TYPE } from './route.js';
 import * as s from './schemas.js';
@@ -548,11 +549,12 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/documents`,
     summary:
-      'Add a document by hand: the file is kept and filed under the type and links given, or read and classified as an indexed one is; the same file twice is one document; audited',
+      'Add a document by hand: the file is kept and filed under the type and links given, or read and classified as an indexed one is when none are. The same content again answers the document on record (deal team, operations; audited)',
     tags: ['documents'],
     roles: ['deal_team', 'operations'],
     auth: true,
     body: s.documentAddBody(),
+    carriesFile: true,
     response: s.documentAddResult,
     responseStatus: 201,
   },
@@ -598,11 +600,12 @@ export const ROUTES: readonly RouteDefinition[] = [
   {
     method: 'GET',
     path: `${API_PREFIX}/documents/{id}/file`,
-    summary: 'The document itself, as it was kept (404 when not visible)',
+    summary:
+      'The document itself, as an attachment that is never cached: the bytes as they were kept (404 when not visible; audited)',
     tags: ['documents'],
     roles: [],
     auth: true,
-    response: z.string(),
+    response: reportFileBytes,
     responseContentType: [...Object.values(s.DOCUMENT_FILES), UNKNOWN_MEDIA_TYPE],
   },
   {

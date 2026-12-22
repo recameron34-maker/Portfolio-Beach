@@ -73,11 +73,18 @@ export class PageAdapter extends AbstractHttpAdapter<null, PageRequest, PageResp
     return this;
   }
 
-  /** Called through Nest's `app.useBodyParser('json', { limit })`, with the limit in bytes. */
-  useBodyParser(type: string, _rawBody: boolean, options: { limit?: number }): this {
+  /**
+   * What Nest's `app.useBodyParser('json', { limit, type })` does, with the limit in bytes and
+   * the type, when there is one, a question asked of each request.
+   */
+  useBodyParser(
+    type: string,
+    _rawBody: boolean,
+    options: { limit?: number; type?: (req: PageRequest) => boolean },
+  ): this {
     if (type !== 'json' || options.limit === undefined)
       throw new Error('The page adapter reads JSON bodies only, up to a limit in bytes.');
-    return this.use(jsonBodyReader(options.limit));
+    return this.use(jsonBodyReader(options.limit, options.type));
   }
 
   /** Middleware of Nest: a path ending in $ is meant exactly, any other with what is below it. */

@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { MAX_FILE_BYTES, ROUTES, base64Chars } from '@pb/contracts';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import type { Runtime } from '../composition.js';
 import type { RequestWithId } from './problem.js';
@@ -18,6 +19,45 @@ export type RequestRule = (req: Request, res: Response, next: NextFunction) => v
  * treble.
  */
 export const JSON_BODY_LIMIT_BYTES = 8 * 1024 * 1024;
+
+/** The largest body of a route that takes in a whole file: the file, and what is said about it. */
+export const FILE_BODY_LIMIT_BYTES = base64Chars(MAX_FILE_BYTES) + 1024 * 1024;
+
+const FILE_ROUTES: ReadonlySet<string> = new Set(
+  ROUTES.filter((route) => route.carriesFile === true).map(
+    (route) => `${route.method} ${route.path}`,
+  ),
+);
+
+/** What tells one body from another. A server's request has it, and so has a page's. */
+export interface BodyOf {
+  method?: string | undefined;
+  url?: string | undefined;
+  headers: Readonly<Record<string, string | string[] | undefined>>;
+}
+
+/** Whether a request brings a file as JSON: its path is matched as the router matches it. */
+const bringsFile = ({ method, url, headers }: BodyOf): boolean => {
+  const path = url?.split('?')[0]?.toLowerCase().replace(/\/$/, '');
+  const type = String(headers['content-type'] ?? '').split(';')[0];
+  return FILE_ROUTES.has(`${method} ${path}`) && type?.trim().toLowerCase() === 'application/json';
+};
+
+export interface JsonBodies {
+  /** In bytes; a larger body is refused with 413. */
+  limit: number;
+  /** Which requests the limit is for; every one that sends JSON when absent. */
+  type?: (req: BodyOf) => boolean;
+}
+
+/**
+ * The readers of request bodies, in the order they are tried. Only a route that says it takes in
+ * a file reads a body of that size; for every other the smaller limit holds.
+ */
+export const JSON_BODIES: readonly JsonBodies[] = [
+  { limit: FILE_BODY_LIMIT_BYTES, type: bringsFile },
+  { limit: JSON_BODY_LIMIT_BYTES },
+];
 
 /**
  * No answer is stored and no read is conditional (docs/17 section 3). Answers hold restricted

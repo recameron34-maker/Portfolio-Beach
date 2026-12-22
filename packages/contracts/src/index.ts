@@ -25,12 +25,14 @@ export * from './securities.js';
 export * from './statistics.js';
 export * from './book.js';
 export {
-  routePathMatcher,
   CSV_MEDIA_TYPE,
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
+  MAX_FILE_BYTES,
   PDF_MEDIA_TYPE,
   UNKNOWN_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
+  base64Chars,
+  routePathMatcher,
 } from './route.js';
 export type { FileMediaType } from './route.js';

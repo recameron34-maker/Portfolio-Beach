@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import type { DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '@pb/api/dist/app.module.js';
-import { JSON_BODY_LIMIT_BYTES, requestRules } from '@pb/api/dist/common/request-rules.js';
+import { JSON_BODIES, requestRules } from '@pb/api/dist/common/request-rules.js';
 import type { Runtime } from '@pb/api/dist/composition.js';
 import { PageAdapter } from './page-adapter.js';
 import type { Handler } from './page-router.js';
@@ -36,7 +36,7 @@ export async function createPageApp(
   });
   for (const rule of requestRules(runtime)) app.use(rule);
   for (const { path, handler } of options.answeredFirst ?? []) app.use(path, handler);
-  adapter.useBodyParser('json', false, { limit: JSON_BODY_LIMIT_BYTES });
+  for (const bodies of JSON_BODIES) adapter.useBodyParser('json', false, bodies);
   await app.init();
   return { handle: (request) => adapter.handle(request), close: () => app.close() };
 }

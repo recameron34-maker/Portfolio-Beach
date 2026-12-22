@@ -4,8 +4,10 @@ import {
   CSV_MEDIA_TYPE,
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
+  MAX_FILE_BYTES,
   PDF_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
+  base64Chars,
 } from './route.js';
 import type { FileMediaType } from './route.js';
 
@@ -2298,6 +2300,9 @@ const documentClassifyCommand = z
     reason: plainText(500).optional(),
   })
   .strict();
+/** What a person says a document is: the type, and the links the type needs. */
+export const documentFacts = documentClassifyCommand.omit({ command: true });
+export type DocumentFacts = z.infer<typeof documentFacts>;
 export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;
 
@@ -2314,37 +2319,32 @@ export const DOCUMENT_FILES = {
 } as const satisfies Readonly<Record<string, FileMediaType>>;
 export type DocumentFileEnding = keyof typeof DOCUMENT_FILES;
 
-/** The bytes of a file as base64 text, whole. */
-export const fileBase64 = (maxChars?: number): z.ZodString => {
-  const content = z
+/** The bytes of a file as base64 text, whole; over the limit it says how large a file may be. */
+export const fileBase64 = (maxChars = base64Chars(MAX_FILE_BYTES)): z.ZodString =>
+  z
     .string()
-    .min(1)
-    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'The file did not arrive whole');
-  return maxChars === undefined ? content : content.max(maxChars);
-};
+    .min(1, 'This file is empty')
+    .max(
+      maxChars,
+      `This file is too large: up to ${Math.floor((maxChars * 3) / 4 / 1024 / 1024)} MB can be added`,
+    )
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/, 'The file did not arrive whole: add it again');
 
 /**
- * A document a person adds (docs/04 M3): the file, and what they already know about it. The type
- * and the links are checked as a classify command's are, and settle it; without a type the file
- * is read and classified as an indexed one is. The limit is config (documents.maxFileBytes), so
- * the body is built with it.
+ * A document a person adds (docs/04 M3), with what they say it is: checked as a classify command
+ * is, and settled by it. With nothing said, the file is read and classified as an indexed one is.
+ * The limit is config (documents.maxFileBytes), so the body is built with it.
  */
 export function documentAddBody(maxBase64Chars?: number): z.ZodObject<{
   fileName: z.ZodString;
   contentBase64: z.ZodString;
-  docType: z.ZodOptional<typeof docTypeCode>;
-  investmentId: z.ZodOptional<typeof uuid>;
-  sponsorFundId: z.ZodOptional<typeof uuid>;
-  periodEnd: z.ZodOptional<typeof isoDate>;
+  filedAs: z.ZodOptional<typeof documentFacts>;
 }> {
   return z
     .object({
-      fileName: z.string().trim().min(1).max(200),
+      fileName: trimmedText(200).min(1),
       contentBase64: fileBase64(maxBase64Chars),
-      docType: docTypeCode.optional(),
-      investmentId: uuid.optional(),
-      sponsorFundId: uuid.optional(),
-      periodEnd: isoDate.optional(),
+      filedAs: documentFacts.optional(),
     })
     .strict();
 }
@@ -2840,7 +2840,7 @@ export const documentDefinitions = z
     lateAfterDays: wholeNumber,
     missingAfterDays: wholeNumber,
     searchPageSize: z.number().int().min(1).max(200),
-    maxFileBytes: z.number().int().min(1),
+    maxFileBytes: z.number().int().min(1).max(MAX_FILE_BYTES),
     maxPdfBytes: z.number().int().min(1),
     maxPages: z.number().int().min(1),
   })

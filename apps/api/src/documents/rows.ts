@@ -27,6 +27,8 @@ export const NOT_FOUND = 'Document not found';
 export const SOURCE_SYSTEM = 'local_folder';
 /** The folder the index scans. */
 export const INBOX = 'inbox';
+/** The folder of the documents people add by hand. The index does not scan it: each has its row already. */
+export const UPLOADS = 'uploads';
 
 export const d = schema.document;
 const run = schema.extractionRun;
