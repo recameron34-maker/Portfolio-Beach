@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts';
 import { foldAccents, normalizeName } from '../linking.js';
 import { columnWords, isMoney } from './columns.js';
@@ -19,7 +19,7 @@ import { NOT_ON_RECORD, isPlanned } from './plan-words.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
-import { inSentence, say, spans } from './say.js';
+import { inSentence, listed, say, spans } from './say.js';
 import { DAY_OF, IDENTITY, whatSectionsGive } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow, SectionGives } from './sections.js';
@@ -1294,7 +1294,10 @@ class Sorter {
       const stop = { text, cell: cellAt(table, row, at), day: own, yearless, isYear };
       groups.push({ line, stop, year });
     });
-    if (!this.areOfFigures(groups, records)) return;
+    if (!this.areOfFigures(groups, records)) {
+      this.sayOtherDays(groups);
+      return;
+    }
     const stops = groups.map(({ stop }) => stop);
     const lacking = stops.filter(({ day }) => day === null);
     const dated = lacking.length === 0 ? null : datesOf(stops, upTo);
@@ -1321,10 +1324,27 @@ class Sorter {
     });
   }
 
+  /** Says which days over some rows are not taken for the one of their figures, where the sheet gives another. */
+  private sayOtherDays(groups: readonly { line: WhenLine; stop: DayStop }[]): void {
+    const { day, table } = this.input;
+    const others = groups.filter(({ stop }) => stop.day !== null && stop.day !== day);
+    const [first, second] = others;
+    if (day === null || first === undefined) return;
+    const rows = spans(others.map(({ line }) => rowAt(table, line.row)));
+    const words = listed(others.slice(0, LINES_QUOTED).map(({ stop }) => `"${stop.text}"`));
+    const [what, stand, name] =
+      second === undefined
+        ? ['Row', 'stands', 'names another day']
+        : ['Rows', 'stand', 'name other days'];
+    const message = `${what} ${rows} (${words}) ${stand} over some rows and ${name} than the one they are read as of, ${dateWords(day)}. Check that this is right.`;
+    this.out.findings.push(say('day_over', 'warning', message, null, first.stop.cell));
+  }
+
   /**
    * Whether the quarters and days over groups of rows are the ones their figures are of. A
    * company's always are. Over a schedule they can be when its investments were made, so there they
-   * say it themselves ("as of"), come back over the same names, or one stands over all the rows.
+   * say it themselves ("as of"), are after the day of the sheet, come back over the same names, or
+   * one stands over all the rows.
    */
   private areOfFigures(
     groups: readonly { line: WhenLine; stop: DayStop }[],
@@ -1334,11 +1354,10 @@ class Sorter {
     if (first === undefined) return false;
     if (this.input.kind === 'quarter') return true;
     if (groups.every(({ line }) => SAYS_OF_WHEN.test(line.sort.text))) return true;
-    if (second === undefined) {
-      const { day } = this.input;
-      const isOverAll = records.every((row) => row > first.line.row);
-      return isOverAll && (day === null || day === first.stop.day || first.stop.day === null);
-    }
+    const { day } = this.input;
+    if (second === undefined && records.every((row) => row > first.line.row))
+      return day === null || day === first.stop.day || first.stop.day === null;
+    if (day !== null && groups.some(({ stop }) => stop.day !== null && stop.day > day)) return true;
     const seen = new Map<string, number>();
     return records.some((row) => {
       const group = groups.findLastIndex(({ line }) => line.row < row);
@@ -1579,6 +1598,8 @@ class Sorter {
 
 /** What a line alone says that is over the day of the figures under it, and of nothing else. */
 const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
+
+const LINES_QUOTED = 3;
 
 /** Dates that go with a row, not with what it is of. */
 const PASSING_DATES = new Set(['entryDate', 'exitDate', 'commitmentDate', 'finalCloseDate']);

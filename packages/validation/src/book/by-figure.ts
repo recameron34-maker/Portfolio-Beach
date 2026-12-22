@@ -769,22 +769,25 @@ export function recognizeByFigure(
   if (rows === null) return null;
   if ('noneLeft' in rows) {
     const { text, cell, why } = rows.noneLeft;
-    const finding =
-      why === 'planned'
-        ? say(
-            'planned',
-            'warning',
-            `All its figures stand under "${text}". What is planned or expected is not on record, so nothing on it is read.`,
-            null,
-            cell,
-          )
-        : say(
+    const [code, severity, message] =
+      why === 'answered'
+        ? ([
             'names_left_out',
             'note',
             `All its figures stand under names such as "${text}", which name nothing to record by your answer, so nothing on it is read.`,
-            null,
-            cell,
-          );
+          ] as const)
+        : why === 'planned'
+          ? ([
+              'planned',
+              'warning',
+              `All its figures stand under "${text}". What is planned or expected is not on record, so nothing on it is read.`,
+            ] as const)
+          : ([
+              'not_on_record',
+              'warning',
+              `All its figures stand under "${text}", and nothing on it is read: ${why.reason}.`,
+            ] as const);
+    const finding = say(code, severity, message, null, cell);
     return { recognition: notRead(table, kind ?? null, finding), turned: null };
   }
   const all = new ByFigure(table, context, names, rows);

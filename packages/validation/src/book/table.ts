@@ -897,8 +897,11 @@ function lonelyHeader(sheet: Sheet): Header | null {
     if (sheet.filled(row).length === 0) continue;
     const look = sheet.look(row);
     const known = look?.cells.some((cell) => cell.known === 'certain') === true;
-    if (look !== null && known && !isFacts(look, sheet.row(row))) {
-      header = headerAt(sheet, row, look);
+    const next: Header | null =
+      look !== null && known && !isFacts(look, sheet.row(row)) ? headerAt(sheet, row, look) : null;
+    // The same words again head the next block, and are not the list's own under its title.
+    if (next !== null && (header === null || !sameHeadings(sheet, header, next))) {
+      header = next;
       under = 0;
     } else if (header !== null) under += 1;
   }
@@ -1008,7 +1011,7 @@ export function tablesOf(grid: BookGrid): GridTable[] {
   if (headers.length === 0) {
     const lonely = lonelyHeader(sheet);
     if (lonely === null) return [];
-    const table = tableOf(sheet, lonely, 0, grid.rows.length, new Set());
+    const table = tableOf(sheet, lonely, 0, grid.rows.length, headingsAgain(sheet, lonely));
     return [isOverLabels(sheet, lonely) ? { ...table, isLonely: true } : table];
   }
   const tables: { header: Header; top: number; repeats: Set<number> }[] = [];

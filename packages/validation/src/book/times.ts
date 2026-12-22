@@ -83,6 +83,20 @@ export const timesOf = (
   nameOf: (at: number) => string,
 ): Time[] => (ofCompany ? ofBusiness(lengths, nameOf) : ofAccount(lengths, nameOf));
 
+const THE_CURRENT = /\b(?:current|latest|this) (?:period|quarter|qtr)\b/i;
+/**
+ * Whether the only time some headings name is that of "Current quarter" beside "Prior quarter",
+ * each with its day: which of the two it is, and not how long its amounts run.
+ */
+export function isWhichQuarter(timed: readonly Heading[], all: readonly Heading[]): boolean {
+  const [only, another] = timed;
+  return (
+    another === undefined &&
+    THE_CURRENT.test(only?.text ?? '') &&
+    all.some(({ flags, period }) => flags.has('earlier') && period !== null)
+  );
+}
+
 /** The columns whose headings say how long their amounts run. */
 export function covering(columns: readonly TableColumn[]): Map<TableColumn, Covers> {
   const all = new Map<TableColumn, Covers>();
@@ -93,7 +107,10 @@ export function covering(columns: readonly TableColumn[]): Map<TableColumn, Cove
   // "Quarter" can be the number of one, unless a column beside it runs for another time.
   const sure = new Set([...all.values()].flatMap(({ isSure, name }) => (isSure ? [name] : [])));
   for (const [column, { isSure, name }] of all) if (!isSure && !sure.has(name)) all.delete(column);
-  return all;
+  const headingsOf = (some: Iterable<TableColumn>): Heading[] =>
+    [...some].map(({ heading }) => heading);
+  const isWhich = isWhichQuarter(headingsOf(all.keys()), headingsOf(columns));
+  return isWhich ? new Map<TableColumn, Covers>() : all;
 }
 
 /** The day a heading gives what stands under it. "YTD 2026" is not of the end of 2026. */
