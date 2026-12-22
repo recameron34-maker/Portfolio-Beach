@@ -412,7 +412,21 @@ export function tailAmount(text: string, mark: DecimalMark): TailAmount | null {
     const label = text.slice(0, at).trim();
     if (amount !== null && label !== '') found = { label, amount, at };
   }
-  return found;
+  return found ?? gluedAmount(text, words[words.length - 1]?.index ?? 0, mark);
+}
+
+/**
+ * The amount in a last word that begins with letters: a label as wide as its column runs into its
+ * figure, "(depreciation)(113,050)". Only its thousands mark tells such a figure from a name.
+ */
+function gluedAmount(text: string, word: number, mark: DecimalMark): TailAmount | null {
+  for (let at = word + 1; at < text.length; at += 1) {
+    if (!/[\p{Ll})]/u.test(text[at - 1] ?? '')) continue;
+    const rest = text.slice(at);
+    const amount = /\d[.,]\d{3}/.test(rest) ? amountOf(rest, mark) : null;
+    if (amount !== null) return { label: text.slice(0, at), amount, at };
+  }
+  return null;
 }
 
 /** Whether a whole text is a figure and could be nothing else, a dash for one included. */

@@ -136,6 +136,19 @@ describe('periodOf', () => {
     expect(said(named)).toBe('2026-06-30 (not sure): Q2 2026');
   });
 
+  it('gives a label the date beside it, and none on the line below', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.rowAt([left(72), left(180)], ['Statement date', '30 September 2026']);
+      p.text('September 30, 2026');
+      p.row(null, null, 'Quarter ended');
+      p.row(null, 'Current period', 'June 30, 2026');
+      p.row('Beginning balance', '8,130,955', '7,758,336');
+      p.row('Ending balance', '8,627,034', '8,130,955');
+    });
+    expect(said(read)).toBe('2026-09-30: September 30, 2026');
+  });
+
   it('falls back on the day of the closing balance', async () => {
     const read = await period((p) => {
       p.text('Account summary');

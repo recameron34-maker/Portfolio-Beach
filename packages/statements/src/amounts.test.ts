@@ -164,6 +164,18 @@ describe('tailAmount', () => {
     ['Net gain (loss) (1,234)', 'Net gain (loss)', '-1234'],
     ['Amount due USD 12.34 million', 'Amount due', '12.34'],
     [`Distributions ${EM}`, 'Distributions', null],
+    // A label as wide as its column runs into its figure.
+    [
+      'Unrealized appreciation (depreciation)1,973,806',
+      'Unrealized appreciation (depreciation)',
+      '1973806',
+    ],
+    [
+      'Unrealized appreciation (depreciation)(113,050.00)',
+      'Unrealized appreciation (depreciation)',
+      '-113050.00',
+    ],
+    ['Net investment income$1,250', 'Net investment income', '1250'],
   ])('parts %s', (text, label, value) => {
     const found = tailAmount(text, '.');
     expect(found?.label).toBe(label);
@@ -175,6 +187,8 @@ describe('tailAmount', () => {
     expect(tailAmount('Headcount 127', '.')?.amount.strong).toBe(false);
     expect(tailAmount('Example Growth Partners III', '.')).toBeNull();
     expect(tailAmount('at $1,234 a share', '.')).toBeNull();
+    expect(tailAmount('Fund investments1234', '.')).toBeNull();
+    expect(tailAmount('Unrealized gain (note 1)', '.')).toBeNull();
     expect(tailAmount('1,234', '.')).toBeNull();
     expect(tailAmount('for the quarter ended June 30, 2026', '.')?.amount.strong).toBe(false);
   });

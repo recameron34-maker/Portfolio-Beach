@@ -1,4 +1,5 @@
 import type { PaperKind } from './figures.js';
+import { scopeOf } from './headings.js';
 import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
 import { isBareTitle } from './kind.js';
@@ -247,7 +248,8 @@ function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
   const said = label(name);
   // A date, a period, a unit and the name of a figure are no names of anybody.
   if (said.name !== null || said.asOf !== null || said.note !== null) return null;
-  return said.when !== null || said.scope !== null || said.total ? null : name;
+  const isOwner = said.scope !== null || scopeOf(name) !== null;
+  return said.when !== null || isOwner || said.total ? null : name;
 }
 
 /** What parts a name from what stands beside it. */

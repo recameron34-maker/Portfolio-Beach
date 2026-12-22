@@ -309,6 +309,18 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('names nobody from the headings of two columns', async () => {
+    expect(
+      await names((p) => {
+        p.stops([left(72), right(440), right(540)]);
+        p.row('', 'Partnership', "LP's share");
+        p.row('Beginning NAV', '955.0', '19.1');
+        p.row('', 'Fund', "Investor's share");
+        p.row('Ending NAV', '980.0', '19.6');
+      }),
+    ).toEqual([]);
+  });
+
   it('names nobody from a greeting to everybody', async () => {
     expect(
       await names((p) => {

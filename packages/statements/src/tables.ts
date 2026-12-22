@@ -498,7 +498,14 @@ function headOf(
   const title = stream
     .slice(0, first)
     .findLastIndex((line) => titles.has(line.at) && line.pieces.length === 1);
-  const isPlaced = (piece: Piece): boolean => columns.some((column) => isSetOver(piece, column));
+  const [name] = stream[title]?.pieces ?? [];
+  // What is set as the title is stands under the title, whatever column it happens to end with.
+  const isUnder = (piece: Piece): boolean =>
+    name !== undefined &&
+    (Math.abs(name.left - piece.left) <= FLUSH ||
+      Math.abs(name.left + name.right - piece.left - piece.right) <= 2 * FLUSH);
+  const isPlaced = (piece: Piece): boolean =>
+    !isUnder(piece) && columns.some((column) => isSetOver(piece, column));
   return (index) => {
     if (index <= title) return 'title';
     const { pieces } = at(stream, index);

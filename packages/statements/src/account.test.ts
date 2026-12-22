@@ -821,6 +821,38 @@ describe('a statement whose parts stand over one another', () => {
     },
   );
 
+  it('does not lay the time under a title on the column it happens to end with', async () => {
+    const across = [center(127), center(255), center(400)];
+    const read = await figuresOf((p) => {
+      p.text('CAPITAL ACCOUNT STATEMENT');
+      p.stops([left(72), left(180)]);
+      p.row('Fund', 'Example Growth Partners III, L.P.');
+      p.row('Limited Partner', 'Sample Beach Co-Invest I, L.P.');
+      p.text('For the nine months ended September 30, 2026');
+      p.text('Amounts in USD');
+      p.rowAt(across, ['Total capital commitment', 'Contributions', 'Remaining commitment']);
+      p.rowAt(across, ['49,000,000', '12,397,307', '36,602,693']);
+      p.skip(8);
+      p.stops([left(72), right(540)]);
+      p.row('', 'Year-to-date');
+      p.row('Beginning balance', '7,294,154');
+      p.row('Capital calls', '3,826,962');
+      p.row('Distributions', '(1,657,526)');
+      p.row('Net gain', '176,143');
+      p.row('Ending balance', '9,639,733');
+    });
+    expect(read).toEqual([
+      'total_commitment = 49000000 USD, p1 "49,000,000"',
+      'contributions_to_date = 12397307 USD, p1 "12,397,307"',
+      'unfunded_commitment = 36602693 USD, p1 "36,602,693"',
+      'beginning_capital_balance = 7294154 USD, p1 "Beginning balance 7,294,154"',
+      'contributions_in_period = 3826962 USD, p1 "Capital calls 3,826,962"',
+      'distributions_in_period = 1657526 USD, p1 "Distributions (1,657,526)"',
+      'net_gain_loss = 176143 USD, p1 "Net gain 176,143"',
+      'ending_capital_balance = 9639733 USD, p1 "Ending balance 9,639,733"',
+    ]);
+  });
+
   it('takes twelve months for the time of the paper when it says so', async () => {
     const read = await figuresOf((p) => {
       p.text('Example Growth Partners III, L.P.');

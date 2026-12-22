@@ -270,7 +270,8 @@ function labelBefore(
   const labelOf = (date: Piece): Piece | undefined =>
     above.pieces.find((other) => other.amount === null && overlaps(other, date));
   const over = labelOf(piece);
-  if (over === undefined) return null;
+  // "Statement date | June 30, 2026" has its answer beside it.
+  if (over === undefined || isDate(above.pieces[above.pieces.indexOf(over) + 1])) return null;
   const beside = line.pieces.filter(
     (other) => other !== piece && isDate(other) && [over, undefined].includes(labelOf(other)),
   );
