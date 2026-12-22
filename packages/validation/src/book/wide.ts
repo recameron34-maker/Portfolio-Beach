@@ -1,6 +1,6 @@
 import { dateWords, isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
-import { contentsOf, isVehicleLike } from './contents.js';
+import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import {
   DATED_KINDS,
@@ -14,16 +14,15 @@ import {
   wordsAround,
 } from './figures.js';
 import type { Named, Words } from './figures.js';
-import { fieldsOfHeading, knownHeading, readHeading, wordsBeside } from './headings.js';
+import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
-import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
-import { listed, say } from './say.js';
+import { say } from './say.js';
 import { DAY_OF } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 import { isUnplaced } from './values.js';
@@ -85,39 +84,6 @@ export const notRead = (
   dated: null,
   finding,
 });
-
-/**
- * A sheet with a column for each vehicle, or each client: what a figure is then stands in its
- * heading's place, and one row holds the figures of several positions. It is known by the names,
- * from the rest of the file or by their form, and not read.
- */
-export function recognizeByParty(table: GridTable, names: FileNames): Recognition | null {
-  const contents = contentsOf(table);
-  for (const [party, isLike] of [
-    ['vehicle', isVehicleLike],
-    ['client', () => false],
-  ] as const) {
-    const own = table.columns.filter(({ heading, index }) => {
-      const { filled = 0, numbers = 0 } = contents.get(index) ?? {};
-      if (heading.text === '' || heading.period !== null || numbers * 2 <= filled) return false;
-      const name = wordsBeside(heading);
-      return names.has(party, name) || (knownHeading(heading) === null && isLike(name));
-    });
-    if (own.length < 2) continue;
-    const shown = own.slice(0, 3).map(({ letter, heading }) => `${letter} "${heading.text}"`);
-    const which = own.length > 3 ? `${shown.join(', ')} and ${own.length - 3} more` : listed(shown);
-    return notRead(
-      table,
-      null,
-      say(
-        'by_party',
-        'warning',
-        `It has a column for each ${party} (${which}), and is not read yet: this portal takes one row for each ${party === 'vehicle' ? 'investment in a vehicle' : 'commitment of a client'}. Give each ${party} its own rows, with a column that names the ${party}.`,
-      ),
-    );
-  }
-  return null;
-}
 
 /** The entry of a sheet whose figures are sums over a period of what happens on a day. */
 export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitments'): Recognition {

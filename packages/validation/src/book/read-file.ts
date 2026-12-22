@@ -1,6 +1,7 @@
 import type { BookFinding, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
 import { recognizeByFigure } from './by-figure.js';
+import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { Details, OF_THE_FIGURES } from './details.js';
@@ -23,7 +24,7 @@ import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
-import { recognizeByParty, recognizeWide } from './wide.js';
+import { recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
 import { joinYears, withYearColumn } from './year-beside.js';
@@ -483,9 +484,13 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null || draft.entry !== undefined) continue;
-    const byParty = draft.choice?.kind === undefined ? recognizeByParty(table, names) : null;
+    // A person who says what the rows are has the first group of several read, and is told of the rest.
+    const byGroup =
+      draft.choice?.kind === undefined
+        ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
+        : null;
     const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
-    draft.recognition = byParty ?? linkIds(table, named, names);
+    draft.recognition = byGroup ?? withDifferences(table, linkIds(table, named, names));
     if (template && draft.choice?.kind === undefined)
       draft.recognition = settled(draft.recognition);
   }

@@ -346,7 +346,7 @@ const underOf = ({ columns }: Header): Under =>
 
 /** Words that want another after them: "Date of", "% of", "Gain /", and a percent sign alone. */
 const HANGING =
-  /(?:\b(?:of|of the|in|to|at|for|per|by|on|from|and|with|vs\.?)|[&/,-])\s*$|^\s*%\s*$/i;
+  /(?:(?<![\w-])(?:of|of the|in|to|at|for|per|by|on|from|and|with|vs\.?)|[&/,-])\s*$|^\s*%\s*$/i;
 /**
  * Whether a row is the first line of headings written on several: a word over a column is left
  * hanging, and the day beside it is not what it waits for, as it is in "As of | Sep 30, 2026".
@@ -570,10 +570,25 @@ function areOneDate({ cells: upper }: RowLook, { cells: lower }: RowLook): boole
   );
 }
 
+/**
+ * Whether two words of a row stand over the same heading, each with nothing beside it: "Equity"
+ * and "Debt" over "Cost | FMV" twice. They look like a label with its value and are groups.
+ */
+function startsAgain(sheet: Sheet, upper: number, under: Under): boolean {
+  const row = sheet.row(upper);
+  const keys = sheet.filled(upper).flatMap((column) => {
+    const [own, next] = [under.get(column), under.get(column + 1)];
+    return own === undefined || next === undefined || isFilled(row[column + 1]) ? [] : own.key;
+  });
+  return new Set(keys).size < keys.length;
+}
+
 /** Whether the row above a row of headings groups its columns, and is not a title or a fact. */
 function groupsColumns(sheet: Sheet, upper: number, own: RowLook, single: Header): boolean {
   const look = sheet.look(upper);
-  if (look === null || isFacts(look, sheet.row(upper))) return false;
+  if (look === null) return false;
+  if (startsAgain(sheet, upper, underOf(single))) return true;
+  if (isFacts(look, sheet.row(upper))) return false;
   const first = own.cells[0]?.column ?? 0;
   const width = (own.cells.at(-1)?.column ?? 0) - first + 1;
   const merged = sheet.ranges.filter(

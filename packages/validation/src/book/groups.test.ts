@@ -314,3 +314,105 @@ describe('a year over the quarters of it, not merged', () => {
     ]);
   });
 });
+
+describe('the same figures again under another name', () => {
+  const FIGURES = 'Trial Cedar Holdings | 9000000 | 11000000 | 2000000 | 2500000';
+  const twice = (names: string, more: string[] = [FIGURES]): string[] => [
+    names,
+    'Company | Cost | FMV | Cost | FMV',
+    ...more,
+  ];
+
+  it('are of another vehicle, and no figure of it is read as one of the first', () => {
+    const drawn = sheet(
+      'Holdings at September 30, 2026',
+      ...twice(' | Sample Beach Co-Invest I | | Sample Beach Co-Invest II | '),
+    );
+    for (const merged of [[], ['B2:C2', 'D2:E2']]) {
+      const reading = readSheets({ ...drawn, merged });
+      expect(reading.rows).toEqual([]);
+      expect(sheetOf(reading)).toMatchObject({ use: false, kind: null, confidence: 'sure' });
+      expect(saidLines(sheetOf(reading))).toEqual([
+        'warning: It has columns for each vehicle (B "Sample Beach Co-Invest I" and D "Sample Beach Co-Invest II"), and is not read yet: this portal takes one row for each investment in a vehicle. Give each vehicle its own rows, with a column that names the vehicle.',
+      ]);
+    }
+  });
+
+  it('are of another vehicle at each date too, and where only another sheet lists its name', () => {
+    const vehicles = gridOf('Vehicles', [
+      ['Vehicle', 'Type'],
+      ['SB One', 'SMA'],
+      ['SB Two', 'SMA'],
+    ]);
+    const reading = readSheets([
+      sheet(
+        ' | SB One | | | | SB Two | | | ',
+        ' | Jun 30, 2026 | | Sep 30, 2026 | | Jun 30, 2026 | | Sep 30, 2026 | ',
+        'Company | Cost | FMV | Cost | FMV | Cost | FMV | Cost | FMV',
+        'Trial Cedar Holdings | 9000 | 11000 | 9100 | 12000 | 2000 | 2500 | 2100 | 2600',
+      ),
+      vehicles,
+    ]);
+    expect(reading.rows.filter(({ kind }) => kind !== 'vehicle')).toEqual([]);
+    expect(sheetOf(reading, 'Data').findings[0]).toMatchObject({
+      code: 'by_party',
+      severity: 'warning',
+    });
+  });
+
+  it('are not read where nothing says what the name is of', () => {
+    const reading = readSheets(sheet(...twice(' | Equity | | Shareholder loan | ')));
+    expect(reading.rows).toEqual([]);
+    expect(sheetOf(reading)).toMatchObject({ use: false, kind: null, confidence: 'sure' });
+    expect(saidLines(sheetOf(reading))).toEqual([
+      'warning: The same figures stand under "Equity" (from column B) and again under "Shareholder loan" (from column D). A row of this portal keeps one of each, so the sheet is not read yet. Give each its own rows, with a column that says which it is.',
+    ]);
+  });
+
+  it('are read where a person says which columns to take, and what is left is no mere note', () => {
+    const drawn = sheet(...twice(' | Equity | | All securities | '));
+    const own = { sheet: 'Data', use: true } as const;
+    const columns = { D: 'cost', E: 'value' };
+    const chosen = readSheets(drawn, [{ ...own, kind: 'holding', columns }]);
+    expect(lines(chosen, 'cost', 'value')).toEqual(['2000000.00 2500000.00']);
+    const first = readSheets(drawn, [{ ...own, kind: 'holding' }]);
+    expect(lines(first, 'cost', 'value')).toEqual(['9000000.00 11000000.00']);
+    expect(saidLines(sheetOf(first))).toContain(
+      'warning D2: Column D, "All securities Cost", is not read: column B ("Equity Cost") gives the cost already. The two are not the same: row 3 is the first where they differ.',
+    );
+  });
+
+  it('are none where the words over them say which figure it is', () => {
+    for (const [groups, own, row] of [
+      [
+        ' | | Investment | | Exit | ',
+        'Company | Vehicle | Date | Cost | Date | Proceeds',
+        '6/30/2024 | 9000000 | 9/30/2026 | 12000000',
+      ],
+      [
+        ' | | Current | | Prior quarter | ',
+        'Company | Vehicle | Cost | FMV | Cost | FMV',
+        '9000000 | 11000000 | 9000000 | 10000000',
+      ],
+      [
+        ' | | Local currency | | USD | ',
+        'Company | Vehicle | Cost | FMV | Cost | FMV',
+        '9000000 | 11000000 | 9900000 | 12100000',
+      ],
+      [
+        ' | | Cost | | Fair value | ',
+        'Company | Vehicle | EUR | USD | EUR | USD',
+        '9000000 | 9900000 | 11000000 | 12100000',
+      ],
+      [
+        ' | | Actual | | Budget | ',
+        'Company | Vehicle | Cost | FMV | Cost | FMV',
+        '9000000 | 11000000 | 9000000 | 15000000',
+      ],
+    ] as const) {
+      const reading = readSheets(sheet(groups, own, `${WHO} | ${row}`));
+      expect(sheetOf(reading), groups).toMatchObject({ use: true, kind: 'holding' });
+      expect(reading.rows, groups).toHaveLength(1);
+    }
+  });
+});

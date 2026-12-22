@@ -62,6 +62,8 @@ export interface ColumnUse {
   stands?: (id: string) => string | null;
   /** What it would be read as if another column did not give that already. */
   second?: { field: string; strength: Strength };
+  /** The first row, as the spreadsheet counts, on which that other column has another amount. */
+  differs?: number;
   /** It says which security a row is; 'mixed' when it does so among the names of the companies. */
   part?: 'own' | 'mixed';
   /**
@@ -260,6 +262,11 @@ const afterPayday = (key: string): number =>
 /** "of which recallable", "(included in distributions)", "Fees included". */
 const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b|^[^(]*\bincluded\b/i;
 
+const namedAt = (column: TableColumn): string => `${placeOf(column)} (${quoted(column)})`;
+/** Why a column is not read whose field another one gives. */
+export const givenAlready = (kind: BookKind, by: TableColumn, field: string): string =>
+  `${namedAt(by)} gives the ${inSentence(bookField(kind, field)?.label ?? field)} already`;
+
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
 
@@ -299,15 +306,12 @@ class Trial {
         Object.assign(use, also === null ? read : { ...read, also });
         return;
       }
-      const label = bookField(kind, field)?.label ?? field;
-      const { column } = also ?? first.use;
-      const where = `${placeOf(column)} (${quoted(column)})`;
       use.field = null;
       use.second ??= { field, strength };
       use.reason ??=
         also === null
-          ? `${where} gives the ${inSentence(label)} already`
-          : `it is part of ${where}, which has it already`;
+          ? givenAlready(kind, first.use.column, field)
+          : `it is part of ${namedAt(also.column)}, which has it already`;
     };
     // What a person said comes before anything a heading says.
     for (const use of uses)
