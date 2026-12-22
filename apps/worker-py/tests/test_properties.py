@@ -1487,35 +1487,45 @@ def test_the_characters_are_the_codes_of_the_record() -> None:
     cents(0, 40_000_000),
     st.integers(-400, 400),
 )
-def test_a_position_realized_by_the_date_holds_nothing(
+def test_a_position_sold_by_the_date_is_worth_its_last_mark_for_a_quarter_or_nothing(
     rows: list[dict[str, Any]], last_mark: Decimal, days_after: int
 ) -> None:
     as_of = "2026-12-31"
-    gone = shifted(as_of, days_after)
-    account = fund.commitment_account(
-        {
-            "commitment": "50000000",
-            "flows": rows,
-            "asOf": as_of,
-            "marks": [{"periodEnd": "2018-03-31", "state": "Locked", "fairValue": str(last_mark)}],
-            "exitDate": gone,
-        }
-    )
-    if days_after <= 0:
-        # Realized on or before the date: 0, no date and no reason, whatever the last mark was.
-        assert Fraction(account["nav"]) == 0
-        assert (account["navDate"], account["markReason"]) == (None, None)
-        assert account["irrFlag"] != "no_valuation"
-        if account["tvpi"] is not None:
-            assert account["tvpi"] == account["dpi"] and Fraction(account["rvpi"]) == 0
-    else:
-        # Held: the mark, whatever was called or came back since, and never below zero.
-        assert account["navDate"] == "2018-03-31"
-        assert Fraction(account["reported"]["amount"]) == Fraction(last_mark)
-        since = Fraction(account["reported"]["paidInSince"]) - Fraction(
-            account["reported"]["receivedSince"]
+
+    def account(exit_date: str | None) -> dict[str, Any]:
+        mark = {"periodEnd": "2018-03-31", "state": "Locked", "fairValue": str(last_mark)}
+        return fund.commitment_account(
+            {
+                "commitment": "50000000",
+                "flows": rows,
+                "asOf": as_of,
+                "marks": [mark],
+                "exitDate": exit_date,
+            }
         )
-        assert Fraction(account["nav"]) == max(Fraction(last_mark) + since, Fraction(0))
+
+    held, gone = account(None), account(shifted(as_of, days_after))
+    # Held: the mark, whatever was called or came back since, and never below zero.
+    assert held["navDate"] == "2018-03-31"
+    assert Fraction(held["reported"]["amount"]) == Fraction(last_mark)
+    at_stake = Fraction(last_mark) + Fraction(held["reported"]["paidInSince"])
+    back = Fraction(held["reported"]["receivedSince"])
+    assert Fraction(held["nav"]) == max(at_stake - back, Fraction(0))
+    # No flow is dated from the sale on, so it is paid for once half of what was at stake came back.
+    paid = 2 * back >= at_stake
+    if days_after > 0 or (days_after >= -90 and not paid):
+        # Not sold by the date, or not paid for yet: the last value stands and no figure is another.
+        assert gone == held
+        return
+    # Paid for, or not heard of for a quarter: 0, with no date and no reason, whatever the mark was.
+    assert Fraction(gone["nav"]) == 0
+    assert (gone["navDate"], gone["reported"], gone["markReason"]) == (None, None, None)
+    assert gone["irrFlag"] != "no_valuation"
+    assert gone["payments"] == (held["payments"] if paid else "missing")
+    if gone["payments"] == "missing":
+        assert (gone["dpi"], gone["tvpi"], gone["irr"]) == (None, None, None)
+    elif gone["tvpi"] is not None:
+        assert gone["tvpi"] == gone["dpi"] and Fraction(gone["rvpi"]) == 0
 
 
 @settings(max_examples=150, deadline=None)

@@ -220,7 +220,7 @@ def moved_between(inp: Row, start: str | None, end: str) -> Row:
     else:
         went_in, came_back = (now["paidIn"], now["received"]) if whole else (None, None)
 
-    def amount(value: Fraction | None) -> str | None:
+    def amount(value: Fraction | None) -> Decimal | None:
         return None if value is None or value < 0 else travels(value)
 
     return {"paidIn": amount(went_in), "received": None if unseen else amount(came_back)}

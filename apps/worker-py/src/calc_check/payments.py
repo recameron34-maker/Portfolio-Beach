@@ -304,7 +304,7 @@ def most_back(
     if told is not None:
         return told
     # All that is stated, but for what had come by then: as that source read it, or on our books.
-    by_then = totals(flows, book, opens)["received"]
+    by_then: Fraction | None = totals(flows, book, opens)["received"]
     if by_then is None:
         by_then = account(flows, day(opens)).received
     return max(ours, Fraction(now["received"]) - by_then)
