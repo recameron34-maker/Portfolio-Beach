@@ -102,6 +102,17 @@ export const ALERT_WORDS: Readonly<Record<CapitalNoticeAlert, AlertWords>> = {
   },
 };
 
+/** The due-date alert goes on standing once the date has passed: by then it is not one that is near. */
+const PAST_DUE: AlertWords = {
+  label: 'Past due',
+  sentence: 'The due date has passed.',
+  tone: 'watch',
+};
+
+/** An alert in words, on a notice that is due in so many days. */
+export const alertWords = (alert: CapitalNoticeAlert, daysToDue: number): AlertWords =>
+  alert === 'due_within_two_business_days' && daysToDue < 0 ? PAST_DUE : ALERT_WORDS[alert];
+
 export interface TicketFilters {
   state: TradeTicketState | '';
 }
