@@ -130,6 +130,27 @@ describe('home dashboard', () => {
     );
   });
 
+  it('calls no vehicle the largest while no position has a value', async () => {
+    const summary = analyticsFixture();
+    const vehicle = summary.exposures.vehicle.map((b) => ({
+      ...b,
+      nav: null,
+      navShare: null,
+      withoutValue: b.count,
+    }));
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok({
+        ...summary,
+        exposures: { ...summary.exposures, vehicle },
+      }),
+    });
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByTestId('home-exposure')).toHaveTextContent(
+      `NAV by vehicle across ${vehicle.length} vehicles; no active position has a Locked valuation.`,
+    );
+  });
+
   it('leads with the work of the signed-in role: what it does, and a link to each place it does it', async () => {
     mockApi(routes());
     renderWithQuery(<HomePage />);

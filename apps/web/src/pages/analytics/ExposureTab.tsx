@@ -28,7 +28,7 @@ import {
 } from '../../lib/value-words.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
-import { bucketBars, vehicleDealTypeStack } from './helpers.js';
+import { bucketBars, largestByNav, vehicleDealTypeStack } from './helpers.js';
 
 /** Beside a sum over some of a bucket's positions: how many. Nothing beside one over them all. */
 const sumOver = (count: number, without: number): string | undefined =>
@@ -177,7 +177,6 @@ export function ExposureTab(): ReactNode {
   const buckets = summary.exposures[dimension];
   const navBars = bucketBars(buckets, 'nav');
   const investedBars = bucketBars(buckets, 'invested');
-  const largest = navBars[0];
   const leftOut = leftOutNote(buckets);
   return (
     <>
@@ -191,7 +190,7 @@ export function ExposureTab(): ReactNode {
         controls={<GroupBy dimension={dimension} onChange={setDimension} />}
       />
       <Card>
-        {largest === undefined ? (
+        {buckets.length === 0 ? (
           <>
             <EmptyState
               title="No active positions"
@@ -208,7 +207,7 @@ export function ExposureTab(): ReactNode {
                   data={navBars}
                   kind="money"
                   valueColumn="NAV"
-                  summary={`NAV by ${label.toLowerCase()} across ${navBars.length} buckets; the largest is ${largest.label} at ${largest.display}.`}
+                  summary={`NAV by ${label.toLowerCase()} across ${navBars.length} buckets; ${largestByNav(buckets)}.`}
                   testId="exposure-nav"
                 />
                 <HorizontalBars
