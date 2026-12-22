@@ -87,7 +87,8 @@ export function EditValuationDialog({
   const methods = methodChoices(taxonomy.data?.domains ?? [], detail.method);
 
   const valueText = fairValue.trim();
-  const valueProblem = fairValueProblem(valueText);
+  // Whether the position was sold by then, so that zero is a value of it, is the API's to say.
+  const valueProblem = fairValueProblem(valueText, { orZero: true });
   const entriesProblem =
     entries === null
       ? null

@@ -90,6 +90,7 @@ import {
   methodCodes,
   missingMarks,
   periodCounts,
+  SOLD_POSITIONS,
   startablePositions,
   VALUATION_STATES,
   VARIANCE_TITLE,
@@ -728,6 +729,14 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
     placeholderData: keepPreviousData,
     retry: retryUnlessUnavailable,
   });
+  const isOps = roles.includes('operations');
+  // Read for whoever may start a version, for the form alone: the board counts those held.
+  const sold = useQuery({
+    ...investmentsQuery(SOLD_POSITIONS),
+    enabled: isOps,
+    placeholderData: keepPreviousData,
+    retry: retryUnlessUnavailable,
+  });
   const [periodChoice, setPeriodChoice] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<ValuationState | ''>('');
   const [vehicle, setVehicle] = useState('');
@@ -742,7 +751,6 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const wash = useJustChanged();
   const actions = useBoardActions(log, wash.mark);
 
-  const isOps = roles.includes('operations');
   const plans = batchPlans(roles);
   const periods = latestFirst([...page.periods, ...page.items.map((r) => r.quarterEnd)]);
   const period =
@@ -754,16 +762,19 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
     enabled: reader && period !== undefined,
   });
   const activeItems = active.data?.items ?? [];
+  const soldItems = sold.data?.items ?? [];
   // The form offers the positions a version may start for; with only the first page of versions
-  // loaded that cannot be told, so every active position is offered and the write decides.
-  const positions =
+  // loaded that cannot be told, so every position is offered and the write decides.
+  const startable = (items: readonly InvestmentSummary[]): readonly InvestmentSummary[] =>
     page.nextCursor === null || period === undefined
-      ? startablePositions(activeItems, page.items, period ?? '')
-      : activeItems;
+      ? startablePositions(items, page.items, period ?? '')
+      : items;
+  const positions = startable(activeItems);
+  const soldPositions = startable(soldItems);
   const newTitle =
-    activeItems.length === 0
+    activeItems.length + soldItems.length === 0
       ? 'No active positions loaded'
-      : positions.length === 0
+      : positions.length + soldPositions.length === 0
         ? `Every active position has a version for ${formatDate(period)}`
         : undefined;
   const clearSelection = (): void => setSelected(new Set());
@@ -1019,6 +1030,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
       {newFor !== null ? (
         <NewValuationDialog
           positions={positions}
+          sold={soldPositions}
           period={period}
           methods={methodCodes(page.items)}
           methodFor={(id) => lastMethodOf(page.items, id)}
