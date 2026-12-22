@@ -514,6 +514,7 @@ const OF_THE_WHOLE_FUND: readonly [string, string] = [
 export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
   holding: [OF_THE_WHOLE_FUND],
   commitment: [OF_THE_WHOLE_FUND],
+  client_commitment: [OF_THE_WHOLE_FUND],
   deal: [
     [
       'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
@@ -525,6 +526,7 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
     ],
   ],
   statement: [
+    OF_THE_WHOLE_FUND,
     [
       each(
         'begin|opening|start|starting|prior|previous',
