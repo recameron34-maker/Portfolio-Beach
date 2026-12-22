@@ -19,11 +19,18 @@ import {
 import type { Tone } from '../../components/ui.js';
 import { MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
-import { dayOf, MAX_WORKBOOK_BYTES, megabytes } from '../intake/intake.js';
+import { dayOf } from '../intake/intake.js';
 import { takenInQuery } from './api.js';
 import { addable, canUse, count, leftWords, readingSentence, thingsToSettle } from './book.js';
 import { useFileDrop } from './file-drop.js';
-import { holdFiles, letGo, useHeldFiles, useReading } from './held-files.js';
+import {
+  holdFiles,
+  LARGEST_FILE_BYTES,
+  letGo,
+  sizeWords,
+  useHeldFiles,
+  useReading,
+} from './held-files.js';
 import type { HeldFile, ReadingNow } from './held-files.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import './book.css';
@@ -54,8 +61,9 @@ function DropZone({
     <div className="pb-book-drop" data-over={over ? '' : undefined}>
       <p className="pb-book-drop-title">{over ? 'Let go to add them' : title}</p>
       <p className="pb-meta">
-        Excel, CSV and PDF, up to {megabytes(MAX_WORKBOOK_BYTES)} each. Add them as they are: the
-        tables are found and the columns read for you.
+        Excel, CSV and PDF, up to {sizeWords(LARGEST_FILE_BYTES)} each. Add them as they are: the
+        tables are found and the columns read for you. From a PDF, the figures of a capital account
+        statement, a capital call or distribution notice or a quarterly report are read.
       </p>
       <div className="pb-actions">
         <Button
@@ -82,7 +90,7 @@ interface Line {
   canRetry: boolean;
 }
 
-const READING_WORDS = 'Reading the rows and comparing them with what is on record.';
+const READING_WORDS = 'Reading it and comparing it with what is on record.';
 
 /** What a file is and what it needs, from where its reading stands. */
 function lineOf(file: HeldFile, { reading, problem }: ReadingNow, roles: readonly string[]): Line {
@@ -98,12 +106,6 @@ function lineOf(file: HeldFile, { reading, problem }: ReadingNow, roles: readonl
   switch (file.status) {
     case 'opening':
       return line('neutral', 'Reading', READING_WORDS);
-    case 'pdf':
-      return line(
-        'neutral',
-        'PDF',
-        'The figures of a PDF are not read here yet. Type them in for now.',
-      );
     case 'same':
       return line('neutral', 'Already here', file.problem ?? '');
     case 'refused':

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import type { BookChoices, BookReading } from '@pb/contracts';
+import definitions from '../../../../../config/definitions.json';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { getCredential } from '../../app/session.js';
 import { bytesOf } from '../../lib/file-bytes.js';
-import { base64Of, MAX_WORKBOOK_BYTES, uploadSizeProblem } from '../intake/intake.js';
+import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
 import { readBook } from './api.js';
-import { askedBy } from './book.js';
+import { askedBy, isPaper, sentence, withMisreadColumns } from './book.js';
 import type { SettleItem } from './book.js';
 
 /*
@@ -27,11 +28,10 @@ export interface HeldFile {
   key: string;
   name: string;
   /**
-   * opening: its bytes are being read. held: the API reads it. pdf: a document, which waits for
-   * the reader of documents. same: a second copy of a file already held. refused: not sent, and
-   * `problem` says why. taken: taken in.
+   * opening: its bytes are being read. held: the API reads it. same: a second copy of a file
+   * already held. refused: not sent, and `problem` says why. taken: taken in.
    */
-  status: 'opening' | 'held' | 'pdf' | 'same' | 'refused' | 'taken';
+  status: 'opening' | 'held' | 'same' | 'refused' | 'taken';
   problem: string | null;
   choices: BookChoices;
   /** Everything the file has asked, in the order it did, so an answered question keeps its place. */
@@ -70,8 +70,38 @@ const change = (key: string, to: Partial<HeldFile>): void =>
 /** One person has the whole private portal, whichever of their seats they are in. */
 const personHere = (): string | null => (privateMode ? 'this page' : getCredential());
 
-/** Over the limit, a workbook can usually be cut down: most of its size is sheets nobody needs here. */
-const TOO_LARGE_ADVICE = 'Save the sheets you need as a workbook of their own, and add that.';
+/** The documents' own limit, by either name it goes by in the settings. */
+const LIMITS: { maxFileBytes?: number; maxPdfBytes: number } = definitions.documents;
+
+/** The largest file the API takes. The page refuses a larger one before it is sent. */
+export const LARGEST_FILE_BYTES: number = LIMITS.maxFileBytes ?? LIMITS.maxPdfBytes;
+
+/** A size as "20 MB", rounded up to a tenth: a file over the limit never reads as the limit itself. */
+export const sizeWords = (bytes: number): string =>
+  `${Math.ceil((bytes / 1024 ** 2) * 10) / 10} MB`;
+
+/** How a file that is too large is made smaller, by what sort of file it is. */
+function howToCut(name: string): string {
+  if (isPaper({ fileName: name }))
+    return 'Print the pages you need to a PDF of their own, and add that.';
+  return /\.(?:csv|tsv|txt)$/i.test(name)
+    ? 'Split it into smaller files, and add those.'
+    : 'Save the sheets you need as a workbook of their own, and add that.';
+}
+
+/** Why a file is not sent at all, or null when it may be. */
+function sizeProblem({ name, size }: File): string | null {
+  if (size === 0) return EMPTY_FILE_PROBLEM;
+  if (size <= LARGEST_FILE_BYTES) return null;
+  return `This file is ${sizeWords(size)}; the limit is ${sizeWords(LARGEST_FILE_BYTES)}. ${howToCut(name)}`;
+}
+
+/** The longest file name the API takes. */
+const LONGEST_NAME = 200;
+
+/** A longer name cut in its middle: its start and its ending say what the file is. */
+const nameToSend = (name: string): string =>
+  name.length <= LONGEST_NAME ? name : `${name.slice(0, 150)}...${name.slice(153 - LONGEST_NAME)}`;
 
 /** Lets go of the held files; tests start from none. */
 export function forgetHeldFiles(): void {
@@ -93,13 +123,8 @@ async function hold(file: File): Promise<void> {
     reading: null,
     taken: null,
   };
-  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
-    publish([...entries, { ...entry, status: 'pdf' }]);
-    return;
-  }
-  const size = uploadSizeProblem(file.size, MAX_WORKBOOK_BYTES);
-  if (size !== null) {
-    const problem = file.size === 0 ? size : `${size} ${TOO_LARGE_ADVICE}`;
+  const problem = sizeProblem(file);
+  if (problem !== null) {
     publish([...entries, { ...entry, status: 'refused', problem }]);
     return;
   }
@@ -167,7 +192,9 @@ export function bodyOf(
   choices: BookChoices,
 ): { fileName: string; contentBase64: string; choices: BookChoices } | null {
   const contentBase64 = contents.get(file.key);
-  return contentBase64 === undefined ? null : { fileName: file.name, contentBase64, choices };
+  return contentBase64 === undefined
+    ? null
+    : { fileName: nameToSend(file.name), contentBase64, choices };
 }
 
 /** Keeps the newest reading of a file, and adds what it asks to what was asked before. */
@@ -201,7 +228,7 @@ function readingQuery(file: HeldFile, choices: BookChoices) {
       const body = bodyOf(file, choices);
       if (body === null) throw new Error('This file is no longer on the page.');
       const request = ++requests;
-      const reading = await readBook(body);
+      const reading = withMisreadColumns(await readBook(body));
       keepReading(file.key, request, reading);
       return reading;
     },
@@ -238,16 +265,18 @@ export interface ReadingNow {
 }
 
 /** Why a file was not read, and whether trying again could change it. */
-export function whyNotRead(error: unknown): { words: string; canRetry: boolean } {
+export function whyNotRead(error: unknown, name = ''): { words: string; canRetry: boolean } {
   if (!(error instanceof ApiError))
     return { words: 'The portal did not answer. Try again.', canRetry: true };
   if (error.status === 403)
     return { words: 'Files are read by operations and the deal team.', canRetry: false };
   if (error.status === 413)
-    return { words: `This file is too large. ${TOO_LARGE_ADVICE}`, canRetry: false };
+    return { words: `This file is too large. ${howToCut(name)}`, canRetry: false };
   if (error.status >= 500)
     return { words: 'Something went wrong while the file was read. Try again.', canRetry: true };
-  return { words: error.message, canRetry: false };
+  // What was sent was not taken: the answer names the part, and says in its words what is wrong.
+  const [part] = error.status === 400 ? (error.problem.errors ?? []) : [];
+  return { words: part === undefined ? error.message : sentence(part.message), canRetry: false };
 }
 
 export function useReading(file: HeldFile): ReadingNow {
@@ -257,7 +286,7 @@ export function useReading(file: HeldFile): ReadingNow {
     reading: query.data ?? file.reading,
     settled:
       query.isSuccess && !query.isPlaceholderData && !query.isFetching && choices === file.choices,
-    problem: query.isError && !query.isFetching ? whyNotRead(query.error) : null,
+    problem: query.isError && !query.isFetching ? whyNotRead(query.error, file.name) : null,
     again: () => void query.refetch(),
   };
 }

@@ -83,6 +83,9 @@ describe('Home with nothing on record', () => {
     expect(card).toHaveTextContent(
       'The portfolio is empty: no holding and no fund commitment is on record yet.',
     );
+    expect(card).toHaveTextContent(
+      'Add the workbooks your team keeps and the PDFs its managers send, as they are.',
+    );
     await userEvent.click(within(card).getByRole('button', { name: 'Add files' }));
     expect(navigate).toHaveBeenCalledWith({ to: '/data/add' });
     const list = within(card).getByRole('list', { name: 'What helps most, in this order' });

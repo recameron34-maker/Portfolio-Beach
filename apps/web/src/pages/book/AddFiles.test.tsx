@@ -52,7 +52,8 @@ describe('Add files', () => {
         fileNamed(STAND_IN_FILES.charts),
         fileNamed(STAND_IN_FILES.damaged),
         fileNamed('empty.csv', ''),
-        fileNamed('statement-q3.pdf'),
+        fileNamed(STAND_IN_FILES.statement),
+        fileNamed(STAND_IN_FILES.letter),
       ],
       { applyAccept: false },
     );
@@ -77,8 +78,18 @@ describe('Add files', () => {
     const empty = await line('empty.csv');
     expect(empty).toHaveTextContent('Cannot be read');
     expect(empty).toHaveTextContent('The file is empty.');
-    const pdf = await line('statement-q3.pdf');
-    expect(pdf).toHaveTextContent('The figures of a PDF are not read here yet.');
+    // A PDF has its place among them: it is read, or it says what it needs.
+    expect(screen.getByText(/^Excel, CSV and PDF, up to 20 MB each\./)).toBeInTheDocument();
+    await waitFor(async () =>
+      expect(await line(STAND_IN_FILES.statement)).toHaveTextContent('Ready'),
+    );
+    expect(await line(STAND_IN_FILES.statement)).toHaveTextContent(
+      'Capital account statement: 1 new.',
+    );
+    await waitFor(async () =>
+      expect(await line(STAND_IN_FILES.letter)).toHaveTextContent('1 thing to settle'),
+    );
+    expect(await line(STAND_IN_FILES.letter)).toHaveTextContent('Nothing on this paper says');
   });
 
   it('opens a file that was read, and lets one go', async () => {

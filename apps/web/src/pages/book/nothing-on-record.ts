@@ -1,29 +1,26 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import type { BookKind } from '@pb/contracts';
-import { previewMode } from '../../app/env.js';
-import { meQuery } from '../../app/queries.js';
 import { anyRecordQuery } from './api.js';
-import { canUse } from './book.js';
+import { useMay } from './may.js';
 
-/** What gives Home something to show. */
-const SHOWN: readonly BookKind[] = ['holding', 'commitment', 'notice'];
+/** What the pages of the portfolio are drawn from. */
+export const POSITIONS: readonly BookKind[] = ['holding', 'commitment'];
 
 /**
- * Whether the portfolio is still to be filled. The records are asked for only by someone who may
- * read them and sees no position, active or realized, so a portfolio in use costs no request more;
- * and one that could not be read is never called empty.
+ * Whether there is no record of any of these kinds. They are asked for only by someone who may
+ * read them, and only while `asks` holds: a page asks once it has nothing to show, so a portal in
+ * use costs no request more. What could not be read is never called empty.
  */
-export function useNothingOnRecord(positions: number | undefined): {
-  isPending: boolean;
-  isNothing: boolean;
-} {
-  const me = useQuery(meQuery);
-  const asks = !previewMode && positions === 0 && canUse(me.data?.roles ?? [], 'records');
-  const kinds = useQueries({
-    queries: SHOWN.map((kind) => ({ ...anyRecordQuery(kind), enabled: asks })),
+export function useNoneOnRecord(
+  kinds: readonly BookKind[],
+  asks: boolean,
+): { isPending: boolean; isNone: boolean } {
+  const isAsking = useMay('records') && asks;
+  const found = useQueries({
+    queries: kinds.map((kind) => ({ ...anyRecordQuery(kind), enabled: isAsking })),
   });
   return {
-    isPending: asks && kinds.some((any) => any.isPending),
-    isNothing: asks && kinds.every((any) => any.data === false),
+    isPending: isAsking && found.some((any) => any.isPending),
+    isNone: isAsking && found.every((any) => any.data === false),
   };
 }

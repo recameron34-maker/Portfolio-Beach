@@ -26,6 +26,12 @@ const inFull = (party: BookParty, record: BookRecord): string => {
   return sponsor === null ? nameOf(party, record) : `${nameOf(party, record)}, ${sponsor}`;
 };
 
+/** What a field holds. Only a holding gives an investment its number: elsewhere it names one. */
+const helpOf = (kind: BookKind, field: BookField): string | undefined =>
+  field.key === 'investmentNumber' && kind !== 'holding'
+    ? 'The number of an investment that is on record.'
+    : field.help;
+
 interface RecordFieldProps {
   kind: BookKind;
   field: BookField;
@@ -94,7 +100,7 @@ function RecordField({
       if (!own && same === undefined)
         return `Not on record yet: a new ${partyWord(party)} is opened.`;
     }
-    return field.help;
+    return helpOf(kind, field);
   })();
 
   const candidates =

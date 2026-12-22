@@ -90,6 +90,20 @@ describe('A file taken in', () => {
     expect(screen.queryByText('41 rows added to the book.')).toBeNull();
   });
 
+  it('shows a paper by its figures and the words they stand in', async () => {
+    await open(STAND_IN_FILES.statement);
+    expect(
+      screen.getByText(/^Capital account statement: 1 waiting\. Taken in /),
+    ).toBeInTheDocument();
+    const says = screen.getByTestId('rows');
+    expect(within(says).getByRole('heading', { name: 'What it says' })).toBeInTheDocument();
+    expect(within(says).getByRole('row', { name: /^Closing balance/ })).toHaveTextContent(
+      '$20,050,000Ending capital account balance $20,050,000',
+    );
+    expect(buttons()).toEqual(['Add 1 row', 'Turn down 1 row']);
+    expect(screen.getByTestId('left-out')).toHaveTextContent('Other figures');
+  });
+
   it('turns rows down only with a reason', async () => {
     const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
     const flagged = file.rows.filter((row) => row.status === 'flagged').map((row) => row.id);

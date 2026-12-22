@@ -3,7 +3,7 @@ import { bookField } from '@pb/validation';
 import { saidAnswer } from './answers.js';
 import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems } from './book.js';
 import type { NameItem, SettleItem } from './book.js';
-import { saidColumn, saidKind, saidName } from './choices.js';
+import { isColumnSaid, saidColumn, saidKind, saidName } from './choices.js';
 
 /*
  * What a file still asks (decision 0041, D7). An answered question keeps its place in the list, so
@@ -24,6 +24,7 @@ function isSaid(item: SettleItem, choices: BookChoices): boolean {
     case 'name':
       return saidName(choices, item.party, item.name) !== undefined;
     case 'need':
+      if (item.column !== undefined) return isColumnSaid(choices, item.sheet, item.column);
       return (
         saidAnswer(choices, item.sheet, item.field) !== null ||
         saidColumn(choices, item.sheet, item.field) !== null
@@ -81,27 +82,40 @@ export function questionsNow(
 export const rowsWithProblems = (reading: BookReading): number =>
   reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
 
+/** What helps: adding a record that is missing, correcting the file, or neither of them for now. */
+export type Help = 'record' | 'file' | 'nothing';
+
 export interface ProblemReason {
   rows: number;
   /** What is said of the first row it holds. */
   words: string;
+  help: Help;
 }
+
+/** The codes no correction in the file helps against. */
+const HELP: Readonly<Record<string, Help>> = {
+  no_investment: 'record',
+  no_commitment: 'record',
+  // The book holds one currency for now, and does not take in every kind of record yet.
+  currency: 'nothing',
+  kind: 'nothing',
+};
 
 /**
  * Why rows cannot be added, the reason that holds most of them first. The same thing on two
  * hundred rows is one reason: it is most often one column or one word, corrected in one place.
  */
 export function problemReasons(reading: BookReading): ProblemReason[] {
-  const reasons = new Map<string, { words: string; rows: Set<number> }>();
+  const reasons = new Map<string, { code: string; words: string; rows: Set<number> }>();
   reading.rows.forEach((row, at) => {
-    for (const finding of ownProblems(row, reading.sheets)) {
-      const key = `${finding.code}|${finding.field ?? ''}`;
-      const known = reasons.get(key) ?? { words: finding.message, rows: new Set<number>() };
+    for (const { code, field, message } of ownProblems(row, reading.sheets)) {
+      const key = `${code}|${field ?? ''}`;
+      const known = reasons.get(key) ?? { code, words: message, rows: new Set<number>() };
       known.rows.add(at);
       reasons.set(key, known);
     }
   });
   return [...reasons.values()]
-    .map(({ words, rows }) => ({ words, rows: rows.size }))
+    .map(({ code, words, rows }) => ({ words, rows: rows.size, help: HELP[code] ?? 'file' }))
     .sort((a, b) => b.rows - a.rows);
 }

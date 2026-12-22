@@ -53,7 +53,55 @@ describe('the stand-in for the book', () => {
     expect(settled.sheets[0]?.skipped).toContainEqual(
       expect.objectContaining({ row: 5, reason: 'You left it out.' }),
     );
-    expect(settled.rows.every((row) => row.values.distributions === undefined)).toBe(true);
+    expect(settled.rows.every((row) => row.values.distributions === null)).toBe(true);
+  });
+
+  it('reads a paper by its figures, each with the words it was read from', () => {
+    const reading = read(standInBook(), STAND_IN_FILES.statement);
+    expect(reading.counts).toEqual({ new: 1, changed: 0, unchanged: 0, problem: 0 });
+    const [sheet] = reading.sheets;
+    expect(sheet).toMatchObject({ name: 'statement-q2', kind: 'statement', headerRow: null });
+    expect(sheet?.columns[6]).toEqual({
+      letter: 'G',
+      heading: 'Ending capital balance',
+      field: 'value',
+      scale: '1',
+      samples: ['Ending capital account balance $20,050,000'],
+    });
+    expect(reading.rows[0]).toMatchObject({
+      row: 1,
+      values: { value: '20050000', paidIn: '19500000', currency: 'USD', periodStart: null },
+    });
+  });
+
+  it('asks a person about a paper that contradicts itself, and what one is that does not say', () => {
+    const book = standInBook();
+    const sheet = 'statement-to-check';
+    const asked = read(book, STAND_IN_FILES.doubtful);
+    expect(asked.sheets[0]?.needs.map((need) => need.field)).toEqual(['asPrinted']);
+    const said = (asPrinted: string): BookReading =>
+      read(book, STAND_IN_FILES.doubtful, {
+        sheets: [{ sheet, use: true, fixed: { asPrinted, vehicle: 'Example Shore Income Fund' } }],
+      });
+    expect(said('yes').rows[0]?.values.value).toBe('1190000');
+    expect(said('no').rows[0]?.values.value).toBeNull();
+    // A statement is of a commitment, which has to be on record first.
+    expect(said('yes').rows[0]?.findings.map((finding) => finding.code)).toEqual([
+      'as_printed',
+      'no_commitment',
+    ]);
+    const letter = read(book, STAND_IN_FILES.letter);
+    expect(letter.rows).toEqual([]);
+    expect(letter.sheets[0]?.findings[0]?.code).toBe('not_recognized');
+    const chosen = read(book, STAND_IN_FILES.letter, {
+      sheets: [{ sheet: 'letter', use: true, kind: 'statement' }],
+    });
+    expect(chosen.sheets[0]?.needs.map((need) => need.label)).toEqual([
+      'Sponsor fund',
+      'Period end',
+      'Closing balance',
+    ]);
+    expect(read(book, STAND_IN_FILES.report).rows.map((row) => row.values.company)).toHaveLength(4);
   });
 
   it('asks the tracker for a date and a currency, and shows a total that disagrees', () => {

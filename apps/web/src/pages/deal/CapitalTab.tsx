@@ -18,6 +18,7 @@ import {
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { isFundPosition } from '../../lib/labels.js';
 import { dueLabel, dueTone, humanizeState, noticeTone } from '../../lib/states.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { ALERT_DAYS_BEFORE_DUE, isSettled, useDealDetail, useDealId } from './data.js';
 import './deal.css';
 
@@ -179,17 +180,20 @@ export function CapitalTab(): ReactNode {
           {q.isPending ? <RowsSkeleton rows={3} label="Loading capital notices" /> : null}
           {q.data !== undefined ? (
             n === 0 ? (
-              isFund ? (
-                <EmptyState
-                  title="No capital notices on this fund's commitment"
-                  detail="Calls and distributions on the fund's commitment appear here."
-                />
-              ) : (
-                <EmptyState
-                  title="No capital notices for this position"
-                  detail="Calls, distributions and payment notices for this position appear here."
-                />
-              )
+              <>
+                {isFund ? (
+                  <EmptyState
+                    title="No capital notices on this fund's commitment"
+                    detail="Calls and distributions on the fund's commitment appear here."
+                  />
+                ) : (
+                  <EmptyState
+                    title="No capital notices for this position"
+                    detail="Calls, distributions and payment notices for this position appear here."
+                  />
+                )}
+                <AddFilesLine />
+              </>
             ) : (
               <>
                 <NoticesTable page={q.data} />

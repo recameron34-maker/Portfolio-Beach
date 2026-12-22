@@ -98,6 +98,10 @@ describe('the form for a new record', () => {
     'takes every field of a %s and sends what was given',
     async (kind) => {
       const { label } = BOOK_KIND_SPECS[kind];
+      const name = GIVEN.name.sent;
+      // A statement is of a commitment, which is on record first.
+      if (kind === 'statement')
+        api.add('commitment', { fund: name, vehicle: name, committed: '1000000', currency: 'USD' });
       const dialog = await open({ kind });
       expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
         `Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
@@ -153,6 +157,15 @@ describe('the form for a new record', () => {
     expect(under('Commitment')).not.toContain('Type the whole amount');
     await leave();
     expect(under('Commitment')).toContain('Type the whole amount in digits, such as 12,500,000.');
+  });
+
+  it.each([
+    ['holding', 'Your own number or code for it. One is given when you have none.'],
+    ['notice', 'The number of an investment that is on record.'],
+    ['mark', 'The number of an investment that is on record.'],
+  ] as const)('says under the investment number of a %s what it is', async (kind, words) => {
+    await open({ kind });
+    expect(under('Investment number')).toBe(`Investment number${words}`);
   });
 
   it('says that a name is not on record yet, and nothing about one that is', async () => {

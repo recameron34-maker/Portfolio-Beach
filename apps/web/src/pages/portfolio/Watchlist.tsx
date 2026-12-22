@@ -25,6 +25,8 @@ import { formatDate, formatMultiple, formatPct, labelOf, plural } from '../../li
 import { watchFlagLabel } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { POSITIONS } from '../book/nothing-on-record.js';
 
 type Severity = 'all' | 'bad' | 'watch';
 
@@ -203,14 +205,18 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
             </Dropdown>
           </Field>
         </Toolbar>
-        {shown.length === 0 ? (
+        {data.items.length === 0 ? (
+          <>
+            <EmptyState
+              title="Nothing flagged"
+              detail="No active position breaches a monitoring threshold."
+            />
+            {total === 0 ? <AddFilesLine without={POSITIONS} /> : null}
+          </>
+        ) : shown.length === 0 ? (
           <EmptyState
-            title={data.items.length === 0 ? 'Nothing flagged' : 'Nothing at this severity'}
-            detail={
-              data.items.length === 0
-                ? 'No active position breaches a monitoring threshold.'
-                : 'Choose another severity to see the other flagged positions.'
-            }
+            title="Nothing at this severity"
+            detail="Choose another severity to see the other flagged positions."
           />
         ) : (
           <FlaggedTable items={shown} />

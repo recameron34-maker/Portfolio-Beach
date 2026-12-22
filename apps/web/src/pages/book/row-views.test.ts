@@ -64,6 +64,26 @@ describe('what is said once over many rows', () => {
     expect(waitsFor(waiting(9, 'value'), needs)).toBeNull();
   });
 
+  it('names the field of a word that is asked about, and warns of none of them again', () => {
+    const needs = [
+      { field: 'deal_type:club deal', label: 'Deal type "Club deal"', reason: 'Which is it?' },
+    ];
+    const word = (row: number, severity: BookFinding['severity']): BookRow =>
+      warned(row, '"Club deal" is not on the list.', { code: 'unknown_term', severity });
+    expect(waitsFor(word(5, 'error'), needs)).toBe('Deal type');
+    expect(waitsFor(word(5, 'warning'), needs)).toBeNull();
+    expect(
+      saidOnce(
+        [5, 6, 7, 8].map((row) => word(row, 'warning')),
+        needs,
+      ),
+    ).toEqual([]);
+    // Nothing asks about it any more once the file is taken in: then it is said.
+    expect(saidOnce([5, 6, 7, 8].map((row) => word(row, 'warning')))).toHaveLength(1);
+    // Another list is another question.
+    expect(waitsFor(word(5, 'error'), [{ ...needs[0]!, field: 'sector:club deal' }])).toBeNull();
+  });
+
   it('gives the first row as the example when each is worded for its own record', () => {
     const rows = [5, 6, 7, 8, 9].map((row) => warned(row, `Nobody names the sponsor of ${row}.`));
     expect(saidOnce(rows)[0]?.words).toBe(

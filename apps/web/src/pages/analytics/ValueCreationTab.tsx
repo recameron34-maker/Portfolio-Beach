@@ -42,6 +42,7 @@ import { fetchValueCreationExport, valueCreationQuery } from './value-creation-q
 import { hasFilters } from './value-creation-filters.js';
 import { shownView } from './value-creation-view.js';
 import type { ShownView } from './value-creation-view.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useValueCreationFilters } from './useValueCreationFilters.js';
 import { ValueCreationFilterBar } from './ValueCreationFilterBar.js';
 import {
@@ -654,6 +655,7 @@ export function ValueCreationTab(): ReactNode {
           title="No equity or continuation vehicle positions"
           detail={`Value creation is measured for equity co-investments and continuation vehicles visible to you, as of ${formatDate(view.asOf)}.${left === null ? '' : ` ${left}`}`}
         />
+        <AddFilesLine without={['holding']} />
       </Card>
     );
   }

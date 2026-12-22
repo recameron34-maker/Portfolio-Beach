@@ -25,6 +25,7 @@ import {
 import { formatDate, labelOf, plural } from '../../lib/format.js';
 import { dueLabel, dueTone, humanizeState, noticeTone } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   byDueDate,
@@ -362,9 +363,21 @@ export function CapitalActivityPage(): ReactNode {
       />
       <TabNav label="Capital activity" items={CAPITAL_TABS} />
       <RecordResult log={log} />
-      <Tiles page={page} />
-      <AttentionCard page={page} />
-      <NoticesCard page={page} />
+      {page.items.length === 0 ? (
+        <Card testId="notice-board">
+          <EmptyState
+            title="No notices to show"
+            detail="No capital call, distribution or payment notice that you may see is on record."
+          />
+          <AddFilesLine />
+        </Card>
+      ) : (
+        <>
+          <Tiles page={page} />
+          <AttentionCard page={page} />
+          <NoticesCard page={page} />
+        </>
+      )}
     </>
   );
 }

@@ -15,6 +15,7 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import {
   MISSING,
   formatDate,
@@ -321,6 +322,7 @@ export function PacingTab(): ReactNode {
             title="No fund commitments to show"
             detail="No vehicle has a fund commitment you may read by this date, and no plan is set for one."
           />
+          <AddFilesLine />
         </Card>
       ) : (
         view.vehicles.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} />)

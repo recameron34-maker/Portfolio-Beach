@@ -43,6 +43,7 @@ import {
 import { creditStatusTone, isFundPosition } from '../../lib/labels.js';
 import { isReason, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import {
   approvedQuarters,
   canSetOutlook,
@@ -223,10 +224,13 @@ function QuarterlyCard({
         Quarterly financials
       </SectionHeader>
       {rows.length === 0 ? (
-        <EmptyState
-          title="No quarterly financials"
-          detail="Quarterly financials appear here once they are extracted and approved."
-        />
+        <>
+          <EmptyState
+            title="No quarterly financials"
+            detail="Quarterly financials appear here once they are extracted and approved."
+          />
+          <AddFilesLine />
+        </>
       ) : (
         <>
           <LtmChart perf={perf} company={company} />

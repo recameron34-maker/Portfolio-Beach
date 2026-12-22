@@ -1,3 +1,4 @@
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
@@ -5,6 +6,12 @@ import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
 import { rolePrincipal } from './fixtures-valuations.js';
+
+// The tests of these pages press and type their way through whole forms. Beside other suites on a
+// busy machine one takes several times what it takes alone, so it is given longer before it is
+// called stuck.
+vi.setConfig({ testTimeout: 20_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 /** The lists of the taxonomy fixture, and those only the forms of the book choose from. */
 export function bookTaxonomy(): Taxonomy {

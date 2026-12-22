@@ -25,7 +25,7 @@ import { privateMode } from '../app/env.js';
 import { PORTFOLIO_TABS } from '../app/nav.js';
 import { investmentsQuery } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
-import { Badge, ErrorState, PageHeader, TabNav } from '../components/ui.js';
+import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
 import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
@@ -40,6 +40,8 @@ import {
   plural,
 } from '../lib/format.js';
 import { useActionLog } from '../lib/workflow.js';
+import { AddFilesLine } from './book/AddFilesLine.js';
+import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { RecordButton, RecordResult } from './book/RecordButton.js';
 
 const DEAL_TYPES = [{ value: '', label: 'All deal types' }, ...POSITION_DEAL_TYPES];
@@ -285,22 +287,43 @@ export function PortfolioPage(): ReactNode {
   const log = useActionLog();
   const narrow = useNarrowScreen();
   const columns = useMemo(() => columnsFor(narrow), [narrow]);
+  const isEmpty = page.data?.items.length === 0 && dealType === '' && cursors.length === 0;
+  const start = useNoneOnRecord(POSITIONS, isEmpty);
   if (page.isError) return <ErrorState title="Portfolio unavailable" detail={page.error.message} />;
   const open = (id: string) => void navigate({ to: '/portfolio/$id', params: { id } });
   const morePages = cursors.length > 0 || (page.data?.nextCursor ?? null) !== null;
-  return (
+  const header = (
     <>
       <PageHeader
         title="Portfolio"
         meta={
-          page.data !== undefined ? (
-            <>As of {formatDate(page.data.asOf)}. Open a row for the one-pager.</>
-          ) : undefined
+          page.data !== undefined
+            ? `As of ${formatDate(page.data.asOf)}.${isEmpty ? '' : ' Open a row for the one-pager.'}`
+            : undefined
         }
         actions={<RecordButton kind="holding" primary onSaid={log.record} />}
       />
       <TabNav label="Portfolio" items={PORTFOLIO_TABS} />
       <RecordResult log={log} />
+    </>
+  );
+  if (start.isNone)
+    return (
+      <>
+        {header}
+        <Card>
+          <EmptyState
+            title="No positions on record yet"
+            detail="A position appears here with its vehicle, cost, value and returns."
+            testId="portfolio-empty"
+          />
+          <AddFilesLine />
+        </Card>
+      </>
+    );
+  return (
+    <>
+      {header}
       {/* One row of controls over the grid; the tab names the page, so no section title. */}
       <div className="pb-grid-toolbar">
         <div className="pb-grid-search">
@@ -375,7 +398,7 @@ export function PortfolioPage(): ReactNode {
           ref={gridRef}
           theme={compact ? themes.compact : themes.comfortable}
           rowData={page.data?.items ?? []}
-          loading={page.isPending}
+          loading={page.isPending || start.isPending}
           quickFilterText={quick}
           columnDefs={columns}
           defaultColDef={{ sortable: true, resizable: true, filter: true }}

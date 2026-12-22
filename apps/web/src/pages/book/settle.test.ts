@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookChoices, BookFinding, BookReading } from '@pb/contracts';
 import { bookReading } from '@pb/contracts';
-import { askedBy, ownProblems } from './book.js';
+import { askedBy, ownProblems, withMisreadColumns } from './book.js';
 import { sayColumn, sayFact, sayName, sayScale, saySheetKind, saySheetUsed } from './choices.js';
 import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
 import { standInBook, STAND_IN_FILES } from './test-api.js';
@@ -116,6 +116,55 @@ const asking = (field: string, finding: Partial<BookFinding>): BookReading => ({
   ),
 });
 
+describe('a column that was read as what it is not', () => {
+  // Dates taken for money: the reading refuses every cell, and nothing in the file is wrong.
+  const choices: BookChoices = {
+    sheets: [{ sheet: 'Holdings', use: true, columns: { G: 'paidIn' } }],
+  };
+  const raw = bookReading.parse(
+    book.answer('POST', '/api/v1/book/readings', {
+      fileName: STAND_IN_FILES.holdings,
+      contentBase64: 'AAAA',
+      choices,
+    })?.body,
+  );
+
+  it('is asked about once, and its rows wait for that', () => {
+    expect(rowsWithProblems(raw)).toBe(42);
+    const reading = withMisreadColumns(raw);
+    expect(askedBy(reading)[0]).toEqual({
+      is: 'need',
+      key: 'column|Holdings|G',
+      sheet: 'Holdings',
+      field: 'paidIn',
+      label: 'Paid in to date',
+      column: 'G',
+      reason:
+        'Column G, "Invested on", is read as paid in to date, and 42 of its cells do not fit: "2020-01-15" is not a number.',
+    });
+    expect(rowsWithProblems(reading)).toBe(0);
+  });
+
+  it('is settled by what the column holds, once the reading agrees', () => {
+    const reading = withMisreadColumns(raw);
+    const asks = askedBy(reading);
+    const answered = (settled: boolean): boolean | undefined =>
+      questionsNow(asks, choices, reading, settled)[0]?.answered;
+    expect(answered(false)).toBe(true);
+    expect(answered(true)).toBe(false);
+  });
+
+  it('is not asked about when most of its cells fit, or when one does not', () => {
+    const [bad, other] = raw.rows;
+    if (bad === undefined || other === undefined) throw new Error('the file has rows');
+    const good = { ...bad, values: { ...bad.values, paidIn: '5000000.00' }, findings: [] };
+    expect(withMisreadColumns({ ...raw, rows: [bad] }).sheets).toEqual(raw.sheets);
+    expect(withMisreadColumns({ ...raw, rows: [bad, other, good, good] }).sheets).toEqual(
+      raw.sheets,
+    );
+  });
+});
+
 describe('what a file asks about how it is written', () => {
   it('is asked once over the rows, and no row counts as wrong for it', () => {
     const reading = asking('dateOrder', {});
@@ -133,6 +182,88 @@ describe('what a file asks about how it is written', () => {
     expect(state({})).toBe(false);
     expect(state(sayScale({}, sheet('Cash flows 2026'), '1000'))).toBe(true);
     expect(rowsWithProblems(reading)).toBe(1);
+  });
+});
+
+describe('a word that no list has', () => {
+  const wordsOf = (choices: BookChoices = {}): BookReading =>
+    bookReading.parse(
+      book.answer('POST', '/api/v1/book/readings', {
+        fileName: STAND_IN_FILES.words,
+        contentBase64: 'AAAA',
+        choices,
+      })?.body,
+    );
+
+  it('is asked about once for the whole file, and holds no row as wrong', () => {
+    const reading = wordsOf();
+    expect(askedBy(reading).map((item) => item.key)).toEqual([
+      'need|Companies|sector:fintech',
+      'need|Companies|sector:energy',
+      'need|Payments|flow_type:wire',
+    ]);
+    // The two payments wait for what a wire is; correcting them in the file is not asked as well.
+    expect(reading.counts.problem).toBe(2);
+    expect(rowsWithProblems(reading)).toBe(0);
+    expect(problemReasons(reading)).toEqual([]);
+  });
+
+  it('holds a row for the word when another sheet has the question', () => {
+    const reading = wordsOf();
+    const asks = reading.sheets.flatMap((one) => (one.name === 'Payments' ? one.needs : []));
+    const elsewhere: BookReading = {
+      ...reading,
+      sheets: reading.sheets.map((one) =>
+        one.name === 'Payments'
+          ? { ...one, needs: [] }
+          : { ...one, needs: [...one.needs, ...asks] },
+      ),
+    };
+    expect(rowsWithProblems(elsewhere)).toBe(0);
+  });
+
+  it('does not stand for a cell that is empty', () => {
+    const reading = wordsOf();
+    const empty: BookFinding = {
+      code: 'type_missing',
+      severity: 'error',
+      message: 'The type is missing.',
+      field: 'flowType',
+      cell: null,
+    };
+    const rows = reading.rows.map((row) =>
+      row.sheet === 'Payments' && row.row === 2
+        ? { ...row, effect: 'problem' as const, findings: [empty] }
+        : row.sheet === 'Payments' && row.row === 3
+          ? { ...row, findings: [...row.findings, { ...empty, cell: 'D3' }] }
+          : row,
+    );
+    // Row 3 lacks its type because of the word; row 2 has none to ask about.
+    expect(problemReasons({ ...reading, rows })).toEqual([
+      expect.objectContaining({ rows: 1, words: 'The type is missing.' }),
+    ]);
+  });
+
+  it('is settled by a value of the list, or by leaving it empty', () => {
+    const choices = sayFact(
+      sayFact(
+        {},
+        { name: 'Companies', use: true, columns: [] },
+        'sector:fintech',
+        'sector.software',
+      ),
+      { name: 'Companies', use: true, columns: [] },
+      'sector:energy',
+      'none',
+    );
+    const reading = wordsOf(choices);
+    const sectors = reading.rows.flatMap((row) =>
+      row.kind === 'company' ? [row.values.sector] : [],
+    );
+    expect(sectors).toEqual(['sector.software', 'sector.industrials', 'sector.software', null]);
+    expect(
+      questionsNow(askedBy(wordsOf()), choices, reading, true).map(({ answered }) => answered),
+    ).toEqual([true, true, false]);
   });
 });
 
@@ -189,13 +320,43 @@ describe('why rows cannot be added', () => {
       })?.body,
     );
     expect(problemReasons(flows)).toEqual([
-      { rows: 1, words: '"2026-13-02" is not a date.' },
-      { rows: 1, words: '"see note" is not a number.' },
+      { rows: 1, words: '"2026-13-02" is not a date.', help: 'file' },
+      { rows: 1, words: '"see note" is not a number.', help: 'file' },
     ]);
     // The same thing on many rows is one reason, in the words of the first.
     const [bad] = flows.rows.filter((row) => row.effect === 'problem');
     if (bad === undefined) throw new Error('a row of the file cannot be read');
     const many = { ...flows, rows: [bad, { ...bad, row: 300 }, { ...bad, row: 301 }] };
-    expect(problemReasons(many)).toEqual([{ rows: 3, words: '"2026-13-02" is not a date.' }]);
+    expect(problemReasons(many)).toEqual([
+      { rows: 3, words: '"2026-13-02" is not a date.', help: 'file' },
+    ]);
+  });
+
+  it('tells a record that is missing from a cell to correct', () => {
+    const statement = bookReading.parse(
+      book.answer('POST', '/api/v1/book/readings', {
+        fileName: STAND_IN_FILES.doubtful,
+        contentBase64: 'AAAA',
+        choices: {
+          sheets: [{ sheet: 'statement-to-check', use: true, fixed: { asPrinted: 'yes' } }],
+        },
+      })?.body,
+    );
+    expect(problemReasons(statement)).toEqual([
+      { rows: 1, words: expect.stringMatching(/^No commitment to /), help: 'record' },
+    ]);
+    // Another currency is no mistake of the file: there is nothing to correct and nothing to add.
+    const [row] = statement.rows;
+    if (row === undefined) throw new Error('the paper is a record');
+    const inEuro: BookFinding = {
+      code: 'currency',
+      severity: 'error',
+      message: 'This is in EUR. The book holds USD only for now.',
+      field: 'currency',
+      cell: null,
+    };
+    expect(problemReasons({ ...statement, rows: [{ ...row, findings: [inEuro] }] })).toEqual([
+      { rows: 1, words: inEuro.message, help: 'nothing' },
+    ]);
   });
 });

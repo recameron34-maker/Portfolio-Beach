@@ -25,6 +25,7 @@ import {
 import { formatDate, formatMoneyM, joinList, labelOf, MISSING, plural } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { COMMITMENT_RETURNS, CommitmentFigures, CommitmentHeads } from './commitment-figures.js';
 import { distinctNames, unfundedCaveats, unfundedChart } from './notices.js';
@@ -230,7 +231,7 @@ export function CommitmentsPage(): ReactNode {
     return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
   };
   const left = countOutside(list.items);
-  return (
+  const header = (
     <>
       <PageHeader
         title="Commitments and unfunded"
@@ -241,6 +242,24 @@ export function CommitmentsPage(): ReactNode {
       />
       <TabNav label="Capital activity" items={CAPITAL_TABS} />
       <RecordResult log={log} />
+    </>
+  );
+  if (all === 0)
+    return (
+      <>
+        {header}
+        <Card testId="commitments-card">
+          <EmptyState
+            title="No commitments to show"
+            detail="No commitment to a sponsor fund that you may see is on record."
+          />
+          <AddFilesLine />
+        </Card>
+      </>
+    );
+  return (
+    <>
+      {header}
       <div ref={balanceTiles} className="pb-tiles" data-testid="commitment-tiles">
         <StatTile
           label="Committed"

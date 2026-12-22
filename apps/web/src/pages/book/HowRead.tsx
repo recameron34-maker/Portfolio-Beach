@@ -2,13 +2,24 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
 import { bookScale } from '@pb/contracts';
-import type { BookChoices, BookKind, BookReading, BookSheet } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField, bookFieldsOf } from '@pb/validation';
+import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
+import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, SectionHeader, TableWrap } from '../../components/ui.js';
 import { answersTo } from './answers.js';
-import { columnFindings, count, lowerFirst, rowsText, SCALE_WORDS, sheetFindings } from './book.js';
-import { sayColumn, sayFact, sayHeaderRow, sayScale } from './choices.js';
+import {
+  columnFindings,
+  count,
+  isPaper,
+  isUnknown,
+  lowerFirst,
+  paperWord,
+  rowsText,
+  SCALE_WORDS,
+  sheetFindings,
+} from './book.js';
+import { sayFact, sayHeaderRow, sayScale } from './choices.js';
+import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
 import { asTyped, readTyped } from './form-values.js';
 import { say } from './held-files.js';
@@ -128,59 +139,27 @@ function FactChoice({
   );
 }
 
-/** What one column holds: its field, or that it is left out. */
-function ColumnChoice({
+function ColumnsTable({
   sheet,
-  kind,
-  column,
+  paper,
   onSay,
 }: {
   sheet: BookSheet;
-  kind: BookKind;
-  column: BookSheet['columns'][number];
+  paper: boolean;
   onSay: Say;
 }): ReactNode {
-  const heading = column.heading.trim();
-  const fields = bookFieldsOf(kind);
-  const now = column.field === null ? undefined : bookField(kind, column.field);
-  return (
-    <Dropdown
-      size="small"
-      aria-label={`What column ${column.letter}${heading === '' ? '' : `, ${heading},`} holds`}
-      value={now?.label ?? 'Left out'}
-      selectedOptions={[column.field ?? '']}
-      onOptionSelect={(_e, data) => {
-        const field = data.optionValue === '' ? null : (data.optionValue ?? null);
-        if (field !== column.field) onSay((c) => sayColumn(c, sheet, column.letter, field));
-      }}
-    >
-      <Option value="" text="Left out">
-        Left out
-      </Option>
-      {fields.map((field) => {
-        const holder = sheet.columns.find((one) => one.field === field.key);
-        const elsewhere = holder !== undefined && holder.letter !== column.letter;
-        return (
-          <Option key={field.key} value={field.key} text={field.label}>
-            {elsewhere ? `${field.label} (now column ${holder.letter})` : field.label}
-          </Option>
-        );
-      })}
-    </Dropdown>
-  );
-}
-
-function ColumnsTable({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): ReactNode {
   const { kind } = sheet;
-  const label = `Columns of ${sheet.name}`;
+  const label = `${paper ? 'Figures' : 'Columns'} of ${sheet.name}`;
   return (
     <TableWrap label={label}>
       <table className="pb-table pb-book-columns" aria-label={label}>
         <thead>
           <tr>
-            <th scope="col">Column</th>
-            {kind === null || !sheet.use ? null : <th scope="col">Holds</th>}
-            <th scope="col">In the file</th>
+            <th scope="col">{paper ? 'Figure' : 'Column'}</th>
+            {kind === null || !sheet.use ? null : (
+              <th scope="col">{paper ? 'Goes to' : 'Holds'}</th>
+            )}
+            <th scope="col">{paper ? 'On the paper' : 'In the file'}</th>
           </tr>
         </thead>
         <tbody>
@@ -194,7 +173,7 @@ function ColumnsTable({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): React
             return (
               <tr key={column.letter}>
                 <td>
-                  <span className="pb-key">{column.letter}</span>{' '}
+                  {paper ? null : <span className="pb-key">{column.letter}</span>}{' '}
                   {column.heading.trim() === '' ? (
                     <span className="pb-meta">No heading</span>
                   ) : (
@@ -203,7 +182,13 @@ function ColumnsTable({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): React
                 </td>
                 {kind === null || !sheet.use ? null : (
                   <td className="pb-book-holds">
-                    <ColumnChoice sheet={sheet} kind={kind} column={column} onSay={onSay} />
+                    <ColumnChoice
+                      sheet={sheet}
+                      kind={kind}
+                      column={column}
+                      paper={paper}
+                      onSay={onSay}
+                    />
                     {said.map((finding, at) => (
                       <span key={at} className="pb-cell-sub">
                         {column.field !== null && finding.severity !== 'note' ? (
@@ -236,22 +221,29 @@ function ColumnsTable({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): React
 }
 
 /** What a sheet was read as, in the line that folds it: "Read as holdings, 42 rows, headings in row 4". */
-function sheetLine(sheet: BookSheet): string {
+function sheetLine(sheet: BookSheet, paper: boolean): string {
   if (!sheet.use || sheet.kind === null) return 'Left out';
+  if (paper) {
+    const rows = sheet.rowCount === 1 ? '' : `, ${rowsText(sheet.rowCount)}`;
+    return `Read as a ${lowerFirst(paperWord(sheet.kind))}${rows}`;
+  }
   const row = sheet.headerRow === null ? '' : `, headings in row ${count(sheet.headerRow)}`;
   return `Read as ${lowerFirst(BOOK_KIND_SPECS[sheet.kind].plural)}, ${rowsText(sheet.rowCount)}${row}`;
 }
 
 function SheetRead({
   sheet,
+  paper,
   choices,
   onSay,
 }: {
   sheet: BookSheet;
+  paper: boolean;
   choices: BookChoices;
   onSay: Say;
 }): ReactNode {
-  const said = sheetFindings(sheet);
+  // What a paper could not be told for is said where it is asked, under "To settle".
+  const said = paper && isUnknown(sheet) ? [] : sheetFindings(sheet);
   const pointed = said.some((finding) => finding.severity !== 'note');
   const check = sheet.confidence !== 'sure' || pointed;
   // Folded away when there is nothing to check. Once open it stays, so an answer never folds it.
@@ -273,7 +265,7 @@ function SheetRead({
     >
       <summary>
         <span className="pb-book-sheet-name">{sheet.name}</span>
-        <span className="pb-meta">{sheetLine(sheet)}</span>
+        <span className="pb-meta">{sheetLine(sheet, paper)}</span>
         {check ? <Badge tone="watch">Check this</Badge> : null}
       </summary>
       {open ? (
@@ -285,15 +277,16 @@ function SheetRead({
           ))}
           {sheet.confidence === 'likely' && !pointed ? (
             <p className="pb-book-said pb-meta">
-              This is the likeliest reading of its headings. See that each column holds what it
-              says.
+              {paper
+                ? 'This is the likeliest reading of its words. See that each figure goes where it should.'
+                : 'This is the likeliest reading of its headings. See that each column holds what it says.'}
             </p>
           ) : null}
           <div className="pb-form-grid">
-            <KindChoice sheet={sheet} choices={choices} onSay={onSay} />
+            <KindChoice sheet={sheet} paper={paper} choices={choices} onSay={onSay} />
             {sheet.use ? (
               <>
-                <HeaderRowChoice sheet={sheet} onSay={onSay} />
+                {paper ? null : <HeaderRowChoice sheet={sheet} onSay={onSay} />}
                 {hasMoney ? <ScaleChoice sheet={sheet} onSay={onSay} /> : null}
                 {facts.map((fact) => (
                   <FactChoice key={fact.field} sheet={sheet} fact={fact} onSay={onSay} />
@@ -301,7 +294,9 @@ function SheetRead({
               </>
             ) : null}
           </div>
-          {sheet.columns.length === 0 ? null : <ColumnsTable sheet={sheet} onSay={onSay} />}
+          {sheet.columns.length === 0 ? null : (
+            <ColumnsTable sheet={sheet} paper={paper} onSay={onSay} />
+          )}
         </div>
       ) : null}
     </details>
@@ -317,11 +312,18 @@ export function HowReadSection({
   reading: BookReading;
 }): ReactNode {
   const onSay: Say = (next) => say(file.key, next);
+  const paper = isPaper(reading);
   return (
     <Card testId="how-read">
       <SectionHeader>How it was read</SectionHeader>
       {reading.sheets.map((sheet) => (
-        <SheetRead key={sheet.name} sheet={sheet} choices={file.choices} onSay={onSay} />
+        <SheetRead
+          key={sheet.name}
+          sheet={sheet}
+          paper={paper}
+          choices={file.choices}
+          onSay={onSay}
+        />
       ))}
     </Card>
   );

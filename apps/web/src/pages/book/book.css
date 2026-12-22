@@ -395,6 +395,9 @@
   padding: var(--pb-space-3) var(--pb-space-5);
   border-top: 1px solid var(--pb-hairline);
 }
+.fui-DrawerFooter.pb-book-panel-foot:empty {
+  display: none;
+}
 .pb-book-panel-refusal > .pb-notice,
 .pb-book-panel-foot > .pb-meta {
   margin: 0;
@@ -432,6 +435,16 @@
   width: 24%;
   font-size: var(--pb-text-sm);
   color: var(--pb-muted-strong);
+}
+/* The words a figure of a paper was read from take the room a cell's name does not need. */
+.pb-book-values.is-paper th[scope='row'] {
+  width: 28%;
+}
+.pb-book-values.is-paper .pb-book-values-cell {
+  width: 42%;
+}
+.pb-book-only {
+  margin: 0 0 var(--pb-space-2);
 }
 
 @media (max-width: 1080px) {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
-import type { BookChoices, BookSheet } from '@pb/contracts';
+import type { BookChoices, BookRow, BookSheet } from '@pb/contracts';
 import { D } from '@pb/calc';
 import { bookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, Subhead } from '../../components/ui.js';
@@ -11,6 +11,8 @@ import {
   count,
   isApart,
   isSheetLeftOut,
+  isUnknown,
+  isUnplaced,
   lowerFirst,
   rowsNamed,
   sentence,
@@ -115,6 +117,20 @@ function skippedTogether(
   return lines;
 }
 
+/** What a paper says besides: figures the book has no field for, and lines left for a person. */
+function leftOnPaper(sheet: BookSheet, rows: readonly BookRow[], named: boolean): Left[] {
+  const own = rows.filter((row) => row.sheet === sheet.name).flatMap((row) => row.findings);
+  const where = (what: string): string => (named ? sheet.name : what);
+  return [
+    ...[...sheet.findings, ...own]
+      .filter(isUnplaced)
+      .map(({ message }) => ({ where: where('Other figures'), why: message })),
+    ...sheet.findings
+      .filter(({ code }) => code === 'paper_note')
+      .map(({ message }) => ({ where: where('On the paper'), why: message })),
+  ].map((left, at) => ({ key: `paper|${sheet.name}|${at}`, ...left }));
+}
+
 /**
  * Everything of a file that is not read, with the reason: whole sheets, columns, rows. Then each
  * total the file states, against the rows it covers. A person who compares the page with the file
@@ -122,10 +138,15 @@ function skippedTogether(
  */
 export function LeftOutSection({
   sheets,
+  rows,
+  paper,
   choices,
   onSay,
 }: {
   sheets: readonly BookSheet[];
+  rows: readonly BookRow[];
+  /** The file is a PDF: what is left of it is said by its reader and not column by column. */
+  paper: boolean;
   choices: BookChoices;
   /** Set where what was left out can still be read. */
   onSay?: ((next: (choices: BookChoices) => BookChoices) => void) | undefined;
@@ -142,13 +163,16 @@ export function LeftOutSection({
         where: sheet.name,
         why: isSheetLeftOut(choices, sheet.name)
           ? 'You left it out.'
-          : sheet.findings.length === 0
-            ? 'It was left out.'
-            : sheetFindings(sheet)
-                .map((finding) => finding.message)
-                .join(' '),
+          : paper && isUnknown(sheet)
+            ? 'It waits until you say what it is.'
+            : sheet.findings.length === 0
+              ? 'It was left out.'
+              : sheetFindings(sheet)
+                  .map((finding) => finding.message)
+                  .join(' '),
       })),
-    ...read.flatMap((sheet) =>
+    ...(paper ? read : []).flatMap((sheet) => leftOnPaper(sheet, rows, named)),
+    ...(paper ? [] : read).flatMap((sheet) =>
       sheet.columns
         .filter((column) => column.field === null && column.samples.length > 0)
         .map((column) => ({
@@ -208,7 +232,13 @@ export function LeftOutSection({
     <Card testId="left-out" id="left-out">
       <SectionHeader>Left out</SectionHeader>
       {left.length === 0 ? (
-        <EmptyLine title="Nothing: everything in the file was read" />
+        <EmptyLine
+          title={
+            paper
+              ? 'Nothing: every figure found on it has its place'
+              : 'Nothing: everything in the file was read'
+          }
+        />
       ) : (
         <LongList
           label="Left out"

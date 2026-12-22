@@ -43,6 +43,7 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   COMMITMENT_RETURNS,
@@ -138,6 +139,7 @@ function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
           detail="Vehicles appear here once operations sets them up."
           testId="vehicles-empty"
         />
+        <AddFilesLine />
       </Card>
     );
   }
@@ -330,15 +332,18 @@ function ScheduleCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
         Schedule of investments
       </SectionHeader>
       {count === 0 ? (
-        <EmptyState
-          title="No positions in this vehicle"
-          detail={
-            vehicle.fundCommitments.length > 0
-              ? 'This vehicle holds commitments to sponsor funds rather than positions, so there are no pooled figures or NAV trend; the commitments are listed below.'
-              : 'Positions, pooled figures and the NAV trend appear here once the vehicle invests.'
-          }
-          testId="vehicle-positions-empty"
-        />
+        <>
+          <EmptyState
+            title="No positions in this vehicle"
+            detail={
+              vehicle.fundCommitments.length > 0
+                ? 'This vehicle holds commitments to sponsor funds rather than positions, so there are no pooled figures or NAV trend; the commitments are listed below.'
+                : 'Positions, pooled figures and the NAV trend appear here once the vehicle invests.'
+            }
+            testId="vehicle-positions-empty"
+          />
+          {vehicle.fundCommitments.length > 0 ? null : <AddFilesLine />}
+        </>
       ) : (
         <ScheduleTable positions={vehicle.positions} metrics={vehicle.metrics} />
       )}

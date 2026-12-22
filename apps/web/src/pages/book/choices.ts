@@ -7,6 +7,7 @@ import type {
   BookSheetChoice,
 } from '@pb/contracts';
 import { bookField } from '@pb/validation';
+import { answersTo, listAsked } from './answers.js';
 
 /*
  * What a person says about a file, added to what they said before. Every function gives a new
@@ -33,12 +34,18 @@ export const saySheetUsed = (choices: BookChoices, sheet: SheetNow, use: boolean
 
 /**
  * What the rows of a sheet are. What was said about its columns was said of another kind, whose
- * fields are not this one's, so it goes; a fact that holds for both kinds stays.
+ * fields are not this one's, so it goes; a fact that holds for both kinds stays, and so does how
+ * the sheet is written and what its words mean.
  */
 export const saySheetKind = (choices: BookChoices, sheet: SheetNow, kind: BookKind): BookChoices =>
   withSheet(choices, sheet, (said) => {
     const { columns: _columns, fixed, ...rest } = said;
-    const kept = Object.entries(fixed ?? {}).filter(([key]) => bookField(kind, key) !== undefined);
+    const kept = Object.entries(fixed ?? {}).filter(
+      ([key]) =>
+        bookField(kind, key) !== undefined ||
+        answersTo(key) !== undefined ||
+        listAsked(key) !== null,
+    );
     return {
       ...rest,
       use: true,
@@ -55,17 +62,19 @@ export const sayScale = (choices: BookChoices, sheet: SheetNow, scale: BookScale
 
 /**
  * The field a column holds, or null to leave the column out. One field has one column: the column
- * that held the field until now is left out, and the page shows both changes.
+ * that held the field until now is left out, and the page shows both changes. Only `together`
+ * leaves it, for figures of a paper that are added up.
  */
 export const sayColumn = (
   choices: BookChoices,
   sheet: SheetNow,
   letter: string,
   field: string | null,
+  together = false,
 ): BookChoices =>
   withSheet(choices, sheet, (said) => {
     const before =
-      field === null
+      field === null || together
         ? undefined
         : sheet.columns.find((column) => column.field === field && column.letter !== letter);
     return {
@@ -125,6 +134,10 @@ export const saidColumn = (choices: BookChoices, sheet: string, field: string): 
   Object.entries(choices.sheets?.find((one) => one.sheet === sheet)?.columns ?? {}).find(
     ([, held]) => held === field,
   )?.[0] ?? null;
+
+/** Whether the person said what a column holds, be it nothing. */
+export const isColumnSaid = (choices: BookChoices, sheet: string, letter: string): boolean =>
+  Object.hasOwn(choices.sheets?.find((one) => one.sheet === sheet)?.columns ?? {}, letter);
 
 /** The kind of record the person said the rows of a sheet are. */
 export const saidKind = (choices: BookChoices, sheet: string): BookKind | null =>

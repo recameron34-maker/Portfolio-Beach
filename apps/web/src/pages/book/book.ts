@@ -30,7 +30,7 @@ import {
   MISSING,
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
-import { answersTo } from './answers.js';
+import { answersTo, listAsked } from './answers.js';
 
 /*
  * What the pages of the team's own files and records say, worked out from the answers of the API
@@ -112,6 +112,28 @@ const FILE_WORDS: Partial<Record<BookKind, string>> = {
 
 export const fileWord = (kind: BookKind): string =>
   FILE_WORDS[kind] ?? BOOK_KIND_SPECS[kind].plural;
+
+/**
+ * A PDF. Its figures are read one by one from the words they stand in, so a paper has no headings,
+ * no column letters and no cells to speak of.
+ */
+export const isPaper = ({ fileName }: Pick<BookReading, 'fileName'>): boolean =>
+  /\.pdf$/i.test(fileName);
+
+/** What a paper can be, one and several, in the words such a document goes by. */
+const PAPER_WORDS: Partial<Record<BookKind, readonly [string, string]>> = {
+  statement: ['Capital account statement', 'capital account statements'],
+  notice: ['Capital call or distribution notice', 'capital call or distribution notices'],
+  quarter: ['Quarterly report of a company', 'quarterly reports of companies'],
+  fund_holding: ['Quarterly report of a fund', 'quarterly reports of funds'],
+};
+
+/** The kinds a PDF is read as. */
+export const PAPER_KINDS: readonly BookKind[] = BOOK_KIND_ORDER.filter(
+  (kind) => PAPER_WORDS[kind] !== undefined,
+);
+export const paperWord = (kind: BookKind): string =>
+  PAPER_WORDS[kind]?.[0] ?? BOOK_KIND_SPECS[kind].label;
 
 /** The records a row can name, one and several. */
 const PARTY_WORDS: Readonly<Record<BookParty, readonly [string, string]>> = {
@@ -208,6 +230,23 @@ export function whatItIs(sheets: readonly BookSheet[]): string {
     : joinList([...named.slice(0, 2), `${named.length - 2} more kinds`]);
 }
 
+/** "Capital account statement", or "2 capital account statements": what the papers of a PDF are. */
+function whatPapersAre(sheets: readonly BookSheet[]): string {
+  const kinds = kindsIn(sheets);
+  const papersOf = (kind: BookKind): number =>
+    sheets.filter((sheet) => sheet.use && sheet.kind === kind && sheet.rowCount > 0).length;
+  const [only, ...more] = kinds;
+  if (only === undefined) return 'Nothing to add';
+  if (more.length === 0 && papersOf(only) === 1) return paperWord(only);
+  return joinList(
+    kinds.map((kind) => {
+      const n = papersOf(kind);
+      const many = PAPER_WORDS[kind]?.[1] ?? BOOK_KIND_SPECS[kind].plural;
+      return `${count(n)} ${lowerFirst(n === 1 ? paperWord(kind) : many)}`;
+    }),
+  );
+}
+
 /** Why a file gave no row at all, when the reading says so: the page's own sentence then. */
 export const whyNoRows = (
   reading: Pick<BookReading, 'rows' | 'findings'>,
@@ -216,24 +255,40 @@ export const whyNoRows = (
     ? undefined
     : reading.findings.find((finding) => finding.severity === 'error');
 
-/** "Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle." */
-export function readingSentence(
-  reading: Pick<BookReading, 'sheets' | 'rows' | 'counts' | 'findings'>,
+/** "Holdings schedule, 42 rows", or "Capital account statement": what a file is and what it holds. */
+export function whatAndHowMany(
+  file: Pick<BookReading, 'fileName' | 'sheets'> & { rows: readonly unknown[] },
 ): string {
-  if (reading.rows.length === 0) {
+  const { sheets, rows } = file;
+  if (!isPaper(file)) return `${whatItIs(sheets)}, ${rowsText(rows.length)}`;
+  const papers = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0).length;
+  // A paper is one record, unless it lists several: its rows are said only then.
+  const many = rows.length === papers ? '' : `, ${rowsText(rows.length)}`;
+  return `${whatPapersAre(sheets)}${many}`;
+}
+
+/** "Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.", "Capital account statement: 1 new." */
+export function readingSentence(
+  reading: Pick<BookReading, 'fileName' | 'sheets' | 'rows' | 'counts' | 'findings'>,
+): string {
+  const { sheets, counts } = reading;
+  const n = reading.rows.length;
+  if (n === 0) {
     const why = whyNoRows(reading);
+    const unknown = sheets.find(isUnknown);
     // A sheet that waits for its answer gives rows yet; a file with too many of them does not.
-    return why?.code !== 'too_many_rows' && reading.sheets.some(isUnknown)
-      ? 'Say what its rows are, and they are read.'
-      : (why?.message ?? 'No row of this file could be read as a record.');
+    if (why?.code !== 'too_many_rows' && unknown !== undefined)
+      return (
+        (isPaper(reading) ? unknown.findings[0]?.message : undefined) ??
+        'Say what its rows are, and they are read.'
+      );
+    return why?.message ?? 'No row of this file could be read as a record.';
   }
-  const { counts } = reading;
-  const rows = rowsText(reading.rows.length);
-  if (counts.unchanged === reading.rows.length)
-    return `${whatItIs(reading.sheets)}, ${rows}: ${
-      reading.rows.length === 1 ? 'it is' : 'all of them are'
-    } on record already.`;
-  return `${whatItIs(reading.sheets)}, ${rows}: ${countsWords(counts)}.`;
+  const said =
+    counts.unchanged === n
+      ? `${n === 1 ? 'it is' : 'all of them are'} on record already`
+      : countsWords(counts);
+  return `${whatAndHowMany(reading)}: ${said}.`;
 }
 
 /** How many more rows are in the book after a command than before it: told by the answer, not the request. */
@@ -462,6 +517,24 @@ export function cellOf(
   return column === undefined ? null : `${column.letter}${row.row}`;
 }
 
+/** The words of a paper a value was read from, or null for one that stands in no figure. */
+export function wordsOnPaper(sheet: BookSheet | undefined, field: string): string | null {
+  const figures = sheet?.columns.filter((column) => column.field === field) ?? [];
+  if (figures.length === 0) return null;
+  // Two figures of one field are added up: a person checks the sum against both.
+  return figures.map(({ heading, samples }) => samples[0] ?? heading.trim()).join('; ');
+}
+
+/** What a paper gives besides, which the book has no field for, in the reader's own words. */
+export const isUnplaced = ({ code }: Pick<BookFinding, 'code'>): boolean => code === 'no_field';
+
+/**
+ * Whether a second figure of a paper with this field is added to the first. The lines of a period
+ * are, such as two of fees; a balance is one figure, and a second takes its place.
+ */
+export const addsUp = (paper: boolean, field: string | null): boolean =>
+  paper && field?.endsWith('InPeriod') === true;
+
 /** Where a value that has no cell of its own came from: "The title in A2". */
 export function fixedFrom(sheet: BookSheet | undefined, field: string): string | null {
   const from = sheet?.fixed.find((fact) => fact.field === field)?.from;
@@ -538,6 +611,57 @@ export interface NeedItem {
   field: string;
   label: string;
   reason: string;
+  /** Set when the question is what this column holds, and not what the sheet does not say. */
+  column?: string;
+}
+
+/** What a sheet needs of the person: what the reading asks, and what these pages ask of a column. */
+type SheetNeed = BookSheet['needs'][number] & Pick<NeedItem, 'column'>;
+
+/** A cell the reading names, by its column: "F12". The page of a paper is no cell. */
+const letterOf = (cell: string | null): string | undefined => /^([A-Z]+)\d+$/.exec(cell ?? '')?.[1];
+
+/** From this many cells on that do not fit, a column is asked about; fewer are corrected one by one. */
+const MISREAD_FROM = 2;
+
+/**
+ * Adds a question to a sheet for each column that was read as something most of its cells are not.
+ * The heading was misread then, and correcting two hundred rows in the file would mend nothing:
+ * one answer does, and the rows wait for it as they wait for any other fact.
+ */
+export function withMisreadColumns(reading: BookReading): BookReading {
+  const misfits = new Map<string, { first: string; cells: Set<string> }>();
+  const keyOf = (sheet: string, letter: string): string => `${letter}|${sheet}`;
+  for (const { sheet, findings } of reading.rows)
+    for (const { severity, field, cell, message } of findings) {
+      const letter = letterOf(cell);
+      if (severity !== 'error' || field === null || cell === null || letter === undefined) continue;
+      const known = misfits.get(keyOf(sheet, letter)) ?? { first: message, cells: new Set() };
+      known.cells.add(cell);
+      misfits.set(keyOf(sheet, letter), known);
+    }
+  if (misfits.size === 0) return reading;
+  const asks = (sheet: BookSheet): SheetNeed[] =>
+    sheet.columns.flatMap(({ letter, field, heading }): SheetNeed[] => {
+      const misfit = misfits.get(keyOf(sheet.name, letter));
+      if (misfit === undefined || field === null || misfit.cells.size < MISREAD_FROM) return [];
+      const fits = reading.rows.filter(
+        (row) => row.sheet === sheet.name && (row.values[field] ?? null) !== null,
+      ).length;
+      if (fits >= misfit.cells.size || sheet.needs.some((need) => need.field === field)) return [];
+      const label =
+        (sheet.kind === null ? undefined : bookField(sheet.kind, field)?.label) ?? field;
+      const named = heading.trim() === '' ? '' : `, "${heading.trim()}",`;
+      const reason = `Column ${letter}${named} is read as ${lowerFirst(label)}, and ${count(misfit.cells.size)} of its cells do not fit: ${sentence(misfit.first)}`;
+      return [{ field, label, column: letter, reason }];
+    });
+  return {
+    ...reading,
+    sheets: reading.sheets.map((sheet) => {
+      const more = asks(sheet);
+      return more.length === 0 ? sheet : { ...sheet, needs: [...sheet.needs, ...more] };
+    }),
+  };
 }
 
 export interface NameItem {
@@ -560,10 +684,11 @@ export interface KindItem {
 
 export type SettleItem = KindItem | NeedItem | NameItem;
 
-const isUnknown = (sheet: Pick<BookSheet, 'use' | 'confidence'>): boolean =>
+export const isUnknown = (sheet: Pick<BookSheet, 'use' | 'confidence'>): boolean =>
   !sheet.use && sheet.confidence === 'unsure';
 
-const needKey = (sheet: string, field: string): string => `need|${sheet}|${field}`;
+const needKey = (sheet: string, { field, column }: SheetNeed): string =>
+  column === undefined ? `need|${sheet}|${field}` : `column|${sheet}|${column}`;
 export const nameKey = (party: BookParty, name: string): string => `name|${party}|${name}`;
 
 /** Two new names of one file that are close to each other: their rows are added as they are, if nobody looks. */
@@ -586,12 +711,7 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
     if (isUnknown(sheet)) items.push({ is: 'kind', key: `kind|${sheet.name}`, sheet: sheet.name });
     else if (sheet.use)
       for (const need of sheet.needs)
-        items.push({
-          is: 'need',
-          key: needKey(sheet.name, need.field),
-          sheet: sheet.name,
-          ...need,
-        });
+        items.push({ is: 'need', key: needKey(sheet.name, need), sheet: sheet.name, ...need });
   for (const row of reading.rows) {
     for (const { state, party, name, candidates } of row.links)
       if (state === 'near') ask({ party, name, candidates });
@@ -615,13 +735,63 @@ const isAboutNearName = (finding: BookFinding, row: BookRow): boolean => {
   return near.some((link) => link.party === party);
 };
 
+/** Whether a finding is what a question asks: its field, or a group a row must give one of. */
+export const isAskedBy = (
+  finding: BookFinding,
+  need: Pick<BookSheet['needs'][number], 'field'>,
+  kind: BookKind,
+): boolean =>
+  need.field === finding.field ||
+  (finding.code === 'missing' &&
+    finding.field === null &&
+    (BOOK_KIND_SPECS[kind].oneOf ?? []).some((group) => group.includes(need.field)));
+
+type RowSays = Pick<BookRow, 'kind' | 'findings'>;
+
+/** A word of the row that is not in the list its field takes its values from. */
+const isUnlisted = ({ code }: Pick<BookFinding, 'code'>): boolean => code === 'unknown_term';
+
+/** Whether a finding is about a word of the row that a question asks the meaning of. */
+export function isWordAsked(
+  { field }: Pick<BookFinding, 'field'>,
+  needs: BookSheet['needs'],
+  { kind, findings }: RowSays,
+): boolean {
+  const domain = field === null ? undefined : bookField(kind, field)?.domain;
+  return (
+    domain !== undefined &&
+    needs.some((need) => listAsked(need.field) === domain) &&
+    findings.some((one) => isUnlisted(one) && one.field === field)
+  );
+}
+
 /**
- * Whether a finding is behind a question asked once over the rows: a fact its sheet needs, or how
- * the sheet writes its dates and figures, which the reading puts on every cell it holds.
+ * Whether a finding is behind a question asked once over the rows: a fact its sheet needs, what a
+ * word means, or how the sheet writes its dates and figures, which the reading puts on every cell
+ * it holds.
  */
-export const isAskedAbove = (finding: BookFinding, needs: BookSheet['needs']): boolean =>
-  needs.some((need) => need.field === finding.field) ||
+export const isAskedAbove = (
+  finding: BookFinding,
+  needs: BookSheet['needs'],
+  row: RowSays,
+): boolean =>
+  needs.some((need) => isAskedBy(finding, need, row.kind)) ||
+  isWordAsked(finding, needs, row) ||
   (finding.code === 'asked' && needs.some((need) => answersTo(need.field) !== undefined));
+
+/**
+ * What is asked that the rows of a sheet can wait for: what the sheet itself needs, and what the
+ * words of the file mean, which is asked once under the first sheet that has them.
+ */
+export function needsOver(
+  sheets: readonly BookSheet[],
+  sheet: BookSheet | undefined,
+): BookSheet['needs'] {
+  const words = sheets
+    .filter((one) => one !== sheet && one.use)
+    .flatMap((one) => one.needs.filter((need) => listAsked(need.field) !== null));
+  return [...(sheet?.needs ?? []), ...words];
+}
 
 /**
  * What holds a row for a reason of its own, a cell or a link only it has, rather than for a
@@ -629,11 +799,11 @@ export const isAskedAbove = (finding: BookFinding, needs: BookSheet['needs']): b
  */
 export function ownProblems(row: BookRow, sheets: readonly BookSheet[]): BookFinding[] {
   if (row.effect !== 'problem') return [];
-  const needs = sheetOf(sheets, row)?.needs ?? [];
+  const needs = needsOver(sheets, sheetOf(sheets, row));
   return row.findings.filter(
     (finding) =>
       finding.severity === 'error' &&
-      !isAskedAbove(finding, needs) &&
+      !isAskedAbove(finding, needs, row) &&
       !isAboutNearName(finding, row),
   );
 }
@@ -642,7 +812,7 @@ export function ownProblems(row: BookRow, sheets: readonly BookSheet[]): BookFin
 export function hasOwnProblem(row: BookRow, sheets: readonly BookSheet[]): boolean {
   if (row.effect !== 'problem') return false;
   const asked =
-    (sheetOf(sheets, row)?.needs ?? []).length > 0 ||
+    needsOver(sheets, sheetOf(sheets, row)).length > 0 ||
     row.links.some((link) => link.state === 'near');
   return ownProblems(row, sheets).length > 0 || !asked;
 }

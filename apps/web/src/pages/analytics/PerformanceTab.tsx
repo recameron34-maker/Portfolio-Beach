@@ -30,6 +30,7 @@ import { irrFlagHint } from '../../lib/labels.js';
 import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 
 /** Whose payments the flows by year do not hold: they are totals without dates, or missing. */
 function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
@@ -64,6 +65,7 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           title="No cash flows"
           detail={`Approved investment-level cash flows appear here by calendar year.${leftOut === null ? '' : ` ${leftOut}`}`}
         />
+        <AddFilesLine />
       </Card>
     );
   }

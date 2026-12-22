@@ -106,6 +106,7 @@ import {
 } from '../../components/WorkflowActions.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import './valuations.css';
 import { balanceTiles } from '../../lib/tiles.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
@@ -824,6 +825,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             title="No valuations yet"
             detail="Valuation versions appear here once operations starts a Draft for a position and period."
           />
+          <AddFilesLine />
         </Card>
       </>
     );

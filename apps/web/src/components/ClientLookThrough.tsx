@@ -131,9 +131,12 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
  */
 export function ClientLookThrough({
   note,
+  whenEmpty,
 }: {
   /** A sentence after the last client, such as how a share is worked out. */
   note?: string | undefined;
+  /** What stands under the words that there is no client to show. */
+  whenEmpty?: ReactNode;
 } = {}): ReactNode {
   const q = useQuery({ ...clientsQuery, placeholderData: keepPreviousData });
   if (q.isPending) return <PageSkeleton tiles={5} rows={3} />;
@@ -158,6 +161,7 @@ export function ClientLookThrough({
     return (
       <Card>
         <EmptyState title="No entitled clients" detail={ENTITLED} testId="clients-empty" />
+        {whenEmpty}
       </Card>
     );
   }

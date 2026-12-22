@@ -23,6 +23,8 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { POSITIONS } from '../book/nothing-on-record.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -49,10 +51,13 @@ function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: nu
 function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
   if (page.items.length === 0) {
     return (
-      <EmptyState
-        title="No realized positions"
-        detail="Positions appear here once they are marked realized with an exit date."
-      />
+      <>
+        <EmptyState
+          title="No realized positions"
+          detail="Positions appear here once they are marked realized with an exit date."
+        />
+        <AddFilesLine without={POSITIONS} />
+      </>
     );
   }
   return (

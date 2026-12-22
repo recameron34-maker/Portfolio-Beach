@@ -33,6 +33,7 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   COMMITMENT_RETURNS,
@@ -152,6 +153,7 @@ export function SponsorsPage(): ReactNode {
             detail="Sponsors appear here once operations adds them."
             testId="sponsors-empty"
           />
+          <AddFilesLine />
         </Card>
       ) : (
         <Card>
@@ -289,9 +291,12 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
         Funds
       </SectionHeader>
       {funds.length === 0 ? (
-        <EmptyLine testId="sponsor-funds-empty">
-          No funds recorded. Funds this sponsor raises appear here once operations records them.
-        </EmptyLine>
+        <>
+          <EmptyLine testId="sponsor-funds-empty">
+            No funds recorded. Funds this sponsor raises appear here once operations records them.
+          </EmptyLine>
+          <AddFilesLine />
+        </>
       ) : (
         <TableWrap label="Funds">
           <table className="pb-table" aria-label="Funds">

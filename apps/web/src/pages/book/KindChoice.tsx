@@ -1,33 +1,43 @@
 import type { ReactNode } from 'react';
 import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
-import type { BookChoices, BookSheet } from '@pb/contracts';
+import type { BookChoices, BookKind, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
-import { isBookKind, isSheetLeftOut } from './book.js';
-import { saySheetKind, saySheetUsed } from './choices.js';
+import { isBookKind, isSheetLeftOut, PAPER_KINDS, paperWord } from './book.js';
+import { saidKind, saySheetKind, saySheetUsed } from './choices.js';
 
 const LEAVE_OUT = 'leave out';
 const LEAVE_OUT_WORDS = 'Nothing to add: leave it out';
 
-/** What the rows of a sheet are, or that the sheet is left out. */
+/** What the rows of a sheet are, or what a paper is; or that it is left out. */
 export function KindChoice({
   sheet,
+  paper,
   choices,
   onSay,
 }: {
   sheet: BookSheet;
+  /** The sheet is a paper of a PDF, which is read as one of a few documents. */
+  paper: boolean;
   choices: BookChoices;
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
 }): ReactNode {
-  // The reader's best guess at a sheet it could not tell is not an answer: nothing is chosen yet.
+  // The reader's best guess at a sheet it could not tell is not an answer: until the person has
+  // given one nothing is chosen, and one that did not help stays to be seen.
   const open = !sheet.use && sheet.confidence === 'unsure' && !isSheetLeftOut(choices, sheet.name);
-  const value = open ? '' : sheet.use && sheet.kind !== null ? sheet.kind : LEAVE_OUT;
-  const words = isBookKind(value) ? BOOK_KIND_SPECS[value].plural : LEAVE_OUT_WORDS;
+  const value = open
+    ? (saidKind(choices, sheet.name) ?? '')
+    : sheet.use && sheet.kind !== null
+      ? sheet.kind
+      : LEAVE_OUT;
+  const wordsOf = (kind: BookKind): string =>
+    paper ? paperWord(kind) : BOOK_KIND_SPECS[kind].plural;
+  const words = isBookKind(value) ? wordsOf(value) : LEAVE_OUT_WORDS;
   return (
-    <FluentField label="This sheet holds">
+    <FluentField label={paper ? 'This paper is' : 'This sheet holds'}>
       <Dropdown
-        placeholder="Choose what it holds"
-        value={open ? '' : words}
-        selectedOptions={open ? [] : [value]}
+        placeholder={paper ? 'Choose what it is' : 'Choose what it holds'}
+        value={value === '' ? '' : words}
+        selectedOptions={value === '' ? [] : [value]}
         onOptionSelect={(_e, data) => {
           const chosen = data.optionValue ?? '';
           if (chosen === value) return;
@@ -36,9 +46,9 @@ export function KindChoice({
         }}
       >
         <Option value={LEAVE_OUT}>{LEAVE_OUT_WORDS}</Option>
-        {BOOK_KIND_ORDER.map((kind) => (
+        {(paper ? PAPER_KINDS : BOOK_KIND_ORDER).map((kind) => (
           <Option key={kind} value={kind}>
-            {BOOK_KIND_SPECS[kind].plural}
+            {wordsOf(kind)}
           </Option>
         ))}
       </Dropdown>

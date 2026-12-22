@@ -38,6 +38,8 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { dueLabel, humanizeState, noticeTone } from '../../lib/states.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { POSITIONS } from '../book/nothing-on-record.js';
 import { isSettled } from '../capital/notices.js';
 import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -439,6 +441,11 @@ export function WeeklyReportPage(): ReactNode {
         actions={<PrintAction />}
       />
       {tabs}
+      {r.summary.activeInvestments === 0 ? (
+        <div className="pb-no-print">
+          <AddFilesLine without={POSITIONS} />
+        </div>
+      ) : null}
       <ReportSections report={r} issued={false} />
       <IssuedReports report={r} />
     </>
@@ -571,6 +578,7 @@ export function ClientsPage(): ReactNode {
       <TabNav label="Reporting" items={REPORTING_TABS} />
       <ClientLookThrough
         note={"Shares are the vehicle's pooled figures times the client's ownership percentage."}
+        whenEmpty={<AddFilesLine without={['client']} />}
       />
     </>
   );
