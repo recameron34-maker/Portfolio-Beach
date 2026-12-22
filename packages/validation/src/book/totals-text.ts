@@ -1,13 +1,11 @@
 import { readTotal } from './control-totals.js';
-import { currencyNamed } from './currencies.js';
 import { csvGrids } from './grids.js';
-import { onlyDay } from './headings.js';
-import { isGap, numberParts } from './values.js';
+import { isGap } from './values.js';
 
 /*
  * The text of a pasted list of totals, before anybody asks which sheet it is of (totals-list.ts):
- * its lines of words and its tables, the parts of a line, the figures in a cell, and the words that
- * say no more than how to read a figure.
+ * its lines of words and its tables, and the words that say no more than how to read a figure. What
+ * a line is made of is in totals-parts.ts.
  */
 
 /** Whose figure one is: what the source says, or what the workbook was filled with. */
@@ -19,7 +17,7 @@ export const isFigure = (text: string): boolean => !SCALE.test(text) && readTota
 
 /* ---- Words that say how to read a figure ---- */
 
-const COUNTED = new Set('count counts entries lines record records row rows'.split(' '));
+const COUNTED = new Set('count counts entries items lines record records row rows'.split(' '));
 const BESIDE_COUNTED = new Set(
   'a all by data each filled for in no number of per read sheet the this total with'.split(' '),
 );
@@ -64,10 +62,13 @@ export const isWhole = (cell: string): boolean => isGap(cell) || isAll(cell);
 
 /** What stands around a name in a title or a sentence: "The Holdings sheet has", "Values as of". */
 const AROUND = new Set(
-  'a add adds an and as at by column columns come comes contain contains date dated end ended ending equal equals field for from had has have hold holds in is its of on only per show shows sheet sum sums tab the to totals up was were with worksheet'.split(
+  'a add adds an and are as at between by column columns come comes contain contains date dated end ended ending equal equals field for from had has have hold holds in is its of on only our per show shows sheet sum sums tab the there to totals up was we were with worksheet'.split(
     ' ',
   ),
 );
+/** Whether words are no more than that, and name nothing. */
+export const isAround = (words: string): boolean =>
+  !isAll(words) && words.split(/\s+/).every((word) => AROUND.has(word.toLowerCase()));
 /** How the figures under a title are parted: "Rows by type". */
 const PARTED = / (?:by|per) (?:currency|date|day|month|quarter|sheet|type|vehicle|year)$/i;
 /**
@@ -96,6 +97,17 @@ const EXPLAINS =
 /** Words, or a sign, for how two figures compare. */
 const RESULT =
   /\b(?:status|checks?|match(?:es)?|agrees?|ties?|ok|results?|delta)\b|^[\u0394\u2206]/i;
+const VERDICT = new Set(
+  'agree agrees all and as both checked checks correct each equal everything identical in it match matches matching ok same sides the these they tie tied ties to verified with'.split(
+    ' ',
+  ),
+);
+/** Whether words say no more than how two figures compare: "both match". */
+export const isVerdict = (words: string): boolean =>
+  RESULT.test(words) && words.split(' ').every((word) => VERDICT.has(word.toLowerCase()));
+/** The same before the figures: "Everything ties: Holdings 54 rows", "Result", "Check". */
+export const isVerdictOver = (words: string): boolean =>
+  isVerdict(words) || /^(?:checks?|results?)$/i.test(words);
 /** Words for a figure of some rows that is no sum of them. */
 const NO_SUM =
   /\b(?:averages?|avg|blanks?|empty|highest|largest|lowest|max(?:imum)?|means?|medians?|min(?:imum)?|smallest|unique|zero(?:e?s)?)\b/i;
@@ -118,7 +130,7 @@ const OF_SOURCE =
 const OF_WORKBOOK =
   /\b(?:in |from )?(?:the |this |your |our |my )?(?:(?:entry |filled )?workbook|template|output|filled(?: in)?|as read|actual)\b/gi;
 /** Words that say no more than whose figure it is. */
-const FILLER = /^(?:sums?|totals?|files?|data|figures?|says?|has|gives?)$/i;
+export const FILLER = /^(?:sums?|totals?|files?|data|figures?|says?|has|gives?)$/i;
 
 /** Whose figures some words speak of, in the order they name them, and the rest of the words. */
 export function sidesOf(text: string): { sides: Side[]; rest: string } {
@@ -168,6 +180,9 @@ const IS_NUMBERED = /^\s*\d{1,2}[.)]\s/;
 const IS_DASHED = /^\s*[-*+\u2013\u2022\u00b7]\s/;
 /** What a line of a list begins with: a dash, a dot or its number. */
 const BULLET = /^\s*(?:[-*+\u2013\u2022\u00b7]|\d{1,2}[.)])\s+/;
+/** The number of a name in a list: "1. Holdings", "Sheet 2: Values", "Table 3 - Cash flows". */
+const NUMBERING =
+  /^(?:\d{1,2}[.)]|(?:item|part|section|sheet|step|tab|table) \d{1,2} ?[:.)\u2013\u2014-])\s+(?=\p{L})/iu;
 /** A tick or a cross beside a figure: it says what the figures say. */
 const TICKS = /[\u2611\u26a0\u2705\u2713\u2714\u2717\u2718\u274c]|\ufe0f/g;
 /** What parts two cells of a line and no two words, nor the thousands of a number. */
@@ -185,17 +200,23 @@ function levelOf(line: string): number {
 /** Marks around a name: "Paid in" in quotes, and the brackets of a program. */
 const QUOTES = /["{}[\]\u201c-\u201e]|(?<![\p{L}\d])['\u2018]|['\u2019](?![\p{L}\d])/gu;
 
+/** A new line within a cell. */
+const BREAK = /<br ?\/?>/gi;
+
 /** A line of a page without the marks that make it bold, code or a heading. */
 const plain = (line: string): string =>
   line
+    .replace(BREAK, '; ')
     .replace(/\*\*|__|`/g, '')
     .replace(QUOTES, '')
     .replace(/\\([$*_#~-])/g, '$1')
     .replace(/_/g, ' ')
     .replace(TICKS, '')
     .replace(/^\s*#{1,6}\s+/, '')
-    .trim();
-const withoutBullet = (line: string): string => line.replace(BULLET, '').trim();
+    .trim()
+    .replace(NUMBERING, '');
+const withoutBullet = (line: string): string =>
+  line.replace(BULLET, '').trim().replace(NUMBERING, '');
 
 /** The lines of a pasted list in their order, those of one table together. */
 export function blocksOf(text: string): Block[] {
@@ -237,169 +258,4 @@ export function blocksOf(text: string): Block[] {
       blocks.push({ text: said, level: levelOf(own), isApart: before.trim() === '' });
   });
   return blocks;
-}
-
-/* ---- The parts of a line of words ---- */
-
-/** A part of a line of words, "54 rows" or "source: 412m": its figure, and the words beside that. */
-export interface Part {
-  side: Side | null;
-  words: string;
-  figure: string | null;
-  /** It stands in brackets and gives no figure, so it is about what stands before it. */
-  isAside: boolean;
-  /** What joins it to the one before: a stroke, an arrow or a bracket ("54 / 55", "54 (55)"), or less. */
-  joint: 'pair' | 'dash' | 'comma' | null;
-}
-
-const BRACKETS = /(\([^()]*\))/;
-const PART =
-  /([():;=>\u2192]|,\s|(?<=[\p{L}\d]{2})\.\s(?=\p{Lu})| {2,}|\s(?:vs\.?|versus|against)\s|\s[-/\u2013\u2014]\s)/iu;
-const jointOf = (between = ''): Part['joint'] => {
-  if (/[>/\u2192]|vs|versus|against/i.test(between)) return 'pair';
-  if (/[\u2013\u2014-]/.test(between)) return 'dash';
-  return between.startsWith(',') ? 'comma' : null;
-};
-/** An amount below zero as an accountant writes it, where a bracket would begin another part. */
-const BELOW_ZERO = /([:=]\s?\p{Sc}?)\((\d[\d.,]*)\)/gu;
-const YEAR = /^(?:19|20)\d\d$/;
-/** A day or a time, and not a number that could be a year. */
-const isDated = (text: string): boolean => onlyDay(text) !== null && !isFigure(text);
-
-/** The most words that one figure is written in: "USD 21 000 000 thousand". */
-const LONGEST_FIGURE = 6;
-
-/** The figure among some words, and the other words. */
-function figureIn(text: string): { words: string; figure: string | null } {
-  const words = text.trim().split(/\s+/);
-  const cut = (from: number, to?: number): string => words.slice(from, to).join(' ');
-  for (let at = Math.max(0, words.length - LONGEST_FIGURE); at < words.length; at += 1)
-    if (isFigure(cut(at))) return { words: cut(0, at), figure: cut(at) };
-  for (let at = Math.min(words.length - 1, LONGEST_FIGURE); at > 0; at -= 1)
-    if (isFigure(cut(0, at))) return { words: cut(at), figure: cut(0, at) };
-  // What a figure counts, or its currency, can stand behind it: "Holdings has 54 rows".
-  for (let at = 1; at < words.length; at += 1)
-    for (let to = Math.min(words.length - 1, at + LONGEST_FIGURE); to > at; to -= 1) {
-      const after = cut(to);
-      if ((isCount(after) || currencyNamed(after) !== null) && isFigure(cut(at, to)))
-        return { words: `${cut(0, at)} ${after}`, figure: cut(at, to) };
-    }
-  return { words: text, figure: null };
-}
-
-/** The pieces of some words, each with what joins it to the one before. */
-function piecesOfWords(text: string): { piece: string; joint: Part['joint'] }[] {
-  const pieces = text.split(PART);
-  return pieces.flatMap((piece, i) => {
-    if (i % 2 === 1) return [];
-    const joint = jointOf(pieces[i - 1]);
-    // "21m USD and 4m EUR" are two, "Contributions and distributions" is one.
-    const halves = piece.split(/\s(?:and|plus|&)\s/i);
-    const isTwo = halves.length > 1 && halves.every((half) => /\d/.test(half));
-    return isTwo
-      ? halves.map((half, at) => ({ piece: half, joint: at === 0 ? joint : null }))
-      : [{ piece, joint }];
-  });
-}
-
-/** The most words that a name or an amount has around it: anything longer is a sentence. */
-const MOST_WORDS = 16;
-export const isLong = (text: string): boolean =>
-  text.split(' ', MOST_WORDS + 1).length > MOST_WORDS;
-/** With its figure, whose that is and a few words more. Nothing longer is looked through for one. */
-const LONGEST_PIECE = 2 * MOST_WORDS;
-
-/** One piece taken apart. `whole` is all of its words, with its figure and whose that is. */
-function partOf(
-  piece: string,
-): (Pick<Part, 'side' | 'words' | 'figure'> & { whole: string }) | null {
-  const whole = piece
-    .trim()
-    .replace(/^[.,]\s/, '')
-    .replace(/[.,]$/, '');
-  if (whole === '') return null;
-  const isTooLong = whole.split(' ', LONGEST_PIECE + 1).length > LONGEST_PIECE;
-  if (isTooLong || isDated(whole)) return { side: null, words: whole, figure: null, whole };
-  const { sides, rest } = sidesOf(whole);
-  const { words, figure } = figureIn(rest);
-  const [side = null] = sides;
-  return { side, words: side !== null && FILLER.test(words) ? '' : words, figure, whole };
-}
-
-/** A line in columns that only spaces part has more than one gap. */
-const GAP = /\S {2,}(?=\S)/g;
-
-export function partsOf(text: string): Part[] {
-  const isInColumns = (text.match(GAP) ?? []).length > 1;
-  const parts = (isInColumns ? text : text.replace(/ {2,}/g, ' '))
-    .replace(BELOW_ZERO, '$1-$2')
-    .split(BRACKETS)
-    .flatMap((stretch) => {
-      const isInside = BRACKETS.test(stretch);
-      const own = piecesOfWords(stretch).flatMap(({ piece, joint }) => {
-        const part = partOf(piece);
-        return part === null ? [] : [{ ...part, joint: joint ?? (isInside ? 'pair' : null) }];
-      });
-      const isAside = isInside && own.every(({ figure }) => figure === null);
-      return own.map((part) => ({ ...part, isAside }));
-    });
-  const isNumber = (part: Part | undefined): boolean =>
-    (part?.figure ?? null) !== null && !YEAR.test(part?.figure ?? '');
-  return parts.map(({ whole, ...part }, i): Part => {
-    // A year is what the figure after it is of: "Contributions in 2021: 12m", "Values, 2026".
-    const { figure, words } = part;
-    if (figure === null || !YEAR.test(figure)) return part;
-    const isOfRows = isCount(words === '' ? (parts[i - 1]?.words ?? '') : words);
-    const isAlone = words === '' && !isNumber(parts[i + 1]) && parts.some(isNumber);
-    return isOfRows || isAlone ? part : { ...part, words: whole, figure: null };
-  });
-}
-
-/* ---- The figures in a cell ---- */
-
-export interface CellFigure {
-  side: Side | null;
-  given: string;
-  /** The cell says that it counts rows: "54 rows". */
-  isCount: boolean;
-  /** The currency the cell names beside it. */
-  currency: string;
-}
-
-const ONE_SLASH = /^([^/]*\d)\/(\d[^/]*)$/;
-
-/**
- * The figures in a cell of a table: one, or "54 / 55" and "54 (source: 55)" with whose each is
- * where the cell says it. A cell of words is none, and a part with words of its own is a remark.
- */
-export function figuresOf(cell: string): CellFigure[] {
-  if (isGap(cell)) return [];
-  const currencyIn = (given: string): string => numberParts(given)?.currency ?? '';
-  if (isFigure(cell))
-    return [{ side: null, given: cell, isCount: false, currency: currencyIn(cell) }];
-  const found: CellFigure[] = [];
-  let next: Side | null = null;
-  let counts = false;
-  for (const { side, words, figure } of partsOf(cell.replace(ONE_SLASH, '$1 / $2'))) {
-    const isCounted = words !== '' && isCount(words);
-    const currency = currencyNamed(words);
-    const last = found.at(-1);
-    if (figure === null) {
-      // Words before the first figure are what a line is of, and not a figure with a remark.
-      if (last === undefined && words !== '' && !isCounted) return [];
-      if (last !== undefined && currency !== null) last.currency = currency;
-      next = side ?? next;
-      counts = isCounted;
-    } else if (words === '' || isCounted) {
-      const isOfRows = isCounted || counts;
-      found.push({
-        side: side ?? next,
-        given: figure,
-        isCount: isOfRows,
-        currency: currencyIn(figure),
-      });
-      next = null;
-    } else if (last === undefined) return [];
-  }
-  return found;
 }

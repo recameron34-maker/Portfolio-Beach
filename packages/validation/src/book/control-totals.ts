@@ -348,6 +348,17 @@ export class ControlTotals {
     return [...this.sheets.values()].some((rows) => isParted(rows, cut));
   }
 
+  /** The first day and the last that the rows of a sheet are of, or null where they give none. */
+  days(sheet: string): { first: string; last: string } | null {
+    const days = (this.sheets.get(sheet) ?? []).flatMap(({ kind, values }) => {
+      const { day, date } = countedBy(kind);
+      return values[day ?? date ?? ''] ?? [];
+    });
+    days.sort();
+    const [first, last] = [days.at(0), days.at(-1)];
+    return first === undefined || last === undefined ? null : { first, last };
+  }
+
   /** One line, also one that no sheet has rows for: then it is nothing. */
   at(place: TotalPlace): TotalLine {
     return this.line(this.rowsOf(place), place);

@@ -261,6 +261,22 @@ describe('the control totals of a file', () => {
     expect(dayOf(FLOWS)).toEqual([null]);
   });
 
+  it('says from which day to which one the rows of a sheet are', () => {
+    const totals = totalsOf([HOLDINGS, VALUES, FLOWS]);
+    expect(totals.days('Holdings')).toEqual({ first: '2026-09-30', last: '2026-09-30' });
+    expect(totals.days('Values')).toEqual({ first: '2026-06-30', last: '2026-09-30' });
+    expect(totals.days('Cash flows')).toEqual({ first: '2021-03-15', last: '2024-08-20' });
+    expect(totals.days('No such sheet')).toBeNull();
+    const undated = drawnSheet(
+      'Holdings',
+      `
+      Company                | Vehicle                  | Commitment
+      Example Cedar Holdings | Sample Beach Co-Invest I | 12,000,000
+      `,
+    );
+    expect(totalsOf(undated).days('Holdings')).toBeNull();
+  });
+
   it('says what the payments of a sheet are, when all of them are of one type', () => {
     const calls = drawnSheet(
       'Calls',

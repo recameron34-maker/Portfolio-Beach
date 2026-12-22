@@ -843,7 +843,7 @@ Cash flows
       'Cash flows amount USD = 15,000,000',
     ]);
     expect(unplaced(list)).toEqual([
-      'Total value: 40,000,000 USD: The sheet "Holdings" has no amounts called "Total value".',
+      'Total value: 40,000,000 USD: "Total value" can mean more than the sum of its column, and here it is not that sum.',
       'Commitment, prior quarter: 20,000,000 USD: It is of "prior quarter" and not of the whole sheet.',
       'Net paid in: 19,000,000 USD: The sheet "Holdings" has no amounts called "Net paid in".',
       'NAV: 3,000,000: The sheet "Cash flows" has no amounts called "NAV".',
@@ -1539,5 +1539,484 @@ describe('whatever shape a list has', () => {
     const places = list.given.map(({ given, ...place }) => [place, Number.parseFloat(given)]);
     expect(places).toEqual(LISTED.map(({ place, given }) => [place, Number.parseFloat(given)]));
     expect(list).toMatchObject({ unplaced: [], elsewhere: [] });
+  });
+});
+
+describe('a day in a line of words', () => {
+  const [sep, jun] = ['2026-09-30', '2026-06-30'];
+  const both = [`Values value USD ${sep} = $15,000,000`, `Values value USD ${jun} = $14,000,000`];
+
+  it.each([
+    ['- NAV as of September 30, 2026: $15,000,000', '- NAV as of June 30, 2026: $14,000,000'],
+    ['- NAV: $15,000,000 as of September 30, 2026', '- NAV: $14,000,000 as of June 30, 2026'],
+    ['- $15,000,000 at 30 Sep 2026', '- $14,000,000 at 30 Jun 2026'],
+    ['- $15,000,000 at 30 Sep 2026 and $14,000,000 at 30 Jun 2026'],
+    ['- Sep 30, 2026: $15,000,000', '- Jun 30, 2026: $14,000,000'],
+    ['- Value (September 30, 2026): $15,000,000', '- Value (June 30, 2026): $14,000,000'],
+    ['### As of September 30, 2026', '- Value: $15,000,000', '### June 30, 2026', '- $14,000,000'],
+  ])('is read before the figure and behind it, as people write it: %s', (...lines) => {
+    const list = ['## Values', ...lines].join('\n');
+    expect(read(list)).toEqual(both);
+    expect(unplaced(list)).toEqual([]);
+  });
+
+  it.each(['Sheet 1: Values', 'Table 2 - Values', '**1. Values**', '- 1. Values'])(
+    'is under the name of a sheet with a number before it: %s',
+    (title) => {
+      expect(read(`${title}\n  - Rows: 2\n  - NAV: $29,000,000`)).toEqual([
+        'Values rows = 2',
+        'Values value USD = $29,000,000',
+      ]);
+    },
+  );
+
+  it('is said with the name of the sheet, of every line under it', () => {
+    for (const title of ['Values as of September 30, 2026', 'Values (Sep 30, 2026)'])
+      expect(read(`### ${title}\n- Rows: 1\n- Value: $15,000,000`)).toEqual([
+        `Values rows ${sep} = 1`,
+        both[0],
+      ]);
+    expect(read('Values as of Sep 30, 2026: 1 row, $15,000,000')).toEqual([
+      `Values rows ${sep} = 1`,
+      both[0],
+    ]);
+  });
+
+  it('is said of the one figure it stands behind', () => {
+    expect(read('Cash flows: 1 contribution in 2021, 1 distribution in 2024, 2 rows')).toEqual([
+      'Cash flows rows flow_type.contribution 2021 = 1',
+      'Cash flows rows flow_type.distribution 2024 = 1',
+      'Cash flows rows = 2',
+    ]);
+  });
+
+  it.each([
+    'from 2021 to 2024',
+    'between March 15, 2021 and August 20, 2024',
+    'dated 2021-03-15 to 2024-08-20',
+    '(2021-2024)',
+    '(March 2021 to August 2024)',
+    ', 2021 - 2024',
+    ', 2021 to 2024',
+  ])('is no part of the sheet when two of them say how far it goes: 2 rows %s', (range) => {
+    const list = `Cash flows: 2 rows ${range}`.replace(' ,', ',');
+    expect(read(list)).toEqual(['Cash flows rows = 2']);
+    expect(unplaced(list)).toEqual([]);
+  });
+
+  it('is a part that nothing here adds up when a figure is of the days from one to another', () => {
+    for (const said of ['2021 to 2023', '2021 - 2023', '2021-2023', 'from 2021 until 2023']) {
+      const list = `Cash flows\n- Contributions ${said}: 12,000,000`;
+      expect(read(list)).toEqual([]);
+      expect(unplaced(list)[0]).toMatch(/: It is of ".*" and not of the whole sheet\.$/);
+    }
+  });
+});
+
+describe('words with more than one figure', () => {
+  const [calls, back] = ['flow_type.contribution', 'flow_type.distribution'];
+  const counts = [`Cash flows rows ${calls} = 1`, `Cash flows rows ${back} = 1`];
+
+  it.each([
+    '1 contribution, 1 distribution, 2 rows',
+    '2 rows (1 contribution, 1 distribution)',
+    '2 rows (contributions 1, distributions 1)',
+    '2 rows: 1 contribution and 1 distribution',
+    '2 payments, 1 contribution and 1 distribution',
+  ])('count the payments of a type by its name: %s', (said) => {
+    expect(read(`Cash flows: ${said}`).toSorted()).toEqual(
+      ['Cash flows rows = 2', ...counts].toSorted(),
+    );
+    expect(unplaced(`Cash flows: ${said}`)).toEqual([]);
+  });
+
+  it.each([
+    ['- 1 contribution, $12,000,000', '- 1 distribution, $3,000,000'],
+    ['- 1 contribution: $12,000,000', '- 1 distribution: $3,000,000'],
+    ['- 1 contribution of $12,000,000', '- 1 distribution of $3,000,000'],
+    ['- 1 contribution totalling $12,000,000 and 1 distribution totaling $3,000,000'],
+    [
+      '- Contributions: 1 row totalling $12,000,000',
+      '- Distributions: 1 row adding up to $3,000,000',
+    ],
+    ['- Contributions: $12,000,000 across 1 row', '- Distributions: $3,000,000 from 1 payment'],
+    ['- $12,000,000 of contributions (1 row)', '- $3,000,000 in distributions (1 row)'],
+  ])('keep a count and an amount apart: %s', (...lines) => {
+    const list = ['Cash flows', ...lines].join('\n');
+    expect(read(list).toSorted()).toEqual(
+      [
+        ...counts,
+        `Cash flows amount USD ${calls} = $12,000,000`,
+        `Cash flows amount USD ${back} = $3,000,000`,
+      ].toSorted(),
+    );
+    expect(unplaced(list)).toEqual([]);
+  });
+
+  it.each([
+    '3 rows totalling $21,000,000 of commitments and $20,000,000 paid in',
+    '3 holdings, $21,000,000 committed, $20,000,000 paid in',
+    '3 positions with commitments of $21,000,000 and paid in of $20,000,000',
+    '3 rows, commitment $21,000,000 across 2 holdings, paid in $20,000,000 over 2 rows',
+    '2 companies, 2 vehicles, 3 rows, commitment $21,000,000, paid in $20,000,000',
+    '3 rows covering 3 companies and 2 vehicles, commitment $21,000,000, paid in $20,000,000',
+  ])('say what the sheet has of the things it is made of: %s', (said) => {
+    const list = `Holdings: ${said}`;
+    expect(read(list)).toEqual([
+      'Holdings rows = 3',
+      'Holdings committed USD = $21,000,000',
+      'Holdings paidIn USD = $20,000,000',
+    ]);
+    expect(unplaced(list)).toEqual([]);
+    expect(elsewhere(list)).toEqual([]);
+  });
+
+  it('count the rows of each sheet where every figure stands before the name of one', () => {
+    for (const list of [
+      '3 holdings, 2 values, 2 cash flows',
+      '- 3 holdings\n- 2 values\n- 2 cash flows',
+      'Number of holdings: 3\nNumber of values: 2\nNumber of cash flows: 2',
+    ])
+      expect(read(list)).toEqual(['Holdings rows = 3', 'Values rows = 2', 'Cash flows rows = 2']);
+    // Behind the name of a sheet they are what that one is made of.
+    const list = 'Holdings: 2 companies, 2 vehicles, 3 rows';
+    expect(read(list)).toEqual(['Holdings rows = 3']);
+    expect(elsewhere(list)).toEqual([]);
+  });
+
+  it('leave the count of the sheet where it is when brackets part it by currency', () => {
+    for (const [list, why] of [
+      [
+        'Holdings: 3 rows (2 USD, 1 EUR)',
+        'The rows of one currency are not counted by themselves here.',
+      ],
+      ['Holdings: 3 rows ($21,000,000)', 'It does not say what is added up.'],
+    ] as const) {
+      expect(read(list)).toEqual(['Holdings rows = 3']);
+      expect(unplaced(list)).toEqual([`${list}: ${why}`]);
+    }
+  });
+
+  it('are read as a person says them, where the file has one sheet to say them of', () => {
+    const said = 'We have $21 million committed and $20 million invested';
+    expect(read(said, totalsOf(FILE.slice(0, 1)))).toEqual([
+      'Holdings committed USD = $21 million',
+      'Holdings paidIn USD = $20 million',
+    ]);
+    expect(read(said)).toEqual([]);
+    expect(unplaced(said)).toEqual([`${said}: It does not say which sheet it is of.`]);
+  });
+
+  it('take "total value" for the sum of the values where it is just that', () => {
+    const list = (value: string): string =>
+      `Holdings: 3 rows, total commitment $21,000,000, total value ${value}`;
+    const before = ['Holdings rows = 3', 'Holdings committed USD = $21,000,000'];
+    expect(read(list('$24,250,000'))).toEqual([...before, 'Holdings value USD = $24,250,000']);
+    expect(unplaced(list('$24,250,000'))).toEqual([]);
+    const said =
+      'Holdings has 3 rows, a total commitment of $21,000,000 and a total value of $24,250,000.';
+    expect(read(said)).toEqual([...before, 'Holdings value USD = $24,250,000']);
+    // The same words are the value and what was paid out together.
+    expect(read(list('$27,250,000'))).toEqual(before);
+    expect(unplaced(list('$27,250,000'))).toEqual([
+      `${list('$27,250,000')}: "total value" can mean more than the sum of its column, and here it is not that sum.`,
+    ]);
+    // A sheet of values has no other amount.
+    expect(read('Values\n- Total value: $30,000,000')).toEqual(['Values value USD = $30,000,000']);
+    // What the lists know and no sheet of its kind has is said, wherever it stands in a line.
+    const other = 'Holdings: 3 rows, gain $4,250,000';
+    expect(read(other)).toEqual(['Holdings rows = 3']);
+    expect(unplaced(other)).toEqual([
+      `${other}: The sheet "Holdings" has no amounts called "gain".`,
+    ]);
+  });
+
+  it.each([
+    '$21,000,000 USD + 4,000,000 EUR',
+    '21,000,000 USD + 4,000,000 EUR',
+    '$21,000,000 USD and 4,000,000 EUR',
+    '$21,000,000 USD / 4,000,000 EUR',
+    '21,000,000 USD (4,000,000 EUR)',
+  ])('are the same amount in two currencies: %s', (said) => {
+    for (const list of [`Holdings\n- Commitment: ${said}`, `Holdings: commitment ${said}`]) {
+      expect(read(list)).toEqual([
+        'Holdings committed USD = 21,000,000 USD',
+        'Holdings committed EUR = 4,000,000 EUR',
+      ]);
+      expect(unplaced(list)).toEqual([]);
+    }
+  });
+
+  it.each([
+    'Commitment total for Holdings is $21,000,000',
+    'Commitment total for Holdings: $21,000,000',
+    'Total for Commitment in Holdings: $21,000,000',
+    'Holdings commitment total: $21,000,000',
+    'The sum of the Commitment column in Holdings is $21,000,000',
+  ])('are of the sheet that stands behind what is added up: %s', (list) => {
+    expect(read(list)).toEqual(['Holdings committed USD = $21,000,000']);
+    expect(unplaced(list)).toEqual([]);
+  });
+
+  it('are read in cells of words, where no cell is a figure by itself', () => {
+    const list = `
+Holdings: 3 rows | Commitment $21,000,000 | Paid in: $20,000,000
+Values | 2 rows | NAV: $29,000,000
+`;
+    expect(read(list)).toEqual([
+      'Holdings rows = 3',
+      'Holdings committed USD = $21,000,000',
+      'Holdings paidIn USD = $20,000,000',
+      'Values rows = 2',
+      'Values value USD = $29,000,000',
+    ]);
+    expect(unplaced(list)).toEqual([]);
+  });
+
+  it('say how many rows have an amount, and no amount', () => {
+    for (const said of [
+      '3 rows, 2 with a value, $24,250,000',
+      '3 rows, 2 with a value: $24,250,000',
+      '3 rows, 1 without a value, value $24,250,000',
+      '3 rows, value $24,250,000 (2 with a value)',
+    ]) {
+      expect(read(`Holdings: ${said}`)).toEqual([
+        'Holdings rows = 3',
+        'Holdings value USD = $24,250,000',
+      ]);
+      expect(unplaced(`Holdings: ${said}`)).toEqual([]);
+    }
+    const list = 'Holdings\n- 21 committed';
+    expect(read(list)).toEqual([]);
+    expect(unplaced(list)).toEqual([
+      '21 committed: It does not say whether it counts rows or adds up amounts.',
+    ]);
+  });
+
+  it.each(['Everything ties: ', 'All checks match. ', 'Result: ', 'Checked and OK: ', ''])(
+    'are read behind words on how they compare: %s',
+    (before) => {
+      const list = `${before}Holdings 3 rows/$21.0m committed, Values 2 rows/$29.0m`;
+      expect(read(list)).toEqual([
+        'Holdings rows = 3',
+        'Holdings committed USD = $21.0m',
+        'Values rows = 2',
+        'Values value USD = $29.0m',
+      ]);
+      expect(unplaced(list)).toEqual([]);
+    },
+  );
+
+  it('say that what came in less what went out is no sum here', () => {
+    const list = 'Cash flows: 2 rows, net $9,000,000';
+    expect(read(list)).toEqual(['Cash flows rows = 2']);
+    expect(unplaced(list)).toEqual([
+      `${list}: The sheet "Cash flows" has no amounts called "net".`,
+    ]);
+  });
+
+  it('are read in a sentence too', () => {
+    expect(
+      read(
+        'Holdings has 3 rows with a total commitment of $21,000,000 and paid in of $20,000,000.',
+      ),
+    ).toEqual([
+      'Holdings rows = 3',
+      'Holdings committed USD = $21,000,000',
+      'Holdings paidIn USD = $20,000,000',
+    ]);
+    expect(read('In Cash flows there are 2 rows adding up to $15,000,000.')).toEqual([
+      'Cash flows rows = 2',
+      'Cash flows amount USD = $15,000,000',
+    ]);
+    for (const list of [
+      'Values: 2 rows totalling $29,000,000',
+      'Values: 2 valuations, $29,000,000 in total',
+    ])
+      expect(read(list)).toEqual(['Values rows = 2', 'Values value USD = $29,000,000']);
+  });
+
+  it('are one figure where both are the same, and unclear where they are not', () => {
+    const same = 'Holdings\n- Rows: 3 of 3 match\n- Commitment: $21,000,000 of $21,000,000';
+    expect(read(same)).toEqual(['Holdings rows = 3', 'Holdings committed USD = $21,000,000']);
+    for (const all of ['3/3 rows', '3 of 3 rows', '3 out of 3 rows', '3 rows out of 3'])
+      expect(read(`Holdings: ${all}`)).toEqual(['Holdings rows = 3']);
+    const other = 'Holdings\n- Commitment: $20,000,000 of $21,000,000';
+    expect(read(other)).toEqual([]);
+    expect(unplaced(other)).toEqual([
+      'Commitment: $20,000,000 of $21,000,000: It gives two figures and does not say what each is.',
+    ]);
+  });
+
+  it('take no number of a row for how many there are', () => {
+    const list = `
+Cash flows
+- Rows: 2
+- Rows 5 and 6 of the source are one payment.
+- Rows 5, 6 and 9 are totals
+- Row 12 has no date
+- Line 7: $100,000
+`;
+    expect(read(list)).toEqual(['Cash flows rows = 2']);
+  });
+
+  it('do not say whether a small number of a type is a count or an amount', () => {
+    const list = 'Cash flows\n- Contributions: 1\n- Distributions: 3';
+    expect(read(list)).toEqual([]);
+    const why = 'It does not say whether it counts rows or adds up amounts.';
+    expect(unplaced(list)).toEqual([`Contributions: 1: ${why}`, `Distributions: 3: ${why}`]);
+    expect(
+      read(list.replace('Cash flows', 'Cash flows (USD m)')).map((one) => one.slice(-9)),
+    ).toEqual(['1 million', '3 million']);
+  });
+
+  it('are given back when nothing here knows what stands behind one', () => {
+    const list = 'Holdings\n- Commitment: $20,000,000 for the European ones';
+    expect(read(list)).toEqual([]);
+    expect(unplaced(list)).toEqual([
+      'Commitment: $20,000,000 for the European ones: It is of "the European ones" and not of the whole sheet.',
+    ]);
+  });
+});
+
+describe('a column between the rows of a sheet and its sums', () => {
+  const [calls, back] = ['flow_type.contribution', 'flow_type.distribution'];
+
+  it.each(['What is added up', 'Key figure', 'Column summed', ''])(
+    'says what is added up, whatever stands over it: %s',
+    (over) => {
+      for (const sum of ['Total', 'Value', 'Source total']) {
+        const list = `
+| Sheet | Rows | ${over} | ${sum} |
+|---|---|---|---|
+| Holdings | 3 | Total paid in (USD) | 20,000,000 |
+| Cash flows | 2 | Contributions | 12,000,000 |
+| Cash flows | 2 | Distributions | 3,000,000 |
+| Cash flows | 2 | Net cash | 9,000,000 |
+`;
+        expect(read(list)).toEqual([
+          'Holdings rows = 3',
+          'Holdings paidIn USD = 20,000,000',
+          'Cash flows rows = 2',
+          `Cash flows amount USD ${calls} = 12,000,000`,
+          `Cash flows amount USD ${back} = 3,000,000`,
+        ]);
+        expect(unplaced(list)).toEqual([
+          'Cash flows, 2, Net cash, 9,000,000: The sheet "Cash flows" has no amounts called "Net cash".',
+        ]);
+      }
+    },
+  );
+
+  it('is read by the sheet of each line before the figures too', () => {
+    const list = `
+| Sheet | What | Source | Workbook |
+|---|---|---|---|
+| Cash flows | Contributions | 12,000,000 | 12,000,000 |
+| Cash flows | Distributions | 3,000,000 | 3,000,000 |
+`;
+    expect(read(list)).toEqual([
+      `Cash flows amount USD ${calls} = 12,000,000`,
+      `Cash flows amount USD ${back} = 3,000,000`,
+    ]);
+  });
+
+  it.each([
+    [
+      'Rows | Sums',
+      '3 | Commitment $21,000,000; Paid in $20,000,000',
+      '2 | Contributions: $12,000,000, distributions: $3,000,000',
+    ],
+    [
+      'Rows (source) | Rows (workbook) | Amounts | Match',
+      '3 | 3 | $21,000,000 committed, $20,000,000 paid in | Yes',
+      '2 | 2 | $12,000,000 contributions<br>$3,000,000 distributions | Yes',
+    ],
+    [
+      'Totals',
+      '3 rows; Commitment: $21,000,000; Paid in: $20,000,000',
+      '2 rows (contributions $12,000,000, distributions $3,000,000)',
+    ],
+  ])('can hold all sums of a sheet in words: %s', (heads, holdings, flows) => {
+    const list = `
+| Sheet | ${heads} |
+|---|${heads.replace(/[^|]+/g, '---')}|
+| Holdings | ${holdings} |
+| Cash flows | ${flows} |
+`;
+    expect(read(list)).toEqual([
+      'Holdings rows = 3',
+      'Holdings committed USD = $21,000,000',
+      'Holdings paidIn USD = $20,000,000',
+      'Cash flows rows = 2',
+      `Cash flows amount USD ${calls} = $12,000,000`,
+      `Cash flows amount USD ${back} = $3,000,000`,
+    ]);
+    expect(unplaced(list)).toEqual([]);
+  });
+
+  it('can be the only one with figures, and is then none for how two of them compare', () => {
+    const list = (last: string): string => `
+| Check | Result |
+|---|---|
+| Rows in Holdings | 3 of 3 |
+| Commitment in Holdings | ${last} |
+`;
+    expect(read(list('$21,000,000 of $21,000,000'))).toEqual([
+      'Holdings rows = 3',
+      'Holdings committed USD = $21,000,000',
+    ]);
+    expect(read(list('$20,000,000 of $21,000,000'))).toEqual(['Holdings rows = 3']);
+    expect(unplaced(list('$20,000,000 of $21,000,000'))).toEqual([
+      'Commitment in Holdings, $20,000,000 of $21,000,000: It gives two figures and does not say what each is.',
+    ]);
+    const apart = '| Column | Difference |\n|---|---|\n| Holdings commitment | 0 |';
+    expect(read(apart)).toEqual([]);
+  });
+
+  it('is of days when a sheet has a line for each, and says how far the rows go when it has one', () => {
+    const list = `
+| Sheet | Rows | Latest | Value |
+|---|---|---|---|
+| Values | 1 | Jun 30, 2026 | 14,000,000 |
+| Values | 1 | Sep 30, 2026 | 15,000,000 |
+`;
+    expect(read(list)).toEqual([
+      'Values rows 2026-06-30 = 1',
+      'Values value USD 2026-06-30 = 14,000,000',
+      'Values rows 2026-09-30 = 1',
+      'Values value USD 2026-09-30 = 15,000,000',
+    ]);
+    for (const [heads, cells] of [
+      ['First date | Last date', '2021-03-15 | 2024-08-20'],
+      ['Dates', '2021 to 2024'],
+      ['Comment', 'from the ledger'],
+      ['Status', 'complete'],
+    ] as const)
+      expect(
+        read(`
+| Sheet | Rows | ${heads} | Amount |
+|---|---|${heads.includes('|') ? '---|---|' : '---|'}---|
+| Cash flows | 2 | ${cells} | 15,000,000 |
+`),
+      ).toEqual(['Cash flows rows = 2', 'Cash flows amount USD = 15,000,000']);
+  });
+
+  it('that nothing here knows is a remark, unless it tells two lines of a sheet apart', () => {
+    const lines = [
+      '| Cash flows | 1 | Nordics | 12,000,000 |',
+      '| Cash flows | 1 | Baltics | 3,000,000 |',
+    ];
+    const list = (own: readonly string[]): string =>
+      ['| Sheet | Rows | Region | Amount |', '|---|---|---|---|', ...own].join('\n');
+    expect(read(list(['| Cash flows | 2 | Nordics | 15,000,000 |']))).toEqual([
+      'Cash flows rows = 2',
+      'Cash flows amount USD = 15,000,000',
+    ]);
+    expect(read(list(lines))).toEqual([]);
+    expect(unplaced(list(lines))).toEqual([
+      'Cash flows, 1, Nordics, 12,000,000: It is of "Nordics" and not of the whole sheet.',
+      'Cash flows, 1, Baltics, 3,000,000: It is of "Baltics" and not of the whole sheet.',
+    ]);
   });
 });
