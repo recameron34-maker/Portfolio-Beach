@@ -147,7 +147,7 @@ function entryOf(
 
 /** Whether the record, as it is on a date, says when a position was bought. */
 export const isEntryDateKnown = (p: DatedPosition, asOf: string): boolean =>
-  entryOf(p, onDate(p, asOf)).entryDateKnown;
+  p.entryDateBasis === 'stated' || entryOf(p, onDate(p, asOf)).entryDateKnown;
 
 /**
  * Gross deal-level metrics from what was paid in and received and the latest Locked valuation
