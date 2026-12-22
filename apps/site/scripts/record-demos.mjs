@@ -513,9 +513,18 @@ const DEMOS = [
         });
       await d.finishCaption();
 
-      await d.caption('An approver takes it to committee and records the decision.');
+      // Somebody other than the deal lead looks for a conflict before the committee sees the deal.
+      await d.caption(
+        'An approver finds no conflict, takes it to committee and records the decision.',
+      );
       await switchOnCamera({ page, d, p }, 'head.one');
       await openDeal();
+      const look = page.getByTestId('conflict-form');
+      await d.click(look.getByRole('combobox', { name: /^Is there a conflict/ }), 300);
+      await d.click(page.getByRole('option', { name: 'No conflict', exact: true }), 300);
+      await d.click(look.getByRole('button', { name: 'Record it', exact: true }));
+      await status.filter({ hasText: 'Conflict check recorded' }).waitFor();
+      await p.settle();
       await advanceTo('IC');
       const form = page.getByTestId('ic-decision-form');
       await d.fill(form.getByLabel('Decision date'), asOf, 250);

@@ -85,7 +85,14 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Purpose:** front-office record from first look to close.
 **Features**
 - Pipeline board and grid by stage (Sourced, Screening, Prescreen, Diligence, IC, Approved, Closing, Closed, Passed); stage history.
-- Required pass reason code + note; searchable pass history (the pass log: deal or company name, sponsor, reason code and the day of the pass, decision 0033).
+- Required pass reason code + note; every pass is on the page Decisions beside the committee's decisions, found by words, sponsor, decision, reason and day (decision 0041, D33; it takes the place of the pass log of decision 0033).
+- **A deal knows its next step** (decision 0041, D33): answer-by date, expected close, next step in words, the deal lead and a day it is parked until, and what is offered: strategy, size of the round, how much of it we may take, fee, carry and our share of costs, each with the paper or the file it comes from. In the deal's form, on its card, in the list and in the Deals sheet of the entry workbook, where the new columns stand at the end. In each column of the board what is due first stands first, and a parked deal waits at the end until its day.
+- **The log of offers** (sponsor page and Analytics, Offers): what each manager offered, how long the answer took, taken or passed and why, the amount asked for and received, and the clients who took part, summed up in a sentence ("Taken 5 of 14, median answer in 11 days"). Deals from before the portal load as finished, with their outcome, decision date and pass reason (`docs/18` section 4.5). What became of a deal we passed on is a line with a source and a day.
+- **What we know from before** (each deal's page): earlier deals of the same sponsor and of the same company, by record, by name or by another name on record, with the date, the decision, the reason and the conditions; and our positions with that sponsor with their results.
+- A deal that is over shows what was kept of it (the conflict look, checks, papers, votes, shares) and asks for nothing more of them.
+- **Coming back to market** (Pipeline, Coming back, and the sponsor's page): when the manager of a fund is expected to raise next, how much of the fund is invested, who decided last time and what they wanted to see. A deal into a new fund is tied to the fund before it, stated or by vintage, and its page sets the record of the earlier funds beside it.
+- **Is there a conflict?** (`docs/18` section 4.1): the names of a new deal are compared with our positions, the other deals, what our funds hold and the register of restricted names. Somebody other than the deal lead records none, cleared with conditions or not cleared; the committee needs it.
+- **Shares by a policy** (`docs/18` section 4.3): config says how a deal is split between vehicles, the page shows what that gives with its rounding, and a different split needs a reason and an approver.
 - Allocation tracking: requested vs. received by vehicle and client.
 - Fund-fit flag when the sponsor has no fund commitment from the firm: on the board's cards, with the other fit measures config gives a floor (`docs/08` section 8, decision 0033), a draft measure.
 - A fund commitment deal (decision 0027): a deal of type "Fund commitment" names the fund we would commit to (whatever the fund's strategy; it can wait until the fund is on record, and the closing opens only once it is named) and asks for no company; a company name on such a deal is display text only. It closes into one pooled commitment per vehicle, each with its position (`docs/18` section 4), and the deal page shows from Approved on whether it can close.
@@ -101,6 +108,9 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Moving to Passed without a reason code fails (API test).
 - Contact picker never returns another sponsor's contacts (test).
 - Every fit score equals its rule over the figures the API returns with it, and those figures equal what the Exposure tab and the sponsor page report (API test); a measure with a missing input is answered with no score and a reason, never a zero.
+- A person outside a deal's wall finds it in no log, no count, no memory and no comparison, and only an approver and an auditor learn that a name is restricted (API tests, `apps/api/src/test/deal-memory.test.ts`).
+- A split adds up to its amount to the cent or is refused, and one that is not the policy's is not in force before an approver other than its author says so (API test).
+- A book saved before all this opens, and each of its deals still moves (`apps/engine/src/deals-before.test.ts`).
 
 ## M6. Relationship Intelligence
 **Purpose:** relationship history that builds itself.
@@ -126,10 +136,15 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Generators: prescreen deck (one pass from the record), IC memo sections, DDQ answers from an approved answer library, all labeled AI draft.
 - IC Decision record; conditions become tasks: each condition of an approval is an open diligence task of the deal lead, made once only (decision 0033).
 - Background check requests (M23) appear as diligence tasks.
+- **A committee that votes** (decision 0041, D33, `docs/18` section 4.2): an approver names the members and the quorum in one place, each member votes once with a comment, and a decision is recorded only when the votes carry it. A team that names nobody records one decision, as before. A condition may have an owner and a due date, which its task keeps, and the minute is a Word file made from the record.
+- **Papers from the record** (decision 0041, D33): the committee's paper in Word and the first look in PowerPoint, with the facts, the fit, the terms, the shares, the conditions and the earlier results filled in. The parts that need judgement are written by a person on the deal's page and kept with it; a part nobody wrote says so. What is sent to the committee is kept as it was sent, with its hash. A paper holds only what everyone who can open the deal may read, so it says the same whoever makes it; when a wall goes up later around something it names, whoever is outside still sees that it was sent and can no longer open it. Its parts are set in `config/deal_papers.json`; no AI model takes part.
 **Prototype scope:** fully built; generators use the mock AI client.
 **Depends on:** M5.
 **AC**
 - The IC gate is enforced server side (API test bypassing the UI fails).
+- Votes that tie, change or come late are counted by the rule of `docs/18` section 4.2, and a decision they do not carry is refused (tests in `packages/workflows` and `apps/api/src/test/deal-gates.test.ts`).
+- A paper that was sent has the same bytes and the same hash for ever after, whatever is written on the deal (API test).
+- A paper made by somebody inside a wall says what one made by somebody outside it says, and one sent before a wall went up around something it names no longer opens for whoever is outside (API and database tests).
 
 ## M8. Closing Workflow
 **Purpose:** controlled handoff from deal team to operations.
@@ -138,7 +153,8 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Required-document checklist (signed docs, cap table, funds flow, wire confirmation, consents).
 - The securities line of the closing record is a summary. From close, what the position holds is recorded class by class, with every right, on the position's Securities tab (M9, decision 0035, `docs/08` section 15). The checklist's cap table item shows whether a Current capitalization table exists, as information; closing is not gated on it.
 - Operations confirmation; change of close date after confirmation needs a reason and re-confirmation. A confirmed closing is frozen: allocation lines and checklist items change only after operations reopen it with a reason (audited), and it must be confirmed again. Once the position exists, the close date changes only through a deal change request (M11).
-- Monthly new-deal confirmation sent to deal teams for approval.
+- Who signed each paper and on which day, a closing memo in Word with the index of the documents, made from the record on request (decision 0041, D33).
+- The new deals of a month, to be confirmed one by one by operations or an approver (Pipeline, Closings by month; `docs/18` section 12, decision 0041, D33). Sending the list to deal teams as a message comes with the messages (M15).
 - Legal terms and allocation capture (M22).
 **Prototype scope:** fully built; approvals in-app (Teams cards post-merge).
 **Depends on:** M5, M19 (consents), M22.
@@ -283,5 +299,5 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Depends on:** M8. **AC:** allocation totals must equal the closing commitment or closing cannot complete. The tie-out counts received amounts only: a line with no received amount keeps the closing from being confirmed, and the refusal says how many are missing.
 
 ## M23. Background Check Workflow
-**Features:** request, track and store background checks as diligence tasks; provider adapter (mock in prototype); results stored as Restricted with limited access.
-**Depends on:** M7. **AC:** only roles entitled to Restricted personal data can open results (test).
+**Features:** that a background check was asked for and made, on whom, by whom, when, and its outcome in one word (clear, accepted with conditions, not accepted), as a record of its own with one diligence task (`docs/18` section 4.4, decision 0040 D6 to D10, decision 0041 D33). What a check found is never kept, and no file of it: the record has no place for either. No provider is connected.
+**Depends on:** M7. **AC:** only the deal team, approvers and auditors inside the deal's wall learn that a check was made (test); no finding and no file can be stored (the table has no such column).

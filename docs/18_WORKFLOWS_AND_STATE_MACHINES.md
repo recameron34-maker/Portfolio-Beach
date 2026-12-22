@@ -70,16 +70,87 @@ In the private portal, which keeps no bank details and releases no money (decisi
 **The parts of a distribution** (decision 0027) are part of what a second person approves. `PUT /capital-notices/{id}/parts` (operations; audited with before and after as `capital_notice.set_parts`; it records `parts_set_by` and `parts_set_at`) is not a transition. It is accepted only for a distribution notice on a commitment, and only while the notice is Received, Extracted, Reviewed or TicketDrafted; from TicketApproved on it answers 409 with "The parts are fixed once the ticket is approved." The ticket shows the parts. Whoever set the parts does not approve the ticket, beside the rule that exists on who prepared it. When a changed wire sends the ticket back to TicketDrafted, the parts may be set again and the approval is given again. The parts live in the notice's `split` under fixed keys: `income`, `return_of_capital`, `realized_gain`, `other` for the amounts that are not recallable and the same four with the suffix `_recallable` for those that are; the values are disjoint and sum to the notice amount. What reconciliation books from them is `distributionParts` (`docs/08` rule 13.1): per part a `distribution` flow of the amount that is not recallable and a `recallable` flow of the amount that is, each with the part's character; with no parts, one distribution flow with no character, as before. Forbidden and tested: setting the parts on a notice that is TicketApproved, Funded or Reconciled; approving a ticket whose parts the approver set; registering a notice with no document, with a document the caller cannot read, or with a document of another fund or position.
 
 ## 4. Deal stage (`deal.opportunity.stage`)
-Sourced > Screening > Prescreen > Diligence > IC > Approved > Closing > Closed. Any stage > Passed (reason code required). Diligence > IC requires required tasks done (or audited override). Closing > Closed requires the closing checklist complete and allocation tie-out (M22). Passed > Screening allowed (reopen) with reason.
+Sourced > Screening > Prescreen > Diligence > IC > Approved > Closing > Closed. Any stage > Passed (reason code required). Diligence > IC requires required tasks done (or audited override) and, since decision 0041 (D33), that a conflict was looked for and is none or cleared (4.1); no reason passes the second. Closing > Closed requires the closing checklist complete and allocation tie-out (M22). Passed > Screening allowed (reopen) with reason.
 Precondition added in Phase 3: Approved > Closing requires the closing record ready, a close date and a commitment amount given with the command (docs/04 M8); the command opens the closing of section 12 and its checklist from `config/closing_checklist.json`.
 Rules made exact by the Phase 3 review:
 - **IC > Approved** reads the latest IC decision recorded since the deal last entered IC, and it must be an approval. A decision from before a pass stays on record and no longer opens Approved; from a reopen until the deal is at IC again no decision counts. Diligence tasks done or waived before a pass stay done (the work was done); the gates show how many of those required for IC predate the reopen (`carriedOver`).
-- **Conditions of an approval** (decision 0033): recording an approved IC decision creates one open diligence task for each of its conditions, in the same write and once only (a condition whose task the deal already has is not made again). The tasks are not required for IC and move by the task commands like any other: complete and waive from open, reopen from done or waived, anything else refused.
+- **Conditions of an approval** (decision 0033): recording an approved IC decision creates one open diligence task for each of its conditions, in the same write and once only (a condition whose task the deal already has is not made again). A condition may name an owner and a due date, which its task keeps (decision 0041, D33); one without an owner goes to the deal's owner, as before. The tasks are not required for IC and move by the task commands like any other: complete and waive from open, reopen from done or waived, anything else refused. An open task can be given to somebody else or another day (`assign`, decision 0041 D33), which leaves its status as it is and is audited with what stood before.
 - **The allocation tie-out** sums received amounts only. A requested amount never stands in for a received one: a line with no received amount keeps the tie-out false, and the confirmation's refusal says on how many lines one is missing.
 - **Closing > Closed** also requires the closing confirmed by operations (section 12); the gates show it as `closing.confirmed`.
 - **A deal that reaches Closing again** (passed, reopened and approved again) keeps its closing record: the new close date and commitment are written and audited with the values before and after, and a confirmed closing returns to Open through the reopen row of section 12 as a system step, so operations confirm again before the deal can close. Items already received stay received.
 - **What a closed deal becomes** (decision 0041, D19). Closing > Closed (`convertDeal`) opens, in the same transaction, one position for each vehicle whose allocation lines on the deal have a received total above zero, its own line and the lines of its clients added up, in the order of the vehicles' names. They are all in one company, which is written at most once. Each position is numbered, audited (`investment.create`) and given every wall of the deal, as the system actor (SEC-5.3); if the walls cannot be carried, the conversion is refused and nothing is written. The deal, its closing and its legal terms name the position of the largest total (the first by vehicle name on a tie). Each allocation line names the position of its own vehicle, which is how the deal page lists every position and how each position finds its deal. A vehicle that received nothing takes no part, and a deal of which no vehicle received anything is refused (422). No payment and no value is written, because an allocation proves neither: the deal page says for each position whether both are on record, and offers each in the book's own form (section 2), filled in with the amount and the close date.
 - **A fund commitment deal** (`deal_type.primary_fund`, decision 0027) names its fund and closes into commitments. For each vehicle that received something, by the same totals and in the same order, Closing > Closed writes the `core.commitment` (that vehicle, the deal's fund, no client, that total, the closing's currency, the close date), audited as `commitment.create`, and then its position through `openCommitmentPosition`, which finds or writes the fund's stand-in company by the fund's canonical name. The totals are the ones operations confirmed to tie to the closing's commitment amount, so the commitments written sum to it. The deal's company name is display text and is not read. Every wall of the deal is carried to every position written, and each commitment follows its position's wall (`docs/05` SEC-5.3). Two refusals are answered by one pure function (`fundCommitmentGate` in `packages/workflows`) that the deal page shows as a gate from Approved until the deal closes, that refuses Approved > Closing, and that refuses Closing > Closed as the last guard (422): the deal names no fund ("Name the fund this commitment is to."); a vehicle on the deal already has a commitment of its own to the fund (named, with what to do: raise the amount of that commitment, and leave the vehicle out of the deal), since the table allows one per vehicle and fund. The commitments are read as the caller may read them: one behind a wall they are not on is not named to them, and the write is then refused in words that say only that one is on record (409). Each has a rejection test. A client's separate account commits like any other vehicle, as it does from a file or a form (decision 0041, D19, set aside the third refusal this section once named).
+
+What a deal has beside its stage follows (decision 0041, D33). Each table is a machine in `packages/workflows/src/machines-deal.ts`, and each forbidden step has a rejection test. A book saved before these existed keeps every deal where it stood: one at IC or later is asked for nothing new, and one on its way there is asked for 4.1 on its page.
+
+### 4.1 Is there a conflict? (`deal.conflict_check`)
+When a deal is read, its company and, for a deal into a fund, its fund and its sponsor are compared with our positions, the other deals, what the funds we are in hold, and the register of restricted names (`core.restricted_name`, a kind of record of the book). Names are compared by record where the deal has one, by the name itself and by the other names on record; case, punctuation and accents do not tell two names apart, and nothing is matched by likeness. What is found is only shown: a person says what it means.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| Unchecked, Clear, ClearedWithConditions, NotCleared | Clear | Approver | `clear`: not the deal lead |
+| the same | ClearedWithConditions | Approver | `clearWithConditions`: not the deal lead; the conditions in words |
+| the same | NotCleared | Approver | `refuse`: not the deal lead; the reason in words |
+
+- Each look is a row of its own and never changed; the newest since the deal last left Passed is in force, so a deal that came back is looked at again. A deal that is Closed or Passed takes no further look (Settled).
+- Diligence > IC needs Clear or ClearedWithConditions. An approver's reason passes over open tasks and never over this: the same approver can record in the same minute what is asked for. `pipeline.conflictCheck.requiredForIc` in `config/definitions.json` turns the condition off for a team that keeps this elsewhere.
+- In a team of one the owner's second look (decision 0041, D5) records it, because the owner leads the deal.
+- Only an approver and an auditor read the register of restricted names (`docs/05` SEC-5.3). The gate, the refusal and what the check leaves behind read the same for everyone else whether a name is restricted or not; the checker's own words are read by everyone who can open the deal, and the form says so.
+
+### 4.2 The votes of a committee (`deal.committee`, `deal.ic_vote`)
+A team without a committee records one decision, as before: that is where every team starts. An approver names the members and the quorum in one place (Pipeline, Decisions), each time as a new row of `deal.committee`; naming nobody returns to one recorded decision. The quorum left unsaid is the fewest members that are more than `pipeline.committee.quorumAbove` of them.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| Voting | Voting | Deal Team, Operations, Approver, Investor Relations | `vote`: the deal is at IC; a member of the committee; a comment |
+| Voting | Decided | Approver | `decide` (approved or declined): the votes carry it |
+| Voting, Decided | Voting | Approver | `defer`: the next round begins and every member votes anew |
+| Decided | Decided | Approver | `decide`: puts right the date, the amount or the conditions, on the same votes |
+
+- A vote is never changed. A member who votes again leaves a second row, and the later one counts. A vote after the decision is refused (409).
+- The votes carry a decision once the quorum is there and more members are for than against, or more against than for. An abstention counts for being there and for neither side. A member who stands aside is not there. A tie decides nothing.
+- A round begins when the deal comes to IC and again with each deferral. The decision keeps the count it stood on (`deal.ic_decision.tally`) and the version of the paper that was before the committee. The minute is a Word file made from them on request.
+- The comment of a vote is read with the deal and is not copied into the audit trail.
+
+### 4.3 How a deal is shared between our vehicles (`deal.split`)
+The policy in `config/definitions.json` (`pipeline.split`) proposes: in the order of `order`, by the capital each vehicle has left where every vehicle on the deal has it on record, else by what was asked for; each share rounded down to `roundTo` and what is left given out in that step, the last cents to one vehicle, so the shares come to the amount exactly. No vehicle is given more than it asked for, or than it has left. The amount is the closing's; before that what the committee approved or what was offered to us, whichever is less; else the target. The page says which.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (new) | Approved | Deal Team, Operations | `use`: exactly what the policy gives |
+| (new) | Sent | Deal Team, Operations | `send`: another split, with a reason; none is waiting on the deal already |
+| Sent | Approved | Approver | `approve`: not the person who sent it |
+| Sent | Returned | Approver | `return`: not the person who sent it; a reason |
+| Sent | Withdrawn | Deal Team, Operations | `withdraw`: the person who sent it |
+
+- Nothing is written to the allocation lines before Approved, and then by the one path that writes them, audited with the totals before and after. A split that does not add up to the amount, to the cent, is refused.
+- A line of a client inside a vehicle is never divided by the portal. Where the lines by client of a vehicle come to its share they stay; where they do not, the split is refused and names the vehicle, so that a person changes them first.
+- Once a split is in force, lines written by hand keep to it. A deal without a split keeps its lines as before.
+
+### 4.4 That a background check was made (`deal.background_check`)
+The record holds who was checked (a person at the deal's sponsor, the sponsor, or the company), that it was made, by whom, on which day, and one of three outcome words: clear, accepted with conditions, not accepted. It has no place for a finding and none for a file, so none is kept.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (new) | Open | Deal Team, Approver | `request`: the deal is neither Closed nor Passed; none is open on the same person or company. Its task is made with it, required for IC when `pipeline.backgroundChecks.requiredForIc` says so |
+| Open | Recorded | Deal Team, Approver | `record`: not the person who asked; by whom, on which day (not one still to come), the outcome |
+| Open | Cancelled | Deal Team, Approver | `cancel`: its task is waived |
+
+- The task moves only with its check: clear and accepted with conditions do it, not accepted leaves it open, so the deal goes on to the committee only over an approver's reason, which is audited. Its own task commands are refused (422).
+- Read by the deal team, approvers, auditors and the system, inside the deal's wall. Everyone else sees neither the card nor a word of it in the papers.
+
+### 4.5 A deal brought in with its answer
+A deal that was over before it was on record comes from the Deals sheet or its form with an outcome, and opens as finished.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| Open | Taken, Passed | Operations, Deal Team, Approver | `take`, `pass`: the row makes the deal; a deal of the pipeline is answered step by step |
+| Taken | Passed | the same | `pass`: puts right what a file said |
+| Passed | Taken | the same | `take`: puts right what a file said |
+
+- Passed gives the stage Passed; without a reason it is taken in with a warning and listed without one until somebody gives it. Taken gives the stage Closed and makes no position: what we hold comes from the Holdings and Commitments sheets. A pass reason beside Taken, an amount received beside Passed and a decision before the day the deal came in are errors, because one of the two is wrong.
+- A deal that was closed or passed step by step says the same of itself in the list of records, and so in the team's own workbook: taken or passed, on the day of the approval or of the pass, with its reason and amounts. The next book that takes the workbook in has it as finished. A row that says otherwise of such a deal changes nothing and is told so.
+- What became of a deal we passed on is a line, a source and a day (`deal.pass_follow_up`), added by the deal team or an approver and never changed. Only a passed deal takes one.
 
 ## 5. Reporting package (`rpt.package.state`)
 Draft > Generated > QAFailed | QAPassed; QAFailed > Generated (after fix); QAPassed > InReview > Approved > Released; QAPassed, InReview or Approved > Draft (sent back with a reason). Released is immutable; corrections create a new package version with a reason.
@@ -162,7 +233,10 @@ Rejected and Superseded are terminal; a corrected instruction is a new Proposed 
 | OpsConfirmed | Open | Operations | `changeCloseDate`: reason required; the close date change is audited and the closing needs confirmation again |
 | OpsConfirmed | Open | Operations, system actor | `reopen`: reason required; the confirmation is cleared and the closing needs confirmation again. The system actor's use is the step of section 4 when a deal reaches Closing again |
 No state is terminal. The close date on the closing record is the single source for every report (docs/04 M8). The opportunity's Closing > Closed step (section 4) reads its checklist and tie-out gates and the confirmation from this record.
-What operations confirmed stays as confirmed: while the closing is OpsConfirmed, a change to a checklist item or to the allocation lines is refused (422); they change again after a close date change or a reopen. While the closing is Open, `changeCloseDate` is a plain, audited date change with no transition. Once the deal converted (the closing names its investment) the close date is the position's entry date: `changeCloseDate` and `reopen` are refused (422) and a correction goes through a deal change request (section 8).
+Who signed a paper and on which day stand on its checklist item (decision 0041, D33). They are given when it is received, or with `sign` on an item that is received; waiving or reopening the item clears them.
+What operations confirmed stays as confirmed: while the closing is OpsConfirmed, a change to a checklist item or to the allocation lines is refused (422), `sign` excepted, because the signed copy often comes after the money and changes nothing that was confirmed; they change again after a close date change or a reopen. While the closing is Open, `changeCloseDate` is a plain, audited date change with no transition. Once the deal converted (the closing names its investment) the close date is the position's entry date: `changeCloseDate` and `reopen` are refused (422) and a correction goes through a deal change request (section 8).
+
+**The new deals of a month** (`deal.closing_confirmation`, decision 0041, D33). At the end of a month operations or an approver go through the closings dated in it and confirm each one: the close date and the commitment as they stand, by whom and when. It needs the closing OpsConfirmed (422), and it is refused (409) when the date or the amount is no longer the one the list showed. Each confirmation is a row of its own and never changed. A closing whose date or amount changed since reads as changed and is confirmed again, so nothing slips through between the list and the record.
 
 ## 13. Underwritten base case (`mon.underwriting_case.state`, decision 0022)
 | From | To | Who | Preconditions |

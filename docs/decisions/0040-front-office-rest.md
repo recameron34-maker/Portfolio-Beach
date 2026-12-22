@@ -3,6 +3,7 @@
 - **Status:** Accepted for the prototype under the owner's instruction of 2026-11-18 to decide, record and build. Nothing is built. This record and its specification were written on a stand-in model at the owner's word of 2026-12-17, and the builder model reviews both after its limit resets on 2026-12-23, confirming or amending each decision with its reason; the slices are built meanwhile, in order from S1 (decision 32).
 - **Date:** 2026-12-17
 - **Deciders:** the build, under the owner's standing instruction of 2026-11-18.
+- **Amended by decision 0041 (D33), 2026-12-22:** the background check of D6 to D10 is built without a provider and without its findings, because the private portal opens the whole book in each member's browser: that a check was made, on whom, by whom, when and one outcome word. How it holds the gate is as decided here; its outcome word stands on the deal's page for whoever may read it, and not in a paper, which everybody who can open the deal may read. The papers of D11 and D12 are made from the record with the judgement written by a person, by no model, and `config/deal_papers.json` names their look and parts in place of a template of their own.
 - **Specification:** `docs/handoff/spec-front-office.md` (issue 79). Each decision below is its D with the same number; the specification holds the full text, the rules and the slices. Both were revised the same day after one adversarial review (fourteen findings, all taken: the specification's section 23).
 
 ## Context

@@ -125,13 +125,49 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 
 Set aside: a link from a document to a deal, which would let a deal's own papers follow its wall and move to the position at the close. It needs a column and a policy of its own and follows in a later slice.
 
+**D33. A deal from the first word to the decision, and what we learn from it.** Until now a deal could be logged and moved. It did not say what comes next, nobody could see what a manager had offered before, and one person recorded the committee's decision. Migration 0071 adds the columns and tables, `docs/18` sections 4.1 to 4.5 the transition tables. No model reads or writes any of it, no provider is connected, and nothing is fetched. What was decided, part by part:
+
+*The next step and what is offered.* Answer by, expected close, next step, deal lead and parked until are fields of the deal, in its form, on its card and at the end of the Deals sheet. The terms offered (strategy, size of the round, offered to us, fee, carry, our share of costs) each say where they come from: the row of a file, or the paper a person names. What is due first stands first in each column of the board; how near "soon" is stands in config. Nothing is written when a day passes: what is due is worked out when it is read, so a saved book opened next month is right. An open diligence task can be given to somebody else or another day, which it could not before.
+
+*The log of offers.* One reading of the deals on record, for one sponsor or for all: how many were offered, how long the answer took, taken or passed and why. A deal that was over before the portal comes in with its outcome, decision date and pass reason. The median counts only deals with both dates and says over how many it is taken. What became of a deal we passed on is a line with a source and a day, never a change of the deal.
+
+*The memory.* A deal shows the earlier deals of its sponsor and its company. Two names are the same when they are the same record, or the same words once case, punctuation and accents are set aside, or when one is a recorded other name of the other. Nothing is matched by likeness: a wrong "we passed on this before" costs more than a missing one, and the page says by what each was matched. The page Decisions holds every committee decision and every pass in one list, searched by the names and by the words of a reason or a condition; it takes the place of the pass log of decision 0033, which would have been a second list of the same passes.
+
+*Coming back to market.* The next raise, the share invested, who decided last time and what they wanted to see are fields of the fund. The fund before a new one is the one the deal names, else the newest older fund of the same sponsor and strategy; the page says which of the two it is.
+
+*Is there a conflict?* The names of a deal are compared with positions, other deals, fund holdings and the register of restricted names, and a person says what it means. The gate to the committee needs it, and unlike open tasks no reason passes it: whoever could give the reason can record the look in the same minute. A deal of an older book that is past the gate is asked for nothing. The switch for a team that keeps this elsewhere is in config.
+
+*The register of restricted names* is a kind of record of the book. Approvers and auditors read it; whoever keeps the book can bring a name in, which then waits for an approver. A name of the register is not said to anybody else: not by the gate, whose words are the same for every deal, not by a refusal, a count or the audit trail.
+
+*A committee that votes.* Members and quorum are set by an approver in the app, under Decisions, each time as a new row. The brief for this part asked for members in config. A config file is baked into the private portal and is the same for every team, so it cannot name people; config keeps the rule (more than half, unless the team says another number) and the app keeps the names. One place, as asked. A tie decides nothing, who stands aside is not counted as present, a deferral starts a new round, and a vote after the decision is refused. A team that names nobody records one decision, as before.
+
+*Shares by a policy.* Config says the order (by capital left, else by what was asked for) and the step of the rounding. The policy never writes: a person uses what it gives, and any other split needs a reason and an approver who is not its author. Capital left is read where it is on record; no part of the record gives it yet, so the policy shares by what was asked for until the ledger does (`apps/api/src/pipeline/capital-left.ts` is the one place to fill). A vehicle's lines by client are never divided by the portal, because who gets how much is what a client asks about first.
+
+*Background checks.* The design of decision 0040 (D6 to D10) keeps the findings, readable by few. The private portal opens the whole book in each member's browser, so findings are not kept at all here: that a check was made, on whom, by whom, when, and one outcome word. How it holds the gate is as 0040 says: a required task that only the check moves, "not accepted" leaves it open, and only an approver's reason takes the deal on.
+
+*Papers from the record.* A paper is one model of sections, written as Word for the committee and as PowerPoint for the first look, in the look of the report files. Facts come from the record at the moment of writing, the parts that need judgement from a person, and a part nobody wrote says so and does not stop the paper. What is sent is kept as it was sent: its content, its bytes, its hash. Because everybody who can open the deal can open the paper, it leaves out what some of them may not read: clients, background checks, restricted names, and earlier deals or positions behind another wall. It says the same whoever makes it, down to the figures of the fit. A wall can also go up after a paper was sent. The paper keeps the sponsor, the positions and the deals it names beside its content, and it opens only for whoever may read all of them, as a package of reports does (migration 0044). That it was sent, its number and its hash are told to everyone who can open the deal, or the votes and the minute would say that none was: it is not said what the paper names. Decision 0040 D12 gives the first look a template of its own; here `config/deal_papers.json` names an existing look and the parts, so there is no second place that says what a page looks like.
+
+*Closing.* Who signed a paper and when are on its checklist item, and may be added after operations confirmed. The closing memo and the committee's minute are written on request under the reader's own access and not kept: they say what the record says. The new deals of a month are confirmed one by one, and a confirmation says the date and the amount it was given for, so a later change shows.
+
+Set aside:
+- A warning when a name looks like a restricted one, "similar" companies, or a score for likeness. A person would learn to wave them away.
+- Letting an approver pass the conflict look with a reason, as with open tasks. It would record a reason in place of the answer.
+- Telling the deal team that a name is restricted without saying why. That alone tells them what the register is kept to hide.
+- A percentage of the vote by member, proxies, and a chair whose vote breaks a tie. Nothing in the brief asks for them, and each is a rule somebody would have to explain to a client.
+- Writing the split when a deal is approved. An allocation decides whose money is in a deal, so a person sends it.
+- Findings of a background check for the few who may read them. It needs a server that keeps them from the rest; it can follow in the firm's own installation.
+- Keeping the closing memo as a document of the hub by itself. A person adds it when it is signed, as with any paper.
+- Reminders sent as messages. Due dates show on the board, on the card and in the list; messages belong to the work list (its own part).
+
+**What this asks of the owner.** Nothing to go on. One thing to know: in the private portal the restricted names, like everything else, are in the book each member's browser opens. The page says to keep there only names every member of the team may know.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.
 - **Security, what does not hold.** The whole book is opened in each person's browser, so the app's roles decide what a person is shown and may do, but they do not keep a determined member of the team from reading the rest. Access is therefore given only to people who may see the whole book, and the page that invites them says so. In the firm's Azure the same rules run on a server and hold fully. This is the main reason the Azure installation stays the destination.
 - **Cost.** None new. The store counts toward the host's storage; the app shows how much is used.
 - **Operations.** A release changes the app for everyone on their next visit. A book is never changed by a release until someone saves; an older version can always be opened.
-- **Migration.** One migration, 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. The book moves to Azure as it is: it is a Postgres database.
+- **Migration.** Migration 0071 (D33) only adds: columns that are empty until somebody fills them, and new tables; a book saved before it opens with nothing said that nobody said. Before it one migration, 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. The book moves to Azure as it is: it is a Postgres database.
 
 ## Words for the owner
 
@@ -155,7 +191,7 @@ Set aside: a link from a document to a deal, which would let a deal's own papers
 
 ## SEC IDs affected
 
-SEC-2.1 (new columns classified), SEC-4.5 (no token in the page; the session is an HTTP-only cookie), SEC-5.3, SEC-5.6 (two seats, D5), SEC-6.3 (no bank details, D11), SEC-6.6 (the words above), SEC-9.1 and SEC-9.4 (staging, approval, source), SEC-11.1 (audit), SEC-12.2 (off here).
+SEC-2.1 (new columns classified), SEC-5.1 to SEC-5.6 and SEC-9.2 (D33: row rules of its tables, the wall, a second person for the conflict look, the split and the background check), SEC-4.5 (no token in the page; the session is an HTTP-only cookie), SEC-5.3, SEC-5.6 (two seats, D5), SEC-6.3 (no bank details, D11), SEC-6.6 (the words above), SEC-9.1 and SEC-9.4 (staging, approval, source), SEC-11.1 (audit), SEC-12.2 (off here).
 
 ## Verification
 
