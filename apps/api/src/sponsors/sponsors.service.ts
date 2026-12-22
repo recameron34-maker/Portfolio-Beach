@@ -3,11 +3,13 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import { CALC_VERSION, ZERO } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
+import { NO_FUND_HOLDINGS } from '@pb/contracts';
 import type { SponsorDetail, Taxonomy, WallList } from '@pb/contracts';
 import { schema } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
+import { loadFundCompanies } from '../portfolio/fund-companies.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import {
   figuresInput,
@@ -16,7 +18,6 @@ import {
 } from '../portfolio/loaders.js';
 import { pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import {
-  fundHoldingCount,
   fundPositionCount,
   sponsorActiveInvestments,
   sponsorFundCount,
@@ -70,7 +71,6 @@ export class SponsorsService {
           sizeFinal: f.sizeFinal,
           currency: f.currency,
           ...FUND_TERMS,
-          holdings: fundHoldingCount,
           ourPositions: fundPositionCount,
         })
         .from(f)
@@ -90,6 +90,12 @@ export class SponsorsService {
                 ),
               )
               .orderBy(asc(a.alias));
+
+      const held = await loadFundCompanies(
+        tx,
+        funds.map((r) => r.id),
+        asOf,
+      );
 
       // The shared commitment loader, narrowed to this sponsor's funds (portfolio/commitments.ts).
       const commitments = await loadCommitmentRows(
@@ -134,9 +140,11 @@ export class SponsorsService {
           currency: r.currency,
           terms: fundTermsOf(r),
           aliases: aliases.filter((x) => x.sponsorFundId === r.id).map((x) => x.alias),
-          holdings: r.holdings,
+          // As many as are listed below it: a count that is higher would say that one is kept back.
+          holdings: held.get(r.id)?.companies.length ?? 0,
           ourPositions: r.ourPositions,
           ourCommitment: str(committedByFund.get(r.id) ?? null),
+          held: held.get(r.id) ?? NO_FUND_HOLDINGS,
         })),
         positions: positions.map((p) => p.summary),
         commitments,

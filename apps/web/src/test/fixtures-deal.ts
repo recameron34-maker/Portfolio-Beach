@@ -1,4 +1,4 @@
-import { NO_FUND_TERMS } from '@pb/contracts';
+import { NO_FUND_TERMS, NO_FUND_HOLDINGS } from '@pb/contracts';
 import type {
   AuditPage,
   CapitalNoticePage,
@@ -520,6 +520,7 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         holdings: 4,
         ourPositions: 2,
         ourCommitment: '22000000',
+        held: NO_FUND_HOLDINGS,
       },
       {
         id: DEAL_IDS.fundI,
@@ -534,6 +535,7 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         holdings: 3,
         ourPositions: 1,
         ourCommitment: null,
+        held: NO_FUND_HOLDINGS,
       },
     ],
     positions: [

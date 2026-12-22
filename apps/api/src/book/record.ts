@@ -17,6 +17,7 @@ import type {
   Deal,
   Facts,
   FundHolding,
+  HeldOnRecord,
   Holder,
   Party,
   PartyKind,
@@ -474,6 +475,25 @@ async function loadClientCommitments(tx: Tx, find: Find): Promise<ClientCommitme
 
 async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
   const h = schema.fundHolding;
+  const x = schema.fundHoldingValue;
+  const pair = (fundId: string, companyId: string): string => `${fundId}|${companyId}`;
+  const dated = new Map<string, HeldOnRecord[]>();
+  for (const { id, fundId, companyId, asOf, cost, value, ownership } of await tx
+    .select({
+      id: x.id,
+      fundId: x.sponsorFundId,
+      companyId: x.portfolioCompanyId,
+      asOf: x.asOf,
+      cost: x.cost,
+      value: x.value,
+      ownership: x.ownership,
+    })
+    .from(x)
+    .where(eq(x.status, 'record_status.approved'))) {
+    const held = dated.get(pair(fundId, companyId)) ?? [];
+    held.push({ id, asOf, figures: { cost, value, ownership: plain(ownership) } });
+    dated.set(pair(fundId, companyId), held);
+  }
   return (
     await tx
       .select({ id: h.id, fundId: h.sponsorFundId, companyId: h.portfolioCompanyId })
@@ -484,6 +504,7 @@ async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
     id,
     fund: known(find.fund, fundId, 'fund'),
     company: known(find.company, companyId, 'company'),
+    dated: dated.get(pair(fundId, companyId)) ?? [],
     ...kept({}),
   }));
 }

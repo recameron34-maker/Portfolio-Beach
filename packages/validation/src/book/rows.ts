@@ -379,7 +379,9 @@ class Sorter {
     this.amount =
       kind === 'cash_flow' ? columns.find(({ field }) => field.key === 'amount') : undefined;
     this.flows = this.amount === undefined ? null : new FlowSums(this.flowType === null);
-    this.isList = !BOOK_KIND_SPECS[kind].figures;
+    // The companies of a fund are a list of names until a sheet has figures of them.
+    this.isList =
+      !BOOK_KIND_SPECS[kind].figures || (kind === 'fund_holding' && this.money.length === 0);
     this.underMerge = new Set(
       mergedRanges(table.grid).flatMap(({ top, bottom }) => range(top + 1, bottom + 1)),
     );
@@ -1493,11 +1495,11 @@ class Sorter {
       before = text;
     }
     if (blank * 2 >= rows.length) return 'mostly';
-    const { columns, kind } = this.input;
+    const { columns } = this.input;
     const comesFirst = columns.every(({ index }) => index >= column.index);
     const { type, required } = column.field;
     const isNeeded = comesFirst && type === 'name' && required === true;
-    return isNeeded && !BOOK_KIND_SPECS[kind].figures ? 'seldom' : null;
+    return isNeeded && this.isList ? 'seldom' : null;
   }
 }
 

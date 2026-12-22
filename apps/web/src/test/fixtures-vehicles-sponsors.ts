@@ -6,7 +6,7 @@ import type {
   VehicleDetail,
   VehicleSummary,
 } from '@pb/contracts';
-import { NO_FUND_TERMS } from '@pb/contracts';
+import { NO_FUND_TERMS, NO_FUND_HOLDINGS } from '@pb/contracts';
 import { AS_OF, ID, investmentFixture, pooledFixture } from './fixtures.js';
 
 /* Contract-shaped synthetic fixtures for the vehicle and sponsor pages (docs/12 section 4: synthetic data only). */
@@ -320,6 +320,7 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         holdings: 3,
         ourPositions: 1,
         ourCommitment: '25000000',
+        held: NO_FUND_HOLDINGS,
       },
       {
         id: VS_ID.fundThree,
@@ -334,6 +335,7 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         holdings: 4,
         ourPositions: 1,
         ourCommitment: '8000000.00',
+        held: NO_FUND_HOLDINGS,
       },
     ],
     positions: [

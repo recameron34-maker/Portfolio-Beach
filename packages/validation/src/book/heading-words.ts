@@ -72,6 +72,12 @@ const VALUE =
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
+/** What is invested in a company at cost, by us or by a fund. */
+const COST =
+  'cost|cost basis|investment cost|cost of investment|book cost|remaining cost|remaining cost basis|current cost|current cost basis|unrealized cost|unrealized cost basis|invested cost|net cost|net invested|net invested capital|remaining invested capital|amortized cost|adjusted cost|adjusted cost basis|outstanding cost|carrying cost|at cost|cost value|total cost|total cost basis|original cost|original cost basis|acquisition cost|historical cost|gross cost|net investment|current invested capital|current invested|cost base|anschaffungskosten|kosten|cout|prix de revient|coste';
+/** A share of a company, whoever holds it. */
+const OWNERSHIP =
+  'ownership|percent ownership|ownership stake|ownership interest|stake|equity stake|percent owned|percent held|equity ownership|percent equity|percent interest|percent of company|share of equity|fully diluted ownership|percent fully diluted|fd ownership|diluted ownership|economic ownership|economic interest|equity interest|shareholding|percent stake|fd percent|percent fd';
 const MULTIPLE =
   'multiple|stated multiple|moic|net moic|gross moic|tvpi|net tvpi|gross tvpi|mom|net mom|gross mom|multiple of invested capital|multiple on invested capital|multiple of cost|multiple of money|money multiple|net multiple|gross multiple|investment multiple|equity multiple|total value multiple|total value to paid in|reported multiple|reported moic|reported tvpi|gp moic|tvm';
 const IRR =
@@ -144,17 +150,14 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       `${VALUE}|unrealized equity value|remaining equity value|residual equity value`,
       'balance|unrealized|book value|net book value',
     ],
-    cost: [
-      'cost|cost basis|investment cost|cost of investment|book cost|remaining cost|remaining cost basis|current cost|current cost basis|unrealized cost|unrealized cost basis|invested cost|net cost|net invested|net invested capital|remaining invested capital|amortized cost|adjusted cost|adjusted cost basis|outstanding cost|carrying cost|at cost|cost value|total cost|total cost basis|original cost|original cost basis|acquisition cost|historical cost|gross cost|net investment|current invested capital|current invested|cost base|anschaffungskosten|kosten|cout|prix de revient|coste',
-      'basis|cost invested capital|cost invested|cost amount invested|cost paid in',
-    ],
+    cost: [COST, 'basis|cost invested capital|cost invested|cost amount invested|cost paid in'],
     // The whole cost since the start, when another column holds what remains of it.
     paidIn: [
       PAID_IN,
       'total cost|original cost|original cost basis|acquisition cost|historical cost|gross cost|investment|equity|check size|cheque size|investment size|equity check|equity cheque|equity investment|initial equity|original investment',
     ],
     ownership: [
-      'ownership|percent ownership|ownership stake|ownership interest|stake|equity stake|percent owned|percent held|equity ownership|percent equity|percent interest|percent of company|share of equity|fully diluted ownership|percent fully diluted|fd ownership|diluted ownership|economic ownership|economic interest|equity interest|shareholding|own|percent stake|our percent|our share percent|fd percent|percent fd',
+      `${OWNERSHIP}|own|our percent|our share percent`,
       'interest|pro rata|pro rata share|pro rata percent|our share',
     ],
     entryDate: [
@@ -474,9 +477,22 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'reason|feedback|detail|summary|status note',
     ],
   },
+  // Its figures are the whole fund's: our part of them is left out below.
   fund_holding: {
     fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
     company: [`${COMPANY}|underlying holding|look through company`, 'name'],
+    cost: [
+      `${COST}|${each('fund', 'cost|cost basis|invested|invested capital|investment')}|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment`,
+      'basis|investment cost basis',
+    ],
+    value: [
+      `${VALUE}|${each('fund', 'value|fair value|nav|fmv|market value|stake value')}|unrealized equity value|remaining equity value`,
+      'balance|unrealized|book value|net book value',
+    ],
+    ownership: [
+      `${OWNERSHIP}|${each('fund', 'ownership|percent ownership|stake|interest|share|percent owned')}`,
+      'interest|share|percent',
+    ],
   },
 };
 
@@ -530,6 +546,12 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
     [
       'deal size|transaction size|enterprise value|ev|total equity|ebitda|revenue',
       'it is the size of the whole deal, not our part of it',
+    ],
+  ],
+  fund_holding: [
+    [
+      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|value|fair value|nav|fmv|market value|exposure|interest|ownership|equity value|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
+      'it is our part of what the fund holds, and the record keeps the whole of it',
     ],
   ],
   contact: [

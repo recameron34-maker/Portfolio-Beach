@@ -29,9 +29,6 @@ const sentSheet = (name: string): SentSheet => {
 /** The sheets this portal takes records from. */
 const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
-const LATER: Readonly<Record<string, readonly string[]>> = {
-  'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-};
 const LATER_SHEETS = [
   'Base cases',
   'Base case years',
@@ -72,9 +69,7 @@ describe('the entry workbook', () => {
         rowCount: sent.rows.length,
       });
       expect(columnLines(sheet)).toEqual(expected(sent));
-      expect(sheet.columns.flatMap((c) => (c.field === null ? [c.heading] : []))).toEqual(
-        LATER[name] ?? [],
-      );
+      expect(sheet.columns.flatMap((c) => (c.field === null ? [c.heading] : []))).toEqual([]);
       const rows = reading.rows.filter((row) => row.sheet === name);
       expect(rows.map(({ row }) => row)).toEqual(sent.rows.map((_, i) => i + 3));
       expect(rows.flatMap(saidLines)).toEqual([]);
@@ -136,12 +131,18 @@ describe('the entry workbook', () => {
     expect(saidLines(sheetOf(reading, 'Deals'))).toEqual([]);
   });
 
-  it('says of a column it has no place for yet what it holds, and nothing of an empty one', () => {
-    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Fund holdings'));
-    expect(said).toContain(
-      'warning F2: Column F, "As of", is not read: this portal does not keep it yet. It holds 2 cells.',
-    );
-    expect(said).toHaveLength(5);
+  it('reads what a fund holds at a date, the figures of the whole fund', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Fund holdings')).toEqual([
+      '3 fund_holding: fund Example Pine Partners V A3, company Example Birch Systems B3, ' +
+        'sponsor Example Pine Partners C3, sector sector.software D3, ' +
+        'geography geography.north_america E3, asOf 2026-06-30 F3, cost 120000000.00 G3, ' +
+        'value 185000000.00 H3, ownership 0.62 I3, currency USD J3',
+      '4 fund_holding: fund Example Pine Partners V A4, company Example Cedar Holdings B4, ' +
+        'sponsor Example Pine Partners C4, sector sector.software D4, asOf 2026-06-30 F4, ' +
+        'cost 300000000.00 G4, value 510000000.00 H4, ownership 0.55 I4, currency USD J4',
+    ]);
+    expect(saidLines(sheetOf(reading, 'Fund holdings'))).toEqual([]);
   });
 
   it('leaves out what it has no place for yet by name, and never takes it for something else', () => {
@@ -255,14 +256,18 @@ describe('the entry workbook', () => {
     const sheet = sheetOf(reading, 'Fund holdings');
     expect(sheet).toMatchObject({ use: true, kind: 'fund_holding', rowCount: 2 });
     expect(columnLines(sheet)).toEqual([
-      "A Fund's cost: none",
+      "A Fund's cost: cost",
       'B Company: company',
       'C Sponsor fund: fund',
       'D Sector: sector',
-      "E Fund's value: none",
-      "F Fund's ownership: none",
-      'G As of: none',
+      "E Fund's value: value",
+      "F Fund's ownership: ownership",
+      'G As of: asOf',
       'H Checked by: none',
+    ]);
+    expect(saidLines(sheet)).toEqual([
+      'warning H2: Column H, "Checked by", is not read: a fund holding has no place for it. It holds 2 cells.',
+      'note: The file names no currency, so its amounts are read as USD, the currency of the book.',
     ]);
   });
 

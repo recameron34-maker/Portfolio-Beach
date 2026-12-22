@@ -71,6 +71,7 @@ export const DAY_OF: Partial<Record<BookKind, string>> = {
   mark: 'asOf',
   statement: 'asOf',
   quarter: 'periodEnd',
+  fund_holding: 'asOf',
 };
 
 /** A name without the numeral at its end: "Sample Beach II" and "Sample Beach III" are one family. */

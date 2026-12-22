@@ -278,10 +278,19 @@ describe('sponsor 360', () => {
     expect(screen.getByTestId('sponsor-calc-version')).toHaveTextContent(
       'Figures use calculation rules version 0.1.0.',
     );
-    // Funds first, then our positions and the NAV of each, the commitments and the contacts.
+    // Funds first, then our positions and the NAV of each, the commitments, what the funds hold and
+    // the contacts.
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.firstChild?.textContent),
-    ).toEqual(['Funds', 'Our positions', 'Exposure', 'Commitments', 'Contacts', 'Interactions']);
+    ).toEqual([
+      'Funds',
+      'Our positions',
+      'Exposure',
+      'Commitments',
+      'What its funds hold',
+      'Contacts',
+      'Interactions',
+    ]);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });

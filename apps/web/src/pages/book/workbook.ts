@@ -47,14 +47,6 @@ function cellOf(field: BookField, value: string | null): StyledCell {
   return { t: 'number', v: value, style };
 }
 
-/**
- * Headings of that workbook that no field takes yet. They stay at the end of their sheet, with
- * nothing under them, so its columns are the same ones.
- */
-const LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-};
-
 /** Fields that workbook has no column for. A sheet gets one where a record of it holds such a field. */
 const NOT_ASKED: Readonly<Partial<Record<BookKind, readonly string[]>>> = { deal: ['note'] };
 
@@ -88,18 +80,13 @@ function sheetOf(
   over: string,
   lines: readonly StyledCell[][],
 ): StyledSheetInput {
-  const later = LATER[kind] ?? [];
   return {
     name: BOOK_KIND_SPECS[kind].plural,
-    columnWidths: [...columns.map(widthOf), ...later.map(headingWidth)],
+    columnWidths: columns.map(widthOf),
     frozenRows: FROZEN_ROWS,
     rows: [
       [{ t: 'text', v: over, style: 'note' }],
-      [...columns.map(({ label }) => label), ...later].map((v) => ({
-        t: 'text',
-        v,
-        style: 'header',
-      })),
+      columns.map(({ label }) => ({ t: 'text', v: label, style: 'header' })),
       ...lines,
     ],
   };

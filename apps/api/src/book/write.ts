@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
 import { aboutOf } from './staged.js';
-import { writeStatements } from './statement.js';
+import { writeHeld, writeStatements } from './statement.js';
 import { writeValues } from './write-figures.js';
 import { writeFlows } from './write-flows.js';
 import { writeNotices } from './write-notices.js';
@@ -25,6 +25,7 @@ export async function writeApproved(approval: Approval): Promise<void> {
     async () => {
       await writeParties(work);
       await writeRelations(work);
+      await writeHeld(work);
       await writePositions(work);
       await writeStatements(work);
       await writeQuarters(work);

@@ -892,6 +892,53 @@ export type ClientList = z.infer<typeof clientList>;
 
 /* ---- Sponsors (M6 relationship intelligence, firm-side data only in the prototype) ---- */
 
+/**
+ * A company a sponsor's fund holds, with what the whole fund has in it at the latest date given.
+ * None of it is ours: our part of it is not worked out here.
+ */
+export const fundCompany = z.object({
+  id: uuid,
+  companyName: z.string(),
+  sector: z.string().nullable(),
+  /** The date of the figures; null while no figure of it is on record. */
+  asOf: isoDate.nullable(),
+  currency: z.string().nullable(),
+  cost: decimalString.nullable(),
+  value: decimalString.nullable(),
+  /** Value over cost; null with either missing, or with no cost. */
+  multiple: decimalString.nullable(),
+  /** The fund's share of the company. */
+  ownership: decimalString.nullable(),
+});
+export type FundCompany = z.infer<typeof fundCompany>;
+
+/** What a sponsor's fund holds, as its reports state it. */
+export const fundHoldings = z.object({
+  /** The latest date with figures, on or before the date of the page; null with none. */
+  asOf: isoDate.nullable(),
+  /** The latest date with figures after the date of the page, which are not shown; null with none. */
+  laterAsOf: isoDate.nullable(),
+  /** The largest value first; a company without a figure last. */
+  companies: z.array(fundCompany),
+  /** The companies with a cost and a value at `asOf`, added up; null when none has both. */
+  total: z
+    .object({
+      companies: z.number().int(),
+      cost: decimalString,
+      value: decimalString,
+      multiple: decimalString.nullable(),
+    })
+    .nullable(),
+});
+export type FundHoldings = z.infer<typeof fundHoldings>;
+/** What an answer recorded before the field existed says of a fund. */
+export const NO_FUND_HOLDINGS: FundHoldings = {
+  asOf: null,
+  laterAsOf: null,
+  companies: [],
+  total: null,
+};
+
 export const sponsorFundRow = z.object({
   id: uuid,
   name: z.string(),
@@ -906,6 +953,7 @@ export const sponsorFundRow = z.object({
   ourPositions: z.number().int(),
   /** Our commitment to this fund across visible commitments; null when none. */
   ourCommitment: decimalString.nullable(),
+  held: fundHoldings.default(NO_FUND_HOLDINGS),
 });
 
 export const sponsorDetail = sponsorSummary.extend({

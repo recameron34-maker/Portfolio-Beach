@@ -4,6 +4,7 @@ import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
 import { FIGURE_KINDS, NAMING } from './model.js';
+import { HELD_FIGURES } from './plan-held.js';
 import type { RowInput } from './plan.js';
 import { STATED_FIGURES } from './stated.js';
 import { checkValues, missingFrom } from './values.js';
@@ -23,8 +24,9 @@ export interface Form {
   held: BookValues | null;
 }
 
-/** Kept with the date they were stated at and not with the position (mon.position_statement). */
+/** Kept with the date they were stated at and not with the record (mon.position_statement, mon.fund_holding_value). */
 const isDated = (kind: BookKind, field: string): boolean =>
+  (kind === 'fund_holding' && HELD_FIGURES.has(field)) ||
   (kind === 'holding' && (field === 'note' || STATED_FIGURES.has(field))) ||
   (kind === 'commitment' &&
     field !== 'committed' &&

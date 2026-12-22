@@ -7,6 +7,7 @@ import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { stageCode, stageNote } from '../pipeline/rows.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import { NOT_STATED, namedSponsor } from './model.js';
+import type { Text } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
 import type { RecordRow, RecordsOf } from './records.js';
 
@@ -188,6 +189,7 @@ export const PARTY_RECORDS = {
     );
   },
 
+  // With the figures of the latest date, which is the one its form changes.
   fund_holding: async (tx, ask) => {
     const sort = sql`lower(${f.name} || ' ' || ${c.name})`;
     const list = ask({ sort, id: h.id, names: [f.name, c.name, s.name] });
@@ -195,21 +197,45 @@ export const PARTY_RECORDS = {
       .select({
         id: h.id,
         sort: list.sort,
-        updatedAt: h.updatedAt,
+        updatedAt: sql<Date>`greatest(${h.updatedAt}, held.updated_at)`.mapWith(h.updatedAt),
+        locator: sql<Text>`held.source_locator`,
         fund: f.name,
         company: c.name,
         sponsor: s.name,
         sector: c.sector,
         geography: c.geography,
+        asOf: sql<Text>`held.as_of::text`,
+        cost: sql<Text>`held.cost::text`,
+        value: sql<Text>`held.value::text`,
+        ownership: sql<Text>`held.ownership::text`,
+        currency: sql<Text>`held.currency::text`,
       })
       .from(h)
       .innerJoin(f, eq(f.id, h.sponsorFundId))
       .innerJoin(c, eq(c.id, h.portfolioCompanyId))
       .innerJoin(s, eq(s.id, f.sponsorId))
+      .leftJoin(
+        sql`lateral (
+          select x.as_of, x.cost, x.value, x.ownership, x.currency, x.source_locator, x.updated_at
+            from mon.fund_holding_value x
+           where x.sponsor_fund_id = ${h.sponsorFundId}
+             and x.portfolio_company_id = ${h.portfolioCompanyId}
+             and x.status = 'record_status.approved'
+           order by x.as_of desc limit 1
+        ) held`,
+        sql`true`,
+      )
       .where(and(list.where, await mayBeNamed(tx)))
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map((row) => rowOf(row, (g) => ({ ...g, sponsor: namedSponsor(g.sponsor) })));
+    return rows.map(({ locator, ...row }) => ({
+      ...rowOf(row, (g) => ({
+        ...g,
+        sponsor: namedSponsor(g.sponsor),
+        ownership: plain(g.ownership),
+      })),
+      locator,
+    }));
   },
 
   contact: async (tx, ask) => {

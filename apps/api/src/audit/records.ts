@@ -37,6 +37,10 @@ const RECORDS = sql`record as not materialized (
     from core.fund_holding h
     join core.portfolio_company c on c.id = h.portfolio_company_id
     join core.sponsor_fund f on f.id = h.sponsor_fund_id
+  union all select x.id, c.name || ' in ' || f.name, x.as_of
+    from mon.fund_holding_value x
+    join core.portfolio_company c on c.id = x.portfolio_company_id
+    join core.sponsor_fund f on f.id = x.sponsor_fund_id
   union all select x.id, p.name || ' in ' || p.vehicle, x.flow_date
     from mon.cash_flow x join place p on p.id = coalesce(x.commitment_id, x.investment_id)
   union all select x.id, p.name || ' in ' || p.vehicle, x.as_of

@@ -96,6 +96,8 @@ export interface FundHolding extends Kept {
   readonly kind: 'fund_holding';
   readonly fund: Party;
   readonly company: Party;
+  /** What the whole fund has in the company, by date: the figures in force. */
+  readonly dated: readonly HeldOnRecord[];
 }
 
 export interface Contact extends Kept {
@@ -158,6 +160,17 @@ export interface StatementWrite {
   replaces: StatementOnRecord | null;
 }
 
+/** What a fund has in one of its companies at a date. */
+export interface HeldWrite {
+  what: 'held';
+  holding: FundHolding;
+  asOf: string;
+  /** What the row gives and nothing else, by field key. */
+  figures: Facts;
+  /** The figures of that date they restate. */
+  replaces: HeldOnRecord | null;
+}
+
 export interface ValueWrite {
   what: 'value';
   holder: Holder;
@@ -199,7 +212,14 @@ export interface NoticeWrite {
 }
 
 export type Write =
-  FactWrite | AliasWrite | FlowWrite | StatementWrite | ValueWrite | QuarterWrite | NoticeWrite;
+  | FactWrite
+  | AliasWrite
+  | FlowWrite
+  | StatementWrite
+  | HeldWrite
+  | ValueWrite
+  | QuarterWrite
+  | NoticeWrite;
 
 /* ---- The figures on record that rows are compared with ---- */
 
@@ -219,6 +239,13 @@ export interface StatementOnRecord {
   kind: StatementKind;
   asOf: string;
   /** Every figure by field key, with the note and the start of the period. */
+  figures: Facts;
+}
+
+export interface HeldOnRecord {
+  id: string;
+  asOf: string;
+  /** Cost, value and ownership, by field key: the whole fund's (mon.fund_holding_value). */
   figures: Facts;
 }
 

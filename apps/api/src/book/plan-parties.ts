@@ -18,6 +18,7 @@ import type {
   PartyKind,
   Text,
 } from './model.js';
+import { compareHeld } from './plan-held.js';
 import type { KindPlanner, Plan } from './plan.js';
 
 /*
@@ -102,7 +103,7 @@ export const PARTY_PLANNERS = {
   company: itself('company'),
   client: itself('client'),
   client_commitment: { link: linkClientCommitment },
-  fund_holding: { link: linkFundHolding },
+  fund_holding: { link: linkFundHolding, compare: compareHeld },
   contact: { link: linkContact },
   deal: { link: linkDeal },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
@@ -391,22 +392,36 @@ function made(plan: Plan, row: DraftRow, client: Party, vehicle: Party): ClientC
 }
 
 function linkFundHolding(plan: Plan, row: DraftRow): void {
+  plan.notYet(row, 'asOf');
+  plan.share(row, 'ownership');
+  // A list of names is in no currency, and neither is a share.
+  if (['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)) plan.currency(row);
   const fund = plan.party(row, 'fund');
   const company = plan.party(row, 'company');
   const sponsor = plan.party(row, 'sponsor');
   if (company !== null) facts(plan, row, company, ['sector', 'geography']);
   if (fund !== null && sponsor !== null) fundSponsor(plan, row, fund, sponsor, false);
   if (fund === null || company === null) return;
+  const all = plan.input.record.fundHoldings;
+  const own = row.recordId === null ? undefined : all.find((h) => h.id === row.recordId);
+  if (own !== undefined && (own.fund !== fund || own.company !== company)) {
+    finding(
+      row,
+      'error',
+      'other_record',
+      `This is what ${own.fund.name} holds of ${own.company.name}. Add another company or another fund as a new one.`,
+      own.company === company ? 'fund' : 'company',
+    );
+    return;
+  }
   const key = `${fund.id}|${company.id}`;
-  const found =
-    plan.input.record.fundHoldings.find((h) => h.fund === fund && h.company === company) ??
-    plan.newPairs.get(key);
+  const found = all.find((h) => h.fund === fund && h.company === company) ?? plan.newPairs.get(key);
   if (found?.kind === 'fund_holding') {
     if (!found.onRecord) row.opens.add(found);
     row.subject = found;
     return;
   }
-  const holding = opened<FundHolding>(row, { kind: 'fund_holding', fund, company });
+  const holding = opened<FundHolding>(row, { kind: 'fund_holding', fund, company, dated: [] });
   plan.newPairs.set(key, holding);
   row.subject = holding;
 }

@@ -483,7 +483,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   client_commitment: ['committed', 'commitmentDate'],
   contact: ['title', 'sponsor', 'email'],
   deal: ['sponsor', 'dealType', 'stage', 'targetCommitment'],
-  fund_holding: ['fund', 'sector'],
+  fund_holding: ['fund', 'sector', 'asOf', 'cost', 'value', 'ownership'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */

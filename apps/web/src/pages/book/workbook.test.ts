@@ -73,7 +73,7 @@ describe('the blank workbook', () => {
         .filter((key) => NO_COLUMN[kind]?.includes(key) !== true);
       const stand = headings.map((heading) => fieldOf(kind, heading));
       expect(stand.slice(0, fields.length)).toEqual(fields.map((key) => [key]));
-      // Behind them stands only what no field takes yet.
+      // And nothing stands behind them: every heading of that workbook has its field.
       expect(stand.slice(fields.length).flat()).toEqual([]);
       expect(rest).toEqual([]);
     }

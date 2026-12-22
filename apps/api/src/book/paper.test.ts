@@ -114,6 +114,7 @@ describe('where a paper belongs', () => {
       id: 'line 1',
       fund: FUND,
       company: COMPANY,
+      dated: [],
       onRecord: false,
       facts: {},
       said: new Map(),

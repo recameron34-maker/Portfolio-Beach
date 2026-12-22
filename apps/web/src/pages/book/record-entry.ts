@@ -80,9 +80,9 @@ export function fieldsNeeded(
   );
 }
 
-/** The date of the figures of a position, in the kinds whose record shows the latest it has. */
+/** The date of the figures, in the kinds whose record shows the latest it has. */
 const DATE_OF_FIGURES = 'asOf';
-const SHOWN_AT_LATEST: ReadonlySet<BookKind> = new Set(['holding', 'commitment']);
+const SHOWN_AT_LATEST: ReadonlySet<BookKind> = new Set(['holding', 'commitment', 'fund_holding']);
 
 /** Whether a field is the date that the figures after it in the form belong to. */
 export const isDateOfFigures = (kind: BookKind, field: Pick<BookField, 'key'>): boolean =>

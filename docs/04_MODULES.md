@@ -109,6 +109,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Outlook add-in "Log to Portfolio Beach" for manual capture *(post-merge for real mailboxes)*.
 - Relationship score (nightly, explainable): recency, frequency, reciprocity, breadth across team, seniority weights in config.
 - Warm paths, cooling-contact alerts (interaction below the contact's normal pattern), Sponsor 360 page.
+- What each of a sponsor's funds holds, on the Sponsor 360 page (issue 86, decision 0041 D22): every company by fund, with the fund's cost, its value, the multiple and the fund's share of the company at the latest date on record. The figures are the whole fund's, as its reports state them. The sum of a fund is over the companies stated at its latest date and says of how many it is; an older figure stands with its own date beside it and is in no sum. A company nobody gave figures of is a name.
 - Opt-in per user; users can view and remove their captured items.
 **Prototype scope:** synthetic mailbox fixtures.
 **Depends on:** M1.

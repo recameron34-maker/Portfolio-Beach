@@ -316,6 +316,31 @@ describe('the figures of a date', () => {
     });
   });
 
+  it('are those of the whole fund where the record is what a fund holds', () => {
+    const held: BookRecord = {
+      ...holding,
+      values: {
+        fund: 'Example Growth Partners III',
+        company: 'Trial Cedar Holdings',
+        asOf: '2026-09-30',
+        cost: '120000000.00',
+        value: '180000000.00',
+        ownership: '0.62',
+        currency: 'USD',
+      },
+    };
+    expect(
+      startOf('fund_holding', standingAt('fund_holding', held, { asOf: '2026-12-31' })),
+    ).toEqual(
+      expect.objectContaining({
+        company: 'Trial Cedar Holdings',
+        cost: '',
+        value: '',
+        ownership: '',
+      }),
+    );
+  });
+
   it('come back when the date does, and while no date is given', () => {
     for (const asOf of ['2026-09-30', ''])
       expect(standingAt('holding', holding, { asOf })).toBe(holding);

@@ -412,7 +412,10 @@ function currencyTaken(plan: Plan, rows: readonly DraftRow[]): BookFinding[] {
     (row) =>
       BOOK_KIND_SPECS[row.kind].figures &&
       bookField(row.kind, 'currency') !== undefined &&
-      (row.values.currency ?? null) === null,
+      (row.values.currency ?? null) === null &&
+      // The companies of a fund are names alone, in no currency, until a row has an amount of one.
+      (row.kind !== 'fund_holding' ||
+        ['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)),
   ).length;
   if (silent === 0) return [];
   const { currency } = plan.input;

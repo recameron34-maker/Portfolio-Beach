@@ -43,6 +43,7 @@ import {
   sponsorCountLabel,
   tierTone,
 } from './sponsor-ui.js';
+import { FundCompaniesCard } from './FundCompanies.js';
 import { SponsorRelationships } from './Relationships.js';
 import './sponsors.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -520,7 +521,8 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
 
 /**
  * Sponsor 360 (docs/04 M6): the sponsor's figures, then its funds, our positions with the NAV of
- * each, our commitments, and its contacts with the interactions captured with them.
+ * each, our commitments, what its funds hold, and its contacts with the interactions captured with
+ * them.
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });
@@ -556,6 +558,7 @@ export function SponsorDetailPage(): ReactNode {
       <PositionsCard sponsor={s} />
       {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
       <CommitmentsCard sponsor={s} />
+      <FundCompaniesCard sponsor={s} />
       <SponsorRelationships sponsor={s} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.

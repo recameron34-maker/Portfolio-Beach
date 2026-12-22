@@ -1030,11 +1030,12 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       },
     ],
   ),
-  // A look through a fund lists what the fund holds, with figures that are not ours.
+  // A look through a fund lists what the fund holds, with figures that are not ours. Either could
+  // have a fund, a company, a cost and a value, and what we hold ourselves is the commoner sheet.
   [
     'fund_holding',
     'holding',
-    (_, __, { named }) => (named === 'fund_holding' ? 'fund_holding' : null),
+    (_, __, { named }) => (named === 'fund_holding' ? 'fund_holding' : 'holding'),
   ],
   [
     'fund',
