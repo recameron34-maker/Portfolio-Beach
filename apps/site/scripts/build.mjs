@@ -1,5 +1,7 @@
 // Builds the whole site in order: the interactive preview when it is missing, the screenshots,
-// the demo recordings, the brochures, then the pages with the media and the demo copied in.
+// the demo recordings, the brochures, then the pages with the media and the demo copied in, and
+// last the full portal for the private area (decision 0041), which the Worker hands out only after
+// a sign-in and answers for under no other address.
 // Nothing here publishes anything: the result is the static folder apps/site/dist.
 //
 //   node scripts/build.mjs               everything
@@ -10,7 +12,7 @@
 //                                        the media; no demo inside ("Open the demo" goes to the
 //                                        address in SITE_DEMO_URL), so no interactive preview needed
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { MEDIA_DIR, PREVIEW_DIR, REPO_DIR, SITE_DIR, previewExists } from './lib/preview.mjs';
 
@@ -77,6 +79,19 @@ node(
   SITE_DIR,
   artifact ? { ...process.env, PB_SITE_TARGET: 'artifact' } : process.env,
 );
+
+// The folder's name is PRIVATE_FOLDER in src/private/portal-routes.ts, which keeps it private.
+if (!artifact) {
+  run(
+    'engine of the private portal',
+    'pnpm',
+    ['--filter', '@pb/engine', 'build:browser'],
+    REPO_DIR,
+  );
+  const web = join(REPO_DIR, 'apps', 'web');
+  node('private portal (vite build)', join('scripts', 'build-private.mjs'), [], web);
+  cpSync(join(web, 'dist-private'), join(SITE_DIR, out, 'pb-private'), { recursive: true });
+}
 
 // The built folder never passes through git, so the employer-data guard reads it directly,
 // as the preview's own build does for its output.

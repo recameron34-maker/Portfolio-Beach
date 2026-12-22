@@ -1,0 +1,181 @@
+import type { Engine, EngineRequest, EngineResponse, EngineStart } from './engine.js';
+import { SignedOutError, UnreachableError } from './server.js';
+import type { PortalState, SavedBook, SaveAnswer, VersionList } from './server.js';
+
+/**
+ * A small engine and a small store for the tests of the desk: a book of named things with an
+ * owner reference between them, row versions and rules, and a store that keeps versions. They
+ * behave as the real ones do where the desk depends on it.
+ */
+
+interface Thing {
+  id: string;
+  name: string;
+  /** Another thing this one belongs to. */
+  of: string | null;
+  version: number;
+}
+
+export const API = '/api/v1/valuations';
+const encode = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+const decode = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
+
+let made = 0;
+/** An id no other thing has, whichever engine makes it. */
+const newId = (): string => {
+  made += 1;
+  return `00000000-0000-4000-8000-${String(made).padStart(12, '0')}`;
+};
+
+export class SmallEngine implements Engine {
+  things: Thing[] = [];
+  requests: EngineRequest[] = [];
+  copies = 0;
+  /** Set to make every call fail, as an engine whose worker died does. */
+  dead = false;
+  /** Set to refuse to open the next book. */
+  cannotOpen: string | null = null;
+  started: EngineStart | null = null;
+
+  private alive(): Promise<void> {
+    return this.dead ? Promise.reject(new Error('The worker stopped.')) : Promise.resolve();
+  }
+  private load(book: Uint8Array | null): void {
+    if (this.cannotOpen !== null) throw new Error(this.cannotOpen);
+    this.things = book === null ? [] : (decode(book) as Thing[]);
+  }
+  async start(input: EngineStart): Promise<unknown> {
+    await this.alive();
+    this.started = input;
+    this.load(input.book);
+    return {};
+  }
+  async request(input: EngineRequest): Promise<EngineResponse> {
+    await this.alive();
+    this.requests.push(input);
+    const answer = (status: number, body: unknown): EngineResponse => ({
+      status,
+      headers: { 'content-type': 'application/json' },
+      body: encode(body),
+    });
+    const refuse = (status: number, detail: string): EngineResponse =>
+      answer(status, { type: 'about:blank', title: 'Refused', status, detail, request_id: 't' });
+    if (input.method === 'GET') return answer(200, { items: this.things });
+    const body = JSON.parse(input.body ?? '{}') as { name?: string; of?: string; trial?: boolean };
+    if (body.trial === true) return answer(200, { read: 1 });
+    const id = input.path.slice(API.length + 1);
+    if (id === '') {
+      if (body.of !== undefined && !this.things.some((thing) => thing.id === body.of))
+        return refuse(404, 'Not found');
+      const thing = { id: newId(), name: body.name ?? '', of: body.of ?? null, version: 1 };
+      this.things.push(thing);
+      return answer(201, thing);
+    }
+    const thing = this.things.find((one) => one.id === id);
+    if (thing === undefined) return refuse(404, 'Not found');
+    const expected = input.headers['if-match'];
+    if (expected !== undefined && expected !== String(thing.version))
+      return refuse(412, 'Someone changed this valuation after you opened it.');
+    thing.name = body.name ?? thing.name;
+    thing.version += 1;
+    return answer(200, thing);
+  }
+  async book(): Promise<Uint8Array> {
+    await this.alive();
+    this.copies += 1;
+    return encode(this.things);
+  }
+  async reopen(book: Uint8Array | null): Promise<void> {
+    await this.alive();
+    this.load(book);
+  }
+  stop(): void {
+    this.dead = true;
+  }
+}
+
+export const names = (engine: SmallEngine): string[] => engine.things.map((thing) => thing.name);
+
+export class SmallStore {
+  kept: { book: SavedBook; bytes: Uint8Array }[] = [];
+  seat: PortalState['seat'] = { id: 'seat-1', name: 'Alex Example', role: 'editor' };
+  signedIn = true;
+  reachable = true;
+  /** The next save is kept but its answer never arrives. */
+  loseNextAnswer = false;
+  refusal: Error | null = null;
+  saves = 0;
+  readonly filesUrl = '/secret/team/files/';
+  readonly againUrl = '/secret/team/again';
+
+  private ready(): void {
+    if (!this.reachable) throw new UnreachableError();
+    if (!this.signedIn) throw new SignedOutError();
+  }
+  get newest(): SavedBook | null {
+    return this.kept.at(-1)?.book ?? null;
+  }
+  /** Someone else's save, as another person's page would send it. */
+  saveAs(by: string, things: Partial<Thing>[]): void {
+    this.keep(by, encode(things.map((thing) => ({ of: null, version: 1, ...thing }))), '');
+  }
+  private keep(by: string, bytes: Uint8Array, note: string): SavedBook {
+    const base = this.newest?.version ?? 0;
+    const book = { version: base + 1, base, at: 1_000 + base, by, note, bytes: bytes.length };
+    this.kept.push({ book, bytes });
+    return book;
+  }
+  async state(): Promise<PortalState> {
+    this.ready();
+    return Promise.resolve({
+      seat: this.seat,
+      organization: 'Example Capital',
+      remaining: 3_600_000,
+      book: this.newest,
+    });
+  }
+  async open(version?: number): Promise<{ book: SavedBook; bytes: Uint8Array } | null> {
+    this.ready();
+    return Promise.resolve(
+      (version === undefined
+        ? this.kept.at(-1)
+        : this.kept.find(({ book }) => book.version === version)) ?? null,
+    );
+  }
+  async save(base: number, bytes: Uint8Array, note: string): Promise<SaveAnswer> {
+    this.ready();
+    if (this.refusal !== null) throw this.refusal;
+    this.saves += 1;
+    await Promise.resolve();
+    if (base !== (this.newest?.version ?? 0)) {
+      const same = this.kept.find(
+        (one) =>
+          one.book.base === base &&
+          one.book.by === this.seat.name &&
+          one.bytes.length === bytes.length &&
+          one.bytes.every((byte, index) => byte === bytes[index]),
+      );
+      return { saved: same?.book ?? null, newest: this.newest };
+    }
+    const saved = this.keep(this.seat.name, bytes, note);
+    if (this.loseNextAnswer) {
+      this.loseNextAnswer = false;
+      throw new UnreachableError();
+    }
+    return { saved, newest: saved };
+  }
+  async restore(version: number, base: number): Promise<SaveAnswer> {
+    this.ready();
+    if (base !== this.newest?.version) return { saved: null, newest: this.newest };
+    const { bytes } = this.kept.find(({ book }) => book.version === version)!;
+    const saved = this.keep(this.seat.name, bytes, `Went back to version ${String(version)}`);
+    return Promise.resolve({ saved, newest: saved });
+  }
+  async versions(): Promise<VersionList> {
+    return Promise.resolve({
+      versions: this.kept.map(({ book }) => book).reverse(),
+      used: { books: 0, files: 0 },
+      room: { books: 1, files: 1 },
+    });
+  }
+}

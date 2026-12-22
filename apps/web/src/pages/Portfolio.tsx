@@ -21,6 +21,7 @@ import {
 import { AgGridReact } from 'ag-grid-react';
 import type { ColDef, GridApi, ICellRendererParams, ValueGetterParams } from 'ag-grid-community';
 import type { InvestmentSummary } from '@pb/contracts';
+import { privateMode } from '../app/env.js';
 import { PORTFOLIO_TABS } from '../app/nav.js';
 import { investmentsQuery } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
@@ -337,7 +338,7 @@ export function PortfolioPage(): ReactNode {
             icon={<ArrowDownload16Regular />}
             onClick={() =>
               gridRef.current?.api.exportDataAsCsv({
-                fileName: 'portfolio-synthetic.csv',
+                fileName: privateMode ? 'portfolio.csv' : 'portfolio-synthetic.csv',
                 columnKeys: EXPORT_COLUMNS,
               })
             }

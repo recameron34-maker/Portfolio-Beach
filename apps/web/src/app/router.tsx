@@ -4,11 +4,13 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
+  notFound,
   Outlet,
   redirect,
 } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell.js';
-import { ErrorState } from '../components/ui.js';
+import { ErrorState, PageSkeleton } from '../components/ui.js';
 import { AdminFlagsPage } from '../pages/AdminFlags.js';
 import { AccessPage, AuditPage, HealthPage } from '../pages/admin/Admin.js';
 import { TaxonomyPage } from '../pages/admin/Taxonomy.js';
@@ -104,6 +106,11 @@ const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-in',
   component: SignInPage,
+  beforeLoad: () => {
+    // The private portal's sign-in is the private area's own page, before the app is served.
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+    if (privateMode) throw redirect({ to: '/' });
+  },
 });
 
 /** Everything under the shell needs a credential; without one the user goes to sign-in. */
@@ -277,6 +284,18 @@ const dataExceptionsRoute = createRoute({
 });
 const dataExceptionRoute = child('/data/exceptions/$id', ExceptionDetailPage);
 
+/** The private portal's versions and team (decision 0041); any other build has no such page. */
+const teamRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/team',
+  component: lazyRouteComponent(() => import('../private/TeamPage.js')),
+  pendingComponent: PageSkeleton,
+  beforeLoad: () => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+    if (!privateMode) throw notFound();
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   appRoute.addChildren([
@@ -359,6 +378,7 @@ const routeTree = rootRoute.addChildren([
     dataLookthroughRunRoute,
     dataExceptionsRoute,
     dataExceptionRoute,
+    teamRoute,
   ]),
 ]);
 

@@ -6,6 +6,7 @@ import { RouterProvider } from '@tanstack/react-router';
 // The shared stylesheet loads before the router pulls in every page's CSS, so a page rule wins
 // over a shared rule of the same specificity without doubling its classes.
 import './styles.css';
+import { privateMode } from './app/env.js';
 import { router } from './app/router.js';
 import { createTheme, cssVariables } from './app/theme.js';
 
@@ -31,12 +32,25 @@ async function bootstrap(): Promise<void> {
       return;
     }
   }
+  let app = <RouterProvider router={router} />;
+  // The private portal opens the team's book first (decision 0041); see src/private/start.ts.
+  if (privateMode) {
+    const [{ PrivatePortal }, { PortalStart }, { createEngine }] = await Promise.all([
+      import('./private/PrivatePortal.js'),
+      import('./private/start.js'),
+      import('./private/engine.js'),
+    ]);
+    const start = new PortalStart({
+      makeEngine: createEngine,
+      queryClient,
+      history: router.history,
+    });
+    app = <PrivatePortal start={start}>{app}</PrivatePortal>;
+  }
   createRoot(root).render(
     <StrictMode>
       <FluentProvider theme={createTheme()}>
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
+        <QueryClientProvider client={queryClient}>{app}</QueryClientProvider>
       </FluentProvider>
     </StrictMode>,
   );

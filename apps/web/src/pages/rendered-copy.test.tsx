@@ -169,7 +169,7 @@ describe('rendered page copy', () => {
     await screen.findByText('On');
     await userEvent.click(screen.getByRole('button', { name: 'Which valuations are stale?' }));
     await screen.findByTestId('assistant-paragraphs');
-    expect(screen.getByTestId('assistant-mock-line')).not.toBeEmptyDOMElement();
+    expect(screen.getByTestId('assistant-template-line')).not.toBeEmptyDOMElement();
     expect(buildWords()).toEqual([]);
   });
 

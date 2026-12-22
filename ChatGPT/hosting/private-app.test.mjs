@@ -1,0 +1,365 @@
+// The whole way through the Worker for the full portal (decision 0041): sign in, open the app,
+// save and read the book, keep a file, and what each role and each outsider is refused.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
+import { createHandler } from './routes.mjs';
+import { timeCode } from './team/auth.mjs';
+import { TeamBook } from './team/store.mjs';
+// The page's own half, as the browser runs it.
+import { PrivateServer, RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
+
+const site = 'https://cameroncastle.com';
+const digest = (value) => createHash('sha256').update(value).digest('hex');
+const files = {
+  book: '<style>:root{--a:1}</style>',
+  onboarding: '',
+  palette: { brand: {}, ui: {}, status: {} },
+  styles: '',
+  stamp: '',
+  lake: '',
+  series: '',
+  comparison: '',
+  verifier: '',
+};
+
+/** The Worker's handler over the real store, with the site's files as a list of names. */
+function office() {
+  const sqlite = new DatabaseSync(':memory:');
+  const kept = new Map();
+  const store = new TeamBook({
+    blockConcurrencyWhile: (work) => work(),
+    storage: {
+      kv: {
+        get: (key) => kept.get(key),
+        put: (key, value) => kept.set(key, value),
+        delete: (key) => kept.delete(key),
+      },
+      transactionSync(work) {
+        sqlite.exec('BEGIN');
+        try {
+          const result = work();
+          sqlite.exec('COMMIT');
+          return result;
+        } catch (error) {
+          sqlite.exec('ROLLBACK');
+          throw error;
+        }
+      },
+      sql: {
+        exec(query, ...values) {
+          if (!values.length && query.includes(';')) return sqlite.exec(query);
+          const bound = values.map((v) => (v instanceof ArrayBuffer ? new Uint8Array(v) : v));
+          const rows = sqlite
+            .prepare(query)
+            .all(...bound)
+            .map((row) => ({ ...row }));
+          return { toArray: () => rows };
+        },
+      },
+    },
+  });
+  const owner = randomBytes(32).toString('base64url');
+  const outside = [];
+  const env = {
+    PE_ADMIN_DIGEST: digest(owner),
+    PE_TEAM: {
+      getByName(name) {
+        assert.equal(name, 'pe-office-v1');
+        return { fetch: (url, init) => store.fetch(new Request(url, init)) };
+      },
+    },
+    ASSETS: {
+      async fetch(request) {
+        const { pathname } = new URL(request.url);
+        const known = {
+          '/pb-private/': ['text/html', '<title>The app</title>'],
+          '/pb-private/assets/index-abcdefgh.js': ['text/javascript', 'app()'],
+        }[pathname];
+        return known
+          ? new Response(known[1], { headers: { 'content-type': known[0] } })
+          : new Response('no such file', { status: 404 });
+      },
+    },
+  };
+  const handle = createHandler((request) => {
+    outside.push(new URL(request.url).pathname);
+    return new Response('the public site');
+  }, files);
+  const ask = (method, path, { cookie, headers = {}, body } = {}) =>
+    handle(
+      new Request(site + path, {
+        method,
+        redirect: 'manual',
+        headers: {
+          ...(method === 'GET' || method === 'HEAD' ? {} : { origin: site }),
+          ...(cookie ? { cookie } : {}),
+          ...headers,
+        },
+        ...(body === undefined ? {} : { body }),
+      }),
+      env,
+    );
+  const form = (path, values, cookie) =>
+    ask('POST', path, {
+      cookie,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(values).toString(),
+    });
+  const cookieOf = (answer) => answer.headers.get('set-cookie').split(';')[0];
+  /** Signs a person in through the pages, pairing the authenticator the first time. */
+  async function signIn(code, { door = '/app', steps = 0, seed } = {}) {
+    const first = await form('/secret/team' + door + '/unlock', { code });
+    assert.equal(first.status, 303);
+    assert.equal(first.headers.get('location'), '/secret/team/verify');
+    const step = cookieOf(first);
+    const page = await (await ask('GET', '/secret/team/verify', { cookie: step })).text();
+    const key = seed ?? page.match(/id="setup-key"[^>]*>([A-Z2-7]+)</)[1];
+    const otp = await timeCode(key, Math.floor(Date.now() / 30000) + steps);
+    const done = await form('/secret/team/verify', { otp, organization: 'Example Capital' }, step);
+    assert.equal(done.status, 303, await done.text());
+    assert.equal(
+      done.headers.get('location'),
+      '/secret/team' + door + (door === '/app' ? '/' : ''),
+    );
+    assert.match(done.headers.get('set-cookie'), /Secure; HttpOnly; SameSite=Strict/);
+    return { cookie: cookieOf(done), key };
+  }
+  const post = (operation, input, cookie) =>
+    ask('POST', '/secret/team/' + operation, {
+      cookie,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  return { ask, form, post, signIn, owner, outside, close: () => sqlite.close() };
+}
+const book = (words) => gzipSync(words);
+const save = (at, cookie, base, words) =>
+  at.ask('POST', '/secret/team/book', {
+    cookie,
+    headers: { 'x-pb-base': String(base) },
+    body: book(words),
+  });
+
+test('the full portal opens after sign-in, and its files and data stay behind it', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const gate = await at.ask('GET', '/secret/team/app/');
+  assert.equal(gate.status, 401);
+  assert.match(await gate.text(), /action="\/secret\/team\/app\/unlock"/);
+  for (const path of [
+    '/app/assets/index-abcdefgh.js',
+    '/book',
+    '/book/state',
+    '/book/versions',
+    '/files/' + 'a'.repeat(64),
+  ]) {
+    const refused = await at.ask('GET', '/secret/team' + path);
+    assert.equal(refused.status, 401, path);
+  }
+  const { cookie } = await at.signIn(at.owner);
+  const page = await at.ask('GET', '/secret/team/app/', { cookie });
+  assert.equal(page.status, 200);
+  assert.equal(await page.text(), '<title>The app</title>');
+  assert.match(page.headers.get('content-security-policy'), /worker-src 'self'/);
+  assert.doesNotMatch(page.headers.get('content-security-policy'), /https?:/);
+  assert.equal(page.headers.get('cache-control'), 'private, no-store');
+  assert.match(page.headers.get('x-robots-tag'), /noindex/);
+  const script = await at.ask('GET', '/secret/team/app/assets/index-abcdefgh.js', { cookie });
+  assert.equal(await script.text(), 'app()');
+  assert.equal((await at.ask('GET', '/secret/team/app/other.js', { cookie })).status, 404);
+
+  // Signing out ends it for the page, the files and the data at once.
+  const out = await at.form('/secret/team/logout', {}, cookie);
+  assert.equal(out.headers.get('location'), '/secret/team/app/');
+  assert.equal((await at.ask('GET', '/secret/team/app/', { cookie })).status, 401);
+  assert.equal((await at.ask('GET', '/secret/team/book', { cookie })).status, 401);
+});
+
+test('the site outside the private area has no page at the app folder, however it is asked for', async (t) => {
+  const at = office();
+  t.after(at.close);
+  for (const path of [
+    '/pb-private/',
+    '/pb-private/index.html',
+    '/PB-private/assets/index-abcdefgh.js',
+    '/%70b-private/index.html',
+    '/pb%2Dprivate/',
+  ])
+    assert.equal(await (await at.ask('GET', path)).text(), 'the public site');
+  assert.deepEqual(new Set(at.outside), new Set(['/no-such-page']));
+  await at.ask('GET', '/demo/index.html');
+  assert.equal(at.outside.at(-1), '/demo/index.html');
+});
+
+test('the book is saved, read back and refused when someone saved in between', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const { cookie } = await at.signIn(at.owner);
+  const state = async (who) =>
+    (await at.ask('GET', '/secret/team/book/state', { cookie: who })).json();
+  const { remaining, ...opened } = await state(cookie);
+  assert.ok(remaining > 7 * 3600000 && remaining <= 8 * 3600000);
+  assert.deepEqual(opened, {
+    seat: { id: 'owner', name: 'Owner', role: 'owner' },
+    organization: 'Example Capital',
+    book: null,
+  });
+  assert.equal((await at.ask('GET', '/secret/team/book', { cookie })).status, 204);
+  assert.equal((await save(at, cookie, 0, 'first')).status, 200);
+  assert.equal((await save(at, cookie, 0, 'not from the newest')).status, 409);
+  const back = await at.ask('GET', '/secret/team/book', { cookie });
+  assert.equal(JSON.parse(decodeURIComponent(back.headers.get('x-pb-book'))).version, 1);
+  assert.deepEqual(Buffer.from(await back.arrayBuffer()), book('first'));
+
+  // Another site's page cannot save, whatever cookie the browser would send.
+  const elsewhere = await at.ask('POST', '/secret/team/book', {
+    cookie,
+    headers: { origin: 'https://other.example', 'x-pb-base': '1' },
+    body: book('forged'),
+  });
+  assert.equal(elsewhere.status, 403);
+
+  // The owner's name goes on what they save from then on.
+  assert.equal((await at.post('rename', { alias: 'Sam Example' }, cookie)).status, 200);
+  await save(at, cookie, 1, 'second');
+  const { versions } = await (await at.ask('GET', '/secret/team/book/versions', { cookie })).json();
+  assert.deepEqual(
+    versions.map(({ version, by }) => [version, by]),
+    [
+      [2, 'Sam Example'],
+      [1, 'Owner'],
+    ],
+  );
+  const restored = await at.ask('POST', '/secret/team/book/restore?version=1', {
+    cookie,
+    headers: { 'x-pb-base': '2' },
+  });
+  assert.equal((await restored.json()).saved.version, 3);
+});
+
+test('signing in again from a second tab carries the first one on and ends the older sign-in', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const first = await at.signIn(at.owner);
+  await save(at, first.cookie, 0, 'first');
+  const gate = await at.ask('GET', '/secret/team/again');
+  assert.equal(gate.status, 401);
+  assert.match(await gate.text(), /action="\/secret\/team\/again\/unlock"/);
+  const second = await at.signIn(at.owner, { door: '/again', steps: 1, seed: first.key });
+  const page = await at.ask('GET', '/secret/team/again', { cookie: second.cookie });
+  assert.match(await page.text(), /You are signed in again/);
+  // The browser holds one sign-in for every tab: the new one saves, the replaced one does not.
+  assert.equal((await save(at, second.cookie, 1, 'second')).status, 200);
+  assert.equal((await save(at, first.cookie, 2, 'with the old sign-in')).status, 401);
+});
+
+test('the page and the store understand each other, from opening to signing out', async (t) => {
+  const at = office();
+  t.after(at.close);
+  /** The page's calls the way a browser sends them for this person. */
+  const pageOf = (cookie) =>
+    new PrivateServer(site + '/secret/team/', (url, { method = 'GET', headers, body } = {}) =>
+      at.ask(method, new URL(url).pathname + new URL(url).search, { cookie, headers, body }),
+    );
+  const owner = pageOf((await at.signIn(at.owner)).cookie);
+  const state = await owner.state();
+  assert.equal(state.organization, 'Example Capital');
+  assert.equal(state.seat.role, 'owner');
+  assert.equal(state.book, null);
+  assert.equal(await owner.open(), null);
+
+  const first = await owner.save(0, new Uint8Array(book('first')), 'Société, 3 rows');
+  assert.equal(first.saved.version, 1);
+  assert.equal(first.saved.note, 'Société, 3 rows');
+  const opened = await owner.open();
+  assert.deepEqual(opened.book, first.saved);
+  assert.deepEqual(opened.bytes, new Uint8Array(book('first')));
+
+  // Another person saves; the owner's page hears about it and goes on from there.
+  const { code } = await owner.invite('Robin Sample', 'editor');
+  const robin = pageOf((await at.signIn(code)).cookie);
+  assert.equal((await robin.save(1, new Uint8Array(book('second')), '')).saved.version, 2);
+  const late = await owner.save(1, new Uint8Array(book('late')), '');
+  assert.equal(late.saved, null);
+  assert.equal(late.newest.by, 'Robin Sample');
+  assert.equal((await owner.restore(1, 2)).saved.version, 3);
+  const { versions, used, room } = await owner.versions();
+  assert.deepEqual(
+    versions.map((version) => version.version),
+    [3, 2, 1],
+  );
+  assert.ok(used.books > 0 && used.books < room.books);
+  assert.deepEqual((await owner.open(2)).bytes, new Uint8Array(book('second')));
+
+  const [seat] = await owner.members();
+  assert.deepEqual([seat.alias, seat.role, seat.enrolled], ['Robin Sample', 'editor', 1]);
+  await owner.extend(seat.id);
+  await owner.rename('Alex Example');
+  assert.equal((await owner.state()).seat.name, 'Alex Example');
+  assert.ok((await owner.activity()).some((event) => event.action === 'Access extended'));
+  await assert.rejects(robin.members(), RefusedError);
+  await assert.rejects(robin.restore(1, 3), RefusedError);
+  await assert.rejects(owner.invite('Robin Sample', 'reader'), {
+    message: 'Choose a unique alias or revoke the existing seat first.',
+  });
+  await owner.revoke(seat.id);
+  await assert.rejects(robin.state(), SignedOutError);
+  await owner.signOut();
+  await assert.rejects(owner.state(), SignedOutError);
+});
+
+test('each role reads or saves as its access says, and access can be extended and removed', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const { cookie: owner } = await at.signIn(at.owner);
+  await save(at, owner, 0, 'first');
+  const invite = async (alias, role) =>
+    (await (await at.post('invite', { alias, role }, owner)).json()).code;
+  const editor = await at.signIn(await invite('Alex Example', 'editor'));
+  const reader = await at.signIn(await invite('Kim Reader', 'reader'));
+
+  assert.equal((await save(at, editor.cookie, 1, 'from the editor')).status, 200);
+  assert.equal((await save(at, reader.cookie, 2, 'from the reader')).status, 403);
+  const read = await at.ask('GET', '/secret/team/book', { cookie: reader.cookie });
+  assert.deepEqual(Buffer.from(await read.arrayBuffer()), book('from the editor'));
+  const restore = (cookie) =>
+    at.ask('POST', '/secret/team/book/restore?version=1', {
+      cookie,
+      headers: { 'x-pb-base': '2' },
+    });
+  assert.equal((await restore(editor.cookie)).status, 403);
+
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.7 '), randomBytes(1_200_000)]);
+  const address = '/secret/team/files/' + digest(pdf);
+  const put = (cookie, headers = {}) => at.ask('PUT', address, { cookie, headers, body: pdf });
+  assert.equal((await put(reader.cookie)).status, 403);
+  assert.equal((await put(editor.cookie, { origin: 'https://other.example' })).status, 403);
+  assert.equal((await put(editor.cookie)).status, 200);
+  const file = await at.ask('GET', address, { cookie: reader.cookie });
+  assert.equal(digest(Buffer.from(await file.arrayBuffer())), digest(pdf));
+  // PUT is for a file and nothing else.
+  assert.equal(
+    (await at.ask('PUT', '/secret/team/book', { cookie: owner, body: pdf })).status,
+    405,
+  );
+
+  const { members } = await (await at.ask('GET', '/secret/team/members', { cookie: owner })).json();
+  const { id, expires } = members.find(({ alias }) => alias === 'Alex Example');
+  assert.equal((await at.post('extend', { id }, editor.cookie)).status, 403);
+  assert.ok((await (await at.post('extend', { id }, owner)).json()).expires >= expires);
+  assert.equal((await at.post('extend', { id: 'owner' }, owner)).status, 403);
+  assert.equal((await at.post('revoke', { id }, owner)).status, 200);
+  assert.equal((await save(at, editor.cookie, 2, 'after removal')).status, 401);
+  assert.equal((await at.post('extend', { id }, owner)).status, 404);
+});
+
+test('the site keeps asking the Worker first, or the app files would be served without a sign-in', () => {
+  const settings = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8');
+  assert.match(settings, /^run_worker_first = true$/m);
+  assert.match(settings, /^binding = "ASSETS"$/m);
+  assert.match(settings, /class_name = "TeamBook"/);
+});

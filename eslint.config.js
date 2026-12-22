@@ -41,6 +41,7 @@ export default tseslint.config(
       'apps/web/dist/**',
       'apps/web/dist-types/**',
       'apps/web/dist-preview/**',
+      'apps/web/dist-private/**',
       'apps/web/.e2e/**',
       'apps/web/playwright-report/**',
       'apps/web/test-results/**',

@@ -33,12 +33,8 @@ interface Asked {
   typed: string | null;
 }
 
-/**
- * Under every answer: who answered, in the reader's words. It never names the configuration key
- * that picks the mock model; a page never names one (docs/06 section 6).
- */
-const MOCK_LINE =
-  'Answered by the mock assistant: built from the recorded figures by a fixed template, not by a model.';
+/** Under every answer: who answered, in the reader's words. */
+const TEMPLATE_LINE = 'Answered by a fixed template from the recorded figures, not by a model.';
 
 /** The off state in one line; the header's dot says Off, and the meta says no model is called. */
 const FLAG_OFF = 'Switched off. A platform admin turns it on under Admin, Flags.';
@@ -94,7 +90,7 @@ export function AssistantsPage(): ReactNode {
     <>
       <PageHeader
         title="Ask Portfolio Beach"
-        meta="Answers are assembled from figures you can already see; nothing is sent to a model in the prototype."
+        meta="Answers are assembled from figures you can already see; nothing is sent to a model."
         actions={<Badge tone={enabled ? 'good' : 'watch'}>{enabled ? 'On' : 'Off'}</Badge>}
       />
       {enabled ? null : (
@@ -151,8 +147,8 @@ export function AssistantsPage(): ReactNode {
           </p>
           {unmatched !== null ? (
             <p className="pb-notice pb-notice-bad" data-testid="assistant-unmatched">
-              No fixed question matches &quot;{unmatched}&quot;. The mock assistant answers only the
-              questions listed above.
+              No fixed question matches &quot;{unmatched}&quot;. Only the questions listed above
+              have an answer.
             </p>
           ) : null}
         </Card>
@@ -185,8 +181,8 @@ export function AssistantsPage(): ReactNode {
                 </ul>
               </>
             )}
-            <p className="pb-meta pb-mock-line" data-testid="assistant-mock-line">
-              {MOCK_LINE}
+            <p className="pb-meta pb-mock-line" data-testid="assistant-template-line">
+              {TEMPLATE_LINE}
             </p>
           </Card>
         ) : enabled ? (

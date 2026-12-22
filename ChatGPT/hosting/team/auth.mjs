@@ -106,7 +106,8 @@ export async function authenticate(db, command, digest, token, nextDigest) {
       seat.id,
       candidate,
       Math.min(now + windowMs, shortUntil ?? Infinity),
-      input.portal ? 1 : 0,
+      // The door the person came through, by its place in the routes' list of doors.
+      Number(input.door) || 0,
     );
     return { session: token, remaining: windowMs };
   }
@@ -175,5 +176,5 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     );
     sql.exec('DELETE FROM history WHERE id <= (SELECT max(id) FROM history)-500');
   });
-  return { session: token, remaining: expires - now, portal: !!step.portal };
+  return { session: token, remaining: expires - now, door: step.portal };
 }
