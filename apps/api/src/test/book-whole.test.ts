@@ -3,6 +3,7 @@ import { alignedQuarterEnd } from '@pb/calc';
 import { investmentPage } from '@pb/contracts';
 import type { BookKind, BookValues } from '@pb/contracts';
 import { BOOK_KIND_ORDER } from '@pb/validation';
+import { DEAL_ENTRY_STAGES, dealStageCode } from '@pb/workflows';
 import { bookAs, effectsOf, problemsOf, rowsReader, takeAndApprove } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
@@ -26,13 +27,24 @@ const recordsOf = async (book: BookAs, kind: BookKind): Promise<BookValues[]> =>
   return items.map(({ values }) => values);
 };
 
+/**
+ * What the committee decided of a deal is not brought in from another book (docs/18 section 4):
+ * such a deal comes in at IC, and is approved here.
+ */
+const ENTRIES = new Set<string | null | undefined>(DEAL_ENTRY_STAGES.map(dealStageCode));
+const asBroughtIn = (kind: BookKind, values: BookValues): BookValues =>
+  kind === 'deal' && !ENTRIES.has(values.stage)
+    ? { ...values, stage: dealStageCode('IC') }
+    : values;
+
 beforeAll(async () => {
   full = await startHarness({ bookReader: rowsReader });
   empty = await startHarness({ emptyBook: true, bookReader: rowsReader });
   from = bookAs(full, 'ops.one');
   to = bookAs(empty, 'ops.one');
   for (const kind of BOOK_KIND_ORDER)
-    given.push(...(await recordsOf(from, kind)).map((values) => ({ kind, sheet: kind, values })));
+    for (const values of await recordsOf(from, kind))
+      given.push({ kind, sheet: kind, values: asBroughtIn(kind, values) });
 }, 120_000);
 afterAll(async () => {
   await full.close();

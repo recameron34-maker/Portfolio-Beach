@@ -879,7 +879,7 @@ describe('change request bodies', () => {
 });
 
 describe('opportunity bodies', () => {
-  it('creates at Sourced with taxonomy codes and a positive target', () => {
+  it('creates with taxonomy codes, a positive target and, when it is under way, its stage', () => {
     const body = {
       name: 'Project Dune',
       companyName: 'Dunegrass Software',
@@ -900,7 +900,12 @@ describe('opportunity bodies', () => {
     ).toBe(true);
     expect(parses(opportunityCreateBody, { ...body, dealType: 'co_invest_equity' })).not.toBe(true);
     expect(parses(opportunityCreateBody, { ...body, targetCommitment: '0' })).not.toBe(true);
-    expect(parses(opportunityCreateBody, { ...body, stage: 'Closed' })).not.toBe(true);
+    expect(parses(opportunityCreateBody, { ...body, stage: 'Diligence', note: 'Since May' })).toBe(
+      true,
+    );
+    // Which stage a new deal may start at is the API's to say, in words that say what to do instead.
+    expect(parses(opportunityCreateBody, { ...body, stage: 'Closed' })).toBe(true);
+    expect(parses(opportunityCreateBody, { ...body, stage: 'Won' })).not.toBe(true);
   });
 
   it('advances with the close date and commitment together, passes with a reason code, reopens with a reason', () => {
