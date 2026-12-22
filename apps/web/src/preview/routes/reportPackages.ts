@@ -794,6 +794,7 @@ function positionsOf(
       vehicleName: detail.vehicleName,
       sponsorName: detail.sponsorName,
       entryDate: detail.entryDate,
+      entryDateKnown: detail.entryDateKnown,
       exitDate: detail.exitDate,
       valuations: versionsNow(
         { credential, recordings: ctx.recordings, state: ctx.state },

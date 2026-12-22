@@ -212,7 +212,11 @@ describe('report QA: the release gate', () => {
       SETTINGS,
     );
     expect(of(findings, 'QA-QTD-01', 'INV-A')).toMatchObject({ passed: false, expected: null });
-    expect(of(findings, 'QA-QTD-01', 'INV-A').detail).toContain('no Locked mark');
+    // It says what to add: a mark, or the day of an entry in the quarter that nobody gave.
+    expect(of(findings, 'QA-QTD-01', 'INV-A').detail).toBe(
+      'There is no Locked mark at the end of the prior quarter to start the quarter from. ' +
+        'Add it, or the entry date if the position was entered in the quarter, and generate the package again.',
+    );
     expect(of(findings, 'QA-RF-01', 'INV-A').passed).toBe(false);
     expect(of(findings, 'QA-RF-01', 'INV-A').detail).toContain('begin NAV');
     expect(qaPassed(findings)).toBe(false);

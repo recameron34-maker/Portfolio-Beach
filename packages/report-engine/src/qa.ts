@@ -41,7 +41,10 @@ export interface LineRealization {
 export interface QaLine {
   /** The position's number. */
   ref: string;
-  /** Entered during the quarter: the line starts from zero and has no prior quarter to tie to. */
+  /**
+   * Known to have been entered during the quarter: the line starts from zero and has no prior
+   * quarter to tie to.
+   */
   enteredInPeriod: boolean;
   /** As the package shows them. Amounts are decimal strings in dollars. */
   beginNav: string | null;
@@ -68,7 +71,7 @@ export interface QaLine {
   endNavMarkDate: string | null;
   /**
    * On record: the Locked mark at the end of the prior quarter, or what was still owed then for a
-   * position sold by that day.
+   * position sold by that day. Null with neither, and while the money of its sale is missing.
    */
   recordedQuarterStartNav: string | null;
   /** The latest date of any figure the line uses (a mark, a flow, an entry snapshot). */
@@ -310,7 +313,8 @@ export function runReportQa(
         'QA-QTD-01',
         line.ref,
         false,
-        'There is no Locked mark at the end of the prior quarter to start the quarter from.',
+        'There is no Locked mark at the end of the prior quarter to start the quarter from. ' +
+          'Add it, or the entry date if the position was entered in the quarter, and generate the package again.',
         null,
         text(begin),
       );

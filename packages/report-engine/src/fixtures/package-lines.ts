@@ -40,6 +40,7 @@ const position = (over: Partial<PositionRecord>): PositionRecord => ({
   ref: 'INV-S',
   vehicleRef: 'VEH-1',
   entryDate: '2021-03-31',
+  entryDateKnown: true,
   exitDate: null,
   marks: [],
   flows: [],
@@ -183,6 +184,49 @@ export const AFTER_A_SALE: readonly PackageCase[] = [
     ],
   },
   {
+    name: 'valued on the day of the sale and paid the day after: nothing is owed at the quarter end',
+    position: sold({
+      marks: [mark('2023-06-30', '14000000'), mark('2023-09-28', '14400000')],
+      flows: [paid('2021-03-31', '10000000'), received('2023-09-29', '14400000')],
+    }),
+    packages: [
+      {
+        ...SEPTEMBER,
+        // 14.0 + 0 - 14.4 + 0.4 = 0
+        line: ['14000000', '0', '14400000', '400000', '0', '2023-09-30', null],
+      },
+      { ...DECEMBER, line: null },
+    ],
+  },
+  {
+    name: 'valued on the day of the sale at its price: the part held back is what is left of it',
+    position: sold({
+      marks: [mark('2023-06-30', '14000000'), mark('2023-09-28', '14400000')],
+      flows: [
+        paid('2021-03-31', '10000000'),
+        received('2023-09-28', '13000000'),
+        received('2024-02-20', '1500000'),
+      ],
+    }),
+    packages: [
+      {
+        ...SEPTEMBER,
+        // 14.0 + 0 - 13.0 + 0.4 = 1.4
+        line: ['14000000', '0', '13000000', '400000', '1400000', '2023-09-30', '2023-09-28'],
+      },
+      {
+        ...DECEMBER,
+        line: ['1400000', '0', '0', '0', '1400000', '2023-09-30', '2023-09-28'],
+      },
+      {
+        ...MARCH,
+        // 1.4 + 0 - 1.5 + 0.1 = 0
+        line: ['1400000', '0', '1500000', '100000', '0', '2024-03-31', null],
+      },
+      { ...JUNE, line: null },
+    ],
+  },
+  {
     name: 'what the sale brought is not on record: open once ninety days are over, never a loss',
     position: sold(),
     packages: [
@@ -193,6 +237,26 @@ export const AFTER_A_SALE: readonly PackageCase[] = [
         failed: ['QA-RF-01', 'QA-SIGN-01'],
       },
       { ...MARCH, line: null },
+    ],
+  },
+  {
+    name: 'the last of a refund comes after a sale nobody recorded: no gain while the price is open',
+    position: sold({
+      statements: [totals('2024-03-31', '10000000', '500000', ['2024-01-01', '0', '500000'])],
+    }),
+    packages: [
+      { ...SEPTEMBER, line: STANDS },
+      {
+        ...DECEMBER,
+        line: ['14000000', '0', null, null, '0', '2023-12-31', null],
+        failed: ['QA-RF-01', 'QA-SIGN-01'],
+      },
+      {
+        ...MARCH,
+        line: [null, '0', '500000', null, '0', '2024-03-31', null],
+        failed: ['QA-QTD-01', 'QA-RF-01', 'QA-SIGN-01'],
+      },
+      { ...JUNE, line: null },
     ],
   },
   {
@@ -272,6 +336,27 @@ export const KNOWN_BY_TOTALS: readonly PackageCase[] = [
     name: 'one statement of the end of the quarter does not say what moved in it',
     position: byTotals({ statements: [totals('2025-06-30', '22000000', '1500000')] }),
     packages: [{ ...QUARTER, line: UNKNOWN, failed: STOPPED }],
+  },
+  {
+    name: 'a book that opens with its totals, and no word on the entry: not entered in that quarter',
+    position: byTotals({
+      entryDate: '2025-03-31',
+      entryDateKnown: false,
+      statements: [
+        totals('2025-03-31', '20000000', '1000000'),
+        totals('2025-06-30', '22000000', '1500000'),
+      ],
+    }),
+    packages: [
+      {
+        periodEnd: '2025-03-31',
+        asOf: '2025-05-15',
+        // Not 0 + 20.0 - 1.0 + 6.0 = 25.0: nobody says that this is what one quarter brought.
+        line: [null, null, null, null, '25000000', '2025-03-31', '2025-03-31'],
+        failed: ['QA-QTD-01', ...STOPPED],
+      },
+      { ...QUARTER, line: MOVED },
+    ],
   },
   {
     name: 'totals that leave out what was received leave the gain open',

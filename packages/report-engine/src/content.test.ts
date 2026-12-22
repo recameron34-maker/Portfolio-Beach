@@ -86,6 +86,7 @@ const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource
   vehicleName: 'Harbor Co-Invest Fund I',
   sponsorName: 'Tidewater Capital',
   entryDate: '2022-01-15',
+  entryDateKnown: true,
   exitDate: null,
   valuations: [
     { periodEnd: START, state: 'Locked', fairValue: '100' },

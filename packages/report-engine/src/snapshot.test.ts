@@ -35,6 +35,7 @@ const position = (ref: string, over: Partial<PositionRecord> = {}): PositionReco
   ref,
   vehicleRef: 'VEH-1',
   entryDate: '2022-01-15',
+  entryDateKnown: true,
   exitDate: null,
   marks: [
     { periodEnd: '2024-12-31', nav: '80' },
@@ -641,6 +642,7 @@ const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource
   vehicleName: 'Vehicle One',
   sponsorName: 'Sponsor One',
   entryDate: '2022-01-15',
+  entryDateKnown: true,
   exitDate: null,
   valuations: [
     { periodEnd: START, state: 'Locked', fairValue: '100' },
@@ -871,6 +873,36 @@ describe('package snapshot: the packages of a sold position, one after the other
         }
     expect(seen).toBeGreaterThan(60);
   });
+
+  it('keep a line for one the last release showed a value for, to say where that value went', () => {
+    // September was released with 14.4 still owed. Since then the record says it came on the 29th.
+    const settled = position('INV-S', {
+      exitDate: '2023-09-28',
+      marks: [{ periodEnd: '2023-06-30', nav: '14' }],
+      flows: [
+        { date: '2022-01-15', kind: 'contribution', amount: '-10' },
+        { date: '2023-09-29', kind: 'distribution', amount: PRICE },
+      ],
+    });
+    const december = (endNav: Record<string, string>, explanations: Record<string, string> = {}) =>
+      buildPackageSnapshot(
+        request([settled], {
+          periodEnd: '2023-12-31',
+          asOf: '2024-02-15',
+          priorRelease: { endNav, explanations },
+        }),
+      );
+    const gone = december({ 'INV-S': PRICE });
+    expect(gone.lines).toMatchObject([
+      { beginNav: '0', contributions: '0', distributions: '0', gainLoss: '0', endNav: '0' },
+    ]);
+    expect(failed(runReportQa(gone, SETTINGS))).toEqual(['QA-TIE-01 INV-S']);
+    const said = december({ 'INV-S': PRICE }, { 'INV-S': 'The price came on September 29.' });
+    expect(failed(runReportQa(said, SETTINGS))).toEqual([]);
+    // Shown at nothing, or not at all: nothing is missing from this one.
+    expect(december({ 'INV-S': '0' }).lines).toEqual([]);
+    expect(december({ 'INV-B': '9' }).lines).toEqual([]);
+  });
 });
 
 describe('snapshot request: read from the record', () => {
@@ -885,6 +917,7 @@ describe('snapshot request: read from the record', () => {
           ref: 'INV-A',
           vehicleRef: 'VEH-1',
           entryDate: '2022-01-15',
+          entryDateKnown: true,
           exitDate: null,
           marks: [
             { periodEnd: START, nav: '100' },

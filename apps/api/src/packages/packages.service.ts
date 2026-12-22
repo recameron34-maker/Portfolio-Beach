@@ -1070,6 +1070,7 @@ export class PackagesService {
         vehicleName: p.row.vehicleName,
         sponsorName: p.row.sponsorName,
         entryDate: p.row.entryDate,
+        entryDateKnown: p.summary.entryDateKnown,
         exitDate: p.row.exitDate,
         valuations: p.valuations,
         flows: p.flows.map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
