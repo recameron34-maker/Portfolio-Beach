@@ -668,6 +668,25 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     expect(codesOn('2026-12-31', later)).toEqual([]);
   });
 
+  it('takes no quarter of words alone for the figures of the company', () => {
+    // A quarter can be approved with its commentary and no figure: "the company reports in January".
+    const words = quarter('2026-09-30', {
+      revenueLtm: null,
+      ebitdaLtm: null,
+      ev: null,
+      netDebt: null,
+    });
+    const june = quarter('2026-06-30', { netDebt: '128000000.00' });
+    expect(flagsOn('2026-12-22', september({ operating: [june, words] }))).toEqual([
+      // What the last figures said is still the last that is known, and it names its quarter.
+      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the 6.00x limit',
+      'late_financials (watch): The figures for Sep 30, 2026 have been due since Dec 14, 2026, 75 days after the quarter ended; the newest approved ones are for Jun 30, 2026',
+    ]);
+    // One figure is enough for the quarter to have come.
+    const revenue = { ...words, revenueLtm: '81000000.00' };
+    expect(codesOn('2026-12-22', september({ operating: [june, revenue] }))).toEqual([]);
+  });
+
   it('asks a position entered in the quarter that is due for its value and not for figures', () => {
     // Bought on Aug 12 on the figures of June, and held at cost since.
     const bought = september({

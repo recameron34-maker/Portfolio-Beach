@@ -2,7 +2,8 @@ import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import type { DataHealth } from '@pb/contracts';
-import { dueQuarter, latestQuarterMarks, quarterlyStanding } from '@pb/workflows';
+import { dueQuarter, latestQuarterMarks } from '@pb/workflows';
+import { figuresStanding, loadQuarterly } from '../analytics/analytics.service.js';
 import { CurrentPrincipal } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { configInteger } from '../common/definitions.js';
@@ -56,28 +57,12 @@ export class DataController {
       const openExceptions = await one<number>(
         sql`select count(*)::int as n from ops.data_exception where state in ('open', 'acknowledged')`,
       );
-      // The positions held on the day, with the newest approved quarter of each one's company or
-      // loan: an entry snapshot is no quarter, and one dated later is not known yet. The
-      // watchlist reads the same rows and asks the same rule (quarterlyStanding); this count adds
-      // the positions with nothing on record at all, which are a gap here and no delay there.
+      // The late ones of the watchlist, by its own rule, and those with no figures on record at all.
       const held = await loadInvestmentRows(tx, { where: heldOn(asOf) });
-      const quarters = await tx.execute<{ id: string; newest: string }>(sql`
-        select q.investment_id as id, max(q.period_end)::text as newest
-        from (
-          select investment_id, period_end, status, is_entry_snapshot from mon.quarterly_performance
-          union all
-          select investment_id, period_end, status, is_entry_snapshot from mon.credit_performance
-        ) q
-        where q.status = 'record_status.approved' and not q.is_entry_snapshot
-          and q.period_end <= ${asOf}::date
-        group by q.investment_id`);
-      const newestOf = new Map(quarters.rows.map((row) => [row.id, row.newest]));
-      const staleInvestments = held.filter(({ id, dealType, entryDate }) => {
-        const newest = newestOf.get(id) ?? null;
-        const record = { item: 'financials', dealType, entryDate, newest } as const;
-        const standing = quarterlyStanding(record, financialsDue, tolerance);
-        return standing === 'late' || standing === 'none_on_record';
-      }).length;
+      const quarterly = await loadQuarterly(tx, held);
+      const staleInvestments = [...quarterly.values()].filter((input) =>
+        ['late', 'none_on_record'].includes(figuresStanding(input, asOf, financialsDue, tolerance)),
+      ).length;
       const gaps = await tx.execute<{ vehicleName: string; ownershipTotal: string }>(sql`
         select v.name as "vehicleName", coalesce(sum(l.ownership_pct), 0)::text as "ownershipTotal"
         from core.vehicle v left join core.lp_commitment l on l.vehicle_id = v.id

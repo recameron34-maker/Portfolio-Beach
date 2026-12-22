@@ -15,7 +15,7 @@ import {
   positionOnDate,
   valueChange,
 } from '@pb/calc';
-import type { Decimal, MissingPayments, StatedTotals } from '@pb/calc';
+import type { Decimal, MissingPayments, PeriodRow, StatedTotals } from '@pb/calc';
 import type {
   AnalyticsSummary,
   ExposureBucket,
@@ -29,7 +29,7 @@ import type {
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { dueQuarter, quarterlyStanding } from '@pb/workflows';
-import type { DueQuarter, QuarterlyRecord } from '@pb/workflows';
+import type { DueQuarter, QuarterlyRecord, QuarterlyStanding } from '@pb/workflows';
 import { configDecimal, configError, configInteger } from '../common/definitions.js';
 import { DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
@@ -47,6 +47,7 @@ import {
   lockedNavSeries,
   operatingView,
   pooledPositionMetrics,
+  statedEntryDate,
   str,
   typedFlows,
 } from '../portfolio/metrics.js';
@@ -118,8 +119,8 @@ export interface CreditInputs {
 
 export interface WatchInputs {
   dealType: string;
-  /** The day the position was entered, or the first day it is known to have been held. */
-  entryDate: string;
+  /** The day the position was entered; null while nobody has stated it. */
+  entryDate: string | null;
   /** The approved cash flows: what moved since the latest mark, and what the mark rests on. */
   flows: readonly FlowRow[];
   /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
@@ -128,6 +129,9 @@ export interface WatchInputs {
   operating: readonly OperatingRow[];
   credit: CreditInputs | null;
 }
+
+/** What late figures are judged by: what a position is, since when, and the quarters of its company or loan. */
+export type QuarterlyInputs = Pick<WatchInputs, 'dealType' | 'entryDate' | 'operating' | 'credit'>;
 
 const OUTFLOW_TYPES = new Set(['flow_type.contribution', 'flow_type.fee', 'flow_type.expense']);
 
@@ -427,6 +431,37 @@ const LATE: Record<
   },
 };
 
+/** Quarters as the calculation library reads them: a status without its domain. */
+const asPeriods = <Row extends { status: string }>(rows: readonly Row[]): Row[] =>
+  rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
+
+/**
+ * The quarters a company has given figures for. One approved with its commentary alone has not
+ * come yet, and does not stand in front of the last one that has.
+ */
+const withFigures = (rows: readonly OperatingRow[]): OperatingRow[] =>
+  rows.filter((r) => [r.revenueLtm, r.ebitdaLtm, r.ev, r.netDebt].some((v) => v !== null));
+
+/** The newest approved quarter with figures by a day, of the company or of the loan. */
+const newestFigures = (
+  { operating, credit }: Pick<WatchInputs, 'operating' | 'credit'>,
+  asOf: string,
+): string | null =>
+  latestPeriod(asPeriods<PeriodRow>([...withFigures(operating), ...(credit?.rows ?? [])]), asOf)
+    ?.periodEnd ?? null;
+
+/** How a position stands to the quarter whose figures are due: asked here by the watchlist and by Data health. */
+export function figuresStanding(
+  input: QuarterlyInputs,
+  asOf: string,
+  due: DueQuarter,
+  toleranceDays: number,
+): QuarterlyStanding {
+  const { dealType, entryDate } = input;
+  const newest = newestFigures(input, asOf);
+  return quarterlyStanding({ item: 'financials', dealType, entryDate, newest }, due, toleranceDays);
+}
+
 /**
  * The flag of a value or of figures that are late (docs/04 M9, decision 0041 D15): the newest on
  * record is for an older quarter than the one that is due. The sentence names both quarters and
@@ -482,7 +517,7 @@ export function evaluateFlags(
   flags.push(...lateFlag('valuation', locked?.periodEnd ?? null, input, asOf, t));
   flags.push(...cashFlags(input, asOf));
 
-  const operating = operatingView(input.operating, asOf, t.priorYearToleranceDays);
+  const operating = operatingView(withFigures(input.operating), asOf, t.priorYearToleranceDays);
   if (operating !== null) {
     if (operating.ebitdaLtm !== null && D(operating.ebitdaLtm).lte(0)) {
       flags.push({
@@ -549,15 +584,9 @@ export function evaluateFlags(
     }
   }
 
-  let latestFinancials = operating?.periodEnd ?? null;
   if (input.credit !== null) {
-    const latest = latestPeriod(
-      input.credit.rows.map((r) => ({ ...r, status: r.status.replace('record_status.', '') })),
-      asOf,
-    );
+    const latest = latestPeriod(asPeriods(input.credit.rows), asOf);
     if (latest !== null) {
-      if (latestFinancials === null || latest.periodEnd > latestFinancials)
-        latestFinancials = latest.periodEnd;
       if (latest.covenantStatus === 'covenant_status.breach') {
         flags.push({
           code: 'covenant_breach',
@@ -607,7 +636,7 @@ export function evaluateFlags(
     }
   }
 
-  flags.push(...lateFlag('financials', latestFinancials, input, asOf, t));
+  flags.push(...lateFlag('financials', newestFigures(input, asOf), input, asOf, t));
   return flags;
 }
 
@@ -684,6 +713,27 @@ async function loadCreditInputs(
     out.set(investmentId, credit);
   }
   return out;
+}
+
+/** What late figures are judged by for a set of positions, by position. */
+export async function loadQuarterly(
+  tx: Tx,
+  rows: readonly InvestmentBaseRow[],
+): Promise<Map<string, QuarterlyInputs>> {
+  const ids = rows.map((row) => row.id);
+  const operating = await loadOperatingRows(tx, ids);
+  const credit = await loadCreditInputs(tx, ids);
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        dealType: row.dealType,
+        entryDate: statedEntryDate(row),
+        operating: operating.get(row.id) ?? [],
+        credit: credit.get(row.id) ?? null,
+      },
+    ]),
+  );
 }
 
 @Injectable()
@@ -909,24 +959,18 @@ export class AnalyticsService {
     const thresholds = this.thresholds();
     return this.db.run(principal, requestId, async (tx, audit) => {
       const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
-      const ids = positions.map((p) => p.row.id);
       const labels = await loadLabels(tx);
-      const operating = await loadOperatingRows(tx, ids);
-      const credit = await loadCreditInputs(tx, ids);
+      const quarterly = await loadQuarterly(
+        tx,
+        positions.map((p) => p.row),
+      );
       const items: WatchlistItem[] = [];
       let bad = 0;
       let watch = 0;
       for (const p of positions) {
+        const { flows, statements, valuations } = p;
         const flags = evaluateFlags(
-          {
-            dealType: p.row.dealType,
-            entryDate: p.row.entryDate,
-            flows: p.flows,
-            statements: p.statements,
-            valuations: p.valuations,
-            operating: operating.get(p.row.id) ?? [],
-            credit: credit.get(p.row.id) ?? null,
-          },
+          { ...quarterly.get(p.row.id)!, flows, statements, valuations },
           asOf,
           thresholds,
           labels,

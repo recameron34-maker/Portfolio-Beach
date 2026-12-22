@@ -112,17 +112,20 @@ const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
     isActive: p.isActive,
   });
 
+/** The entry date as a person or a file gave it; null while it is only the first date known. */
+export const statedEntryDate = ({
+  entryDate,
+  entryDateBasis,
+}: Pick<DatedPosition, 'entryDate' | 'entryDateBasis'>): string | null =>
+  entryDateBasis === 'stated' ? entryDate : null;
+
 /**
  * The day a holding period starts: the first contribution, while every payment is on record.
  * Where some are not, the first one on record is not the first there was, and the entry date
- * counts if a person or a file gave it (never one that is itself only the first date known).
+ * counts if somebody stated it.
  */
 const heldSince = (p: DatedPosition, held: PositionOnDate): string | null =>
-  held.payments === 'dated'
-    ? held.totals.firstContributionDate
-    : p.entryDateBasis === 'stated'
-      ? p.entryDate
-      : null;
+  held.payments === 'dated' ? held.totals.firstContributionDate : statedEntryDate(p);
 
 /**
  * Gross deal-level metrics from what was paid in and received and the latest Locked valuation
