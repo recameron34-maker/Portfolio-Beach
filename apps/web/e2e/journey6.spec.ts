@@ -461,13 +461,13 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   await expect(page.getByTestId('opportunity-gates')).toContainText(
     'Operations confirmed the closing.',
   );
-  await advance(page, 'Closed and converted into a position');
+  await advance(page, 'Closed and opened');
   const closed = await detail(page, 'ops.one');
   expect(closed.stage).toBe('Closed');
   const investmentId = idOf(closed.investmentId ?? undefined, 'position the deal converted into');
   await expect(
-    page.getByTestId('opportunity-gates').getByRole('link', { name: 'open the deal workspace' }),
-  ).toHaveAttribute('href', `/portfolio/${investmentId}`);
+    page.getByTestId('deal-positions').locator(`a[href="/portfolio/${investmentId}"]`),
+  ).toHaveText(/^INV-\d+$/);
 
   // The new position: in the grid by its company name, and its workspace carries the close date
   // on the Closing tab and the tasks and decision on the Diligence tab, read only.

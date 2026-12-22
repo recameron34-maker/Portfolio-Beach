@@ -595,8 +595,8 @@ const DEMOS = [
         'The deal closes and becomes a position. It carries no figure yet: nothing is invented.',
       );
       await openDeal();
-      await advanceTo('Closed', 'Closed and converted into a position');
-      await d.click(gates.getByRole('link', { name: 'open the deal workspace' }));
+      await advanceTo('Closed', 'Closed and opened');
+      await d.click(page.getByTestId('deal-positions').getByRole('link').first());
       await page.getByTestId('detail-banner').waitFor();
       await p.settle();
       await d.ring(page.getByTestId('detail-banner'));

@@ -16,6 +16,7 @@ vi.mock('../../app/env.js', () => ({
   get previewMode() {
     return env.previewMode;
   },
+  privateMode: false,
 }));
 
 function open(answer: MockResponse): void {

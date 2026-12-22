@@ -7,6 +7,7 @@ import { normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { labelOf } from '../../lib/format.js';
+import { offered } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { LONG_TEXTS, tidied } from './form-values.js';
 
@@ -139,7 +140,10 @@ function TermInput({
   onTyped: (typed: string) => void;
 }): ReactNode {
   const taxonomy = useQuery(taxonomyQuery);
-  const choices = termsOf(taxonomy.data, domain).map((t) => ({ value: t.code, words: t.label }));
+  const choices = offered(termsOf(taxonomy.data, domain), rest.typed).map((t) => ({
+    value: t.code,
+    words: t.label,
+  }));
   return <ChoiceInput {...rest} choices={choices} />;
 }
 

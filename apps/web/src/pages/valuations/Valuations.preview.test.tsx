@@ -20,7 +20,7 @@ import {
 import { renderWithQuery } from '../../test/render.js';
 import { ValuationsPage } from './Valuations.js';
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
 );

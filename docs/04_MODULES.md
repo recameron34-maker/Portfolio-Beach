@@ -83,7 +83,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Required pass reason code + note; searchable pass history (the pass log: deal or company name, sponsor, reason code and the day of the pass, decision 0033).
 - Allocation tracking: requested vs. received by vehicle and client.
 - Fund-fit flag when the sponsor has no fund commitment from the firm: on the board's cards, with the other fit measures config gives a floor (`docs/08` section 8, decision 0033), a draft measure.
-- A fund commitment deal (decision 0027): a deal of type "Fund commitment" names the fund we would commit to (required, whatever the fund's strategy) and asks for no company; a company name on such a deal is display text only. It closes into one pooled commitment per vehicle, each with its position (`docs/18` section 4), and the deal page shows from Approved on whether it can close.
+- A fund commitment deal (decision 0027): a deal of type "Fund commitment" names the fund we would commit to (whatever the fund's strategy; it can wait until the fund is on record, and the closing opens only once it is named) and asks for no company; a company name on such a deal is display text only. It closes into one pooled commitment per vehicle, each with its position (`docs/18` section 4), and the deal page shows from Approved on whether it can close.
 - Deal Workspace with tabs per `docs/06`; one shared Reporting Period selector.
 - Contact pickers limited to the deal's own sponsor contacts.
 - Diagnostic views available only to admins on an admin route.
@@ -92,7 +92,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Prototype scope:** fully built.
 **Depends on:** M1.
 **AC**
-- A deal moves Sourced to Closed with data captured once and converted into an Investment on close.
+- A deal moves Sourced to Closed with data captured once and converted, on close, into an Investment for each vehicle that took part (decision 0041, D19); the deal page lists them with whether their payment and first value are on record.
 - Moving to Passed without a reason code fails (API test).
 - Contact picker never returns another sponsor's contacts (test).
 - Every fit score equals its rule over the figures the API returns with it, and those figures equal what the Exposure tab and the sponsor page report (API test); a measure with a missing input is answered with no score and a reason, never a zero.

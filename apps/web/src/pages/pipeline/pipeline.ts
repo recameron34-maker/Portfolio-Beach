@@ -230,7 +230,7 @@ export function nextStage(stage: DealStage): DealStage | null {
 }
 
 export interface GateLine {
-  key: 'diligence' | 'ic' | 'checklist' | 'tieOut' | 'confirmed';
+  key: 'diligence' | 'ic' | 'checklist' | 'tieOut' | 'confirmed' | 'fund';
   ok: boolean;
   text: string;
 }
@@ -249,6 +249,7 @@ export function carriedOverNote(carriedOver: number): string | null {
 export function gateLines(gates: OpportunityGates, hasClosing: boolean): GateLine[] {
   const open = gates.diligence.requiredOpen;
   const carried = carriedOverNote(gates.diligence.carriedOver);
+  const fund = gates.fundCommitment;
   return [
     {
       key: 'diligence',
@@ -292,6 +293,15 @@ export function gateLines(gates: OpportunityGates, hasClosing: boolean): GateLin
           ? 'Operations confirmed the closing.'
           : 'Operations have not confirmed the closing; the advance to Closed waits for the confirmation.',
     },
+    ...(fund === null
+      ? []
+      : [
+          {
+            key: 'fund' as const,
+            ok: fund.ok,
+            text: fund.reason ?? 'Each vehicle on the deal can take on its commitment to the fund.',
+          },
+        ]),
   ];
 }
 
@@ -305,6 +315,8 @@ export function advanceBlocker(
   gates: OpportunityGates,
   roles: readonly string[],
 ): string | null {
+  // Null at every stage where it does not stand: it holds Approved and Closing alone.
+  if (gates.fundCommitment?.ok === false) return gates.fundCommitment.reason;
   switch (stage) {
     case 'Diligence': {
       if (gates.diligence.ok || roles.includes('approver')) return null;

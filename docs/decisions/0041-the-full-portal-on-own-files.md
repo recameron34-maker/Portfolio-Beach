@@ -63,6 +63,12 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 
 **D13. More than one currency.** A position is recorded in its own currency. A total across currencies needs a rate on record for the date; with none it reads "not calculable" and names the rate that is missing. Until that slice is built, a row in another currency than the book's is held with that reason, never added up.
 
+**D19. What a closed deal becomes.** One position for each vehicle that received something of it, and for a deal into a fund each vehicle's commitment with its position (`docs/18` section 4). Until now a deal became one position, in the vehicle with the largest allocation: the money of every other vehicle was on nobody's record, and a deal into a fund left no commitment at all. Found by walking the portal; it answers question EE-38 of `docs/handoff/open-questions-collected.md`. The payment and the first value are offered on the deal's page, filled in from the closing, and never written by themselves: an allocation says what a vehicle was given of a deal, not that money moved or what the stake is worth (rules 5 and 10). Set aside:
+- Writing both from the closing without a person. Money often moves on another day than the close date, and a ledger line nobody approved breaks rule 5.
+- Taking cost as the value until the first valuation. `docs/08` section 2 never counts a missing value as anything; a value at cost that a person enters keeps that rule and gives the same figures.
+- Raising a commitment on record from the pipeline when a vehicle commits more to the same fund. A closed deal has a position of its own, so the deal says to raise the commitment where it is kept.
+- Refusing a client's separate account. A file and a form already record such a vehicle's commitment as its own; the pipeline does the same.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.

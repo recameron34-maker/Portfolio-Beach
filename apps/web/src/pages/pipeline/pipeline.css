@@ -190,9 +190,6 @@
   gap: var(--pb-space-3);
   max-width: 96ch;
 }
-.pb-pipe-outcome {
-  margin: 0 0 var(--pb-space-3);
-}
 
 /* ---- Forms ----
    The fields in a grid aligned at the top, so a hint under one field never pushes its neighbour;

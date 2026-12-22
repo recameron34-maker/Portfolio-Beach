@@ -595,6 +595,7 @@ export function taxonomyFixture(): Taxonomy {
         terms: [
           term('deal_type', 'co_invest_equity', 'Co-investment (equity)', 1),
           term('deal_type', 'cv_single_asset', 'Continuation vehicle (single asset)', 2),
+          term('deal_type', 'primary_fund', 'Fund commitment', 4),
           term('deal_type', 'private_credit', 'Direct loan', 5),
         ],
       },

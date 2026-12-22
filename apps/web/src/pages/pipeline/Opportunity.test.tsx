@@ -33,7 +33,7 @@ import { OpportunityPage } from './Opportunity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: params.id }),
@@ -992,7 +992,21 @@ describe('opportunity page', () => {
       [PIPE_PATHS.opportunity(OPP_ID.closing)]: state.get,
       [PIPE_PATHS.commands(OPP_ID.closing)]: () =>
         state.set(
-          confirmedOpportunityFixture({ stage: 'Closed', investmentId: PIPE_ID.investment }),
+          confirmedOpportunityFixture({
+            stage: 'Closed',
+            investmentId: PIPE_ID.investment,
+            positions: [
+              {
+                investmentId: PIPE_ID.investment,
+                investmentNumber: 'INV-0040',
+                commitmentId: null,
+                vehicle: { id: VS_ID.vehicleCoInvest, name: 'Sample Beach Co-Invest I' },
+                amount: '20000000.00',
+                hasPayments: false,
+                hasValue: false,
+              },
+            ],
+          }),
         ),
     });
     await screen.findByTestId('opportunity-detail');
@@ -1010,7 +1024,7 @@ describe('opportunity page', () => {
     expect(live).not.toHaveAttribute('title');
     await userEvent.click(live);
     expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
-      'Project Cove is now Closed and converted into a position',
+      'Project Cove is now Closed and opened 1 position',
     );
     expect(sentPosts()).toEqual([[PIPE_PATHS.commands(OPP_ID.closing), { command: 'advance' }]]);
   }, 30_000);
