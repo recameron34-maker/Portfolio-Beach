@@ -230,7 +230,14 @@ describe('a saved book', () => {
       db,
       all.filter((m) => !securities.includes(m.id)),
     );
-    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // The made-up book as it was then: no company with its classes.
+    const {
+      intakeFiles: _files,
+      securityClasses: _classes,
+      classListStatements: _statements,
+      ...earlier
+    } = generateDataset({ profile: 'small', seed: 42 });
+    await loadSyntheticDataset(db, earlier);
     const before = await contentOf(db);
     const opened = keep(await openBook(await writeBook(db), ready));
     const after = await contentOf(opened);

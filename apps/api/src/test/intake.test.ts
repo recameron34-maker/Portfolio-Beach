@@ -65,6 +65,11 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
 
   const user = (externalId: string) => h.dataset.users.find((u) => u.externalId === externalId)!;
   const walledId = (): string => h.dataset.scenarios.walled_deal![0]!;
+  /** The files the made-up classes of shares came in with, newest first: older than every one here. */
+  const madeUp = (): string[] =>
+    [...(h.dataset.intakeFiles ?? [])]
+      .sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1))
+      .map((file) => file.id);
   const walledCompanyName = (): string => {
     const inv = h.dataset.investments.find((i) => i.id === walledId())!;
     return h.dataset.portfolioCompanies.find((c) => c.id === inv.portfolioCompanyId)!.name;
@@ -72,7 +77,12 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
   const periodEnd = (): string => latestQuarterEndOnOrBefore(h.dataset.asOf);
   const count = async (sql: string, params: unknown[] = []): Promise<number> =>
     (await h.runtime.db.query<{ n: number }>(sql, params))[0]!.n;
-  const stagedRows = (): Promise<number> => count('select count(*)::int as n from stg.intake_row');
+  /** Rows staged by this intake: the made-up classes of shares came in through the book, before it. */
+  const stagedRows = (): Promise<number> =>
+    count(
+      `select count(*)::int as n from stg.intake_row r join stg.intake_file f on f.id = r.intake_file_id
+        where f.source not in ('book', 'entry')`,
+    );
   const productionRows = (): Promise<number> =>
     count('select count(*)::int as n from mon.quarterly_performance');
   const auditCount = (action: string, requestId: string): Promise<number> =>
@@ -731,7 +741,7 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
         (await h.http().get('/api/v1/intake/files').set('authorization', h.as(who)).expect(200))
           .body,
       );
-      expect(page.items.length).toBe(3);
+      expect(page.items.length).toBe(3 + madeUp().length);
     }
   });
 
@@ -747,7 +757,8 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
         ).body,
       );
     const all = await list('?limit=50');
-    expect(all.items.map((f) => f.id)).toEqual([defectsFile.id, updateFile.id, cleanFile.id]);
+    const everyFile = [defectsFile.id, updateFile.id, cleanFile.id, ...madeUp()];
+    expect(all.items.map((f) => f.id)).toEqual(everyFile);
     expect(all.nextCursor).toBeNull();
     for (let i = 1; i < all.items.length; i++)
       expect(all.items[i - 1]!.receivedAt >= all.items[i]!.receivedAt).toBe(true);
@@ -755,8 +766,10 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
     expect(first.items.length).toBe(2);
     expect(first.nextCursor).not.toBeNull();
     const second = await list(`?limit=2&cursor=${first.nextCursor}`);
-    expect(second.items.map((f) => f.id)).toEqual([cleanFile.id]);
-    expect(second.nextCursor).toBeNull();
+    expect(second.items.map((f) => f.id)).toEqual(everyFile.slice(2, 4));
+    const last = await list(`?limit=2&cursor=${second.nextCursor}`);
+    expect(last.items.map((f) => f.id)).toEqual(everyFile.slice(4));
+    expect(last.nextCursor).toBeNull();
     // Each item carries the same summary the detail does.
     const summary = all.items.find((f) => f.id === defectsFile.id)!;
     const full = await detail('auditor', defectsFile.id);
@@ -764,7 +777,9 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
     expect(summary).toEqual(header);
     // The update file was finished by a wall member, the defects file by ops.two from inside the wall.
     const promoted = await list('?status=promoted');
-    expect(promoted.items.map((f) => f.id).sort()).toEqual([defectsFile.id, updateFile.id].sort());
+    expect(promoted.items.map((f) => f.id).sort()).toEqual(
+      [defectsFile.id, updateFile.id, ...madeUp()].sort(),
+    );
     expect((await list('?status=flagged')).items).toEqual([]);
     await h
       .http()
@@ -1501,7 +1516,7 @@ describe('an API whose accounting layout is malformed', () => {
     expect(problem.type).toBe(`${PROBLEM}configuration`);
     expect(problem.detail).toBe('config/accounting_layout.json is not a usable accounting layout');
     const rows = await h.runtime.db.query<{ n: number }>(
-      'select count(*)::int as n from stg.intake_file',
+      "select count(*)::int as n from stg.intake_file where source = 'accounting'",
     );
     expect(rows[0]!.n).toBe(0);
   });
@@ -1568,7 +1583,9 @@ describe('an API whose accounting layout is corrected after it refused an export
       );
     const files = async (): Promise<number> =>
       (
-        await h.runtime.db.query<{ n: number }>('select count(*)::int as n from stg.intake_file')
+        await h.runtime.db.query<{ n: number }>(
+          "select count(*)::int as n from stg.intake_file where source = 'accounting'",
+        )
       )[0]!.n;
     const rowsOf = async (fileId: string): Promise<number> =>
       (

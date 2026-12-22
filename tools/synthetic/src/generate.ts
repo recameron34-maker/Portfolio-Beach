@@ -22,6 +22,8 @@ import { PROFILES } from './profiles.js';
 import type { Profile } from './profiles.js';
 import { generateRelationships } from './relationships.js';
 import type { GeneratedRelationships } from './relationships.js';
+import { generateSecurities } from './securities.js';
+import type { GeneratedSecurities } from './securities.js';
 import { generateStatistics } from './statistics.js';
 import type { GeneratedStatistics } from './statistics.js';
 import { generateUnderwriting } from './underwriting.js';
@@ -38,9 +40,10 @@ export interface GenerateOptions {
 
 /**
  * The generator's output: the seed loader's contract plus the company aliases (core.company_alias),
- * the Phase 3 controls (controls.ts), the underwritten base cases (underwriting.ts) and the
- * approved statistic (statistics.ts), each of which a seed schema from before its table strips on
- * parse and a later one inserts; the capital notices carry the two SEC-12.4 alert flags.
+ * the Phase 3 controls (controls.ts), the underwritten base cases (underwriting.ts), the approved
+ * statistic (statistics.ts) and the classes of shares of four companies (securities.ts), each of
+ * which a seed schema from before its table strips on parse and a later one inserts; the capital
+ * notices carry the two SEC-12.4 alert flags.
  */
 export type GeneratedDataset = Omit<
   SyntheticDataset,
@@ -49,10 +52,12 @@ export type GeneratedDataset = Omit<
   | keyof ControlsDataset
   | keyof GeneratedRelationships
   | keyof GeneratedStatistics
+  | keyof GeneratedSecurities
 > &
   ControlsDataset &
   GeneratedRelationships &
-  GeneratedStatistics & {
+  GeneratedStatistics &
+  GeneratedSecurities & {
     companyAliases: CompanyAlias[];
     capitalNotices: ControlledCapitalNotice[];
     underwritingCases: UnderwritingCaseRow[];
@@ -1366,6 +1371,24 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
   // From the positions and walls as they finally stand, with an id from a stream of its own.
   const statistics = generateStatistics({ asOf, users, investments, walls }, seed);
 
+  // ---- The classes of shares and notes of four companies (docs/14 section 15) -----------------
+  // Of positions the dataset has, from their own figures and a stream of their own, so adding them
+  // moved no other value; their scenario tags go to the scenario log only.
+  const securities = generateSecurities(
+    {
+      asOf,
+      users,
+      portfolioCompanies,
+      vehicles,
+      investments,
+      quarterlyPerformance,
+      valuations,
+      cashFlows,
+      walls,
+    },
+    { seed, tag },
+  );
+
   const dataset: GeneratedDataset = {
     version: 1,
     profile: profile.name,
@@ -1396,6 +1419,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     underwritingCases,
     ...relationships,
     ...statistics,
+    ...securities,
     scenarios: scenarioLog,
   };
   void D;

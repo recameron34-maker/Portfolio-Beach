@@ -941,6 +941,7 @@ describe('what a position is held as, on its overview (decision 0041, D21)', () 
       K.walledId,
       SMALL_STACK.positionId,
       ...h.dataset.walls.flatMap(({ records }) => records.map(({ entityId }) => entityId)),
+      ...(h.dataset.securityClasses ?? []).map(({ investmentId }) => investmentId),
     ];
     const of = (dealType: string) =>
       h.dataset.investments.find((i) => i.dealType === dealType && !written.includes(i.id))!;
