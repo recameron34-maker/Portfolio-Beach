@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -170,6 +170,25 @@ function lineOf(
   return line('good', 'Ready', words, { open });
 }
 
+/** A button on a file's line, named with the file for whoever does not see the line. */
+function LineButton({
+  words,
+  file,
+  ...button
+}: {
+  words: string;
+  file: HeldFile;
+  appearance?: 'primary' | 'outline' | 'subtle';
+  disabledFocusable?: boolean;
+  onClick: () => void;
+}): ReactNode {
+  return (
+    <Button size="small" appearance="outline" aria-label={`${words}, ${file.name}`} {...button}>
+      {words}
+    </Button>
+  );
+}
+
 function FileLine({
   file,
   listed,
@@ -187,7 +206,10 @@ function FileLine({
 }): ReactNode {
   const navigate = useNavigate();
   const now = useReading(file);
+  const [isAsked, setAsked] = useState(false);
   const line = lineOf(file, now, listed, roles);
+  const isAskedAgain = isAsked && now.reading === null && now.problem === null;
+  const open = (): void => void navigate({ to: '/data/add/$key', params: { key: file.key } });
   return (
     <li className="pb-book-file">
       <div className="pb-book-file-what">
@@ -207,39 +229,39 @@ function FileLine({
         <Badge tone={line.tone}>{line.state}</Badge>
       </span>
       <span className="pb-actions">
-        {line.open === null ? null : (
-          // A button and not a link: the file is held on this page, and a new tab would not have it.
-          <Button
-            size="small"
+        {/* What reads the file again is the button that then opens it: another would not have the
+            focus. Buttons and no links: the file is held here, and a new tab would not have it. */}
+        {line.canRetry || isAskedAgain ? (
+          <LineButton
+            words="Read again"
+            file={file}
+            disabledFocusable={isAskedAgain}
+            onClick={() => {
+              setAsked(true);
+              now.again();
+            }}
+          />
+        ) : line.open === null ? null : (
+          <LineButton
+            words={line.open}
+            file={file}
             appearance={lead ? 'primary' : 'outline'}
-            aria-label={`${line.open}, ${file.name}`}
-            onClick={() => void navigate({ to: '/data/add/$key', params: { key: file.key } })}
-          >
-            {line.open}
-          </Button>
+            onClick={open}
+          />
         )}
-        {line.canRetry ? (
-          <Button
-            size="small"
-            appearance="outline"
-            aria-label={`Read again, ${file.name}`}
-            onClick={now.again}
-          >
-            Read again
-          </Button>
+        {line.canRetry && line.open !== null ? (
+          <LineButton words={line.open} file={file} onClick={open} />
         ) : null}
-        <Button
-          size="small"
+        <LineButton
+          words="Remove"
+          file={file}
           appearance="subtle"
-          aria-label={`Remove, ${file.name}`}
           disabledFocusable={file.taking !== null}
           onClick={() => {
             letGo(file.key);
             onGone();
           }}
-        >
-          Remove
-        </Button>
+        />
       </span>
     </li>
   );
