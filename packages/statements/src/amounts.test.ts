@@ -6,6 +6,7 @@ import {
   isStrongAmount,
   loneLead,
   opensAmount,
+  seamsOf,
   tailAmount,
 } from './amounts.js';
 
@@ -225,6 +226,43 @@ describe('the shapes a line is parted by', () => {
     expect(opensAmount('(1)', '1,234')).toBe(false);
     expect(opensAmount('million', '12.5')).toBe(false);
     expect(opensAmount('567', '1 234')).toBe(false);
+  });
+});
+
+describe('seamsOf', () => {
+  /** The amounts a word of several is parted into, or the word itself. */
+  const parted = (word: string): string[] =>
+    [0, ...seamsOf(word)].map((from, index, all) => word.slice(from, all[index + 1]));
+
+  it.each([
+    ['$1,300,000.00$1,158,734.00', ['$1,300,000.00', '$1,158,734.00']],
+    ['$1,300$1,158$1,016', ['$1,300', '$1,158', '$1,016']],
+    ['US$1,300US$1,158', ['US$1,300', 'US$1,158']],
+    ['1.300,00€1.158,73€', ['1.300,00€', '1.158,73€']],
+    ['(1,234)(5,678)', ['(1,234)', '(5,678)']],
+    ['($1,234)$5,678', ['($1,234)', '$5,678']],
+    ['1,234(5,678)', ['1,234', '(5,678)']],
+    ['11.3%12.4%', ['11.3%', '12.4%']],
+    ['1.20x0.09x', ['1.20x', '0.09x']],
+    ['11.3%$1,158,734', ['11.3%', '$1,158,734']],
+  ])('parts %s where one amount ends and the next begins', (word, amounts) => {
+    expect(parted(word)).toEqual(amounts);
+  });
+
+  it.each([
+    '$1,300,000.00',
+    '($1,300)',
+    '-$1,300',
+    '1,300,000€',
+    '1,234(1)',
+    '1,300.001,158.00',
+    'A$1,300',
+    'Fund(III)$1',
+    '2025(3)',
+    '$',
+    '',
+  ])('leaves %s as it is', (word) => {
+    expect(parted(word)).toEqual([word]);
   });
 });
 

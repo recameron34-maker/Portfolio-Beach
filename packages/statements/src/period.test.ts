@@ -33,6 +33,14 @@ describe('periodOf', () => {
       '2026-06-30: Capital Account Statement: June 30, 2026',
     ],
     ['June 30, 2026', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 (Unaudited)', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 ($ in thousands, except per unit data)', '2026-06-30: June 30, 2026'],
+    [
+      '(Unaudited, in millions of US dollars) 30 June 2026',
+      '2026-06-30: (Unaudited, in millions of US dollars) 30 June 2026',
+    ],
+    ['June 30, 2026, all amounts in EUR', '2026-06-30: June 30, 2026'],
+    ['June 30, 2026 (signed)', 'gap: The paper does not say which day its period ends.'],
     [
       'For the period April 1, 2026 to June 30, 2026',
       '2026-06-30: For the period April 1, 2026 to June 30, 2026',

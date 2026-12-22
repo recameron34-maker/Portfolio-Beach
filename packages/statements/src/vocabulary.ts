@@ -1,3 +1,4 @@
+import type { Amount } from './amounts.js';
 import { plainWords } from './words.js';
 
 /*
@@ -1693,8 +1694,28 @@ const NO_MONEY: ReadonlySet<string> = new Set([
   'share',
   'ownership',
   'headcount',
+  'ebitda_margin',
+  'adjusted_ebitda_margin',
 ]);
 export const isMoney = (concept: Concept): boolean => !NO_MONEY.has(concept);
+
+const RATES: ReadonlySet<Concept> = new Set<Concept>([
+  'net_irr',
+  'gross_irr',
+  'irr',
+  'share',
+  'ownership',
+  'ebitda_margin',
+  'adjusted_ebitda_margin',
+]);
+
+/** Whether a figure is printed as one of its name can be: "1.20x" is no commitment, and "$1,250" no multiple. */
+export function canBe(concept: Concept, { kind, value, currency }: Amount): boolean {
+  if (isMoney(concept)) return kind === 'plain';
+  if (concept === 'headcount') return kind === 'plain' && currency === null;
+  if (kind === 'plain') return currency === null && !/^-?\d{3}/.test(value ?? '');
+  return (kind === 'percent') === RATES.has(concept);
+}
 
 /** Names that say a loss: a figure printed plain under one of them is below nought. */
 const LOSS_NAMES = new Set(

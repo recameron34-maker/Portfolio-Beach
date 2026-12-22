@@ -1,6 +1,7 @@
 import type { IsoDate } from '@pb/calc';
 import type { Amount } from './amounts.js';
 import { saysWhere } from './bank.js';
+import { NAME_LINES, linesUnder, namesUnder, withCards } from './cards.js';
 import { withoutCharts } from './charts.js';
 import { withoutComments } from './comments.js';
 import { datesIn, withoutDates } from './dates.js';
@@ -23,7 +24,7 @@ import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
-import { plainWords } from './words.js';
+import { goesOn, plainWords, unfinished } from './words.js';
 
 /*
  * The tables of a paper, from nothing but where things stand. Figures that stand over one another
@@ -205,14 +206,15 @@ interface Stretch {
   set: Place[];
 }
 
-function tablesIn(stream: readonly ReadLine[], label: LabelReader, titles: Titles): Table[] {
+function tablesIn(all: readonly ReadLine[], label: LabelReader, titles: Titles): Table[] {
+  const { lines: stream, rivals } = withCards(all, label);
   const tables: Table[] = [];
   let open: Stretch | null = null;
   let done = -1;
   const close = (): void => {
     if (open === null) return;
     const { table, taken } = tableOf(...ownPart(stream, open, done, label), label, titles);
-    tables.push(table);
+    tables.push(withRivals(table, rivals));
     // Names set under their figures are no headings of what stands below them.
     done = open.last + taken;
     open = null;
@@ -248,6 +250,18 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader, titles: Title
   });
   close();
   return tables;
+}
+
+/** A table of one row whose names may as well be those under it. */
+function withRivals(table: Table, rivals: ReadonlyMap<number, readonly string[]>): Table {
+  const [row, second] = table.rows;
+  const names = row === undefined ? undefined : rivals.get(row.at);
+  if (row === undefined || second !== undefined || names === undefined) return table;
+  const figures = row.figures.map((figure, index) => {
+    const rival = names[index] ?? '';
+    return { ...figure, heading: { ...figure.heading, rival: rival === '' ? null : rival } };
+  });
+  return { ...table, rows: [{ ...row, figures }] };
 }
 
 /** How many lines of names may stand over a line of amounts. */
@@ -594,45 +608,22 @@ function isField(pieces: readonly Piece[], label: LabelReader): boolean {
 const isBare = (stream: readonly ReadLine[], { first, last }: Stretch): boolean =>
   first === last && at(stream, first).pieces.every(isFigure);
 
-/** A name set under its figure takes at most this many lines. */
-const NAME_LINES = 3;
-
-/**
- * One line of figures with their names set under them, as a page of highlights has it, and how
- * many lines the names take: as many as name the most figures, and those that go on from them.
- */
+/** The names set under a row of bare figures, each with what its heading over them says beside it. */
 function namesBelow(
   stream: readonly ReadLine[],
   stretch: Stretch,
   headings: Heading[],
   label: LabelReader,
 ): { headings: Heading[]; taken: number } {
-  const none = { headings, taken: 0 };
-  if (!isBare(stream, stretch)) return none;
-  const below = stream.slice(stretch.last + 1, stretch.last + 1 + NAME_LINES);
-  const end = below.findIndex((line) => line.figures || line.prose);
-  const lines = (end === -1 ? below : below.slice(0, end)).map(({ pieces }) => pieces);
-  let best: { under: Heading[]; named: number; taken: number } | null = null;
-  for (let taken = 1; taken <= lines.length; taken += 1) {
-    const under = headingsOver(lines.slice(0, taken), stretch.columns, label);
-    const named = under.filter(({ name }) => name !== null).length;
-    const [over = [], last = []] = [lines[taken - 2], lines[taken - 1]];
-    const runsOn = last.every(
-      (piece) =>
-        goesOn(piece.text) ||
-        over.some((upper) => overlap(upper, piece) > 0 && unfinished(upper.text)),
-    );
-    const more = named - (best?.named ?? 0);
-    if (more > 0 || (more === 0 && runsOn)) best = { under, named, taken };
-  }
-  if (best === null || best.named === 0) return none;
-  const { under, taken } = best;
+  const under = isBare(stream, stretch)
+    ? namesUnder(linesUnder(stream, stretch.last), stretch.columns, label)
+    : { headings: [], taken: 0 };
   return {
     headings: headings.map((heading, index) => {
-      const own = under[index];
+      const own = under.headings[index];
       return own === undefined ? heading : overlaid(own, heading);
     }),
-    taken,
+    taken: under.taken,
   };
 }
 
@@ -886,12 +877,6 @@ const isAside = (words: string, label: LabelReader): boolean =>
 const textOf = (pieces: readonly { text: string }[]): string =>
   pieces.map((piece) => piece.text).join(' ');
 
-/** Whether words go on from the line above: they start small, or with a bracket or a joining word. */
-const goesOn = (text: string): boolean =>
-  /^(?:[a-z(&/]|And\b|Or\b|Of\b|From\b|In\b|To\b)/.test(text);
-/** Whether words ask for the next line. */
-const unfinished = (text: string): boolean =>
-  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the))$/i.test(text);
 /** Whether small words under a label belong to it, and do not start a list of its parts: "of which:". */
 const addsTo = (rest: string, text: string): boolean =>
   /^\p{Lu}/u.test(text) &&

@@ -94,6 +94,198 @@ describe('figures set as cards, row under row', () => {
   });
 });
 
+describe('a row of cards between two rows of names', () => {
+  const small = { size: 8, leading: 22 };
+  const pair = [center(150), center(400)];
+  const second = [
+    'net_asset_value = 1290504812 USD, p1 "$1,290,504,812"',
+    'distributed_to_date = 101024678 USD, p1 "$101,024,678"',
+  ];
+
+  it('takes the names under it where the row before has words among its figures', async () => {
+    const read = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(four, ['Buyout', '$1,250,000,000', '2021', '24'], { size: 14 });
+      p.rowAt(four, ['Strategy', 'Fund size', 'Vintage year', 'Companies'], small);
+      p.rowAt(four, ['North America', '$101,024,678', '$1,290,504,812', '1.20x'], { size: 14 });
+      p.rowAt(four, ['Region', 'Distributed to date', 'Net asset value', 'Net TVPI'], small);
+    });
+    expect(read.slice(1)).toEqual([
+      second[0],
+      'total_commitments = 1250000000 USD, p1 "$1,250,000,000"',
+      second[1],
+      'tvpi = 1.20, p1 "1.20x"',
+    ]);
+  });
+
+  it('takes the names under it where those over it stand under words, or under what is not read', async () => {
+    for (const first of [
+      ['Fully invested', 'Not disclosed'],
+      ['$1,250,000,000 CR', '$1,158,734,096 CR'],
+    ]) {
+      const read = await figures((p) => {
+        p.text('Amounts in USD');
+        p.rowAt(pair, first, { size: 14 });
+        p.rowAt(pair, ['Status', 'Fund size'], small);
+        p.rowAt(pair, ['$101,024,678', '$1,290,504,812'], { size: 14 });
+        p.rowAt(pair, ['Distributed to date', 'Net asset value'], small);
+        p.rowAt(pair, ['18.1%', '1.42x'], { size: 14 });
+        p.rowAt(pair, ['Net IRR', 'Net TVPI'], small);
+      });
+      expect(read.slice(1)).toEqual([
+        ...second,
+        'net_irr = 0.181 PCT, p1 "18.1%"',
+        'tvpi = 1.42, p1 "1.42x"',
+      ]);
+    }
+  });
+
+  it('takes those of the two that can be the names of such figures', async () => {
+    const read = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(four, ['Fund size', 'Drawdowns to date', 'Total distributions', 'NAV'], small);
+      p.rowAt(four, ['$1,391,529,490', '11.3%', '1.20x', '0.09x'], { size: 14 });
+      p.rowAt(four, ['NAV + distributions', 'Net IRR', 'Net TVPI', 'DPI'], small);
+      p.rowAt(four, ['1.11x', '14.1%', '1.33x', '$420,000,000'], { size: 14 });
+      p.rowAt(four, ['RVPI', 'Gross IRR', 'Gross TVPI', 'NAV'], small);
+    });
+    expect(read.slice(1)).toEqual([
+      'net_asset_value = 420000000 USD, p1 "$420,000,000"',
+      'net_irr = 0.113 PCT, p1 "11.3%"',
+      'gross_irr = 0.141 PCT, p1 "14.1%"',
+      'tvpi = 1.20, p1 "1.20x"',
+      'dpi = 0.09, p1 "0.09x"',
+      'rvpi = 1.11, p1 "1.11x"',
+    ]);
+  });
+
+  it('is not sure where either row could be its names, and gives both', async () => {
+    const read = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(pair, ['Fund size', 'NAV'], small);
+      p.rowAt(pair, ['$101,024,678', '$1,290,504,812'], { size: 14 });
+      p.rowAt(pair, ['Distributed to date', 'Unfunded'], small);
+      p.text('A letter from the manager follows on the next page of this report.');
+      p.rowAt(pair, ['Net IRR', 'Net TVPI'], small);
+      p.rowAt(pair, ['18.1%', '1.42x'], { size: 14 });
+    });
+    const why = (over: string, under: string): string =>
+      `It stands between two names, "${over}" over it and "${under}" under it.`;
+    expect(read.slice(1)).toEqual([
+      `net_asset_value ?= 1290504812 USD, p1 "$1,290,504,812". ${why('NAV', 'Unfunded')}`,
+      `total_commitments ?= 101024678 USD, p1 "$101,024,678". ${why('Fund size', 'Distributed to date')}`,
+      'net_irr = 0.181 PCT, p1 "18.1%"',
+      'tvpi = 1.42, p1 "1.42x"',
+    ]);
+  });
+
+  it('ends the cards where a table with headings of its own begins', async () => {
+    const read = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(four, ['Buyout', '$1,250,000,000', '2021', '24'], { size: 14 });
+      p.rowAt(four, ['Strategy', 'Fund size', 'Vintage year', 'Companies'], small);
+      p.rowAt(four, ['North America', '$101,024,678', '$1,290,504,812', '1.20x'], { size: 14 });
+      p.rowAt(four, ['Region', 'Distributed to date', 'Net asset value', 'Net TVPI'], small);
+      p.rowAt([left(72), center(240), center(370)], ['Investment', 'Cost', 'Fair value']);
+      p.rowAt([left(72), center(240), center(370)], ['Trial Cedar', '$7,000,000', '$9,000,000']);
+      p.rowAt([left(72), center(240), center(370)], ['Sample Elm', '$5,000,000', '$6,000,000']);
+    });
+    expect(read.slice(1)).toEqual([
+      second[0],
+      'total_commitments = 1250000000 USD, p1 "$1,250,000,000"',
+      second[1],
+      'tvpi = 1.20, p1 "1.20x"',
+    ]);
+  });
+
+  it('leaves the headings of a table to it, though a row without a name stands over them', async () => {
+    const read = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(three, ['Sample Beach Co-Invest I', '$4,000,000', '$5,000,000']);
+      p.rowAt(three, ['Fund', 'Fund size', 'NAV']);
+      p.rowAt(three, ['Example Growth Partners III', '$1,250,000,000', '$1,290,504,812']);
+      p.skip(20);
+      p.rowAt(three, ['Net IRR', 'Net TVPI', 'DPI']);
+      p.rowAt(three, ['18.1%', '1.42x', '0.09x']);
+    });
+    expect(read.slice(1)).toEqual([
+      'net_asset_value = 1290504812 USD, p1 "Example Growth Partners III $1,250,000,000 $1,290,504,812"',
+      'total_commitments = 1250000000 USD, p1 "Example Growth Partners III $1,250,000,000"',
+      'net_irr = 0.181 PCT, p1 "18.1%"',
+      'tvpi = 1.42, p1 "1.42x"',
+      'dpi = 0.09, p1 "0.09x"',
+    ]);
+  });
+
+  it('decides for all the rows of a run at once, and keeps the unit over them', async () => {
+    const read = await figures((p) => {
+      p.text('(in $000s)');
+      p.rowAt(pair, ['Fund size', 'NAV'], small);
+      p.rowAt(pair, ['$101,024', '$91,265'], { size: 14 });
+      p.rowAt(pair, ['Distributed', 'Unfunded'], { size: 8, leading: 10 });
+      p.rowAt(pair, ['to date', 'commitments'], small);
+      p.rowAt(pair, ['18.1%', '1.42x'], { size: 14 });
+      p.rowAt(pair, ['Net IRR', 'Net TVPI'], small);
+    });
+    expect(read.slice(1)).toEqual([
+      'distributed_to_date = 101024 USD_K, p1 "$101,024"',
+      'unfunded = 91265 USD_K, p1 "$91,265"',
+      'net_irr = 0.181 PCT, p1 "18.1%"',
+      'tvpi = 1.42, p1 "1.42x"',
+    ]);
+  });
+
+  it('is not sure of any row of a run that says nothing for either side', async () => {
+    const read = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(pair, ['Fund size', 'NAV'], small);
+      p.rowAt(pair, ['$1,250,000,000', '$1,290,504,812'], { size: 14 });
+      p.rowAt(pair, ['Distributed to date', 'Unfunded'], small);
+      p.rowAt(pair, ['$101,024,678', '$91,265,904'], { size: 14 });
+      p.rowAt(pair, ['Drawdowns to date', 'Fund expenses'], small);
+    });
+    const why = (over: string, under: string): string =>
+      `It stands between two names, "${over}" over it and "${under}" under it.`;
+    expect(read.slice(1)).toEqual([
+      `net_asset_value ?= 1290504812 USD, p1 "$1,290,504,812". ${why('NAV', 'Unfunded')}`,
+      `total_commitments ?= 1250000000 USD, p1 "$1,250,000,000". ${why('Fund size', 'Distributed to date')}`,
+      `distributed_to_date ?= 101024678 USD, p1 "$101,024,678". ${why('Distributed to date', 'Drawdowns to date')}`,
+      `unfunded ?= 91265904 USD, p1 "$91,265,904". ${why('Unfunded', 'Fund expenses')}`,
+    ]);
+  });
+
+  it('keeps the names over it where figures follow the names under it, or a table does', async () => {
+    const figuresOver = [
+      'net_asset_value = 1290504812 USD, p1 "$1,290,504,812"',
+      'total_commitments = 1250000000 USD, p1 "$1,250,000,000"',
+    ];
+    const over = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(pair, ['Fund size', 'NAV'], small);
+      p.rowAt(pair, ['$1,250,000,000', '$1,290,504,812'], small);
+      p.rowAt(pair, ['Distributed to date', 'Unfunded'], small);
+      p.rowAt(pair, ['$101,024,678', '$91,265,904'], small);
+    });
+    expect(over.slice(1)).toEqual([
+      ...figuresOver,
+      second[1],
+      'unfunded = 91265904 USD, p1 "$91,265,904"',
+    ]);
+    const table = await figures((p) => {
+      p.text('Amounts in USD');
+      p.rowAt(three, ['Fund size', 'Drawdowns to date', 'NAV'], small);
+      p.rowAt(three, ['$1,250,000,000', '$1,158,734,096', '$1,290,504,812'], small);
+      p.rowAt(three, ['Investment', 'Cost', 'Fair value'], small);
+      p.rowAt(three, ['Trial Cedar Holdings', '$7,000,000', '$9,000,000']);
+      p.rowAt(three, ['Sample Elm Foods', '$5,000,000', '$6,000,000']);
+    });
+    expect(table.slice(1)).toEqual([
+      ...figuresOver,
+      'called_to_date = 1158734096 USD, p1 "$1,158,734,096"',
+    ]);
+  });
+});
+
 describe('what a name set beside its figure says', () => {
   it('keeps the time a name under a figure says', async () => {
     const read = await figures((p) => {

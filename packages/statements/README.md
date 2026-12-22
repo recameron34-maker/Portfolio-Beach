@@ -66,7 +66,10 @@ A document nobody read is an `AiError` with the code `no_fixture`, as for the re
 - An account in classes or series is answered by its total, and is not sure where the paper has none. Two accounts by name are never added.
 - A company's sales and earnings are asked for over twelve months. A quarter's figure is a gap that says so.
 - Several reports in one file are read as one: only statements and notices are parted.
-- Figures printed so close that they touch, and figures followed by `CR` or `DR`, are gaps.
+- Figures that touch are parted where a currency sign, a bracket, a percent sign or an `x` stands
+  between them. Without one they are a gap, and so are figures followed by `CR` or `DR`.
+- On a page of cards the names may stand over their figures or under them. Where nothing tells
+  which, the figure is not sure and the reason gives both names.
 
 ## Layout
 
@@ -74,7 +77,7 @@ A document nobody read is an `AiError` with the code `no_fixture`, as for the re
 | ----- | ----- |
 | `paper.ts` | Runs into cells: gaps, columns, footnote marks, text drawn twice |
 | `lines.ts`, `comments.ts`, `charts.ts`, `strays.ts` | What is a figure, a label, running text, a remark or the numbers of a chart |
-| `tables.ts`, `headings.ts`, `labels.ts`, `words.ts`, `vocabulary.ts` | Tables, the headings over their columns, and the names of their rows |
+| `tables.ts`, `cards.ts`, `headings.ts`, `labels.ts`, `words.ts`, `vocabulary.ts` | Tables, cards, the headings over their columns, and the names of their rows |
 | `amounts.ts`, `scale.ts`, `dates.ts`, `dated.ts`, `period.ts`, `days.ts` | Amounts, units, currencies and days |
 | `facts.ts`, `parts.ts`, `whose.ts`, `strips.ts`, `sheet.ts` | Each figure with its label, time, unit and owner |
 | `account.ts`, `balances.ts`, `commitment.ts`, `returns.ts`, `roll.ts` | Statements |

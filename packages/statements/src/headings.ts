@@ -42,6 +42,8 @@ export interface Heading {
   basis: Basis | null;
   /** Returns before the fund's fees and carried interest, or after them: "Gross | Net". */
   fees: Fees | null;
+  /** The name on the other side of the figure, where either may be its own. */
+  rival: string | null;
 }
 export type Basis = 'plan' | 'change' | 'entry';
 export type Fees = 'net' | 'gross';
@@ -64,6 +66,7 @@ export const NO_HEADING: Heading = {
   total: false,
   basis: null,
   fees: null,
+  rival: null,
 };
 
 /** Something with a place across the page. */
@@ -531,6 +534,7 @@ export function overlaid(own: Heading, heading: Heading): Heading {
     total: own.total || heading.total,
     basis: own.basis ?? heading.basis,
     fees: own.fees ?? heading.fees,
+    rival: own.rival ?? heading.rival,
   };
 }
 

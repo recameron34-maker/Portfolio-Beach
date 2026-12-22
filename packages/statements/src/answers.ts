@@ -90,9 +90,13 @@ export function figureOf(
     adds === undefined ? fact.value : signed(fact.value, adds.isNegative() && !adds.isZero());
   const money = kind === 'money';
   const { aside } = fact.label;
+  const { named, rival } = fact.heading;
   const doubts = [
     conflict,
     doubt ?? null,
+    rival === null
+      ? null
+      : `It stands between two names, "${named}" over it and "${rival}" under it.`,
     aside === null ? null : `Its label says more than is known here: "${aside}".`,
     money && fact.scale === null ? SCALE_UNKNOWN : null,
     money && fact.currency === null ? CURRENCY_UNKNOWN : null,

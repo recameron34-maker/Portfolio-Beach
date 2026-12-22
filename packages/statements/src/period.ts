@@ -11,6 +11,7 @@ import type { Manner, Piece, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
 import { dateFigure, foundAt, gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
+import { moneyNote } from './scale.js';
 import type { Table } from './tables.js';
 import { plainWords } from './words.js';
 
@@ -252,7 +253,7 @@ function inTitle(
     const rest = withoutDates(text, datesIn(text, manner.order)).trim();
     const before = text.slice(0, period.to);
     // "30-Sep-24" in a row of figures is the day of an investment, and no title.
-    const alone = !line.figures && plainWords(rest).length === 0;
+    const alone = !line.figures && saysNoDay(rest);
     const lone = alone && (!period.exact || endsMonth(period.end));
     const asked = LEADS.test(withoutDates(before, datesIn(before, manner.order)));
     if (!lone && !asked && !(TITLES.test(text) && (!period.exact || endsMonth(period.end))))
@@ -269,6 +270,20 @@ function inTitle(
     const heading = isOverFigures(lines, index, piece);
     return [{ ...until(period.to), period, first: start, heading }];
   });
+}
+
+/** What stands beside the day of a paper and names no other: how final its figures are, and for whom. */
+const ASIDE = new Set(
+  plainWords(
+    'all amounts figures values shown stated expressed presented reported except unless otherwise noted ' +
+      'unaudited audited reviewed preliminary provisional estimated estimate final draft confidential',
+  ),
+);
+/** Whether the words beside a day are such, or the unit of the figures: "June 30, 2026 ($ in thousands)". */
+function saysNoDay(rest: string): boolean {
+  const note = moneyNote(rest);
+  const words = note === null ? rest : `${rest.slice(0, note.from)} ${rest.slice(note.end)}`;
+  return plainWords(words).every((word) => ASIDE.has(word));
 }
 
 /** Words on the line above that lead to a date alone on its own line. */
