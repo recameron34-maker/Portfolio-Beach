@@ -274,6 +274,19 @@ export const READ_MATRIX: Record<string, Row> = {
   // the first, and only the wall member and the system actor read the record of the package
   // that holds the walled position. No history table: a record never changes.
   'rpt.distribution_log': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
+  // What others state about a position (migration 0055, decision 0041 D8): read as a cash flow
+  // is, through the position or the commitment it is about. Two on the open position (one
+  // superseded, one in force), one on the walled position, one on the commitment whose position
+  // is walled, and one on the separate account of Client Beta, which follows the client, so the
+  // system actor, which holds no client entitlement, does not read it. The history is no wider
+  // than the table: four images its three readers read, the supersession among them.
+  'mon.position_statement': row(2, 3, 3, 3, 2, 2, 3, 5, 4),
+  'mon.position_statement_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // Another name of a vehicle, a sponsor or a client (migration 0055) is read by whoever reads
+  // the record: one for the vehicle, one for each sponsor, one of them walled, and one for each
+  // of two clients. The history is no wider.
+  'core.record_alias': row(2, 4, 4, 4, 3, 2, 4, 5, 3),
+  'core.record_alias_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
 };
 
 /** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
@@ -464,7 +477,9 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'insert a company alias',
     sql: "insert into core.company_alias (portfolio_company_id, alias) values ('20000000-0000-4000-8000-000000000003', 'Saltmarsh Holdings Group')",
-    allowed: ['operations', 'platform_admin'],
+    // The system actor keeps the name a person said is the same company, once the row that
+    // carries it is approved (migration 0055).
+    allowed: ['operations', 'platform_admin', 'service'],
   },
   {
     name: 'insert a staged weekly value',
@@ -1251,5 +1266,60 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'delete a recorded distribution',
     sql: `delete from rpt.distribution_log where id = '${ids.distributionReleasedA}'`,
     allowed: [],
+  },
+  // What others state about a position (migration 0055, decision 0041 D8): written by whoever
+  // writes a cash flow, inside the wall of its position; restated by superseding, never deleted.
+  {
+    name: 'record what a schedule states about the open investment',
+    sql: `insert into mon.position_statement (investment_id, as_of, source_kind, cost, value) values ('${ids.investment1}', '2024-09-30', 'schedule', 30000000, 46000000)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'record what a schedule states about the walled investment',
+    sql: `insert into mon.position_statement (investment_id, as_of, source_kind, cost, value) values ('${ids.investmentWalled}', '2024-09-30', 'schedule', 20000000, 31000000)`,
+    // The wall member is deal team, which writes no statement anywhere.
+    allowed: ['service'],
+  },
+  {
+    name: 'record a capital account statement on the commitment whose position is walled',
+    sql: `insert into mon.position_statement (commitment_id, as_of, source_kind, paid_in, value) values ('${ids.commitmentFundWalled}', '2024-09-30', 'capital_account', 2400000, 2300000)`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a capital account statement on the separate account of Client Beta',
+    sql: `insert into mon.position_statement (commitment_id, as_of, source_kind, paid_in, value) values ('${ids.commitmentSmaB}', '2024-09-30', 'capital_account', 3300000, 3700000)`,
+    // The system actor reads a client's commitment only while it is entitled to that client.
+    allowed: ['operations'],
+  },
+  {
+    name: 'supersede the statement in force on the open investment',
+    sql: `update mon.position_statement set status = 'record_status.superseded' where id = '${ids.statementOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete a statement',
+    sql: `delete from mon.position_statement where id = '${ids.statementOpen}'`,
+    allowed: [],
+  },
+  // Another name of a record (migration 0055) is written by whoever writes the record itself.
+  {
+    name: 'keep another name for the vehicle',
+    sql: `insert into core.record_alias (vehicle_id, alias) values ('${ids.vehicle}', 'Beach Co-Invest One')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'keep another name for the open sponsor',
+    sql: `insert into core.record_alias (sponsor_id, alias) values ('${ids.sponsor}', 'Harborlight Cap')`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'keep another name for the walled sponsor',
+    sql: `insert into core.record_alias (sponsor_id, alias) values ('${ids.sponsorWalled}', 'Kestrel Pt')`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'keep another name for Client Alpha',
+    sql: `insert into core.record_alias (client_id, alias) values ('${ids.clientA}', 'Alpha Pension Fund')`,
+    allowed: ['operations', 'service'],
   },
 ];

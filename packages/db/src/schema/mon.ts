@@ -299,6 +299,44 @@ export const cashFlow = mon.table('cash_flow', {
   ...standardColumns,
 });
 
+/**
+ * What a schedule or a capital account statement states about one position at a date, kept as
+ * stated (migration 0055, decision 0041 D8, docs/08 section 18): exactly one of investmentId and
+ * commitmentId. Paid in, distributions and the amounts of a period are positive; a gain, a value
+ * and an unfunded amount are signed. One approved row per position, date and source; a
+ * restatement supersedes the earlier row.
+ */
+export const positionStatement = mon.table('position_statement', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  investmentId: uuid('investment_id'),
+  commitmentId: uuid('commitment_id'),
+  asOf: date('as_of').notNull(),
+  periodStart: date('period_start'),
+  /** 'schedule' or 'capital_account'. */
+  sourceKind: text('source_kind').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  committed: money('committed'),
+  cost: money('cost'),
+  paidIn: money('paid_in'),
+  distributions: money('distributions'),
+  recallable: money('recallable'),
+  unfunded: money('unfunded'),
+  opening: money('opening'),
+  contributionsInPeriod: money('contributions_in_period'),
+  distributionsInPeriod: money('distributions_in_period'),
+  feesInPeriod: money('fees_in_period'),
+  gainInPeriod: money('gain_in_period'),
+  value: money('value'),
+  ownership: numeric('ownership', { precision: 12, scale: 8 }),
+  statedMultiple: numeric('stated_multiple', { precision: 12, scale: 6 }),
+  statedIrr: numeric('stated_irr', { precision: 12, scale: 8 }),
+  note: text('note'),
+  status: text('status').notNull().default('record_status.draft'),
+  ...lineageColumns,
+  ...approvalColumns,
+  ...standardColumns,
+});
+
 export const realizationOutlook = mon.table('realization_outlook', {
   id: uuid('id').primaryKey().defaultRandom(),
   investmentId: uuid('investment_id').notNull().unique(),
