@@ -137,6 +137,8 @@ const onlyNotice = async (of: Of): Promise<CapitalNoticeRow> => {
   if (first === undefined) throw new Error('no notice of this position');
   return first;
 };
+const onlyOpen = async (of: Of): Promise<CapitalNoticeRow[]> =>
+  (await noticesOf(of)).filter((n) => n.state !== 'Reconciled');
 const open = (id: string, who = 'ops.one'): Test =>
   h.http().get(`/api/v1/capital-notices/${id}`).set('authorization', h.as(who));
 const detail = async (id: string): Promise<CapitalNoticeDetail> =>
@@ -461,7 +463,7 @@ describe('one answer only', () => {
   it('a payment that answers one notice answers no other', async () => {
     const of = await position();
     await takeAndApprove(ops, [theCall(of), thePayment(of)]);
-    await takeAndApprove(ops, [theCall(of, { issueDate: '2025-02-05', dueDate: '2025-02-19' })]);
+    await takeAndApprove(ops, [theCall(of, { issueDate: '2025-02-10', dueDate: '2025-03-10' })]);
     const [first, second] = await noticesOf(of);
     expect([first?.state, second?.state]).toEqual(['Reconciled', 'Extracted']);
     expect((await detail(second?.id ?? '')).payments).toEqual([]);
@@ -472,6 +474,121 @@ describe('one answer only', () => {
         422,
       ),
     ).toContain('no payment on record answers this notice');
+  });
+
+  it('a payment that comes late for one call does not settle the next of the same amount', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [
+      theCall(of, { issueDate: '2025-03-03', dueDate: '2025-03-17' }),
+      theCall(of, { issueDate: '2025-04-03', dueDate: '2025-04-17' }),
+    ]);
+    // Twenty days late for March, and eleven days early for April.
+    await takeAndApprove(ops, [thePayment(of, { date: '2025-04-06' })]);
+    expect((await noticesOf(of)).map((n) => n.state)).toEqual(['Extracted', 'Extracted']);
+    // The payment of April shows which is which.
+    await takeAndApprove(ops, [thePayment(of, { date: '2025-04-17' })]);
+    const [march, april] = await noticesOf(of);
+    expect([march?.state, april?.state]).toEqual(['Reconciled', 'Reconciled']);
+    expect((await detail(march?.id ?? '')).cashFlows.map((f) => f.date)).toEqual(['2025-04-06']);
+    expect((await detail(april?.id ?? '')).cashFlows.map((f) => f.date)).toEqual(['2025-04-17']);
+  });
+
+  it('a call that was given the next one’s payment gives it back once that one is known', async () => {
+    const of = await position();
+    // April's payment is all there is at first: a month late for March, and the only one.
+    await takeAndApprove(ops, [
+      theCall(of, { issueDate: '2025-03-03', dueDate: '2025-03-17' }),
+      thePayment(of, { date: '2025-04-17' }),
+    ]);
+    const { id, state } = await onlyNotice(of);
+    expect(state).toBe('Reconciled');
+    await takeAndApprove(ops, [theCall(of, { issueDate: '2025-04-03', dueDate: '2025-04-17' })]);
+    expect((await noticesOf(of)).map((n) => n.state)).toEqual(['Extracted', 'Extracted']);
+    await takeAndApprove(ops, [thePayment(of, { date: '2025-03-18' })]);
+    const [march, april] = await noticesOf(of);
+    expect([march?.id, march?.state, april?.state]).toEqual([id, 'Reconciled', 'Reconciled']);
+    expect((await detail(id)).cashFlows.map((f) => f.date)).toEqual(['2025-03-18']);
+    expect((await detail(april?.id ?? '')).cashFlows.map((f) => f.date)).toEqual(['2025-04-17']);
+    expect(await steps(id)).toEqual(['create', 'extract', 'settle', 'reopen', 'settle']);
+  });
+
+  it('a second notice the payment could be for just as well leaves both to a person', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [theCall(of), thePayment(of)]);
+    const { id } = await onlyNotice(of);
+    await takeAndApprove(ops, [theCall(of, { issueDate: '2025-02-05', dueDate: '2025-02-19' })]);
+    const [first, second] = await noticesOf(of);
+    expect([first?.state, second?.state]).toEqual(['Extracted', 'Extracted']);
+    expect((await page()).toConfirm).toEqual(expect.arrayContaining([first?.id, second?.id]));
+    const [payment] = await flowsOf(of);
+    expect(await lastEvent(id)).toMatchObject({
+      action: 'capital_notice.reopen',
+      reason: 'With what is on record now, it is not clear that this was its payment',
+      details: {
+        by: 'system',
+        state: { before: 'Reconciled', after: 'Extracted' },
+        payment: { cashFlows: [{ id: payment?.id, amount: '-1250000.00' }] },
+        fileName: 'holdings.xlsx',
+        row: 2,
+      },
+    });
+    // The person says whose it is, and that stands beside a call that is just as near.
+    await command(id, { command: 'settle', cashFlowIds: [payment?.id ?? ''] });
+    await takeAndApprove(ops, [theCall(of, { issueDate: '2025-02-06', dueDate: '2025-02-20' })]);
+    expect((await noticesOf(of)).map((n) => n.state)).toEqual([
+      'Reconciled',
+      'Extracted',
+      'Extracted',
+    ]);
+  });
+});
+
+describe('a payment that came back', () => {
+  it('settles nothing, and the one that is made again after it does', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [
+      theCall(of),
+      thePayment(of),
+      flow({ ...of, flowType: 'flow_type.recallable', date: '2025-02-21', amount: AMOUNT }),
+    ]);
+    const { id, state } = await onlyNotice(of);
+    expect(state).toBe('Extracted');
+    expect((await detail(id)).payments).toMatchObject([{ date: DUE, daysFromDue: 0 }]);
+    await takeAndApprove(ops, [thePayment(of, { date: '2025-02-26' })]);
+    expect((await onlyNotice(of)).state).toBe('Reconciled');
+    expect((await detail(id)).cashFlows.map((f) => f.date)).toEqual(['2025-02-26']);
+  });
+
+  it('opens its notice again when the money comes back later', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [theCall(of), thePayment(of)]);
+    expect((await onlyNotice(of)).state).toBe('Reconciled');
+    await takeAndApprove(ops, [
+      flow({ ...of, flowType: 'flow_type.distribution', date: '2025-02-24', amount: AMOUNT }),
+    ]);
+    const { id, state } = await onlyNotice(of);
+    expect(state).toBe('Extracted');
+    expect((await lastEvent(id))?.reason).toBe(
+      'With what is on record now, it is not clear that this was its payment',
+    );
+  });
+});
+
+describe('a notice and its payment that were on record before the rule', () => {
+  it('are settled with the next change of their position', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [theCall(of), thePayment(of)]);
+    const { id } = await onlyNotice(of);
+    // As a book was written before a payment could settle a notice.
+    await h.runtime.db.query(
+      'update mon.cash_flow set source_notice_id = null where source_notice_id = $1',
+      [id],
+    );
+    await h.runtime.db.query("update mon.capital_notice set state = 'Extracted' where id = $1", [
+      id,
+    ]);
+    await takeAndApprove(ops, [paid({ ...of, date: '2025-05-15', amount: '10.00' })]);
+    expect(await onlyNotice(of)).toMatchObject({ state: 'Reconciled', settledAmount: AMOUNT });
   });
 });
 
@@ -579,6 +696,29 @@ describe('a person says it is not its payment', () => {
       'Reconciled',
     );
     expect((await detail(id)).payments).toEqual([]);
+  });
+
+  it('and a second call with a payment of its own does not take that word back', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [theCall(of), thePayment(of)]);
+    const { id } = await onlyNotice(of);
+    await command(id, { command: 'reopen', reason: 'The bank paid another call with it' });
+    // While this one stands beside it nothing is clear; once it is paid, all is as it was before.
+    await takeAndApprove(ops, [theCall(of, { issueDate: '2025-02-05', dueDate: '2025-02-20' })]);
+    await takeAndApprove(ops, [thePayment(of, { date: '2025-03-04' })]);
+    const [first, second] = await noticesOf(of);
+    expect([first?.state, second?.state]).toEqual(['Extracted', 'Extracted']);
+    const theirs = (await detail(second?.id ?? '')).payments.find((p) => p.date === '2025-03-04');
+    await command(second?.id ?? '', {
+      command: 'settle',
+      cashFlowIds: theirs?.cashFlows.map((f) => f.id) ?? [],
+    });
+    expect((await onlyOpen(of)).map((n) => n.id)).toEqual([id]);
+    await takeAndApprove(ops, [paid({ ...of, date: '2025-05-15', amount: '10.00' })]);
+    expect((await onlyOpen(of)).map((n) => n.id)).toEqual([id]);
+    // A payment that comes for it now is not the one that was refused.
+    await takeAndApprove(ops, [thePayment(of, { date: '2025-02-19' })]);
+    expect((await detail(id)).payments).toHaveLength(2);
   });
 
   it('and names the same payment again after all', async () => {

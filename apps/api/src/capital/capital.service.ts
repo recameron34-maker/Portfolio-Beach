@@ -16,8 +16,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, paymentOf } from '@pb/workflows';
-import type { Settlement } from '@pb/workflows';
+import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine } from '@pb/workflows';
 import type { z } from 'zod';
 import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
@@ -47,13 +46,13 @@ import {
 } from './register.js';
 import type { RegisterView } from './register.js';
 import {
-  clearNow,
+  followChange,
   linkPayments,
   namedPayment,
   noticesToConfirm,
   paymentsOnRecord,
   placeOf,
-  settleClear,
+  recordAt,
   settlementRuleOf,
   unlinkPayments,
   withdrawDraft,
@@ -225,7 +224,10 @@ export class CapitalService {
             : null,
         asOf: opts.asOf,
         attention,
-        toConfirm: await noticesToConfirm(tx, [...page, ...attention]),
+        toConfirm: await noticesToConfirm(tx, settlementRuleOf(this.definitions), [
+          ...page,
+          ...attention,
+        ]),
         alertDaysBeforeDue: alertDays,
       };
     });
@@ -337,13 +339,13 @@ export class CapitalService {
           .from(schema.document)
           .where(eq(schema.document.id, locked.sourceDocumentId))
       ).length > 0;
-    const place = placeOf(locked);
     const payment =
       body.command === 'settle'
         ? await namedPayment(tx, { ...locked, state: from }, body.cashFlowIds)
         : null;
-    // What was clear before the command and is open is left open by a person: it stays so.
-    const left = onPayment ? await clearNow(tx, settlementRuleOf(this.definitions), [place]) : [];
+    // Where the rule looks again once the person has said which payment it was, or that it was not.
+    const beside = onPayment ? [placeOf(locked)] : [];
+    const before = await recordAt(tx, beside);
     const live = ticketBefore !== null && ticketBefore.state !== 'Withdrawn';
     const recent = recentVerifiedChange(register, today, holdDays);
     const record = {
@@ -458,14 +460,13 @@ export class CapitalService {
         if (payment === null) throw conflict('cash_flow');
         await linkPayments(tx, [{ noticeId: id, payment }]);
         ticketAfter = await withdrawDraft(tx, ticketBefore);
+        patch.fundedBy = principal.userId;
         details.payment = payment;
         break;
       }
       case 'reopen': {
-        const cashFlows = (await unlinkPayments(tx, [id])).get(id) ?? [];
-        const undone = paymentOf({ ...locked, state: from }, cashFlows);
-        if (undone !== null) left.push({ noticeId: id, payment: undone });
-        details.payment = { cashFlows };
+        details.payment = { cashFlows: (await unlinkPayments(tx, [id])).get(id) ?? [] };
+        patch.fundedBy = principal.userId;
         break;
       }
     }
@@ -491,34 +492,20 @@ export class CapitalService {
       ...(body.reason !== undefined ? { reason: body.reason } : {}),
       details,
     });
-    if (onPayment)
-      await this.settleBeside(tx, audit, place, left, {
-        command: `capital_notice.${body.command}`,
-        id,
-      });
-    return { from, to: result.to };
-  }
-
-  /**
-   * The notices beside one a person has settled or opened again: one of them may have become the
-   * only one its payment can be for. The system's step, after the person's command and with the
-   * roles that let them give it.
-   */
-  private async settleBeside(
-    tx: Tx,
-    audit: (entry: AuditEntry) => Promise<void>,
-    place: string,
-    left: readonly Settlement[],
-    after: { command: string; id: string },
-  ): Promise<void> {
-    const rule = settlementRuleOf(this.definitions);
-    for (const { noticeId, details } of await settleClear(tx, rule, [place], left))
+    // The notices beside it are the system's step, after the person's and with the roles that let
+    // them give it: one of them may be the only one a payment can be for now, or not any more.
+    const after = { command: `capital_notice.${body.command}`, id };
+    for (const step of await followChange(tx, settlementRuleOf(this.definitions), beside, before)) {
+      const { action, noticeId, reason } = step;
       await audit({
-        action: 'capital_notice.settle',
+        action,
         entity: ENTITY,
         entityId: noticeId,
-        details: { ...details, after },
+        ...(reason !== undefined ? { reason } : {}),
+        details: { ...step.details, after },
       });
+    }
+    return { from, to: result.to };
   }
 
   /** Tickets the caller can see, latest funding date first, with their release blockers (SEC-12.3). */
@@ -613,7 +600,7 @@ export class CapitalService {
       .from(flow)
       .where(eq(flow.sourceNoticeId, row.id))
       .orderBy(asc(flow.flowDate), asc(flow.id));
-    const payments = await paymentsOnRecord(tx, row);
+    const payments = await paymentsOnRecord(tx, settlementRuleOf(this.definitions), row);
 
     const keys = await counterpartyOfNotice(tx, row);
     // The masked active instruction and the hold are facts of the notice its readers see; the
