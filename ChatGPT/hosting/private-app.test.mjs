@@ -595,5 +595,16 @@ test('the site keeps asking the Worker first, or the app files would be served w
   const settings = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8');
   assert.match(settings, /^run_worker_first = true$/m);
   assert.match(settings, /^binding = "ASSETS"$/m);
-  assert.match(settings, /class_name = "TeamBook"/);
+  // Under another name, class or tag the portal would open on another store, an empty one.
+  assert.equal(
+    settings.slice(settings.indexOf('[[durable_objects')),
+    `[[durable_objects.bindings]]
+name = "PE_TEAM"
+class_name = "TeamBook"
+
+[[migrations]]
+tag = "pe-team-v1"
+new_sqlite_classes = ["TeamBook"]
+`,
+  );
 });

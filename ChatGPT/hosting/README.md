@@ -73,9 +73,11 @@ The shared request must fit 8 MB of JSON, 10,000 dated holdings and 20,000 suppo
 
 See [Excel coverage and exceptions](portal/COVERAGE.md) for the source comparison, the checks available in **Data** and the limits of Excel ingestion.
 
-The registers and their columns are those of `portal/catalog.json`, and the list is closed ([decision 0041](../../docs/decisions/0041-the-full-portal-on-own-files.md), D25). A saved book is arrays in its order, so a column more, or in another place, would make every saved book unreadable. A table or a column that the application gains belongs to the full portal.
+The registers and their columns are those of `portal/catalog.json`, and the list is closed ([decision 0041](../../docs/decisions/0041-the-full-portal-on-own-files.md), D25). A saved book is arrays in its order, so a column more, or in another place, would make every saved book unreadable, and a test stops any change of the file. A table or a column that the application gains belongs to the full portal.
 
-After a change to `portal/`, `portfolio/` or what they use, run `pnpm build:area` and commit the text files it writes together with their source. With the packages built (`pnpm typecheck`), `pnpm check:area` runs the tests of this folder, compares the registers with the application's tables (`portal/audit.mjs` names what is new, and stops only when a column that a register was made from is gone) and checks that the built pages are what their sources give. CI runs it on every pull request.
+After a change to `portal/`, `portfolio/` or what they use, run `pnpm build:area` and commit the text files it writes together with their source. After a merge that met in these files, run it again. With the packages built (`pnpm typecheck`), `pnpm check:area` runs the tests of this folder, compares the registers with the application's tables (`portal/audit.mjs` names what is new, and stops only when a table or a column that a register was made from is gone) and checks that the built pages are what their sources give. CI runs it on every pull request.
+
+Two made-up stores in `fixtures/`, written by the code that was live on 2026-12-22, stand for what the team has saved: the earlier portal's rows and the full portal's versions and files. A change to what the store keeps has to open them and go on from them. A table that is there already is never made again: a column that is only written into its `CREATE TABLE` is missing in the live store.
 
 ## PE storage and operations
 

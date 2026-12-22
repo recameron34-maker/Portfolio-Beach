@@ -1,18 +1,19 @@
-// What is already saved in the earlier portal opens unchanged. fixtures/earlier-portal.json is a
-// made-up team book as the code that was live on 2026-12-22 wrote it, table by table, with what
-// that code answered about it. Nothing here writes it again: a store that was written once has to
-// be read by every version after it.
+// What is already saved opens unchanged. fixtures/earlier-portal.json is a made-up team book as the
+// code that was live on 2026-12-22 wrote it, table by table, with what that code answered about it,
+// and fixtures/full-portal.json what it kept there for the full portal. Nothing here writes them
+// again: a store that was written once has to be read by every version after it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { office, pageOf } from './fixtures/office.mjs';
+import { digest, office, pageOf } from './fixtures/office.mjs';
 import { keys, readSchedule, suggest, workbookRows } from './portfolio/book.mjs';
 import { unseal } from './portfolio/device.mjs';
-import { checkTables, countTables } from './portal/tables.mjs';
+import { catalog, checkTables, countTables } from './portal/tables.mjs';
 
-const held = JSON.parse(
-  readFileSync(new URL('fixtures/earlier-portal.json', import.meta.url), 'utf8'),
-);
+const written = (name) =>
+  JSON.parse(readFileSync(new URL('fixtures/' + name, import.meta.url), 'utf8'));
+const held = written('earlier-portal.json');
+const full = written('full-portal.json');
 const { signIn, answers, tables, device } = held;
 /** The day after it was written: its members still have their thirty days. */
 const nextDay = Date.parse(held.savedAt) + 19 * 3600000;
@@ -57,6 +58,14 @@ test('every table of the store keeps its name, its columns and its rows, and new
     );
   }
   assert.ok(now.size > Object.keys(tables).length);
+});
+
+test('every register is the one its rows were saved in, column by column', () => {
+  assert.equal(
+    digest(JSON.stringify(catalog)),
+    held.catalog,
+    'A saved row is a list without names: one column moved in portal/catalog.json moves what is saved under every column after it. Leave the file as it is.',
+  );
 });
 
 test('the owner finds the book, its approved copy, the team and its history as they were left', async (t) => {
@@ -155,4 +164,38 @@ test('a copy kept in a browser opens with its passphrase', async () => {
   const record = { ...rest, iv: bytes(iv), salt: bytes(salt), payload: bytes(payload).buffer };
   const { rows } = await unseal(record, device.passphrase);
   assert.deepEqual(workbookRows(rows).slice(1), device.rows);
+});
+
+test('the versions and the papers of the full portal open as they were saved', async (t) => {
+  const at = open(t, full.tables);
+  const browser = await inPortal(at, signIn.ownerCode);
+  const page = pageOf(at, browser);
+  assert.deepEqual(lasting(await page.state()), full.answers.state);
+  assert.deepEqual(await page.versions(), full.answers.versions);
+  for (const [version, , body] of full.tables.book_parts.rows)
+    assert.deepEqual(plain((await page.open(version)).bytes), body);
+  for (const [sha, , body] of full.tables.file_parts.rows) {
+    const paper = await at.ask('GET', '/secret/team/files/' + sha, browser);
+    assert.deepEqual(plain(new Uint8Array(await paper.arrayBuffer())), body);
+  }
+});
+
+test('the next versions and papers join them, and the oldest version gives way', async (t) => {
+  // A table that is there is not made again, so what only a new store has would stop a save here.
+  const at = open(t, full.tables);
+  const browser = await inPortal(at, signIn.ownerCode);
+  const page = pageOf(at, browser);
+  const [first, second] = [await page.open(1), await page.open(2)];
+  for (let version = 4; version <= 53; version += 1)
+    assert.equal((await page.save(version - 1, second.bytes, '')).saved?.version, version);
+  await assert.rejects(page.open(1), /no longer kept/);
+  // Sent once more, because its answer was lost, it is known by the line that is left of it.
+  assert.equal((await page.save(0, first.bytes, first.book.note)).saved?.version, 1);
+  assert.equal((await page.restore(3, 53)).saved?.version, 54);
+  const paper = Buffer.from('Another made-up paper.');
+  const kept = await at.ask('PUT', '/secret/team/files/' + digest(paper), {
+    ...browser,
+    body: paper,
+  });
+  assert.equal(kept.status, 200);
 });
