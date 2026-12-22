@@ -517,6 +517,30 @@ describe('deal workspace', () => {
       'Called$23.5MStated for Jun 30, 2025',
     );
     unmount();
+    // What may still be called is the statement's own word only where the statement says it.
+    const total = {
+      asOf: '2025-06-30',
+      source: 'capital_account',
+      paidIn: '23500000',
+      distributions: '3315000',
+    } as const;
+    for (const [unfunded, said, words] of [
+      ['9700000', '9700000', '$9.7MStated for Jun 30, 2025'],
+      ['9200000', '9700000', '$9.2MStated for Jun 30, 2025, with the payments since'],
+      ['1500000', null, '$1.5MCommitted less called, plus recallable'],
+    ] as const) {
+      const statements = [
+        statedFixture({ asOf: '2025-06-30', source: 'schedule', stated: { unfunded: '1' } }),
+        statedFixture({ asOf: '2025-06-30', stated: { unfunded: said } }),
+      ];
+      mockApi(answers({ payments: 'stated', unfunded, stated: total }, { statements }));
+      const { unmount: leave } = renderWithQuery(<DealWorkspace />);
+      const tile = within(await screen.findByTestId('deal-tiles')).getByRole('group', {
+        name: 'Unfunded',
+      });
+      expect(tile.textContent).toBe(`Unfunded${words}`);
+      leave();
+    }
     mockApi(
       answers({
         payments: 'missing',

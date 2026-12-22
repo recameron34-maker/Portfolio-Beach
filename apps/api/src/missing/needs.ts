@@ -118,9 +118,9 @@ interface Held {
 const lacking = (held: Held, figures: readonly HeldBack[]): HeldBack[] =>
   figures.filter((figure) => held.shown[figure] === null);
 
-/** Held or committed since: the day somebody stated, else the first payment while all are on record. */
-const sinceOf = (date: string, basis: string, { totals }: PositionOnDate): string | null =>
-  basis === STATED ? date : totals.firstContributionDate;
+/** Since when something is committed, as its own page has it: a first call is not that day. */
+const committedSince = (row: LoadedCommitment['row']): string | null =>
+  row.commitmentDateKnown ? row.commitmentDate : null;
 
 const hasPaidInto = (flows: readonly TypedCashFlow[], asOf: string): boolean =>
   summarizeFlows(flows.filter(({ date }) => date <= asOf)).firstContributionDate !== null;
@@ -140,7 +140,12 @@ function heldPosition(
       name: row.commitmentId === null ? row.companyName : (row.sponsorFundName ?? row.companyName),
       vehicleName: row.vehicleName,
       clientName: commitment?.row.clientName ?? null,
-      since: sinceOf(row.entryDate, row.entryDateBasis, on),
+      since:
+        commitment !== undefined
+          ? committedSince(commitment.row)
+          : summary.entryDateKnown
+            ? summary.entryDate
+            : null,
     },
     // The position of a commitment is named, and changed, as the commitment.
     holder:
@@ -176,13 +181,13 @@ const namedBy = (row: FundCommitmentRow): Gap['about'] => ({
 });
 
 function heldCommitment(
-  { row, dateBasis }: LoadedCommitment,
+  { row }: LoadedCommitment,
   own: NonNullable<LoadedCommitment['own']>,
   asOf: string,
 ): Held {
   const on = positionOnDate({ ...own, asOf, exitDate: null });
   return {
-    about: { ...namedBy(row), since: sinceOf(row.commitmentDate, dateBasis, on) },
+    about: { ...namedBy(row), since: committedSince(row) },
     holder: { kind: 'commitment', id: row.id },
     clientsOwn: row.clientName !== null,
     shown: {
