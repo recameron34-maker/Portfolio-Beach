@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { ExtractionSchema, TargetColumn } from '@pb/ai';
-import { alignedQuarterEnd, movedSince, paymentsOnDate } from '@pb/calc';
+import { alignedQuarterEnd, paymentsOnDate, valueOnDate } from '@pb/calc';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
@@ -361,11 +361,15 @@ export async function gatherSources(
     quarters,
     toleranceDays: tolerance,
   });
-  // A total stated since that mark may count a payment with no date on record.
+  // A total stated since that mark may count a payment with no date on record: what the value of
+  // the position moves by from there is what counts.
   const moved =
-    reference.mark === null ? null : movedSince(reference.mark.periodEnd, payments, paid);
+    reference.mark === null
+      ? null
+      : valueOnDate(reference.mark, paid.flows, paid.asOf, paid.statements).reported;
   const flowsSince =
-    reference.flowsSince || (moved !== null && !(moved.paidIn.isZero() && moved.received.isZero()));
+    reference.flowsSince ||
+    (moved !== null && !(moved.paidInSince.isZero() && moved.receivedSince.isZero()));
   // The earlier quarter's figures are cited to the record; whoever approved the run they were
   // read by, or typed them, stands behind them all the same.
   const earlier = quarters.find((row) => row.id === reference.quarter?.id);
