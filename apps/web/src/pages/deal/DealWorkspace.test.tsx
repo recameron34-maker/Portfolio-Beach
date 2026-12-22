@@ -529,9 +529,10 @@ describe('deal workspace', () => {
       ['9200000', '9700000', '$9.2MStated for Jun 30, 2025, with the payments since'],
       ['1500000', null, '$1.5MCommitted less called, plus recallable'],
     ] as const) {
+      const { asOf, source } = total;
       const statements = [
-        statedFixture({ asOf: '2025-06-30', source: 'schedule', stated: { unfunded: '1' } }),
-        statedFixture({ asOf: '2025-06-30', stated: { unfunded: said } }),
+        statedFixture({ asOf, source: 'schedule', stated: { unfunded: '1' } }),
+        statedFixture({ asOf, source, stated: { unfunded: said } }),
       ];
       mockApi(answers({ payments: 'stated', unfunded, stated: total }, { statements }));
       const { unmount: leave } = renderWithQuery(<DealWorkspace />);

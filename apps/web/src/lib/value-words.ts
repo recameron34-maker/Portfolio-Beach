@@ -446,7 +446,7 @@ export function coverageNotes(set: OpenSet, irr = true): string[] {
   if (coverage.withoutDates === count) {
     const values = coverage.withoutValue === 0 ? '' : ' and a Locked valuation of each position';
     notes.push(
-      `What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows${values} would give one.`,
+      `Payments are known only as totals, without their dates, so there is no gross IRR. The dated cash flows${values} would give one.`,
     );
   } else if (coverage.withoutDates > 0) {
     const over =

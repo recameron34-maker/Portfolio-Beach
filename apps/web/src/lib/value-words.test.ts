@@ -497,11 +497,11 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
       '30 of 40 positions have payments known only as totals, without their dates, so no gross IRR covers them all. Over the 10 with dated payments it is 18.2%.',
     ]);
     expect(notes(40, { withoutDates: 40 })).toEqual([
-      'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows would give one.',
+      'Payments are known only as totals, without their dates, so there is no gross IRR. The dated cash flows would give one.',
     ]);
     // An IRR needs a value of each position too.
     expect(notes(6, { withoutDates: 6, withoutValue: 5, withoutDistributions: 6 })[1]).toBe(
-      'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows and a Locked valuation of each position would give one.',
+      'Payments are known only as totals, without their dates, so there is no gross IRR. The dated cash flows and a Locked valuation of each position would give one.',
     );
     expect(
       notes(2, { withoutDates: 1, irrOver: { count: 1, grossIrr: '0.1', irrFlag: null } })[0],
