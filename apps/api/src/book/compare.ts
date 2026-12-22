@@ -1,3 +1,4 @@
+import type { TieTolerances } from '@pb/calc';
 import type { BookNameChoice } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { loadFigureHolders, loadFigures } from './figures.js';
@@ -16,6 +17,7 @@ export interface Against {
   today: string;
   quarterTolerance: number;
   sameFlowDays: number;
+  tie: TieTolerances;
 }
 
 export interface Compared extends Against {

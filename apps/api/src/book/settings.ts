@@ -1,4 +1,6 @@
+import type { TieTolerances } from '@pb/calc';
 import { configError, configInteger, configString } from '../common/definitions.js';
+import { suggestionSettingsOf } from '../suggestions/settings.js';
 
 /** What config/definitions.json says about the book (decision 0041, rule 9). */
 export interface BookSettings {
@@ -11,6 +13,8 @@ export interface BookSettings {
   quarterTolerance: number;
   /** How many days apart two flows of one amount may be and still read like one flow with a slip in it. */
   sameFlowDays: number;
+  /** How far apart the balances of a statement may be and still add up: the tolerances of the valuation suggestions. */
+  tie: TieTolerances;
 }
 
 export interface BookDefinitions {
@@ -27,6 +31,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     maxRows: configInteger(book.maxRowsPerFile, 'book.maxRowsPerFile'),
     maxBase64Chars: configInteger(book.maxFileBase64Chars, 'book.maxFileBase64Chars'),
     sameFlowDays: configInteger(book.sameFlowDays, 'book.sameFlowDays'),
+    tie: suggestionSettingsOf(definitions),
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',

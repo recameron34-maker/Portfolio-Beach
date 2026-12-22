@@ -51,10 +51,13 @@ export interface StatedAt {
   asOf: string;
   /** Figures of the row that are kept with the position and not with the date. */
   except?: readonly string[];
+  /** The row is about this one record, a value or a statement, and not about the position. */
+  own?: true;
 }
 
 export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
   const { holder, kind, asOf } = at;
+  const own = at.own === true;
   const on = fmtDate(asOf);
   const statement = plan.figures.statements
     .get(holder.id)
@@ -66,18 +69,38 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
 
   const given: Facts = {};
   const differs = new Set<string>();
+  const changes: DraftRow['changes'] = [];
   for (const { key, label } of bookFieldsOf(row.kind)) {
     if (!STATED_FIGURES.has(key) && !(kind !== null && BESIDE.has(key))) continue;
     if (at.except?.includes(key) === true || !plan.speaks(row, key)) continue;
+    // The form of a statement leaves alone what it was not told: its value may be another's by now.
+    if (own && kind !== null && row.recordId !== null && !row.given.has(key)) continue;
     const after = row.values[key] ?? null;
     if (!agrees(plan, row, at, { key, label, after })) continue;
     given[key] = after;
     const before = key === 'value' ? valueBefore : (statement?.figures[key] ?? null);
     if (before === after) continue;
     differs.add(key);
-    if (holder.onRecord)
-      row.changes.push({ label: `${label} at ${on}`, field: key, before, after });
+    changes.push({ label: `${label} at ${on}`, field: key, before, after });
   }
+  // A figure that was not there is new, unless it takes the place of a value that is.
+  const isNew =
+    kind === null
+      ? locked === undefined
+      : statement === undefined && (locked === undefined || !differs.has('value'));
+  if (own) {
+    row.figureIsNew = isNew;
+    row.figure = (kind === null ? locked : statement)?.id ?? null;
+  }
+  if (own ? !isNew : holder.onRecord) row.changes.push(...changes);
+  const twin = own ? plan.twinOf(row, `${kind ?? 'value'}|${holder.id}|${asOf}`) : null;
+  if (twin !== null && !hasError(row))
+    finding(
+      row,
+      'note',
+      'same_record',
+      `${rowWords(twin, row)} is about the same ${kind === null ? 'value' : 'statement'}: the two are kept as one.`,
+    );
   if (kind !== null) keepStatement(plan, row, { ...at, kind }, { given, differs, position });
 
   const value = given.value ?? null;
@@ -118,7 +141,18 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
       before: locked.method,
       after: method,
     });
-  if (!differs.has('value') && !otherMethod) return;
+  if (!differs.has('value') && !otherMethod) {
+    const note = row.values.note ?? null;
+    if (kind === null && note !== null && note !== locked?.note)
+      finding(
+        row,
+        'note',
+        'note_not_kept',
+        'The note stays with this file: what is locked is not changed for a note alone.',
+        'note',
+      );
+    return;
+  }
   if (!mayLock(plan, row, position, asOf)) return;
   if (locked !== undefined)
     finding(
@@ -154,9 +188,10 @@ function keepStatement(
   { given, differs, position }: { given: Facts; differs: Set<string>; position: Position | null },
 ): void {
   const { holder, kind, asOf } = at;
-  if (differs.size === 0) return;
+  const own = at.own === true;
   const replaces =
     plan.figures.statements.get(holder.id)?.find((s) => s.kind === kind && s.asOf === asOf) ?? null;
+  if (differs.size === 0 && (!own || replaces !== null)) return;
   const gives = Object.keys(given).filter((key) => given[key] !== null);
   if (replaces === null) {
     const figures = gives.filter((key) => STATED_FIGURES.has(key));
@@ -164,8 +199,8 @@ function keepStatement(
       if (gives.includes('note')) noteStays(row);
       return;
     }
-    // A value alone is locked and is no statement, unless there is nothing to lock it on.
-    if (position !== null && gives.every((key) => key === 'value')) return;
+    // A value alone in a schedule is locked and is no statement, unless there is nothing to lock it on.
+    if (!own && position !== null && gives.every((key) => key === 'value')) return;
   }
   row.writes.push({ what: 'statement', holder, kind, asOf, figures: given, replaces });
 }

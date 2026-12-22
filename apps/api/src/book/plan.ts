@@ -1,3 +1,4 @@
+import type { TieTolerances } from '@pb/calc';
 import type { BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
 import { BOOK_KIND_ORDER, bookField } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
@@ -12,6 +13,7 @@ import { PositionLinks } from './positions.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
 import { POSITION_PLANNERS } from './plan-positions.js';
+import { STATED_PLANNERS } from './plan-stated.js';
 import type { OnRecord, ReaderSees } from './record.js';
 
 /*
@@ -59,6 +61,8 @@ export interface PlanInput {
   sameFlowDays: number;
   /** The id of the investment or commitment each figure that a form changes belongs to, by the figure's id. */
   figureHolders: ReadonlyMap<string, string>;
+  /** How far apart the balances of a statement may be and still add up. */
+  tie: TieTolerances;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts
@@ -79,6 +83,7 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...PARTY_PLANNERS,
   ...POSITION_PLANNERS,
   ...FLOW_PLANNERS,
+  ...STATED_PLANNERS,
 };
 
 export interface FactOptions {

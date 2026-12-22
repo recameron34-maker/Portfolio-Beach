@@ -210,6 +210,8 @@ export interface StatementOnRecord {
 
 export interface ValueOnRecord {
   id: string;
+  /** The note kept beside it (mon.valuation.inputs). */
+  note: Text;
   asOf: string;
   value: string;
   version: number;
