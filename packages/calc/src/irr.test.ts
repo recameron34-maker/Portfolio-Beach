@@ -316,6 +316,25 @@ describe('the digits of a rate', () => {
     expect(xirrBefore(flows).value!.toFixed(4)).toBe('0.2011');
     expect(xirr(flows).value!.toString()).toBe('0.2001');
   });
+  it('are right to the last when the rate is nearer to one looked at than floating point tells', () => {
+    // A cent on a hundred million billion: seventeen nines or zeros, and then a one.
+    for (const looked of [
+      '-0.8999',
+      '-0.0999',
+      '0.1001',
+      '0.2001',
+      '0.4001',
+      '1.6001',
+      '2.5',
+      '7.75',
+    ]) {
+      for (const cent of ['-0.01', '0.01']) {
+        const back = D(looked).plus(1).times('1e17').plus(cent);
+        const { value } = xirr([flow(0, '-1e17'), flow(365, back.toFixed(2))]);
+        expect(value!.toString()).toBe(D(looked).plus(D(cent).times('1e-17')).toString());
+      }
+    }
+  });
 });
 
 /** One rate at which the value is zero three times over, so that it barely moves on either side. */
@@ -481,6 +500,20 @@ describe('rates close together', () => {
     const flows = meeting(apart, rates);
     expect(xirrBefore(flows).reason).toBe('multiple_irr');
     expect(xirr(flows).reason).toBe('multiple_irr');
+  });
+  it('leave no sign where one of them is itself looked at, whatever rounding makes of it', () => {
+    // Nothing is left at -79.99%, -75.99% and so on, so the rates looked at on either side decide.
+    // They have the same sign, as they have around any two rates between them: neither is seen.
+    for (let looked = -7999; looked < 20_000; looked += 400) {
+      for (const beside of [looked - 4, looked + 4]) {
+        const two = [`${looked}e-4`, `${beside}e-4`];
+        for (const apart of [1, 365]) {
+          expect(xirr(meeting(apart, two)).reason).toBe('no_root');
+          const { value } = xirr(meeting(apart, [...two, '-0.85']));
+          expect(value!.plus('0.85').abs().toNumber()).toBeLessThan(1e-12);
+        }
+      }
+    }
   });
   it('give one that stands alone to twelve places, however flat the value lies there', () => {
     // The other two lie between the same two rates looked at, and are not seen. The middle of a

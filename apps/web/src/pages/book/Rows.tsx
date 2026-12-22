@@ -6,11 +6,12 @@ import type { BookFinding, BookKind, BookLink, BookRow, BookSheet } from '@pb/co
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
-import { groupThousands, joinList, MISSING, plural } from '../../lib/format.js';
+import { joinList, MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import {
   cellOf,
   changeText,
+  count,
   currencyOf,
   EFFECT_TONES,
   EFFECT_WORDS,
@@ -27,6 +28,7 @@ import {
   needsOver,
   paperWord,
   partyWord,
+  rowsText,
   sheetOf,
   STANDING_TONES,
   STANDING_WORDS,
@@ -338,7 +340,7 @@ function GroupRows({
         <h3 className="pb-subhead">
           {group.sheet}{' '}
           <span className="pb-meta">
-            {numbered ? plural(rows.length, 'row') : paperWord(group.kind)}
+            {numbered ? rowsText(rows.length) : paperWord(group.kind)}
           </span>
         </h3>
       ) : null}
@@ -387,7 +389,7 @@ function GroupRows({
       {shown < rows.length ? (
         <p className="pb-note pb-actions">
           <span>
-            {groupThousands(String(shown))} of {groupThousands(String(rows.length))} rows are shown.
+            {count(shown)} of {count(rows.length)} rows are shown.
           </span>
           <button type="button" className="pb-btn-quiet" onClick={grow}>
             Show more
@@ -654,7 +656,7 @@ export function RowsSection({
         >
           <div className="pb-segmented" role="group" aria-label="Which rows">
             <button type="button" aria-pressed={view === 'all'} onClick={() => onView('all')}>
-              All {rows.length}
+              All {count(rows.length)}
             </button>
             {counted
               // A sort with no rows says nothing, unless it is the one being looked at.
@@ -666,7 +668,7 @@ export function RowsSection({
                   aria-pressed={view === one.key}
                   onClick={() => onView(one.key)}
                 >
-                  {one.label} {one.count}
+                  {one.label} {count(one.count)}
                 </button>
               ))}
           </div>

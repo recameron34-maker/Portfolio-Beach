@@ -53,6 +53,10 @@ const NEWTON_STEPS = 12;
 const SETTLED = new Work('1e-40');
 /** Near enough where the value is within the tolerance: twelve decimal places of any rate. */
 const CLOSE = new Work('1e-17');
+/** What is left of a sum beyond its fortieth digit is rounding: it comes to nothing. */
+const NOTHING = new Work('1e-40');
+/** More than a growth in floating point can be off the rate it stands for. */
+const HAIR = 1e-14;
 
 /** What a day comes to on one side: as a decimal, and as the number the search weighs. */
 interface DayTotal {
@@ -126,6 +130,17 @@ function worth(side: ExactSide, power: (days: number) => Decimal): Decimal {
   return sum.times(power(later));
 }
 
+/** What comes in is worth at a day's factor, and what is left of it after what goes out. */
+function valueAt(
+  inflows: ExactSide,
+  outflows: ExactSide,
+  factor: Decimal,
+): { coming: Decimal; net: Decimal } {
+  const power = powersOf(factor);
+  const coming = worth(inflows, power);
+  return { coming, net: coming.minus(worth(outflows, power)) };
+}
+
 /** What a day discounts by at a growth the search gives. */
 const factorAt = (growth: number): Decimal => new Work(1).plus(Math.expm1(-growth));
 
@@ -156,20 +171,19 @@ function solve(
   maxIterations: number,
 ): { factor: Decimal | null; passes: number } {
   let passes = 0;
-  const valueAt = (factor: Decimal): { coming: Decimal; net: Decimal } => {
+  const pass = (factor: Decimal): { coming: Decimal; net: Decimal } => {
     passes++;
-    const power = powersOf(factor);
-    const coming = worth(inflows, power);
-    return { coming, net: coming.minus(worth(outflows, power)) };
+    return valueAt(inflows, outflows, factor);
   };
-  // The lower the growth, the higher the factor.
-  let high = factorAt(crossing.from);
-  let low = factorAt(crossing.to);
+  // The lower the growth, the higher the factor. The root may lie between a rate looked at and the
+  // growth that stands for it, so the crossing is taken a hair wider at both its ends.
+  let high = factorAt(crossing.from - HAIR);
+  let low = factorAt(crossing.to + HAIR);
 
   let factor = factorAt(start.growth);
   let before: Decimal | null = null;
   while (passes < Math.min(NEWTON_STEPS, maxIterations)) {
-    const { coming, net } = valueAt(factor);
+    const { coming, net } = pass(factor);
     if (net.isZero()) return { factor, passes };
     const step = net.div(coming.times(start.closing));
     const next = factor.minus(factor.times(step));
@@ -184,7 +198,7 @@ function solve(
 
   for (let halvings = 0; halvings < maxIterations; halvings++) {
     const middle = low.plus(high).div(2);
-    const { net } = valueAt(middle);
+    const { net } = pass(middle);
     // The tolerance alone says little: where the value is flat, a tenth of a point lies within it.
     const near = net.abs().lte(tolerance) ? CLOSE : SETTLED;
     if (high.minus(low).lt(near)) return { factor: middle, passes };
@@ -230,9 +244,11 @@ export function xirr(flows: readonly CashFlow[], options: IrrOptions = {}): IrrR
   const outflows = sideOf(moving, start, true);
   if (inflows === null || outflows === null) return none('no_root', shortPeriod);
 
-  const exactSign = (growth: number): number => {
-    const power = powersOf(factorAt(growth));
-    return worth(inflows, power).comparedTo(worth(outflows, power));
+  // The sign at a rate, in decimals: the search asks where its own numbers cannot tell.
+  const exactSign = (rate: string): number => {
+    const factor = new Work(rate).plus(1).pow(new Work(-1).div(basis));
+    const { coming, net } = valueAt(inflows, outflows, factor);
+    return net.abs().lt(coming.times(NOTHING)) ? 0 : net.comparedTo(0);
   };
   const [crossing, ...others] = crossings(inflows, outflows, basis, exactSign);
   if (crossing === undefined) return none('no_root', shortPeriod);

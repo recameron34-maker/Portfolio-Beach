@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '../../api/client.js';
-import { setCredential } from '../../app/session.js';
+import { clearCredential, setCredential } from '../../app/session.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
@@ -306,6 +306,24 @@ describe('files held in the page', () => {
     ]);
     expect(Object.keys(window.sessionStorage)).toEqual(['pb.credential']);
     expect(Object.keys(window.localStorage)).toEqual([]);
+  });
+
+  it('asks before the tab is closed with a file in it, and only then', async () => {
+    /** Whether the browser asks before it closes the tab or loads it again. */
+    const asks = (): boolean =>
+      !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    show();
+    expect(asks()).toBe(false);
+    drop(fileNamed(STAND_IN_FILES.holdings));
+    await line(STAND_IN_FILES.holdings);
+    await waitFor(() => expect(asks()).toBe(true));
+    // Whoever has signed out leaves without being asked.
+    clearCredential();
+    expect(asks()).toBe(false);
+    setCredential('ops.one');
+    expect(asks()).toBe(true);
+    act(() => letGo(held.files[0]?.key ?? ''));
+    expect(asks()).toBe(false);
   });
 
   it('keeps a file that was taken in with rows left to settle, so they can be settled and added', async () => {

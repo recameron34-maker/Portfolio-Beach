@@ -18,6 +18,7 @@ import {
   rowsText,
   SCALE_WORDS,
   sheetFindings,
+  valueText,
 } from './book.js';
 import { sayFact, sayHeaderRow, sayScale } from './choices.js';
 import { ColumnChoice } from './ColumnChoice.js';
@@ -34,6 +35,10 @@ type Say = (next: (choices: BookChoices) => BookChoices) => void;
 
 const isMoney = (type: BookField['type'] | undefined): boolean =>
   type === 'amount' || type === 'signed';
+
+/** What is wrong with what was typed, and what the file is read with for as long as it is. */
+const stillUsed = (problem: string, used: string | null): string =>
+  used === null ? problem : `${problem} Until then ${used} is used.`;
 
 /** The row the headings are in, as the spreadsheet counts rows. */
 function HeaderRowChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): ReactNode {
@@ -54,7 +59,13 @@ function HeaderRowChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): Re
     <FluentField
       label="Headings are in row"
       {...(refused
-        ? { validationState: 'error' as const, validationMessage: 'Type a row number, such as 4.' }
+        ? {
+            validationState: 'error' as const,
+            validationMessage: stillUsed(
+              'Type a row number, such as 4.',
+              read === '' ? null : `row ${read}`,
+            ),
+          }
         : {})}
     >
       <Input
@@ -117,7 +128,10 @@ function FactChoice({
       label={field.label}
       hint={`From ${factFrom(fact)}`}
       {...(done && 'problem' in read
-        ? { validationState: 'error' as const, validationMessage: read.problem }
+        ? {
+            validationState: 'error' as const,
+            validationMessage: stillUsed(read.problem, valueText(field, fact.value, null)),
+          }
         : {})}
     >
       <FieldInput

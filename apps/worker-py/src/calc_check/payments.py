@@ -402,28 +402,42 @@ def moved(
     """What went into a value and came out of it between the day it opens on and another day.
 
     `held` are the last days whose payments the value holds, for the two sums. Our own payments
-    after them, unless a later statement counted some we do not have: then the same source's own
-    word on the opening day and on the later one tells what moved between them, for each of the
-    two sums it gave both times.
+    after them, unless a later statement counted some we do not have: then each sum is set against
+    the last word on it by the opening day, whoever's it was.
     """
     until, (in_to, back_to) = day(as_of), held
-    went_in = account(flows, until, after=in_to).paid_in
-    came_back = account(flows, until, after=back_to).received
+    ours = (
+        account(flows, until, after=in_to).paid_in,
+        account(flows, until, after=back_to).received,
+    )
     statement = now["statement"]
     if now["basis"] == "dated" or day(statement["asOf"]) <= day(opens):
-        return went_in, came_back
-    same = [s for s in statements if s["source"] == statement["source"]]
-    before = in_force(same, day(opens))
-    if before is not None:
-        by_then, _ = _carried(before, flows, in_to)
-        went_in = now["paidIn"] - by_then
-    told = latest([s for s in same if s["distributions"] is not None], day(opens))
-    if told is not None and now["received"] is not None:
-        said = {
-            "asOf": told["asOf"],
-            "paidIn": paid_in_as_stated(told),
-            "distributions": Fraction(told["distributions"]),
+        return ours
+
+    told = [
+        {
+            "asOf": s["asOf"],
+            "own": s["source"] == statement["source"],
+            "paidIn": paid_in_as_stated(s),
+            "distributions": _amount(s["distributions"]),
         }
-        _, by_then = _carried(said, flows, back_to)
-        came_back = now["received"] - by_then
-    return went_in, came_back
+        for s in statements
+        if day(s["asOf"]) <= day(opens)
+    ]
+
+    def since(which: int, what: str, total: Fraction | None) -> Fraction:
+        """One of the two sums now, less that last word and what we paid or received since."""
+        words = [s for s in told if s[what] is not None]
+        if total is None or not words:
+            return ours[which]
+        # On one day the source of the later statement is believed first.
+        said = max(words, key=lambda s: (str(s["asOf"]), bool(s["own"])))
+        then = _carried(said, flows, held[which])[which]
+        assert then is not None
+        # The other source may count fees apart, or round: a small difference is no payment, and
+        # neither is a higher word than the later one.
+        if not said["own"] and _same(total, then + ours[which]):
+            return ours[which]
+        return total - then if said["own"] else max(total - then, Fraction(0))
+
+    return since(0, "paidIn", now["paidIn"]), since(1, "distributions", now["received"])
