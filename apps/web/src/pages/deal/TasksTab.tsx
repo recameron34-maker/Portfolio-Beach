@@ -21,6 +21,7 @@ import {
   humanizeState,
   valuationTone,
 } from '../../lib/states.js';
+import { nextStepsQuery, useReadsNotes } from '../notes/api.js';
 import { opportunityQuery } from '../pipeline/api.js';
 import { changeRequestsQuery } from '../valuations/api.js';
 import { canReadSuggestions } from '../valuations/suggestions.js';
@@ -30,13 +31,13 @@ import { openItems } from './tasks.js';
 import type { OpenItem } from './tasks.js';
 import './deal.css';
 
-/** What the tab lists, in words: suggested marks only for a reader of them. */
-function sourcesLine(readsSuggestions: boolean): string {
-  return `Valuation versions on their way to Locked, ${readsSuggestions ? 'suggested marks not yet decided, ' : ''}capital notices ${openWords()}, change requests not yet applied or rejected and open diligence tasks appear here.`;
+/** What the tab lists, in words: suggested marks and next steps only for a reader of them. */
+function sourcesLine(readsSuggestions: boolean, readsNotes: boolean): string {
+  return `Valuation versions on their way to Locked, ${readsSuggestions ? 'suggested marks not yet decided, ' : ''}capital notices ${openWords()}, change requests not yet applied or rejected${readsNotes ? ', open diligence tasks and next steps from notes' : ' and open diligence tasks'} appear here.`;
 }
 
 /** The item's name as the link to the page where its next step is taken. */
-function ItemLink({ item }: { item: OpenItem }): ReactNode {
+function ItemLink({ item, positionId }: { item: OpenItem; positionId: string }): ReactNode {
   switch (item.kind) {
     case 'Valuation':
       return (
@@ -65,6 +66,13 @@ function ItemLink({ item }: { item: OpenItem }): ReactNode {
           {item.title}
         </Link>
       );
+    case 'Next step':
+      // It is finished where the note it came from stands, on the position's own timeline.
+      return (
+        <Link to="/portfolio/$id/activity" params={{ id: positionId }}>
+          {item.title}
+        </Link>
+      );
   }
 }
 
@@ -82,7 +90,13 @@ function StateBadge({ item }: { item: OpenItem }): ReactNode {
   return <Badge tone={tone}>{humanizeState(item.state)}</Badge>;
 }
 
-function ItemsTable({ items }: { items: readonly OpenItem[] }): ReactNode {
+function ItemsTable({
+  items,
+  positionId,
+}: {
+  items: readonly OpenItem[];
+  positionId: string;
+}): ReactNode {
   return (
     <TableWrap label="Open work on this position">
       <table className="pb-table" aria-label="Open work on this position">
@@ -99,7 +113,7 @@ function ItemsTable({ items }: { items: readonly OpenItem[] }): ReactNode {
           {items.map((item) => (
             <tr key={item.key}>
               <td className="pb-deal-task-item">
-                <ItemLink item={item} />
+                <ItemLink item={item} positionId={positionId} />
               </td>
               <td className="pb-nowrap">{item.kind}</td>
               <td>
@@ -157,6 +171,8 @@ export function TasksTab(): ReactNode {
   });
   const notices = useQuery(capitalNoticesQuery({ investmentId: id }));
   const requests = useQuery(changeRequestsQuery({ investmentId: id }));
+  const readsNotes = useReadsNotes();
+  const steps = useQuery({ ...nextStepsQuery({ investmentId: id }), enabled: readsNotes });
   const opportunityId = detail.data?.opportunityId ?? null;
   // A position that predates the pipeline has no opportunity, and none is asked for.
   const opportunity = useQuery({
@@ -170,7 +186,8 @@ export function TasksTab(): ReactNode {
     suggestions.isLoading ||
     notices.isPending ||
     requests.isPending ||
-    opportunity.isLoading
+    opportunity.isLoading ||
+    steps.isLoading
   )
     return <PageSkeleton rows={4} />;
   const sources = [
@@ -179,6 +196,7 @@ export function TasksTab(): ReactNode {
     { name: 'capital notices', q: notices },
     { name: 'change requests', q: requests },
     ...(opportunityId === null ? [] : [{ name: 'diligence tasks', q: opportunity }]),
+    ...(readsNotes ? [{ name: 'next steps', q: steps }] : []),
   ];
   const hidden = sources.filter((s) => s.q.isLoadingError && isHidden(s.q.error));
   const failed = sources.filter((s) => s.q.isLoadingError && !isHidden(s.q.error));
@@ -191,12 +209,13 @@ export function TasksTab(): ReactNode {
       requests: requests.data?.items ?? [],
       opportunityId,
       diligenceTasks: opportunity.data?.diligenceTasks ?? [],
+      nextSteps: steps.data?.items ?? [],
     },
     { userId: me.data?.userId ?? '', roles: me.data?.roles ?? [] },
   );
   const yours = items.filter((i) => i.yours !== null).length;
   const complete = hidden.length === 0 && failed.length === 0;
-  const sourcesText = sourcesLine(readsSuggestions);
+  const sourcesText = sourcesLine(readsSuggestions, readsNotes);
   return (
     <Card testId="deal-tasks">
       <SectionHeader
@@ -217,7 +236,7 @@ export function TasksTab(): ReactNode {
         />
       ) : (
         <>
-          <ItemsTable items={items} />
+          <ItemsTable items={items} positionId={id} />
           <p className="pb-meta pb-deal-note">
             Each item opens where its next step is taken. {sourcesText}
           </p>

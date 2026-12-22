@@ -23,6 +23,8 @@ export * from './clearance.js';
 export * from './pacing.js';
 export * from './securities.js';
 export * from './statistics.js';
+export * from './notes.js';
+export * from './routes-notes.js';
 export * from './book.js';
 export * from './routes-book.js';
 export * from './missing.js';

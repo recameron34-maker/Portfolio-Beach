@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OpenNextStep } from '@pb/contracts';
 import { noticeFixture } from '../../test/fixtures.js';
 import { DEAL_IDS, valuationRowFixture } from '../../test/fixtures-deal.js';
 import { diligenceTaskFixture, OPP_ID, PIPE_ID } from '../../test/fixtures-pipeline.js';
 import { suggestionFixture, SUGGESTION_ID } from '../../test/fixtures-suggestions.js';
 import { changeRequestRowFixture, CR_ID, USER_ID } from '../../test/fixtures-valuations.js';
+import { COLLEAGUE, NOTE_SPONSOR, noteFixture, stepFixture } from '../../test/notes-api.js';
 import { openItems } from './tasks.js';
 import type { OpenWorkInput } from './tasks.js';
 
@@ -21,6 +23,7 @@ const nothing: OpenWorkInput = {
   requests: [],
   opportunityId: null,
   diligenceTasks: [],
+  nextSteps: [],
 };
 
 /** One record in every state that matters: open ones and the ones already at rest. */
@@ -62,6 +65,7 @@ function world(): OpenWorkInput {
       diligenceTaskFixture({ id: PIPE_ID.taskFinancial, status: 'waived' }),
       diligenceTaskFixture({ id: PIPE_ID.taskLegal, title: 'Legal summary', status: 'open' }),
     ],
+    nextSteps: [],
   };
 }
 
@@ -193,6 +197,33 @@ describe('open work on a position', () => {
     expect(items.map((i) => [i.kind, i.nextWith, i.dueDate, i.yours])).toEqual([
       ['Valuation', 'Operations', null, null],
       ['Diligence task', null, null, null],
+    ]);
+  });
+
+  it('lists a next step from a note with whoever it was given to, by the day it is due', () => {
+    const step = (n: number, owner: OpenNextStep['owner'], dueDate: string): OpenNextStep => ({
+      ...stepFixture(n, { owner, dueDate }),
+      noteId: noteFixture(n).id,
+      noteType: 'call',
+      occurredOn: '2025-08-19',
+      sponsor: NOTE_SPONSOR,
+      about: null,
+    });
+    const items = openItems(
+      {
+        ...nothing,
+        nextSteps: [
+          step(1, COLLEAGUE, '2025-08-22'),
+          step(2, { id: USER_ID.deal, name: 'Emerson Marchetti' }, '2025-08-27'),
+        ],
+      },
+      DEAL_TEAM,
+    );
+    expect(
+      items.map((i) => [i.kind, i.title, i.dueDate, i.daysToDue, i.nextWith, i.yours]),
+    ).toEqual([
+      ['Next step', stepFixture(2).title, '2025-08-27', 7, 'Emerson Marchetti', 'owner'],
+      ['Next step', stepFixture(1).title, '2025-08-22', 2, 'Dana Whitlock', null],
     ]);
   });
 

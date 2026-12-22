@@ -42,7 +42,7 @@ import {
   sponsorCountLabel,
   tierTone,
 } from './sponsor-ui.js';
-import { SponsorRelationships } from './Relationships.js';
+import { RELATIONSHIPS, SponsorRelationships } from './Relationships.js';
 import './sponsors.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -114,7 +114,7 @@ export function SponsorsPage(): ReactNode {
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
-            <span>Contacts and interactions on each sponsor&apos;s page</span>
+            <span>{RELATIONSHIPS} on each sponsor&apos;s page</span>
           </span>
         }
         actions={
@@ -500,7 +500,7 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
 
 /**
  * Sponsor 360 (docs/04 M6): the sponsor's figures, then its funds, our positions with the NAV of
- * each, our commitments, and its contacts with the interactions captured with them.
+ * each, our commitments, and its contacts with what was said to them and by whom.
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });

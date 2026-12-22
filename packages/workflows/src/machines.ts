@@ -1,5 +1,5 @@
 import type { Check, Machine, Transition, TransitionContext } from './machine.js';
-import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
+import { all, flag, isAmong, notAmong, notSameAs, requireReason } from './machine.js';
 import { disclosureClashRefusal } from './controls-disclosure.js';
 import {
   joinWords,
@@ -1463,6 +1463,54 @@ export const weeklyIssueMachine: Machine<WeeklyIssueState, WeeklyIssueCommand> =
   ],
 };
 
+// ---- 26. Next step of a note (docs/18 section 26, decision 0041 D24) -------------------------
+export type NextStepState = 'open' | 'done' | 'cancelled';
+export type NextStepCommand = 'complete' | 'cancel' | 'reopen';
+
+/**
+ * ops.task.state, for the task a note asks for. It is the business of two people: whoever it is
+ * given to, and whoever wrote the note. Either says that it is done or no longer needed, and
+ * takes it up again: a wrong press is put right, so no state is the end. Taking the note back
+ * drops a step that is still open.
+ */
+const oneOfTheTwo = isAmong(
+  'people',
+  'only the person the step is given to, or who wrote the note, can change it',
+);
+const NOTE_WRITERS = ['deal_team', 'approver', 'operations'];
+
+export const nextStepMachine: Machine<NextStepState, NextStepCommand> = {
+  name: 'next_step',
+  states: ['open', 'done', 'cancelled'],
+  commands: ['complete', 'cancel', 'reopen'],
+  initial: 'open',
+  terminal: [],
+  transitions: [
+    {
+      from: 'open',
+      to: 'done',
+      command: 'complete',
+      roles: NOTE_WRITERS,
+      precondition: oneOfTheTwo,
+    },
+    {
+      from: 'open',
+      to: 'cancelled',
+      command: 'cancel',
+      roles: NOTE_WRITERS,
+      precondition: oneOfTheTwo,
+    },
+    { from: 'done', to: 'open', command: 'reopen', roles: NOTE_WRITERS, precondition: oneOfTheTwo },
+    {
+      from: 'cancelled',
+      to: 'open',
+      command: 'reopen',
+      roles: NOTE_WRITERS,
+      precondition: oneOfTheTwo,
+    },
+  ],
+};
+
 export const MACHINES = {
   valuation: valuationMachine,
   statedValue: statedValueMachine,
@@ -1482,4 +1530,5 @@ export const MACHINES = {
   disclosure: disclosureMachine,
   approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
+  nextStep: nextStepMachine,
 } as const;

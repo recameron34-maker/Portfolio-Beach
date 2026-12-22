@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
-import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { failing, mockApi as mockRoutes, ok } from '../../test/api-mock.js';
+import type { MockRoutes } from '../../test/api-mock.js';
 import { capitalNoticePageFixture, noticeFixture, principalFixture } from '../../test/fixtures.js';
 import {
   DEAL_ID,
@@ -27,6 +28,8 @@ import {
   changeRequestRowFixture,
   CR_ID,
 } from '../../test/fixtures-valuations.js';
+import { COLLEAGUE, standInNotes, stepFixture, theirNote } from '../../test/notes-api.js';
+import type { NotesApi } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
 import { TasksTab } from './TasksTab.js';
 
@@ -40,8 +43,14 @@ const EM_DASH = String.fromCharCode(0x2014);
 const REQUESTS = `/api/v1/change-requests?limit=200&investmentId=${DEAL_ID}`;
 const SUGGESTIONS = `/api/v1/valuation-suggestions?investmentId=${DEAL_ID}&limit=200`;
 
+/** The page's routes, and nothing written down unless a test says so. */
+function mockApi(routes: MockRoutes, notes: NotesApi = standInNotes()): NotesApi {
+  mockRoutes(routes, notes.answer);
+  return notes;
+}
+
 /** A deal team member on a position with one open record of each kind and one at rest. */
-function openWorld(): Parameters<typeof mockApi>[0] {
+function openWorld(): MockRoutes {
   return {
     [DEAL_PATHS.me]: ok(principalFixture()),
     [DEAL_PATHS.detail]: ok(dealDetailFixture({ opportunityId: OPP_ID.closed })),
@@ -149,6 +158,32 @@ describe('tasks tab', () => {
     expect(document.body.textContent).not.toMatch(/not built/i);
     expect(document.body.textContent).not.toMatch(/Phase \d|\bM\d{1,2}\b/);
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('lists the next step of a note, and opens it where it is finished', async () => {
+    mockApi(
+      openWorld(),
+      standInNotes([
+        theirNote(1, {
+          nextStep: stepFixture(1, { title: 'Ask for the deck', owner: COLLEAGUE }),
+        }),
+      ]),
+    );
+    renderWithQuery(<TasksTab />);
+    const table = await screen.findByRole('table', { name: 'Open work on this position' });
+    const row = within(table).getByRole('row', { name: /Ask for the deck/ });
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    ).toEqual([
+      'Ask for the deck',
+      'Next step',
+      'Aug 27, 2025Due in 7 days',
+      'Open',
+      'Dana Whitlock',
+    ]);
+    expect(within(row).getByRole('link')).toHaveAttribute('href', `/portfolio/${DEAL_ID}/activity`);
   });
 
   it('says nothing is open when every record is at rest, and asks for no opportunity the position lacks', async () => {

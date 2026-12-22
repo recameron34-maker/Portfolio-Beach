@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Field as FluentField } from '@fluentui/react-components';
 import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
-import { useNarrowScreen } from '../../lib/media.js';
 import { AnswerButtons } from './AnswerButtons.js';
 import { partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
+import { useFormStart } from './form-start.js';
 import { LONG_TEXTS, readTyped } from './form-values.js';
 import { isOwnName, nameOf, useKnownRecords } from './names.js';
 import {
@@ -153,14 +153,6 @@ function RecordField({
   );
 }
 
-/** Moves only what the panel shows of itself: the panel is still sliding in while the form begins. */
-function bringIntoView(field: HTMLElement): void {
-  const body = field.closest('.pb-book-panel-body');
-  if (body === null) return;
-  const [frame, at] = [body.getBoundingClientRect(), field.getBoundingClientRect()];
-  if (at.bottom > frame.bottom) body.scrollTop += at.bottom - frame.top - frame.height / 2;
-}
-
 /**
  * One record as fields to fill in or to change, drawn from the list of what its kind holds
  * (packages/validation/src/book/kinds.ts). It shows and asks; the panel it stands in sends it.
@@ -203,24 +195,7 @@ export function RecordForm({
   const asked = record === null ? groupsAsked(kind, fixed) : [];
   const needed = fieldsNeeded(kind, fixed, record);
   const form = useRef<HTMLFormElement>(null);
-  // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
-  const [onPhone] = useState(useNarrowScreen());
-  // The panel gives the focus to its first button as it opens; a form begins at its first field, or
-  // at the one it was opened for. On a phone that would bring the keyboard up over the form before
-  // it is read.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const asked =
-        beginAt === undefined ? null : form.current?.querySelector(`[data-field="${beginAt}"]`);
-      const first = (asked ?? form.current)?.querySelector<HTMLElement>('input, button, textarea');
-      if (onPhone) form.current?.focus({ preventScroll: true });
-      else if (first) {
-        first.focus({ preventScroll: true });
-        bringIntoView(first);
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [onPhone, beginAt]);
+  useFormStart(form, beginAt);
   return (
     <form
       ref={form}

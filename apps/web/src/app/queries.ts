@@ -191,13 +191,24 @@ export function sponsorContactsQuery(id: string) {
     retry: false,
   });
 }
-/** The newest interactions of a sponsor, one page of LIST_LIMIT (docs/04 M6). */
-export function sponsorInteractionsQuery(id: string) {
+/** What a list of interactions is of, by the path the API serves it under. */
+export const INTERACTIONS_OF = {
+  sponsor: 'sponsors',
+  deal: 'opportunities',
+  position: 'investments',
+} as const;
+export type InteractionsOf = keyof typeof INTERACTIONS_OF;
+
+/**
+ * The newest interactions of a sponsor, a deal or a position, one page of LIST_LIMIT (docs/04 M6),
+ * and who a next step about it can be given to. The roles that read the contacts read it.
+ */
+export function interactionsQuery(kind: InteractionsOf, id: string) {
   return queryOptions({
-    queryKey: ['sponsor', id, 'interactions'],
+    queryKey: ['interactions', kind, id],
     queryFn: () =>
       api(
-        `/api/v1/sponsors/${encodeURIComponent(id)}/interactions?limit=${LIST_LIMIT}`,
+        `/api/v1/${INTERACTIONS_OF[kind]}/${encodeURIComponent(id)}/interactions?limit=${LIST_LIMIT}`,
         sponsorInteractionPage,
       ),
     retry: false,

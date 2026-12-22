@@ -4,6 +4,7 @@ import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
 import { ID, openPooledFixture } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { DEAL_PATHS, dealDetailFixture, sponsorDetailFixture } from '../../test/fixtures-deal.js';
+import { pageOfNotes, theirNote } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
 import { RELATIONSHIPS_LATER } from '../sponsors/Relationships.js';
 import { SponsorTab } from './SponsorTab.js';
@@ -29,20 +30,16 @@ const CONTACTS: SponsorContactList = {
     },
   ],
 };
-const INTERACTIONS: SponsorInteractionPage = {
-  items: [
-    {
-      id: '7e1a0000-0000-4000-8000-000000000011',
-      type: 'email',
-      occurredAt: '2025-06-12T14:00:00.000Z',
-      aiSummary: 'The sponsor confirmed the timing of the fund close.',
-      contacts: [{ id: '7e1a0000-0000-4000-8000-000000000001', fullName: 'Ines Halloran' }],
-      colleagues: ['Dana Whitlock'],
-      capturedBy: 'Dana Whitlock',
-    },
-  ],
-  nextCursor: null,
-};
+const INTERACTIONS: SponsorInteractionPage = pageOfNotes([
+  theirNote(1, {
+    type: 'email',
+    occurredAt: '2025-06-12T14:00:00.000Z',
+    note: null,
+    aiSummary: 'The sponsor confirmed the timing of the fund close.',
+    contacts: [{ id: '7e1a0000-0000-4000-8000-000000000001', fullName: 'Ines Halloran' }],
+    colleagues: ['Dana Whitlock'],
+  }),
+]);
 
 describe('sponsor and contacts tab', () => {
   afterEach(() => {
@@ -124,7 +121,7 @@ describe('sponsor and contacts tab', () => {
       relationship.compareDocumentPosition(funds) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(document.body.textContent).not.toContain('not built yet');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 

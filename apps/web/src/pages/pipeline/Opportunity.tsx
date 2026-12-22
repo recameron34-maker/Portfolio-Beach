@@ -34,6 +34,7 @@ import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { EditRecordButton } from '../book/RecordButton.js';
 import { DocumentsCard } from '../documents/DocumentsCard.js';
+import { NotesCard } from '../notes/NotesCard.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
 import { DealFitCard } from './DealFit.js';
@@ -312,6 +313,10 @@ function Body({
         home={{ opportunityId: detail.id }}
         empty={noPapers}
         testId="opportunity-documents"
+      />
+      <NotesCard
+        about={{ kind: 'deal', id: detail.id, name: detail.name, sponsor: detail.sponsor }}
+        testId="opportunity-notes"
       />
       <DiligenceTasksCard
         opportunityId={detail.id}

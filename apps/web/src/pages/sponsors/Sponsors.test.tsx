@@ -17,6 +17,7 @@ import {
   sponsorPageFixture,
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
+import { pageOfNotes } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
 import { SponsorDetailPage, SponsorsPage } from './Sponsors.js';
 
@@ -158,7 +159,7 @@ describe('sponsor 360', () => {
     mockApi({
       [sponsorPath(VS_ID.sponsorKelpwood)]: ok(sponsorDetailFixture()),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     const banner = await screen.findByTestId('sponsor-banner');
@@ -274,7 +275,7 @@ describe('sponsor 360', () => {
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.firstChild?.textContent),
     ).toEqual(['Funds', 'Our positions', 'Exposure', 'Commitments', 'Contacts', 'Interactions']);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
@@ -336,7 +337,7 @@ describe('sponsor 360', () => {
         sponsorDetailFixture({ metrics: openPooledFixture() }),
       ),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
@@ -349,7 +350,7 @@ describe('sponsor 360', () => {
         sponsorDetailFixture({ positions: openPositions(), metrics: openPooledFixture() }),
       ),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     const table = await screen.findByRole('table', { name: 'Our positions' });

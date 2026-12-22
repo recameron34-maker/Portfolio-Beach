@@ -169,6 +169,61 @@ test('the deal team reads the contacts and the interaction timeline of a sponsor
   ).toHaveCount(Math.min(3, interactions.length));
 });
 
+test('the deal team writes a call down, does what comes next, and takes it back @a11y', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const sponsor = busiestSponsor();
+  const position = full.investments.find((i) => i.sponsorId === sponsor.id && i.isActive);
+  const contact = (full.contacts ?? []).find((c) => c.sponsorId === sponsor.id);
+  if (position === undefined || contact === undefined)
+    throw new Error('the busiest sponsor has no active position or no contact');
+  await signInAs(page, 'deal.one', d);
+  await page.goto(`/portfolio/${position.id}/activity`);
+  await page.getByRole('button', { name: 'Add a note' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByRole('button', { name: 'Call' }).click();
+  await form.getByRole('checkbox', { name: contact.fullName }).check();
+  await form
+    .getByRole('textbox', { name: 'What was said' })
+    .fill('The second add-on closes in the autumn.');
+  await form.getByRole('button', { name: 'Add a next step' }).click();
+  await form.getByRole('textbox', { name: 'What has to happen' }).fill('Ask for the new covenant');
+  await form.getByRole('group', { name: 'Next step' }).getByLabel(/^By/).fill(d.asOf);
+  await expectNoSeriousViolations(page);
+  await form.getByRole('button', { name: 'Add a note' }).click();
+  await expect(page.getByTestId('deal-timeline-status')).toContainText('Call of');
+  const written = page.getByRole('listitem').filter({ hasText: 'The second add-on closes' });
+  await expect(written).toContainText(contact.fullName);
+  await expectNoSeriousViolations(page);
+
+  // What comes next waits on Home for whose it is.
+  await page.goto('/');
+  const steps = page.getByTestId('home-next-steps');
+  await expect(steps).toContainText('Ask for the new covenant');
+  await expectNoSeriousViolations(page);
+  await steps.getByRole('button', { name: 'Done, Ask for the new covenant' }).click();
+  await expect(steps).toContainText('Nothing else is waiting for you');
+
+  // It stands with the sponsor too, is put right there, and leaves every list when it is taken back.
+  await page.goto(`/sponsors/${sponsor.id}`);
+  await page
+    .getByRole('button', { name: /^Correct, Call of/ })
+    .first()
+    .click();
+  await form
+    .getByRole('textbox', { name: 'What was said' })
+    .fill('The second add-on closes in October.');
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('closes in October')).toBeVisible();
+  await page.getByRole('button', { name: /^What it said before, Call of/ }).click();
+  await expect(page.getByText('closes in the autumn')).toBeVisible();
+  await expectNoSeriousViolations(page);
+  await page.getByRole('button', { name: /^Take back, Call of/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Take it back' }).click();
+  await expect(page.getByText('closes in October')).toHaveCount(0);
+});
+
 test('a viewer reads commitments against plan and exposure against target ranges', async ({
   page,
 }) => {

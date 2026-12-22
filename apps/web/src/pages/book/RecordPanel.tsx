@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Field as FluentField, Input } from '@fluentui/react-components';
 import { useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
 import { oneRecordQuery, useEnterRecord } from './api.js';
 import { lowerFirst, nameKey } from './book.js';
 import { useIsHere } from './is-here.js';
+import { useLeaveQuestion } from './leave-question.js';
 import { usePanelClose } from './panel-close.js';
 import {
   enteredWords,
@@ -45,7 +46,7 @@ export function AboutRecord({ kind, record }: { kind: BookKind; record: BookReco
 }
 
 /** Asked at the foot when the person leaves with something typed: it is kept nowhere else. */
-function LeaveQuestion({ onStay }: { onStay: () => void }): ReactNode {
+export function LeaveQuestion({ onStay }: { onStay: () => void }): ReactNode {
   const close = usePanelClose();
   return (
     <span className="pb-actions">
@@ -57,7 +58,7 @@ function LeaveQuestion({ onStay }: { onStay: () => void }): ReactNode {
   );
 }
 
-function FormCommands({
+export function FormCommands({
   formId,
   label,
   pending,
@@ -144,8 +145,6 @@ export function RecordPanel({
   /** How often the person tried to send it: from the first try on, what is missing is said. */
   const [tries, setTries] = useState(0);
   const [refused, setRefused] = useState<{ refusal: Refusal; typed: Typed } | null>(null);
-  const [leaving, setLeaving] = useState(false);
-  const cameFrom = useRef<Element | null>(null);
   const isOpen = useIsHere();
 
   const spec = BOOK_KIND_SPECS[kind];
@@ -172,16 +171,9 @@ export function RecordPanel({
     (first ?? document.getElementById(reasonId))?.focus();
   }, [tries, refused, formId, reasonId]);
 
-  const mayClose = (): boolean => {
-    if (enter.isPending || !isTouched({ ...start, ...begin }, typed)) return true;
-    if (!leaving) cameFrom.current = document.activeElement;
-    setLeaving(true);
-    return false;
-  };
-  const stay = (): void => {
-    setLeaving(false);
-    if (cameFrom.current instanceof HTMLElement) cameFrom.current.focus();
-  };
+  const { leaving, mayClose, stay, goOn } = useLeaveQuestion(
+    () => !enter.isPending && isTouched({ ...start, ...begin }, typed),
+  );
 
   const submit = (close: () => void): void => {
     if (enter.isPending) return;
@@ -300,7 +292,7 @@ export function RecordPanel({
         beginAt={beginAt}
         onTyped={(key, text) => {
           setTyped((now) => ({ ...now, [key]: text }));
-          setLeaving(false);
+          goOn();
         }}
         onName={(field, name, recordId) => {
           const { party } = field;
