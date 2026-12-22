@@ -271,6 +271,11 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   found = sinceStart(kind, heading, found);
   for (const flag of heading.flags) {
     if (flag === 'local' || flag === 'base' || found.length === 0) continue;
+    // What an investment cost at entry is its cost, where no column gives what it is by now.
+    if (flag === 'entry' && found[0]?.field === 'cost') {
+      found = loosely(found);
+      continue;
+    }
     // A known figure of another date, or a forecast of one, is not the figure on record.
     if (flag !== 'estimate' || !ESTIMATED.has(found[0]?.field ?? ''))
       return found[0]?.field === null ? found : [leftOut(FLAG_REASONS[flag])];

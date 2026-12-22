@@ -21,15 +21,16 @@ import {
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
-import { isFundLike } from './contents.js';
+import { isFundLike, isOneVehicle } from './contents.js';
 import { bookCurrencyOf } from './currencies.js';
-import { OF_THE_FIGURES, withoutFigures } from './details.js';
+import { OF_THE_FIGURES, fillFrom, withoutFigures } from './details.js';
 import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { BOOK_KIND_SPECS, bookField, opensAlone, statesFigure } from './kinds.js';
 import type { BookField } from './kinds.js';
+import { isSameVehicle } from './names.js';
 import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
@@ -291,8 +292,10 @@ class TableReader {
   private taken: ReadonlyMap<string, Fact> = new Map();
   private readonly read: ColumnsRead;
   private readonly readings = new Map<ReadColumn, (CellReading | undefined)[]>();
-  /** What another sheet says of the investment of each record. */
-  private readonly details = new Map<RecordRow, Detail | null>();
+  /** What other sheets say of the investment of each record. */
+  private readonly details = new Map<RecordRow, readonly Detail[]>();
+  /** The vehicle the sheet itself names for all its rows, or the person does. */
+  private ofAll: string | null = null;
   /** What is true of many cells of a column, said once: by column, code and what is said. */
   private readonly once = new Map<string, { said: Said; column: ReadColumn; cells: Set<string> }>();
   /** The dates of a sheet with a column for each, in the order of its columns. */
@@ -657,25 +660,71 @@ class TableReader {
     // Rows over the first line with a day are still of none.
     if (day !== undefined && !records.every((record) => isOver(record, day)))
       inSections.delete(day);
+    // A title that is the heading of the first rows is said of those.
+    const around = { ...facts, names: facts.names.filter((name) => !isSaidIn(name, titles)) };
+    const hasOwn = (field: string): boolean =>
+      this.fields.has(field) ||
+      (this.days.length > 0 && field === day) ||
+      this.given.has(field) ||
+      inSections.has(field) ||
+      // A deal without a name of its own is called what the company is.
+      (kind === 'deal' && field === 'name' && this.fields.has('company'));
+    const titled = hasOwn('vehicle') ? undefined : this.vehicleIn(around);
+    const isFirm = titled !== undefined && this.isFirm(titled);
+    this.ofAll = this.given.get('vehicle')?.value ?? (isFirm ? titled.value : null);
+    const isListed = (field: string): boolean =>
+      !OF_THE_FIGURES.has(field) &&
+      !(field === 'vehicle' && isFirm) &&
+      records.every((record) =>
+        this.detailsOf(record).some(({ row }) => (row.values[field] ?? null) !== null),
+      );
     const { taken, needs, findings } = takeFacts({
       ...this.input,
-      // A title that is the heading of the first rows is said of those.
-      facts: { ...facts, names: facts.names.filter((name) => !isSaidIn(name, titles)) },
+      facts: around,
       hasColumn: (field) => this.fields.has(field),
-      gives: (field) =>
-        this.fields.has(field) ||
-        (!OF_THE_FIGURES.has(field) &&
-          records.every((record) => (this.detailOf(record)?.row.values[field] ?? null) !== null)) ||
-        (this.days.length > 0 && field === day) ||
-        this.given.has(field) ||
-        inSections.has(field) ||
-        // A deal without a name of its own is called what the company is.
-        (kind === 'deal' && field === 'name' && this.fields.has('company')),
+      gives: (field) => hasOwn(field) || isListed(field),
     });
+    if (titled !== undefined && !isFirm && isListed('vehicle')) this.sayOverruled(titled, records);
     this.taken = taken;
     this.needs.push(...needs);
     this.askUncovered(records);
     this.findings.push(...findings);
+  }
+
+  /** The vehicle that the titles, the tab or the file name for all rows, beside sheets of facts. */
+  private vehicleIn(facts: SheetFacts): Fact | undefined {
+    if (this.input.kind !== 'holding' || this.input.file.details.isEmpty) return undefined;
+    const only = { ...this.input, facts, hasColumn: () => false };
+    return takeFacts({ ...only, gives: (field) => field !== 'vehicle' }).taken.get('vehicle');
+  }
+
+  /**
+   * Whether a name around the table says of which vehicle its figures are, whatever a list of the
+   * deals says of the companies: a company is held in two vehicles, and one list names one of
+   * them. The name of all that a team runs of a sort does not, and a file is a copy of another.
+   */
+  private isFirm(fact: Fact): boolean {
+    if (fact.from.startsWith('the name of the file')) return false;
+    return isOneVehicle(fact.value) || this.input.file.names.has('vehicle', fact.value);
+  }
+
+  /** Says that the vehicles come from a list of the deals, where a title names another. */
+  private sayOverruled({ value, from }: Fact, records: readonly RecordRow[]): void {
+    if (from.startsWith('the name of')) return;
+    const given = records.flatMap((record) =>
+      this.detailsOf(record).filter(({ row }) => (row.values.vehicle ?? null) !== null),
+    );
+    const [first] = given;
+    if (first === undefined) return;
+    if (given.every(({ row }) => isSameVehicle(row.values.vehicle ?? '', value))) return;
+    this.findings.push(
+      say(
+        'vehicle_listed',
+        'warning',
+        `${upper(from)} says "${value}", and the sheet "${first.sheet}" gives the vehicle of each row: that one is taken.`,
+        'vehicle',
+      ),
+    );
   }
 
   /** Asks for what the headings over groups give, where some rows stand under none that does. */
@@ -927,9 +976,9 @@ class TableReader {
     return cell.text.trim().replace(/\s+/g, ' ');
   }
 
-  /** What another sheet says of the investment of a row. */
-  private detailOf(record: RecordRow): Detail | null {
-    if (this.input.kind !== 'holding' || this.input.recognition.details === true) return null;
+  /** What other sheets say of the investment of a row. */
+  private detailsOf(record: RecordRow): readonly Detail[] {
+    if (this.input.kind !== 'holding' || this.input.recognition.details === true) return [];
     const known = this.details.get(record);
     if (known !== undefined) return known;
     const says = (field: string): string | null => {
@@ -938,57 +987,40 @@ class TableReader {
         column === undefined ? null : (this.readingAt(record.index, column)?.value ?? null);
       return own ?? record.sections.find((section) => section.field === field)?.text ?? null;
     };
-    const detail = this.input.file.details.of({
+    const details = this.input.file.details.of({
       investmentNumber: says('investmentNumber'),
       company: says('company'),
-      vehicle: says('vehicle'),
+      vehicle: says('vehicle') ?? this.ofAll,
     });
-    this.details.set(record, detail);
-    return detail;
+    this.details.set(record, details);
+    return details;
   }
 
-  /** Fills the gaps of a row with what another sheet says of its investment. Its own words stand. */
+  /** Fills the gaps of a row with what other sheets say of its investment. */
   private fillDetails(
     values: Map<string, Filled>,
     record: RecordRow,
     findings: BookFinding[],
   ): void {
-    const detail = this.detailOf(record);
-    if (detail === null) return;
-    const { sheet, row } = detail;
-    this.input.file.details.meet(detail);
-    for (const [key, value] of Object.entries(row.values)) {
-      const field = bookField('holding', key);
-      if (field === undefined || value === null || OF_THE_FIGURES.has(key)) continue;
-      const own = values.get(key);
-      const at = row.cells[key];
-      const both = `${own?.value ?? ''}; ${value}`;
-      if (own === undefined || own.value === null)
-        values.set(key, { field, value, cell: at === undefined ? null : `${sheet}!${at}` });
-      else if (normalizeName(own.value) === normalizeName(value)) continue;
-      else if (key === 'note' && both.length <= LONGEST_TEXT)
-        values.set(key, { ...own, value: both });
-      else
-        findings.push(
-          say(
-            'details_differ',
-            'warning',
-            `The sheet "${sheet}" gives another ${inSentence(field.label)} for this investment${at === undefined ? '' : ` in ${at}`}. The one on this row is kept.`,
-            key,
-            own.cell,
-          ),
-        );
+    for (const detail of this.detailsOf(record)) {
+      this.input.file.details.meet(detail);
+      const said = fillFrom(
+        detail,
+        (key) => values.get(key),
+        (field, filling) => values.set(field.key, { field, ...filling }),
+      );
+      findings.push(...said);
     }
   }
 
-  /** The currency another sheet gives the investment of a row. */
+  /** The currency another sheet gives the investment of a row: the one to weigh where two do. */
   private currencyBeside(record: RecordRow): RowSaid['beside'] {
-    const detail = this.detailOf(record);
-    const code = detail?.row.values.currency ?? null;
-    const cell = detail?.row.cells.currency;
-    return detail === null || code === null || cell === undefined
-      ? undefined
-      : { code, sheet: detail.sheet, cell };
+    const said = this.detailsOf(record).flatMap(({ sheet, row }) => {
+      const { currency: code = null } = row.values;
+      const { currency: cell } = row.cells;
+      return code === null || cell === undefined ? [] : [{ code, sheet, cell }];
+    });
+    return said.find(({ code }) => code !== this.input.file.bookCurrency) ?? said[0];
   }
 
   /** What a row says of the questions the whole sheet waits on. */

@@ -1,4 +1,4 @@
-import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
+import { isCompanyLike, isFundLike, isNumbered, isVehicleLike } from './contents.js';
 import { headingKey } from './headings.js';
 import { unmarked } from './measures.js';
 
@@ -81,8 +81,6 @@ const TOP = /^top \d{1,3} (?:holdings|positions|investments|companies|assets)$/i
 const LONGEST = 4;
 
 const phraseOf = (words: readonly string[]): string => unmarked(words.join(' '), ',:-');
-/** Whether a name has a number of its own, so that nothing that follows is a part of it. */
-const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
 export const isPartyLike = (name: string): boolean =>
   isNumbered(name) || isVehicleLike(name) || isFundLike(name) || isCompanyLike(name);
 
