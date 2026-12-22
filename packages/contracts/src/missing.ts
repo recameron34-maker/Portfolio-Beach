@@ -101,7 +101,10 @@ export const missingItem = z
     vehicleName: z.string(),
     /** Whose own commitment it is. */
     clientName: z.string().nullable(),
-    /** The day it has been held or committed since, as somebody stated it; null when nobody has. */
+    /**
+     * The day it has been held or committed since: the one somebody stated, else its first payment
+     * while every payment is on record. Null where neither is known.
+     */
     since: isoDate.nullable(),
     /** What shows that it is missing, in words, where the need alone does not say it. */
     why: z.string().nullable(),
@@ -115,6 +118,7 @@ export type MissingItem = z.infer<typeof missingItem>;
 export const missingGap = z
   .object({
     need: bookNeed,
+    /** What any of its items holds back, in the order of `restsOnIt`. */
     holdsBack: z.array(heldBack).min(1),
     /** The one that holds back most first. */
     items: z.array(missingItem).min(1),
@@ -122,7 +126,7 @@ export const missingGap = z
   .strict();
 export type MissingGap = z.infer<typeof missingGap>;
 
-/** GET /data/missing. A need that nothing on record has is left out of the lines. */
+/** GET /data/missing. What no position, commitment or share needs on the day has no line. */
 export const missingData = z
   .object({
     asOf: isoDate,

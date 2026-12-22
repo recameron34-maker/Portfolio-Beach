@@ -231,23 +231,6 @@ const sourceWords = ({ source, asOf }: StatedFacts): string =>
 function valueGap(held: Held, asOf: string): Gap | null {
   if (held.shown.value !== null) return null;
   const holdsBack = lacking(held, RESTS_ON.value);
-  const { holder, shown } = held;
-  if (held.clientsOwn)
-    return gapOf(held, {
-      holdsBack,
-      record: {
-        kind: 'statement',
-        id: null,
-        holder,
-        known: {},
-        missing: [
-          'asOf',
-          'value',
-          ...(shown.paid_in === null ? ['paidIn'] : []),
-          ...(shown.received === null ? ['distributions'] : []),
-        ],
-      },
-    });
   const open = held.valuations
     .filter(({ periodEnd, state }) => periodEnd <= asOf && state !== 'Locked')
     .at(-1);
@@ -257,9 +240,22 @@ function valueGap(held: Held, asOf: string): Gap | null {
       holdsBack,
       record: null,
     });
+  // The manager's statement of a commitment says what was paid in and came back beside the value.
+  const { holder, shown } = held;
+  const beside = [
+    ...(shown.paid_in === null ? ['paidIn'] : []),
+    ...(shown.received === null ? ['distributions'] : []),
+  ];
+  const byStatement = held.clientsOwn || (holder.kind === 'commitment' && beside.length > 0);
   return gapOf(held, {
     holdsBack,
-    record: { kind: 'mark', id: null, holder, known: {}, missing: ['asOf', 'value'] },
+    record: {
+      kind: byStatement ? 'statement' : 'mark',
+      id: null,
+      holder,
+      known: {},
+      missing: ['asOf', 'value', ...(byStatement ? beside : [])],
+    },
   });
 }
 
@@ -273,29 +269,31 @@ function paymentsWords(held: Held): string | null {
   if (payments === 'stated' && stated !== null)
     return `What was paid in is known as a total only, from the ${sourceWords(stated)}.`;
   // A statement may say that nothing was called: then nothing is missing.
-  if (held.paidInto || stated !== null) return null;
-  return held.holder.kind === 'holding'
-    ? 'No payment is on record.'
-    : 'No payment is on record. If nothing was called yet, add a statement with a value of 0 and 0 paid in.';
+  return held.paidInto || stated !== null ? null : 'No payment is on record.';
+}
+
+/** Which way the first payment that is missing went, where the record tells: the form asks otherwise. */
+function wayOf({ paidInto, missing, shown }: Held): string | null {
+  if (!paidInto) return PAID_IN;
+  // A statement holds more than the record does: paid in or received, it does not say which.
+  if (missing === null || missing.shownBy === 'statement') return null;
+  return shown.paid_in === null ? PAID_IN : RECEIVED;
 }
 
 function paymentsGap(held: Held): Gap | null {
   const why = paymentsWords(held);
   if (why === null) return null;
-  const { payments, shown, holder } = held;
   // What is known in total lacks its days alone. What it does not say has a gap of its own.
   const rests: readonly HeldBack[] =
-    payments === 'stated' ? ['irr', 'holding_period'] : RESTS_ON.payments;
-  // Which way the first missing one went, where the record tells: the form asks for it otherwise.
-  const flowType =
-    shown.paid_in === null || !held.paidInto ? PAID_IN : shown.received === null ? RECEIVED : null;
+    held.payments === 'stated' ? ['irr', 'holding_period'] : RESTS_ON.payments;
+  const flowType = wayOf(held);
   return gapOf(held, {
     why,
     holdsBack: lacking(held, rests),
     record: {
       kind: 'cash_flow',
       id: null,
-      holder,
+      holder: held.holder,
       known: { flowType },
       missing: ['date', ...(flowType === null ? ['flowType'] : []), 'amount'],
     },

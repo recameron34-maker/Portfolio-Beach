@@ -447,7 +447,7 @@ describe('a book with one position of each gap', () => {
     });
     expect(itemOf(data, 'payments', CLIENT_FUND)).toMatchObject({
       clientName: CLIENT,
-      why: 'No payment is on record. If nothing was called yet, add a statement with a value of 0 and 0 paid in.',
+      why: 'No payment is on record.',
       holdsBack: ['paid_in', 'received', 'multiple', 'irr', 'unfunded'],
       record: {
         kind: 'cash_flow',
