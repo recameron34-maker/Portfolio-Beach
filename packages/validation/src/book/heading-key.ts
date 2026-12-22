@@ -30,6 +30,9 @@ const PHRASES: readonly (readonly [RegExp, string])[] = [
   [/\bb s (?=cash)/g, 'balance sheet '],
   [/\bport co\b/g, 'portco'],
   [/\bpaid in\b/g, 'paidin'],
+  // What moved in kind beside the cash is all that moved.
+  [/\bcash (?:and )?non ?cash (?=flows?\b)/g, 'cash '],
+  [/\bcash (?:and )?non ?cash\b/g, ' '],
   [/\bcash in\b/g, 'cashin'],
   [/\bcash out\b/g, 'cashout'],
   [/\bas (?:of|at)\b/g, 'asof'],

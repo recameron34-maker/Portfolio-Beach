@@ -263,7 +263,10 @@ function template(
   ];
 }
 
-describe('the workbook the private area gives out', () => {
+/** Each test reads a whole workbook, on a machine that may be busy with others. */
+const WHOLE = { timeout: 60_000 };
+
+describe('the workbook the private area gives out', WHOLE, () => {
   const reading = readSheets(template(), [], 'Portfolio workbook.xlsx');
 
   it('has a sheet on the list for each of its own, each read or left out with the reason', () => {

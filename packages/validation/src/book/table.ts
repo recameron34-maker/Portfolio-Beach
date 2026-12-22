@@ -725,6 +725,17 @@ const hasDaysOf = ({ cells: upper }: RowLook, { cells: lower }: RowLook): boolea
   );
 };
 
+/**
+ * Whether the one word on the row under some headings is of the rows behind it: "Budget" or "At
+ * entry" where the names begin. A unit there is of every amount.
+ */
+function isOverRows({ columns }: Header, { cells: [only, another] }: RowLook): boolean {
+  if (only === undefined || another !== undefined) return false;
+  const { flags, unit, currency } = only.heading;
+  const isFirst = only.column <= (columns[0]?.column ?? 0);
+  return isFirst && flags.size > 0 && (unit ?? currency) === null;
+}
+
 /** The headings that stand on or around one row, at their fullest. */
 function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const single: Header = {
@@ -743,6 +754,7 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
     return header;
   if (areOneDate(look, below) || goesOnUnderDates(look, below) || hasDaysOf(look, below))
     return withRowAbove(sheet, paired(sheet, row, row + 1));
+  if (isOverRows(header, below)) return header;
   if (below.cells.every(saysOnlyHow))
     return isGroupHeading(sheet, row + 1) ? header : withRowBelow(sheet, header, row + 1);
   const stacked = paired(sheet, row, row + 1);
@@ -1036,7 +1048,8 @@ export function plainTable(grid: BookGrid, row: number): GridTable {
 
 /**
  * The table of a sheet whose rows begin on one (zero-based) and have one column of amounts. Words
- * right over the amounts and nothing beside them are their heading; else no row is a heading.
+ * right over the amounts and nothing beside them are their heading; else no row is a heading. Only
+ * how long the amounts run can stand higher, with the name of whose they are under it.
  */
 export function tableFrom(grid: BookGrid, first: number, amounts: number): GridTable {
   const sheet = new Sheet(grid);
@@ -1050,7 +1063,12 @@ export function tableFrom(grid: BookGrid, first: number, amounts: number): GridT
   if (isOver(row)) {
     header = { ...plainHeader(sheet, row), bottom: first - 1 };
     if (row > 0 && isOver(row - 1)) header = joined(sheet, row - 1, header);
-  }
+  } else
+    for (let over = row - 1; over >= 0 && header.columns.length === 0; over -= 1) {
+      const { columns } = plainHeader(sheet, over);
+      if (isOver(over) && columns.every(({ heading }) => coversOf(heading)?.isSure === true))
+        header = { ...header, columns };
+    }
   return tableOf(sheet, header, 0, grid.rows.length, new Set());
 }
 

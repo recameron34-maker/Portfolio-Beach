@@ -53,29 +53,24 @@ describe('a year over the quarters of it', () => {
   const REVENUE = 'LTM Revenue | 104000000 | 106000000 | 110000000 | 115000000 | 120000000';
   const EBITDA = 'LTM EBITDA | 20000000 | 20500000 | 21000000 | 22000000 | 24000000';
 
-  it('gives each figure of a company the end of its own quarter', () => {
-    for (const [years, quarters] of [
-      [' | 2025 | | 2026 | | ', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
-      [' | 2025 | 2025 | 2026 | 2026 | 2026', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
-      ['(USD) | 2025 | | 2026 | | ', 'Metric | Q3 | Q4 | Q1 | Q2 | Q3'],
-      [' | FY2025 | | FY2026 | | ', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
-      [' | FY25 | | FY26 | | ', ' | 3Q | 4Q | 1Q | 2Q | 3Q'],
-      [' | 2025A | | 2026A | | ', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
-      [' | 2025 | | 2026 | | ', ' | Sep | Dec | Mar | Jun | Sep'],
-      [
-        ' | 2025 | | 2026 | | ',
-        ' | September 30 | December 31 | March 31 | June 30 | September 30',
-      ],
-      [' | 2025 | | 2026 | | ', ' | 9/30 | 12/31 | 3/31 | 6/30 | 9/30'],
-      [
-        ' | September 30, | December 31, | March 31, | June 30, | September 30,',
-        ' | 2025 | 2025 | 2026 | 2026 | 2026',
-      ],
-    ] as const) {
-      const reading = readSheets(sheet('Trial Cedar Holdings', years, quarters, REVENUE, EBITDA));
-      expect(days(reading), `${years} over ${quarters}`).toEqual(FIVE);
-      expect(errors(reading)).toEqual([]);
-    }
+  it.each([
+    [' | 2025 | | 2026 | | ', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
+    [' | 2025 | 2025 | 2026 | 2026 | 2026', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
+    ['(USD) | 2025 | | 2026 | | ', 'Metric | Q3 | Q4 | Q1 | Q2 | Q3'],
+    [' | FY2025 | | FY2026 | | ', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
+    [' | FY25 | | FY26 | | ', ' | 3Q | 4Q | 1Q | 2Q | 3Q'],
+    [' | 2025A | | 2026A | | ', ' | Q3 | Q4 | Q1 | Q2 | Q3'],
+    [' | 2025 | | 2026 | | ', ' | Sep | Dec | Mar | Jun | Sep'],
+    [' | 2025 | | 2026 | | ', ' | September 30 | December 31 | March 31 | June 30 | September 30'],
+    [' | 2025 | | 2026 | | ', ' | 9/30 | 12/31 | 3/31 | 6/30 | 9/30'],
+    [
+      ' | September 30, | December 31, | March 31, | June 30, | September 30,',
+      ' | 2025 | 2025 | 2026 | 2026 | 2026',
+    ],
+  ])('gives each figure of a company the end of its own quarter:%s over%s', (years, quarters) => {
+    const reading = readSheets(sheet('Trial Cedar Holdings', years, quarters, REVENUE, EBITDA));
+    expect(days(reading)).toEqual(FIVE);
+    expect(errors(reading)).toEqual([]);
   });
 
   it('gives it where the year is merged over them', () => {

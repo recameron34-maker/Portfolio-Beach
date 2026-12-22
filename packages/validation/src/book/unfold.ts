@@ -21,8 +21,8 @@ import { isGap, isUnplaced } from './values.js';
 export interface Unit {
   /** Where each cell stands on the sheet, by its column in the table that is put together. */
   places: ReadonlyMap<number, Place>;
-  /** The date as the sheet has it, and whether it is said to be a year or twelve months. */
-  day: { cell: BookCell; ofAYear: boolean } | null;
+  /** The date as it is read and as the sheet says it, and whether that is a year or twelve months. */
+  day: { cell: BookCell; says: string; ofAYear: boolean } | null;
   /** The name over its rows, or in the heading over its figures. */
   name: string | null;
   /** What the name over its rows is said to be of: "Vehicle". */
@@ -74,6 +74,10 @@ const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
 /** Where the names over groups stand in the table. */
 const NAMES_AT = 0;
 
+/** Some rows, zero-based, as a sentence calls them: "row 5", "rows 5 to 7". */
+const rowsOf = (rows: readonly number[]): string =>
+  `${rows.length === 1 ? 'row' : 'rows'} ${spans(rows.map((row) => row + 1))}`;
+
 /** Whether a cell holds a figure, or something in its place: not empty, not a dash. */
 export const isValue = (cell: BookCell | undefined): boolean =>
   cell !== undefined && cell.kind !== 'empty' && !(cell.kind === 'text' && isGap(cell.text));
@@ -81,7 +85,7 @@ export const isValue = (cell: BookCell | undefined): boolean =>
 interface Building {
   group: Group;
   value: ValueColumn;
-  day: { cell: BookCell; at: Place; ofAYear: boolean } | null;
+  day: { cell: BookCell; says: string; at: Place; ofAYear: boolean; ofLine?: true } | null;
   figures: Map<number, Place>;
   /** What the columns beside its figures say of it, by their index on the sheet. */
   says: Map<number, Place>;
@@ -139,19 +143,29 @@ class Unfolder {
     return parseCellReference(cell) ?? { row: this.table.header, column: index };
   }
 
-  /** The date of a figure: in the heading over it, or in the date column on its row. */
-  private dayOf({ dated: column }: ValueColumn, onRow: Place | null): Building['day'] {
+  /** The date of a figure: in the heading over it, in the date column on its row, or on a line over it. */
+  private dayOf(
+    { dated: column }: ValueColumn,
+    onRow: Place | null,
+    { day }: Line,
+  ): Building['day'] {
     const { period, text } = column.heading;
     if (period !== null) {
       // One whose year is asked for is what the heading says, and no day yet.
       const cell: BookCell = isUnplaced(period)
         ? { text, kind: 'text', percent: false }
         : { text: period, kind: 'date', percent: false };
-      return { cell, at: this.placeOfHeading(column), ofAYear: isOfAYear(text) };
+      return { cell, says: text, at: this.placeOfHeading(column), ofAYear: isOfAYear(text) };
     }
     const cell = onRow === null ? undefined : this.cellOf(onRow);
-    if (onRow === null || cell === undefined) return null;
-    return { cell, at: onRow, ofAYear: isOfAYear(cell.text) };
+    if (onRow !== null && cell !== undefined)
+      return { cell, says: cell.text, at: onRow, ofAYear: isOfAYear(cell.text) };
+    if (day === null) return null;
+    const own: BookCell =
+      day.day === null
+        ? { text: day.text, kind: 'text', percent: false }
+        : { text: day.day, kind: 'date', percent: false };
+    return { cell: own, says: day.text, at: day.at, ofAYear: day.ofAYear, ofLine: true };
   }
 
   /** Puts every figure with its investment and its date, and in the column of its name. */
@@ -170,7 +184,7 @@ class Unfolder {
       for (const value of values) {
         const place = { row, column: value.column.index };
         if (this.cellOf(place) === undefined) continue;
-        const unit = this.unitOf(group, value, this.dayOf(value, onRow), row);
+        const unit = this.unitOf(group, value, this.dayOf(value, onRow, line), row);
         own.push({ unit, at: place, value, heading: line.heading });
       }
       this.file(line, this.inTimes(line, own));
@@ -300,17 +314,19 @@ class Unfolder {
     );
     const index = this.firstFigure - 1;
     const [first] = values;
-    const headedDays = first !== undefined && units.some((unit) => unit.day !== null);
+    const isDated = first !== undefined && units.some((unit) => unit.day !== null);
+    const byLines = units.flatMap(({ day: of }) => (of?.ofLine === true ? [of.at] : []));
+    const [line] = byLines;
     const dated: TableColumn | null =
       day !== undefined
         ? { ...day, index }
-        : headedDays
+        : isDated
           ? {
               index,
               letter: '',
               heading: readHeading('Period end'),
-              cell: first.column.cell,
-              place: IN_THE_HEADINGS,
+              cell: line === undefined ? first.column.cell : cellReference(line),
+              place: line === undefined ? IN_THE_HEADINGS : rowsOf(byLines.map(({ row }) => row)),
             }
           : null;
     const figures = [...this.figures.values()].map((figure): TableColumn => {
@@ -320,7 +336,7 @@ class Unfolder {
         letter: '',
         heading: figure.heading,
         cell: cellReference({ row: rows[0] ?? 0, column: label.index }),
-        place: `${rows.length === 1 ? 'row' : 'rows'} ${spans(rows.map((row) => row + 1))}`,
+        place: rowsOf(rows),
         ...(figure.currencyCell === undefined ? {} : { currencyCell: figure.currencyCell }),
       };
     });

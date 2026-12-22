@@ -96,6 +96,10 @@ export function covering(columns: readonly TableColumn[]): Map<TableColumn, Cove
   return all;
 }
 
+/** The day a heading gives what stands under it. "YTD 2026" is not of the end of 2026. */
+export const dayNamed = ({ period, isYear }: Heading, covers: Covers | null): string | null =>
+  isYear && (covers?.length ?? 'year') !== 'year' ? null : period;
+
 const NAMES_A_QUARTER = /\b(?:q[1-4]|[1-4]q)/i;
 
 /**
@@ -116,12 +120,8 @@ export function inTheirTimes(
       (isYear ? 'year' : NAMES_A_QUARTER.test(text) ? 'quarter' : null)
     );
   };
-  /** "YTD 2026" is not of the end of 2026. */
-  const dayOf = (column: TableColumn): string => {
-    const { period, isYear } = column.heading;
-    const isWhole = !isYear || (covers.get(column)?.length ?? 'year') === 'year';
-    return isWhole ? (period ?? '') : '';
-  };
+  const dayOf = (column: TableColumn): string =>
+    dayNamed(column.heading, covers.get(column) ?? null) ?? '';
   const groups = new Map<string, ValueColumn[]>();
   for (const { column, name } of values) {
     // All since the start, beside quarters, is up to the last of them.

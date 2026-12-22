@@ -5,7 +5,7 @@ import type { BookField } from './kinds.js';
 import { UNIT_WORDS } from './measures.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
-import { moneyWords, say, upper } from './say.js';
+import { inSentence, listed, moneyWords, say, spans, upper } from './say.js';
 import type { Fact } from './sheet-facts.js';
 import type { GridTable, TableColumn } from './table.js';
 import {
@@ -37,6 +37,13 @@ export interface ReadColumn {
 }
 
 export const isMoney = ({ type }: BookField): boolean => type === 'amount' || type === 'signed';
+/** What a statement gives for a period, as a ledger does line by line. */
+export const OF_A_PERIOD: ReadonlySet<string> = new Set([
+  'contributionsInPeriod',
+  'distributionsInPeriod',
+  'feesInPeriod',
+  'gainInPeriod',
+]);
 const isRatio = ({ type }: BookField): boolean => type === 'percent' || type === 'multiple';
 const isDate = ({ type }: BookField): boolean => type === 'date' || type === 'quarter_end';
 
@@ -220,9 +227,25 @@ const about = (code: string, field: string, message: string): BookFinding =>
 
 /** What a column is called in the middle of a sentence: "column F", or "row 5" when it is one. */
 export const placeOf = ({ letter, place }: TableColumn): string => place ?? `column ${letter}`;
+/** Several of them: "columns E and F", "rows 8 and 11", or their headings when each is several rows. */
+export function placesOf(columns: readonly TableColumn[]): string {
+  const [first] = columns;
+  if (first !== undefined && columns.length === 1) return placeOf(first);
+  const rows = columns.map(({ place }) => /^row (\d+)$/.exec(place ?? '')?.[1]);
+  if (rows.every((row) => row !== undefined)) return `rows ${spans(rows.map(Number))}`;
+  return columns.every(({ letter }) => letter !== '')
+    ? `columns ${listed(columns.map(({ letter }) => letter))}`
+    : listed(columns.map(({ heading }) => `"${heading.text}"`));
+}
 /** The same with its heading: 'column F, "NAV",'. */
 export const columnWords = (column: TableColumn): string =>
   column.heading.text === '' ? placeOf(column) : `${placeOf(column)}, "${column.heading.text}",`;
+/** And for a reason that ends in it: 'column F ("NAV")'. */
+export const namedAt = (column: TableColumn): string =>
+  `${placeOf(column)} ("${column.heading.text}")`;
+/** Why a column is not read whose field another one gives. */
+export const givenAlready = (kind: BookKind, by: TableColumn, field: string): string =>
+  `${namedAt(by)} gives the ${inSentence(bookField(kind, field)?.label ?? field)} already`;
 
 /** Amounts that are paid out, or held at cost, are often written with a minus throughout. */
 function isWrittenNegative(cells: Iterable<BookCell>): boolean {
@@ -289,6 +312,8 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   const findings: BookFinding[] = [];
   const sheet = writingOf(table, kind, input.columns);
   const sizes: number[] = [];
+  /** What moved in a period can be small, so it counts only where there is nothing else. */
+  const moved: number[] = [];
   let large: { column: TableColumn; unit: Unit } | null = null;
 
   const columns: ReadColumn[] = [];
@@ -337,7 +362,7 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     const unit = isMoney(field) ? (heading.unit ?? stated) : null;
     if (isMoney(field)) {
       const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
-      if (unit === null) sizes.push(...here);
+      if (unit === null) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
       else if (unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large')
         large ??= { column, unit };
     }
@@ -352,7 +377,8 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     columns.push({ use, index, letter, field, style, unit: isMoney(field) ? heading.unit : null });
   }
 
-  const doubt = scale !== null ? null : doubtOf(kind, large, sizes, input);
+  const weighed = sizes.length > 0 ? sizes : moved;
+  const doubt = scale !== null ? null : doubtOf(kind, large, weighed, input);
   // Until it is settled every amount is shown as the file writes it.
   if (doubt !== null) for (const { style } of columns) style.unit = '1';
   // The page has no word for billions, lakhs or crores, so a column of them is said to be one.
@@ -375,10 +401,10 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   return { columns, unit: scale ?? (doubt === null ? (stated ?? '1') : '1'), doubt, findings };
 }
 
-/** Why the unit of the amounts must be asked, as the question itself; null when nothing speaks against it. */
 /** What is said against a unit that only some of the groups of rows state. */
 export const NOT_EVERY_GROUP = 'not every group of rows says so';
 
+/** Why the unit of the amounts must be asked, as the question itself; null when nothing speaks against it. */
 function doubtOf(
   kind: BookKind,
   large: { column: TableColumn; unit: Unit } | null,
