@@ -298,6 +298,9 @@ export function analyticsFixture(overrides: Partial<AnalyticsSummary> = {}): Ana
   };
 }
 
+/** The quarter that is due on AS_OF: the March quarter, from 75 days after it ended. */
+const QUARTER_DUE = { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 };
+
 export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist {
   return {
     asOf: AS_OF,
@@ -306,8 +309,10 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
       ebitdaYoYDeclinePct: 0.15,
       markdownPct: 0.2,
       missingFinancialsDays: 75,
+      missingValuationDays: 75,
       maturityWithinMonths: 12,
     },
+    due: { valuation: QUARTER_DUE, financials: QUARTER_DUE },
     items: [
       {
         investmentId: ID.inv1,
@@ -342,7 +347,8 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
           {
             code: 'stale_valuation',
             severity: 'watch',
-            message: 'Latest Locked valuation is for 2025-03-31; no Locked mark for 2025-06-30',
+            message:
+              'The value for Mar 31, 2025 has been due since Jun 14, 2025, 75 days after the quarter ended; the latest Locked valuation is for Dec 31, 2024',
             value: null,
             threshold: null,
           },
@@ -361,7 +367,7 @@ export function dataHealthFixture(): DataHealth {
     orphanInvestments: 0,
     openExceptions: 0,
     staleInvestments: 1,
-    staleAfterDays: 75,
+    financialsDue: QUARTER_DUE,
     vehiclesWithOwnershipGap: [],
     latestValuationQuarter: '2025-06-30',
     lockedValuationsLatestQuarter: 14,

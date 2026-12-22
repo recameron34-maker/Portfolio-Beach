@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FixedClock } from '@pb/adapters';
+import { dataHealth, watchlist } from '@pb/contracts';
+import type { BookValues, DataHealth, Watchlist } from '@pb/contracts';
+import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
+import type { GivenRow } from './book-kit.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+
+/*
+ * A team's first book, loaded on December 22 with the quarter to September 30 (docs/04 M9,
+ * decision 0041 D15). There is no newer quarter to have on that day, so a clean book reads as
+ * clean, that day and every day until the year end's quarter is due on March 16. Asked the way a
+ * reader asks: the watchlist, which Home shows as well, and Data health.
+ */
+
+const CO_INVEST = 'Sample Beach Co-Invest I';
+const PROGRAM = 'Trial Beach Primary Program';
+const FUND = 'Example Growth Partners IV';
+const LOADED = '2026-12-22';
+
+const holding = (investmentNumber: string, values: BookValues): GivenRow => ({
+  kind: 'holding',
+  values: {
+    investmentNumber,
+    vehicle: CO_INVEST,
+    sponsor: 'Example Growth Partners',
+    dealType: 'deal_type.co_invest_equity',
+    asOf: '2026-09-30',
+    paidIn: '10000000.00',
+    distributions: '0.00',
+    value: '12500000.00',
+    ...values,
+  },
+});
+const quarter = (company: string, periodEnd: string): GivenRow => ({
+  kind: 'quarter',
+  values: { company, periodEnd, revenueLtm: '80000000.00', ebitdaLtm: '16000000.00' },
+});
+
+const BOOK: readonly GivenRow[] = [
+  { kind: 'vehicle', values: { vehicle: CO_INVEST, vehicleType: 'vehicle_type.co_invest' } },
+  { kind: 'vehicle', values: { vehicle: PROGRAM, vehicleType: 'vehicle_type.primary_program' } },
+  holding('DU-001', { company: 'Trial Cedar Holdings', entryDate: '2022-05-31' }),
+  // Its sponsor closes its books three days before the quarter ends.
+  holding('DU-002', {
+    company: 'Sample Harbor Foods',
+    entryDate: '2023-02-17',
+    asOf: '2026-09-27',
+  }),
+  // Entered in the quarter that is due, on the figures of the quarter before it.
+  holding('DU-003', { company: 'Trial Fern Logistics', entryDate: '2026-08-12' }),
+  // A value, and not one quarter of the company.
+  holding('DU-004', { company: 'Trial Birch Clinics', entryDate: '2021-11-03' }),
+  {
+    kind: 'commitment',
+    values: {
+      vehicle: PROGRAM,
+      fund: FUND,
+      sponsor: 'Example Growth Partners',
+      committed: '20000000.00',
+      commitmentDate: '2023-01-15',
+      asOf: '2026-09-30',
+      paidIn: '8000000.00',
+      distributions: '0.00',
+      value: '8600000.00',
+    },
+  },
+  quarter('Trial Cedar Holdings', '2026-09-30'),
+  quarter('Sample Harbor Foods', '2026-09-27'),
+  quarter('Trial Fern Logistics', '2026-06-30'),
+];
+
+let h: Harness;
+beforeAll(async () => {
+  h = await startHarness({ emptyBook: true, bookReader: rowsReader });
+  (h.runtime.adapters.clock as FixedClock).set(`${LOADED}T15:00:00Z`);
+  await takeAndApprove(bookAs(h, 'ops.one'), BOOK);
+}, 60_000);
+afterAll(async () => {
+  await h.close();
+});
+
+const get = async (path: string): Promise<unknown> =>
+  (await h.http().get(`/api/v1/${path}`).set('authorization', h.as('ops.one')).expect(200)).body;
+const listOn = async (asOf?: string): Promise<Watchlist> =>
+  watchlist.parse(await get(`monitoring/watchlist${asOf === undefined ? '' : `?asOf=${asOf}`}`));
+const healthOn = async (asOf?: string): Promise<DataHealth> =>
+  dataHealth.parse(await get(`data-health${asOf === undefined ? '' : `?asOf=${asOf}`}`));
+const flagsOf = ({ items }: Watchlist): Record<string, string[]> =>
+  Object.fromEntries(items.map((i) => [i.companyName, i.flags.map((f) => f.code)]));
+
+describe('a book with the September quarter, loaded in December', () => {
+  it('is clean on the day it is loaded', async () => {
+    const list = await listOn();
+    expect(list.asOf).toBe(LOADED);
+    expect(list.items).toEqual([]);
+    expect(list.counts).toEqual({ watch: 0, bad: 0, clear: 5 });
+    const september = { quarterEnd: '2026-09-30', since: '2026-12-14', days: 75 };
+    expect(list.due).toEqual({ valuation: september, financials: september });
+  });
+
+  it.each(['2026-12-14', '2026-12-31', '2027-01-01', '2027-02-15', '2027-03-15'])(
+    'and still is on %s',
+    async (asOf) => {
+      expect(flagsOf(await listOn(asOf))).toEqual({});
+    },
+  );
+
+  it("is late for the year end's quarter from March 16, each position with what it owes", async () => {
+    const list = await listOn('2027-03-16');
+    const both = ['stale_valuation', 'late_financials'];
+    expect(flagsOf(list)).toEqual({
+      'Trial Cedar Holdings': both,
+      'Sample Harbor Foods': both,
+      'Trial Fern Logistics': both,
+      // No quarter was ever given: that is said on Data health, and here only the value is late.
+      'Trial Birch Clinics': ['stale_valuation'],
+      // A fund commitment has a value and no figures of a company.
+      [FUND]: ['stale_valuation'],
+    });
+    const says = (company: string): string[] =>
+      list.items.find((i) => i.companyName === company)?.flags.map((f) => f.message) ?? [];
+    expect(says('Sample Harbor Foods')[0]).toBe(
+      'The value for Dec 31, 2026 has been due since Mar 16, 2027, 75 days after the quarter ended; the latest Locked valuation is for Sep 27, 2026',
+    );
+    expect(says('Trial Fern Logistics')[1]).toBe(
+      'The figures for Dec 31, 2026 have been due since Mar 16, 2027, 75 days after the quarter ended; the newest approved ones are for Jun 30, 2026',
+    );
+  });
+
+  it('counts on Data health what is late and what was never given, and no fund', async () => {
+    const loaded = await healthOn();
+    expect(loaded).toMatchObject({
+      asOf: LOADED,
+      activeInvestments: 5,
+      financialsDue: { quarterEnd: '2026-09-30', since: '2026-12-14', days: 75 },
+      // Trial Birch Clinics alone.
+      staleInvestments: 1,
+    });
+    expect((await healthOn('2027-03-15')).staleInvestments).toBe(1);
+    expect((await healthOn('2027-03-16')).staleInvestments).toBe(4);
+  });
+});

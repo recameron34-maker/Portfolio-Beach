@@ -10,6 +10,7 @@ import {
   sponsorPage,
   valuationPage,
   vehicleList,
+  watchlist as watchlistSchema,
   featureFlagList,
 } from '@pb/contracts';
 import { RequestMethod } from '@nestjs/common';
@@ -722,6 +723,66 @@ describe('Portfolio Beach API', () => {
       );
       expect(health.latestValuationQuarter).toBeNull();
       expect(health.lockedValuationsLatestQuarter).toBe(0);
+    });
+    it('counts the positions with no figures for the quarter that is due, as the watchlist does', async () => {
+      const read = async (path: string): Promise<unknown> =>
+        (await h.http().get(`/api/v1/${path}`).set('authorization', h.as('operations')).expect(200))
+          .body;
+      // The book's quarters run to June. March's are due until Sep 12 and June's until Dec 13, so
+      // nobody is late on any of these days, 166 days after the quarter end among them.
+      for (const [asOf, quarterEnd, since] of [
+        ['2025-06-30', '2025-03-31', '2025-06-14'],
+        ['2025-09-12', '2025-03-31', '2025-06-14'],
+        ['2025-09-13', '2025-06-30', '2025-09-13'],
+        ['2025-12-13', '2025-06-30', '2025-09-13'],
+      ] as const) {
+        const health = dataHealthSchema.parse(await read(`data-health?asOf=${asOf}`));
+        expect(health.financialsDue, asOf).toEqual({ quarterEnd, since, days: 75 });
+        expect(health.staleInvestments, asOf).toBe(0);
+      }
+      const health = dataHealthSchema.parse(await read('data-health?asOf=2025-12-14'));
+      expect(health.financialsDue).toEqual({
+        quarterEnd: '2025-09-30',
+        since: '2025-12-14',
+        days: 75,
+      });
+      expect(health.staleInvestments).toBe(health.activeInvestments);
+      const { items } = watchlistSchema.parse(await read('monitoring/watchlist?asOf=2025-12-14'));
+      const late = items.filter((i) => i.flags.some((f) => f.code === 'late_financials'));
+      expect(late).toHaveLength(health.staleInvestments);
+    });
+    it('answers 400 to an as-of date that is not one, and never reads it as today', async () => {
+      for (const query of ['asOf=2025-02-30', 'asOf=garbage', 'day=2025-06-30'])
+        await h
+          .http()
+          .get(`/api/v1/data-health?${query}`)
+          .set('authorization', h.as('operations'))
+          .expect(400);
+      const today = await h
+        .http()
+        .get('/api/v1/data-health')
+        .set('authorization', h.as('operations'))
+        .expect(200);
+      expect(dataHealthSchema.parse(today.body).asOf).toBe(h.dataset.asOf);
+    });
+    it('names the setting that is missing instead of taking a number of its own', async () => {
+      const saved = h.runtime.definitions.watchlist;
+      try {
+        for (const key of ['missingFinancialsDays', 'missingValuationDays']) {
+          h.runtime.definitions.watchlist = { ...(saved as Record<string, unknown>), [key]: null };
+          const path = key === 'missingFinancialsDays' ? 'data-health' : 'monitoring/watchlist';
+          const res = await h
+            .http()
+            .get(`/api/v1/${path}`)
+            .set('authorization', h.as('operations'))
+            .expect(500);
+          expect(problemDetails.parse(res.body).detail).toBe(
+            `config/definitions.json is missing a usable watchlist.${key}`,
+          );
+        }
+      } finally {
+        h.runtime.definitions.watchlist = saved;
+      }
     });
     it('renders the data dictionary from config', async () => {
       const res = await h

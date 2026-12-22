@@ -8,7 +8,6 @@ import {
   addDays,
   addMonths,
   alignedQuarterEnd,
-  daysBetween,
   latestLocked,
   latestPeriod,
   latestQuarterEndOnOrBefore,
@@ -29,6 +28,8 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { dueQuarter, quarterlyStanding } from '@pb/workflows';
+import type { DueQuarter, QuarterlyRecord } from '@pb/workflows';
 import { configDecimal, configError, configInteger } from '../common/definitions.js';
 import { DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
@@ -52,7 +53,7 @@ import {
 import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
 import { fmtDate } from '../common/dates.js';
-import { fmtMoneyM } from '../common/format.js';
+import { fmtMoneyM, plural } from '../common/format.js';
 import {
   VALUE_CREATION_DEAL_TYPES,
   computePosition,
@@ -95,7 +96,10 @@ export interface Thresholds {
   netDebtToEbitdaMax: Decimal;
   ebitdaYoYDeclinePct: Decimal;
   markdownPct: Decimal;
+  /** Days after a quarter ends by which a company's or a loan's figures for it are expected. */
   missingFinancialsDays: number;
+  /** The same for the value of a holding. */
+  missingValuationDays: number;
   maturityWithinMonths: number;
   priorYearToleranceDays: number;
 }
@@ -113,6 +117,9 @@ export interface CreditInputs {
 }
 
 export interface WatchInputs {
+  dealType: string;
+  /** The day the position was entered, or the first day it is known to have been held. */
+  entryDate: string;
   /** The approved cash flows: what moved since the latest mark, and what the mark rests on. */
   flows: readonly FlowRow[];
   /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
@@ -362,9 +369,63 @@ function cashFlags(
   return flags;
 }
 
+type QuarterlyItem = QuarterlyRecord['item'];
+
+/** The quarter that is due on a day, for values and for figures: each has its own number of days. */
+const dueOn = (asOf: string, t: Thresholds): Record<QuarterlyItem, DueQuarter> => ({
+  valuation: dueQuarter(asOf, t.missingValuationDays),
+  financials: dueQuarter(asOf, t.missingFinancialsDays),
+});
+
+/** What a late value and late figures are called, and how each names the newest on record. */
+const LATE: Record<
+  QuarterlyItem,
+  { code: WatchFlag['code']; owed: (quarterEnd: string) => string; newest: string }
+> = {
+  valuation: {
+    code: 'stale_valuation',
+    owed: (quarterEnd) => `The value for ${quarterEnd} has been due`,
+    newest: 'the latest Locked valuation is for',
+  },
+  financials: {
+    code: 'late_financials',
+    owed: (quarterEnd) => `The figures for ${quarterEnd} have been due`,
+    newest: 'the newest approved ones are for',
+  },
+};
+
 /**
- * Monitoring flags for one active position (docs/04 M9). Every threshold comes from config. A
- * figure that is not calculable never raises a flag on its own; only an explicit data gap does.
+ * The flag of a value or of figures that are late (docs/04 M9, decision 0041 D15): the newest on
+ * record is for an older quarter than the one that is due. The sentence names both quarters and
+ * since when. With nothing on record at all there is no delay to report, only a gap.
+ */
+function lateFlag(
+  item: QuarterlyItem,
+  newest: string | null,
+  input: Pick<WatchInputs, 'dealType' | 'entryDate'>,
+  asOf: string,
+  t: Thresholds,
+): WatchFlag[] {
+  const due = dueOn(asOf, t)[item];
+  const record = { item, newest, dealType: input.dealType, entryDate: input.entryDate };
+  if (newest === null || quarterlyStanding(record, due, t.priorYearToleranceDays) !== 'late')
+    return [];
+  const { code, owed, newest: onRecord } = LATE[item];
+  return [
+    {
+      code,
+      severity: 'watch',
+      message: `${owed(fmtDate(due.quarterEnd))} since ${fmtDate(due.since)}, ${plural(due.days, 'day')} after the quarter ended; ${onRecord} ${fmtDate(newest)}`,
+      value: null,
+      threshold: null,
+    },
+  ];
+}
+
+/**
+ * Monitoring flags for one active position (docs/04 M9): what a person should look at. Every
+ * threshold comes from config. A figure that is not calculable raises no flag of its own, and
+ * neither does a quarter nobody gave us: the pages that show the figure say why it is missing.
  */
 export function evaluateFlags(
   input: WatchInputs,
@@ -374,7 +435,6 @@ export function evaluateFlags(
 ): WatchFlag[] {
   const flags: WatchFlag[] = [];
   const labelOf = (code: string): string => labels.get(code) ?? code;
-  const quarterEnd = latestQuarterEndOnOrBefore(asOf);
 
   const locked = latestLocked(input.valuations, asOf);
   if (locked === null) {
@@ -385,29 +445,12 @@ export function evaluateFlags(
       value: null,
       threshold: null,
     });
-  } else if (daysBetween(locked.periodEnd, quarterEnd) > t.priorYearToleranceDays) {
-    // A sponsor reporting a few days off the calendar quarter end is within tolerance, not stale.
-    flags.push({
-      code: 'stale_valuation',
-      severity: 'watch',
-      message: `Latest Locked valuation is for ${fmtDate(locked.periodEnd)}; no Locked mark for ${fmtDate(quarterEnd)}`,
-      value: null,
-      threshold: null,
-    });
   }
+  flags.push(...lateFlag('valuation', locked?.periodEnd ?? null, input, asOf, t));
   flags.push(...cashFlags(input, asOf));
 
   const operating = operatingView(input.operating, asOf, t.priorYearToleranceDays);
   if (operating !== null) {
-    if (operating.priorYear === null) {
-      flags.push({
-        code: 'missing_prior_year',
-        severity: 'watch',
-        message: `No approved quarter one year before ${fmtDate(operating.periodEnd)} (within ${t.priorYearToleranceDays} days), so year-on-year growth is not calculable`,
-        value: null,
-        threshold: String(t.priorYearToleranceDays),
-      });
-    }
     if (operating.ebitdaLtm !== null && D(operating.ebitdaLtm).lte(0)) {
       flags.push({
         code: 'negative_ebitda',
@@ -531,19 +574,7 @@ export function evaluateFlags(
     }
   }
 
-  // Financials older than the configured gap share the stale code; no separate code is invented.
-  if (latestFinancials !== null && !flags.some((f) => f.code === 'stale_valuation')) {
-    const days = daysBetween(latestFinancials, asOf);
-    if (days > t.missingFinancialsDays) {
-      flags.push({
-        code: 'stale_valuation',
-        severity: 'watch',
-        message: `Latest approved financials are for ${fmtDate(latestFinancials)}, ${days} days before ${fmtDate(asOf)} (limit ${t.missingFinancialsDays} days)`,
-        value: String(days),
-        threshold: String(t.missingFinancialsDays),
-      });
-    }
-  }
+  flags.push(...lateFlag('financials', latestFinancials, input, asOf, t));
   return flags;
 }
 
@@ -640,6 +671,10 @@ export class AnalyticsService {
       missingFinancialsDays: configInteger(
         raw.missingFinancialsDays,
         'watchlist.missingFinancialsDays',
+      ),
+      missingValuationDays: configInteger(
+        raw.missingValuationDays,
+        'watchlist.missingValuationDays',
       ),
       maturityWithinMonths: configInteger(
         raw.maturityWithinMonths,
@@ -851,6 +886,8 @@ export class AnalyticsService {
       for (const p of positions) {
         const flags = evaluateFlags(
           {
+            dealType: p.row.dealType,
+            entryDate: p.row.entryDate,
             flows: p.flows,
             statements: p.statements,
             valuations: p.valuations,
@@ -882,6 +919,7 @@ export class AnalyticsService {
       return {
         asOf,
         thresholds: thresholds.raw,
+        due: dueOn(asOf, thresholds),
         items,
         counts: { watch, bad, clear: positions.length - items.length },
         calcVersion: CALC_VERSION,

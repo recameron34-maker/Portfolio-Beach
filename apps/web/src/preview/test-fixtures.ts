@@ -360,7 +360,7 @@ export function generatedWorld(
       orphanInvestments: 0,
       openExceptions: 0,
       staleInvestments: 0,
-      staleAfterDays: 75,
+      financialsDue: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
       vehiclesWithOwnershipGap: [],
       latestValuationQuarter: marks.quarterEnd,
       lockedValuationsLatestQuarter: marks.locked,

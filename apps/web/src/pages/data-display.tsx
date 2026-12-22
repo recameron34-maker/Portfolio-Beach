@@ -38,7 +38,9 @@ export function dataCheckRows(h: DataHealth): CheckRow[] {
       check: 'Positions without recent financials',
       tone: h.staleInvestments > 0 ? 'watch' : undefined,
       result: String(h.staleInvestments),
-      detail: `No approved financials in ${plural(h.staleAfterDays, 'day')}`,
+      // Judged by the quarter that is due, as the watchlist is; one held for less than a full
+      // quarter by then, and a fund commitment, owe none.
+      detail: `No approved figures for ${formatDate(h.financialsDue.quarterEnd)}, due since ${formatDate(h.financialsDue.since)}`,
     },
     {
       // The quarter is named so the count can be held against the valuation board, which counts

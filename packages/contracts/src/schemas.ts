@@ -418,12 +418,29 @@ export const vehicleSummary = z.object({
 });
 export const vehicleList = z.object({ items: z.array(vehicleSummary) });
 
+/**
+ * The quarter that is due on the as-of date (docs/04 M9, decision 0041 D15; dueQuarter in
+ * @pb/workflows): the latest quarter end whose figures are expected by then, the day they were
+ * expected from, and the days allowed after a quarter ends, from config.
+ */
+export const dueQuarter = z.object({
+  quarterEnd: isoDate,
+  since: isoDate,
+  days: z.number().int(),
+});
+export type DueQuarter = z.infer<typeof dueQuarter>;
+
 export const dataHealth = z.object({
   asOf: isoDate,
   orphanInvestments: z.number().int(),
   openExceptions: z.number().int(),
+  /**
+   * Active positions that owe the figures of their company or loan and have none approved for the
+   * quarter that is due: the late ones of the watchlist and those with nothing on record at all.
+   */
   staleInvestments: z.number().int(),
-  staleAfterDays: z.number().int(),
+  /** The quarter staleInvestments was judged by. */
+  financialsDue: dueQuarter,
   vehiclesWithOwnershipGap: z.array(
     z.object({ vehicleName: z.string(), ownershipTotal: decimalString }),
   ),
@@ -1187,9 +1204,9 @@ export type InvestmentPerformance = z.infer<typeof investmentPerformance>;
 export const watchFlagCode = z.enum([
   'no_locked_valuation',
   'stale_valuation',
+  'late_financials',
   'value_used_up',
   'payments_missing',
-  'missing_prior_year',
   'negative_ebitda',
   'leverage_above_max',
   'ebitda_decline',
@@ -1223,6 +1240,8 @@ export type WatchlistItem = z.infer<typeof watchlistItem>;
 export const watchlist = z.object({
   asOf: isoDate,
   thresholds: z.record(z.string(), z.union([z.number(), z.string()])),
+  /** The quarters lateness was judged by: a value's (stale_valuation), a company's or loan's figures' (late_financials). */
+  due: z.object({ valuation: dueQuarter, financials: dueQuarter }),
   items: z.array(watchlistItem),
   counts: z.object({ watch: z.number().int(), bad: z.number().int(), clear: z.number().int() }),
   calcVersion: z.string(),

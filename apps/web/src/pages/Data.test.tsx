@@ -78,7 +78,7 @@ describe('Data Health: client ownership', () => {
       within(row('Open exceptions')).getByRole('link', { name: 'Open the queue' }),
     ).toHaveAttribute('href', '/data/exceptions');
     expect(row('Positions without recent financials')).toHaveTextContent(
-      'No approved financials in 75 days',
+      'No approved figures for Mar 31, 2025, due since Jun 14, 2025',
     );
     // The quarter is named, so the count can be held against the valuation board's.
     expect(row('Locked valuations, latest quarter')).toHaveTextContent(

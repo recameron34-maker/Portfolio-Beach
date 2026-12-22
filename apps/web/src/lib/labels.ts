@@ -35,9 +35,9 @@ export function noMarkTitle(reason: CommitmentMarkReason | null): string | null 
 export const WATCH_FLAG_LABELS: Record<WatchFlagCode, string> = {
   no_locked_valuation: 'No Locked valuation',
   stale_valuation: 'Stale valuation',
+  late_financials: 'Quarterly figures late',
   value_used_up: 'No value left',
   payments_missing: 'Payments missing',
-  missing_prior_year: 'No prior year',
   negative_ebitda: 'Negative EBITDA',
   leverage_above_max: 'Leverage above limit',
   ebitda_decline: 'EBITDA decline',

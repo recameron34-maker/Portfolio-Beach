@@ -511,7 +511,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
     });
 
     it('the watchlist', async () => {
-      // Clear today; a quarter end with no mark of its own raises the stale mark flag on it.
+      // Clear today. On Dec 31, 2024 the September quarter was the one due, and its newest mark
+      // was for June: a fund commitment owes a value every quarter, and no figures of a company.
       expect(after.watchClear).toBe(before.watchClear + 1);
       const stale = watchlist.parse(
         (await get('deal.three', '/api/v1/monitoring/watchlist?asOf=2024-12-31').expect(200)).body,
