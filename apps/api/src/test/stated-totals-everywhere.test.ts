@@ -36,6 +36,7 @@ import type { Harness } from './harness.js';
  *     EV-004  paid in, received not stated   4.0 in             5.0   no multiple
  *     EV-005  a value alone                                     3.0   payments missing
  *     EV-006  sold, paid from the start   2.0 in, 5.0 back      0     2.50x
+ *             (of neither of these two does the file give an investment date)
  *     EV-007  sold, totals only           3.0 in, 4.5 back      0     1.50x, no IRR
  *     EV-009  its cost alone          7.0 in                    no value
  *   Trial Beach Primary Program
@@ -124,14 +125,12 @@ const book: readonly GivenRow[] = [
     company: 'Trial Elm Software',
     vehicle: TWO,
     sponsor: CAPITAL,
-    entryDate: '2024-01-31',
     value: '3000000.00',
   }),
   holding({
     investmentNumber: 'EV-006',
     company: 'Trial Fern Care',
     vehicle: TWO,
-    entryDate: '2021-06-30',
     exitDate: '2024-06-30',
     value: '0.00',
   }),
@@ -416,6 +415,41 @@ describe('the same position on the same day', () => {
       for (const [column, figure] of Object.entries(said))
         expect(row[header.indexOf(column)], `${p.investmentNumber} ${column}`).toBe(figure ?? '');
     }
+  });
+});
+
+describe('a position whose investment date nobody gave', () => {
+  it('has the day of its first payment while all are on record, and otherwise none', async () => {
+    const { grid, details, vehicles, sponsors, summary, created } = await everything(AS_OF, INSIDE);
+    const shown = (number: string) =>
+      [
+        ...grid,
+        ...details,
+        ...vehicles.flatMap((v) => v.positions),
+        ...sponsors.flatMap((s) => s.positions),
+      ].filter((p) => p.investmentNumber === number);
+    expect(shown('EV-006')).toHaveLength(4);
+    for (const p of shown('EV-006'))
+      expect(p).toMatchObject({ entryDate: '2021-06-30', entryDateKnown: true });
+    // Of EV-005 the record has a value for 2025-03-31 and nothing before it. That is the first
+    // day it is known of, and no page may give it as the day it was bought, nor as its year.
+    expect(shown('EV-005')).toHaveLength(4);
+    for (const p of shown('EV-005')) expect(p).toMatchObject({ entryDateKnown: false });
+    const year = (label: string) => summary.exposures.vintage.find((b) => b.label === label);
+    expect(year('2025')).toMatchObject({ count: 1, invested: '7000000' });
+    expect(year('Not recorded')).toMatchObject({ count: 1, nav: '3000000' });
+    expect(created.positions.find((p) => p.investmentNumber === 'EV-005')).toMatchObject({
+      entryDate: null,
+      entryYear: null,
+    });
+    // Nor is it in the file of the positions bought in that year.
+    const { text } = await h
+      .http()
+      .get(`/api/v1/analytics/value-creation/export?asOf=${AS_OF}&entryYear=2025`)
+      .set('authorization', h.as(INSIDE))
+      .expect(200);
+    const { header, rows } = parseCsv(text);
+    expect(rows.map((r) => r[header.indexOf('investmentNumber')])).toEqual(['EV-009']);
   });
 });
 

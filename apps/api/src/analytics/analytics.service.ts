@@ -14,6 +14,7 @@ import {
   lockedNear,
   positionOnDate,
   valueChange,
+  yearOf,
 } from '@pb/calc';
 import type { Decimal, MissingPayments, PeriodRow, StatedTotals } from '@pb/calc';
 import type {
@@ -202,13 +203,21 @@ function exposures(
     }));
 }
 
+/** The bucket of the positions whose value in a cut nobody recorded. */
+const NOT_RECORDED = { key: 'unknown', label: 'Not recorded' } as const;
+
 /** The bucket of a taxonomy code with its label; a code nobody recorded is its own bucket. */
 const taxonomyBucket =
   (labels: ReadonlyMap<string, string>) =>
   (code: string | null): { key: string; label: string } =>
-    code === null
-      ? { key: 'unknown', label: 'Not recorded' }
-      : { key: code, label: labels.get(code) ?? code };
+    code === null ? NOT_RECORDED : { key: code, label: labels.get(code) ?? code };
+
+/** The bucket of the year a position was bought in. */
+function entryYearBucket({ summary }: Position): { key: string; label: string } {
+  if (!summary.entryDateKnown) return NOT_RECORDED;
+  const year = String(yearOf(summary.entryDate));
+  return { key: year, label: year };
+}
 
 /**
  * The cut of the active positions by a company's sector or geography: the Exposure tab's buckets,
@@ -821,10 +830,7 @@ export class AnalyticsService {
             key: p.row.sponsorId,
             label: p.row.sponsorName,
           })),
-          vintage: exposures(active, activeNav, (p) => {
-            const year = p.row.entryDate.slice(0, 4);
-            return { key: year, label: year };
-          }),
+          vintage: exposures(active, activeNav, entryYearBucket),
           vehicleByDealType: vehicleByDealType(active, activeNav, dealTypes, dealTypeOf),
         },
         // Every position, not only those held today: a position exited since still held its

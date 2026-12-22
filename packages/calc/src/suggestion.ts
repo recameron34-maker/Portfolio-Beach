@@ -119,7 +119,8 @@ export interface StatementMark {
  * ending balance, with one at or below zero, or with a share not above 0 or above 1, in that
  * order. The two checks change neither the value nor its reason: whether the statement's own
  * lines add up (`navRollForward` over them, when all five are stated), and whether its
- * contributions to date, at our share, agree with the approved contributions on record.
+ * contributions to date, at our share, agree with what the record says was paid in: the approved
+ * contributions or, where a stated total is in force, that total (`paymentsOnDate`).
  */
 export function statementMark(
   lines: StatementLines,
@@ -266,7 +267,7 @@ export interface EquityFigures {
 export interface StakeMarkInput {
   /** M0: our latest Locked mark of an earlier quarter; null when there is none. */
   referenceMark: DecimalInput | null;
-  /** True when an approved cash flow is dated after that mark's period end and on or before the new one. */
+  /** True when cash moved after that mark's period end and on or before the new one, by a cash flow or by the totals stated since. */
   flowsSinceReferenceMark: boolean;
   /** The approved figures of the quarter that mark reports for; null when there are none. */
   reference: EquityFigures | null;

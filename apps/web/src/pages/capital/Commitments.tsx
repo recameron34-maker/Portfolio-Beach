@@ -191,8 +191,8 @@ function countOutside(rows: readonly FundCommitmentRow[]): { count: number; word
 
 /**
  * Commitments and unfunded (docs/04 M17): what each vehicle committed to each sponsor fund, what
- * the approved cash flows say was called, distributed and recalled, and what stays unfunded.
- * Totals come from the API (docs/08); the page never sums money.
+ * the approved cash flows, or the totals of a statement, say was called, distributed and recalled,
+ * and what stays unfunded. Totals come from the API (docs/08); the page never sums money.
  */
 export function CommitmentsPage(): ReactNode {
   const [vehicle, setVehicle] = useState('');

@@ -684,7 +684,7 @@ describe('value creation analytics (M13, M20)', () => {
       );
       s.positions.forEach((row, i) => expectRow(row, want[i]!, asOf));
       for (const row of s.positions) {
-        expect(row.entryDate <= asOf).toBe(true);
+        expect(row.entryDate! <= asOf).toBe(true);
         if (row.current !== null) expect(row.current.periodEnd <= asOf).toBe(true);
       }
       // A position that had entered but not yet reported a quarter: no current quarter, and the

@@ -574,6 +574,7 @@ function convert(
       hq: null,
       vintage: Number(closing.closeDate.slice(0, 4)),
       entryDate: closing.closeDate,
+      entryDateKnown: true,
       exitDate: null,
       isActive: true,
       holdingPeriodYears: null,
