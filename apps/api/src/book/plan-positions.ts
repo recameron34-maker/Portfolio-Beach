@@ -1,5 +1,5 @@
 import type { BookKind } from '@pb/contracts';
-import { bookField, bookFieldsOf, normalizeName } from '@pb/validation';
+import { bookFieldsOf, normalizeName } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { joinList } from '../common/format.js';
@@ -13,6 +13,7 @@ import {
   finding,
   holderName,
   isHolder,
+  labelOf,
   mention,
   pointedAt,
   positionOf,
@@ -229,7 +230,7 @@ class Stating {
       options.points !== undefined
         ? pointedAt(entity, field) === options.points
         : (entity.facts[field] ?? null) === (row.values[from] ?? null);
-    if (!same) this.kept.push((bookField(row.kind, from)?.label ?? from).toLowerCase());
+    if (!same) this.kept.push(labelOf(row, from).toLowerCase());
     return false;
   }
 
@@ -336,7 +337,7 @@ function number(plan: Plan, row: DraftRow, holder: Holder): void {
   // A commitment on record that has no position yet is given one, to carry the number.
   if (holder.onRecord && !position.onRecord)
     row.changes.push({
-      label: bookField(row.kind, 'investmentNumber')?.label ?? 'Investment number',
+      label: labelOf(row, 'investmentNumber'),
       field: 'investmentNumber',
       before: null,
       after: given,
@@ -418,7 +419,12 @@ function began(plan: Plan, stating: Stating, holder: Holder, from: string): void
   const silent = { from, after: STATED, silent: true };
   plan.fact(row, holder, basis, silent);
   if (firstKnown && before === date)
-    row.changes.push({ label, field: from, before: null, after: date });
+    plan.show(row, holder, field, {
+      label: labelOf(row, from),
+      field: from,
+      before: null,
+      after: date,
+    });
   const position = holder.kind === 'commitment' ? holder.position : null;
   if (position?.onRecord !== true || position.facts.entryDate !== before) return;
   plan.fact(row, position, 'entryDate', { from, silent: true });
@@ -446,7 +452,7 @@ function compareListedFund(plan: Plan, stating: Stating, commitment: Commitment)
       row,
       left[0] === 'exitDate' ? 'warning' : 'note',
       'not_kept_for_fund',
-      `Not kept for a fund commitment: ${joinList(left.map((f) => (bookField(row.kind, f)?.label ?? f).toLowerCase()))}.`,
+      `Not kept for a fund commitment: ${joinList(left.map((f) => labelOf(row, f).toLowerCase()))}.`,
       left[0],
     );
   if ((row.values.committed ?? null) !== null)

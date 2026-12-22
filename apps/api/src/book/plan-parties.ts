@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { bookField, normalizeName } from '@pb/validation';
-import { finding, mention } from './model.js';
+import { normalizeName } from '@pb/validation';
+import { finding, labelOf, mention } from './model.js';
 import type {
   ClientCommitment,
   Contact,
@@ -58,7 +58,7 @@ export function facts(plan: Plan, row: DraftRow, entity: Entity, fields: readonl
         row,
         'note',
         'never_empty',
-        `${bookField(row.kind, field)?.label ?? field} is never empty, so the one on record is kept. Give another to change it.`,
+        `${labelOf(row, field)} is never empty, so the one on record is kept. Give another to change it.`,
         field,
       );
   }

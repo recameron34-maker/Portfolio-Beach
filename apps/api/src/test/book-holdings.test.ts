@@ -644,6 +644,41 @@ describe('rows of one file about the same thing', () => {
     expect(n?.n).toBe(1);
   });
 
+  it('leave the day something began to the later one, and the earlier one shows none', async () => {
+    const sponsor = 'Sample Willow Partners';
+    const marine: BookValues = { company: 'Trial Willow Marine', vehicle: CO_INVEST, sponsor };
+    // An account of one client: its balances are its statements', so it has no position of its own.
+    const fund: BookValues = { vehicle: PROGRAM, sponsor };
+    await takeAndApprove(ops, [
+      holding({ ...marine, asOf: '2024-12-31', value: '100.00' }),
+      commitment({
+        ...fund,
+        fund: 'Sample Willow Fund I',
+        client: 'Client Example Pension',
+        committed: '300.00',
+        commitmentDate: '2023-01-31',
+      }),
+    ]);
+    const listed = { ...fund, company: 'Sample Willow Fund I' };
+    const { rows } = await ops.read([
+      // The day that was only the first one known, now stated; the next schedule knows better.
+      holding({ ...marine, asOf: '2025-03-31', entryDate: '2024-12-31', value: '110.00' }),
+      holding({ ...marine, asOf: '2025-06-30', entryDate: '2022-02-28', value: '120.00' }),
+      holding({ ...listed, asOf: '2025-03-31', entryDate: '2023-02-28', paidIn: '10.00' }),
+      holding({ ...listed, asOf: '2025-06-30', entryDate: '2023-03-31', paidIn: '20.00' }),
+    ]);
+    expect(problemsOf(rows)).toEqual([]);
+    const dates = rows.map((row) =>
+      changesOf(row).filter((change) => change.startsWith('Investment date')),
+    );
+    expect(dates).toEqual([
+      [],
+      ['Investment date: 2024-12-31 to 2022-02-28'],
+      [],
+      ['Investment date: 2023-01-31 to 2023-03-31'],
+    ]);
+  });
+
   it('are two investments when each has its own number', async () => {
     const tranche = (number: string, value: string): GivenRow =>
       holding({

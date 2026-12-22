@@ -6,7 +6,7 @@ import type {
   BookLink,
   BookValues,
 } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { bookField, normalizeName } from '@pb/validation';
 
 /*
  * The book as the staging works on it (decision 0041): what is on record, with what the rows of a
@@ -287,6 +287,8 @@ export interface DraftRow {
   /** The figure on record it is about: the one its form changes, or the one it says again. */
   figure: Text;
   readonly changes: DraftChange[];
+  /** The change that shows each fact the row changes, by record and field: a later row may take it back. */
+  readonly shown: Map<string, DraftChange>;
   readonly writes: Write[];
   /** New records the row names: taking it in opens the ones not open yet. */
   readonly opens: Set<Entity>;
@@ -412,6 +414,10 @@ export function finding(
 
 export const hasError = (row: DraftRow): boolean =>
   row.findings.some((f) => f.severity === 'error');
+
+/** What a field of the row is called on its form. */
+export const labelOf = (row: DraftRow, field: string): string =>
+  bookField(row.kind, field)?.label ?? field;
 
 /** "Row 14", or "Row 14 of Holdings" when it is on another sheet. */
 export const rowWords = (row: DraftRow, from: DraftRow): string =>
