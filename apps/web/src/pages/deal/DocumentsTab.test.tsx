@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import {
   DEAL_DOCUMENT_ID,
+  DEAL_ID,
   DEAL_PATHS,
   dealDocumentFixture,
   dealDocumentPageFixture,
 } from '../../test/fixtures-deal.js';
 import { MISSING } from '../../lib/format.js';
 import { renderWithQuery } from '../../test/render.js';
+import { DocumentField } from '../documents/DocumentField.js';
 import { DocumentsTab } from './DocumentsTab.js';
 
 vi.mock('@tanstack/react-router', async () => {
@@ -84,6 +87,36 @@ describe('documents tab', () => {
     expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('opens after a form that asks for the same documents by the page, and that form after it', async () => {
+    mockApi({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()) });
+    function Tabs(): ReactNode {
+      const [isForm, setIsForm] = useState(true);
+      return (
+        <>
+          <button onClick={() => setIsForm(!isForm)}>Other tab</button>
+          {isForm ? (
+            <DocumentField
+              label="Source document"
+              value={null}
+              onChange={() => undefined}
+              investmentId={DEAL_ID}
+            />
+          ) : (
+            <DocumentsTab />
+          )}
+        </>
+      );
+    }
+    renderWithQuery(<Tabs />);
+    fireEvent.click(screen.getByRole('button', { name: 'Other tab' }));
+    const table = await screen.findByRole('table', { name: 'Documents' });
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other tab' }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Source document' }));
+    expect(await screen.findAllByRole('option')).toHaveLength(2);
   });
 
   it('says when only the first page is shown', async () => {
