@@ -160,18 +160,25 @@ describe('What was read', () => {
   it('moves on to the next row when the one that was left out is gone', async () => {
     await open(STAND_IN_FILES.holdings);
     const names = (): HTMLElement[] =>
-      within(card('rows')).getAllByRole('button', { name: / in (?:Sample|Trial) / });
-    const [, row, next] = names();
-    if (row === undefined || next === undefined) throw new Error('there are three rows');
-    await userEvent.click(row);
-    await userEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
-        name: 'Leave this row out',
-      }),
-    );
-    await waitFor(() => expect(row).toHaveFocus());
-    await waitFor(() => expect(row).not.toBeInTheDocument(), { timeout: 3000 });
-    expect(next).toHaveFocus();
+      within(card('rows')).getAllByRole('button', { name: / in / });
+    const leaveOut = async (row: HTMLElement | undefined): Promise<void> => {
+      if (row === undefined) throw new Error('there are more rows than this');
+      await userEvent.click(row);
+      await userEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Leave this row out',
+        }),
+      );
+      await waitFor(() => expect(row).toHaveFocus());
+      await waitFor(() => expect(row).not.toBeInTheDocument(), { timeout: 3000 });
+    };
+    const [, second, third] = names();
+    await leaveOut(second);
+    expect(third).toHaveFocus();
+    // After the last of them the one before it stands nearest, and not what follows the rows.
+    const [beforeLast, last] = names().slice(-2);
+    await leaveOut(last);
+    expect(beforeLast).toHaveFocus();
   });
 
   it('asks once for what a sheet does not say, and the rows only name it', async () => {
