@@ -367,5 +367,10 @@ describe('A file taken in', () => {
     api.signIn(['investor_relations']);
     renderWithQuery(<FileTakenInPage />);
     expect(await screen.findByText('You cannot open this file')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Files taken in are read by operations, the deal team, approvers and auditors.',
+      ),
+    ).toBeInTheDocument();
   });
 });

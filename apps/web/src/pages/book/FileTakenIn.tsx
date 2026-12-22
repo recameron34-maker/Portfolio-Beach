@@ -470,7 +470,8 @@ function FileTakenIn(): ReactNode {
             subject="File"
             forbidden={{
               title: 'You cannot open this file',
-              detail: `Files taken in are read by ${rolesLabel(BOOK_ROLES.open)}.`,
+              detail:
+                'Files taken in are read by operations, the deal team, approvers and auditors.',
             }}
           />
         )}
