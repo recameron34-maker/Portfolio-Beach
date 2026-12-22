@@ -435,6 +435,13 @@ describe('a total held against what it should be', () => {
     expect(agrees(paidIn('20,000,000', { vehicle: 'Sample Beach Co-Invest I' }))).toBe(true);
   });
 
+  it('is a count of the payments of one type too', () => {
+    const totals = totalsOf(FLOWS);
+    const rows = (type: string): string =>
+      totals.at({ sheet: 'Cash flows', measure: 'rows', type: `flow_type.${type}` }).all;
+    expect(['contribution', 'distribution', 'fee'].map(rows)).toEqual(['2', '1', '0']);
+  });
+
   it('takes a few cents for rounding when each row was rounded to the cent', () => {
     const cents = drawnSheet(
       'Values',
@@ -520,6 +527,28 @@ describe('what could explain a difference', () => {
       given: '24,000,000',
     };
     expect(why(totalsOf(VALUES), values)).toEqual(['elsewhere rows 3']);
+  });
+
+  it('is that no row is of that day, that currency or that vehicle', () => {
+    const value: BookTotalGiven = {
+      sheet: 'Values',
+      measure: 'value',
+      currency: 'USD',
+      date: '2025-12-31',
+      given: '4,500,000',
+    };
+    // The difference divides by nine, and there is nothing two digits could have changed places in.
+    expect(why(totalsOf(VALUES), value)).toEqual(['nothing']);
+    expect(why(totalsOf(HOLDINGS), { ...paidIn('5,000,000'), currency: 'GBP' })).toEqual([
+      'nothing',
+    ]);
+    for (const of of [{ date: '2025-12-31' }, { vehicle: 'Sample Beach Co-Invest IX' }])
+      expect(
+        why(totalsOf(VALUES), { sheet: 'Values', measure: 'rows', ...of, given: '2' }),
+      ).toEqual(['nothing']);
+    // A row that holds it on another line says more.
+    expect(why(totalsOf(VALUES), { ...value, given: '9,000,000' })).toEqual(['elsewhere rows 3']);
+    expect(why(totalsOf(VALUES), { ...value, given: '0' })).toEqual([]);
   });
 
   it('is two digits that changed places, and the row and the amount it would be are named', () => {

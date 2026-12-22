@@ -15,7 +15,6 @@ import {
   piecesOf,
   readHeading,
 } from './headings.js';
-import type { Heading } from './headings.js';
 import { bookField, BOOK_KIND_SPECS } from './kinds.js';
 import { listed } from './say.js';
 import { codesOf } from './terms.js';
@@ -58,9 +57,11 @@ export interface TotalsList {
   unplaced: { line: string; why: string }[];
   /** The sheets the list speaks of and the file does not have: a list is of a whole workbook. */
   elsewhere: string[];
+  /** Those the file has, and nothing is read from. */
+  unread: string[];
 }
 
-/** Which sheet a figure is of: one of the file, one it does not have, all of them, or nobody says. */
+/** Which sheet a figure is of: one with rows, one there is nothing of here, all of them, or nobody says. */
 type At =
   | { is: 'sheet'; sheet: BookSheet }
   | { is: 'absent'; name: string }
@@ -86,6 +87,7 @@ interface Said {
   unit?: string;
   day?: Day;
   vehicle?: string;
+  /** What a payment is: the type by its code, or by the words of the list where nothing here has it. */
   type?: string;
   side?: Side;
   /** Two figures stand beside each other, the one of that side first. */
@@ -101,6 +103,14 @@ interface Meaning extends Said {
   isRemark?: true;
 }
 type SheetNamed = Pick<Meaning, 'at' | 'isExact'> | null;
+/** What a meaning says of the figures, without whose they are. */
+const saidBy = ({
+  at: _at,
+  isExact: _exact,
+  isAll: _all,
+  isRemark: _remark,
+  ...said
+}: Meaning): Said => said;
 /** What several words say together, with the ones among them that nothing is known of. */
 interface Label {
   meaning: Meaning;
@@ -126,8 +136,103 @@ interface Found {
   assumed: Side | null;
   /** The first figure stands between commas, as in a cell: the next one is beside it. */
   isInCell?: boolean;
-  /** Another figure stands behind it, and nothing says of what. */
-  isUnclear?: true;
+  /** Why it has no place, or null for one of no use here. */
+  why?: string | null;
+}
+const isOfRows = ({ measure }: Said): boolean => measure === ROW_COUNT;
+const isZero = (figure: string): boolean => (readTotal(figure)?.value ?? '0') === '0';
+/** Whether both sides say that there is none of something. */
+const isNothing = (given: Record<Side, string>): boolean => Object.values(given).every(isZero);
+
+/** A figure of a line of words, with the words that are its own. */
+interface Figure {
+  figure: string;
+  /** The names before it and beside it, in their order, and the words beside it. */
+  names: string[];
+  beside: string;
+  side: Side | null;
+  /** Whose figures the words before it say follow, the first one first. */
+  sides: Side[];
+  /** What joins it, with its words, to the figure before. */
+  joint: Part['joint'];
+  isInCell: boolean;
+  /** The currency in brackets behind it. */
+  currency: string | null;
+}
+
+/** What a line of words names of its sheet, a type of payment, a year or an amount, and its figures. */
+interface Named {
+  said: Said;
+  /** What joins it to what stands before it. */
+  joint: Part['joint'];
+  /** The line is of it: "Contributions: 12m, 1 row", and not "Cash flows: contributions 12m, 3 rows". */
+  isHead: boolean;
+  hasAmount: boolean;
+  hasCount: boolean;
+  /** Figures behind its amount that do not say whose they are: a count, or another total. */
+  behind: { total: Found; joint: Part['joint']; currency: string | null }[];
+}
+/** What parts the figures of a sheet, for a line that names one after another. */
+const PARTS = ['type', 'day', 'vehicle', 'currency'] as const;
+
+/** What is said besides that rows are counted: a count says that of itself alone. */
+function withoutCount({ measure, ...said }: Said): Said {
+  return measure === undefined || measure === ROW_COUNT ? said : { ...said, measure };
+}
+
+/** Whether a figure stands behind those of what its line named last, and does not say whose it is. */
+function isBehind(last: Named, said: Said, { side, joint }: Figure): boolean {
+  const isRows = isOfRows(said);
+  const hasOne = isRows ? last.hasCount : last.hasAmount;
+  if ((!hasOne && !last.hasAmount) || (isRows && joint === 'pair')) return false;
+  // "Source amount 13m" behind "amount 12m" is the other side of that.
+  return side === null || !hasOne;
+}
+
+const isOfOneAmount = ([first, ...others]: readonly Named[]): boolean =>
+  others.every(({ said }) => said.measure === first?.said.measure);
+
+/** What a count or a total is of that stands behind several things and is of them all. */
+function ofAll(named: readonly Named[], isRows: boolean, currency = ''): Said {
+  const [first, ...others] = named.map(({ said }) => said);
+  const common: Said = { ...first };
+  const textOf = (value?: string | Day): string | undefined =>
+    typeof value === 'object' ? value.text : value;
+  for (const key of ['measure', ...PARTS] as const)
+    if (others.some((said) => textOf(said[key]) !== textOf(common[key]))) delete common[key];
+  const { measure = AMOUNT, currency: paid = '', ...parts } = common;
+  const own = currency === '' && !isRows ? paid : currency;
+  return {
+    ...parts,
+    measure: isRows ? ROW_COUNT : measure,
+    ...(own === '' ? {} : { currency: own }),
+  };
+}
+
+/** A line of words while its figures are read. */
+interface Words extends Line {
+  at: At;
+  /** What is said of all its figures, and of the one before. */
+  over: Said;
+  now: Said;
+  /** What is added up of each sheet it names: "Row counts: Holdings 3, Values 2". */
+  lead: string | undefined;
+  found: Found[];
+  named: Named[];
+  /** Nothing here knows the words before the last figure. */
+  isLost: boolean;
+  /** The last figure was the number of rows that the next one is made of: "Paid in: 1 row, 12m". */
+  isOwed: boolean;
+  /** It names a sheet. */
+  isOfSheet: boolean;
+}
+
+/** What a title says of the lines under it. */
+interface Over {
+  said: Said;
+  level: number;
+  /** Lines as deep as itself are under it: a plain title over plain lines. */
+  isOverEqual: boolean;
 }
 
 /** What stands when two lines give one total: a table before words, the source before the workbook. */
@@ -142,6 +247,7 @@ const NO_MEASURE = 'It does not say what is added up.';
 const NO_FIGURE = 'It gives no figure.';
 const NO_MEANING = 'Nothing says what the figures under it are.';
 const TWO_FIGURES = 'It gives two figures and does not say what each is.';
+const WHICH_ROWS = 'It does not say which rows it counts.';
 const ofPart = (part: string): string => `It is of "${part}" and not of the whole sheet.`;
 
 /** Between an amount and the name of its sheet: "Commitment in Holdings". */
@@ -149,6 +255,9 @@ const OF_SHEET = new Set(['for', 'from', 'in', 'of', 'on', 'under']);
 /** An amount without a name: the one of a sheet that has only one. */
 const AMOUNT = 'Amount';
 const ANY_AMOUNT = /^(?:the )?(?:total )?(?:amount|sum)s?$/i;
+/** Whether words name one amount of a sheet, "Paid in": not its rows, "Amount" or "Total". */
+const isAmountNamed = (measure = ''): boolean =>
+  measure !== '' && measure !== ROW_COUNT && !ANY_AMOUNT.test(measure) && !isAll(measure);
 /** What stands before the name of an amount for its sum. */
 const SUM_OF = /^(?:sum|total)s? (?:of )?(?:the )?/i;
 /** Words for some of the rows of a sheet. */
@@ -176,6 +285,43 @@ function remembered<T>(known: Map<string, T>, key: string, find: () => T): T {
 const sidesIn = (parts: readonly Part[]): Side[] => [
   ...new Set(parts.flatMap(({ side }) => side ?? [])),
 ];
+/** The words of some parts, and of a title or a cell. */
+const namesOf = (parts: readonly Part[]): string[] =>
+  parts.flatMap(({ words }) => (words === '' ? [] : [words]));
+const namesIn = (text: string): string[] => namesOf(partsOf(text));
+
+/** The figures of a line of words, each with its own words. */
+function figuresIn(parts: readonly Part[]): Figure[] {
+  const figures: Figure[] = [];
+  let label: Part[] = [];
+  parts.forEach((part, i) => {
+    // What stands in brackets behind a figure is said of that one.
+    if (part.isAside && label.length === 0 && i > 0) return;
+    label.push(part);
+    const { figure, words, joint } = part;
+    if (figure === null) return;
+    const end = parts.findIndex(({ isAside }, at) => at > i && !isAside);
+    const asides = parts.slice(i + 1, end < 0 ? undefined : end);
+    const sides = sidesIn(label.slice(0, -1));
+    const [first, second] = sides;
+    figures.push({
+      figure,
+      names: namesOf(label),
+      beside: words,
+      side:
+        part.side ??
+        (second === undefined ? first : undefined) ??
+        asides.find((aside) => aside.side !== null && aside.words === '')?.side ??
+        null,
+      sides,
+      joint: label[0]?.joint ?? null,
+      isInCell: joint === 'comma' && words === '',
+      currency: asides.find((aside) => currencyNamed(aside.words) !== null)?.words ?? null,
+    });
+    label = [];
+  });
+  return figures;
+}
 const ENTRY_NAMES = new Set(
   [
     ...Object.values(BOOK_KIND_SPECS).map(({ plural }) => plural),
@@ -238,6 +384,24 @@ function isAmountOf(kind: BookKind, key: string | null): key is string {
   const field = key === null ? undefined : bookField(kind, key);
   return field !== undefined && isMoney(field);
 }
+/** The column with exactly some heading that is added up, and whether it is one of several of its field. */
+function columnCalled(
+  { kind, columns }: BookSheet,
+  words: string,
+): { field: string; isPart: boolean } | null {
+  const keyOf = (heading: string): string => {
+    const { core, flags } = readHeading(heading);
+    return core === '' ? '' : [core, ...flags].join('|');
+  };
+  const key = keyOf(words);
+  if (kind === null || key === '') return null;
+  const own = columns.flatMap(({ field, heading }) =>
+    isAmountOf(kind, field) ? [{ field, heading }] : [],
+  );
+  const field = own.find(({ heading }) => keyOf(heading) === key)?.field;
+  if (field === undefined) return null;
+  return { field, isPart: own.filter((one) => one.field === field).length > 1 };
+}
 /** Every way to call an amount by some words: "a total commitment of" is a commitment. */
 function sumsIn(words: string): string[] {
   const forms = formsOf(words);
@@ -264,6 +428,16 @@ const ROLES: readonly (readonly [RegExp, Role])[] = [
   [/^vehicle$/i, 'vehicle'],
   [/^(?:type|flow type|type of (?:flow|payment))$/i, 'type'],
 ];
+/** The columns that part the payments or the values of a sheet. */
+const NARROWS: ReadonlySet<Role> = new Set<Role>(['date', 'type', 'vehicle']);
+/** What is known of the columns of a table besides what they hold. */
+interface ColumnsSaid {
+  /** The sheet that stands over each, where sheets do. */
+  over: readonly (At | null)[];
+  /** Whether it counts rows, before what the other figures of a line are of. */
+  isEarly: readonly boolean[];
+}
+const hasFigure = (cell: string): boolean => figuresOf(cell).length > 0;
 const roleNamed = (heading: string): Role | null =>
   ROLES.find(([pattern]) => pattern.test(heading.trim()))?.[1] ?? null;
 /** Whether words can only stand over a column of a list of totals. */
@@ -286,10 +460,13 @@ class ListReader {
   private level = 0;
   /** The currency and the scale of every figure that has none of its own. */
   private scale: Said = {};
-  /** What was said with the name of the sheet, and by a title under it. */
+  /** What was said with the name of the sheet, and by the titles under it, the highest first. */
   private ofSheet: Said = {};
-  private under: Said = {};
-  private underLevel = 0;
+  private overs: Over[] = [];
+  /** What a line says of those that stand deeper: "Commitment: 21m" over "Source: 22m". */
+  private above: Pick<Over, 'said' | 'level'> | null = null;
+  /** Whether a figure stood under the last title. */
+  private hasFigures = false;
   /** How deep a title over remarks stands, while the lines under it go by. */
   private remarks: number | null = null;
   /** Whether a figure stood under the name of the sheet, and whether "Total rows" is of all of them. */
@@ -304,6 +481,8 @@ class ListReader {
 
   constructor(
     private readonly of: ControlTotals,
+    /** What a type of payment is called on record. */
+    private readonly typeName: (type: string) => string,
     /** What the list calls the only sheet of the file. */
     private readonly alias = '',
   ) {
@@ -317,6 +496,11 @@ class ListReader {
         ...(vehicle === null ? [] : [vehicle]),
         ...groups.map(({ value }) => value),
       ]);
+  }
+
+  /** What the titles say of a line under them. */
+  private get under(): Said {
+    return this.overs.reduce<Said>((all, { said }) => ({ ...all, ...said }), {});
   }
 
   /** The sheet of lines that no title is over. */
@@ -335,15 +519,18 @@ class ListReader {
       if (parts.some(({ figure }) => figure !== null)) this.words(block, parts);
       else this.title(block, parts, blocks[i + 1]);
     });
+    const isHere = (name: string): boolean => this.of.file.sheets.some((one) => one.name === name);
+    const names = [...this.elsewhere];
     return {
       given: [...this.given.values()].map(({ total }) => total),
       unplaced: this.unplaced,
-      elsewhere: [...this.elsewhere],
+      elsewhere: names.filter((name) => !isHere(name)),
+      unread: names.filter(isHere),
     };
   }
 
-  private miss(line: string, why: string): void {
-    this.unplaced.push({ line, why });
+  private miss(line: string, ...whys: string[]): void {
+    if (whys.length > 0) this.unplaced.push({ line, why: whys.join(' ') });
   }
 
   /* ---- What words mean ---- */
@@ -383,17 +570,24 @@ class ListReader {
     const keys = names.map(normalizeName).filter((key) => key !== '');
     const { sheets } = this.of.file;
     const exact = sheets.find(({ name }) => keys.includes(normalizeName(name)));
-    if (exact !== undefined) return { at: { is: 'sheet', sheet: exact }, isExact: true };
+    if (exact !== undefined) return { at: this.here(exact), isExact: true };
     const name = nameOf(words);
     const kind = kindOfWholeName(name);
     const isOnly = keys.includes(this.alias) || (kind !== null && kind === this.only?.kind);
     if (this.only !== null && isOnly) return { at: { is: 'sheet', sheet: this.only } };
     const called = headingKey(name);
     const [same, another] = sheets.filter((sheet) => headingKey(sheet.name) === called);
-    if (same !== undefined && another === undefined) return { at: { is: 'sheet', sheet: same } };
+    if (same !== undefined && another === undefined) return { at: this.here(same) };
     const isEntry = keys.some((key) => ENTRY_NAMES.has(key));
     if (kind === null && !isEntry) return null;
     return { at: { is: 'absent', name }, ...(isEntry ? { isExact: true as const } : {}) };
+  }
+
+  /** A sheet of the file; one that nothing is read from is as good as not there. */
+  private here(sheet: BookSheet): At {
+    return this.totals.has(sheet.name)
+      ? { is: 'sheet', sheet }
+      : { is: 'absent', name: sheet.name };
   }
 
   /** Whether some words are the name of a sheet of the file, letter by letter. */
@@ -423,6 +617,8 @@ class ListReader {
       const named = this.sheetBy(name);
       if (named?.at === undefined) return null;
       if (formsOf(rest).some(isCount)) return { ...named, measure: ROW_COUNT };
+      const type = this.typeBy(named.at, rest);
+      if (type !== null) return { ...named, type };
       const measure = this.amountIn(named.at, rest);
       if (measure !== null) return { ...named, measure };
       return isGeneral(rest) || isAll(rest) ? named : null;
@@ -441,8 +637,8 @@ class ListReader {
 
   /**
    * What a few words mean to a sheet, or null when nothing here knows them. Beside a figure they
-   * are an amount of the sheet before they are the name of another; in a title and in a list of
-   * the rows of each sheet it is the other way about.
+   * are a type of its payments or an amount before they are the name of another sheet; in a title
+   * and in a list of the rows of each sheet it is the other way about.
    */
   private phrase(text: string, at: At, by: 'title' | 'rows' | 'amounts'): Meaning | null {
     if (isLong(text)) return isRemark(text) ? { isRemark: true } : null;
@@ -462,11 +658,17 @@ class ListReader {
     const isColumn =
       at.is === 'sheet' &&
       at.sheet.columns.some(({ heading }) => normalizeName(heading) === normalizeName(words));
-    const isName = named !== null && (by === 'rows' || (named.isExact === true && !isColumn));
-    const isTitled = named?.isExact === true && by === 'title';
-    const measure =
-      isName || isTitled || (isRemark(words) && !isColumn) ? null : this.amountIn(at, words);
-    if (measure !== null) return { ...own, measure };
+    const isName = named?.isExact === true && (by === 'title' || !isColumn);
+    if (!isName && (isColumn || !isRemark(words))) {
+      const type = this.typeBy(at, words);
+      if (type !== null) return { ...own, type };
+      // "Contributions and distributions" are two of the types, and not all there are.
+      const [half, ...halves] = isColumn ? [] : words.split(/ (?:and|plus|&) /i);
+      const isType = (one = ''): boolean => this.typeBy(at, one) !== null;
+      if (halves.length > 0 && isType(half) && halves.every(isType)) return null;
+      const measure = named !== null && by === 'rows' ? null : this.amountIn(at, words);
+      if (measure !== null) return { ...own, measure };
+    }
     if (named !== null) return { ...own, ...named };
     if (isAll(words)) return { ...own, isAll: true };
     const both = this.apart(words);
@@ -486,7 +688,7 @@ class ListReader {
       return { meaning: {}, unknown: [...all] };
     const names = all.flatMap((name) => this.rowsApart(name, at, by));
     const said = this.together(names, at, by);
-    const { at: named, isExact, measure } = said.meaning;
+    const { at: named, isExact, measure = said.meaning.type } = said.meaning;
     const isNoSheet =
       named !== undefined && named.is !== 'all' && isExact !== true && measure === undefined;
     return isNoSheet && by === 'amounts' ? { meaning: {}, unknown: [names.join(', ')] } : said;
@@ -510,7 +712,9 @@ class ListReader {
     const titled = names.length < 2 ? -1 : names.findIndex((name) => this.isSheet(name));
     const ofSheet = titled < 0 ? null : this.reading(names, titled, own[titled] ?? {}, at, by);
     if (ofSheet?.unknown.length === 0) return ofSheet;
-    const together = this.phrase(names.join(' '), at, by);
+    // "Contributions, distributions" are two things, and no name of one.
+    const things = new Set(own.flatMap((said) => this.thingOf(said, at) ?? []));
+    const together = things.size > 1 ? null : this.phrase(names.join(' '), at, by);
     if (together !== null && (names.length === 1 || together.isRemark !== true))
       return { meaning: together, unknown: [] };
     if (names.length === 1) return { meaning: {}, unknown: [...names] };
@@ -525,6 +729,14 @@ class ListReader {
     return (
       readings.find(({ unknown }) => unknown.length === 0) ?? first ?? { meaning: {}, unknown: [] }
     );
+  }
+
+  /** The type of payment or the amount that some words were found to mean, however they call it. */
+  private thingOf(said: Meaning | null, at: At): string | null {
+    if (said?.type !== undefined) return said.type;
+    const { measure } = said ?? {};
+    if (!isAmountNamed(measure) || measure === undefined || at.is !== 'sheet') return null;
+    return this.measureOf(at.sheet, measure)?.measure ?? null;
   }
 
   /** The words of a label when the one at a place names the sheet, or none of them does. */
@@ -542,14 +754,13 @@ class ListReader {
       if (i === place) return;
       const said = this.phrase(name, at, by === 'rows' ? 'amounts' : by);
       const isOther = said?.at !== undefined && at.is !== 'absent';
-      const isSecond = said?.measure !== undefined && meaning.measure !== undefined;
+      const isSecond = (['measure', 'type', 'vehicle'] as const).some(
+        (key) => said?.[key] !== undefined && meaning[key] !== undefined,
+      );
       if (said?.isRemark === true) meaning = { ...meaning, isRemark: true };
       else if (said === null ? !isGeneral(name) && at.is !== 'absent' : isOther || isSecond)
         unknown.push(name);
-      else if (said !== null) {
-        const { at: _sheet, isExact: _exact, isAll: _all, ...rest } = said;
-        meaning = { ...meaning, ...rest };
-      }
+      else if (said !== null) meaning = { ...meaning, ...saidBy(said) };
     });
     return { meaning, unknown };
   }
@@ -561,10 +772,37 @@ class ListReader {
     this.at = at;
     this.level = level;
     this.ofSheet = said;
-    this.under = measure === undefined ? {} : { measure };
-    this.underLevel = level;
+    this.overs = measure === undefined ? [] : [{ said: { measure }, level, isOverEqual: true }];
+    this.hasFigures = false;
     this.isBegun = false;
     this.isTotalOfAll = null;
+  }
+
+  /**
+   * What a title says holds for the lines under it. So does what one as deep as itself said before
+   * it, "Contributions" over "Rows", until another says the same sort of thing.
+   */
+  private putOver(said: Said, level: number): void {
+    const keys = Object.keys(said);
+    const beside = this.overs.filter((one) => one.level === level);
+    const same = beside.findIndex((one) => keys.some((key) => key in one.said));
+    const isNested = same < 0 && keys.length > 0 && !this.hasFigures;
+    this.overs = [
+      ...this.overs.filter((one) => one.level < level),
+      ...(isNested ? beside : beside.slice(0, Math.max(same, 0))),
+      { said, level, isOverEqual: true },
+    ];
+    this.hasFigures = false;
+    this.isTotalOfAll = null;
+  }
+
+  /** A line with a figure ends what is said of deeper lines only. */
+  private endTitles(level: number): void {
+    this.overs = this.overs
+      .filter((one) => one.level < level || (one.level === level && one.isOverEqual))
+      .map((one) => ({ ...one, isOverEqual: one.level === level }));
+    if (this.above !== null && this.above.level >= level) this.above = null;
+    this.hasFigures = true;
   }
 
   /** Words without a figure: what the next lines are of, or nothing to do with a total. */
@@ -572,7 +810,7 @@ class ListReader {
     if (this.remarks !== null && level > this.remarks) return;
     const isOnFigures = isGeneral(text) || OF_FIGURES.test(text);
     if (SENTENCE.test(text) && !isOnFigures) return;
-    const names = parts.flatMap(({ words }) => (words === '' ? [] : [words]));
+    const names = namesOf(parts);
     const sides = sidesIn(parts);
     const [side = null] = sides;
     const { meaning, unknown } =
@@ -584,32 +822,31 @@ class ListReader {
     }
     if (SENTENCE.test(text)) return;
     this.remarks = null;
+    this.above = null;
     if (isOverRemarks(text) && meaning.at === undefined) {
       this.remarks = level;
       return;
     }
     const isMarked = level <= BOLD;
     if (unknown.length === 0) {
-      const { at, isExact: _exact, isAll: isOfAllThere, isRemark: isAbout, ...said } = meaning;
-      if (isAbout === true && at === undefined) return;
+      const { at } = meaning;
+      const said = saidBy(meaning);
+      if (meaning.isRemark === true && at === undefined) return;
       if (at !== undefined) this.goTo(at, level, said);
-      else if (isOfAllThere === true && level <= this.level && this.only === null)
+      else if (meaning.isAll === true && level <= this.level && this.only === null)
         this.goTo(ALL, level);
       else {
         // A heading beside the one of a sheet begins another part of the list.
         if (isMarked && level <= this.level) this.goTo(this.start(), level);
         const isPair = sides.length > 1 ? { isPair: true as const } : {};
-        this.under = { ...said, ...(side === null ? {} : { side, ...isPair }) };
-        this.underLevel = level;
-        this.isTotalOfAll = null;
+        this.putOver({ ...said, ...(side === null ? {} : { side, ...isPair }) }, level);
       }
       return;
     }
     if (isGeneral(text)) {
       if (level <= this.level) this.goTo(this.start(), level);
       // "Source   Workbook" over two columns of a list in words says which comes first.
-      this.under = side === null || sides.length < 2 ? {} : { side, isPair: true };
-      this.underLevel = level;
+      this.putOver(side === null || sides.length < 2 ? {} : { side, isPair: true }, level);
       return;
     }
     const isOver = next !== undefined && ('lines' in next || next.level > level);
@@ -626,107 +863,240 @@ class ListReader {
    * (source: 410m)". Words that nothing here knows leave the figures after them without a place;
    * behind a figure that has one they are a remark on it.
    */
-  private words({ text, level, isApart }: Line, parts: readonly Part[]): void {
+  private words(line: Line, parts: readonly Part[]): void {
+    const { text, level } = line;
     if (this.remarks !== null && level > this.remarks) return;
     this.remarks = null;
-    if (level < this.underLevel) this.under = {};
-    const found: Found[] = [];
-    // What is added up of each sheet a line names: "Row counts: Holdings 3, Values 2".
-    let lead = this.under.measure;
-    let at = this.at;
-    let over: Said = { ...this.ofSheet, ...this.under };
-    let now = over;
-    let isLost = false;
-    let label: Part[] = [];
-    for (const [i, part] of parts.entries()) {
-      // What stands in brackets behind a figure is said of that one.
-      if (part.isAside && label.length === 0 && i > 0) continue;
-      label.push(part);
-      if (part.figure === null) continue;
-      const own = label;
-      let isNew = false;
-      label = [];
-      const names = own.flatMap(({ words }) => (words === '' ? [] : [words]));
-      const before = sidesIn(own.slice(0, -1));
-      const [first] = before;
-      if (first !== undefined && (found.length === 0 || over.side !== undefined))
-        over = { ...over, side: first, ...(before.length > 1 ? { isPair: true } : {}) };
-      const behind = this.behind(parts, i);
-      const side = part.side ?? (before.length === 1 ? first : undefined) ?? behind.side ?? null;
-      if (names.length > 0) {
-        const { meaning, unknown, isMadeOf } = this.labelOf(names, part, at, lead);
-        const counts = (found.length === 0 ? meaning.measure : lead) ?? lead;
-        const isNewSheet =
-          counts === ROW_COUNT && meaning.at === undefined && this.isSheetName(unknown, level);
-        const {
-          at: called,
-          isExact: _exact,
-          isAll: isOfAllThere,
-          isRemark: isAbout,
-          ...said
-        } = meaning;
-        isLost = isAbout === true || (unknown.length > 0 && !isNewSheet);
-        if (isLost && found.length > 0) continue;
-        if (isLost) {
-          if (isAbout !== true) this.unknown(text, unknown, meaning, now, part.words);
-          return;
-        }
-        const named: At | undefined = isNewSheet
-          ? { is: 'absent', name: unknown[0] ?? '' }
-          : called;
-        const isTotal = named === undefined && isOfAll(names[0] ?? '');
-        if (isTotal && this.isOfAllSheets(at, level, isApart, isOfAllThere === true)) {
-          this.miss(text, OF_ALL_SHEETS);
-          return;
-        }
-        if (named !== undefined) {
-          at = named;
-          if (found.length === 0 && isCount(names[0] ?? '')) lead = ROW_COUNT;
-          over = {
-            ...(found.length === 0 ? over : {}),
-            ...(lead === undefined ? {} : { measure: lead }),
-          };
-          this.goToLine(at, level, said);
-        }
-        if (named !== undefined || said.measure === undefined) over = { ...over, ...said };
-        now = { ...over, ...said };
-        if (isMadeOf) continue;
-      } else if (isLost) continue;
-      else {
-        if (over.side !== undefined) now = { ...now, side: over.side };
-        const last = found.at(-1);
-        const next = last === undefined ? now : this.without(last, now, part, side);
-        if (next === null) continue;
-        isNew = last !== undefined && next !== now;
-        now = next;
-      }
-      const all = { ...now, ...behind.said };
-      const total = this.add(found, at, all, side, part.figure, isNew);
-      total.isInCell ??= part.joint === 'comma' && part.words === '';
-    }
-    this.placeAll(text, found, RANK.words);
-    this.isBegun ||= found.length > 0;
-  }
-
-  /** What stands in brackets behind a figure: whose it is, and its currency. */
-  private behind(parts: readonly Part[], at: number): { side: Side | undefined; said: Said } {
-    const asides: Part[] = [];
-    for (let i = at + 1; parts[i]?.isAside === true; i += 1) asides.push(...parts.slice(i, i + 1));
-    const currency = asides.find(({ words }) => currencyNamed(words) !== null)?.words;
-    return {
-      side: asides.find(({ side, words }) => side !== null && words === '')?.side ?? undefined,
-      said: currency === undefined ? {} : { currency },
+    this.endTitles(level);
+    const over: Said = { ...this.ofSheet, ...this.under, ...this.above?.said };
+    const words: Words = {
+      ...line,
+      at: this.at,
+      over,
+      now: over,
+      lead: over.measure,
+      found: [],
+      named: [],
+      isLost: false,
+      isOwed: false,
+      isOfSheet: false,
     };
+    const { found } = words;
+    const figures = figuresIn(parts);
+    for (const figure of figures) {
+      const [first, second] = figure.sides;
+      if (first !== undefined && (found.length === 0 || words.over.side !== undefined))
+        words.over = {
+          ...words.over,
+          side: first,
+          ...(second === undefined ? {} : { isPair: true }),
+        };
+      if (figure.names.length === 0) this.nameless(words, figure);
+      else if (!this.called(words, figure, figures)) return;
+    }
+    this.settle(words);
+    this.miss(text, ...this.placeAll(found, RANK.words));
+    this.isBegun ||= found.length > 0;
+    // A line of one thing stands over deeper ones that say more of it.
+    const [one, another] = words.named.length > 0 || words.isOfSheet ? words.named : found;
+    if (this.above !== null || one === undefined || another !== undefined) return;
+    const { side: _side, isPair: _pair, ...said } = one.said;
+    this.above = { said, level };
   }
 
-  /** The label of a figure. "Contributions: 1 row" is of how many rows an amount is made, and no total. */
+  /**
+   * A figure with words of its own. Gives back false when nothing here knows those of the first
+   * one: the line is then about something else.
+   */
+  private called(line: Words, figure: Figure, figures: readonly Figure[]): boolean {
+    const { found, text, level } = line;
+    const { names, beside, joint } = figure;
+    const isCounted = isCount(beside);
+    const { meaning, unknown, isMadeOf } = this.labelOf(names, isCounted, line);
+    const counts = (found.length === 0 ? meaning.measure : line.lead) ?? line.lead;
+    const isNewSheet =
+      counts === ROW_COUNT && meaning.at === undefined && this.isSheetName(unknown, level);
+    line.isLost = meaning.isRemark === true || (unknown.length > 0 && !isNewSheet);
+    if (line.isLost) {
+      if (found.length > 0) return true;
+      const isNone = figures.every((one) => isZero(one.figure));
+      if (meaning.isRemark !== true && !isNone) this.unknown(line, unknown, meaning, beside);
+      return false;
+    }
+    const sheet: At | undefined = isNewSheet
+      ? { is: 'absent', name: unknown[0] ?? '' }
+      : meaning.at;
+    const isTotal = sheet === undefined && isOfAll(names[0] ?? '');
+    if (isTotal && this.isOfAllSheets(line, meaning.isAll === true)) {
+      this.miss(text, OF_ALL_SHEETS);
+      return false;
+    }
+    const said = saidBy(meaning);
+    if (sheet !== undefined) this.goToSheet(line, sheet, said, names);
+    // What stands before its last name is said of the figures after it too: "2021: contributions
+    // 12m, distributions 3m".
+    if (names.length > 1)
+      line.over = {
+        ...line.over,
+        ...saidBy(this.label(names.slice(0, -1), line.at, 'amounts').meaning),
+      };
+    if (isAmountNamed(said.measure) || PARTS.some((key) => said[key] !== undefined)) {
+      line.now = { ...line.over, ...this.goesOn(line, said), ...said };
+      const isFirst =
+        found.length === 0 ? names.length === 1 : found.some((one) => isOfRows(one.said));
+      line.named.push({
+        said: withoutCount(line.now),
+        joint,
+        isHead: line.named.length === 0 && (isFirst || beside === '' || isCounted),
+        hasAmount: false,
+        hasCount: isMadeOf,
+        behind: [],
+      });
+      line.isOwed = isMadeOf;
+      if (!isMadeOf) this.figure(line, figure);
+      return true;
+    }
+    const last = line.named.at(-1);
+    const of = { ...line.over, ...last?.said };
+    // "Rows: contributions 1, distributions 2, total 3": a total is of what is added up there.
+    const isTotalOf = of.measure !== undefined && isAll(said.measure ?? '');
+    line.now = { ...of, ...said, ...(isTotalOf ? { measure: of.measure } : {}) };
+    const isBeyond = last !== undefined && isBehind(last, line.now, figure);
+    // How many rows an amount is made of is no count of the sheet: "Value: 24m (2 rows)".
+    if (isMadeOf || (isOfRows(said) && !isBeyond && isAmountNamed(of.measure))) {
+      line.now = isMadeOf ? line.now : of;
+      line.isOwed = last === undefined ? found.every((one) => isOfRows(one.said)) : !last.hasAmount;
+      if (last !== undefined) last.hasCount = true;
+    } else this.figure(line, figure, { isNew: isBeyond, isBehind: isBeyond });
+    return true;
+  }
+
+  /**
+   * A figure without words of its own: the other side of the total before it, the amount behind a
+   * count, or the same in another currency. When nothing says it, the total before it is unclear
+   * too.
+   */
+  private nameless(line: Words, figure: Figure): void {
+    if (line.isLost) return;
+    const { side } = line.over;
+    if (side !== undefined) line.now = { ...line.now, side };
+    const before = line.found.at(-1);
+    const { joint } = figure;
+    const isAfterRows = before !== undefined && isOfRows(before.said);
+    const isPair =
+      figure.side !== null ||
+      joint === 'pair' ||
+      (joint === 'dash' && !isAfterRows) ||
+      (joint === 'comma' && before?.isInCell === true) ||
+      line.now.isPair === true;
+    if (before === undefined || line.isOwed || isPair) {
+      line.isOwed = false;
+      this.figure(line, figure);
+      return;
+    }
+    if (isAfterRows) {
+      line.now = { ...line.now, measure: AMOUNT };
+      this.figure(line, figure, {
+        isNew: true,
+        isBehind: line.named.at(-1)?.hasAmount === true,
+      });
+      return;
+    }
+    const currency = numberParts(figure.figure)?.currency ?? null;
+    if (currency === null || currency === before.said.currency) before.why = TWO_FIGURES;
+    else {
+      line.now = { ...line.now, currency };
+      this.figure(line, figure, { isNew: true });
+    }
+  }
+
+  /** Keeps a figure with what is said of it, and with what the line named last. */
+  private figure(
+    { at, now, found, named }: Words,
+    { figure, side, joint, isInCell, currency }: Figure,
+    { isNew = false, isBehind = false } = {},
+  ): void {
+    const said = currency === null ? now : { ...now, currency };
+    const total = this.add(found, at, said, side, figure, isNew);
+    total.isInCell ??= isInCell;
+    const last = named.at(-1);
+    if (last === undefined) return;
+    if (isBehind) last.behind.push({ total, joint, currency });
+    else if (last.behind.every((one) => one.total !== total)) {
+      if (isOfRows(now)) last.hasCount = true;
+      else last.hasAmount = true;
+    }
+  }
+
+  /** What a year or a currency alone takes over from the one before: "Contributions 2021: 12m, 2024: 5m". */
+  private goesOn({ named, found }: Words, said: Said): Said {
+    const before = named.at(-1)?.said;
+    if (before === undefined || said.measure !== undefined || said.type !== undefined) return {};
+    const paid = { ...found.at(-1)?.said, ...before };
+    const isAnother = (['currency', 'day', 'vehicle'] as const).some(
+      (key) => said[key] !== undefined && paid[key] !== undefined,
+    );
+    return isAnother ? before : {};
+  }
+
+  /**
+   * Whose a count or a total is that stands behind an amount and does not say it. "Contributions:
+   * 12m, 1 row" counts the payments of that type, "contributions 12m, distributions 3m, 3 rows" all
+   * of them, and of "Cash flows: contributions 12m, 3 rows" nobody knows.
+   */
+  private settle({ named, over }: Words): void {
+    const others = named.slice(0, -1);
+    const isCounted = (one: Named): boolean =>
+      one.hasCount || one.behind.some(({ total }) => isOfRows(total.said));
+    named.forEach((one, i) => {
+      const isLast = i === others.length;
+      const isAlone = others.length === 0;
+      const isAmount = isAmountNamed(one.said.measure);
+      for (const { total, joint, currency } of one.behind) {
+        const isRows = isOfRows(total.said);
+        const isFirst = isRows && !one.hasCount;
+        // Between two names, or closer to its own than that is to the one before: "a 12m; b 3m, 2 rows".
+        const isBeside = !isLast || (!isAlone && joint !== null && one.joint === null);
+        if (isFirst && (isBeside || (isAlone ? one.isHead : others.every(isCounted)))) {
+          if (isAmount) total.why = null;
+        } else if (
+          isLast &&
+          (isAlone ? isFirst && isAmount : !isFirst || !others.some(isCounted))
+        ) {
+          total.said = ofAll(named, isRows, (isRows ? over.currency : currency) ?? '');
+          // The rows of one amount in two currencies.
+          if (isRows && !isAlone && isAmount && isOfOneAmount(named)) total.why = null;
+        } else total.why ??= isRows ? WHICH_ROWS : TWO_FIGURES;
+      }
+    });
+  }
+
+  /** A line names a sheet, or another one. */
+  private goToSheet(line: Words, sheet: At, said: Said, names: readonly string[]): void {
+    this.settle(line);
+    line.named = [];
+    line.at = sheet;
+    const isFirst = line.found.length === 0;
+    if (isFirst && names.length > 1)
+      line.lead = this.phrase(names[0] ?? '', sheet, 'amounts')?.measure ?? line.lead;
+    line.over = {
+      ...(isFirst ? line.over : {}),
+      ...(line.lead === undefined ? {} : { measure: line.lead }),
+    };
+    line.isOfSheet = true;
+    this.goToLine(sheet, line.level, said);
+  }
+
+  /**
+   * What the words before a figure say. "Paid in: 1 row" says of how many rows an amount is made,
+   * and is no total.
+   */
   private labelOf(
     names: readonly string[],
-    { words }: Part,
-    at: At,
-    lead: string | undefined,
+    isCounted: boolean,
+    { at, lead }: Words,
   ): Label & { isMadeOf: boolean } {
-    if (names.length > 1 && isCount(words)) {
+    if (names.length > 1 && isCounted) {
       const of = this.label(names.slice(0, -1), at, 'amounts');
       const { measure = ROW_COUNT } = of.meaning;
       if (of.unknown.length === 0 && measure !== ROW_COUNT) return { ...of, isMadeOf: true };
@@ -735,34 +1105,19 @@ class ListReader {
   }
 
   /**
-   * What a figure without words of its own is: the other side of the total before it, the same in
-   * another currency, or the amount behind a count. Null when nothing says it, and the total
-   * before it is then unclear too.
+   * A line names a sheet of its own: the lines after it that name none are of that one too, and in
+   * its currency. A year or a type is said of that line alone.
    */
-  private without(last: Found, now: Said, part: Part, side: Side | null): Said | null {
-    const isOfRows = last.said.measure === ROW_COUNT;
-    const isPair =
-      part.joint === 'pair' ||
-      (part.joint === 'dash' && !isOfRows) ||
-      (part.joint === 'comma' && last.isInCell === true);
-    if (side !== null || isPair || now.isPair === true) return now;
-    if (isOfRows) return { ...now, measure: AMOUNT };
-    const currency = numberParts(part.figure ?? '')?.currency ?? null;
-    if (currency !== null && currency !== last.said.currency) return { ...now, currency };
-    last.isUnclear = true;
-    return null;
-  }
-
-  /** A line names a sheet of its own: the lines after it that name none are of that one too. */
-  private goToLine(at: At, level: number, { measure: _measure, ...said }: Said): void {
-    const { under, underLevel } = this;
-    this.goTo(at, level, said);
-    this.under = under;
-    this.underLevel = underLevel;
+  private goToLine(at: At, level: number, said: Said): void {
+    const { overs } = this;
+    const { measure: _measure, type: _type, day: _day, vehicle: _vehicle, ...ofSheet } = said;
+    this.goTo(at, level, ofSheet);
+    this.overs = overs;
+    this.hasFigures = true;
   }
 
   /** Whether a line of a total is of all sheets, and not of the one it stands under. */
-  private isOfAllSheets(at: At, level: number, isApart: boolean, isAlone: boolean): boolean {
+  private isOfAllSheets({ at, level, isApart }: Words, isAlone: boolean): boolean {
     if (this.only !== null) return false;
     if (at.is === 'unsaid') return true;
     // "Total" in a list of sheets, beside their names.
@@ -782,22 +1137,16 @@ class ListReader {
   }
 
   /** A line whose first figure is of something nothing here knows. */
-  private unknown(
-    text: string,
-    unknown: readonly string[],
-    meaning: Meaning,
-    under: Said,
-    beside: string,
-  ): void {
+  private unknown(line: Words, unknown: readonly string[], meaning: Meaning, beside: string): void {
     const [name = '', another] = unknown;
-    const at = meaning.at ?? this.at;
+    const at = meaning.at ?? line.at;
     // Words beside the figure itself, or a whole sentence before it, explain something.
     if (another !== undefined || name === beside || isSentence(name) || isRemark(name)) return;
     if (at.is === 'absent') return;
-    const measure = meaning.measure ?? under.measure;
-    if (at.is !== 'sheet') this.miss(text, NO_SHEET);
-    else if (measure !== undefined) this.miss(text, ofPart(name));
-    else this.miss(text, `The sheet "${at.sheet.name}" has no amounts called "${name}".`);
+    const { measure, type } = { ...line.over, ...meaning };
+    if (at.is !== 'sheet') this.miss(line.text, NO_SHEET);
+    else if (measure !== undefined || type !== undefined) this.miss(line.text, ofPart(name));
+    else this.miss(line.text, `The sheet "${at.sheet.name}" has no amounts called "${name}".`);
   }
 
   /** One more figure of a line: the other side of a total it has already, or one of its own. */
@@ -809,10 +1158,11 @@ class ListReader {
     figure: string,
     isNew = false,
   ): Found {
-    const isOfRows = said.measure === ROW_COUNT;
     const { scale } = this;
     const currency =
-      numberParts(figure)?.currency ?? said.currency ?? (isOfRows ? undefined : scale.currency);
+      numberParts(figure)?.currency ??
+      said.currency ??
+      (isOfRows(said) ? undefined : scale.currency);
     const isSame = ({ at: sheet, said: own }: Found): boolean =>
       sheet === at &&
       headingKey(own.measure ?? '') === headingKey(said.measure ?? '') &&
@@ -835,7 +1185,7 @@ class ListReader {
       both[whose] = '';
     }
     if (both[whose] === '') {
-      both[whose] = isOfRows ? figure : scaled(figure, said.unit ?? scale.unit);
+      both[whose] = isOfRows(said) ? figure : scaled(figure, said.unit ?? scale.unit);
       total.assumed = side === null ? whose : null;
     }
     return total;
@@ -844,13 +1194,13 @@ class ListReader {
   /* ---- Tables ---- */
 
   private table({ lines }: Table): void {
+    this.above = null;
+    this.hasFigures = true;
     const isRuled = lines.some(({ isHead }) => isHead);
-    const hasFigure = (cells: readonly string[]): boolean =>
-      cells.some((cell) => figuresOf(cell).length > 0);
-    const first = lines.findIndex(({ cells }) => hasFigure(cells));
+    const first = lines.findIndex(({ cells }) => cells.some(hasFigure));
     const isHead = ({ cells, isHead: ruled }: Table['lines'][number], i: number): boolean => {
       if (isRuled) return ruled;
-      if (hasFigure(cells)) return false;
+      if (cells.some(hasFigure)) return false;
       const isOver = cells.filter(isHeading).length;
       // Without a rule the line over the first figures is one, unless it is a line of the list.
       if (i === first - 1)
@@ -879,7 +1229,7 @@ class ListReader {
   /** Lines of cells under their headings. */
   private columns(heads: readonly string[], lines: readonly string[][]): void {
     const cellsOf = (i: number): string[] => lines.flatMap((cells) => cells[i] ?? []);
-    const holds = heads.map((_head, i) => cellsOf(i).some((cell) => figuresOf(cell).length > 0));
+    const holds = heads.map((_head, i) => cellsOf(i).some(hasFigure));
     const named = heads.map(roleNamed);
     const isFigures = heads.map(
       (head, i) =>
@@ -909,8 +1259,18 @@ class ListReader {
       return i < end && this.roleOf(cellsOf(i), head, at) === 'measure' ? 'measure' : 'nothing';
     });
     if (this.remarks !== null && !this.hasBothSides(heads, lines, roles)) return;
+    // A count before what is added up is of the sheet. One before the types or the years is, too,
+    // where not each of them has one.
+    const isEarly = roles.map((role, i) => {
+      if (role !== 'figures' || !isCount(sidesOf(heads[i] ?? '').rest)) return false;
+      const after = roles.slice(i + 1);
+      const isOnce = lines.some(
+        (cells) => isGap(cells[i] ?? '') && cells.slice(i + 1).some(hasFigure),
+      );
+      return after.includes('measure') || (isOnce && after.some((one) => NARROWS.has(one)));
+    });
     this.unknownColumns.clear();
-    for (const cells of lines) at = this.line(cells, heads, roles, at, over);
+    for (const cells of lines) at = this.line(cells, heads, roles, at, { over, isEarly });
     for (const head of this.unknownColumns) this.miss(head, NO_MEANING);
   }
 
@@ -952,7 +1312,7 @@ class ListReader {
     if (own.length === 0) return 'nothing';
     const said = own.map((cell) => {
       const { sides, rest } = sidesOf(cell);
-      const names = partsOf(cell).flatMap(({ words }) => (words === '' ? [] : [words]));
+      const names = namesIn(cell);
       return {
         isSide: sides.length > 0 && rest === '',
         sheet: this.sheetBy(this.peeled(cell).words),
@@ -965,8 +1325,10 @@ class ListReader {
     const sides = count(({ isSide }) => isSide);
     if (sides + count(({ meaning }) => meaning.isRemark === true) === own.length)
       return sides > 0 ? 'side' : 'nothing';
-    const measures = count(({ meaning }) => meaning.measure !== undefined);
+    const types = count(({ meaning }) => meaning.type !== undefined);
+    const measures = count(({ meaning }) => (meaning.measure ?? meaning.type) !== undefined);
     if (count(({ sheet }) => sheet?.isExact === true) > measures) return 'sheet';
+    if (types === own.length && !isEach('measure')) return 'type';
     if (measures > 0) return 'measure';
     if (isEach('currency')) return 'currency';
     if (isEach('day')) return 'date';
@@ -982,7 +1344,7 @@ class ListReader {
     heads: readonly string[],
     roles: readonly Role[],
     from: At,
-    sheetsOver: readonly (At | null)[] = [],
+    { over: sheetsOver, isEarly }: Partial<ColumnsSaid> = {},
   ): At {
     const held = cells.flatMap((cell, i) => (cell === '' ? [] : [i]));
     const [only = 0, another] = held;
@@ -995,9 +1357,6 @@ class ListReader {
       this.miss(text, OF_ALL_SHEETS);
       return whole.at;
     }
-    const measured = roles.indexOf('measure');
-    const isOfSheet = (i: number): boolean => i < measured && isCount(sidesOf(heads[i] ?? '').rest);
-    const areRowsOfSheet = roles.some((role, i) => role === 'figures' && isOfSheet(i));
     const found: Found[] = [];
     const whys = new Set<string>();
     let isInWords = false;
@@ -1009,18 +1368,24 @@ class ListReader {
         isInWords = true;
         return;
       }
-      const above = sheetsOver[i] ?? null;
+      const above = sheetsOver?.[i] ?? null;
       if (above?.is === 'all') return;
-      const words = above === null ? whole : this.wordsOf(cells, roles, above);
+      const isBefore = isEarly?.[i] === true;
+      const words =
+        above === null && !isBefore
+          ? whole
+          : this.wordsOf(isBefore ? cells.slice(0, i) : cells, roles, above ?? from);
       const heading = heads[i] ?? '';
       const { sides, rest } = sidesOf(heading);
       const over =
         above === null
-          ? this.overFigures(rest, words, sides.length > 0, areRowsOfSheet)
+          ? this.overFigures(rest, words, sides.length > 0)
           : { at: words.at, said: words.said };
       if (over === NO_MEANING) this.unknownColumns.add(heading);
-      else if (words.unknown !== null) whys.add(words.unknown);
-      else if (typeof over === 'string') whys.add(over);
+      else if (words.unknown !== null) {
+        // None there and nothing here agree, and need no word.
+        if (!figures.every(({ given }) => isZero(given))) whys.add(words.unknown);
+      } else if (typeof over === 'string') whys.add(over);
       else if (over !== null)
         figures.forEach(({ side, given, isCount: isOfRows, currency }, j) => {
           const isRows = isOfRows && over.said.measure === undefined;
@@ -1037,17 +1402,16 @@ class ListReader {
           );
         });
     });
-    this.placeAll(text, found, RANK.table);
+    for (const why of this.placeAll(found, RANK.table)) whys.add(why);
     const isOfNothing = found.length === 0 && isInWords && whole.said.measure !== undefined;
     if (isOfNothing && whole.at.is === 'sheet') whys.add(NO_FIGURE);
-    for (const why of whys) this.miss(text, why);
+    this.miss(text, ...whys);
     return whole.at;
   }
 
   /** A name alone in a line of a table stands over the lines under it. */
   private nameAlone(cell: string, isFirst: boolean, at: At): At {
-    const names = partsOf(cell).flatMap(({ words }) => (words === '' ? [] : [words]));
-    const { meaning, unknown } = this.label(names, at, 'title');
+    const { meaning, unknown } = this.label(namesIn(cell), at, 'title');
     if (unknown.length === 0) return meaning.at ?? at;
     return isFirst ? { is: 'absent', name: cell } : at;
   }
@@ -1062,30 +1426,22 @@ class ListReader {
       const cell = cells[i] ?? '';
       if (role === 'figures' || role === 'nothing' || isGap(cell)) return;
       if (role === 'sheet') {
-        const {
-          at: sheet,
-          isExact: _exact,
-          isAll: _all,
-          isRemark: _remark,
-          ...own
-        } = this.sheetOf(cell);
-        at = sheet ?? at;
-        said = { ...this.under, ...own };
+        const sheet = this.sheetOf(cell);
+        at = sheet.at ?? at;
+        said = { ...this.under, ...saidBy(sheet) };
       } else if (role === 'measure' || role === 'side') {
         const { sides, rest } = sidesOf(cell);
         const [side] = sides;
         if (side !== undefined) said = { ...said, side };
         if (rest === '') return;
-        const names = partsOf(cell).flatMap(({ words }) => (words === '' ? [] : [words]));
-        const { meaning, unknown: rests } = this.label(names, at, 'amounts');
-        const { at: sheet, isExact: _exact, isAll: _all, isRemark: isAbout, ...own } = meaning;
-        isSkipped ||= isAbout === true;
-        at = sheet ?? at;
-        said = { ...said, ...own };
+        const { meaning, unknown: rests } = this.label(namesIn(cell), at, 'amounts');
+        isSkipped ||= meaning.isRemark === true;
+        at = meaning.at ?? at;
+        said = { ...said, ...saidBy(meaning) };
         const [name] = rests;
         if (name !== undefined)
           unknown =
-            own.measure === undefined && at.is === 'sheet'
+            (meaning.measure ?? meaning.type) === undefined && at.is === 'sheet'
               ? `The sheet "${at.sheet.name}" has no amounts called "${cell}".`
               : ofPart(name);
       } else if (isWhole(cell)) return;
@@ -1093,8 +1449,11 @@ class ListReader {
       else if (role === 'date')
         said = { ...said, day: dayOf(cell) ?? { text: cell, day: null, isYear: false } };
       else if (role === 'vehicle') said = { ...said, vehicle: this.vehicleBy(cell) ?? cell };
-      else if (role === 'type') said = { ...said, type: cell };
-      else unknown = ofPart(cell);
+      else if (role === 'type') {
+        const { meaning, unknown: rests } = this.label(namesIn(cell), at, 'amounts');
+        const isKnown = rests.length === 0 && meaning.type !== undefined;
+        said = { ...said, ...(isKnown ? saidBy(meaning) : { type: cell }) };
+      } else unknown = ofPart(cell);
     });
     // Whatever is said of a sheet that is not here: its figures are of that one.
     if (at.is === 'absent') unknown = null;
@@ -1104,7 +1463,7 @@ class ListReader {
 
   /** The sheet a cell names, whether or not the file has it. */
   private sheetOf(cell: string): Meaning {
-    const names = partsOf(cell).flatMap(({ words }) => (words === '' ? [] : [words]));
+    const names = namesIn(cell);
     const { meaning, unknown } = this.label(names.length === 0 ? [cell] : names, UNSAID, 'title');
     if (unknown.length === 0 && meaning.at !== undefined) return meaning;
     return { at: isAll(cell) ? ALL : { is: 'absent', name: cell } };
@@ -1118,7 +1477,6 @@ class ListReader {
     heading: string,
     { at, said }: LineSaid,
     isBySide: boolean,
-    areRowsOfSheet: boolean,
   ): { at: At; said: Said } | string | null {
     const { words, currency, ...beside } = this.peeled(heading);
     const isOwn = said.measure !== undefined;
@@ -1131,9 +1489,8 @@ class ListReader {
     if (words === '' || at.is === 'absent' || (isOwn && isOfFigures(words) && !isCount(words)))
       return plain;
     if (!isOwn && ANY_AMOUNT.test(words)) return { at, said: { ...plain.said, measure: AMOUNT } };
-    const names = partsOf(heading).flatMap((part) => (part.words === '' ? [] : [part.words]));
-    const { meaning, unknown } = this.label(names, at, 'amounts');
-    const { at: sheet, isExact: _exact, isAll: _all, isRemark: _remark, ...own } = meaning;
+    const { meaning, unknown } = this.label(namesIn(heading), at, 'amounts');
+    const own = saidBy(meaning);
     if (unknown.length > 0) {
       if (isOfFigures(words)) return plain;
       if (isOwn) return NO_MEANING;
@@ -1141,23 +1498,9 @@ class ListReader {
         ? `The sheet "${at.sheet.name}" has no amounts called "${heading}".`
         : NO_SHEET;
     }
-    if (own.measure === ROW_COUNT && isOwn) {
-      // The rows with an amount are not the rows of the sheet, unless they stand before what is added up.
-      const { day, vehicle, side } = said;
-      return areRowsOfSheet
-        ? {
-            at,
-            said: {
-              measure: ROW_COUNT,
-              ...(day === undefined ? {} : { day }),
-              ...(vehicle === undefined ? {} : { vehicle }),
-              ...(side === undefined ? {} : { side }),
-            },
-          }
-        : null;
-    }
-    if (own.measure !== undefined && isOwn) return NO_MEANING;
-    return { at: sheet ?? at, said: { ...said, ...own } };
+    // The rows with an amount are not the rows of the sheet.
+    if (own.measure !== undefined && isOwn) return isOfRows(own) ? null : NO_MEANING;
+    return { at: meaning.at ?? at, said: { ...said, ...own } };
   }
 
   /**
@@ -1167,8 +1510,8 @@ class ListReader {
    */
   private bareLine(cells: readonly string[]): void {
     const isYear = (i: number): boolean =>
-      /^(?:19|20)\d\d$/.test(cells[i] ?? '') && figuresOf(cells[i + 2] ?? '').length > 0;
-    const begin = cells.findIndex((cell, i) => figuresOf(cell).length > 0 && !isYear(i));
+      /^(?:19|20)\d\d$/.test(cells[i] ?? '') && hasFigure(cells[i + 2] ?? '');
+    const begin = cells.findIndex((cell, i) => hasFigure(cell) && !isYear(i));
     if (begin < 0) {
       const [name = '', another] = cells.filter((cell) => cell !== '');
       if (another === undefined) this.at = this.nameAlone(name, cells[0] === name, this.at);
@@ -1203,12 +1546,13 @@ class ListReader {
 
   /* ---- Its place ---- */
 
-  /** Puts the totals of a line in their places, or says why they have none. */
-  private placeAll(line: string, found: readonly Found[], rank: Record<Side, number>): void {
-    const whys = new Set(
-      found.flatMap((total) => (total.isUnclear ? TWO_FIGURES : (this.place(total, rank) ?? []))),
+  /** Puts the totals of a line in their places. Gives back why some have none, each reason once. */
+  private placeAll(found: readonly Found[], rank: Record<Side, number>): Set<string> {
+    return new Set(
+      found.flatMap(
+        (total) => (total.why === undefined ? this.place(total, rank) : total.why) ?? [],
+      ),
     );
-    for (const why of whys) this.miss(line, why);
   }
 
   /** Puts a total in its place. Gives back why it has none. */
@@ -1216,7 +1560,8 @@ class ListReader {
     if (at.is === 'unsaid') return NO_SHEET;
     if (at.is === 'all') return OF_ALL_SHEETS;
     if (at.is === 'absent') {
-      this.elsewhere.add(at.name);
+      // None there and nothing here agree, and need no word.
+      if (!isNothing(given)) this.elsewhere.add(at.name);
       return null;
     }
     const side = given.source === '' ? 'workbook' : 'source';
@@ -1242,57 +1587,58 @@ class ListReader {
     isOfTable: boolean,
   ): TotalPlace | string | null {
     const own = this.totals.get(sheet.name);
-    if (own === undefined) return `Nothing is read from the sheet "${sheet.name}".`;
-    const { whole: lines } = own;
-    const { type = '', currency = '' } = said;
-    // "Contributions" in a table by type and year: what is added up of a payment is its amount.
-    const measure = said.measure ?? (type === '' ? '' : AMOUNT);
+    const lines = own?.whole ?? [];
+    const { currency = '' } = said;
+    // "Contributions" is the amount of those payments, and a figure in a currency is one too.
+    const isPaid = Object.values(given).some(
+      (one) => (numberParts(one)?.currency ?? null) !== null,
+    );
+    const measure = said.measure ?? (said.type === undefined && !isPaid ? '' : AMOUNT);
     if (measure === '') return NO_MEASURE;
     const part = this.partOf(sheet, said);
     if (typeof part === 'string') return part;
+    const type = said.type === undefined ? null : this.typeBy({ is: 'sheet', sheet }, said.type);
+    // Payments that are all of one type are the whole sheet.
+    const isOfType = said.type !== undefined && (type === null || type !== own?.type);
+    if (isOfType) {
+      const isHere = type !== null && lines.some(({ place }) => place.type === type);
+      if (!isHere && isNothing(given)) return null;
+      if (type === null) return `The sheet "${sheet.name}" has nothing of the type "${said.type}".`;
+    }
+    const ofType = isOfType && type !== null ? { type } : {};
     if (measure === ROW_COUNT) {
       const currencies = new Set(lines.flatMap(({ place }) => place.currency ?? []));
-      // How many rows are in one currency, or of one type, is no line here.
-      if (type !== '') return ofPart(type);
-      if (currency !== '' && said.unit === undefined && currencies.size > 1)
-        return ofPart(currency);
-      return { sheet: sheet.name, measure, ...part };
+      // "USD" beside a count may say what the amounts are in, so it is not known to be of some rows.
+      return currency !== '' && said.unit === undefined && currencies.size > 1
+        ? `The rows in ${currency} are not counted by themselves here.`
+        : { sheet: sheet.name, measure, ...ofType, ...part };
     }
     const [amount, another] = new Set(
       lines.flatMap(({ place }) => (place.measure === ROW_COUNT ? [] : [place.measure])),
     );
     const isAny = ANY_AMOUNT.test(measure);
-    const isOnly = isAny && amount !== undefined && another === undefined;
     const found =
-      this.measureOf(sheet, measure, type) ??
-      (isOnly ? { measure: amount, called: measure } : null);
-    if (found === null && isAny) return NO_MEASURE;
-    const isNothing = Object.values(given).every((one) => (readTotal(one)?.value ?? '0') === '0');
-    if (found === null || (type !== '' && found.type === undefined)) {
-      if (isNothing && this.amountIn({ is: 'absent', name: kindName(sheet) }, measure) !== null)
-        return null;
-      const what = found === null ? `called "${measure}"` : `of the type "${type}"`;
-      return `The sheet "${sheet.name}" has no amounts ${what}.`;
+      this.measureOf(sheet, measure)?.measure ??
+      (isAny && another === undefined ? (amount ?? null) : null);
+    if (found === null) {
+      if (isAny) return NO_MEASURE;
+      return isNothing(given) && this.isOfKind(sheet, measure)
+        ? null
+        : `The sheet "${sheet.name}" has no amounts called "${measure}".`;
     }
-    // Payments that are all of one type are the whole sheet, and none of another type say nothing.
-    const { called: _called, ...what } = found;
-    if (what.type === own.type) delete what.type;
-    if (isNothing && !lines.some(({ place }) => place.type === what.type)) return null;
     // What a table gave comes again only in words that explain it.
     const isExplained = [...this.given.values()].some(
       ({ total, rank }) =>
         rank >= RANK.table.workbook &&
         total.sheet === sheet.name &&
-        total.measure === what.measure &&
+        total.measure === found &&
         total.date === part.date &&
         total.vehicle === part.vehicle,
     );
     if (isExplained && !isOfTable) return null;
     const known = [
       ...new Set(
-        lines.flatMap(({ place }) =>
-          place.measure === what.measure ? (place.currency ?? []) : [],
-        ),
+        lines.flatMap(({ place }) => (place.measure === found ? (place.currency ?? []) : [])),
       ),
     ];
     const paid = this.currencyOf([currency, given.source, given.workbook], known);
@@ -1300,7 +1646,12 @@ class ListReader {
       const which = listed(known.map((code) => (code === '' ? 'no currency' : code)));
       return `"${measure}" is in ${which} here, and the line does not say which.`;
     }
-    return { sheet: sheet.name, ...what, currency: paid, ...part };
+    return { sheet: sheet.name, measure: found, ...ofType, currency: paid, ...part };
+  }
+
+  /** Whether a sheet of its kind can have an amount, also one that this file has none of. */
+  private isOfKind(sheet: BookSheet, measure: string): boolean {
+    return this.amountIn({ is: 'absent', name: kindName(sheet) }, measure) !== null;
   }
 
   /** The day and the vehicle a total is of, where that is not all of the sheet, or why it has no place. */
@@ -1341,40 +1692,38 @@ class ListReader {
     return another === undefined ? (only ?? null) : null;
   }
 
-  /**
-   * The amount of a sheet that some words name, with the type of the payments where they name that,
-   * and the words that are its name.
-   */
-  private measureOf(
-    sheet: BookSheet,
-    text: string,
-    ofType = '',
-  ): (Pick<BookTotalGiven, 'measure' | 'type'> & { called: string }) | null {
-    const { name, kind, columns } = sheet;
+  /** The amount of a sheet that some words name, and the words among them that are its name. */
+  private measureOf(sheet: BookSheet, text: string): { measure: string; called: string } | null {
+    const { name, kind } = sheet;
     if (kind === null) return null;
     const lines = this.totals.get(name)?.whole ?? [];
-    const types = this.typesOf(sheet);
-    const keyOfAll = ({ core, flags }: Heading): string => [core, ...flags].join('|');
-    const own = columns.flatMap(({ field, heading }) =>
-      isAmountOf(kind, field) ? [{ field, key: keyOfAll(readHeading(heading)) }] : [],
-    );
     for (const called of sumsIn(text)) {
-      const heading = readHeading(called);
-      const [column] = own.filter(({ key }) => heading.core !== '' && key === keyOfAll(heading));
-      // One of several columns that are added up here is a part of the amount.
-      if (column !== undefined && own.filter(({ field }) => field === column.field).length > 1)
-        return null;
+      const column = columnCalled(sheet, called);
+      if (column?.isPart === true) return null;
       const named = amountsCalled(kind, called);
-      if (column === undefined && named === null) continue;
-      const measures = [...(column === undefined ? [] : [column.field]), ...(named ?? [])];
-      const measure = measures.find((key) => lines.some(({ place }) => place.measure === key));
-      const type = typeCalled(types, [ofType, ...measures]);
-      if (measure === undefined && type === null) break;
-      return { measure: measure ?? 'amount', ...(type === null ? {} : { type }), called };
+      if (column === null && named === null) continue;
+      const measure = [...(column === null ? [] : [column.field]), ...(named ?? [])].find((key) =>
+        lines.some(({ place }) => place.measure === key),
+      );
+      return measure === undefined ? null : { measure, called };
     }
-    const called = formsOf(text).find((form) => typeCalled(types, [form]) !== null);
-    const type = called === undefined ? null : typeCalled(types, [called]);
-    return called === undefined || type === null ? null : { measure: 'amount', type, called };
+    return null;
+  }
+
+  /** The type of payment that some words name in a sheet that is added up by type, or null. */
+  private typeBy(at: At, text: string): string | null {
+    if (at.is !== 'sheet' || at.sheet.kind === null) return null;
+    const { kind } = at.sheet;
+    const types = this.typesOf(at.sheet);
+    const forms = types.length === 0 ? [] : sumsIn(text);
+    if (forms.some((form) => columnCalled(at.sheet, form)?.isPart === true)) return null;
+    return (
+      this.typeCalled(types, forms) ??
+      this.typeCalled(
+        types,
+        forms.flatMap((form) => amountsCalled(kind, form) ?? []),
+      )
+    );
   }
 
   /** What the payments of a sheet can be: the types it has, and the others there are. */
@@ -1388,21 +1737,34 @@ class ListReader {
       ...(by?.domain === undefined ? [] : codesOf(by.domain)),
     ];
   }
-}
 
-/** The type among some that a word or a field stands for: "contributions" is one. */
-function typeCalled(types: readonly string[], words: readonly string[]): string | null {
-  const keys = words.map(headingKey).filter((key) => key !== '');
-  return types.find((type) => keys.includes(headingKey(type.split('.').at(-1) ?? ''))) ?? null;
+  /** The type among some that a word or a field stands for, by its code or its name on record. */
+  private typeCalled(types: readonly string[], words: readonly string[]): string | null {
+    const keys = words.map(headingKey).filter((key) => key !== '');
+    const names = (type: string): string[] => [type.split('.').at(-1) ?? '', this.typeName(type)];
+    return (
+      types.find(
+        (type) =>
+          words.includes(type) || names(type).some((name) => keys.includes(headingKey(name))),
+      ) ?? null
+    );
+  }
 }
 
 /** What a sheet of its kind is called in the entry workbook. */
 const kindName = ({ kind }: BookSheet): string =>
   kind === null ? '' : BOOK_KIND_SPECS[kind].plural;
 
-/** Reads a pasted list of totals against the totals of a file, line by line. */
-export function readTotalsList(text: string, totals: ControlTotals): TotalsList {
-  const list = new ListReader(totals).read(text);
+/**
+ * Reads a pasted list of totals against the totals of a file, line by line. A type of payment is
+ * known by its code ("contribution") and by its name on record, where that is given.
+ */
+export function readTotalsList(
+  text: string,
+  totals: ControlTotals,
+  typeName: (type: string) => string = (type) => type,
+): TotalsList {
+  const list = new ListReader(totals, typeName).read(text);
   const [name, another] = list.elsewhere;
   // A list of one sheet, for a file with one sheet, is of that one, whatever it calls it.
   const isOfIt =
@@ -1412,5 +1774,5 @@ export function readTotalsList(text: string, totals: ControlTotals): TotalsList 
     totals.of().length === 1 &&
     kindOfWholeName(name) === null &&
     !ENTRY_NAMES.has(normalizeName(name));
-  return isOfIt ? new ListReader(totals, normalizeName(name)).read(text) : list;
+  return isOfIt ? new ListReader(totals, typeName, normalizeName(name)).read(text) : list;
 }

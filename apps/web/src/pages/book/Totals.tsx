@@ -5,6 +5,7 @@ import type { BookSheet } from '@pb/contracts';
 import { placeOfTotal, readTotal, readTotalsList, ROW_COUNT, totalKey } from '@pb/validation';
 import type { TotalLine, TotalPart, TotalsList } from '@pb/validation';
 import { Badge, Card, Notice, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { labelOf } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { count, paymentsText } from './book.js';
 import { LongList } from './LeftOut.js';
@@ -668,7 +669,7 @@ export function TotalsSection({
               paste.current?.focus();
             }}
             onRead={(text) => {
-              const read = readTotalsList(text, control);
+              const read = readTotalsList(text, control, labelOf);
               setList(read);
               if (read.given.length === 0) return;
               setPasting(false);

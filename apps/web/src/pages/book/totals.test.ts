@@ -185,6 +185,15 @@ describe('the lines of a file', () => {
       '  Rows: 2',
       '  Amount: 10.00',
     ]);
+    // A count that was given for one type has a line then, named apart from the amount of it.
+    const two = fileOf([
+      sheetNamed('Cash flows', 'cash_flow'),
+      [call, flow('flow_type.distribution', '3.00')],
+    ]);
+    const counted = { sheet: 'Cash flows', measure: 'rows', type: 'flow_type.contribution' };
+    expect(said(views(two, 'whole', [{ ...counted, given: '1' }])).at(-1)).toBe(
+      '  Contribution, rows: 1',
+    );
   });
 
   it('parts the sheets by date and by vehicle, and offers only what tells anything apart', () => {
@@ -414,6 +423,33 @@ describe('a total held against its line', () => {
     );
   });
 
+  it('says that the sheet has nothing of a day, a vehicle or a currency', () => {
+    const missing = 'They are missing from the file, or the total belongs beside another line.';
+    expect(words(paidIn('5,000,000', { date: '2025-12-31' }))).toEqual([
+      '$5,000,000 less here',
+      `The sheet has no amounts in USD as of Dec 31, 2025. ${missing}`,
+    ]);
+    expect(words(paidIn('5,000,000', { currency: 'EUR' }))[1]).toBe(
+      `The sheet has no amounts in EUR. ${missing}`,
+    );
+    const rows = { sheet: 'Holdings', measure: 'rows', given: '2' };
+    expect(words({ ...rows, vehicle: 'Sample Beach Co-Invest IX' })[1]).toBe(
+      `The sheet has no rows of Sample Beach Co-Invest IX. ${missing}`,
+    );
+    const call = {
+      company: 'Example Cedar Holdings',
+      date: '2024-05-02',
+      flowType: 'flow_type.contribution',
+      amount: '7.00',
+      currency: 'USD',
+    };
+    const flows = fileOf([sheetNamed('Cash flows', 'cash_flow'), [{ values: call }]]);
+    const calls = { sheet: 'Cash flows', measure: 'rows', type: 'flow_type.distribution' };
+    expect(words({ ...calls, date: '2024', given: '1' }, flows)[1]).toBe(
+      `The sheet has no rows of the type distribution in 2024. ${missing}`,
+    );
+  });
+
   it('names the rows of the sheet that are no records, for a count', () => {
     const of = file(HOLDINGS, {
       skipped: [{ row: 5, reason: 'It is a total of other rows.', text: 'Total 26,450,000' }],
@@ -509,7 +545,12 @@ describe('what was given for a file', () => {
 });
 
 describe('what came of a list that was pasted', () => {
-  const words = (read: number, left: number, elsewhere: string[] = []): string =>
+  const words = (
+    read: number,
+    left: number,
+    elsewhere: string[] = [],
+    unread: string[] = [],
+  ): string =>
     listWords({
       given: Array.from({ length: read }, () => ({
         sheet: 'Holdings',
@@ -521,6 +562,7 @@ describe('what came of a list that was pasted', () => {
         why: 'No such amounts.',
       })),
       elsewhere,
+      unread,
     });
 
   it('is how many totals were read, and what to do with a line that has no place', () => {
@@ -534,10 +576,19 @@ describe('what came of a list that was pasted', () => {
 
   it('names the sheets the file does not have, a few of them', () => {
     expect(words(0, 0, ['Fund terms'])).toBe(
-      'The list has no total for this file. This file has no sheet called "Fund terms", so what the list says of it was left.',
+      'The list has no total for what was read of this file. This file has no sheet called "Fund terms", so what the list says of it was left.',
     );
     expect(words(3, 0, ['Values', 'Notices', 'Funds', 'Companies', 'Clients'])).toBe(
       '3 totals were read from the list. This file has no sheets called "Values", "Notices", "Funds" and 2 more, so what the list says of them was left.',
+    );
+  });
+
+  it('names the sheets that nothing is read from', () => {
+    expect(words(3, 0, [], ['Base cases'])).toBe(
+      '3 totals were read from the list. Nothing is read from the sheet "Base cases", so what the list says of it was left.',
+    );
+    expect(words(0, 0, ['Fund terms'], ['Base cases', 'Exchange rates'])).toBe(
+      'The list has no total for what was read of this file. Nothing is read from the sheets "Base cases" and "Exchange rates", so what the list says of them was left. This file has no sheet called "Fund terms", so what the list says of it was left.',
     );
   });
 });

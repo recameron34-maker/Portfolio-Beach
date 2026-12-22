@@ -88,6 +88,17 @@ export const vehicleWords = (vehicle: string): string => (vehicle === '' ? 'No v
 const currencyWords = (currency: string): string => (currency === '' ? 'no currency' : currency);
 const typeWords = (type: string): string => (type === '' ? 'no type' : lowerFirst(labelOf(type)));
 
+/** The rows or the amounts of one part of a sheet: "amounts in USD as of Dec 31, 2025". */
+const partWords = ({ measure, currency, type, date, vehicle }: TotalPlace): string =>
+  [
+    ...(measure === ROW_COUNT
+      ? ['rows']
+      : ['amounts', ...(currency === undefined ? [] : [`in ${currencyWords(currency)}`])]),
+    ...(type === undefined ? [] : [`of the type ${typeWords(type)}`]),
+    ...(date === undefined ? [] : [`${date.length === 4 ? 'in' : 'as of'} ${dateWords(date)}`]),
+    ...(vehicle === undefined ? [] : [`of ${vehicleWords(vehicle)}`]),
+  ].join(' ');
+
 /** One figure of a line as a person reads it: a count, or an amount in its currency. */
 export const figureText = ({ measure, currency }: TotalPlace, value: string): string =>
   measure === ROW_COUNT ? count(Number(value)) : amountText(value, orNone(currency));
@@ -106,9 +117,12 @@ function lineName(kind: BookKind, place: TotalPlace, among: readonly TotalPlace[
   const others = new Set(
     among.flatMap((one) => (one.measure === measure ? [one.currency ?? ''] : [])),
   );
-  const isSaid = measure !== ROW_COUNT && (others.size > 1 || currency === '');
+  const isRows = measure === ROW_COUNT;
+  const isSaid = !isRows && (others.size > 1 || currency === '');
   return [
     type === undefined ? measureWords(kind, measure) : typeName(type),
+    // "Contribution" alone is the amount of those payments.
+    ...(isRows && type !== undefined ? ['rows'] : []),
     ...(isSaid ? [currencyWords(currency)] : []),
   ].join(', ');
 }
@@ -331,6 +345,10 @@ function reasonWords(
             : 'are read as no records: totals, notes or headings.'
         } ${numbers.length === 1 ? 'It is' : 'They are'} listed under Left out.`,
       ];
+    case 'nothing':
+      return [
+        `The sheet has no ${partWords(place)}. They are missing from the file, or the total belongs beside another line.`,
+      ];
     case 'nines':
       return [
         'It divides by 9, as it does when two digits of an amount have changed places: 54 for 45.',
@@ -435,27 +453,36 @@ export const unreadWords = ({ unread }: TotalLine): string | null =>
 /** The most sheets named that a list has and the file does not. */
 const MOST_ELSEWHERE = 3;
 
+/** The sheets a list speaks of that have no totals here, a few of them by name. */
+function sheetsLeft(
+  names: readonly string[],
+  words: (sheets: string, named: string) => string,
+): string[] {
+  if (names.length === 0) return [];
+  const named = names.slice(0, MOST_ELSEWHERE).map((name) => `"${name}"`);
+  const more = names.length - named.length;
+  const list = joinList([...named, ...(more > 0 ? [`${count(more)} more`] : [])]);
+  const [sheets, them] = names.length === 1 ? ['sheet', 'it'] : ['sheets', 'them'];
+  return [`${words(sheets, list)}, so what the list says of ${them} was left.`];
+}
+
 /** What was read of a pasted list, and what was not: a list is often of a whole workbook, and the file one sheet of it. */
-export function listWords({ given, unplaced, elsewhere }: TotalsList): string {
-  const [read, left, away] = [given.length, unplaced.length, elsewhere.length];
-  const named = elsewhere.slice(0, MOST_ELSEWHERE).map((name) => `"${name}"`);
-  const more = away > MOST_ELSEWHERE ? [`${count(away - MOST_ELSEWHERE)} more`] : [];
+export function listWords({ given, unplaced, elsewhere, unread }: TotalsList): string {
+  const [read, left] = [given.length, unplaced.length];
+  const isOfOthers = elsewhere.length > 0 || unread.length > 0;
   return [
     read > 0
       ? `${count(read)} ${read === 1 ? 'total was' : 'totals were'} read from the list.`
-      : away > 0
-        ? 'The list has no total for this file.'
+      : isOfOthers
+        ? 'The list has no total for what was read of this file.'
         : 'No total was found in the list.',
     ...(left === 0
       ? []
       : [
           `${count(left)} ${left === 1 ? 'line has' : 'lines have'} no place here, for the reason beside ${left === 1 ? 'it' : 'each'}: type a total beside the line it is of.`,
         ]),
-    ...(away === 0
-      ? []
-      : [
-          `This file has no ${away === 1 ? 'sheet' : 'sheets'} called ${joinList([...named, ...more])}, so what the list says of ${away === 1 ? 'it' : 'them'} was left.`,
-        ]),
+    ...sheetsLeft(unread, (sheets, names) => `Nothing is read from the ${sheets} ${names}`),
+    ...sheetsLeft(elsewhere, (sheets, names) => `This file has no ${sheets} called ${names}`),
   ].join(' ');
 }
 

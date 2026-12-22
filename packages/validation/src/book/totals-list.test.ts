@@ -67,6 +67,7 @@ const read = (text: string, of = totals): string[] =>
 const unplaced = (text: string, of = totals): string[] =>
   readTotalsList(text, of).unplaced.map(({ line, why }) => `${line}: ${why}`);
 const elsewhere = (text: string): string[] => readTotalsList(text, totals).elsewhere;
+const unread = (text: string): string[] => readTotalsList(text, totals).unread;
 
 const LINES = [
   'Holdings rows = 3',
@@ -200,7 +201,7 @@ Here is the check of every sheet:
     ]);
     expect(unplaced(list)).toEqual([
       'Values, NAV, latest, n/a, 15,000,000: "latest" is not read as a day.',
-      'Cash flows, Amount, Rebates, 100,000: The sheet "Cash flows" has no amounts of the type "Rebates".',
+      'Cash flows, Amount, Rebates, 100,000: The sheet "Cash flows" has nothing of the type "Rebates".',
     ]);
   });
 
@@ -362,14 +363,14 @@ Cash flows
     // The source has some in a currency the file has none in: that is a difference, and no line lost.
     expect(read(list)).toEqual(['Holdings committed GBP = 1,000']);
     expect(unplaced(list)).toEqual([
-      'Notes, Rows, 1, 1: Nothing is read from the sheet "Notes".',
       'Holdings, Goodwill, USD, 5, 5: The sheet "Holdings" has no amounts called "Goodwill".',
       'Holdings, Commitment, 25,000,000, 25,000,000: "Commitment" is in USD and EUR here, and the line does not say which.',
       'Holdings, Paid in, USD, see note, see note: It gives no figure.',
       'Total, Rows, 13, 13: It is of all sheets together.',
     ]);
-    // A list for a whole workbook names sheets that one file of it does not have.
+    // A list for a whole workbook names sheets that one file of it does not have, or that are not read.
     expect(elsewhere(list)).toEqual(['Fund terms']);
+    expect(unread(list)).toEqual(['Notes']);
   });
 
   it('is read without its line of headings, and gives no sheet the lines of another', () => {
@@ -469,7 +470,7 @@ Notices (2 rows)
   });
 
   it('finds nothing in words', () => {
-    const nothing = { given: [], unplaced: [], elsewhere: [] };
+    const nothing = { given: [], unplaced: [], elsewhere: [], unread: [] };
     expect(readTotalsList('All sheets agree with the source.', totals)).toEqual(nothing);
     expect(readTotalsList('', totals)).toEqual(nothing);
   });
@@ -869,6 +870,7 @@ Cash flows
       'Values rows = 2',
       // The only amount of the sheet needs no name beside the count of its rows.
       'Values value USD = 29,000,000',
+      'Cash flows rows flow_type.contribution = 1',
       'Cash flows amount USD flow_type.contribution = 12,000,000 USD',
       'Cash flows rows 2024 = 1',
       'Cash flows amount USD 2024 = 3,000,000',
@@ -935,6 +937,7 @@ Cash flows
 - Fees: 0
 `;
     expect(read(list, calls)).toEqual([
+      'Cash flows rows = 2',
       'Cash flows amount USD = 12,000,000 USD',
       'Cash flows amount USD 2021 = 9,000,000 USD',
       'Cash flows amount USD flow_type.distribution = 3,000,000 USD',
@@ -950,6 +953,75 @@ Cash flows
       'Cash flows amount USD = 12,000,000',
       'Cash flows amount USD flow_type.distribution = 3,000,000',
     ]);
+  });
+
+  it('says that rows are not counted by their currency, and takes the amounts beside the count', () => {
+    const list = `
+### Holdings
+| Currency | Rows | Paid in |
+|---|---|---|
+| USD | 2 | 20,000,000 |
+| EUR | 1 | 4,000,000 |
+`;
+    expect(read(list)).toEqual([
+      'Holdings paidIn USD = 20,000,000',
+      'Holdings paidIn EUR = 4,000,000',
+    ]);
+    expect(unplaced(list)).toEqual([
+      'USD, 2, 20,000,000: The rows in USD are not counted by themselves here.',
+      'EUR, 1, 4,000,000: The rows in EUR are not counted by themselves here.',
+    ]);
+  });
+
+  it('knows a type of payment by its name on record too', () => {
+    const flows = totalsOf([
+      drawnSheet(
+        'Cash flows',
+        `
+        Company                | Vehicle                  | Date       | Type                    | Amount    | Currency
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2021-03-15 | Contribution            | 9,000,000 | USD
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2024-08-20 | Recallable distribution | 1,200,000 | USD
+        `,
+      ),
+    ]);
+    const list = `
+| Type | Rows | Amount |
+|---|---|---|
+| Contribution | 1 | 9,000,000 |
+| Recallable distribution | 1 | 1,200,000 |
+`;
+    const names = (type: string): string =>
+      type === 'flow_type.recallable' ? 'Recallable distribution' : type;
+    const { given, unplaced: left } = readTotalsList(list, flows, names);
+    expect(given.map(({ measure, type }) => [measure, type])).toEqual([
+      ['rows', 'flow_type.contribution'],
+      ['amount', 'flow_type.contribution'],
+      ['rows', 'flow_type.recallable'],
+      ['amount', 'flow_type.recallable'],
+    ]);
+    expect(left).toEqual([]);
+  });
+
+  it('names a sheet that nothing is read from once, and none that is empty on both sides', () => {
+    const list = `
+### Holdings
+- Rows: 3
+
+### Notes
+- Rows: 6
+- Equity invested: 20,500,000 USD
+
+### Exchange rates
+- Rows: 0
+
+### Fund terms
+- Rows: 0
+- Hurdle: see the agreement
+`;
+    expect(read(list)).toEqual(['Holdings rows = 3']);
+    expect(unplaced(list)).toEqual([]);
+    expect(unread(list)).toEqual(['Notes']);
+    expect(elsewhere(list)).toEqual([]);
   });
 
   it('says once of a line that it is of all sheets', () => {
@@ -1003,6 +1075,344 @@ Q2 2026: 1 row
       'Q2 2026 rows = 1',
       'Q2 2026 value USD = 14,000,000',
     ]);
+  });
+});
+
+describe('what a list says of the payments of one type', () => {
+  const [calls, back] = ['flow_type.contribution', 'flow_type.distribution'];
+  const each = [
+    `Cash flows amount USD ${calls} = 12,000,000`,
+    `Cash flows amount USD ${back} = 3,000,000`,
+    `Cash flows rows ${calls} = 1`,
+    `Cash flows rows ${back} = 2`,
+  ];
+  const flows = (list: string): string[] => read(`## Cash flows\n${list}`).toSorted();
+
+  it.each([
+    ['- Contributions: 1 row, 12,000,000', '- Distributions: 2 rows, 3,000,000'],
+    ['- Contributions: 1 row, amount 12,000,000', '- Distributions: 2 rows, amount: 3,000,000'],
+    ['- Contributions: 12,000,000 (1 row)', '- Distributions: 3,000,000 (2 rows)'],
+    ['- Contributions: 12,000,000, 1 row', '- Distributions: 3,000,000, 2 rows'],
+    ['- Contributions (1 row): 12,000,000', '- Distributions (2 rows): 3,000,000'],
+    ['- Contributions: 1 row, amount: 12,000,000; distributions: 2 rows, amount: 3,000,000'],
+    ['- Contributions 12,000,000, 1 row; distributions 3,000,000, 2 rows'],
+    [
+      '- Contributions',
+      '  - Rows: 1',
+      '  - Amount: 12,000,000',
+      '- Distributions',
+      '  - Rows: 2',
+      '  - Amount: 3,000,000',
+    ],
+    [
+      '### Contributions',
+      '| Rows | Amount |',
+      '|---|---|',
+      '| 1 | 12,000,000 |',
+      '### Distributions',
+      '| Rows | Amount |',
+      '|---|---|',
+      '| 2 | 3,000,000 |',
+    ],
+    [
+      '- Rows, contributions: 1',
+      '- Distribution rows: 2',
+      '- Amount, contributions: 12,000,000',
+      '- Amount of distributions: 3,000,000',
+    ],
+    [
+      '| Column | Source |',
+      '|---|---|',
+      '| Rows (contributions) | 1 |',
+      '| Rows, distributions | 2 |',
+      '| Amount (contributions) | 12,000,000 |',
+      '| Distributions | 3,000,000 |',
+    ],
+    ...['Type', 'What', ''].map((over) => [
+      `| ${over} | Rows | Amount |`,
+      '|---|---|---|',
+      '| Contributions | 1 | 12,000,000 |',
+      '| Distributions | 2 | 3,000,000 |',
+    ]),
+    // The words of a ledger with a column for each.
+    [
+      '| Type | Rows | Amount |',
+      '|---|---|---|',
+      '| Capital calls | 1 | 12,000,000 |',
+      '| Distributions | 2 | 3,000,000 |',
+    ],
+  ])('keeps a count and an amount with the type they stand beside: %s', (...lines) => {
+    expect(flows(lines.join('\n'))).toEqual(each);
+    expect(unplaced(`## Cash flows\n${lines.join('\n')}`)).toEqual([]);
+  });
+
+  it('gives the sheet what is of all types', () => {
+    const [ofCalls = '', ofBack = ''] = each;
+    const both = [ofCalls, ofBack];
+    expect(flows('- Contributions 12,000,000, distributions 3,000,000, 3 rows')).toEqual([
+      ...both,
+      'Cash flows rows = 3',
+    ]);
+    const all = ['Cash flows amount USD = 15,000,000', ...both];
+    expect(flows('- Contributions 12,000,000, distributions 3,000,000, amount 15,000,000')).toEqual(
+      all,
+    );
+    expect(flows('- Contributions 12,000,000, distributions 3,000,000, total 15,000,000')).toEqual(
+      all,
+    );
+    expect(flows('- Contributions\n  - Amount: 12,000,000\n- Rows: 3')).toEqual([
+      ofCalls,
+      'Cash flows rows = 3',
+    ]);
+    const before = `
+| Sheet | Rows | Type | Amount |
+|---|---|---|---|
+| Cash flows | 3 | Contributions | 12,000,000 |
+| | | Distributions | 3,000,000 |
+`;
+    expect(read(before).toSorted()).toEqual([...both, 'Cash flows rows = 3']);
+  });
+
+  it('is of a year or a vehicle too, and of a type the list does not know nowhere', () => {
+    const list = `
+Cash flows
+| Year | Type | Rows | Amount |
+|---|---|---|---|
+| 2021 | Contribution | 1 | 12,000,000 |
+| 2024 | Rebate | 1 | 5 |
+| 2024 | Fee | 0 | 0 |
+| 2024 | Rebate | 0 | 0 |
+`;
+    expect(read(list)).toEqual([
+      `Cash flows rows ${calls} 2021 = 1`,
+      `Cash flows amount USD ${calls} 2021 = 12,000,000`,
+    ]);
+    // One line and one reason, for all of its figures.
+    expect(unplaced(list)).toEqual([
+      '2024, Rebate, 1, 5: The sheet "Cash flows" has nothing of the type "Rebate".',
+    ]);
+  });
+
+  it('says of a count that could be of the type or of the sheet that nobody knows', () => {
+    const list = 'Cash flows: contributions 12,000,000, 3 rows';
+    expect(read(list)).toEqual(each.slice(0, 1));
+    expect(unplaced(list)).toEqual([`${list}: It does not say which rows it counts.`]);
+  });
+
+  it('takes no count of the rows that an amount is made of for the rows of the sheet', () => {
+    const amount = 'Holdings value USD = 24,250,000 USD';
+    for (const list of [
+      'Holdings\n- Value: 24,250,000 USD (2 rows)',
+      'Holdings\n- Value: 24,250,000 USD, 2 rows',
+      'Holdings\n- Value: 2 rows, 24,250,000 USD',
+      'Holdings: value 24,250,000 USD (2 rows)',
+    ])
+      expect(read(list)).toEqual([amount]);
+    for (const list of [
+      'Holdings: value 24,250,000 USD, 3 rows',
+      'Holdings\n- Value 24,250,000 USD, paid in 20,000,000 USD, 3 rows',
+    ])
+      expect(read(list)).toContain('Holdings rows = 3');
+    // The only amount of a sheet needs no name where its figure is one of money.
+    expect(read('Values: USD 29,000,000 (2 rows)')).toEqual([
+      'Values value USD = USD 29,000,000',
+      'Values rows = 2',
+    ]);
+    expect(read('Values: 29,000,000 (2 rows)')).toEqual(['Values rows = 2']);
+  });
+
+  it('takes "total" for all there is, and never for one more figure of the last type', () => {
+    const [ofCalls = '', ofBack = '', oneCall = '', twoBack = ''] = each;
+    expect(flows('- Rows: contributions 1, distributions 2, total 3')).toEqual([
+      'Cash flows rows = 3',
+      oneCall,
+      twoBack,
+    ]);
+    expect(flows('- Total: 15,000,000')).toEqual(['Cash flows amount USD = 15,000,000']);
+    const list = 'Cash flows\n- Contributions: 12,000,000 (total: 15,000,000)';
+    expect(read(list)).toEqual([ofCalls]);
+    expect(unplaced(list)).toEqual([
+      'Contributions: 12,000,000 (total: 15,000,000): It gives two figures and does not say what each is.',
+    ]);
+    // One figure of two types is of neither.
+    for (const both of ['Contributions, distributions', 'Contributions and distributions'])
+      expect(read(`Cash flows\n- ${both}: 15,000,000`)).toEqual([]);
+    expect(flows('### Rows by type\n- Contributions: 1\n- Distributions: 2')).toEqual([
+      oneCall,
+      twoBack,
+    ]);
+    expect(
+      flows('Amount by type:\n- Contributions: 12,000,000\n- Distributions: 3,000,000'),
+    ).toEqual([ofCalls, ofBack]);
+  });
+});
+
+describe('what stands at the head of a line, or over it', () => {
+  const [calls, back] = ['flow_type.contribution', 'flow_type.distribution'];
+
+  it('is said of all the figures of the line: a vehicle, a year', () => {
+    const [one, two] = ['Sample Beach Co-Invest I', 'Sample Beach Co-Invest II'];
+    const list = `
+Holdings
+- ${one}: 2 rows, commitment 21,000,000 USD, paid in 20,000,000 USD
+- ${two}: commitment 4,000,000 EUR, paid in 4,000,000 EUR, 1 row
+- Rows: 3
+`;
+    expect(read(list)).toEqual([
+      `Holdings rows ${one} = 2`,
+      `Holdings committed USD ${one} = 21,000,000 USD`,
+      `Holdings paidIn USD ${one} = 20,000,000 USD`,
+      `Holdings committed EUR ${two} = 4,000,000 EUR`,
+      `Holdings paidIn EUR ${two} = 4,000,000 EUR`,
+      `Holdings rows ${two} = 1`,
+      'Holdings rows = 3',
+    ]);
+    const years = `
+Cash flows
+- 2021: contributions 12,000,000, distributions 0, total 12,000,000
+- 2024: 1 row, amount 3,000,000
+- Contributions 2021: 12,000,000, 2024: 0
+`;
+    expect(read(years)).toEqual([
+      `Cash flows amount USD ${calls} 2021 = 12,000,000`,
+      `Cash flows amount USD ${back} 2021 = 0`,
+      'Cash flows amount USD 2021 = 12,000,000',
+      'Cash flows rows 2024 = 1',
+      'Cash flows amount USD 2024 = 3,000,000',
+      `Cash flows amount USD ${calls} 2024 = 0`,
+    ]);
+  });
+
+  it('is said of a currency for the amounts after it alone', () => {
+    const list =
+      'Holdings: USD: commitment 21,000,000, paid in 20,000,000; EUR: commitment 4,000,000';
+    expect(read(list)).toEqual([
+      'Holdings committed USD = 21,000,000',
+      'Holdings paidIn USD = 20,000,000',
+      'Holdings committed EUR = 4,000,000',
+    ]);
+    expect(read('Holdings\n- Commitment, USD: 21,000,000, EUR: 4,000,000, 3 rows')).toEqual([
+      'Holdings committed USD = 21,000,000',
+      'Holdings committed EUR = 4,000,000',
+    ]);
+  });
+
+  it('is each of the titles over a line, until another says the same sort of thing', () => {
+    const list = `
+## Cash flows
+### 2021
+#### Contributions
+- Rows: 1
+- Amount: 12,000,000
+### 2024
+#### Distributions
+- Rows: 1
+### All years
+- Rows: 2
+`;
+    expect(read(list)).toEqual([
+      `Cash flows rows ${calls} 2021 = 1`,
+      `Cash flows amount USD ${calls} 2021 = 12,000,000`,
+      `Cash flows rows ${back} 2024 = 1`,
+      'Cash flows rows = 2',
+    ]);
+    const plain = `
+Cash flows
+
+Contributions
+
+Rows
+Workbook: 1
+Source: 2
+
+Amount
+Workbook: 12,000,000
+Source: 12,000,000
+
+Distributions
+Rows: 1
+Amount: 3,000,000
+`;
+    expect(read(plain)).toEqual([
+      `Cash flows rows ${calls} = 2`,
+      `Cash flows amount USD ${calls} = 12,000,000`,
+      `Cash flows rows ${back} = 1`,
+      `Cash flows amount USD ${back} = 3,000,000`,
+    ]);
+    // A title in a list that lost its depth is over the lines beside it.
+    expect(read('Cash flows\n- Contributions\n- Rows: 1\n- Distributions\n- Rows: 1')).toEqual([
+      `Cash flows rows ${calls} = 1`,
+      `Cash flows rows ${back} = 1`,
+    ]);
+  });
+
+  it('is a total over the lines that stand deeper and say more of it', () => {
+    const list = `
+Holdings
+- Rows: 3
+  - Source: 4
+- Commitment: 21,000,000 USD
+  - Source: 22,000,000 USD
+  - Example Cedar Holdings: 13,000,000 USD
+  - 2 rows
+- Paid in: 20,000,000 USD
+
+Cash flows
+- Contributions: 12,000,000
+  - Rows: 1
+- Rows: 2
+`;
+    expect(read(list)).toEqual([
+      'Holdings rows = 4',
+      'Holdings committed USD = 22,000,000 USD',
+      'Holdings paidIn USD = 20,000,000 USD',
+      `Cash flows amount USD ${calls} = 12,000,000`,
+      `Cash flows rows ${calls} = 1`,
+      'Cash flows rows = 2',
+    ]);
+    expect(unplaced(list)).toEqual([
+      'Example Cedar Holdings: 13,000,000 USD: It is of "Example Cedar Holdings" and not of the whole sheet.',
+    ]);
+  });
+
+  it('is an amount before the names of the sheets', () => {
+    expect(read('Paid in: Holdings 20,000,000 USD, Values 5,000,000 USD')).toEqual([
+      'Holdings paidIn USD = 20,000,000 USD',
+    ]);
+  });
+
+  it('is a count before the years or the types of a table, where only the first line has one', () => {
+    const once = `
+| Sheet | Rows | Year | Amount |
+|---|---|---|---|
+| Cash flows | 2 | 2021 | 12,000,000 |
+| | | 2024 | 3,000,000 |
+`;
+    expect(read(once)).toEqual([
+      'Cash flows rows = 2',
+      'Cash flows amount USD 2021 = 12,000,000',
+      'Cash flows amount USD 2024 = 3,000,000',
+    ]);
+    const eachLine = `
+| Sheet | Rows | Type | Amount |
+|---|---|---|---|
+| Cash flows | 1 | Contributions | 12,000,000 |
+| | 1 | Distributions | 3,000,000 |
+`;
+    expect(read(eachLine)).toEqual([
+      `Cash flows rows ${calls} = 1`,
+      `Cash flows amount USD ${calls} = 12,000,000`,
+      `Cash flows rows ${back} = 1`,
+      `Cash flows amount USD ${back} = 3,000,000`,
+    ]);
+    const across = `
+## Cash flows
+| Column | Contributions | Distributions |
+|---|---|---|
+| Rows | 1 | 1 |
+| Amount | 12,000,000 | 3,000,000 |
+`;
+    expect(read(across).toSorted()).toEqual(read(eachLine).toSorted());
   });
 });
 

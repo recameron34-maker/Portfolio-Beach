@@ -68,6 +68,8 @@ const AROUND = new Set(
     ' ',
   ),
 );
+/** How the figures under a title are parted: "Rows by type". */
+const PARTED = / (?:by|per) (?:currency|date|day|month|quarter|sheet|type|vehicle|year)$/i;
 /**
  * Some words, and each shorter form of them without what stands around a name, the longest first:
  * "the paid in column to" is known by "paid in", and "paid in" is not cut before it was tried.
@@ -76,6 +78,7 @@ export function formsOf(text: string): string[] {
   const words = text
     .trim()
     .replace(/\.(?:csv|xlsx?)$/i, '')
+    .replace(PARTED, '')
     .split(/\s+/);
   const isAround = (word: string | undefined): boolean => AROUND.has(word?.toLowerCase() ?? '');
   let [from, to] = [0, words.length];
@@ -268,7 +271,7 @@ const LONGEST_FIGURE = 6;
 
 /** The figure among some words, and the other words. */
 function figureIn(text: string): { words: string; figure: string | null } {
-  const words = text.split(' ');
+  const words = text.trim().split(/\s+/);
   const cut = (from: number, to?: number): string => words.slice(from, to).join(' ');
   for (let at = Math.max(0, words.length - LONGEST_FIGURE); at < words.length; at += 1)
     if (isFigure(cut(at))) return { words: cut(0, at), figure: cut(at) };

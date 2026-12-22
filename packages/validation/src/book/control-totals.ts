@@ -109,6 +109,7 @@ export interface ComparedTotal {
  * - digits: the amount with two digits changed places; sign: with a minus before it;
  * - double: half of the amount; too small, too large: the amount in another unit;
  * - given in, read in: one of the two is in thousands or millions; other sign: only the sign differs;
+ * - nothing: no row is of that day, vehicle, type or currency;
  * - no record: rows of the sheet that are read as no record;
  * - nines: it divides by nine, as a difference does that two digits leave.
  */
@@ -128,6 +129,7 @@ export interface TotalReason {
     | 'given in'
     | 'read in'
     | 'other sign'
+    | 'nothing'
     | 'no record'
     | 'nines';
   rows?: CountedRow[];
@@ -516,6 +518,7 @@ export class ControlTotals {
     const [least, most] = [apart.minus(slack), apart.plus(slack)];
     const isIt = (figure: DecimalValue): boolean => figure.gte(least) && figure.lte(most);
     const isCount = place.measure === ROW_COUNT;
+    if (rows.length === 0 && isCount) return [{ because: 'nothing' }];
 
     const out = this.outside(rows, place.measure, isIt);
     if (out.isAll) return out.reasons;
@@ -545,6 +548,7 @@ export class ControlTotals {
     const own = new Set(rows);
     const others = (this.sheets.get(place.sheet) ?? []).filter((row) => !own.has(row));
     file('elsewhere', having(others, isIt));
+    if (rows.length === 0) return found.length > 0 ? found : [{ because: 'nothing' }];
     file('too few', having(inIt, isIt));
     found.push(...this.unitOf(given, D(value), D(inBook), D(step)));
     // Which digit is wrong can only be told from a total that is given in full.
