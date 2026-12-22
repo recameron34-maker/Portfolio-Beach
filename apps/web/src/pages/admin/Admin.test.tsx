@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { auditPage, healthReady, wallList } from '@pb/contracts';
 import { checkWords } from '../data-display.js';
 import { AccessPage, AuditPage, HealthPage } from './Admin.js';
@@ -33,7 +34,7 @@ describe('audit trail page', () => {
     expect(() => auditPage.parse(auditPageFixture())).not.toThrow();
   });
 
-  it('lists events with time, actor, action, entity, truncated id, reason and request id', async () => {
+  it('says in words who did what, when and why, and keeps the codes out of sight', async () => {
     mockApi({ '/api/v1/audit/events': { body: auditPageFixture() } });
     render(withQueries(<AuditPage />));
     const table = await screen.findByRole('table', { name: 'Audit events' });
@@ -41,19 +42,95 @@ describe('audit trail page', () => {
     expect(rows).toHaveLength(3);
     expect(rows[1]).toHaveTextContent('Jun 30, 2025 12:00:00 UTC');
     expect(rows[1]).toHaveTextContent('Admin One');
-    expect(rows[1]).toHaveTextContent('flag.update');
+    expect(rows[1]).toHaveTextContent('Switch changed');
     expect(rows[1]).toHaveTextContent('Enable the assistant for the demo');
-    expect(rows[1]).toHaveTextContent('req-0042');
+    // The code and the request, for whoever looks an event up in the logs.
+    expect(within(rows[1]!).getByText('Switch changed')).toHaveAttribute(
+      'title',
+      'feature_flag.set, request req-0042',
+    );
+    expect(table).not.toHaveTextContent(/feature_flag|req-0042/);
     expect(rows[2]).toHaveTextContent('system');
     const id = within(rows[2]!).getByTitle('10000000-0000-4000-8000-000000000031');
     expect(id).toHaveTextContent('10000000');
     expect(id.textContent).not.toContain('000000000031');
     expect(screen.getByTestId('audit-note')).toHaveTextContent(
-      'The details payload and the before and after hashes are never shown here',
+      'only to a reader who may open that record',
     );
     // The page cites no control number: that is for the build guide, not the reader.
     expect(screen.getByTestId('audit-note').textContent).not.toMatch(/SEC-\d/);
     expect(screen.getByRole('navigation', { name: 'Admin' })).toHaveTextContent('Audit trail');
+  });
+
+  it('names the record, leads to it, and says what a figure was before', async () => {
+    const [event] = auditPageFixture().items;
+    mockApi({
+      '/api/v1/audit/events': {
+        body: auditPageFixture({
+          items: [
+            {
+              ...event!,
+              id: '44',
+              action: 'cash_flow.update',
+              entity: 'mon.cash_flow',
+              entityId: '10000000-0000-4000-8000-000000000032',
+              record: { name: 'Trial Cedar Holdings in Example Vehicle', date: '2024-03-15' },
+              changes: [{ field: 'amount', before: '-10000000.00', after: '-12500000.00' }],
+            },
+            {
+              ...event!,
+              id: '43',
+              action: 'investment.create',
+              entity: 'core.investment',
+              entityId: '10000000-0000-4000-8000-000000000033',
+              record: { name: 'PB-0001 Trial Cedar Holdings', date: null },
+            },
+          ],
+        }),
+      },
+    });
+    render(withQueries(<AuditPage />));
+    const table = await screen.findByRole('table', { name: 'Audit events' });
+    const [, flow, position] = within(table).getAllByRole('row');
+    expect(flow).toHaveTextContent('Cash flow changedAmount: $12,500,000, was $10,000,000');
+    expect(flow).toHaveTextContent('Trial Cedar Holdings in Example VehicleMar 15, 2024');
+    expect(
+      within(position!).getByRole('link', { name: 'PB-0001 Trial Cedar Holdings' }),
+    ).toHaveAttribute('href', '/portfolio/10000000-0000-4000-8000-000000000033');
+  });
+
+  it('opens on what changed; what was only opened and older events are one click away', async () => {
+    const asked: string[] = [];
+    const [event] = auditPageFixture().items;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      asked.push(url.slice(url.indexOf('?')));
+      const older = url.includes('cursor=');
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            items: [{ ...event!, id: older ? '7' : '42', reason: older ? 'An older one' : 'New' }],
+            nextCursor: older ? null : 'more',
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+      );
+    });
+    render(withQueries(<AuditPage />));
+    expect(await screen.findByText('New')).toBeInTheDocument();
+    expect(screen.getByText('latest 1 event; older events exist')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show older events' }));
+    expect(await screen.findByText('An older one')).toBeInTheDocument();
+    expect(screen.getByText('New')).toBeInTheDocument();
+    expect(screen.getByText('2 events')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show older events' })).toBeNull();
+    await userEvent.click(screen.getByRole('switch', { name: 'Also show what was only opened' }));
+    await waitFor(() => expect(asked).toHaveLength(3));
+    expect(asked).toEqual([
+      '?limit=100&show=changes',
+      '?limit=100&show=changes&cursor=more',
+      '?limit=100',
+    ]);
   });
 
   it('shows an empty state when there are no events', async () => {

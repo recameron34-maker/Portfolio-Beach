@@ -42,6 +42,7 @@ export const DATA_SCENARIOS = [
   'two_clients_one_fund',
   'restatement',
   'stale_valuation',
+  'figures_behind',
   'roll_forward_break',
   'wire_change',
   'equalization',

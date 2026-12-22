@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { D } from '@pb/calc';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
@@ -7,15 +8,17 @@ import type { SuggestionDerivationService } from '../suggestions/derivation.serv
 
 /*
  * The one write into mon.quarterly_performance (docs/04 M2 and M4, SEC-9.1, SEC-9.4, CLAUDE.md
- * rules 5, 6 and 7): the accounting import promotes an approved staged row through it, and the
- * extraction review promotes an approved run through it. The quarter on record is read again in
- * the approval transaction (decision 0009, promotion safety), the entry snapshot is never written
- * by a promotion, the promoter's own check runs before anything is written, and the figures
- * replace the matched quarter or create the quarter the record lacked, with the approver, the
- * time, the reason and the lineage columns. The audit event carries the figures before and after
- * as the record now holds them, read back from the row written, never from the file or the model.
- * The Open valuation suggestions of the position are derived again in the same transaction
- * (docs/18 section 14), so a suggestion never outlives the figures it was worked out from.
+ * rules 5, 6 and 7): the accounting import promotes an approved staged row through it, the
+ * extraction review promotes an approved run through it, and so does what a person enters
+ * (decision 0041). The quarter on record is read again in the approval transaction (decision 0009,
+ * promotion safety), the entry snapshot is written by nothing that does not say it is about the
+ * entry snapshot (docs/18 section 2), the promoter's own check runs before anything is written,
+ * and the figures replace the matched quarter or create the quarter the record lacked, with the
+ * approver, the time, the reason and the lineage columns. The audit event carries the figures
+ * before and after as the record now holds them, read back from the row written, never from the
+ * file or the model. The Open valuation suggestions of the position are derived again in the same
+ * transaction (docs/18 section 14), so a suggestion never outlives the figures it was worked out
+ * from.
  */
 
 const quarter = schema.quarterlyPerformance;
@@ -46,6 +49,7 @@ export interface QuarterOnRecord {
   netDebt: string | null;
   cash: string | null;
   totalEquity: string | null;
+  commentary: string | null;
   status: string;
   isEntrySnapshot: boolean;
 }
@@ -80,9 +84,17 @@ export interface PromoteQuarterInput {
   /** The row the reviewer was shown (the staged row's target); else any row at (investment, period end). */
   targetId?: string | null;
   figures: QuarterlyFigures;
+  /** The currency of a quarter the promotion creates; US dollars when left out. A quarter on record keeps its own. */
+  currency?: string;
   approval: QuarterApproval;
   lineage?: QuarterLineage;
   narrative?: QuarterNarrative;
+  /**
+   * What a person says of the quarter an investment is measured from (docs/18 section 2); left
+   * out, a promotion never writes the entry snapshot and makes none. `is`: whether this quarter is
+   * the one from here on. What it holds is only added to, unless an approver puts it right.
+   */
+  atEntry?: { is: boolean; putsRight: boolean };
   /** The promoter's own check of the quarter on record (null when none), before anything is written; it throws to refuse. */
   check?: (existing: QuarterOnRecord | null) => void;
   /** What the audit event carries beside the figures before and after: ids and names, never content. */
@@ -119,9 +131,29 @@ const RECORD_COLUMNS = {
   netDebt: quarter.netDebt,
   cash: quarter.cash,
   totalEquity: quarter.totalEquity,
+  commentary: quarter.commentary,
   status: quarter.status,
   isEntrySnapshot: quarter.isEntrySnapshot,
 };
+
+/** Whether a promotion may write the entry snapshot: an approver puts it right, or only gaps are filled. */
+function mayWriteEntry(
+  held: QuarterOnRecord,
+  { atEntry, figures, narrative }: PromoteQuarterInput,
+): boolean {
+  if (atEntry === undefined) return false;
+  if (atEntry.putsRight) return true;
+  const adds = QUARTERLY_FIGURE_KEYS.every((key) => {
+    const [before, after] = [held[key], figures[key]];
+    return after === undefined || before === null || (after !== null && D(after).eq(before));
+  });
+  const says = narrative?.commentary;
+  return (
+    adds &&
+    atEntry.is &&
+    (says === undefined || held.commentary === null || says === held.commentary)
+  );
+}
 
 /** The figures of a row for the keys a promotion names. */
 function figuresOf(
@@ -146,7 +178,8 @@ function given<T extends object>(value: T | undefined): Partial<T> {
  * Writes the approved figures into the quarter on record, or creates it, in the transaction
  * given, under the identity the transaction holds (the caller's own row-level security for an
  * intake, the system actor for an extraction run), and audits the promotion with the figures
- * before and after. Refuses the entry snapshot and whatever the promoter's check refuses.
+ * before and after. Refuses the entry snapshot, unless the promotion is about it, and whatever the
+ * promoter's check refuses.
  */
 export async function promoteQuarterlyPerformance(
   tx: Tx,
@@ -171,7 +204,7 @@ export async function promoteQuarterlyPerformance(
     )[0] ?? null;
   // The entry snapshot is the position's opening record (docs/03): no import and no extraction
   // ever changes it.
-  if (existing?.isEntrySnapshot === true)
+  if (existing?.isEntrySnapshot === true && !mayWriteEntry(existing, input))
     throw quarterPrecondition(
       `${label}: the quarter on record is the entry snapshot, which a promotion never changes`,
     );
@@ -187,13 +220,15 @@ export async function promoteQuarterlyPerformance(
   const figures = given(input.figures);
   const lineage = given(input.lineage);
   const narrative = given(input.narrative);
+  // A second entry snapshot of one position is refused by its index (docs/03).
+  const flag = input.atEntry === undefined ? {} : { isEntrySnapshot: input.atEntry.is };
   let written: Record<QuarterlyFigureKey, string | null> & { id: string };
   let before: QuarterlyFigures;
   let created: boolean;
   if (existing !== null) {
     const updated = await tx
       .update(quarter)
-      .set({ ...figures, status: APPROVED, ...input.approval, ...lineage, ...narrative })
+      .set({ ...figures, status: APPROVED, ...input.approval, ...lineage, ...narrative, ...flag })
       .where(eq(quarter.id, existing.id))
       .returning();
     const result = updated[0];
@@ -213,7 +248,8 @@ export async function promoteQuarterlyPerformance(
         ...input.approval,
         ...lineage,
         isEntrySnapshot: false,
-        currency: 'USD',
+        ...flag,
+        currency: input.currency ?? 'USD',
         highlights: narrative.highlights ?? [],
         commentary: narrative.commentary ?? null,
       })
@@ -227,12 +263,17 @@ export async function promoteQuarterlyPerformance(
   // The figures after are the values as stored, read back from the row written (rule 6: the
   // audit records what the record now holds).
   const after = figuresOf(written, keys);
+  const flagged = input.atEntry !== undefined;
   await audit({
     action: 'quarterly_performance.promote',
     entity: 'mon.quarterly_performance',
     entityId: written.id,
     reason: input.approval.approvalReason,
-    details: { ...input.details, before, after },
+    details: {
+      ...input.details,
+      before: flagged ? { ...before, isEntrySnapshot: existing?.isEntrySnapshot ?? false } : before,
+      after: { ...after, ...flag },
+    },
   });
   // The figures a suggestion rests on may just have moved (this quarter's, or the earlier
   // quarter's of a later suggestion).

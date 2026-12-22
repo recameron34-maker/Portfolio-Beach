@@ -336,6 +336,10 @@ describe('what an approved run did (the run page)', () => {
     expect(NO_SUGGESTION_SENTENCE.mark_locked).toBe(
       'a mark for this quarter or a later one is Locked.',
     );
+    // A position with no investment date may have been held before its first day on record.
+    expect(NO_SUGGESTION_SENTENCE.not_held).toBe(
+      'the record does not show the position as held at this period end. If it was, correct its investment or exit date first.',
+    );
   });
 
   it('words each outcome and links only to a suggestion that exists', () => {

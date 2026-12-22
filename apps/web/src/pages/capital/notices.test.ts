@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { capitalNoticeDetail, capitalNoticePage, commitmentList } from '@pb/contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  capitalNoticeCommand,
+  capitalNoticeDetail,
+  capitalNoticePage,
+  commitmentList,
+} from '@pb/contracts';
+import { capitalNoticeMachine } from '@pb/workflows';
+import { noticeState } from '../../lib/notices.js';
 import {
   commitmentListFixture,
   NOTICE_ID,
@@ -13,14 +20,22 @@ import {
   byDueDate,
   cashFlowTone,
   filterNotices,
+  isStepHere,
   noticeAmount,
   noticeCounts,
   noticeSubject,
   noticeTypes,
-  progressSteps,
+  statesShown,
   unfundedCaveats,
   unfundedChart,
 } from './notices.js';
+
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
+vi.mock('../../app/env.js', () => env);
+
+afterEach(() => {
+  env.privateMode = false;
+});
 
 describe('capital fixtures match the contracts', () => {
   it.each([
@@ -93,17 +108,35 @@ describe('capital notice helpers', () => {
     expect(cashFlowTone('record_status.rejected')).toBe('bad');
   });
 
-  it('marks the steps before the current state done and the rest upcoming', () => {
-    expect(progressSteps('Reviewed').map((s) => s.status)).toEqual([
-      'done',
-      'done',
-      'current',
-      'upcoming',
-      'upcoming',
-      'upcoming',
-      'upcoming',
+  it('offers every state to filter by, and every step but the payment that settles a notice', () => {
+    expect(statesShown()).toEqual(capitalNoticeMachine.states);
+    expect(capitalNoticeCommand.options.filter(isStepHere)).toEqual([
+      'extract',
+      'review',
+      'draftTicket',
+      'approveTicket',
+      'wireChanged',
+      'confirmFunding',
+      'reconcile',
     ]);
-    expect(progressSteps('Reconciled').at(-1)?.status).toBe('current');
+  });
+
+  it('offers the private portal received, reviewed and paid, and its one step', () => {
+    env.privateMode = true;
+    expect(statesShown().map((s) => noticeState(s).word)).toEqual(['Received', 'Reviewed', 'Paid']);
+    expect(capitalNoticeCommand.options.filter(isStepHere)).toEqual(['review']);
+    // A word is one choice, whichever of its states a notice is in.
+    const [received, , paid] = statesShown();
+    if (received === undefined || paid === undefined) throw new Error('two of the three are gone');
+    const by = (state: typeof received): string[] =>
+      filterNotices(noticeRows(), {
+        state,
+        noticeType: '',
+        vehicle: '',
+        includeReconciled: true,
+      }).map((n) => n.state);
+    expect(by(received).sort()).toEqual(['Extracted', 'Received']);
+    expect(by(paid).sort()).toEqual(['Funded', 'Reconciled']);
   });
 });
 
@@ -121,6 +154,18 @@ describe('unfunded chart', () => {
     expect(unfundedCaveats(chart)).toEqual([
       '1 commitment has no recorded cash flow, so its unfunded is not known and it is left out.',
       'Oysterbed Credit Fund I is called beyond its commitment, so its unfunded reads below zero.',
+    ]);
+  });
+
+  it('says which are left out for payments that are missing, apart from those with no cash flow', () => {
+    const items = commitmentListFixture().items.map((r) =>
+      r.sponsorFundName === 'Skerry Fund I' || r.sponsorFundName === 'Kelpwood Fund I'
+        ? { ...r, payments: 'missing' as const, called: null, unfunded: null }
+        : r,
+    );
+    expect(unfundedCaveats(unfundedChart(items)).slice(0, 2)).toEqual([
+      '1 commitment has no recorded cash flow, so its unfunded is not known and it is left out.',
+      '2 commitments have payments missing from the record, so their unfunded is not known and they are left out.',
     ]);
   });
 

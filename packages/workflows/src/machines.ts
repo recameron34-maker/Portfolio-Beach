@@ -1,4 +1,4 @@
-import type { Check, Machine, TransitionContext } from './machine.js';
+import type { Check, Machine, Transition, TransitionContext } from './machine.js';
 import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
 import { disclosureClashRefusal } from './controls-disclosure.js';
 import {
@@ -95,9 +95,87 @@ export const valuationMachine: Machine<ValuationState, ValuationCommand> = {
   ],
 };
 
+// ---- 1b. A value others state (docs/18 section 1, decision 0041 D9) ---------------------------
+export type StatedValueState = 'Stated' | 'Locked';
+export type StatedValueCommand = 'record' | 'replace';
+
+/** What both steps check last: where the value comes from, that nobody is preparing one, and the seal. */
+const sealable: readonly Check[] = [
+  flag('sourceNamed', true, 'a value others state names where it comes from'),
+  flag(
+    'versionInProgress',
+    false,
+    'a valuation for this date is being prepared: finish it, or take the value into it there',
+  ),
+  (ctx) =>
+    typeof ctx.record.lockHash === 'string' && ctx.record.lockHash.length > 0
+      ? null
+      : 'lock hash must be computed over inputs and value',
+];
+
+/**
+ * A value a manager, an administrator or the team's own schedule states for a date, taken in with
+ * the record that carries it and approved with it. It is one version of mon.valuation, written
+ * Locked: nobody here prepared it, so it names no preparer, and its approver and its source stand
+ * on it. A machine of its own, because the valuation machine is the team's own work on a mark
+ * (prepared, approved twice) and its pages offer every step that machine has.
+ *
+ * Over a value already locked there is one way, `replace`, and it is an approver's: the version
+ * on record is reopened by the valuation machine, with the same reason, in the same write.
+ */
+export const statedValueMachine: Machine<StatedValueState, StatedValueCommand> = {
+  name: 'stated value',
+  states: ['Stated', 'Locked'],
+  commands: ['record', 'replace'],
+  initial: 'Stated',
+  terminal: ['Locked'],
+  transitions: [
+    {
+      from: 'Stated',
+      to: 'Locked',
+      command: 'record',
+      roles: ['operations', 'deal_team', 'approver'],
+      precondition: all(
+        flag(
+          'valueLocked',
+          false,
+          'a value is already locked for this date: changing it takes an approver and a reason',
+        ),
+        ...sealable,
+      ),
+      note: 'The first value for its date. It names its source and its approver, and no preparer.',
+    },
+    {
+      from: 'Stated',
+      to: 'Locked',
+      command: 'replace',
+      roles: ['approver'],
+      precondition: all(
+        requireReason,
+        flag(
+          'lockedVersionReopened',
+          true,
+          'the locked version is reopened before another takes its place',
+        ),
+        ...sealable,
+      ),
+      note: 'The version it replaces stays on record, reopened with the same reason.',
+    },
+  ],
+};
+
 // ---- 2. Staging records (docs/18 section 2) --------------------------------------------------
 export type StagingState = 'new' | 'validated' | 'flagged' | 'approved' | 'rejected' | 'promoted';
 export type StagingCommand = 'validate' | 'flag' | 'revalidate' | 'reject' | 'approve' | 'promote';
+
+/**
+ * A flagged row reads well once it is put right itself; a row of the book also once it is compared
+ * again and the record has what the row lacked (decision 0041).
+ */
+const rowIsSettled: Check = (ctx) =>
+  ctx.record.edited === true || ctx.record.comparedAgain === true
+    ? null
+    : 'a flagged row must be edited before revalidation';
 
 export const stagingMachine: Machine<StagingState, StagingCommand> = {
   name: 'staging',
@@ -113,7 +191,7 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       to: 'validated',
       command: 'revalidate',
       roles: ['operations'],
-      precondition: flag('edited', true, 'a flagged row must be edited before revalidation'),
+      precondition: rowIsSettled,
     },
     {
       from: 'flagged',
@@ -122,7 +200,20 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       roles: ['operations'],
       precondition: requireReason,
     },
-    { from: 'validated', to: 'approved', command: 'approve', roles: ['operations', 'deal_team'] },
+    {
+      from: 'validated',
+      to: 'approved',
+      command: 'approve',
+      roles: ['operations', 'deal_team', 'approver'],
+    },
+    {
+      from: 'validated',
+      to: 'rejected',
+      command: 'reject',
+      roles: ['operations', 'deal_team', 'approver'],
+      precondition: requireReason,
+      note: 'A row that reads well and is not wanted.',
+    },
     {
       from: 'approved',
       to: 'promoted',
@@ -149,7 +240,41 @@ export type CapitalNoticeCommand =
   | 'approveTicket'
   | 'wireChanged'
   | 'confirmFunding'
-  | 'reconcile';
+  | 'reconcile'
+  | 'settle'
+  | 'reopen';
+
+/**
+ * What a notice says is read from its document. One from the team's own file or a form names no
+ * document: it was read in the row a person approved (decision 0041, D6), which only the approval
+ * itself says of the notice it opens.
+ */
+const noticeIsRead: Check = (ctx) =>
+  ctx.record.documentIndexed === true || ctx.record.rowApproved === true
+    ? null
+    : 'the notice document must be indexed first';
+
+/**
+ * The payment left through somebody else's bank or administrator, and the record of it is what says
+ * so (decision 0041, D14; which cash flow answers a notice is controls-settlement.ts). It is asked
+ * before the ticket is approved: from there on our own release is under way, and settling a notice
+ * releases nothing (SEC-12.2 and SEC-12.3 stand as they are).
+ */
+const PAYMENT_ON_RECORD = flag(
+  'paymentOnRecord',
+  true,
+  'no payment on record answers this notice: it takes an approved cash flow of the same investment or commitment, the same way, for the whole amount',
+);
+const settles = (
+  from: CapitalNoticeState,
+): Transition<CapitalNoticeState, CapitalNoticeCommand> => ({
+  from,
+  to: 'Reconciled',
+  command: 'settle',
+  roles: ['service', 'operations'],
+  precondition: PAYMENT_ON_RECORD,
+  note: 'Its payment is on record. A drafted ticket is withdrawn, and no money is released.',
+});
 
 export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeCommand> = {
   name: 'capital_notice',
@@ -170,16 +295,18 @@ export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeComm
     'wireChanged',
     'confirmFunding',
     'reconcile',
+    'settle',
+    'reopen',
   ],
   initial: 'Received',
-  terminal: ['Reconciled'],
+  terminal: [],
   transitions: [
     {
       from: 'Received',
       to: 'Extracted',
       command: 'extract',
       roles: ['service'],
-      precondition: flag('documentIndexed', true, 'the notice document must be indexed first'),
+      precondition: noticeIsRead,
     },
     {
       from: 'Extracted',
@@ -240,6 +367,27 @@ export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeComm
       command: 'reconcile',
       roles: ['service', 'operations'],
       note: 'Cash Flow row promoted; unfunded recalculated.',
+    },
+    settles('Received'),
+    settles('Extracted'),
+    settles('Reviewed'),
+    settles('TicketDrafted'),
+    {
+      // One of the two records was wrong, so a person looks at the notice again: it goes back to
+      // before its review, wherever it was settled from, and its own form can still put it right.
+      from: 'Reconciled',
+      to: 'Extracted',
+      command: 'reopen',
+      roles: ['service', 'operations'],
+      precondition: all(
+        flag(
+          'fundedHere',
+          false,
+          'this notice was funded through its trade ticket, so it stays reconciled',
+        ),
+        requireReason,
+      ),
+      note: 'Its payment was corrected and answers it no more, or was not its payment. It is reviewed again.',
     },
   ],
 };
@@ -1317,6 +1465,7 @@ export const weeklyIssueMachine: Machine<WeeklyIssueState, WeeklyIssueCommand> =
 
 export const MACHINES = {
   valuation: valuationMachine,
+  statedValue: statedValueMachine,
   staging: stagingMachine,
   capitalNotice: capitalNoticeMachine,
   dealStage: dealStageMachine,

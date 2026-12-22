@@ -4,11 +4,13 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
+  notFound,
   Outlet,
   redirect,
 } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell.js';
-import { ErrorState } from '../components/ui.js';
+import { PageFailed, PageNotFound, PageSkeleton } from '../components/ui.js';
 import { AdminFlagsPage } from '../pages/AdminFlags.js';
 import { AccessPage, AuditPage, HealthPage } from '../pages/admin/Admin.js';
 import { TaxonomyPage } from '../pages/admin/Taxonomy.js';
@@ -32,6 +34,12 @@ import {
   CommitmentsPage,
 } from '../pages/capital/CapitalActivity.js';
 import { DataDictionaryPage, DataHealthPage } from '../pages/Data.js';
+import { AddFilesPage } from '../pages/book/AddFiles.js';
+import { FileTakenInPage } from '../pages/book/FileTakenIn.js';
+import { ReadingPage } from '../pages/book/Reading.js';
+import { RecordListPage } from '../pages/book/RecordList.js';
+import { MissingPage } from '../pages/book/Missing.js';
+import { RecordsPage } from '../pages/book/Records.js';
 import { IntakePage } from '../pages/intake/Intake.js';
 import { IntakeFilePage } from '../pages/intake/IntakeFile.js';
 import { WeeklyPage } from '../pages/weekly/Weekly.js';
@@ -87,19 +95,23 @@ import { parseSuggestionsSearch } from '../pages/valuations/suggestions.js';
 import { TradeTicketsPage } from '../pages/capital/TradeTickets.js';
 import { WireInstructionPage } from '../pages/capital/WireInstruction.js';
 import { WireRegisterPage } from '../pages/capital/WireRegister.js';
+import { previewMode, privateMode } from './env.js';
 import { getCredential } from './session.js';
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
-  notFoundComponent: () => (
-    <ErrorState title="Page not found" detail="There is no page at this address." />
-  ),
+  notFoundComponent: PageNotFound,
 });
 
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-in',
   component: SignInPage,
+  beforeLoad: () => {
+    // The private portal's sign-in is the private area's own page, before the app is served.
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+    if (privateMode) throw redirect({ to: '/' });
+  },
 });
 
 /** Everything under the shell needs a credential; without one the user goes to sign-in. */
@@ -107,6 +119,7 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
   component: AppShell,
+  notFoundComponent: PageNotFound,
   beforeLoad: () => {
     // TanStack Router signals a redirect by throwing its redirect object.
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
@@ -228,6 +241,12 @@ const adminFlagsRoute = child('/admin/flags', AdminFlagsPage);
 const adminAuditRoute = child('/admin/audit', AuditPage);
 const adminAccessRoute = child('/admin/access', AccessPage);
 const adminHealthRoute = child('/admin/health', HealthPage);
+const dataAddRoute = child('/data/add', AddFilesPage);
+const dataAddFileRoute = child('/data/add/$key', ReadingPage);
+const dataFileRoute = child('/data/files/$id', FileTakenInPage);
+const dataRecordsRoute = child('/data/records', RecordsPage);
+const dataRecordListRoute = child('/data/records/$kind', RecordListPage);
+const dataMissingRoute = child('/data/missing', MissingPage);
 const dataHealthRoute = child('/data/health', DataHealthPage);
 const dataDictionaryRoute = child('/data/dictionary', DataDictionaryPage);
 const dataTaxonomyRoute = child('/data/taxonomy', TaxonomyPage);
@@ -269,6 +288,21 @@ const dataExceptionsRoute = createRoute({
   validateSearch: parseExceptionsSearch,
 });
 const dataExceptionRoute = child('/data/exceptions/$id', ExceptionDetailPage);
+
+/** The private portal's versions and team (decision 0041); any other build has no such page. */
+const teamRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/team',
+  component: lazyRouteComponent(() => import('../private/TeamPage.js')),
+  pendingComponent: PageSkeleton,
+  beforeLoad: () => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+    if (!privateMode) throw notFound();
+  },
+});
+
+/** Any other address: said inside the frame, so the way to every page is still there. */
+const unknownRoute = child('$', PageNotFound);
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
@@ -338,6 +372,12 @@ const routeTree = rootRoute.addChildren([
     adminAuditRoute,
     adminAccessRoute,
     adminHealthRoute,
+    dataAddRoute,
+    dataAddFileRoute,
+    dataFileRoute,
+    dataRecordsRoute,
+    dataRecordListRoute,
+    dataMissingRoute,
     dataHealthRoute,
     dataDictionaryRoute,
     dataTaxonomyRoute,
@@ -349,15 +389,18 @@ const routeTree = rootRoute.addChildren([
     dataLookthroughRunRoute,
     dataExceptionsRoute,
     dataExceptionRoute,
+    teamRoute,
+    unknownRoute,
   ]),
 ]);
 
-// A static preview has no server to rewrite deep links, so it routes through the URL hash.
-const previewMode = import.meta.env.VITE_PB_PREVIEW === 'true';
+// The demo and the private portal have no server to rewrite deep links: they route through the hash.
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
-  ...(previewMode ? { history: createHashHistory() } : {}),
+  // The router's own answer to a page that fails takes the frame away with the page.
+  defaultErrorComponent: PageFailed,
+  ...(previewMode || privateMode ? { history: createHashHistory() } : {}),
 });
 
 declare module '@tanstack/react-router' {

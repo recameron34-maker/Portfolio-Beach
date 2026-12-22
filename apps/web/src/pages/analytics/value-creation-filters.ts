@@ -103,7 +103,7 @@ function distinct(options: readonly FilterOption[]): FilterOption[] {
 /**
  * What each filter offers: the values the caller's own positions hold, so no option leads
  * nowhere. Names sort A to Z, entry years newest first, active before realized. A position with
- * no sector on record is under no sector option.
+ * no sector on record is under no sector option, and one with no investment date under no year.
  */
 export function filterOptions(
   positions: readonly ValueCreationPosition[],
@@ -124,7 +124,9 @@ export function filterOptions(
       positions.map((p) => ({ value: p.dealType, label: labelOf(p.dealType) })),
     ).sort(byLabel),
     entryYear: distinct(
-      positions.map((p) => ({ value: String(p.entryYear), label: String(p.entryYear) })),
+      positions.flatMap((p) =>
+        p.entryYear === null ? [] : [{ value: String(p.entryYear), label: String(p.entryYear) }],
+      ),
     ).sort((a, b) => Number(b.value) - Number(a.value)),
     status: (['active', 'realized'] as const)
       .filter((status) => positions.some((p) => p.status === status))

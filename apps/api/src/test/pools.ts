@@ -16,4 +16,6 @@ export const NOTHING_POOLED: PooledMetrics = {
   grossMoic: null,
   grossIrr: null,
   irrFlag: 'insufficient_flows',
+  // Nothing is left out of nothing.
+  coverage: null,
 };

@@ -226,8 +226,3 @@ export function timelineEntries(
       b.date.localeCompare(a.date) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.rank - a.rank,
   );
 }
-
-/** Settled notices no longer carry a due-date badge (docs/18 section 3). */
-export function isSettled(state: string): boolean {
-  return state === 'Funded' || state === 'Reconciled';
-}

@@ -11,7 +11,7 @@ import type {
   WireInstructionPage,
   WireInstructionRow,
 } from '@pb/contracts';
-import { AS_OF, ID, noticeFixture } from './fixtures.js';
+import { AS_OF, ID, markBehind, noticeFixture } from './fixtures.js';
 import { USER_ID } from './fixtures-valuations.js';
 
 /* Contract-shaped synthetic fixtures for the capital activity pages (docs/12 section 4: synthetic data only). */
@@ -344,6 +344,8 @@ export function noticePageFixture(
     nextCursor,
     asOf: AS_OF,
     attention: items.filter((n) => n.state !== 'Reconciled'),
+    toConfirm: [],
+    otherAmounts: [],
     alertDaysBeforeDue: 3,
   };
 }
@@ -360,7 +362,11 @@ export function noticeDetailFixture(
   if (row === undefined) throw new Error('fixture: no extracted notice');
   return {
     ...row,
+    clientName: null,
+    positionId: row.investmentId,
     cashFlows: [],
+    payments: [],
+    otherAmounts: [],
     wireChangeHold: { until: '2025-07-30', holdDays: 30 },
     notes: ['The notice carries changed bank details; the instructions on file are unchanged.'],
     ticket: ticketFixture(),
@@ -376,8 +382,13 @@ export function settledDetailFixture(): CapitalNoticeDetail {
   if (row === undefined) throw new Error('fixture: no reconciled notice');
   return {
     ...row,
+    clientName: null,
+    positionId: null,
+    payments: [],
+    otherAmounts: [],
     cashFlows: [
       {
+        id: '00000000-0000-4000-8000-000000000711',
         date: '2025-01-15',
         flowType: 'flow_type.recallable',
         amount: '1000000.00',
@@ -397,7 +408,7 @@ export function commitmentFixture(overrides: Partial<FundCommitmentRow> = {}): F
 }
 
 function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
-  return {
+  const row: Omit<FundCommitmentRow, 'reported'> = {
     id: COMMITMENT_ID.kelpwood,
     vehicleId: PRIMARY_VEHICLE,
     vehicleName: 'Beach Primary Program',
@@ -415,13 +426,22 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
     recallable: '0',
     unfunded: '2225000',
     commitmentDate: '2015-03-31',
+    commitmentDateKnown: true,
     positionId: null,
     investmentNumber: null,
     nav: null,
     navDate: null,
+    navSource: null,
+    payments: 'dated',
+    stated: null,
     markReason: 'no_position',
+    dpi: '0.1658177827',
+    tvpi: null,
+    irr: null,
+    irrFlag: 'no_valuation',
     ...overrides,
   };
+  return { ...row, reported: overrides.reported ?? markBehind(row) };
 }
 
 /**

@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
 import { Search16Regular } from '@fluentui/react-icons';
 import type { DocumentReviewStatus } from '@pb/contracts';
+import { previewMode, privateMode } from '../../app/env.js';
 import { describeActionError, useIndexDocuments } from '../../app/mutations.js';
 import { DOCUMENTS_TABS } from '../../app/nav.js';
 import { documentsQuery, LIST_LIMIT, meQuery, taxonomyQuery } from '../../app/queries.js';
@@ -29,22 +31,34 @@ import {
   docTypeLabel,
   docTypeOptions,
   DOCUMENTS_META,
-  INDEX_READ_ONLY,
+  HUB_READ_ONLY,
   indexResultText,
   isReviewStatus,
+  mayAdd,
   mayIndex,
+  NO_DOCUMENTS,
   REVIEW_STATUSES,
   reviewWord,
 } from './documents.js';
 import { DocumentsTable } from './DocumentsTable.js';
 import './documents.css';
 
+/** What the reader may do here besides reading. */
+interface HubWrites {
+  /** Add a document by hand, under Add files. */
+  add: boolean;
+  /** Index the document store. */
+  index: boolean;
+}
+
 /**
  * The hub (docs/04 M3, SEC-8.5): every document the signed-in user may see, newest first, with
- * a full-text search and filters the API applies, a page at a time; operations indexes the store
- * from here. A row opens the document.
+ * a full-text search and filters the API applies, a page at a time. The deal team and operations
+ * are led to where a document is added, and operations indexes the store from here. A row opens
+ * the document.
  */
-function HubCard({ isOps }: { isOps: boolean }): ReactNode {
+function HubCard({ may }: { may: HubWrites }): ReactNode {
+  const navigate = useNavigate();
   const searchId = useId();
   const typeId = useId();
   const statusId = useId();
@@ -82,17 +96,30 @@ function HubCard({ isOps }: { isOps: boolean }): ReactNode {
       </SectionHeader>
       <Toolbar
         end={
-          isOps ? (
+          may.add || may.index ? (
             <>
-              <Button
-                size="small"
-                appearance="primary"
-                disabledFocusable={indexer.isPending}
-                onClick={index}
-              >
-                Index documents
-              </Button>
-              <SimulatedBadge />
+              {may.add ? (
+                <Button
+                  size="small"
+                  appearance="primary"
+                  onClick={() => void navigate({ to: '/data/add' })}
+                >
+                  Add documents
+                </Button>
+              ) : null}
+              {may.index ? (
+                <>
+                  <Button
+                    size="small"
+                    appearance={may.add ? 'secondary' : 'primary'}
+                    disabledFocusable={indexer.isPending}
+                    onClick={index}
+                  >
+                    Index documents
+                  </Button>
+                  <SimulatedBadge />
+                </>
+              ) : null}
             </>
           ) : undefined
         }
@@ -166,9 +193,9 @@ function HubCard({ isOps }: { isOps: boolean }): ReactNode {
           />
         </Field>
       </Toolbar>
-      {isOps ? null : (
+      {may.add || may.index ? null : (
         <p className="pb-meta" data-testid="documents-read-only">
-          {INDEX_READ_ONLY}
+          {HUB_READ_ONLY}
         </p>
       )}
       <ActionStatus latest={log.latest} testId="documents-action-status" />
@@ -183,13 +210,13 @@ function HubCard({ isOps }: { isOps: boolean }): ReactNode {
         />
       ) : items.length === 0 ? (
         <EmptyState
-          title={narrowed ? 'No documents match' : 'No documents indexed yet'}
+          title={narrowed ? 'No documents match' : NO_DOCUMENTS.title}
           detail={
             narrowed
               ? 'Clear the search, or pick another type, status or period.'
-              : isOps
-                ? 'Index the document store; every item it holds appears here with its classification.'
-                : 'Operations indexes the document store; every item it holds appears here with its classification.'
+              : (privateMode ? may.add : may.index)
+                ? NO_DOCUMENTS.toFill
+                : NO_DOCUMENTS.toWait
           }
           testId="documents-empty"
         />
@@ -227,15 +254,16 @@ function HubCard({ isOps }: { isOps: boolean }): ReactNode {
  */
 export function DocumentsPage(): ReactNode {
   const me = useQuery(meQuery);
-  // The roles decide whether the index button or the read-only sentence shows, so nothing is said
-  // until they are known.
+  // The roles decide whether the buttons or the read-only sentence show, so nothing is said until
+  // they are known. The demo takes no file, and the private portal has no store to index.
   if (me.isPending) return <PageSkeleton rows={6} />;
-  const isOps = mayIndex(me.data?.roles ?? []);
+  const roles = me.data?.roles ?? [];
+  const may = { add: !previewMode && mayAdd(roles), index: !privateMode && mayIndex(roles) };
   return (
     <>
       <PageHeader title="Documents" meta={DOCUMENTS_META} />
       <TabNav label="Documents" items={DOCUMENTS_TABS} />
-      <HubCard isOps={isOps} />
+      <HubCard may={may} />
     </>
   );
 }

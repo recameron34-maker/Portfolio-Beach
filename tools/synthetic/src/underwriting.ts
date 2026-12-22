@@ -5,27 +5,24 @@ import {
   compareIso,
   daysBetween,
   entrySnapshot,
-  flaggedIrr,
   flowKindOf,
   latestPeriod,
-  moic,
-  summarizeFlows,
+  pooledOnDate,
+  positionOnDate,
+  reportedAsItTravels,
   toDecimalString,
-  toSignedFlows,
   underwritingComparison,
   valueCreationBridge,
   yieldToMaturity,
 } from '@pb/calc';
 import type {
   Decimal,
-  TypedCashFlow,
   UnderwritingCase,
   UnderwritingComparison,
   UnderwritingInputs,
   UnderwritingTolerances,
 } from '@pb/calc';
 import type { SyntheticDataset } from '@pb/db';
-import { latestLockedMark } from './marks.js';
 import { QUARTERLY_REPORTING_DEAL_TYPES } from './preview-book.js';
 import { Rng } from './prng.js';
 
@@ -151,8 +148,9 @@ function loanYieldToMaturity(base: UnderwritingBase, investment: Investment): De
  * What a position's comparison is worked out from, as of the dataset's as-of date, by the rules
  * the API follows (docs/08 sections 2, 5, 8 and 10): the approved entry snapshot once it is dated
  * on or before the date, the latest approved quarter on or before it (or before the exit), the
- * company's bridge between the two, our own flows, invested capital, distributions, gross MOIC
- * and gross IRR with its flag over the latest Locked mark, and for a loan its yield to maturity.
+ * company's bridge between the two, our own flows, invested capital, distributions, the latest
+ * Locked mark and what moved since, gross MOIC and gross IRR with its flag, and for a loan its
+ * yield to maturity.
  * The generator and its dataset check read a position through this one function.
  */
 export function underwritingInputsOf(
@@ -196,27 +194,16 @@ export function underwritingInputsOf(
     }
   }
 
-  const typed: TypedCashFlow[] = base.cashFlows
-    .filter(
-      (f) =>
-        f.investmentId === investment.id &&
-        f.status === 'record_status.approved' &&
-        f.flowDate <= asOf,
-    )
-    .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
-  const summary = summarizeFlows(typed);
-  const mark = isActive ? latestLockedMark(base.valuations, investment.id, asOf) : null;
-  const invested = summary.contributions.isZero() ? null : summary.contributions;
-  // A realized position holds nothing; a held one without a Locked mark has no NAV, and nothing
-  // that needs one is calculable.
-  const nav = mark === null ? (isActive ? null : D('0')) : D(mark.fairValue);
-  const grossMoic =
-    invested === null || nav === null ? null : moic(summary.distributions, nav, invested);
-  const flows = toSignedFlows(typed);
-  const { grossIrr, irrFlag } = flaggedIrr(
-    mark === null ? flows : [...flows, { date: asOf, amount: mark.fairValue }],
-    nav !== null,
-  );
+  // Our side by the one rule every page reads (docs/08 section 2): a pool of this one position.
+  const held = positionOnDate({
+    flows: base.cashFlows
+      .filter((f) => f.investmentId === investment.id && f.status === 'record_status.approved')
+      .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount })),
+    marks: base.valuations.filter((v) => v.investmentId === investment.id),
+    asOf,
+    isActive,
+  });
+  const { invested, distributions, grossMoic, grossIrr, irrFlag } = pooledOnDate([held]);
   const figures = (q: Pick<Quarter, 'periodEnd' | 'revenueLtm' | 'ebitdaLtm' | 'netDebt'>) => ({
     periodEnd: q.periodEnd,
     revenueLtm: q.revenueLtm,
@@ -241,9 +228,11 @@ export function underwritingInputsOf(
       .map(figures),
     bridge,
     bridgeNotCalculable,
-    flows,
+    flows: held.signed,
     invested,
-    distributions: invested === null ? null : summary.distributions,
+    distributions,
+    payments: held.payments,
+    reported: reportedAsItTravels(held.reported),
     grossMoic,
     grossIrr,
     irrFlag,

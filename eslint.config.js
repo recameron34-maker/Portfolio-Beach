@@ -23,6 +23,7 @@ const domainGlobs = [
   'packages/pdf/src/**/*.ts',
   'packages/ai/src/**/*.ts',
   'packages/report-engine/src/**/*.ts',
+  'packages/statements/src/**/*.ts',
 ];
 
 export default tseslint.config(
@@ -40,12 +41,14 @@ export default tseslint.config(
       'apps/web/dist/**',
       'apps/web/dist-types/**',
       'apps/web/dist-preview/**',
+      'apps/web/dist-private/**',
       'apps/web/.e2e/**',
       'apps/web/playwright-report/**',
       'apps/web/test-results/**',
       'apps/site/media/**',
       'apps/site/.wrangler/**',
       'apps/site/dist-artifact/**',
+      'apps/engine/dist-browser/**',
     ],
   },
   js.configs.recommended,

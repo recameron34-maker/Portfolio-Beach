@@ -1,0 +1,150 @@
+import { DEFAULT_PAGE_WIDTH, measureText, readPdf, writePdf } from '@pb/pdf';
+import type { PageItem, PdfDocument, StandardFont } from '@pb/pdf';
+import { nodeInflate } from '@pb/pdf/node';
+import type { BookCell, BookGrid } from '@pb/validation';
+
+/*
+ * Made-up papers for the tests, laid out with the PDF writer: text at a place, rows of cells at
+ * tab stops. Every name and figure in them is invented.
+ */
+
+export interface Stop {
+  x: number;
+  align: 'left' | 'right' | 'center';
+}
+export const left = (x: number): Stop => ({ x, align: 'left' });
+export const right = (x: number): Stop => ({ x, align: 'right' });
+export const center = (x: number): Stop => ({ x, align: 'center' });
+
+export interface Style {
+  size?: number;
+  font?: StandardFont;
+  /** How far down the next line starts, in points. */
+  leading?: number;
+}
+
+export interface Page {
+  /** One line of text from the left margin, or from `x`. */
+  text(text: string, over?: Style & { x?: number }): void;
+  /** One line centered on the page. */
+  middle(text: string, over?: Style): void;
+  /** A row of cells at the page's tab stops; an empty cell is left out. */
+  row(...cells: (string | null)[]): void;
+  /** A row at stops of its own. */
+  rowAt(stops: readonly Stop[], cells: readonly (string | null)[], over?: Style): void;
+  /** Text at an exact place, without moving down. */
+  put(x: number, up: number, text: string, over?: Style): void;
+  /** Leaves space, in points. */
+  skip(points: number): void;
+  stops(stops: readonly Stop[]): void;
+}
+
+export interface PageOptions extends Style {
+  stops?: readonly Stop[];
+  width?: number;
+  height?: number;
+  margin?: number;
+}
+
+const STOPS: readonly Stop[] = [left(72), right(540)];
+
+export interface PaperPage {
+  width: number;
+  height: number;
+  items: PageItem[];
+}
+
+/** One page, drawn from the top down. */
+export function page(draw: (page: Page) => void, options: PageOptions = {}): PaperPage {
+  const width = options.width ?? DEFAULT_PAGE_WIDTH;
+  const height = options.height ?? 792;
+  const base: Required<Style> = {
+    size: options.size ?? 10,
+    font: options.font ?? 'Helvetica',
+    leading: options.leading ?? 15,
+  };
+  const margin = options.margin ?? 72;
+  const items: PageItem[] = [];
+  let stops = options.stops ?? STOPS;
+  let y = height - 60;
+  const place = (text: string, stop: Stop, at: number, over: Style = {}): void => {
+    const size = over.size ?? base.size;
+    const font = over.font ?? base.font;
+    const wide = measureText(text, font, size);
+    const x =
+      stop.align === 'left' ? stop.x : stop.align === 'right' ? stop.x - wide : stop.x - wide / 2;
+    items.push({ kind: 'text', x, y: at, size, font, text });
+  };
+  const down = (over: Style = {}): void => {
+    y -= over.leading ?? base.leading;
+  };
+  const rowAt = (at: readonly Stop[], cells: readonly (string | null)[], over?: Style): void => {
+    cells.forEach((cell, index) => {
+      const stop = at[index];
+      if (cell !== null && cell !== '' && stop !== undefined) place(cell, stop, y, over);
+    });
+    down(over);
+  };
+  draw({
+    text: (text, over = {}) => {
+      place(text, left(over.x ?? margin), y, over);
+      down(over);
+    },
+    middle: (text, over) => {
+      place(text, center(width / 2), y, over);
+      down(over);
+    },
+    row: (...cells) => rowAt(stops, cells),
+    rowAt,
+    put: (x, up, text, over) => place(text, left(x), up, over),
+    skip: (points) => {
+      y -= points;
+    },
+    stops: (next) => {
+      stops = next;
+    },
+  });
+  return { width, height, items };
+}
+
+/** A paper of one column: whose and what it is, one line each, then a label and its figure a line. */
+export const slipOf = (
+  lines: readonly string[],
+  rows: readonly (readonly [string, string])[],
+): PaperPage =>
+  page((p) => {
+    p.text('Example Growth Partners III, L.P.');
+    for (const line of lines) p.text(line);
+    p.skip(8);
+    for (const row of rows) p.row(...row);
+  });
+
+export async function pdfOf(...pages: PaperPage[]): Promise<PdfDocument> {
+  return readPdf(writePdf({ pages }), { inflate: nodeInflate });
+}
+
+/**
+ * The pages with drawing operators set before what each of them draws: a turn of the whole sheet,
+ * a stamp across it. The writer itself draws only text that reads left to right.
+ */
+export async function pdfAfter(operators: string, ...pages: PaperPage[]): Promise<PdfDocument> {
+  const file = Array.from(writePdf({ pages }), (byte) => String.fromCharCode(byte)).join('');
+  const drawn = file.replaceAll('>>\nstream\n', `>>\nstream\n${operators}\n`);
+  return readPdf(
+    Uint8Array.from(drawn, (letter) => letter.charCodeAt(0)),
+    { inflate: nodeInflate },
+  );
+}
+
+/** A sheet from plain values: text as typed, a number given as `#1234.5`, a share as `%0.125`, a date as `@2026-06-30`. */
+export function gridOf(name: string, rows: readonly (readonly string[])[]): BookGrid {
+  const cell = (value: string): BookCell => {
+    const text = value.slice(1);
+    if (value === '') return { text: '', kind: 'empty', percent: false };
+    if (value.startsWith('#')) return { text, kind: 'number', percent: false };
+    if (value.startsWith('%')) return { text, kind: 'number', percent: true };
+    if (value.startsWith('@')) return { text, kind: 'date', percent: false };
+    return { text: value, kind: 'text', percent: false };
+  };
+  return { name, rows: rows.map((row) => row.map(cell)) };
+}

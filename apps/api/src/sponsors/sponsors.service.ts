@@ -8,7 +8,11 @@ import { schema } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
-import { loadInvestmentRows, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import {
+  figuresInput,
+  loadInvestmentRows,
+  loadInvestmentsWithMetrics,
+} from '../portfolio/loaders.js';
 import { pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import {
   fundHoldingCount,
@@ -133,14 +137,7 @@ export class SponsorsService {
         })),
         positions: positions.map((p) => p.summary),
         commitments,
-        metrics: pooledPositionMetrics(
-          positions.map((p) => ({
-            flows: p.flows,
-            valuations: p.valuations,
-            isActive: p.row.isActive,
-          })),
-          asOf,
-        ),
+        metrics: pooledPositionMetrics(positions.map(figuresInput), asOf),
         totalCommitted: str(totalCommitted),
         calcVersion: CALC_VERSION,
       };

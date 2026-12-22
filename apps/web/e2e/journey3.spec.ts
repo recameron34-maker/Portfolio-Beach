@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { D, addDays } from '@pb/calc';
 import { investmentDetail, valuationDetail, valuationLockText, valuationPage } from '@pb/contracts';
 import type { ValuationRow } from '@pb/contracts';
@@ -439,24 +439,25 @@ test('operations prepares, the deal team approves and an approver locks a valuat
   await expect(page.getByTestId('valuation-lock')).toContainText('Reopened after its lock');
   await expect(page.getByTestId('valuation-lock')).toContainText(locked.lockHash ?? '');
 
-  // The audit trail lists the reopen with its reason and actor, the lock before it, the edit of
-  // the new Draft by operations and the lock of the corrected version.
+  // The audit trail says in words what was done and to which version, by the way to it: the
+  // reopen with its reason and actor, the lock before it, the edit of the new Draft by operations
+  // and the lock of the corrected version.
   await switchTo(page, 'audit.one', d);
   await page.goto('/admin/audit');
   const events = page.getByRole('table', { name: 'Audit events' }).getByRole('row');
-  const reopenEvent = events.filter({ hasText: 'valuation.reopen' });
+  const of = (versionId: string): Locator =>
+    events.filter({ has: page.locator(`a[href="/valuations/${versionId}"]`) });
+  const reopenEvent = of(draft.id).filter({ hasText: 'Valuation reopened' });
   await expect(reopenEvent).toHaveCount(1);
   await expect(reopenEvent).toContainText(userName('head.one'));
   await expect(reopenEvent).toContainText(REASON);
-  await expect(reopenEvent).toContainText(draft.id.slice(0, 8));
-  const editEvent = events.filter({ hasText: 'valuation.edit' });
+  await expect(reopenEvent).toContainText(position.companyName);
+  const editEvent = of(v2.id).filter({ hasText: 'Valuation changed' });
   await expect(editEvent).toHaveCount(1);
   await expect(editEvent).toContainText(userName('ops.one'));
-  await expect(editEvent).toContainText(v2.id.slice(0, 8));
-  const lockEvents = events.filter({ hasText: 'valuation.lock' });
-  await expect(lockEvents).toHaveCount(2);
-  await expect(lockEvents.filter({ hasText: draft.id.slice(0, 8) })).toHaveCount(1);
-  const correctedLock = lockEvents.filter({ hasText: v2.id.slice(0, 8) });
-  await expect(correctedLock).toHaveCount(1);
-  await expect(correctedLock).toContainText(userName('head.one'));
+  for (const version of [draft, v2]) {
+    const lockEvent = of(version.id).filter({ hasText: 'Valuation locked' });
+    await expect(lockEvent).toHaveCount(1);
+    await expect(lockEvent).toContainText(userName('head.one'));
+  }
 });

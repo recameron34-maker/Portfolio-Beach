@@ -8,26 +8,26 @@ import {
   entryStake,
   equityValue,
   evToEbitda,
-  flowKindOf,
   gainByDriver,
   indexedLevel,
   latestPeriod,
   lockedNear,
   netDebtToEbitda,
+  positionOnDate,
   sinceEntryMeasures,
-  summarizeFlows,
   toSignedFlows,
   totalGain,
   turnBands,
   valueChange,
   valueCreationBridge,
   valueCreationRollup,
+  valueOnDate,
+  yearOf,
 } from '@pb/calc';
-import type { Decimal, ValueCreationBridge } from '@pb/calc';
+import type { Decimal, PositionOnDateInput, StatedTotals, ValueCreationBridge } from '@pb/calc';
 import { matchesValueCreationFilters } from '@pb/contracts';
 import type {
   BridgeReason,
-  InvestmentSummary,
   ValueCreation,
   ValueCreationFilters,
   ValueCreationPoint,
@@ -39,9 +39,9 @@ import { toCsv } from '@pb/validation';
 import { configDecimal, configError } from '../common/definitions.js';
 import { compareText } from '../common/order.js';
 import { QUARTERLY_REPORTING_DEAL_TYPES } from '../documents/expected.js';
-import type { InvestmentBaseRow } from '../portfolio/loaders.js';
-import { str } from '../portfolio/metrics.js';
-import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
+import type { InvestmentBaseRow, LoadedPosition } from '../portfolio/loaders.js';
+import { str, typedFlows } from '../portfolio/metrics.js';
+import type { OperatingRow, ValuationRow } from '../portfolio/metrics.js';
 
 /*
  * Value creation and entry metric analytics (docs/04 M13 and M20, docs/08 section 8), pure so the
@@ -90,15 +90,11 @@ export function entryBandsOf(definitions: { analytics?: unknown }): EntryBands {
 }
 
 /** One visible position with everything the views derive from. */
-export interface PositionInputs {
-  row: InvestmentBaseRow;
-  summary: InvestmentSummary;
-  flows: FlowRow[];
-  valuations: ValuationRow[];
+export interface PositionInputs extends LoadedPosition {
   operating: OperatingRow[];
 }
 
-const withCalcStatus = (rows: readonly OperatingRow[]): OperatingRow[] =>
+const withCalcStatus = <Row extends OperatingRow>(rows: readonly Row[]): Row[] =>
   rows.map((r) => ({ ...r, status: r.status.replace('record_status.', '') }));
 
 const multipleOf = (row: OperatingRow): Decimal | null =>
@@ -133,11 +129,11 @@ export const bridgeCutoff = (exitDate: string | null, asOf: string): string =>
  * position realized by then: what the company did after we left is not our value creation. A
  * quarter that is not approved never counts.
  */
-export function entryAndCurrent(
-  operating: readonly OperatingRow[],
+export function entryAndCurrent<Row extends OperatingRow>(
+  operating: readonly Row[],
   asOf: string,
   exitDate: string | null,
-): { entry: OperatingRow | null; current: OperatingRow | null; forwardDated: boolean } {
+): { entry: Row | null; current: Row | null; forwardDated: boolean } {
   const rows = withCalcStatus(operating);
   const flagged = entrySnapshot(rows);
   const snapshot = flagged !== null && flagged.status === 'approved' ? flagged : null;
@@ -148,6 +144,17 @@ export function entryAndCurrent(
     forwardDated,
   };
 }
+
+/** What a quarter has to give for the bridge. */
+const BRIDGE_FIGURES = ['ebitdaLtm', 'ev', 'netDebt'] as const;
+type BridgeFigure = (typeof BRIDGE_FIGURES)[number];
+
+/** The figures of the bridge that a quarter lacks. */
+export const lackingFigures = (row: OperatingRow): BridgeFigure[] =>
+  BRIDGE_FIGURES.filter((figure) => row[figure] === null);
+
+const givesFigures = (row: OperatingRow): row is OperatingRow & Record<BridgeFigure, string> =>
+  lackingFigures(row).length === 0;
 
 /**
  * The company's bridge between two quarters, or the first reason it cannot be computed. The
@@ -165,14 +172,7 @@ export function bridgeOf(
       reason: forwardDated ? 'entry_snapshot_forward_dated' : 'no_entry_snapshot',
     };
   if (current === null) return { bridge: null, reason: 'no_current_quarter' };
-  if (
-    entry.ebitdaLtm === null ||
-    entry.ev === null ||
-    entry.netDebt === null ||
-    current.ebitdaLtm === null ||
-    current.ev === null ||
-    current.netDebt === null
-  )
+  if (!givesFigures(entry) || !givesFigures(current))
     return { bridge: null, reason: 'missing_figures' };
   const result = valueCreationBridge(
     { ebitda: entry.ebitdaLtm, ev: entry.ev, netDebt: entry.netDebt, revenue: entry.revenueLtm },
@@ -201,11 +201,7 @@ export function signedFlows(
   inputs: Pick<PositionInputs, 'flows'>,
   asOf: string,
 ): ValueCreationPosition['flows'] {
-  return toSignedFlows(
-    inputs.flows
-      .filter((f) => f.flowDate <= asOf)
-      .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount })),
-  )
+  return toSignedFlows(typedFlows(inputs.flows.filter((f) => f.flowDate <= asOf)))
     .map((f) => ({ date: f.date, amount: D(f.amount) }))
     .sort((a, b) => compareText(a.date, b.date) || a.amount.comparedTo(b.amount))
     .map((f) => ({ date: f.date, amount: str(f.amount)! }));
@@ -218,6 +214,7 @@ export function computePosition(
   bands: EntryBands,
 ): ValueCreationPosition {
   const { row, summary } = inputs;
+  const bought = summary.entryDateKnown ? summary.entryDate : null;
   const { entry, current, forwardDated } = entryAndCurrent(inputs.operating, asOf, row.exitDate);
   const measures =
     entry === null || current === null
@@ -226,7 +223,7 @@ export function computePosition(
   const { bridge, reason } = bridgeOf(entry, current, forwardDated);
 
   // Our side is the position's own summary (the figures the portfolio grid shows), never a
-  // second calculation: invested, distributions and NAV as of the date.
+  // second calculation: invested, distributions and NAV as of the date, and the mark behind it.
   const { invested, distributions, nav } = summary;
   const calculable = invested !== null && distributions !== null && nav !== null;
   const gain = calculable ? totalGain(distributions, nav, invested) : null;
@@ -248,8 +245,8 @@ export function computePosition(
     sponsorName: row.sponsorName,
     sector: row.sector,
     dealType: row.dealType,
-    entryDate: row.entryDate,
-    entryYear: Number(row.entryDate.slice(0, 4)),
+    entryDate: bought,
+    entryYear: bought === null ? null : yearOf(bought),
     exitDate: row.exitDate,
     isActive: row.isActive,
     status: row.isActive ? 'active' : 'realized',
@@ -286,7 +283,9 @@ export function computePosition(
           },
     notCalculable: reason,
     invested,
+    payments: summary.payments,
     nav,
+    reported: summary.reported,
     distributions,
     grossMoic: summary.grossMoic,
     grossIrr: summary.grossIrr,
@@ -328,16 +327,11 @@ export function computePosition(
 export function rollupOf(
   positions: readonly ValueCreationPosition[],
   bands: EntryBands,
-  asOf: string,
 ): Pick<ValueCreation, 'portfolio' | 'cohorts'> {
-  return valueCreationRollup(
-    positions,
-    {
-      byEntryMultiple: entryCohortBands(bands.multiple),
-      byEntryLeverage: entryCohortBands(bands.leverage),
-    },
-    asOf,
-  );
+  return valueCreationRollup(positions, {
+    byEntryMultiple: entryCohortBands(bands.multiple),
+    byEntryLeverage: entryCohortBands(bands.leverage),
+  });
 }
 
 /** The visible positions these views do not cover, counted by deal type and ordered by label. */
@@ -353,15 +347,37 @@ export function leftOutOf(
 }
 
 /**
+ * A mark per 100 of the capital it was given for: what was paid in by the date the mark is counted
+ * from (docs/08 section 2), which a sponsor closing its books a few days early or late, or a deal
+ * valued at its closing and paid after it, puts off the quarter end. Null where what was paid in by
+ * then is neither on record nor stated (section 18).
+ */
+function markIndexOf(
+  mark: ValuationRow,
+  position: Pick<PositionOnDateInput, 'flows' | 'statements' | 'marks'>,
+  asOf: string,
+): string | null {
+  const { flows, statements } = position;
+  const { countedFrom } = valueOnDate(mark, flows, asOf, statements).reported;
+  const { totals } = positionOnDate({ ...position, asOf: countedFrom, isActive: true });
+  return totals.contributions === null
+    ? null
+    : str(indexedLevel(mark.fairValue, totals.contributions));
+}
+
+/**
  * The indexed series of one position: the entry snapshot (the company lines at 100), then each
  * approved quarter after it on or before the as-of date, or on or before the exit of a position
  * realized by then (the series stops where its bridge does). The company lines are indexed to the
  * entry figures; `markIndex` is the Locked mark that counts for the quarter (lockedNear, the
- * valuation board's rule) per 100 of the capital invested by the quarter's period end. A figure
- * that is missing, or whose base is not positive, is null: never carried and never zero.
+ * valuation board's rule) per 100 of the capital it was given for. A figure that is missing, or
+ * whose base is not positive, is null: never carried and never zero.
  */
 export function seriesOf(
-  inputs: PositionInputs,
+  inputs: Pick<PositionInputs, 'flows' | 'valuations' | 'operating'> & {
+    statements: readonly StatedTotals[];
+    row: Pick<InvestmentBaseRow, 'exitDate'>;
+  },
   asOf: string,
   toleranceDays: number,
 ): ValueCreationSeriesPoint[] {
@@ -383,6 +399,7 @@ export function seriesOf(
   if (entry !== null)
     points.push({ periodEnd: entry.periodEnd, isEntry: true, ...company(entry), markIndex: null });
   const marks = inputs.valuations.filter((v) => v.periodEnd <= asOf);
+  const position = { flows: typedFlows(inputs.flows), statements: inputs.statements, marks };
   const quarters = withCalcStatus(inputs.operating)
     .filter(
       (r) =>
@@ -398,22 +415,21 @@ export function seriesOf(
       alignedQuarterEnd(quarter.periodEnd, toleranceDays),
       toleranceDays,
     );
-    const invested = summarizeFlows(
-      inputs.flows
-        .filter((f) => f.flowDate <= quarter.periodEnd)
-        .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount })),
-    ).contributions;
     points.push({
       periodEnd: quarter.periodEnd,
       isEntry: false,
       ...company(quarter),
-      markIndex: str(indexedLevel(mark?.fairValue ?? null, invested)),
+      markIndex: mark === null ? null : markIndexOf(mark, position, asOf),
     });
   }
   return points;
 }
 
-/** The export's columns, in order: identity, the company at entry and now, the bridge, then ours. */
+/**
+ * The export's columns, in order: identity, the company at entry and now, the bridge, then ours.
+ * How the payments of a position are known (docs/08 section 18) came last, so that the others
+ * stay where a reader of the file has them.
+ */
 export const VALUE_CREATION_CSV_COLUMNS = [
   'investmentNumber',
   'companyName',
@@ -477,6 +493,7 @@ export const VALUE_CREATION_CSV_COLUMNS = [
   'entryMultipleBand',
   'entryLeverageBand',
   'investmentId',
+  'payments',
 ] as const;
 type CsvColumn = (typeof VALUE_CREATION_CSV_COLUMNS)[number];
 
@@ -494,7 +511,7 @@ function csvCells(
     sector: p.sector,
     dealType: p.dealType,
     entryDate: p.entryDate,
-    entryYear: String(p.entryYear),
+    entryYear: p.entryYear === null ? null : String(p.entryYear),
     exitDate: p.exitDate,
     status: p.status,
     entryPeriodEnd: p.entry?.periodEnd ?? null,
@@ -549,6 +566,7 @@ function csvCells(
     entryMultipleBand: multipleLabels.get(p.entryMultipleBand) ?? p.entryMultipleBand,
     entryLeverageBand: leverageLabels.get(p.entryLeverageBand) ?? p.entryLeverageBand,
     investmentId: p.id,
+    payments: p.payments,
   };
 }
 

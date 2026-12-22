@@ -126,3 +126,21 @@
     width: 100%;
   }
 }
+
+/* A document chosen by its title (DocumentField): the field, and the way to add a file under it. */
+.pb-document-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pb-space-2);
+}
+
+.pb-document-field > .fui-Field,
+.pb-document-field .fui-Combobox {
+  width: 100%;
+}
+
+.pb-document-option {
+  display: flex;
+  flex-direction: column;
+}

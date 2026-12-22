@@ -1,3 +1,5 @@
+import { PDF_MEDIA_TYPE } from '@pb/contracts';
+
 /**
  * Offers bytes, or a text, as a file download with no server behind it: a Blob behind an object
  * URL on an anchor that carries the file's name and is clicked, then removed. The one place the
@@ -22,4 +24,35 @@ export function downloadBytes(
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/** "Download started: 2025-q2-gross-v1.xlsx": the page started it and cannot see whether the browser kept it. */
+export function downloadStartedWords(fileName: string): string {
+  return `Download started: ${fileName}`;
+}
+
+/**
+ * A new tab for a file that still has to be fetched, saying which one it waits for. It is asked
+ * for in the click itself: a browser refuses a tab that a page asks for once an answer has come.
+ * Null when it was refused all the same (a blocker, or a frame that may not open one).
+ */
+export function tabFor(fileName: string): Window | null {
+  const tab = window.open('', '_blank');
+  if (tab === null) return null;
+  // What the tab shows cannot reach back into the portal.
+  tab.opener = null;
+  tab.document.title = fileName;
+  tab.document.body.textContent = `Opening ${fileName}`;
+  return tab;
+}
+
+/**
+ * Shows a PDF in a tab of `tabFor`, with the browser's own reader. Only a PDF: any other kind in
+ * a tab could be a page that runs as part of the portal. The address is the portal page's memory
+ * and is let go with that page, not before: the reader's own save button reads it again.
+ */
+export function showPdf(tab: Window, bytes: Uint8Array): void {
+  tab.location.replace(
+    URL.createObjectURL(new Blob([bytes as BlobPart], { type: PDF_MEDIA_TYPE })),
+  );
 }

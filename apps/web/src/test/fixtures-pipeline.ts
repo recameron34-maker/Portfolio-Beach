@@ -387,10 +387,12 @@ export function opportunityDetailFixture(
     icDecisions: [],
     allocations: [],
     closing: null,
+    positions: [],
     gates: {
       diligence: { requiredOpen: 1, ok: false, carriedOver: 0 },
       icDecision: { ok: false },
       closing: { checklistComplete: false, allocationTiedOut: false, confirmed: false, ok: false },
+      fundCommitment: null,
     },
     ...overrides,
   };
@@ -426,6 +428,7 @@ export function closingOpportunityFixture(
       diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
       icDecision: { ok: true },
       closing: { checklistComplete: false, allocationTiedOut: true, confirmed: false, ok: false },
+      fundCommitment: null,
     },
     ...overrides,
   });
@@ -447,6 +450,7 @@ export function confirmedOpportunityFixture(
       diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
       icDecision: { ok: true },
       closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
+      fundCommitment: null,
     },
     ...overrides,
   });
@@ -591,6 +595,7 @@ export function taxonomyFixture(): Taxonomy {
         terms: [
           term('deal_type', 'co_invest_equity', 'Co-investment (equity)', 1),
           term('deal_type', 'cv_single_asset', 'Continuation vehicle (single asset)', 2),
+          term('deal_type', 'primary_fund', 'Fund commitment', 4),
           term('deal_type', 'private_credit', 'Direct loan', 5),
         ],
       },
@@ -658,8 +663,11 @@ export function clientListFixture(): ClientList {
         distributions: null,
         nav: null,
         grossMoic: null,
+        positions: 0,
+        coverage: null,
       },
     ],
+    ownCommitments: [],
     totals: { commitment: null, invested: null, distributions: null, nav: null, grossMoic: null },
   });
   return {
@@ -701,15 +709,18 @@ export function opportunityFitFixture(
       sponsorTier: 'sponsor_tier.active',
       sponsorPositions: 3,
       sponsorMoic: '1.6',
+      sponsorCoverage: null,
       commitment: 'fund',
       sector: 'sector.industrials',
       sectorShare: '0.2',
       sponsorShare: '0.05',
       geography: 'geography.north_america',
       geographyShare: '0.35',
+      withoutValue: 0,
       targetCommitment: '15000000.00',
       currency: 'USD',
       comparablePositions: 12,
+      comparableMissing: 0,
       medianPosition: '12000000',
       sizeRatio: '1.25',
       ...inputs,

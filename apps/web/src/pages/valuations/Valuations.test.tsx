@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
-import { investmentPageFixture } from '../../test/fixtures.js';
+import { investmentPageFixture, openPositions } from '../../test/fixtures.js';
 import {
   activePositions,
   POSITION_ID,
@@ -12,6 +12,7 @@ import {
   sentPosts,
   sentRequests,
   VAL_ID,
+  valuationMethodTaxonomyFixture,
   valuationPageFixture,
   valuationRowFixture,
   valuationRows,
@@ -25,6 +26,7 @@ import {
   suggestionPageFixture,
 } from '../../test/fixtures-suggestions.js';
 import { renderWithQuery } from '../../test/render.js';
+import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { ValuationsPage } from './Valuations.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -39,6 +41,8 @@ const BATCH = '/api/v1/valuations/batch-commands';
 /** The open suggestions of the quarter the board shows: the latest by default. */
 const SUGGESTIONS = '/api/v1/valuation-suggestions?limit=200&periodEnd=2025-06-30';
 const SUGGESTIONS_PRIOR = `/api/v1/valuation-suggestions?limit=200&periodEnd=${PRIOR_PERIOD}`;
+/** Known from a value of June alone: nobody says when it was bought. */
+const undated = { ...openPositions()[0]!, id: '00000000-0000-4000-8000-000000000997' };
 /** Dialog and checkbox journeys drive Fluent controls; give them room on a loaded test runner. */
 const TIMEOUT = { timeout: 15_000 };
 
@@ -66,6 +70,7 @@ describe('valuation board', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    clearTaxonomyLabels();
   });
 
   it('says why a row is dated off the quarter end and why its prior mark is missing', async () => {
@@ -516,6 +521,38 @@ describe('valuation board', () => {
     ).toBeInTheDocument();
   });
 
+  it(
+    'names a position with no investment date at a quarter before its first day on record, and what to give first',
+    TIMEOUT,
+    async () => {
+      mockApi(routes({ [ACTIVE]: ok(investmentPageFixture([...activePositions(), undated])) }));
+      renderWithQuery(<ValuationsPage />);
+      const card = await screen.findByTestId('missing-marks');
+      const words = 'No investment date on record. Give it first if the position was held then.';
+      const start = { name: 'Start valuation, Trial Elm Software' };
+      expect(await within(card).findByRole('button', start)).toBeEnabled();
+      expect(within(card).queryByText(words)).not.toBeInTheDocument();
+
+      await pick('Period', 'Mar 31, 2025');
+      const row = within(card).getByRole('link', { name: 'Trial Elm Software' }).closest('tr')!;
+      expect(within(row).getByText(words)).toBeInTheDocument();
+      expect(within(card).queryByRole('button', start)).not.toBeInTheDocument();
+      expect(tile('Missing marks')).toHaveTextContent('5');
+    },
+  );
+
+  it('does not say that every position has a version while one waits for its investment date', async () => {
+    mockApi(routes({ [ACTIVE]: ok(investmentPageFixture([undated])) }));
+    renderWithQuery(<ValuationsPage />);
+    await screen.findByTestId('missing-marks');
+    await pick('Period', 'Mar 31, 2025');
+    const start = button('New valuation');
+    expect(start).toBeDisabled();
+    expect(start).toHaveAccessibleDescription(
+      'Each position under Missing marks needs its investment date first',
+    );
+  });
+
   it('offers no start button to a role that cannot create a version', async () => {
     mockApi(routes({ [ME]: ok(rolePrincipal(['deal_team'])) }));
     renderWithQuery(<ValuationsPage />);
@@ -596,6 +633,66 @@ describe('valuation board', () => {
     expect(screen.queryByRole('button', { name: 'New valuation' })).not.toBeInTheDocument();
   });
 
+  it('opens the quarter that has ended before anything is on record for it, and starts a valuation there', async () => {
+    registerTaxonomyLabels(valuationMethodTaxonomyFixture().domains.flatMap((d) => d.terms));
+    mockApi(
+      routes({
+        [BOARD]: ok({ ...valuationPageFixture(), asOf: '2025-10-15' }),
+        '/api/v1/taxonomy': ok(valuationMethodTaxonomyFixture()),
+      }),
+    );
+    renderWithQuery(<ValuationsPage />);
+    await screen.findByRole('table', { name: 'Valuations' });
+    // The board opens on the quarter that has versions, and says that a later one has ended.
+    const period = screen.getByRole('combobox', { name: 'Period' });
+    expect(period).toHaveTextContent('Jun 30, 2025');
+    const ended = screen.getByTestId('valuation-quarter-ended');
+    expect(ended).toHaveTextContent(
+      'The quarter ended Sep 30, 2025 has no valuation on record yet.',
+    );
+    await userEvent.click(within(ended).getByRole('button', { name: 'Open it' }));
+    expect(period).toHaveTextContent('Sep 30, 2025');
+    expect(screen.queryByTestId('valuation-quarter-ended')).toBeNull();
+    expect(screen.getByText('No versions for this period')).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'New valuation' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('textbox', { name: 'Period end' })).toHaveValue('Sep 30, 2025');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Method/ }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      'Sponsor mark',
+      'Market multiple',
+      'Discounted cash flow',
+      'Par plus accrued',
+    ]);
+  });
+
+  it('says nothing of the quarter that has ended to those who start no valuation', async () => {
+    mockApi(
+      routes({
+        [ME]: ok(rolePrincipal(['deal_team'])),
+        [BOARD]: ok({ ...valuationPageFixture(), asOf: '2025-10-15' }),
+      }),
+    );
+    renderWithQuery(<ValuationsPage />);
+    await screen.findByRole('table', { name: 'Valuations' });
+    expect(screen.queryByTestId('valuation-quarter-ended')).toBeNull();
+  });
+
+  it('starts the first valuation of a book that has positions and none yet', async () => {
+    mockApi(
+      routes({
+        [BOARD]: ok({ items: [], nextCursor: null, asOf: '2025-10-15', periods: [] }),
+        '/api/v1/taxonomy': ok(valuationMethodTaxonomyFixture()),
+      }),
+    );
+    renderWithQuery(<ValuationsPage />);
+    await waitFor(() => expect(button('New valuation')).toBeEnabled());
+    expect(screen.getByRole('combobox', { name: 'Period' })).toHaveTextContent('Sep 30, 2025');
+    // Each position without a mark is named, with the way to start one.
+    expect(tile('Missing marks')).toHaveTextContent(String(activePositions().length));
+  });
+
   it('says under New valuation why it is not offered, and the button points to it', async () => {
     mockApi(
       routes({
@@ -612,6 +709,16 @@ describe('valuation board', () => {
       'Every active position has a version for Jun 30, 2025',
     );
     expect(screen.getByText('Every active position has a version for Jun 30, 2025')).toBeVisible();
+  });
+
+  it('says that there is nothing to value yet when no position is held', async () => {
+    mockApi(routes({ [ACTIVE]: ok(investmentPageFixture([])) }));
+    renderWithQuery(<ValuationsPage />);
+    const start = await screen.findByRole('button', { name: 'New valuation' });
+    await waitFor(() =>
+      expect(start).toHaveAccessibleDescription('No active position to value yet'),
+    );
+    expect(start).toBeDisabled();
   });
 
   it('never shows an em dash', async () => {

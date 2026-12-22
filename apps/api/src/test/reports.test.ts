@@ -151,7 +151,7 @@ describe('weekly report (M12)', () => {
     expect(entry).toBeDefined();
     expect(entry!.latestLockedPeriodEnd).toBe('2025-03-31');
     expect(entry!.footnote).toBe(
-      'Carried at the latest Locked valuation of Mar 31, 2025; no Locked mark for Jun 30, 2025.',
+      'Carried at the latest Locked valuation of Mar 31, 2025, with the cash paid in and received since; no Locked mark for Jun 30, 2025.',
     );
     expect(
       report.footnotes.some(
@@ -198,8 +198,9 @@ describe('weekly report (M12)', () => {
       (c) => c.scenarioTag === 'credit_amortization' && c.state === 'Reconciled',
     );
     expect(amortization?.settledAmount).not.toBeNull();
+    // "Reconciled" is a state's own name, and the private portal calls it "Paid".
     expect(report.commentary.paragraphs[4]).toMatch(
-      /^Capital activity: \d+ notices are open or due within 30 days of Jun 30, 2025, of which \d+ are not yet Reconciled\.$/,
+      /^Capital activity: \d+ notices are open or due within 30 days of Jun 30, 2025, of which \d+ are still open\.$/,
     );
   });
 
@@ -415,7 +416,8 @@ describe('weekly report (M12)', () => {
             distributions: sum('distributions'),
             nav: vehicle.lines.some((l) => l.nav === null) ? null : sum('nav'),
             flows: [],
-            asOf,
+            // Every position of the made-up book has its payments on record.
+            payments: 'dated',
           }),
         );
         expect([pooled.invested, pooled.distributions, pooled.nav], row.vehicleName).toEqual([

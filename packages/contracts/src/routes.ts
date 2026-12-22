@@ -1,4 +1,6 @@
 import { capitalNoticeControlDetail } from './controls.js';
+import { BOOK_ROUTES } from './routes-book.js';
+import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
 import { DISTRIBUTION_ROUTES } from './routes-distributions.js';
@@ -6,8 +8,9 @@ import { REPORTING_ROUTES } from './routes-reporting.js';
 import { STATISTIC_ROUTES } from './routes-statistics.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
 import { pacingView } from './pacing.js';
+import { reportFileBytes } from './reporting.js';
 import type { RouteDefinition } from './route.js';
-import { API_PREFIX } from './route.js';
+import { API_PREFIX, UNKNOWN_MEDIA_TYPE } from './route.js';
 import * as s from './schemas.js';
 
 export type { HttpMethod, RouteDefinition } from './route.js';
@@ -120,7 +123,19 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['data'],
     roles: [],
     auth: true,
+    query: s.asOfQuery,
     response: s.dataHealth,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/data/missing`,
+    summary:
+      'What is missing: what the positions, commitments and client shares the caller can see need on record, how many have it, and each gap with the record that closes it (M1)',
+    tags: ['data'],
+    roles: [],
+    auth: true,
+    query: s.asOfQuery,
+    response: missingData,
   },
   {
     method: 'GET',
@@ -545,6 +560,19 @@ export const ROUTES: readonly RouteDefinition[] = [
     response: s.documentPage,
   },
   {
+    method: 'POST',
+    path: `${API_PREFIX}/documents`,
+    summary:
+      'Add a document by hand: the file is kept and filed under the type and links given, or read and classified as an indexed one is when none are. The same content again answers the document on record (deal team, operations; audited)',
+    tags: ['documents'],
+    roles: ['deal_team', 'operations'],
+    auth: true,
+    body: s.documentAddBody(),
+    carriesFile: true,
+    response: s.documentAddResult,
+    responseStatus: 201,
+  },
+  {
     method: 'GET',
     path: `${API_PREFIX}/documents/review-queue`,
     summary: 'Documents the classifier was not sure about (NeedsReview), newest first',
@@ -582,6 +610,17 @@ export const ROUTES: readonly RouteDefinition[] = [
     roles: [],
     auth: true,
     response: s.documentPages,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/documents/{id}/file`,
+    summary:
+      'The document itself, as an attachment that is never cached: the bytes as they were kept (404 when not visible; audited)',
+    tags: ['documents'],
+    roles: [],
+    auth: true,
+    response: reportFileBytes,
+    responseContentType: [...Object.values(s.DOCUMENT_FILES), UNKNOWN_MEDIA_TYPE],
   },
   {
     method: 'POST',
@@ -716,4 +755,5 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...DISCLOSURE_ROUTES,
   ...STATISTIC_ROUTES,
   ...DISTRIBUTION_ROUTES,
+  ...BOOK_ROUTES,
 ];

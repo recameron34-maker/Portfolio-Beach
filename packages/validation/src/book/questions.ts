@@ -31,6 +31,8 @@ export const BOOK_ANSWERS = {
     'vehicle=The vehicle|sponsor=The sponsor|fund=The sponsor fund|client=The client|company=The company|' +
       'strategy=The strategy|sector=The sector|geography=The geography|dealType=The deal type|none=Nothing to record',
   ),
+  /** Of figures on a paper that do not add up, or that something else on it speaks against. */
+  asPrinted: answers('yes=Take them as printed|no=Leave them out'),
   /** Which figure a sheet with a column for each quarter gives. */
   figure: answers(
     'revenueLtm=Revenue, last twelve months|ebitdaLtm=EBITDA, last twelve months|ev=Enterprise value|' +

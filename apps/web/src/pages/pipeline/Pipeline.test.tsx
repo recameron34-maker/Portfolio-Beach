@@ -19,7 +19,7 @@ import { navigate } from '../../test/router-mock.js';
 import { PipelinePage } from './Pipeline.js';
 
 // Actions are live in the preview today and in every build once W1's workflow.ts lands.
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
 );

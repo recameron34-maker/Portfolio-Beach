@@ -163,6 +163,8 @@ describe('a reconcile run', () => {
       within(unmatched).getByText('Candidates: INV-0001 Meridian Data Partners (near miss)'),
     ).toBeInTheDocument();
     expect(within(unmatched).getAllByText('record -')).toHaveLength(2);
+    // It names no position, so it says that and not what the record lacks.
+    expect(within(unmatched).queryByText(/not compared/)).not.toBeInTheDocument();
 
     const stale = rowOf('Summit Care Holdings');
     expect(within(stale).getByText('LT-STALE-01').closest('.pb-rule-id')).not.toBeNull();
@@ -195,6 +197,37 @@ describe('a reconcile run', () => {
       words,
     );
     expect(rowAt(1)).not.toHaveTextContent('sector.');
+  });
+
+  it('does not call a figure that is not on record one that agrees', async () => {
+    // What was paid into the first is not on record (docs/08 section 18); the second has no
+    // valuation either, and its sector differs.
+    const open = lookthroughRowFixture({
+      approved: { exposureAtCost: null, exposureAtNav: '27400000.00' },
+    });
+    const both = lookthroughRowFixture({
+      id: '00000000-0000-4000-8000-0000000000f9',
+      rowNo: 2,
+      approved: { exposureAtCost: null, exposureAtNav: null },
+      differences: [{ field: 'sector', expected: 'sector.healthcare', actual: 'Technology' }],
+    });
+    mockApi(
+      routes({
+        [runPath(RUN_ID.defects)]: ok(lookthroughRunDetailFixture({ rows: [open, both] })),
+      }),
+    );
+    renderWithQuery(<LookthroughRunPage />);
+    await screen.findByTestId('lookthrough-banner');
+    expect(within(rowAt(1)).getByText('Cost not compared: not on record')).toHaveClass(
+      'pb-cell-sub',
+    );
+    expect(within(rowAt(2)).getByText('Cost and NAV not compared: not on record')).toHaveClass(
+      'pb-cell-sub',
+    );
+    // The count of differences says how many figures it could not look at.
+    expect(screen.getByRole('group', { name: 'Differences' })).toHaveTextContent(
+      'Codes or exposures that disagree with the record; 3 figures not compared: not on record',
+    );
   });
 
   it('counts the rows behind a wall and notes a duplicate reconcile', async () => {

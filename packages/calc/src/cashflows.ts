@@ -48,7 +48,7 @@ export interface FlowSummary {
   recallable: Decimal;
   /** Fees and expenses paid (positive total of the absolute amounts). */
   feesAndExpenses: Decimal;
-  /** Date of the first contribution, if any. */
+  /** Date of the first contribution above zero, if any: a line of zero paid nothing. */
   firstContributionDate: IsoDate | null;
 }
 
@@ -69,7 +69,10 @@ export function summarizeFlows(flows: readonly TypedCashFlow[]): FlowSummary {
     switch (f.kind) {
       case 'contribution':
         contributions = contributions.plus(amount);
-        if (firstContributionDate === null || compareIso(f.date, firstContributionDate) < 0) {
+        if (
+          amount.gt(ZERO) &&
+          (firstContributionDate === null || compareIso(f.date, firstContributionDate) < 0)
+        ) {
           firstContributionDate = f.date;
         }
         break;

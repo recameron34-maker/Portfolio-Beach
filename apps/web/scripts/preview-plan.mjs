@@ -110,6 +110,10 @@ export function buildPlan(dataset, { dealTypes }) {
           '/api/v1/taxonomy',
           '/api/v1/walls',
           '/api/v1/data-health',
+          // What is missing (M1, decision 0041 D17): recorded for every user, since a wall and the
+          // clients a person may see decide what is in any count; the shim lays the base cases
+          // confirmed in the session over it (src/preview/overlay.ts).
+          '/api/v1/data/missing',
           '/api/v1/data-dictionary',
           // The disclosure library (decision 0031 D25): recorded for every user, so the session's
           // library starts from the reference wording the database seeds; the shim answers the
@@ -149,9 +153,11 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'audit trail',
         recordFirst: true,
         paths: [
-          withQuery('/api/v1/audit/events', { limit: AUDIT_LIMIT }),
-          ...investmentIds.map((id) =>
-            withQuery('/api/v1/audit/events', { entityId: id, limit: AUDIT_LIMIT }),
+          // As both pages open, and with what was only opened (auditQuery in src/app/queries.ts).
+          ...[undefined, ...investmentIds].flatMap((entityId) =>
+            ['changes', undefined].map((show) =>
+              withQuery('/api/v1/audit/events', { entityId, limit: AUDIT_LIMIT, show }),
+            ),
           ),
         ],
       },

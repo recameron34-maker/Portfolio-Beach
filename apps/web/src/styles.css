@@ -42,7 +42,7 @@
   --pb-text-md-lh: 20px;
   --pb-text-lg: 14px; /* section titles */
   --pb-text-lg-lh: 20px;
-  --pb-text-xl: 16px; /* dialog titles */
+  --pb-text-xl: 16px; /* dialog titles; on a touch screen, what is typed in a field */
   --pb-text-xl-lh: 24px;
   --pb-text-title: 20px; /* page titles */
   --pb-text-title-lh: 28px;
@@ -422,7 +422,9 @@ p:last-child {
   color: var(--pb-muted-strong);
 }
 .fui-Button.pb-topbar-signout {
+  flex: none;
   min-width: 0;
+  white-space: nowrap;
   color: var(--pb-muted-strong);
   font-weight: 500;
 }
@@ -545,6 +547,10 @@ p:last-child {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pb-space-2);
+}
+/* Buttons that are only for some roles leave no gap for the others. */
+.pb-banner-actions:empty {
+  display: none;
 }
 /* A page's mark (the monitoring board's postmark) at the far right, across title and meta: a
    little taller than the two, it overhangs them by 2px rather than push the page down. */
@@ -1404,7 +1410,8 @@ p:last-child {
 .pb-btn-quiet:active {
   background: var(--pb-primary-tint-12);
 }
-.pb-btn-quiet:disabled {
+.pb-btn-quiet:disabled,
+.pb-btn-quiet[aria-disabled='true'] {
   color: var(--pb-muted-strong);
   background: transparent;
   cursor: default;
@@ -1683,12 +1690,11 @@ p:last-child {
   text-decoration: underline;
   text-decoration-color: currentColor;
 }
+/* A description that does not fit beside its link goes on in a second line: cut short it would
+   leave out the end of the sentence, which is often what the page is for. */
 .pb-home-work-what {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--pb-muted);
 }
 @media (min-width: 1100px) {
@@ -1702,7 +1708,6 @@ p:last-child {
   }
   .pb-home-work-what {
     display: block;
-    white-space: normal;
   }
 }
 
@@ -1967,6 +1972,11 @@ p:last-child {
   margin-top: var(--pb-space-1);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
+}
+/* The result takes the focus where the command took its own button with it: it stops below the top
+   bar, and not under it. */
+.pb-action-status {
+  scroll-margin-top: calc(var(--pb-header-h) + var(--pb-space-3));
 }
 /* The result of the reader's own command, beside the controls: a sentence on the neutral band
    behind a neutral dot; a refusal keeps its own band and dot. The words say how it went: a
@@ -2394,10 +2404,12 @@ p:last-child {
 /* A client of the look-through (Reporting and Analytics, Clients): why a total is missing, said
    once under the strip it explains; how a share is worked out, once after the last client. */
 .pb-tiles:has(+ .pb-client-reason),
-.pb-tiles:has(+ .pb-tiles-note) {
+.pb-tiles:has(+ .pb-tiles-note),
+.pb-tiles-groups:has(+ .pb-tiles-note) {
   margin-bottom: var(--pb-space-2);
 }
-/* What a strip of tiles covers, said once under it (Commitments: rows with no cash flow). */
+/* What a strip of tiles covers, said once under it (Commitments: rows with no cash flow; pooled
+   figures: the positions that leave one open, and what the others come to). */
 .pb-tiles-note {
   margin: 0 0 var(--pb-space-5);
 }
@@ -3126,6 +3138,26 @@ p:last-child {
   }
   .pb-file::file-selector-button {
     height: 44px;
+  }
+  /* A phone zooms the page in on a tapped field whose text is under 16px, and leaves it zoomed. A
+     field is as tall as the buttons beside it; one in a table keeps its row's line. */
+  :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='file']),
+  .fui-Dropdown > .fui-Dropdown__button {
+    font-size: var(--pb-text-xl);
+  }
+  .fui-Input,
+  .fui-Combobox,
+  .fui-Dropdown,
+  .fui-Select,
+  .fui-Select > select {
+    min-height: 44px;
+  }
+  .pb-table .fui-Input,
+  .pb-table .fui-Combobox,
+  .pb-table .fui-Dropdown,
+  .pb-table .fui-Select,
+  .pb-table .fui-Select > select {
+    min-height: 0;
   }
 }
 @media (max-width: 560px) {

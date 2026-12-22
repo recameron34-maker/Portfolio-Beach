@@ -212,6 +212,13 @@ export const DISCLOSURE_FORMAT_WORDS: Readonly<Record<string, string>> = {
   pdf: 'PDF',
 };
 
+/**
+ * What every refusal of a report for something it must cite says, a disclosure or a statistic: a
+ * page that shows one can tell it apart and lead to the page where both are settled.
+ */
+export const CANNOT_CITE = 'cannot cite it';
+export const isCitationRefusal = (sentence: string): boolean => sentence.includes(CANNOT_CITE);
+
 /** Words joined as a sentence lists them: "a", "a and b", "a, b and c". */
 const listed = (words: readonly string[]): string =>
   words.length <= 1
@@ -253,12 +260,12 @@ export function citeDisclosure(
   const report = use.report === 'package' ? 'the package' : 'the weekly report';
   if (inEffect === null)
     return {
-      refused: `No Approved version of ${code} is in effect on ${dateWords(day)}, so ${report} cannot cite it. An approver approves one in the disclosure library first.`,
+      refused: `No Approved version of ${code} is in effect on ${dateWords(day)}, so ${report} ${CANNOT_CITE}. An approver approves one in the disclosure library first.`,
     };
   const outside = outsideScope(inEffect.appliesTo, use);
   if (outside !== null)
     return {
-      refused: `Version ${inEffect.version} of ${code}, in effect on ${dateWords(day)}, is not written for ${outside}, so ${report} cannot cite it. An approver approves a version written for it first.`,
+      refused: `Version ${inEffect.version} of ${code}, in effect on ${dateWords(day)}, is not written for ${outside}, so ${report} ${CANNOT_CITE}. An approver approves a version written for it first.`,
     };
   return { code, version: inEffect.version, text: inEffect.text };
 }

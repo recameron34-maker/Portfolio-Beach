@@ -221,6 +221,37 @@ check('viewer: data health renders', true);
     await row.innerText(),
   );
 }
+{
+  // What is missing (decision 0041 D17): the page shows the API's own counts and a group for each
+  // gap, and the demo offers no form and no workbook, since nothing is added to it.
+  await page.goto(`${origin}/#/data/missing`);
+  await page.getByTestId('book-holds').waitFor();
+  const { lines, gaps } = recorded('viewer.one', '/api/v1/data/missing').json;
+  const rows = await page
+    .getByRole('table', { name: 'What the book holds' })
+    .locator('tbody tr')
+    .allInnerTexts();
+  const wrong = lines.flatMap(({ need, has, of }, at) =>
+    (rows[at] ?? '').includes(has === of && of > 1 ? `All ${of}` : `${has} of ${of}`) ||
+    (has === 0 && (rows[at] ?? '').includes(`None of ${of}`))
+      ? []
+      : [`${need}: ${rows[at]}`],
+  );
+  check(
+    'what is missing: a line for each thing a position needs, with the count the API gives',
+    lines.length > 0 && rows.length === lines.length && wrong.length === 0,
+    wrong.join(' | '),
+  );
+  const groups = await page.locator('[data-testid^="gap-"]').count();
+  // A long group has a button for the rest of its lines, and there is nothing else to press.
+  const buttons = await page.getByRole('main').getByRole('button').allInnerTexts();
+  const offered = buttons.filter((words) => !/^Show \d+ more$/.test(words.trim()));
+  check(
+    'what is missing: a group for each gap, with no form and no workbook in the demo',
+    gaps.length > 0 && groups === gaps.length && offered.length === 0,
+    `${groups} groups for ${gaps.length} gaps, offered: ${offered.join(', ') || 'nothing'}`,
+  );
+}
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
@@ -891,6 +922,14 @@ function visitsFor(externalId, paths) {
       // its positions), and the page of an id nobody issued.
       if (walkIssueId !== undefined) visits.push(path.replace('$id', walkIssueId));
       visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f1'));
+    } else if (path === '/data/add/$key') {
+      // The book's own pages (decision 0041): the demo keeps nobody's records, so each says in one
+      // line where it belongs, whatever the address names.
+      visits.push(path.replace('$key', 'a-file'));
+    } else if (path === '/data/files/$id') {
+      visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f2'));
+    } else if (path === '/data/records/$kind') {
+      visits.push(path.replace('$kind', 'holding'));
     } else {
       throw new Error(`the probe does not know how to fill ${path}`);
     }
@@ -2523,8 +2562,7 @@ check(
   vcMember.positions.every(rowTies) && vcMember.positions.some((p) => p.gainByDriver !== null),
 );
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const rolledFor = (view, rows = view.positions) =>
-  valueCreationRollup(rows, view.cohorts, view.asOf);
+const rolledFor = (view, rows = view.positions) => valueCreationRollup(rows, view.cohorts);
 check(
   'value creation: the roll-up of the recorded rows is the recorded portfolio and cohorts, field for field (the one rule a page filters by)',
   [vcViewer, vcMember].every(
@@ -3039,6 +3077,12 @@ const confirmedCase = await api(
   { 'if-match': `"${draftCase.json.rowVersion}"` },
 );
 const comparedNow = (await api('viewer.one', 'GET', underwritingPath(journeyPosition.id))).json;
+const casesOnRecord = (data) => data?.lines.find(({ need }) => need === 'base_case')?.has;
+check(
+  'base case: once it is confirmed, the position no longer lacks one under "What is missing"',
+  casesOnRecord((await api('viewer.one', 'GET', '/api/v1/data/missing')).json) ===
+    casesOnRecord(recorded('viewer.one', '/api/v1/data/missing').json) + 1,
+);
 const journeyDetail = recorded('viewer.one', `/api/v1/investments/${journeyPosition.id}`).json;
 expectStatus(
   'base case: a second person confirms it, and the position is compared with it from its own recorded figures',

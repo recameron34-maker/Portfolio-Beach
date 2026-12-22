@@ -1,50 +1,71 @@
 import type { CashFlow } from './cashflows.js';
-import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
-import { D, toDecimalString } from './decimal.js';
+import { D, ZERO, toDecimalString } from './decimal.js';
 import type { IrrReason } from './irr.js';
 import { xirr } from './irr.js';
 import { dpi, moic, rvpi, tvpi } from './multiples.js';
+import type { PaymentsBasis } from './payments.js';
 
 /*
  * Pooled gross returns over a set of positions (docs/08 sections 2 and 3): the one rule behind
  * every pooled view (a vehicle, a sponsor, a client slice, the whole portfolio, an entry metric
- * cohort). The caller sums what it holds (typed flows on the server, travelling rows in a page);
- * the multiples, the terminal flow and the IRR with its flag are decided here.
+ * cohort). The caller sums what it holds, each position on one date (value.ts: typed flows on the
+ * server, travelling rows in a page); the multiples and the IRR with its flag are decided here.
  */
 
 /** Why an IRR is missing, or that its period is short (docs/08 section 3); null for a plain rate. */
-export type IrrFlag = 'short_period' | 'no_valuation' | IrrReason | null;
+export type IrrFlag =
+  'short_period' | 'no_valuation' | 'payments_missing' | 'undated_flows' | IrrReason | null;
 
 /**
  * The gross IRR over signed flows that already end in the NAV, and its flag. While something
  * still held has no Locked mark the NAV is not calculable, and an IRR without it would be an
- * invented number, so there is none (`no_valuation`).
+ * invented number, so there is none (`no_valuation`). Nor is there one while a payment behind the
+ * figures is not on record (`payments_missing`) or known only within a total (`undated_flows`,
+ * docs/08 section 18).
  */
 export function flaggedIrr(
   signed: readonly CashFlow[],
   navCalculable: boolean,
+  payments: PaymentsBasis,
 ): { grossIrr: Decimal | null; irrFlag: IrrFlag } {
   if (!navCalculable) return { grossIrr: null, irrFlag: 'no_valuation' };
+  if (payments === 'missing') return { grossIrr: null, irrFlag: 'payments_missing' };
+  if (payments === 'stated') return { grossIrr: null, irrFlag: 'undated_flows' };
   const irr = signed.length >= 2 ? xirr(signed) : null;
   if (irr === null) return { grossIrr: null, irrFlag: 'insufficient_flows' };
   if (irr.value === null) return { grossIrr: null, irrFlag: irr.reason };
   return { grossIrr: irr.value, irrFlag: irr.shortPeriod ? 'short_period' : null };
 }
 
+/**
+ * The sum of a figure over the positions of a pool. One position that does not have it leaves the
+ * pool without it: never a partial sum.
+ */
+export function sumOfAll(values: readonly (Decimal | null)[]): Decimal | null {
+  return values.reduce<Decimal | null>(
+    (acc, value) => (acc === null || value === null ? null : acc.plus(value)),
+    ZERO,
+  );
+}
+
 /** What a pool sums before its returns are worked out. */
 export interface PoolTotals {
   /** How many positions are pooled; a pool of none has no figure at all. */
   count: number;
-  /** The contributions paid in, as a positive sum. Fees and expenses are not invested capital. */
-  contributions: DecimalInput;
-  /** The distributions, interest, principal and recallable distributions received. */
-  distributions: DecimalInput;
-  /** The NAV of the positions still held; null while one of them has no Locked mark. */
+  /**
+   * The contributions paid in, as a positive sum. Fees and expenses are not invested capital. Null
+   * while one position holds a value and no payment before it is known.
+   */
+  contributions: DecimalInput | null;
+  /** The distributions, interest, principal and recallable distributions received; null likewise. */
+  distributions: DecimalInput | null;
+  /** The value on the date of the positions still held; null while one of them has no Locked mark. */
   nav: DecimalInput | null;
-  /** Every pooled flow on or before the as-of date, signed (fees included), without the NAV. */
+  /** What each position's own IRR runs over (`returnFlows`), taken together: its value among them. */
   flows: readonly CashFlow[];
-  asOf: IsoDate;
+  /** How the payments are known, as the least known among the positions (docs/08 section 18). */
+  payments: PaymentsBasis;
 }
 
 export interface PooledReturns {
@@ -61,13 +82,14 @@ export interface PooledReturns {
 }
 
 /**
- * Pooled returns: the multiples over the sums, and the IRR over the pooled flows with the summed
- * NAV as the terminal flow on the as-of date (a NAV of zero adds none: realized positions hold
- * nothing). Pooled flows can change sign more than once, so the IRR flag matters.
+ * Pooled returns: the multiples over the sums, and the IRR over the flows of every position, each
+ * ending in its own value on the date that is counted from (docs/08 section 2). Pooled flows can
+ * change sign more than once, so the IRR flag matters.
  *
  * A pool of no position has nothing to pool: every figure is null, never 0, and the flag says
  * why. A NAV that is not calculable leaves RVPI, TVPI, MOIC and the IRR not calculable too:
- * counting the unmarked position as 0 would understate NAV and invent the rest.
+ * counting the unmarked position as 0 would understate NAV and invent the rest. The same holds for
+ * what was paid in and what was received.
  */
 export function pooledReturns(totals: PoolTotals): PooledReturns {
   if (totals.count === 0) {
@@ -84,22 +106,22 @@ export function pooledReturns(totals: PoolTotals): PooledReturns {
       irrFlag: 'insufficient_flows',
     };
   }
-  const contributions = D(totals.contributions);
-  const distributions = D(totals.distributions);
-  const invested = contributions.isZero() ? null : contributions;
-  const nav = totals.nav === null ? null : D(totals.nav);
-  const signed = [...totals.flows];
-  if (nav !== null && !nav.isZero()) signed.push({ date: totals.asOf, amount: nav.toFixed(2) });
+  const read = (value: DecimalInput | null): Decimal | null => (value === null ? null : D(value));
+  const contributions = read(totals.contributions);
+  const nav = read(totals.nav);
+  const invested = contributions === null || contributions.isZero() ? null : contributions;
+  const distributions = invested === null ? null : read(totals.distributions);
+  const whole = invested === null || distributions === null || nav === null;
   return {
     count: totals.count,
     invested,
-    distributions: invested === null ? null : distributions,
+    distributions,
     nav,
-    dpi: invested === null ? null : dpi(distributions, invested),
+    dpi: invested === null || distributions === null ? null : dpi(distributions, invested),
     rvpi: invested === null || nav === null ? null : rvpi(nav, invested),
-    tvpi: invested === null || nav === null ? null : tvpi(distributions, nav, invested),
-    grossMoic: invested === null || nav === null ? null : moic(distributions, nav, invested),
-    ...flaggedIrr(signed, nav !== null),
+    tvpi: whole ? null : tvpi(distributions, nav, invested),
+    grossMoic: whole ? null : moic(distributions, nav, invested),
+    ...flaggedIrr(totals.flows, nav !== null, totals.payments),
   };
 }
 

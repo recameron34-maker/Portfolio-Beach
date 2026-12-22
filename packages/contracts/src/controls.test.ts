@@ -525,6 +525,25 @@ describe('capital notice bodies', () => {
     expect(parses(capitalNoticeCommandBody, { command: 'release' })).not.toBe(true);
   });
 
+  it('settles a notice by the cash flows a person names, and opens one again for a reason', () => {
+    const settle = (more: object): ReturnType<typeof parses> =>
+      parses(capitalNoticeCommandBody, { command: 'settle', ...more });
+    expect(settle({ cashFlowIds: [ID] })).toBe(true);
+    expect(settle({ cashFlowIds: [ID, WIRE], reason: 'paid by the administrator' })).toBe(true);
+    // Which payment it was is never left to the reader of the command.
+    expect(settle({})).not.toBe(true);
+    expect(settle({ cashFlowIds: [] })).not.toBe(true);
+    expect(settle({ cashFlowIds: ['the contribution'] })).not.toBe(true);
+    expect(settle({ cashFlowIds: [ID], amount: '5.00' })).not.toBe(true);
+    expect(parses(capitalNoticeCommandBody, { command: 'reopen', reason: 'not its payment' })).toBe(
+      true,
+    );
+    expect(parses(capitalNoticeCommandBody, { command: 'reopen' })).not.toBe(true);
+    expect(parses(capitalNoticeCommandBody, { command: 'review', cashFlowIds: [ID] })).not.toBe(
+      true,
+    );
+  });
+
   it('extends the recorded notice detail with the ticket, the active instruction and the alerts', () => {
     const base = {
       id: NOTICE,
@@ -546,7 +565,33 @@ describe('capital notice bodies', () => {
       settledAmount: null,
       daysToDue: 2,
       rowVersion: 1,
-      cashFlows: [],
+      clientName: null,
+      positionId: INV,
+      cashFlows: [
+        {
+          id: ID,
+          date: '2025-10-22',
+          flowType: 'flow_type.contribution',
+          amount: '-250000.00',
+          status: 'record_status.approved',
+        },
+      ],
+      payments: [
+        {
+          date: '2025-10-22',
+          daysFromDue: 0,
+          cashFlows: [{ id: ID, flowType: 'flow_type.contribution', amount: '-250000.00' }],
+          cameBackOn: null,
+        },
+      ],
+      otherAmounts: [
+        {
+          date: '2025-10-21',
+          daysFromDue: -1,
+          cashFlows: [{ id: ID, flowType: 'flow_type.contribution', amount: '-249975.00' }],
+          difference: '-25.00',
+        },
+      ],
       wireChangeHold: { until: '2025-10-25', holdDays: 5 },
       notes: [],
     };
@@ -604,6 +649,20 @@ describe('capital notice bodies', () => {
         release: { allowed: false, blockers: ['same_person', 'verifier_within_hold'] },
       }),
     ).toBe(true);
+    for (const left of ['clientName', 'positionId', 'payments', 'otherAmounts'] as const)
+      expect(parses(capitalNoticeControlDetail, { ...detail, [left]: undefined })).not.toBe(true);
+    // A payment that could answer the notice names the flows it is made of, one or more, and says
+    // whether it came back; one of another amount says by how much.
+    const [payment] = base.payments;
+    for (const wrong of [{ cashFlows: [] }, { cameBackOn: undefined }])
+      expect(
+        parses(capitalNoticeControlDetail, { ...detail, payments: [{ ...payment, ...wrong }] }),
+      ).not.toBe(true);
+    const [other] = base.otherAmounts;
+    for (const wrong of [{ cashFlows: [] }, { difference: undefined }])
+      expect(
+        parses(capitalNoticeControlDetail, { ...detail, otherAmounts: [{ ...other, ...wrong }] }),
+      ).not.toBe(true);
     // A reader outside the register's roles gets the detail without the register's row.
     expect(parses(capitalNoticeControlDetail, { ...detail, activeWireInstruction: null })).toBe(
       true,
@@ -1056,7 +1115,9 @@ describe('opportunity bodies', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
+      positions: [],
     };
     expect(parses(opportunityDetail, detail)).toBe(true);
     expect(parses(opportunityDetail, { ...detail, closing: null })).toBe(true);

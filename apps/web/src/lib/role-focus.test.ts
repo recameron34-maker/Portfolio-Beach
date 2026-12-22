@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appRole } from '@pb/contracts';
-import { DATA_LINKS, NAV_GROUPS } from '../app/nav.js';
+import { BOOK_LINKS, DATA_LINKS, NAV_GROUPS } from '../app/nav.js';
 import {
   focusOf,
   HOME_SECTIONS,
@@ -13,6 +13,7 @@ import {
 } from './role-focus.js';
 
 const SIGN_IN_ROLES = appRole.options.filter((role) => role !== 'service');
+const EVERY_LINK = [...NAV_GROUPS, ...BOOK_LINKS, ...DATA_LINKS];
 
 describe('the role focus configuration (config/role_focus.json)', () => {
   it('gives every sign-in role a focus, and ranks each of them once', () => {
@@ -21,7 +22,7 @@ describe('the role focus configuration (config/role_focus.json)', () => {
   });
 
   it('names only pages that exist, and never Home, which always comes first', () => {
-    const navigable = new Set([...NAV_GROUPS, ...DATA_LINKS].map((item) => item.to));
+    const navigable = new Set(EVERY_LINK.map((item) => item.to));
     for (const [role, focus] of Object.entries(ROLE_FOCUS.roles)) {
       expect(new Set(focus.nav).size, role).toBe(focus.nav.length);
       for (const to of focus.nav) {
@@ -82,6 +83,55 @@ describe('focusOf', () => {
   });
 });
 
+describe('a person who works every desk', () => {
+  const EVERY_DESK = ['operations', 'deal_team', 'investor_relations'];
+  const { holds, focus: whole } = ROLE_FOCUS.everyDesk;
+
+  it('has the whole portfolio in focus, whatever else they hold', () => {
+    expect([...holds].sort()).toEqual([...EVERY_DESK].sort());
+    for (const roles of [EVERY_DESK, [...EVERY_DESK, 'approver', 'platform_admin', 'auditor']]) {
+      const focus = focusOf(roles);
+      expect(focus?.area).toBe('Portfolio team');
+      expect(focus?.does).toBe(whole.does);
+      expect(focus?.work).toEqual(whole.work);
+    }
+    // One desk less and the first configured role leads, as for everyone.
+    expect(focusOf(['operations', 'deal_team'])?.area).toBe('Operations');
+    expect(focusOf(['deal_team', 'approver'])?.area).toBe('Approvals');
+  });
+
+  it('starts with the figures, then what needs attention, and keeps every section', () => {
+    expect(whole.home[0]).toBe('tiles');
+    expect([...whole.home].sort()).toEqual([...HOME_SECTIONS].sort());
+  });
+
+  it('leads to what the book still lacks right after the way to add files', () => {
+    // These people keep the whole record: what a file left out is their next piece of work.
+    expect(whole.work.slice(0, 3).map((link) => link.to)).toEqual([
+      '/data/add',
+      '/data/missing',
+      '/data/records',
+    ]);
+  });
+
+  it('names only pages that exist, each once', () => {
+    const navigable = new Set(EVERY_LINK.map((item) => item.to));
+    for (const to of whole.nav) expect(navigable.has(to), to).toBe(true);
+    for (const link of whole.work) expect(KNOWN_PATHS.has(link.to), link.to).toBe(true);
+    expect(new Set(whole.nav).size).toBe(whole.nav.length);
+    expect(new Set(whole.work.map((link) => link.to)).size).toBe(whole.work.length);
+    expect(whole.work[0]?.to).toBe('/data/add');
+    for (const link of whole.work) expect(link.what, link.label).not.toMatch(/\.$/);
+  });
+
+  it('calls those three as the Data menu does', () => {
+    const menu = [...BOOK_LINKS, ...DATA_LINKS].slice(0, 3);
+    const lead = whole.work.slice(0, 3).map(({ to, label }) => ({ to, label }));
+    expect(lead).toHaveLength(menu.length);
+    expect(lead).toEqual(expect.arrayContaining(menu));
+  });
+});
+
 describe('navFor', () => {
   const paths = (links: { to: string }[]): string[] => links.map((link) => link.to);
 
@@ -90,7 +140,7 @@ describe('navFor', () => {
     expect(nav.area).toBeNull();
     expect(paths(nav.focus)).toEqual(NAV_GROUPS.map((g) => g.to));
     expect(nav.more).toEqual([]);
-    expect(paths(nav.data)).toEqual(DATA_LINKS.map((g) => g.to));
+    expect(paths(nav.data)).toEqual([...BOOK_LINKS, ...DATA_LINKS].map((g) => g.to));
   });
 
   it.each(SIGN_IN_ROLES)('puts the areas of %s first and leaves nothing out', (role) => {
@@ -100,7 +150,7 @@ describe('navFor', () => {
     expect(nav.area).toBe(focus.area);
     expect(paths(nav.focus)).toEqual(['/', ...focus.nav]);
     const all = [...nav.focus, ...nav.more, ...nav.data];
-    expect(paths(all).sort()).toEqual([...NAV_GROUPS, ...DATA_LINKS].map((g) => g.to).sort());
+    expect(paths(all).sort()).toEqual(EVERY_LINK.map((g) => g.to).sort());
     expect(new Set(paths(all)).size).toBe(all.length);
     // The rest keeps the usual order.
     expect(paths(nav.more)).toEqual(
@@ -113,6 +163,35 @@ describe('navFor', () => {
     expect(paths(nav.focus)).toContain('/data/intake');
     expect(paths(nav.data)).not.toContain('/data/intake');
     expect(paths(nav.data)).toContain('/data/dictionary');
+  });
+
+  it('has what is missing right after the files and the records that close it, for every role', () => {
+    for (const role of ['approver', 'investor_relations', 'auditor', 'viewer', 'platform_admin'])
+      expect(paths(navFor(focusOf([role])).data)[2], role).toBe('/data/missing');
+    for (const role of ['operations', 'deal_team']) {
+      const focus = focusOf([role]);
+      expect(paths(navFor(focus).data)[0], role).toBe('/data/missing');
+      // Those who fill the book have it among their work too, before the records themselves.
+      const work = paths(focus?.work ?? []);
+      expect(work.indexOf('/data/missing'), role).toBeGreaterThanOrEqual(0);
+      expect(work.indexOf('/data/missing'), role).toBeLessThan(work.indexOf('/data/records'));
+    }
+  });
+
+  it('leads the Data group with the files and the records, unless the role has them in its own', () => {
+    for (const role of ['approver', 'investor_relations', 'auditor', 'viewer', 'platform_admin'])
+      expect(paths(navFor(focusOf([role])).data).slice(0, 2), role).toEqual([
+        '/data/add',
+        '/data/records',
+      ]);
+    // Whoever fills the book finds both in the role's own order.
+    const operations = navFor(focusOf(['operations']));
+    expect(paths(operations.focus).slice(0, 2)).toEqual(['/', '/data/add']);
+    expect(paths(operations.focus)).toContain('/data/records');
+    const dealTeam = navFor(focusOf(['deal_team']));
+    expect(paths(dealTeam.focus).slice(-2)).toEqual(['/data/records', '/data/add']);
+    for (const { data } of [operations, dealTeam])
+      for (const { to } of BOOK_LINKS) expect(paths(data)).not.toContain(to);
   });
 
   it('sends the auditor from the Admin link to the audit trail, under the same name', () => {

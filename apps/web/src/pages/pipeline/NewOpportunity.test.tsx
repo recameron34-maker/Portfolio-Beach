@@ -19,7 +19,13 @@ import { renderWithQuery } from '../../test/render.js';
 import { navigate } from '../../test/router-mock.js';
 import { NewOpportunityPage } from './NewOpportunity.js';
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+const env = vi.hoisted(() => ({ privateMode: false }));
+vi.mock('../../app/env.js', () => ({
+  previewMode: true,
+  get privateMode() {
+    return env.privateMode;
+  },
+}));
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
 );
@@ -51,6 +57,7 @@ describe('new opportunity form', () => {
     cleanup();
     vi.restoreAllMocks();
     navigate.mockClear();
+    env.privateMode = false;
   });
 
   it('logs an opportunity for the deal team and opens its page', async () => {
@@ -92,6 +99,57 @@ describe('new opportunity form', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/pipeline/$id', params: { id: OPP_ID.sourced } });
   }, 30_000);
 
+  it('asks for the fund and for no company when the deal is a commitment to a fund', async () => {
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    const form = await screen.findByTestId('new-opportunity-form');
+    await userEvent.type(within(form).getByLabelText(/Deal name/), 'Kelpwood re-up');
+    await pick(/Deal type/, 'Fund commitment');
+    expect(within(form).queryByLabelText(/Company name/)).toBeNull();
+    await pick(/Sponsor$/, 'Kelpwood Capital Partners');
+    expect(form).toHaveTextContent(
+      'The fund this commitment is to. It can wait, and the closing opens only once it is named.',
+    );
+    fireEvent.change(within(form).getByLabelText(/Received date/), {
+      target: { value: '2025-03-10' },
+    });
+    const log = (): Promise<void> =>
+      userEvent.click(within(form).getByRole('button', { name: 'Log opportunity' }));
+    // Not yet named, the deal goes by its own name; named, by the fund's.
+    await log();
+    await waitFor(() => expect(sentPosts()).toHaveLength(1));
+    await pick(/Sponsor fund/, 'Kelpwood Fund I');
+    await log();
+    await waitFor(() => expect(sentPosts()).toHaveLength(2));
+    expect(sentPosts().map(([, body]) => body)).toEqual([
+      {
+        name: 'Kelpwood re-up',
+        companyName: 'Kelpwood re-up',
+        sponsorId: VS_ID.sponsorKelpwood,
+        dealType: 'deal_type.primary_fund',
+        receivedDate: '2025-03-10',
+      },
+      {
+        name: 'Kelpwood re-up',
+        companyName: 'Kelpwood Fund I',
+        sponsorId: VS_ID.sponsorKelpwood,
+        sponsorFundId: VS_ID.fundOne,
+        dealType: 'deal_type.primary_fund',
+        receivedDate: '2025-03-10',
+      },
+    ]);
+  }, 30_000);
+
+  it('offers no direct loan in the private portal: the team makes none', async () => {
+    env.privateMode = true;
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    await screen.findByTestId('new-opportunity-form');
+    await userEvent.click(screen.getByRole('combobox', { name: /Deal type/ }));
+    await screen.findByRole('option', { name: 'Fund commitment' }, TIMEOUT);
+    expect(screen.queryByRole('option', { name: 'Direct loan' })).toBeNull();
+  });
+
   it('refuses to send an incomplete or malformed form and says what is missing', async () => {
     mockApi(routes(['deal_team']));
     renderWithQuery(<NewOpportunityPage />);
@@ -101,6 +159,7 @@ describe('new opportunity form', () => {
     expect(await screen.findByText('Give the deal a name.')).toBeInTheDocument();
     expect(form).toHaveTextContent('Name the company.');
     expect(form).toHaveTextContent('Choose the sponsor.');
+    expect(form).toHaveTextContent('Choose the deal type.');
     expect(form).toHaveTextContent('Give the date the deal reached us.');
     expect(form).toHaveTextContent('Use digits with an optional decimal point, above zero');
     expect(sentPosts()).toEqual([]);

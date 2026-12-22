@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
+import { BOOK_RECORDS_AT_ONCE, bookRecordQuery } from './book.js';
 import { buildOpenApi } from './openapi.js';
 import { ROUTES } from './routes.js';
 import {
@@ -87,6 +88,12 @@ describe('contracts', () => {
     expect(investmentListQuery.parse({}).limit).toBe(50);
   });
 
+  it('answers a whole list of the book at once, up to a limit', () => {
+    expect(bookRecordQuery.parse({}).limit).toBe(100);
+    expect(bookRecordQuery.parse({ limit: String(BOOK_RECORDS_AT_ONCE) }).limit).toBe(2000);
+    expect(bookRecordQuery.safeParse({ limit: '2001' }).success).toBe(false);
+  });
+
   it('keeps money as decimal strings and uses null for not calculable', () => {
     const ok = investmentSummary.safeParse({
       id: '30000000-0000-4000-8000-000000000001',
@@ -117,6 +124,8 @@ describe('contracts', () => {
     });
     expect(ok.success).toBe(true);
     expect(investmentSummary.safeParse({ ...ok.data, invested: 1000 }).success).toBe(false);
+    // An answer recorded before the mark behind a value travelled reads as one with none named.
+    expect(ok.data?.reported).toBeNull();
   });
 
   it('carries a head office whole or as null, on the globe, with a two-letter country', () => {
@@ -229,11 +238,11 @@ describe('contracts', () => {
       .flatMap((p) => Object.values(p) as { parameters: { name: string; schema: unknown }[] }[])
       .flatMap((op) => op.parameters)
       .filter((p) => ['asOf', 'periodEnd', 'dueFrom', 'dueTo'].includes(p.name));
-    // asOf on twenty-two routes (the expected documents, the board and its export, the three
-    // value creation routes, the pacing view, the deal fit and the base case of a position among
-    // them), periodEnd on six (valuations, valuation suggestions, documents, expected documents,
-    // the board and its export), dueFrom and dueTo on one.
-    expect(dateParams.length).toBe(30);
+    // asOf on twenty-four routes (data health, the expected documents, the board and its export,
+    // the three value creation routes, the pacing view, the deal fit, the base case of a position
+    // and what is missing among them), periodEnd on six (valuations, valuation suggestions, documents,
+    // expected documents, the board and its export), dueFrom and dueTo on one.
+    expect(dateParams.length).toBe(32);
     for (const p of dateParams) {
       expect(p.schema, p.name).toEqual({
         type: 'string',

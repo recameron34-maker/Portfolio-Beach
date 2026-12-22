@@ -251,6 +251,7 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       });
       expect(
         await h.runtime.db.query(
@@ -698,7 +699,7 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       expect(confirmed.state).toBe('OpsConfirmed');
       expect((await detail('deal.one', id)).gates.closing.ok).toBe(true);
 
-      // Closing > Closed converts the deal into a position: nothing is re-entered.
+      // Closing > Closed converts the deal into a position for each vehicle: nothing is re-entered.
       const closed = await commandOk('ops.one', id, { command: 'advance' }, 'req-j6-closed');
       expect(closed.stage).toBe('Closed');
       expect(closed.investmentId).not.toBeNull();
@@ -721,8 +722,13 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       const highestSeeded = Math.max(
         ...h.dataset.investments.map((i) => Number(i.investmentNumber.slice(4))),
       );
-      expect(createdIds.investmentNumber).toBe(`INV-${String(highestSeeded + 1).padStart(4, '0')}`);
-      expect(await audits('investment.create', 'req-j6-closed')).toHaveLength(1);
+      expect(closed.positions.map((p) => p.investmentNumber)).toEqual(
+        [1, 2].map((next) => `INV-${String(highestSeeded + next).padStart(4, '0')}`),
+      );
+      const positionIn = (vehicleId: string) =>
+        closed.positions.find((p) => p.vehicle.id === vehicleId);
+      expect(createdIds.investmentNumber).toBe(positionIn(vehicleA!.id)?.investmentNumber);
+      expect(await audits('investment.create', 'req-j6-closed')).toHaveLength(2);
 
       const closingAfter = (await get('viewer.one', closingPath).expect(200)).body as {
         id: string;
@@ -755,6 +761,7 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         distributions: null,
         nav: null,
         navDate: null,
+        reported: null,
         grossMoic: null,
         grossIrr: null,
         irrFlag: 'no_valuation',
@@ -766,13 +773,20 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       );
       expect(company).toEqual([{ name: body.companyName, sector: body.sector }]);
       expect(closingAfter.investmentId).toBe(closed.investmentId);
-      expect(
-        await h.runtime.db.query<{ n: number }>(
-          'select count(*)::int as n from deal.allocation where investment_id = $1 and opportunity_id = $2',
-          [closed.investmentId, id],
+      // Each vehicle's line names that vehicle's own position.
+      const lines = await h.runtime.db.query<{ vehicle_id: string; investment_id: string }>(
+        'select vehicle_id, investment_id from deal.allocation where opportunity_id = $1',
+        [id],
+      );
+      expect(new Map(lines.map((l) => [l.vehicle_id, l.investment_id]))).toEqual(
+        new Map(
+          [vehicleA!.id, vehicleB!.id].map((vehicle) => [
+            vehicle,
+            positionIn(vehicle)?.investmentId,
+          ]),
         ),
-      ).toEqual([{ n: 2 }]);
-      // Closed is terminal, and the allocations are now the position's.
+      );
+      // Closed is terminal, and the allocations are now the positions'.
       expectProblem(
         await command('ops.one', id, { command: 'advance' }),
         409,

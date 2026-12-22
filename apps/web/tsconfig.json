@@ -35,6 +35,7 @@
     { "path": "../../packages/validation" },
     { "path": "../../packages/workflows" },
     { "path": "../../packages/xlsx" },
-    { "path": "../../tools/synthetic" }
+    { "path": "../../tools/synthetic" },
+    { "path": "../engine" }
   ]
 }

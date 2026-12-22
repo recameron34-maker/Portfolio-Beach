@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option, Switch } from '@fluentui/react-components';
 import { ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
 import type { CapitalNoticePage, CapitalNoticeRow, CapitalNoticeState } from '@pb/contracts';
+import { privateMode } from '../../app/env.js';
 import { CAPITAL_TABS } from '../../app/nav.js';
 import { capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -23,18 +24,21 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { formatDate, labelOf, plural } from '../../lib/format.js';
-import { dueLabel, dueTone, humanizeState, noticeTone } from '../../lib/states.js';
+import { isSettled, noticeState, openWords, paymentNote } from '../../lib/notices.js';
+import { dueLabel, dueTone } from '../../lib/states.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   byDueDate,
   distinctNames,
   filterNotices,
   isNoticeState,
-  isSettled,
-  NOTICE_STATES,
   noticeAmount,
   noticeCounts,
   noticeSubject,
   noticeTypes,
+  statesShown,
 } from './notices.js';
 import './capital.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -42,21 +46,28 @@ import { balanceTiles } from '../../lib/tiles.js';
 export { CommitmentsPage } from './Commitments.js';
 export { CapitalNoticePage } from './NoticeDetail.js';
 
-/** The due date with its alert, which applies only until the money moves (docs/18 section 3). */
+/**
+ * The due date with its alert, which applies only until the money moves (docs/18 section 3), and
+ * what is known of the payment: a notice may be overdue, or paid with nobody having told the portal.
+ */
 function DueCell({
   notice,
-  alertDays,
+  page,
 }: {
   notice: CapitalNoticeRow;
-  alertDays: number;
+  page: CapitalNoticePage;
 }): ReactNode {
+  const known = paymentNote(notice, page);
   return (
     <td>
       <span className="pb-cap-due">
         <span className="pb-nowrap">{formatDate(notice.dueDate)}</span>
         {isSettled(notice.state) ? null : (
-          <Badge tone={dueTone(notice.daysToDue, [alertDays])}>{dueLabel(notice.daysToDue)}</Badge>
+          <Badge tone={dueTone(notice.daysToDue, [page.alertDaysBeforeDue])}>
+            {dueLabel(notice.daysToDue)}
+          </Badge>
         )}
+        {known === null ? null : <span className="pb-meta">{known}</span>}
       </span>
     </td>
   );
@@ -71,11 +82,16 @@ function SubjectLink({ notice }: { notice: CapitalNoticeRow }): ReactNode {
 }
 
 function StateBadge({ state }: { state: CapitalNoticeState }): ReactNode {
-  return <Badge tone={noticeTone(state)}>{humanizeState(state)}</Badge>;
+  const { word, tone } = noticeState(state);
+  return <Badge tone={tone}>{word}</Badge>;
 }
 
 function Tiles({ page }: { page: CapitalNoticePage }): ReactNode {
   const c = noticeCounts(page.items, page.alertDaysBeforeDue);
+  // A funded notice is no longer due, though it still waits to be reconciled; the private portal
+  // funds nothing (decision 0041, D11).
+  const waits = privateMode ? openWords() : 'not yet funded';
+  const open = openWords();
   // Counts of the first page would not be counts of the register.
   const partial = page.nextCursor !== null;
   return (
@@ -83,22 +99,27 @@ function Tiles({ page }: { page: CapitalNoticePage }): ReactNode {
       <CountTile
         label="Overdue"
         count={c.overdue}
-        hint="Past the due date, not yet funded"
+        hint={`Past the due date, ${waits}`}
         tone={c.overdue > 0 ? 'bad' : undefined}
         partial={partial}
       />
       <CountTile
         label="Due soon"
         count={c.dueSoon}
-        hint={`Due within ${plural(page.alertDaysBeforeDue, 'day')}, not yet funded`}
+        hint={`Due within ${plural(page.alertDaysBeforeDue, 'day')}, ${waits}`}
         tone={c.dueSoon > 0 ? 'watch' : undefined}
         partial={partial}
       />
-      <CountTile label="In flight" count={c.inFlight} hint="Not yet reconciled" partial={partial} />
       <CountTile
-        label="Reconciled"
+        label="In flight"
+        count={c.inFlight}
+        hint={open.charAt(0).toUpperCase() + open.slice(1)}
+        partial={partial}
+      />
+      <CountTile
+        label={noticeState('Reconciled').word}
         count={c.reconciled}
-        hint="Cash flows promoted"
+        hint="The payment is on record"
         partial={partial}
       />
     </div>
@@ -115,7 +136,7 @@ function AttentionCard({ page }: { page: CapitalNoticePage }): ReactNode {
       {rows.length === 0 ? (
         <EmptyState
           title="Nothing in flight or due soon"
-          detail={`No notice is in flight or due within ${plural(page.alertDaysBeforeDue, 'day')} of ${formatDate(page.asOf)}.`}
+          detail={`Every notice is ${noticeState('Reconciled').word.toLowerCase()} as of ${formatDate(page.asOf)}.`}
         />
       ) : (
         <TableWrap label="Notices in flight or due soon">
@@ -132,7 +153,7 @@ function AttentionCard({ page }: { page: CapitalNoticePage }): ReactNode {
             <tbody>
               {rows.map((n) => (
                 <tr key={n.id}>
-                  <DueCell notice={n} alertDays={page.alertDaysBeforeDue} />
+                  <DueCell notice={n} page={page} />
                   <td className="pb-nowrap">{labelOf(n.noticeType)}</td>
                   <td>
                     <SubjectLink notice={n} />
@@ -182,6 +203,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
   const shown = rows.slice(from, from + PAGE_SIZE);
   const types = noticeTypes(page.items);
   const vehicles = distinctNames(page.items.map((n) => n.vehicleName));
+  const settled = noticeState('Reconciled').word.toLowerCase();
   return (
     <Card testId="notice-board">
       <SectionHeader aside="Latest due date first">All notices</SectionHeader>
@@ -191,7 +213,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
           <Dropdown
             id="notice-state"
             className="pb-cap-filter"
-            value={state === '' ? 'All states' : humanizeState(state)}
+            value={state === '' ? 'All states' : noticeState(state).word}
             selectedOptions={[state]}
             onOptionSelect={(_e, d) => {
               const v = d.optionValue ?? '';
@@ -199,9 +221,9 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
             }}
           >
             <Option value="">All states</Option>
-            {NOTICE_STATES.map((s) => (
+            {statesShown().map((s) => (
               <Option key={s} value={s}>
-                {humanizeState(s)}
+                {noticeState(s).word}
               </Option>
             ))}
           </Dropdown>
@@ -241,7 +263,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
           </Dropdown>
         </Field>
         <Switch
-          label="Include reconciled"
+          label={`Include ${settled}`}
           checked={includeReconciled}
           onChange={(_e, d) => setIncludeReconciled(d.checked)}
         />
@@ -249,7 +271,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
       {rows.length === 0 ? (
         <EmptyState
           title="No notices match these filters"
-          detail="Pick another state, type or vehicle, or include reconciled notices."
+          detail={`Pick another state, type or vehicle, or include ${settled} notices.`}
         />
       ) : (
         <TableWrap label="Capital notices" tall>
@@ -262,14 +284,14 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
                 <th>Vehicle</th>
                 <th>Issued</th>
                 <th className="num">Amount</th>
-                <th className="num">Settled</th>
+                <th className="num">{privateMode ? 'Paid' : 'Settled'}</th>
                 <th>State</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((n) => (
                 <tr key={n.id}>
-                  <DueCell notice={n} alertDays={page.alertDaysBeforeDue} />
+                  <DueCell notice={n} page={page} />
                   <td className="pb-nowrap">{labelOf(n.noticeType)}</td>
                   <td>
                     <SubjectLink notice={n} />
@@ -333,6 +355,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
  */
 export function CapitalActivityPage(): ReactNode {
   const q = useQuery({ ...capitalNoticesQuery({}), placeholderData: keepPreviousData });
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton tiles={4} rows={8} />;
   if (q.isError) {
     return (
@@ -355,11 +378,25 @@ export function CapitalActivityPage(): ReactNode {
       <PageHeader
         title="Capital activity"
         meta={`As of ${formatDate(page.asOf)}. Alerts at ${plural(page.alertDaysBeforeDue, 'day')} before the due date.`}
+        actions={<RecordButton kind="notice" label="Add notice" primary onSaid={log.record} />}
       />
       <TabNav label="Capital activity" items={CAPITAL_TABS} />
-      <Tiles page={page} />
-      <AttentionCard page={page} />
-      <NoticesCard page={page} />
+      <RecordResult log={log} />
+      {page.items.length === 0 ? (
+        <Card testId="notice-board">
+          <EmptyState
+            title="No notices to show"
+            detail="No capital call, distribution or payment notice that you may see is on record."
+          />
+          <AddFilesLine />
+        </Card>
+      ) : (
+        <>
+          <Tiles page={page} />
+          <AttentionCard page={page} />
+          <NoticesCard page={page} />
+        </>
+      )}
     </>
   );
 }

@@ -1,0 +1,191 @@
+/* The private portal (decision 0041): opening it, the save sign, the lock screen and the team page. */
+
+/* Opening: the steps in order, each with a dot that says whether it is done. */
+.pb-start-steps {
+  display: grid;
+  gap: var(--pb-space-2);
+  margin: var(--pb-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-start-steps > li {
+  position: relative;
+  padding-left: var(--pb-space-4);
+  color: var(--pb-muted-strong);
+}
+.pb-start-steps > li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.5em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--pb-border-strong);
+}
+.pb-start-steps > li[data-state='done']::before {
+  border-color: var(--pb-good);
+  background: var(--pb-good);
+}
+.pb-start-steps > li[data-state='now'] {
+  color: var(--pb-text);
+  font-weight: 500;
+}
+.pb-start-steps > li[data-state='now']::before {
+  border-color: var(--pb-brand-accent);
+  background: var(--pb-brand-accent);
+  animation: pb-start-now 1.4s var(--pb-ease) infinite alternate;
+}
+@keyframes pb-start-now {
+  to {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pb-start-steps > li[data-state='now']::before {
+    animation: none;
+  }
+}
+.pb-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-2);
+  margin: var(--pb-space-4) 0 0;
+}
+.pb-start-versions {
+  margin-top: var(--pb-space-5);
+}
+
+/* The bar: the firm's name and the save sign, a dot and a word that links to the versions. */
+.pb-private-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--pb-space-3);
+  min-width: 0;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+}
+@media (max-width: 760px) {
+  /* The name beside it is cut short instead: a sign that nothing is saved has to be readable. */
+  .pb-topbar > .pb-private-bar {
+    flex: none;
+    margin-right: var(--pb-space-2);
+  }
+}
+.pb-private-firm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.pb-save-sign {
+  --pb-sign: var(--pb-muted);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--pb-space-1);
+  min-height: 24px;
+  color: var(--pb-muted-strong);
+  text-decoration: none;
+}
+.pb-save-sign:hover {
+  color: var(--pb-text);
+  text-decoration: underline;
+}
+.pb-save-sign::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pb-sign);
+}
+.pb-save-sign[data-tone='good'] {
+  --pb-sign: var(--pb-good);
+}
+.pb-save-sign[data-tone='watch'] {
+  --pb-sign: var(--pb-watch);
+  color: var(--pb-watch-ink);
+}
+.pb-save-sign[data-tone='bad'] {
+  --pb-sign: var(--pb-bad);
+  color: var(--pb-bad-ink);
+}
+
+/* Over the page: what someone else saved. */
+.pb-private-news {
+  margin-bottom: var(--pb-space-4);
+}
+.pb-private-news > .pb-notice {
+  margin-top: 0;
+}
+.pb-private-lost {
+  padding-left: var(--pb-space-5);
+}
+.pb-private-lost > p,
+.pb-private-lost > ul {
+  margin: 0 0 var(--pb-space-2);
+}
+.pb-private-lost > .pb-notice-action {
+  margin-left: 0;
+}
+
+/* The lock screen: a modal dialog as large as the window, with nothing of the page behind it. */
+.pb-lock {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: var(--pb-space-7) max(var(--pb-space-5), calc((100% - 560px) / 2));
+  border: 0;
+  background: var(--pb-bg);
+  color: var(--pb-text);
+}
+.pb-lock::backdrop {
+  background: var(--pb-bg);
+}
+.pb-lock > h1 {
+  margin: var(--pb-space-6) 0 var(--pb-space-3);
+}
+
+/* The team page. */
+.pb-team-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--pb-space-3);
+  margin: var(--pb-space-3) 0;
+}
+.pb-team-form > .fui-Field {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+.pb-team-code {
+  display: block;
+  margin: var(--pb-space-2) 0;
+  padding: var(--pb-space-2) var(--pb-space-3);
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+  background: var(--pb-card);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.pb-team-room {
+  display: grid;
+  gap: var(--pb-space-1);
+  max-width: 420px;
+  margin: var(--pb-space-3) 0 0;
+}
+.pb-team-room > meter {
+  width: 100%;
+  height: 8px;
+}
+.pb-team-file {
+  display: block;
+  margin-top: var(--pb-space-1);
+}
+.pb-team-file [aria-disabled='true'] {
+  opacity: 0.5;
+}

@@ -14,6 +14,8 @@ import { vehicleQuery, vehiclesQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { pictureFor } from '../../components/marks/fund-picture.js';
 import { FundStamp } from '../../components/marks/Stamp.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
+import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -41,6 +43,15 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import {
+  COMMITMENT_RETURNS,
+  CommitmentFigures,
+  CommitmentHeads,
+} from '../capital/commitment-figures.js';
+import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -129,6 +140,7 @@ function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
           detail="Vehicles appear here once operations sets them up."
           testId="vehicles-empty"
         />
+        <AddFilesLine />
       </Card>
     );
   }
@@ -153,14 +165,17 @@ function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
 /** Every firm vehicle with its type, vintage, active positions and, for entitled roles, LP commitments (M17). */
 export function VehiclesPage(): ReactNode {
   const q = useQuery({ ...vehiclesQuery, placeholderData: keepPreviousData });
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton rows={6} />;
   return (
     <>
       <PageHeader
         title="Vehicles"
         meta="The firm's funds and vehicles. Open one for its schedule of investments, commitments and closings."
+        actions={<RecordButton kind="vehicle" primary onSaid={log.record} />}
       />
       <TabNav label="Portfolio" items={PORTFOLIO_TABS} />
+      <RecordResult log={log} />
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Vehicles" testId="vehicles-unavailable" />
       ) : (
@@ -207,7 +222,7 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
             hint="Contributions to date"
           />
           <StatTile label="Distributions" value={formatMoneyM(m.distributions)} />
-          <StatTile label="NAV" value={formatMoneyM(m.nav)} hint="Locked marks only" />
+          <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
         </div>
       </div>
       <div role="group" aria-labelledby={ids.returns} className="pb-tiles-group">
@@ -229,7 +244,7 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
           <StatTile
             label="Gross IRR"
             value={irrDisplay(m)}
-            hint={irrFlagHint(m.irrFlag) ?? 'Pooled cash flows, XIRR'}
+            hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
           />
         </div>
       </div>
@@ -274,12 +289,8 @@ function ScheduleTable({
                 <span className="pb-vehicles-sub">{p.sponsorName}</span>
               </td>
               <td>{labelOf(p.dealType)}</td>
-              <td className="pb-nowrap">{formatDate(p.entryDate)}</td>
-              <NumCell>{formatMoneyM(p.invested)}</NumCell>
-              <NumCell>{formatMoneyM(p.distributions)}</NumCell>
-              <NumCell>{formatMoneyM(p.nav)}</NumCell>
-              <NumCell>{formatMoic(p.grossMoic)}</NumCell>
-              <NumCell>{irrDisplay(p)}</NumCell>
+              <EntryCell of={p} />
+              <FigureCells of={p} why={openReasons(p)} />
               <td>
                 <StatusBadge active={p.isActive} />
               </td>
@@ -291,11 +302,7 @@ function ScheduleTable({
             <th scope="row" colSpan={4}>
               Total
             </th>
-            <NumCell>{formatMoneyM(metrics.invested)}</NumCell>
-            <NumCell>{formatMoneyM(metrics.distributions)}</NumCell>
-            <NumCell>{formatMoneyM(metrics.nav)}</NumCell>
-            <NumCell>{formatMoic(metrics.grossMoic)}</NumCell>
-            <NumCell>{irrDisplay(metrics)}</NumCell>
+            <FigureCells of={metrics} why={openTotals(metrics)} />
             <td />
           </tr>
         </tfoot>
@@ -318,15 +325,18 @@ function ScheduleCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
         Schedule of investments
       </SectionHeader>
       {count === 0 ? (
-        <EmptyState
-          title="No positions in this vehicle"
-          detail={
-            vehicle.fundCommitments.length > 0
-              ? 'This vehicle holds commitments to sponsor funds rather than positions, so there are no pooled figures or NAV trend; the commitments are listed below.'
-              : 'Positions, pooled figures and the NAV trend appear here once the vehicle invests.'
-          }
-          testId="vehicle-positions-empty"
-        />
+        <>
+          <EmptyState
+            title="No positions in this vehicle"
+            detail={
+              vehicle.fundCommitments.length > 0
+                ? 'This vehicle holds commitments to sponsor funds rather than positions, so there are no pooled figures or NAV trend; the commitments are listed below.'
+                : 'Positions, pooled figures and the NAV trend appear here once the vehicle invests.'
+            }
+            testId="vehicle-positions-empty"
+          />
+          {vehicle.fundCommitments.length > 0 ? null : <AddFilesLine />}
+        </>
       ) : (
         <ScheduleTable positions={vehicle.positions} metrics={vehicle.metrics} />
       )}
@@ -356,18 +366,11 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
       ) : (
         <>
           <TableWrap label="Fund commitments">
-            <table className="pb-table" aria-label="Fund commitments">
+            <table className="pb-table pb-cap-commitments" aria-label="Fund commitments">
               <thead>
                 <tr>
-                  <th>Sponsor fund and sponsor</th>
-                  <th className="num">Vintage</th>
-                  <th>Strategy</th>
-                  <th className="num">Committed</th>
-                  <th className="num">Called</th>
-                  <th className="num">Distributed</th>
-                  <th className="num">Recallable</th>
-                  <th className="num">Unfunded</th>
-                  <th>Date</th>
+                  <th>Sponsor fund</th>
+                  <CommitmentHeads />
                 </tr>
               </thead>
               <tbody>
@@ -375,26 +378,24 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
                   <tr key={c.id}>
                     <td>
                       {c.sponsorFundName}
-                      <span className="pb-vehicles-sub">
-                        <Link to="/sponsors/$id" params={{ id: c.sponsorId }}>
-                          {c.sponsorName}
-                        </Link>
+                      <span className="pb-cell-sub pb-cap-fund-detail">
+                        <span>
+                          <Link to="/sponsors/$id" params={{ id: c.sponsorId }}>
+                            {c.sponsorName}
+                          </Link>
+                        </span>
+                        <span>{c.vintage ?? MISSING}</span>
+                        <span>{labelOf(c.strategy)}</span>
                       </span>
                     </td>
-                    <NumCell>{c.vintage === null ? MISSING : String(c.vintage)}</NumCell>
-                    <td>{labelOf(c.strategy)}</td>
-                    <NumCell>{formatMoneyM(c.amount)}</NumCell>
-                    <NumCell>{formatMoneyM(c.called)}</NumCell>
-                    <NumCell>{formatMoneyM(c.distributed)}</NumCell>
-                    <NumCell>{formatMoneyM(c.recallable)}</NumCell>
-                    <NumCell>{formatMoneyM(c.unfunded)}</NumCell>
-                    <td className="pb-nowrap">{formatDate(c.commitmentDate)}</td>
+                    <CommitmentFigures row={c} />
                   </tr>
                 ))}
               </tbody>
             </table>
           </TableWrap>
           <p className="pb-meta pb-vehicles-note">{NO_CASH_FLOW_NOTE}</p>
+          <p className="pb-meta pb-vehicles-note">{COMMITMENT_RETURNS}</p>
         </>
       )}
     </Card>
@@ -513,13 +514,14 @@ export function VehicleDetailPage(): ReactNode {
             <span>{labelOf(v.vehicleType)}</span>
             <span>Vintage {v.vintage ?? MISSING}</span>
             <span>{v.currency}</span>
-            <span>{closingsLabel(v.closingCount)}</span>
+            {v.closingCount === 0 ? null : <span>{closingsLabel(v.closingCount)}</span>}
             <span>{finalCloseLabel(v.finalCloseDate)}</span>
             <span>As of {formatDate(v.asOf)}</span>
           </span>
         }
       />
       {pooled ? <VehicleTiles vehicle={v} /> : null}
+      {pooled ? <CoverageNote metrics={v.metrics} /> : null}
       {pooled ? (
         <NavTrendCard
           points={v.navSeries}

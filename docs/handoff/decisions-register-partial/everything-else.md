@@ -382,6 +382,8 @@ Part of the register of decided questions (decision 0025 (not written yet)). Dec
 
 **To build** (small; API, configuration, static preview, documents). api: apps/api/src/data/data.controller.ts lines 29 to 33 and 62. config: dataHealth.ownershipTolerance in config/definitions.json. preview: the shim answers the same 400. tests: apps/api/src/test/api.test.ts (asOf=2025-02-30 and asOf=garbage answer 400; a config without the key answers 500 configuration).
 
+**Built in part** (issue 86, commit 374ff53): the date and the days. The ownership tolerance is still in the query.
+
 **The record to correct.** docs/SESSION_LOG.md line 95: fixed, and the note that the file cannot be read in sessions is out of date.
 
 ## EE-30. Thresholds that live in code although config holds them, and config keys nothing reads: which is the single home for each?

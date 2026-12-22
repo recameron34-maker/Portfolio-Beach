@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import type { StatementBeside } from '@pb/contracts';
+import { statedFixture } from '../../test/fixtures-deal.js';
+import { AsStatedCard } from './AsStatedCard.js';
+
+/*
+ * What a source states of a position beside what is on record on the same date (docs/06 section 2,
+ * "As stated"): two lines a date, each difference named in words, and a stated multiple or IRR
+ * shown as theirs with its source, never in the place of ours.
+ */
+
+afterEach(cleanup);
+
+/** The rows of the block of a date, each cell's text. */
+const linesOf = (name: string): (string | null)[][] =>
+  Array.from(screen.getByRole<HTMLTableElement>('table', { name }).rows, (row) =>
+    Array.from(row.cells, (cell) => cell.textContent),
+  );
+const HELD: Partial<StatementBeside> = { payments: 'dated', apart: [] };
+const ON_ITS_DATE = { heldOn: '2025-03-31' };
+
+describe('the card "As stated"', () => {
+  it('sets what a source states over our record on its date, and says what sets them apart', () => {
+    render(<AsStatedCard statements={[statedFixture()]} />);
+    expect(screen.getByRole('heading', { level: 2, name: /^As stated/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Mar 31, 2025, holdings schedule' }),
+    ).toBeInTheDocument();
+    expect(linesOf('Stated for Mar 31, 2025, holdings schedule')).toEqual([
+      ['Whose figures', 'Paid in', 'Received', 'Value', 'Multiple', 'IRR'],
+      ['Stated', '$8.0M', '$1.0M', '$9.1M', '1.30x', '11.0%'],
+      [
+        'Our record',
+        '$6.0M',
+        '$1.0M',
+        '$9.1M',
+        '1.26x',
+        '- Not calculable: payments are known only as totals, without their dates',
+      ],
+    ]);
+    expect(screen.getByTestId('beside-2025-03-31-schedule')).toHaveTextContent(
+      '$2.0M of what it states as paid in is not on record. The multiple of our record counts what is stated, not only the payments on record.',
+    );
+  });
+
+  it('says nothing under two lines that agree', () => {
+    render(<AsStatedCard statements={[statedFixture({ ...HELD, ours: { paidIn: '8000000' } })]} />);
+    expect(screen.queryByTestId('beside-2025-03-31-schedule')).not.toBeInTheDocument();
+  });
+
+  it('names every other way the two can be apart', () => {
+    const words = (over: Partial<StatementBeside>): string | null => {
+      render(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
+      const { textContent } = screen.getByTestId('beside-2025-03-31-schedule');
+      cleanup();
+      return textContent;
+    };
+    expect(
+      words({
+        apart: [
+          { figure: 'paid_in', by: '1000000', onRecord: 'more', ...ON_ITS_DATE },
+          { figure: 'received', by: '1500000', onRecord: 'more', ...ON_ITS_DATE },
+        ],
+      }),
+    ).toBe(
+      '$1.0M more is on record as paid in than it states. $1.5M more is on record as received than it states.',
+    );
+    expect(
+      words({ apart: [{ figure: 'paid_in', by: '500000', onRecord: 'as_fees', ...ON_ITS_DATE }] }),
+    ).toBe('$0.5M of what it states as paid in is on record as fees and expenses.');
+    expect(
+      words({
+        apart: [
+          { figure: 'paid_in', by: '1000000', onRecord: 'later', heldOn: '2025-04-10' },
+          { figure: 'received', by: '3000000', onRecord: 'less', heldOn: null },
+        ],
+      }),
+    ).toBe(
+      '$1.0M of what it states as paid in moved after its date: the payments on record add up to it from Apr 10, 2025. $3.0M of what it states as received is not on record.',
+    );
+  });
+
+  it('says why our multiple is open: nothing paid in yet, or what was received not known', () => {
+    const why = (over: Parameters<typeof statedFixture>[0]): string | null | undefined => {
+      render(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
+      const record = linesOf('Stated for Mar 31, 2025, holdings schedule').at(-1);
+      cleanup();
+      return record?.[4];
+    };
+    const open = { paidIn: null, distributions: null, multiple: null };
+    // Valued at its closing, and paid for days later: every payment is on record, and none by then.
+    expect(why({ ours: open })).toBe('- No payment on record by then');
+    expect(why({ payments: 'stated', ours: open })).toBe('- What was received is not on record');
+    expect(why({ payments: 'missing', ours: open })).toBe('- Payments missing from the record');
+    expect(why({ ours: { ...open, value: null } })).toBe('- No Locked valuation by then');
+  });
+
+  it('shows what may still be called of a fund, and what else the source states', () => {
+    render(
+      <AsStatedCard
+        statements={[
+          statedFixture({
+            ...HELD,
+            source: 'capital_account',
+            stated: {
+              committed: '40000000',
+              paidIn: '31500000',
+              cost: '30000000',
+              distributions: null,
+              recallable: '1200000',
+              unfunded: '9700000',
+              ownership: '0.045',
+              multiple: null,
+              irr: null,
+            },
+            ours: { committed: '45000000', paidIn: null, distributions: '9250000', unfunded: null },
+            note: 'Unaudited',
+          }),
+        ]}
+      />,
+    );
+    const [heads, stated, record] = linesOf('Stated for Mar 31, 2025, capital account statement');
+    // Neither line has an IRR, so there is no column for one.
+    expect(heads).toEqual([
+      'Whose figures',
+      'Paid in',
+      'Received',
+      'Value',
+      'Multiple',
+      'Unfunded',
+    ]);
+    expect(stated).toEqual(['Stated', '$31.5M', '- Not stated', '$9.1M', '- Not stated', '$9.7M']);
+    expect(record).toEqual([
+      'Our record',
+      '- No payment on record by then',
+      '$9.3M',
+      '$9.1M',
+      '1.26x',
+      '- Not known: some payments are not on record',
+    ]);
+    expect(screen.getByTestId('also-2025-03-31-capital_account')).toHaveTextContent(
+      'It also states a commitment of $40.0M ($45.0M on record), a cost of $30.0M, $1.2M that may be called again and ownership of 4.5%. Note: Unaudited',
+    );
+  });
+
+  it('keeps the latest three dates in view and folds the earlier ones', () => {
+    const days = ['2025-03-31', '2024-12-31', '2024-09-30', '2024-06-30', '2024-03-31'];
+    render(<AsStatedCard statements={days.map((asOf) => statedFixture({ ...HELD, asOf }))} />);
+    const folded = screen.getByText('2 earlier statements').closest('details');
+    expect(folded).not.toHaveAttribute('open');
+    expect(within(folded!).getAllByRole('heading', { level: 3, hidden: true })).toHaveLength(2);
+    expect(screen.getAllByRole('table', { hidden: true })).toHaveLength(5);
+  });
+
+  it('is not there for a position nobody stated anything of', () => {
+    const { container } = render(<AsStatedCard statements={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

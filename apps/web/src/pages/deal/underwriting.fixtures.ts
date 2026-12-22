@@ -103,6 +103,16 @@ export function caseFixture(
   };
 }
 
+/** The Locked mark behind a value at the comparison's own date, with no cash since. */
+const marked = (amount: string): UnderwritingInputs['reported'] => ({
+  amount,
+  date: UW_AS_OF,
+  countedFrom: UW_AS_OF,
+  paidInSince: '0',
+  receivedSince: '0',
+  usedUp: false,
+});
+
 /** What the comparison is worked out from: the entry snapshot, three approved quarters, the bridge and our flows. */
 export function inputsFixture(overrides: Partial<UnderwritingInputs> = {}): UnderwritingInputs {
   const current = {
@@ -150,6 +160,8 @@ export function inputsFixture(overrides: Partial<UnderwritingInputs> = {}): Unde
     ],
     invested: '10000000',
     distributions: '1000000',
+    payments: 'dated',
+    reported: marked('12000000'),
     grossMoic: '1.3',
     grossIrr: '0.1401754251',
     irrFlag: null,
@@ -197,6 +209,8 @@ export function loanInputsFixture(overrides: Partial<UnderwritingInputs> = {}): 
     ],
     invested: '10000000',
     distributions: '2000000',
+    payments: 'dated',
+    reported: marked('9000000'),
     grossMoic: '1.1',
     grossIrr: '0.0512492197',
     irrFlag: null,

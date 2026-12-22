@@ -32,6 +32,7 @@ import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { opportunitiesQuery } from './api.js';
 import { PassLog } from './PassLog.js';
 import {
@@ -352,11 +353,14 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
           </Field>
         </Toolbar>
         {page.items.length === 0 ? (
-          <EmptyState
-            title="No opportunities yet"
-            detail="Deals appear here once the deal team logs a new opportunity."
-            testId="pipeline-empty"
-          />
+          <>
+            <EmptyState
+              title="No opportunities yet"
+              detail="Deals appear here once the deal team logs a new opportunity."
+              testId="pipeline-empty"
+            />
+            <AddFilesLine />
+          </>
         ) : drawn.length === 0 ? (
           <EmptyState
             title="No deal is in flight or closed"

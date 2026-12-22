@@ -29,7 +29,9 @@ import {
   approvedText,
   describeDifference,
   DIFFERENCE_LABELS,
+  differencesHint,
   LOOKTHROUGH_FORBIDDEN,
+  notComparedText,
   rowExceptionsText,
   runStatusTone,
   runStatusWord,
@@ -49,7 +51,7 @@ function Tiles({ run }: { run: LookthroughRunDetail }): ReactNode {
       <StatTile
         label="Differences"
         value={String(s.differences)}
-        hint="Codes or exposures that disagree with the record"
+        hint={differencesHint(run.rows)}
         tone={s.differences > 0 ? 'watch' : undefined}
       />
       <StatTile
@@ -121,12 +123,18 @@ function differenceWords(d: LookthroughDifference): string {
   });
 }
 
-/** The fields that disagree with the record, in words; each one's title says both sides. */
+/**
+ * The fields that disagree with the record, in words; each one's title says both sides. Under
+ * them, the figures the record has nothing to hold against.
+ */
 function DifferencesCell({ row }: { row: LookthroughRow }): ReactNode {
+  const words = notComparedText(row);
+  const notCompared = words === null ? null : <span className="pb-cell-sub">{words}</span>;
   if (row.differences.length === 0) {
     return (
       <td>
         <span className="pb-meta">None</span>
+        {notCompared}
       </td>
     );
   }
@@ -146,6 +154,7 @@ function DifferencesCell({ row }: { row: LookthroughRow }): ReactNode {
           {differenceWords(d)}
         </span>
       ))}
+      {notCompared}
     </td>
   );
 }

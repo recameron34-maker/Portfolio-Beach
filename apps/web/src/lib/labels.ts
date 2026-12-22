@@ -23,7 +23,7 @@ export function isFundPosition(position: { dealType: string }): boolean {
 /** Why a commitment row shows no value, as the title of its placeholder. */
 const NO_MARK_TITLES: Record<CommitmentMarkReason, string> = {
   no_position: 'This commitment has no position yet.',
-  client_directed: 'No mark is kept for a client-directed commitment yet.',
+  client_directed: 'No statement of this client-directed commitment gives a value yet.',
   no_locked_mark: 'No Locked mark yet.',
 };
 
@@ -35,7 +35,9 @@ export function noMarkTitle(reason: CommitmentMarkReason | null): string | null 
 export const WATCH_FLAG_LABELS: Record<WatchFlagCode, string> = {
   no_locked_valuation: 'No Locked valuation',
   stale_valuation: 'Stale valuation',
-  missing_prior_year: 'No prior year',
+  late_financials: 'Quarterly figures late',
+  value_used_up: 'No value left',
+  payments_missing: 'Payments missing',
   negative_ebitda: 'Negative EBITDA',
   leverage_above_max: 'Leverage above limit',
   ebitda_decline: 'EBITDA decline',
@@ -62,13 +64,15 @@ export function creditStatusTone(code: string | null): Tone {
 
 /** Plain-language reasons for an IRR that shows NM or the missing placeholder (docs/08). */
 const IRR_FLAG_REASONS: Record<string, string> = {
-  short_period: 'held for less than the minimum period',
+  short_period: 'the cash flows cover less than the minimum period',
   multiple_irr: 'the cash flows have more than one IRR',
   no_root: 'no rate fits the cash flows',
   same_sign: 'the cash flows have the same sign',
   insufficient_flows: 'too few cash flows',
   no_convergence: 'the calculation did not converge',
   no_valuation: 'a position still held has no Locked valuation',
+  payments_missing: 'payments are missing from the record',
+  undated_flows: 'payments are known only as totals, without their dates',
 };
 
 export function irrFlagHint(flag: string | null): string | undefined {

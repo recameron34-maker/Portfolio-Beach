@@ -18,7 +18,11 @@ const result = await build({
   platform: 'browser',
   jsx: 'automatic',
   nodePaths: [resolve(web, 'node_modules')],
-  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env.VITE_PB_PREVIEW': '"false"' },
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    'import.meta.env.VITE_PB_PREVIEW': '"false"',
+    'import.meta.env.VITE_PB_PRIVATE': '"false"',
+  },
   outdir: 'private-build',
   target: 'es2022',
   minify: true,
@@ -46,7 +50,7 @@ const result = await build({
           update('useState(true);', 'useState(false);');
           update('formatMoneyM(p.value as string | null)', 'portfolioMoney(p.value)');
           update(
-            "fileName: 'portfolio-synthetic.csv',",
+            "fileName: privateMode ? 'portfolio.csv' : 'portfolio-synthetic.csv',",
             "fileName: 'PE-positions.csv', processCellCallback: exportCell,",
           );
           return { contents: source, loader: 'tsx' };

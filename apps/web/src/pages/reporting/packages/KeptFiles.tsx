@@ -6,11 +6,10 @@ import { ArrowDownload16Regular } from '@fluentui/react-icons';
 import type { ReportFile } from '@pb/contracts';
 import { describeActionError } from '../../../app/mutations.js';
 import { Badge } from '../../../components/ui.js';
-import { downloadBytes } from '../../../lib/download.js';
+import { downloadBytes, downloadStartedWords } from '../../../lib/download.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { FileInside } from './FileInside.js';
 import {
-  downloadStartedWords,
   FILE_FORMAT_WORDS,
   fileSizeWords,
   LOOK_INSIDE_NOTE,

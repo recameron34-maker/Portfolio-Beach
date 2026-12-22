@@ -86,6 +86,8 @@ describe('intake helpers', () => {
     expect(sourceWord('weekly')).toBe('Weekly values');
     expect(sourceWord('lookthrough')).toBe('Look-through');
     expect(sourceWord('ops_drop')).toBe('Ops drop');
+    expect(sourceWord('book')).toBe('Team file');
+    expect(sourceWord('entry')).toBe('Form');
     expect(templateLine({ source: 'ops_drop', templateSignature: 'quarterly-figures' })).toBe(
       'Template: quarterly-figures',
     );
@@ -203,8 +205,10 @@ describe('intake helpers', () => {
     expect(fileRoute('ops_drop')).toBe('/data/intake/$id');
     expect(fileRoute('weekly')).toBe('/data/weekly/$id');
     expect(fileRoute('lookthrough')).toBe('/data/lookthrough/$id');
-    // Every source the list can name has a page.
+    // Every source the list can name is accounted for: a page, or a name without a link.
     expect(Object.keys(FILE_ROUTES).sort()).toEqual(Object.keys(SOURCE_WORDS).sort());
+    expect(fileRoute('book')).toBeNull();
+    expect(fileRoute('entry')).toBeNull();
   });
 
   it('offers commands to the roles the contract names on the commands route, never a copy of them', () => {
@@ -223,13 +227,15 @@ describe('intake helpers', () => {
     expect(intakeActions(['operations'], intakeRows(), INTAKE_COMMANDS_ROUTE)).toEqual(
       intakeActions(['operations'], intakeRows()),
     );
-    // The route agrees with the staging table: whoever may approve or reject a row may call it.
+    // The route agrees with the staging table: whoever may call it may approve or reject a row.
+    // The table lets in an approver as well, who takes in the book's files and no accounting file.
     const fromTable = new Set(
       stagingMachine.transitions
         .filter((t) => t.command === 'approve' || t.command === 'reject')
         .flatMap((t) => t.roles),
     );
-    expect(new Set(COMMAND_ROLES)).toEqual(fromTable);
+    expect([...fromTable].filter((role) => !COMMAND_ROLES.includes(role))).toEqual(['approver']);
+    expect(COMMAND_ROLES.filter((role) => !fromTable.has(role))).toEqual([]);
   });
 
   it('offers the actions to operations and the deal team from the staging table', () => {

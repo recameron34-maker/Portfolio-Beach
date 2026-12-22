@@ -23,6 +23,14 @@ export function fmtMoneyM(value: string): string {
   return `${millions.isNegative() ? '-' : ''}$${group(whole ?? '0')}.${frac ?? '0'}M`;
 }
 
+/** An amount in full, for a sentence about one figure: "1250000.50" -> "1,250,000.50", whole amounts without the cents. */
+export function fmtAmount(value: string): string {
+  const amount = D(value);
+  const [whole, cents] = amount.abs().toFixed(2).split('.');
+  const sign = amount.isNegative() && !amount.isZero() ? '-' : '';
+  return `${sign}${group(whole ?? '0')}${cents === '00' ? '' : `.${cents ?? ''}`}`;
+}
+
 export const fmtMoic = (value: string): string => `${D(value).toFixed(2)}x`;
 
 /** Percentage with one decimal: "0.0530" -> "5.3%". */

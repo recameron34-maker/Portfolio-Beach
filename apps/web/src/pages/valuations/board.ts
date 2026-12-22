@@ -21,6 +21,7 @@ import { VALUATION_IN_FLIGHT_STATES, valuationMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { InvestmentFilters } from '../../app/queries.js';
 import { formatDate, formatPct, MISSING } from '../../lib/format.js';
+import { offered } from '../../lib/offered.js';
 
 /** Fair value change at or above this share of the prior Locked mark is flagged (config/definitions.json). */
 export const VARIANCE_FLAG: number = definitions.valuationVarianceFlag;
@@ -104,7 +105,8 @@ const byNumber = (a: InvestmentSummary, b: InvestmentSummary): number =>
 /**
  * Active positions held at the quarter end with no valuation version of any state for the
  * quarter, in investment number order. A position entered after the quarter end has no mark to
- * miss.
+ * miss; one nobody says when it was bought may have been held then, and leaves the NAV of that
+ * quarter not calculable (docs/08 rule 18.8), so it is listed too.
  */
 export function missingMarks(
   active: readonly InvestmentSummary[],
@@ -112,7 +114,9 @@ export function missingMarks(
   period: string,
 ): InvestmentSummary[] {
   const marked = new Set(rows.filter((r) => r.quarterEnd === period).map((r) => r.investmentId));
-  return active.filter((i) => i.entryDate <= period && !marked.has(i.id)).sort(byNumber);
+  return active
+    .filter((i) => (i.entryDate <= period || !i.entryDateKnown) && !marked.has(i.id))
+    .sort(byNumber);
 }
 
 /** A version as the one-chain-per-quarter rule reads it: its state and version number. */
@@ -186,9 +190,19 @@ export function filterRows(rows: readonly ValuationRow[], f: BoardFilters): Valu
     .sort((a, b) => a.investmentNumber.localeCompare(b.investmentNumber) || b.version - a.version);
 }
 
-/** Distinct valuation method codes present in the loaded rows, for the new valuation form. */
-export function methodCodes(rows: readonly ValuationRow[]): string[] {
-  return [...new Set(rows.map((r) => r.method))].sort();
+/**
+ * The methods to choose from: the active ones of the lists, in their order, with the one the
+ * version has already always among them. A book with no valuation yet is offered them all.
+ */
+export function methodChoices(
+  domains: readonly { domain: string; terms: readonly { code: string; active: boolean }[] }[],
+  current: string | null,
+): string[] {
+  const terms = domains
+    .filter((d) => d.domain === 'valuation_method')
+    .flatMap((d) => d.terms.filter((t) => t.active));
+  const active = offered(terms, current ?? '').map((t) => t.code);
+  return current === null || active.includes(current) ? active : [current, ...active];
 }
 
 /**

@@ -19,11 +19,12 @@ import type { Logger } from '../common/logging.js';
 import { CLIENT_REPORTS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
-import { loadCommitmentRows } from '../portfolio/commitments.js';
-import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { loadCommitmentRows, loadCommitments } from '../portfolio/commitments.js';
+import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import type { LoadedPosition } from '../portfolio/loaders.js';
 import { lockedNavSeries, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareText, sumCalculable } from '../common/order.js';
-import { vehicleLpCommitmentTotal } from '../common/subqueries.js';
+import { vehicleClosingCount, vehicleLpCommitmentTotal } from '../common/subqueries.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
 interface Definitions {
@@ -32,7 +33,7 @@ interface Definitions {
   [key: string]: unknown;
 }
 
-type Position = Awaited<ReturnType<typeof loadInvestmentsWithMetrics>>[number];
+type Position = LoadedPosition;
 type LpCommitmentRow = NonNullable<VehicleDetail['lpCommitments']>[number];
 type ClientVehicleShare = ClientSummary['vehicles'][number];
 
@@ -54,28 +55,37 @@ const stringList = (value: unknown): string[] =>
  * program holds commitments rather than investments, so it pools no position and every figure is
  * not calculable (pooledPositionMetrics decides that for every view).
  */
-function pooled(positions: readonly Position[], asOf: string): PooledMetrics {
-  return pooledPositionMetrics(
-    positions.map((p) => ({ flows: p.flows, valuations: p.valuations, isActive: p.row.isActive })),
-    asOf,
-  );
-}
+const pooled = (positions: readonly Position[], asOf: string): PooledMetrics =>
+  pooledPositionMetrics(positions.map(figuresInput), asOf);
 
 /**
  * A client's share of a vehicle's pooled figures: position times lp_commitment.ownership_pct,
  * computed at read time and never stored (docs/03 section 4, decision 0004). Null when the
- * percentage is not set yet or the pooled figure is not calculable.
+ * percentage is not set yet or the pooled figure is not calculable; `coverage` then says which
+ * positions leave it open and what the client's share of the others comes to (docs/08 section 18).
  */
 function shareOf(
   metrics: PooledMetrics,
   ownershipPct: string | null,
-): Pick<ClientVehicleShare, 'invested' | 'distributions' | 'nav' | 'grossMoic'> {
+): Pick<
+  ClientVehicleShare,
+  'invested' | 'distributions' | 'nav' | 'grossMoic' | 'positions' | 'coverage'
+> {
+  const positions = metrics.count;
   if (ownershipPct === null) {
-    return { invested: null, distributions: null, nav: null, grossMoic: null };
+    return {
+      invested: null,
+      distributions: null,
+      nav: null,
+      grossMoic: null,
+      positions,
+      coverage: null,
+    };
   }
   const pct = D(ownershipPct);
   const times = (value: string | null): Decimal | null =>
     value === null ? null : D(value).times(pct);
+  const over = metrics.coverage?.multiplesOver ?? null;
   const invested = times(metrics.invested);
   const distributions = times(metrics.distributions);
   const nav = times(metrics.nav);
@@ -88,6 +98,20 @@ function shareOf(
     distributions: str(distributions),
     nav: str(nav),
     grossMoic: str(grossMoic),
+    positions,
+    coverage:
+      metrics.coverage === null || over === null
+        ? metrics.coverage
+        : {
+            ...metrics.coverage,
+            // A share of each sum; the multiples of the vehicle are the client's too.
+            multiplesOver: {
+              ...over,
+              invested: str(times(over.invested)),
+              distributions: str(times(over.distributions)),
+              nav: str(times(over.nav)),
+            },
+          },
   };
 }
 
@@ -176,7 +200,7 @@ export class VehiclesService {
             vehicleType: schema.vehicle.vehicleType,
             vintage: schema.vehicle.vintage,
             currency: schema.vehicle.currency,
-            closingCount: schema.vehicle.closingCount,
+            closingCount: vehicleClosingCount,
             finalCloseDate: schema.vehicle.finalCloseDate,
             lpCommitmentsTotal: vehicleLpCommitmentTotal,
           })
@@ -209,15 +233,10 @@ export class VehiclesService {
         positions: positions.map((p) => p.summary),
         fundCommitments,
         lpCommitments,
-        navSeries: lockedNavSeries(
-          positions.map((p) => ({
-            valuations: p.valuations,
-            entryDate: p.row.entryDate,
-            exitDate: p.row.exitDate,
-          })),
-          asOf,
-          { quarters, toleranceDays },
-        ),
+        navSeries: lockedNavSeries(positions.map(figuresInput), asOf, {
+          quarters,
+          toleranceDays,
+        }),
         calcVersion: CALC_VERSION,
       };
     });
@@ -255,7 +274,8 @@ export class VehiclesService {
   /**
    * Client look-through (docs/03 section 4): for every client the caller is entitled to (RLS on
    * core.client and core.lp_commitment, SEC-5.2), each LP commitment with the client's share of
-   * the vehicle's pooled figures. A caller without entitlements gets an empty list, not 403.
+   * the vehicle's pooled figures, and the commitments of the client's own accounts, which count in
+   * no total (docs/08 rule 18.9). A caller without entitlements gets an empty list, not 403.
    * Each vehicle is pooled once per request. The read is audited without values (SEC-11.1).
    */
   async clients(principal: Principal, requestId: string, asOf: string): Promise<ClientList> {
@@ -297,6 +317,16 @@ export class VehiclesService {
           ),
         );
 
+      const own = await loadCommitments(
+        tx,
+        asOf,
+        inArray(
+          schema.commitment.clientId,
+          clients.map((c) => c.id),
+        ),
+      );
+      if (own.length > 0) await audit({ action: 'commitment.read', entity: 'core.commitment' });
+
       const vehicleIds = [...new Set(lpRows.map((r) => r.vehicleId))];
       const positions =
         vehicleIds.length === 0
@@ -330,6 +360,7 @@ export class VehiclesService {
           reportingBases: stringList(c.reportingBases),
           reportingCadence: c.reportingCadence,
           vehicles,
+          ownCommitments: own.filter((o) => o.clientId === c.id).map(({ row }) => row),
           totals: clientTotals(vehicles),
         };
       });

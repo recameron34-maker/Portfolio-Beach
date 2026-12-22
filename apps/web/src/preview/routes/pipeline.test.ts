@@ -20,6 +20,7 @@ import { createPreviewState } from '../state.js';
 import type { PreviewState, SimDocument } from '../state.js';
 import { AS_OF, IDS, USERS, buildWorld, problemOf, send, testBook } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
+import { commitmentFixture, commitmentListFixture } from '../../test/fixtures-capital.js';
 import { linesShownTo } from './closings.js';
 import { templatesOf } from './pipeline.js';
 
@@ -74,13 +75,10 @@ const hubDocument: SimDocument = {
   rowVersion: 1,
 };
 
-function setup(): { f: typeof fetch; state: PreviewState } {
+function setup(fixtures = buildWorld().fixtures): { f: typeof fetch; state: PreviewState } {
   const state = createPreviewState();
   state.documents.set(hubDocument.id, hubDocument);
-  return {
-    f: createPreviewFetch(buildWorld().fixtures, never, { env, state, book: testBook() }),
-    state,
-  };
+  return { f: createPreviewFetch(fixtures, never, { env, state, book: testBook() }), state };
 }
 
 const detailOf = (answer: Answer): OpportunityDetail => {
@@ -285,6 +283,7 @@ describe('reads', () => {
         confirmed: false,
         ok: false,
       },
+      fundCommitment: null,
     });
     const sourced = detailOf(
       await send(f, USERS.viewer.externalId, 'GET', path(IDS.opportunity.sourced)),
@@ -757,6 +756,8 @@ describe('journey 6: Sourced to Closed through the gates', () => {
       isActive: true,
       exitDate: null,
       nav: null,
+      // As the API says it: nothing is Locked yet (docs/08 section 2).
+      irrFlag: 'no_valuation',
       invested: null,
     });
     // The portfolio grid lists it first; the closing is stamped with it; Closed is terminal.
@@ -1224,24 +1225,36 @@ function walker(f: typeof fetch) {
         ).status,
       ).toBe(200);
   };
-  /** One vehicle line, requested and received in full, so the lines tie to the amount. */
-  const allocateInFull = async (id: string, amount: string, cast: Cast = CAST): Promise<void> => {
+  /** The vehicle lines a test names, each requested and received in full. */
+  const allocate = async (
+    id: string,
+    amounts: Readonly<Record<string, string>>,
+    cast: Cast = CAST,
+  ): Promise<void> => {
     expect(
       (
         await send(f, cast.team.externalId, 'PUT', `${path(id)}/allocations`, {
-          allocations: [{ vehicleId: IDS.vehicle, requested: amount, received: amount }],
+          allocations: Object.entries(amounts).map(([vehicleId, amount]) => ({
+            vehicleId,
+            requested: amount,
+            received: amount,
+          })),
         })
       ).status,
     ).toBe(200);
   };
+  /** One vehicle line, requested and received in full, so the lines tie to the amount. */
+  const allocateInFull = (id: string, amount: string, cast: Cast = CAST): Promise<void> =>
+    allocate(id, { [IDS.vehicle]: amount }, cast);
   /** Closing to a closing confirmed by operations. */
   const confirm = async (
     id: string,
     closingId: string,
     cast: Cast = CAST,
+    amounts: Readonly<Record<string, string>> = { [IDS.vehicle]: COMMITMENT },
   ): Promise<ClosingDetail> => {
     await receiveRequired(closingId, cast);
-    await allocateInFull(id, COMMITMENT, cast);
+    await allocate(id, amounts, cast);
     const answer = await closingCommand(cast.ops, closingId, { command: 'confirm' });
     expect(answer.status, answer.text).toBe(200);
     return closingDetail.parse(answer.json);
@@ -1282,6 +1295,7 @@ function walker(f: typeof fetch) {
     openClosing,
     closing,
     closingCommand,
+    allocate,
     allocateInFull,
     confirm,
     passAndReturnToIc,
@@ -1305,6 +1319,7 @@ describe('a deal that was passed and reopened (docs/18 section 4)', () => {
         confirmed: false,
         ok: false,
       },
+      fundCommitment: null,
     });
     const refused = await w.command(USERS.head, id, { command: 'advance' });
     expect(refused.status).toBe(422);
@@ -1574,6 +1589,117 @@ describe('a walled deal that converts (SEC-5.3)', () => {
         ).status,
         who.externalId,
       ).toBe(200);
+  });
+});
+
+describe('the positions a closed deal becomes (docs/18 section 4)', () => {
+  it('opens one for each vehicle that received something, names the largest and leads each back to the deal', async () => {
+    const { f } = setup();
+    const w = walker(f);
+    const id = (await w.create('Heron')).id;
+    expect((await w.toApproved(id)).positions).toEqual([]);
+    const closingId = await w.openClosing(id);
+    await w.confirm(id, closingId, CAST, { [IDS.vehicle]: '5000000', [IDS.vehicle2]: '10000000' });
+    const closed = await w.advance(CAST.ops, id);
+    expect(closed.positions).toEqual([
+      {
+        investmentId: expect.any(String) as string,
+        investmentNumber: 'INV-0002',
+        commitmentId: null,
+        vehicle: { id: IDS.vehicle, name: 'Test Vehicle I' },
+        amount: '5000000.00',
+        hasPayments: false,
+        hasValue: false,
+      },
+      {
+        investmentId: expect.any(String) as string,
+        investmentNumber: 'INV-0003',
+        commitmentId: null,
+        vehicle: { id: IDS.vehicle2, name: 'Test Vehicle II' },
+        amount: '10000000.00',
+        hasPayments: false,
+        hasValue: false,
+      },
+    ]);
+    const [first, second] = closed.positions;
+    // The deal and its closing name the largest; the company is one, and each finds its deal.
+    expect(closed.investmentId).toBe(second?.investmentId);
+    expect((await w.closing(CAST.ops, closingId)).investmentId).toBe(second?.investmentId);
+    const opened = await Promise.all(
+      [first, second].map(async (position) =>
+        investmentDetail.parse(
+          (
+            await send(
+              f,
+              USERS.viewer.externalId,
+              'GET',
+              `/api/v1/investments/${position?.investmentId ?? ''}`,
+            )
+          ).json,
+        ),
+      ),
+    );
+    expect(opened.map((p) => p.vehicleName)).toEqual(['Test Vehicle I', 'Test Vehicle II']);
+    expect(new Set(opened.map((p) => p.companyId)).size).toBe(1);
+    for (const position of opened)
+      expect(position).toMatchObject({
+        opportunityId: id,
+        closingId,
+        entryDate: AS_OF,
+        invested: null,
+        nav: null,
+      });
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('answers the position of a deal that was closed before', async () => {
+    const { f } = setup();
+    const closed = await walker(f).detail(USERS.viewer, IDS.opportunity.closed);
+    expect(closed.positions).toHaveLength(1);
+    expect(closed.positions[0]?.investmentId).toBe(closed.investmentId);
+  });
+
+  it('keeps a deal into a fund at Approved while a vehicle on it has a commitment to the fund', async () => {
+    const world = buildWorld().fixtures;
+    const held = commitmentFixture({ vehicleId: IDS.vehicle2, sponsorFundId: IDS.fund });
+    // A client's own commitment to the fund is that client's: it holds nothing up.
+    const ofClient = { ...held, vehicleId: IDS.vehicle, clientName: 'Test Client' };
+    world.bodies.commitments = JSON.stringify({
+      ...commitmentListFixture(),
+      items: [held, ofClient],
+    });
+    for (const who of [USERS.viewer, CAST.team, CAST.ops])
+      world.responses[getKey(who.externalId, '/api/v1/commitments')] = {
+        status: 200,
+        contentType: 'application/json',
+        body: 'commitments',
+      };
+    const { f } = setup(world);
+    const w = walker(f);
+    const id = (await w.create('Tidewater Fund', CAST, 'deal_type.primary_fund')).id;
+    expect((await w.toApproved(id)).gates.fundCommitment).toEqual({ ok: true, reason: null });
+    await w.allocate(id, { [IDS.vehicle2]: COMMITMENT });
+    const reason =
+      'Test Vehicle II already has a commitment to this fund. Raise the amount of that commitment instead, and leave the vehicle out of this deal.';
+    expect((await w.detail(USERS.viewer, id)).gates.fundCommitment).toEqual({ ok: false, reason });
+    const refused = await w.command(CAST.team, id, {
+      command: 'advance',
+      closeDate: AS_OF,
+      commitmentAmount: COMMITMENT,
+    });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused).detail).toBe(reason);
+    // Another vehicle's commitment is a new one.
+    await w.allocate(id, { [IDS.vehicle]: COMMITMENT });
+    expect((await w.detail(USERS.viewer, id)).gates.fundCommitment).toEqual({
+      ok: true,
+      reason: null,
+    });
+    const closingId = await w.openClosing(id);
+    await w.confirm(id, closingId);
+    const closed = await w.advance(CAST.ops, id);
+    expect(closed.gates.fundCommitment).toBeNull();
+    expect(closed.positions.map((p) => p.vehicle.name)).toEqual(['Test Vehicle I']);
   });
 });
 

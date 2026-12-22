@@ -1,0 +1,260 @@
+import { z } from 'zod';
+
+/**
+ * What the private area keeps and answers (decision 0041, D3): who is signed in, the saved
+ * versions of the book, the people with access. The other half is
+ * apps/site/src/private/book-shelf.ts and ChatGPT/hosting/team/store.mjs.
+ */
+
+const savedBook = z.object({
+  version: z.number().int().positive(),
+  base: z.number().int().nonnegative(),
+  /** When, in milliseconds since 1970. */
+  at: z.number(),
+  by: z.string(),
+  note: z.string(),
+  bytes: z.number(),
+});
+export type SavedBook = z.infer<typeof savedBook>;
+
+const portalState = z.object({
+  seat: z.object({
+    id: z.string(),
+    name: z.string(),
+    role: z.enum(['owner', 'editor', 'reviewer', 'reader']),
+  }),
+  organization: z.string().nullable(),
+  /** Milliseconds until the sign-in ends. */
+  remaining: z.number(),
+  book: savedBook.nullable(),
+});
+export type PortalState = z.infer<typeof portalState>;
+
+const saveAnswer = z.object({ saved: savedBook.nullable(), newest: savedBook.nullable() });
+export type SaveAnswer = z.infer<typeof saveAnswer>;
+
+const versionList = z.object({
+  versions: z.array(savedBook),
+  used: z.object({ books: z.number(), files: z.number() }),
+  room: z.object({ books: z.number(), files: z.number() }),
+});
+export type VersionList = z.infer<typeof versionList>;
+
+const member = z.object({
+  id: z.string(),
+  alias: z.string(),
+  role: z.enum(['editor', 'reviewer', 'reader']),
+  expires: z.number(),
+  /** 1 once the person has paired an authenticator. */
+  enrolled: z.number(),
+});
+export type Member = z.infer<typeof member>;
+
+const activity = z.object({
+  events: z.array(
+    z.object({ at: z.number(), actor: z.string(), action: z.string(), detail: z.string() }),
+  ),
+});
+export type ActivityEvent = z.infer<typeof activity>['events'][number];
+
+/** The sign-in ended, was removed, or another one took its place. */
+export class SignedOutError extends Error {
+  constructor() {
+    super('Your sign-in has ended.');
+    this.name = 'SignedOutError';
+  }
+}
+/** No answer, or a store that cannot answer just now: worth trying again by itself. */
+export class UnreachableError extends Error {
+  constructor(message = 'The private store does not answer.') {
+    super(message);
+    this.name = 'UnreachableError';
+  }
+}
+/** A refusal that trying again will not change; the message is the store's own sentence. */
+export class RefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RefusedError';
+  }
+}
+
+const refusal = z.object({ error: z.string().min(1) });
+
+/** A note as a header carries it: 200 characters at most, and none of them half a one. */
+const noteHeader = (note: string): string =>
+  encodeURIComponent(note.slice(0, 200).replace(/\p{Surrogate}/gu, ''));
+
+export interface OpenedBook {
+  book: SavedBook;
+  bytes: Uint8Array;
+}
+
+/**
+ * The private area's side of the portal. Written without anything a compiler must turn into code,
+ * so that the Worker's own test (ChatGPT/hosting/private-app.test.mjs) drives it as it is.
+ */
+export class PrivateServer {
+  private readonly area: string;
+  private readonly send: typeof fetch;
+  /** Whose page this is: the first sign-in it saw. The store refuses its saves under another. */
+  private seat: string | undefined;
+  /** `area` is the private area's address with its slash: the page itself is one step below it. */
+  constructor(area: string, send: typeof fetch) {
+    this.area = area;
+    this.send = send;
+  }
+
+  /** Where uploaded files are kept. */
+  get filesUrl(): string {
+    return `${this.area}files/`;
+  }
+  /** The page to sign in from again without losing this one. */
+  get againUrl(): string {
+    return `${this.area}again`;
+  }
+
+  private async ask(path: string, init: RequestInit = {}, accepted = [200]): Promise<Response> {
+    let answer: Response;
+    try {
+      answer = await this.send(this.area + path, { cache: 'no-store', ...init });
+    } catch {
+      throw new UnreachableError();
+    }
+    if (accepted.includes(answer.status)) return answer;
+    if (answer.status === 401) throw new SignedOutError();
+    let said: string | undefined;
+    try {
+      said = refusal.parse(await answer.json()).error;
+    } catch {
+      // The answer is not one of the store's own (a gateway's page): the status says enough.
+    }
+    if (answer.status >= 500 && answer.status !== 507) throw new UnreachableError(said);
+    if (answer.status === 429) throw new UnreachableError(said);
+    throw new RefusedError(said ?? 'The private store refused this.');
+  }
+  private async read<T>(answer: Response, shape: z.ZodType<T>): Promise<T> {
+    try {
+      return shape.parse(await answer.json());
+    } catch {
+      throw new UnreachableError('The private store gave an answer this page cannot read.');
+    }
+  }
+  private post(operation: string, input: unknown): Promise<Response> {
+    return this.ask(operation, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  }
+
+  /** What every save carries: the version it was made from, and whose page it comes from. */
+  private savedFrom(base: number): Record<string, string> {
+    return {
+      'x-pb-base': String(base),
+      ...(this.seat === undefined ? {} : { 'x-pb-seat': this.seat }),
+    };
+  }
+
+  async state(): Promise<PortalState> {
+    const state = await this.read(await this.ask('book/state'), portalState);
+    this.seat ??= state.seat.id;
+    return state;
+  }
+
+  /** The newest book, or null when nothing was ever saved. A named version is for people who may save. */
+  async open(version?: number): Promise<OpenedBook | null> {
+    const answer = await this.ask(
+      version === undefined ? 'book' : `book?version=${String(version)}`,
+      {},
+      [200, 204],
+    );
+    if (answer.status === 204) return null;
+    let book: SavedBook;
+    try {
+      book = savedBook.parse(
+        JSON.parse(decodeURIComponent(answer.headers.get('x-pb-book') ?? '')) as unknown,
+      );
+    } catch {
+      throw new UnreachableError('The private store gave an answer this page cannot read.');
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await answer.arrayBuffer());
+    } catch {
+      throw new UnreachableError();
+    }
+    if (bytes.length !== book.bytes)
+      throw new UnreachableError('The book did not arrive whole from the private store.');
+    return { book, bytes };
+  }
+
+  /** Saves a version made from `base`; nothing is kept when someone else saved in between. */
+  async save(base: number, bytes: Uint8Array, note: string): Promise<SaveAnswer> {
+    const answer = await this.ask(
+      'book',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-pb-note': noteHeader(note),
+          ...this.savedFrom(base),
+        },
+        // The bytes are handed over as they are; the cast is for the typed-array generics alone.
+        body: bytes as BodyInit,
+      },
+      [200, 409],
+    );
+    return this.read(answer, saveAnswer);
+  }
+
+  async restore(version: number, base: number): Promise<SaveAnswer> {
+    const answer = await this.ask(
+      `book/restore?version=${String(version)}`,
+      { method: 'POST', headers: this.savedFrom(base) },
+      [200, 409],
+    );
+    return this.read(answer, saveAnswer);
+  }
+  async versions(): Promise<VersionList> {
+    return this.read(await this.ask('book/versions'), versionList);
+  }
+
+  async members(): Promise<Member[]> {
+    return (await this.read(await this.ask('members'), z.object({ members: z.array(member) })))
+      .members;
+  }
+  async invite(alias: string, role: Member['role']): Promise<{ code: string; expires: number }> {
+    return this.read(
+      await this.post('invite', { alias, role }),
+      z.object({ code: z.string(), expires: z.number() }),
+    );
+  }
+  async extend(id: string): Promise<void> {
+    await this.post('extend', { id });
+  }
+  async revoke(id: string): Promise<void> {
+    await this.post('revoke', { id });
+  }
+  async rename(alias: string): Promise<void> {
+    await this.post('rename', { alias });
+  }
+  async activity(): Promise<ActivityEvent[]> {
+    return (await this.read(await this.ask('activity'), activity)).events;
+  }
+
+  /**
+   * Ends the sign-in for every tab. False when the private area did not answer: this browser is
+   * then still signed in, until the sign-in ends by itself within hours.
+   */
+  async signOut(): Promise<boolean> {
+    try {
+      // The answer sends a browser to the sign-in page, which is not followed: a browser gives that
+      // the status 0. Only the end of the sign-in matters here.
+      const answer = await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' });
+      return answer.status < 400;
+    } catch {
+      return false;
+    }
+  }
+}

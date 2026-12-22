@@ -9,6 +9,7 @@ import {
 
 import {
   portalPage,
+  signedInAgainPage,
   verifyGate,
   portalGate,
   teamWorkbook,
@@ -16,12 +17,40 @@ import {
   teamPage,
   teamGate,
 } from '../pages.mjs';
+import { servePortal } from '../../../apps/site/src/private/portal-routes.ts';
 
 export const team = '/secret/team';
 const cookie = '__Secure-pb_pe_team';
 const attributes = '; Path=/secret/team; Secure; HttpOnly; SameSite=Strict';
-const actions = new Set(['invite', 'revoke', 'save', 'submit', 'return', 'approve', 'restart']);
+const actions = new Set([
+  'invite',
+  'revoke',
+  'extend',
+  'rename',
+  'save',
+  'submit',
+  'return',
+  'approve',
+  'restart',
+]);
 const reads = new Set(['state', 'published', 'members', 'pulse', 'activity']);
+// Where a sign-in leads: the team book, the earlier portal, the full portal (decision 0041), and
+// the page that sends a person back to the tab whose sign-in had ended. The store keeps the place
+// in this list, so an entry keeps its place.
+const doors = ['', '/portal', '/app', '/again'];
+// What the sign-in page says when it did not work.
+const wrong = 'Check your PE code. It may be expired or revoked.';
+// The code was right: the time ran out, or the person began to sign in somewhere else meanwhile.
+const late =
+  'This sign-in can no longer be finished. It has to be done within five minutes. Start again with your code.';
+function paused({ retry, short }) {
+  const [size, unit] = retry > 90 * 60 ? [3600, 'hour'] : [60, 'minute'];
+  const count = Math.ceil(retry / size);
+  const wait = `Wait ${count} ${unit}${count === 1 ? '' : 's'}`;
+  return short
+    ? `Too many wrong short codes. ${wait}, or use your full code.`
+    : `Too many wrong codes. ${wait} before you try again.`;
+}
 const limit = 8 * 1024 * 1024;
 
 export async function serveTeam(
@@ -46,6 +75,7 @@ export async function serveTeam(
     ?.slice(name.length + 1);
   const portal = route === '/portal' || route === '/portal/';
   const entering = route === '/portal/unlock';
+  const door = route.endsWith('/unlock') ? doors.indexOf(route.slice(0, -'/unlock'.length)) : -1;
   const redirect = (setting) =>
     reply(null, 303, 'text/plain', {
       location: entering ? team + '/portal' : team,
@@ -121,11 +151,24 @@ export async function serveTeam(
         Math.floor((result.remaining || 0) / 1000),
     });
   try {
+    const full = await servePortal({
+      request: req,
+      route,
+      session,
+      adminDigest: env.PE_ADMIN_DIGEST ?? files.adminDigest,
+      store: stub,
+      files: env.ASSETS,
+      reply,
+      signIn: () => reply(portalGate(), 401),
+    });
+    if (full) return full;
     if (post && route === '/logout') {
-      await call('logout');
-      return go('/portal');
+      // The browser forgets the sign-in even when the store does not answer: on a shared computer
+      // that is what counts. The store forgets it by itself within hours.
+      await call('logout').catch(() => undefined);
+      return go('/app/');
     }
-    if (post && (route === '/unlock' || entering || route === '/verify' || route === '/shortcut')) {
+    if (post && (door >= 0 || route === '/verify' || route === '/shortcut')) {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);
       let values;
@@ -150,27 +193,30 @@ export async function serveTeam(
             otp: values.get('otp')?.trim(),
             organization: values.get('organization'),
           })
-        : await call('login', { portal: entering }, values.get('code')?.trim());
-      if (result.enrollmentRequired) return reply(portalGate(false, false, entering, true));
+        : await call('login', { door }, values.get('code')?.trim());
+      const at = doors[verifying ? 2 : door];
+      if (result.enrollmentRequired) return reply(portalGate('', at, true));
       if (result.retry)
-        return reply(portalGate(true, true, entering), 429, 'text/html; charset=utf-8', {
+        return reply(portalGate(paused(result), at), 429, 'text/html; charset=utf-8', {
           'Retry-After': String(result.retry),
         });
       if (status === 422 && verifying) return reply(verifyGate(result), 422);
       if (status !== 200)
-        return status === 401 || status === 429
-          ? reply(portalGate(true, status === 429, entering || verifying), status)
+        return status === 401
+          ? reply(portalGate(verifying ? late : wrong, at), status)
           : json(result, status);
-      return go(verifying ? (result.portal ? '/portal' : '') : '/verify', result);
+      const next = verifying ? doors[result.door] : '/verify';
+      return go(next === '/app' ? '/app/' : next, result);
     }
     if (!post && route === '/verify') {
       const { status, result } = await call('challenge');
       return status === 200
         ? reply(verifyGate(result))
-        : reply(portalGate(true, status === 429), status);
+        : reply(portalGate(result.retry ? paused(result) : late), status);
     }
-    const page = portal || route === '' || route === '/';
-    const lockedPage = () => reply(portalGate(false, false, portal), 401);
+    const again = route === '/again';
+    const page = portal || again || route === '' || route === '/';
+    const lockedPage = () => reply(portalGate('', again ? route : portal ? '/portal' : ''), 401);
     if (!session)
       return page && !post ? lockedPage() : json({ error: 'Sign in to the team book.' }, 401);
     if (
@@ -183,6 +229,7 @@ export async function serveTeam(
     ) {
       const { status, result } = await call('pulse');
       if (status !== 200) return status === 401 && page ? lockedPage() : json(result, status);
+      if (again) return reply(signedInAgainPage());
       if (portal) return reply(portalPage());
       if (route === '/portal.js') return reply(files.peApp, 200, 'text/javascript; charset=utf-8');
       if (route === '/portal.css') return reply(files.peStyles, 200, 'text/css; charset=utf-8');

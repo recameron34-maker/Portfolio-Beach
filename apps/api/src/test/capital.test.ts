@@ -304,12 +304,14 @@ describe('capital activity (M16)', () => {
       expect(D(open.settledAmount!).equals(D(call.amount))).toBe(true);
       expect(open.cashFlows).toEqual([
         {
+          id: flow!.id,
           date: flow!.flowDate,
           flowType: flow!.flowType,
           amount: flow!.amount,
           status: flow!.status,
         },
       ]);
+      expect(open.payments).toEqual([]);
       expect(open.notes).toEqual([]);
       expect(open.wireChangeHold).toBeNull();
     });
@@ -387,12 +389,9 @@ describe('capital activity (M16)', () => {
       expect(member.items.map((n) => n.id).sort()).toEqual(walledNotices.map((n) => n.id).sort());
     });
 
-    it('lists the notices needing attention, soonest first, whatever the page and filters', async () => {
-      const window = addDays(h.dataset.asOf, 3);
+    it('lists the notices still to be paid or finished, soonest first, whatever the page and filters', async () => {
       const expected = seeded(false)
-        .filter(
-          (n) => n.state !== 'Reconciled' || (n.dueDate >= h.dataset.asOf && n.dueDate <= window),
-        )
+        .filter((n) => n.state !== 'Reconciled')
         .sort((a, b) =>
           a.dueDate === b.dueDate ? (a.id < b.id ? -1 : 1) : a.dueDate < b.dueDate ? -1 : 1,
         )
@@ -404,9 +403,16 @@ describe('capital activity (M16)', () => {
       const states = plain.attention.map((n) => n.state);
       expect(states).toContain('Extracted');
       expect(states).toContain('Reviewed');
-      expect(plain.attention.length).toBe(4);
-      for (const n of plain.attention)
-        if (n.state === 'Reconciled') expect(n.daysToDue >= 0 && n.daysToDue <= 3).toBe(true);
+      expect(plain.attention.length).toBe(2);
+      // One that is paid is done, however near its due date is (decision 0041 D14).
+      const near = seeded(false).filter(
+        (n) =>
+          n.state === 'Reconciled' &&
+          n.dueDate >= h.dataset.asOf &&
+          n.dueDate <= addDays(h.dataset.asOf, plain.alertDaysBeforeDue),
+      );
+      expect(near.length).toBe(2);
+      expect(states).not.toContain('Reconciled');
     });
 
     it('filters by state, vehicle, investment, notice type and due dates', async () => {
@@ -978,6 +984,7 @@ describe('capital activity (M16)', () => {
       expect(reconciled.state).toBe('Reconciled');
       expect(reconciled.cashFlows).toEqual([
         {
+          id: expect.any(String),
           date: h.dataset.asOf,
           flowType: 'flow_type.contribution',
           amount: '-2500000.00',
@@ -1066,6 +1073,7 @@ describe('capital activity (M16)', () => {
       expect(done.state).toBe('Reconciled');
       expect(done.cashFlows).toEqual([
         {
+          id: expect.any(String),
           date: h.dataset.asOf,
           flowType: 'flow_type.contribution',
           amount: '-300000.00',
@@ -1288,6 +1296,8 @@ describe('capital activity (M16)', () => {
         wireChanged: { command: 'wireChanged', reason: 'a reason for the test' },
         confirmFunding: { command: 'confirmFunding' },
         reconcile: { command: 'reconcile' },
+        settle: { command: 'settle', cashFlowIds: [NO_SUCH_ID] },
+        reopen: { command: 'reopen', reason: 'a reason for the test' },
       };
       const pairs = forbiddenPairs(capitalNoticeMachine);
       expect(pairs.length).toBeGreaterThan(30);

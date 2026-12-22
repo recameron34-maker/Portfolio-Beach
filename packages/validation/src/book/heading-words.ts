@@ -271,6 +271,8 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       `${NOTE}|${NEWS}|gp commentary|gp comment|gp update|sponsor commentary|sponsor comment|sponsor update|manager commentary|manager comment|company commentary`,
       'summary|discussion|description|detail|performance|financial performance|outlook',
     ],
+    // Beside its label: "At entry" over a group of figures says when they are of, and is no field.
+    atEntry: ['is entry|entry flag|entry snapshot'],
   },
   mark: {
     asOf: [AS_OF, `${AS_OF_LOOSE}|${YEARS}`],

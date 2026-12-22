@@ -18,7 +18,7 @@ const ledgerRow = (section: HTMLElement, label: string): HTMLElement =>
     name: new RegExp(`^${label}`),
   });
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () => {
   const { routerMock } = await import('../../test/router-mock.js');
   const { DEAL_ID: id } = await import('../../test/fixtures-deal.js');

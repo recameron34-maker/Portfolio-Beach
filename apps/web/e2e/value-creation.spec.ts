@@ -132,7 +132,7 @@ test('value creation: the headline, a bridge that sums to it, the positions and 
     'Mark and timing is the rest of our gain',
   );
   // What the page shows is the roll-up of the rows it holds, which is the API's own answer.
-  const rolled = valueCreationRollup(view.positions, view.cohorts, view.asOf);
+  const rolled = valueCreationRollup(view.positions, view.cohorts);
   expect(rolled.portfolio).toEqual(view.portfolio);
   expect(rolled.cohorts).toEqual(view.cohorts);
 
@@ -308,7 +308,7 @@ test('filters: one vehicle recomputes every figure, lives in the address, carrie
   const gain = sum((x) => x.gain!);
   const other = sum((x) => x.gainByDriver!.other);
   const ebitda = sum((x) => x.gainByDriver!.ebitdaGrowth);
-  const rolled = valueCreationRollup(rows, view.cohorts, view.asOf);
+  const rolled = valueCreationRollup(rows, view.cohorts);
   expect(D(rolled.portfolio.gain!).eq(gain)).toBe(true);
   expect(D(rolled.portfolio.gainByDriver!.other).eq(other)).toBe(true);
 
@@ -390,7 +390,7 @@ test('filters: one vehicle recomputes every figure, lives in the address, carrie
   await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toContainText(
     'Realized',
   );
-  const realizedRoll = valueCreationRollup(realized, view.cohorts, view.asOf);
+  const realizedRoll = valueCreationRollup(realized, view.cohorts);
   await expect(
     page.getByTestId('value-creation-tiles').getByRole('group', { name: 'Our gain' }),
   ).toContainText(money(realizedRoll.portfolio.gain));

@@ -59,7 +59,7 @@
   width: 1%;
   white-space: nowrap;
 }
-/* The NAV's second line, the date its mark is for, sits under the figure at the same edge. */
+/* A figure's second line, the date its mark is for, say, sits under it at the same edge. */
 .pb-cap-commitments td.num > .pb-cell-sub {
   justify-content: flex-end;
 }
@@ -177,4 +177,47 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pb-space-2);
+}
+
+/* How a notice was paid, and the way back from it, on one line that wraps. */
+.pb-cap-paid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+}
+.pb-cap-paid > p {
+  margin: 0;
+}
+/* The payments beside a notice, a line each: the buttons stand under one another, each beside its
+   payment, or under it on a phone. */
+.pb-cap-offers > p,
+.pb-cap-offers > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-cap-offers > ul {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 1fr;
+  gap: var(--pb-space-2) var(--pb-space-3);
+  margin-top: var(--pb-space-2);
+}
+.pb-cap-offers > ul + p {
+  margin-top: var(--pb-space-2);
+}
+.pb-cap-offers li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+@media (max-width: 760px) {
+  .pb-cap-offers > ul {
+    grid-template-columns: 1fr;
+    row-gap: var(--pb-space-3);
+  }
+  .pb-cap-offers li {
+    row-gap: var(--pb-space-1);
+  }
 }

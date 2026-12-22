@@ -1247,21 +1247,29 @@ describe('weekly issues', () => {
       await get('ops.one', `${ISSUES}/${first.id}`).expect(404);
       // The audit trail lists every event to its roles whatever the walls (migration 0006): the
       // action, the id, the actor and the time of the issue, and never its details, read here
-      // as the trail answers it, before a contract reads it.
+      // as the trail answers it, before a contract reads it. Its name and its changes are told
+      // only to a reader who may open it (decision 0041, D18): both are empty here.
       const trail = (await get('ops.one', `/api/v1/audit/events?entityId=${first.id}`).expect(200))
         .body as { items: Record<string, unknown>[] };
       expect(auditPage.safeParse(trail).success).toBe(true);
       const event = trail.items.find((e) => e.action === 'weekly_report.issue');
-      expect(event).toMatchObject({ entity: 'weekly_issue', entityId: first.id });
+      expect(event).toMatchObject({
+        entity: 'weekly_issue',
+        entityId: first.id,
+        record: null,
+        changes: [],
+      });
       expect(Object.keys(event ?? {}).sort()).toEqual([
         'action',
         'actorName',
         'actorType',
         'at',
+        'changes',
         'entity',
         'entityId',
         'id',
         'reason',
+        'record',
         'requestId',
       ]);
     });

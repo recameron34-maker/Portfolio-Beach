@@ -1,0 +1,442 @@
+import { D } from '@pb/calc';
+import type { TieTolerances } from '@pb/calc';
+import type { BookChange, BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
+import { BOOK_KIND_ORDER } from '@pb/validation';
+import { fmtDate } from '../common/dates.js';
+import { NO_FIGURES } from './figures.js';
+import type { FiguresOnRecord } from './figures.js';
+import { finishRows } from './finish.js';
+import type { Planned } from './finish.js';
+import { PartyLinks } from './links.js';
+import {
+  beginning,
+  entityName,
+  finding,
+  hasError,
+  isHolder,
+  labelOf,
+  pointedAt,
+  rowWords,
+} from './model.js';
+import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import { PositionLinks } from './positions.js';
+import { FLOW_PLANNERS } from './plan-flows.js';
+import { NOTICE_PLANNERS } from './plan-notices.js';
+import { PARTY_PLANNERS } from './plan-parties.js';
+import { POSITION_PLANNERS } from './plan-positions.js';
+import { QUARTER_PLANNERS } from './plan-quarters.js';
+import { STATED_PLANNERS } from './plan-stated.js';
+import type { OnRecord, ReaderSees } from './record.js';
+import type { SanityLimits } from './settings.js';
+
+/*
+ * What taking a file in would do (decision 0041, D6 to D9). Two passes over the rows: the first
+ * links every row to the record, in the order a new book is filled, so what one row opens the
+ * next one finds; then the figures of the positions they are about are read once, and the second
+ * pass compares. Nothing is written here. The same code answers when a file is only read, when it
+ * is staged and when it is approved, against the record as it is each time.
+ */
+
+/** One row to plan: what the reader or the form gave, with its values checked. */
+export interface RowInput {
+  /** Its number over the whole file, from 1. */
+  no: number;
+  sheet: string;
+  row: number;
+  kind: BookKind;
+  /** The record a form changes. */
+  recordId?: string | null;
+  /** The fields a form gives; every field with a value when left out. */
+  given?: ReadonlySet<string>;
+  values: BookValues;
+  cells: Readonly<Record<string, string>>;
+  findings: readonly BookFinding[];
+  /**
+   * Already taken in: it changes nothing any more, and the flow it stands for is its own, so an
+   * equal row that still waits is not mistaken for it.
+   */
+  done?: boolean;
+}
+
+export interface PlanInput {
+  rows: readonly RowInput[];
+  record: OnRecord;
+  sees: ReaderSees;
+  /** What the person said about names that are close to one on record. */
+  names: readonly BookNameChoice[];
+  /** The one currency the book holds for now. */
+  currency: string;
+  /** Today, for a date that has not come yet. */
+  today: string;
+  /** How far a date may sit from a quarter end and still report for that quarter, in days. */
+  quarterTolerance: number;
+  /** How many days apart two flows of one amount may be and still read like one flow with a slip in it. */
+  sameFlowDays: number;
+  /** The id of the investment or commitment each figure that a form changes belongs to, by the figure's id. */
+  figureHolders: ReadonlyMap<string, string>;
+  /** How far apart the balances of a statement may be and still add up. */
+  tie: TieTolerances;
+  /** From where on the figures of a company cannot be in one unit. */
+  sanity: SanityLimits;
+  figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
+  /**
+   * The rows being approved, by number: only they say when a position began. Every row counts
+   * while a file is read and staged.
+   */
+  taking?: ReadonlySet<number>;
+}
+
+/** How one kind is linked, and how its figures are compared once the ones on record are read. */
+export interface KindPlanner {
+  link(plan: Plan, row: DraftRow): void;
+  /** Whose figures on record are read beside those of what the rows are about. */
+  alsoRead?(plan: Plan): readonly Holder[];
+  compare?(plan: Plan, row: DraftRow): void;
+  /** What can only be said once every row of the kind is compared. */
+  settle?(plan: Plan): void;
+}
+
+const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
+  ...PARTY_PLANNERS,
+  ...POSITION_PLANNERS,
+  ...FLOW_PLANNERS,
+  ...STATED_PLANNERS,
+  ...QUARTER_PLANNERS,
+  ...NOTICE_PLANNERS,
+};
+
+export interface FactOptions {
+  /** The row's own field, when it is called something else there. */
+  from?: string;
+  after?: Text;
+  /** The record a name field points at. */
+  points?: Party | null;
+  /** A figure or a term of the investment: two rows that disagree stop the later one. */
+  firm?: boolean;
+  /** It only follows from another fact of the row, which is the one shown. */
+  silent?: boolean;
+}
+
+/** A figure as the rows of a file say it, for the sentence that holds one row against another. */
+export interface SaidOf {
+  field: string;
+  label: string;
+  /** What the figure is of, with its date. */
+  about: string;
+  /** A note or a commentary, and no figure. */
+  isText?: boolean;
+  /** What else may explain the difference. */
+  hint?: string;
+}
+
+/** What the planners of the kinds share. */
+export class Plan {
+  readonly parties: PartyLinks;
+  readonly positions: PositionLinks;
+  /** Every row, in the order a new book is filled. */
+  readonly rows: readonly DraftRow[];
+  figures: FiguresOnRecord = NO_FIGURES;
+  /** New records that are neither a party nor a position, by what they are known by. */
+  readonly newPairs = new Map<string, Entity>();
+  /** What was said of a figure at a date first in this file, by holder, date and field. */
+  readonly figuresSaid = new Map<string, Said>();
+  /** The flows and notices on record that a row of the file stands for: each is one row's alone. */
+  readonly taken = new Set<string>();
+  /** The first row to give each flow or notice. */
+  private readonly firstGiven = new Map<string, DraftRow>();
+
+  constructor(readonly input: PlanInput) {
+    this.rows = inFillOrder(input.rows).map(draftOf);
+    this.parties = new PartyLinks(input.record, input.sees, input.names);
+    this.positions = new PositionLinks(
+      input.record,
+      input.sees,
+      this.parties,
+      new Set(
+        this.rows.flatMap((row) => {
+          const number = row.values.investmentNumber ?? null;
+          return number === null ? [] : [PositionLinks.numberKey(number)];
+        }),
+      ),
+    );
+  }
+
+  /**
+   * The record a name field of the row means; null when the field is empty or the name is a
+   * question. A form sends back the name it was shown, which is `own`, whoever else goes by it.
+   */
+  party(
+    row: DraftRow,
+    kind: PartyKind,
+    field: string = kind,
+    own: Party | null = null,
+  ): Party | null {
+    const name = row.values[field] ?? null;
+    if (name === null) return null;
+    const party =
+      own !== null && own.name === name
+        ? this.parties.implied(row, own)
+        : this.parties.link(row, kind, field, name);
+    if (party !== null) row.named.set(field, party);
+    return party;
+  }
+
+  /**
+   * True when the row speaks of this field. A gap in a file says nothing; a field that the form
+   * of a record on file sends empty is meant to be emptied.
+   */
+  speaks(row: DraftRow, field: string): boolean {
+    return (row.values[field] ?? null) !== null || (row.recordId !== null && row.given.has(field));
+  }
+
+  /**
+   * A fact the row gives of a record: written when the record holds another value, shown as a
+   * change when the record was there before. Of two rows that say different things the later date
+   * counts; at one date the first row does, and the other is told so.
+   */
+  fact(row: DraftRow, entity: Entity, field: string, options: FactOptions = {}): void {
+    const from = options.from ?? field;
+    const points = options.points;
+    const after = options.after !== undefined ? options.after : (row.values[from] ?? null);
+    const mark = points === undefined ? after : (points?.id ?? null);
+    const label = labelOf(row, from);
+    const said = entity.said.get(field);
+    // What the row has said once already: a fund and its positions name their sponsor together.
+    if (said?.row === row && said.value === mark) return;
+    if (said !== undefined && said.value !== mark && !hasError(said.row)) {
+      const dates = { theirs: said.row.values.asOf ?? null, mine: row.values.asOf ?? null };
+      const about = `${rowWords(said.row, row)} gives another ${label.toLowerCase()} for ${entityName(entity)}`;
+      if (dates.theirs !== null && dates.mine !== null && dates.theirs > dates.mine) {
+        const message = `${about}, at a later date: that one is kept.`;
+        return finding(row, 'note', 'later_row_kept', message, from);
+      }
+      if (dates.theirs !== null && dates.mine !== null && dates.theirs < dates.mine)
+        takeBack(said.row, entity, field);
+      else if (options.firm === true)
+        return finding(row, 'error', 'rows_disagree', `${about}. Correct one of the two.`, from);
+      else {
+        const message = `${about}: that one is kept, this one is not.`;
+        return finding(row, 'warning', 'rows_differ', message, from);
+      }
+    }
+    if (said?.value !== mark || said === undefined) entity.said.set(field, { value: mark, row });
+    const held = points === undefined ? null : pointedAt(entity, field);
+    const before = !entity.onRecord
+      ? null
+      : points === undefined
+        ? (entity.facts[field] ?? null)
+        : (held?.name ?? null);
+    const same = points === undefined ? before === after : entity.onRecord && held === points;
+    if (same) return;
+    const write: FactWrite = { what: 'fact', entity, field, before, after };
+    if (points !== undefined) write.points = points;
+    row.writes.push(write);
+    if (entity.onRecord && options.silent !== true)
+      this.show(row, entity, field, { label, field: from, before, after });
+  }
+
+  /** Shows what the row changes of a fact. Two records that change alike read as one change. */
+  show(row: DraftRow, entity: Entity, field: string, change: BookChange): void {
+    const alike = [...row.shown.values()].find(
+      (c) => c.field === change.field && c.before === change.before && c.after === change.after,
+    );
+    if (alike === undefined) row.changes.push(change);
+    row.shown.set(factKey(entity, field), alike ?? change);
+  }
+
+  /**
+   * Whether the rows of the file agree on a figure of a date: the first to give it is held against
+   * every later one. Two figures cannot both be right; of two texts the first is kept.
+   */
+  agrees(row: DraftRow, key: string, after: Text, say: SaidOf): boolean {
+    const said = this.figuresSaid.get(key);
+    if (said === undefined || hasError(said.row)) {
+      this.figuresSaid.set(key, { value: after, row });
+      return true;
+    }
+    if (said.value === after) return true;
+    const about = `${rowWords(said.row, row)} gives another ${say.label.toLowerCase()} for ${say.about}`;
+    if (say.isText === true)
+      finding(row, 'note', 'rows_differ', `${about}: that one is kept.`, say.field);
+    else {
+      const message = `${about}. Correct one of the two.${say.hint ?? ''}`;
+      finding(row, 'error', 'rows_disagree', message, say.field);
+    }
+    return false;
+  }
+
+  /** The row of the file that says the same as this one before it does. */
+  twinOf(row: DraftRow, key: string): DraftRow | null {
+    const first = this.firstGiven.get(key);
+    if (first !== undefined && !hasError(first)) return first === row ? null : first;
+    this.firstGiven.set(key, row);
+    return null;
+  }
+
+  /** Where the figure that a form changes stands on record. */
+  heldFigure(row: DraftRow): Holder | null {
+    const id = row.recordId === null ? undefined : this.input.figureHolders.get(row.recordId);
+    if (id === undefined) return null;
+    const { positions, commitments } = this.input.record;
+    const position = positions.find((p) => p.id === id);
+    if (position !== undefined) return PositionLinks.holderOf(position);
+    return commitments.find((c) => c.id === id) ?? null;
+  }
+
+  /** What a code of a list is called, for a sentence: "a distribution". */
+  term(domain: string, code: string): string {
+    const term = this.input.record.lists.get(domain)?.find((t) => t.code === code);
+    return (term?.label ?? code).toLowerCase();
+  }
+
+  /** The sponsor of a fund as the rows of the file leave it. */
+  sponsorOf(fund: Party): Party | null {
+    const said = fund.said.get('sponsor');
+    const id = said === undefined || hasError(said.row) ? null : said.value;
+    return (id === null ? undefined : this.parties.find(id)) ?? fund.sponsor;
+  }
+
+  /**
+   * The currency of a row is the one it gives, else its vehicle's. Another than the book's is held
+   * until the book can carry it.
+   */
+  currency(row: DraftRow, vehicle: Party | null = null): void {
+    const given = row.values.currency ?? null;
+    const kept = vehicle?.onRecord === true ? (vehicle.facts.currency ?? null) : null;
+    const currency = given ?? kept;
+    if (currency === null || currency === this.input.currency) return;
+    finding(
+      row,
+      'error',
+      'currency',
+      `${given === null ? `${vehicle?.name ?? 'The vehicle'} is kept in ${currency}` : `This is in ${currency}`}. The book holds ${this.input.currency} only for now, so the row cannot be taken in yet.`,
+      'currency',
+    );
+  }
+
+  /** A share is some part of the whole: 12.5 for 12.5% would be kept as twelve times all of it. */
+  share(row: DraftRow, field: string): void {
+    const share = row.values[field] ?? null;
+    if (share !== null && (D(share).isNegative() || D(share).gt(1)))
+      finding(
+        row,
+        'error',
+        'share',
+        `The ${labelOf(row, field).toLowerCase()} must be between 0 and 1, where 1 is all of it.`,
+        field,
+      );
+  }
+
+  /**
+   * One sheet that gives a figure of one thing twice may well list two things of one amount, such
+   * as two tranches. They are kept as one, and the later row says so.
+   */
+  countsOnce(row: DraftRow, entity: Entity, at: Text, fields: Iterable<string>): void {
+    for (const field of fields) {
+      if ((row.values[field] ?? null) === null) continue;
+      const twin = this.twinOf(row, ['once', row.sheet, entity.id, at, field].join('|'));
+      if (twin === null || hasError(row) || row.findings.some((f) => f.code === 'counts_once'))
+        continue;
+      finding(
+        row,
+        'warning',
+        'counts_once',
+        `${rowWords(twin, row)} gives the same ${labelOf(row, field).toLowerCase()} for ${entityName(entity)}: the two are kept as one, and counted once. ${
+          entity.kind === 'investment'
+            ? 'If they are two investments, give each its own investment number.'
+            : 'If they are two commitments, give the total in one row.'
+        }`,
+        field,
+      );
+    }
+  }
+
+  /** A date that has not come yet is pointed out: it is more often a slip than a plan. */
+  notYet(row: DraftRow, field: string): void {
+    const date = row.values[field] ?? null;
+    if (date !== null && date > this.input.today)
+      finding(row, 'warning', 'date_ahead', `${fmtDate(date)} has not come yet.`, field);
+  }
+}
+
+const factKey = (entity: Entity, field: string): string => `${entity.id} ${field}`;
+
+/** A later row speaks of a later date: what this one said of the fact is neither written nor shown. */
+function takeBack(row: DraftRow, entity: Entity, field: string): void {
+  const written = row.writes.findIndex(
+    (w) => w.what === 'fact' && w.entity === entity && w.field === field,
+  );
+  if (written >= 0) row.writes.splice(written, 1);
+  const change = row.shown.get(factKey(entity, field));
+  row.shown.delete(factKey(entity, field));
+  if (change !== undefined && ![...row.shown.values()].includes(change))
+    row.changes.splice(row.changes.indexOf(change), 1);
+  // With the day a position began goes the word that somebody stated it.
+  if (isHolder(entity) && field === beginning(entity).field)
+    takeBack(row, entity, beginning(entity).basis);
+}
+
+function draftOf(input: RowInput): DraftRow {
+  const recordId = input.recordId ?? null;
+  return {
+    no: input.no,
+    sheet: input.sheet,
+    row: input.row,
+    kind: input.kind,
+    recordId,
+    given:
+      input.given ??
+      new Set(Object.keys(input.values).filter((key) => (input.values[key] ?? null) !== null)),
+    values: { ...input.values },
+    cells: input.cells,
+    done: input.done === true,
+    findings: input.findings.map((f) => ({ ...f })),
+    read: input.findings,
+    links: [],
+    named: new Map(),
+    title: '',
+    subject: null,
+    holders: [],
+    figureIsNew: null,
+    figure: null,
+    changes: [],
+    shown: new Map(),
+    writes: [],
+    opens: new Set(),
+    needs: new Set(),
+    mentions: new Set(),
+    about: new Map(),
+    aboutNew: new Map(),
+  };
+}
+
+const FILL_ORDER = new Map(BOOK_KIND_ORDER.map((kind, i) => [kind, i]));
+
+/** The rows in the order a new book is filled: what others name comes first, then as the file has them. */
+export const inFillOrder = <T extends { kind: BookKind; no: number }>(rows: readonly T[]): T[] =>
+  [...rows].sort(
+    (a, b) => (FILL_ORDER.get(a.kind) ?? 0) - (FILL_ORDER.get(b.kind) ?? 0) || a.no - b.no,
+  );
+
+export async function planBook(input: PlanInput): Promise<Planned> {
+  const plan = new Plan(input);
+  for (const row of plan.rows) {
+    const planner = PLANNERS[row.kind];
+    if (planner === undefined)
+      finding(row, 'error', 'kind', 'Records of this kind cannot be taken in yet.');
+    else planner.link(plan, row);
+  }
+  plan.positions.settleNumbers();
+  const planners = [...new Set(plan.rows.map((row) => row.kind))].map((kind) => PLANNERS[kind]);
+  plan.figures = await input.figuresOf(
+    new Set([
+      ...plan.rows.flatMap((row) => row.holders),
+      ...planners.flatMap((planner) => planner?.alsoRead?.(plan) ?? []),
+    ]),
+  );
+  // Rows already taken in go first: what is on record because of them is theirs.
+  for (const done of [true, false])
+    for (const row of plan.rows) if (row.done === done) PLANNERS[row.kind]?.compare?.(plan, row);
+  for (const planner of planners) planner?.settle?.(plan);
+  return finishRows(plan);
+}

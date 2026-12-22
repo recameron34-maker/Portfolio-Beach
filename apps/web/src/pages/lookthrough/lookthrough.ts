@@ -7,7 +7,7 @@ import type {
 } from '@pb/contracts';
 import { isCalendarDate } from '@pb/calc';
 import type { Tone } from '../../components/ui.js';
-import { labelOf, MISSING, plural } from '../../lib/format.js';
+import { joinList, labelOf, MISSING, plural } from '../../lib/format.js';
 import { exactMoney } from '../intake/intake.js';
 
 /*
@@ -64,6 +64,31 @@ export function mappedLabel(label: string, code: string | null): string {
 /** The record's figure beside the provider's: "$27,400,000.00" or the missing placeholder when the record has none. */
 export function approvedText(value: string | null): string {
   return value === null ? MISSING : exactMoney(value);
+}
+
+/**
+ * The figures of a row linked to a position whose record lacks them (docs/08 section 18: payments
+ * may be missing, or no valuation Locked). A figure that was not compared is not one that agrees.
+ * A row that names no position has none to lack.
+ */
+const notCompared = (row: Pick<LookthroughRow, 'link' | 'approved'>): string[] =>
+  row.link.status === 'matched'
+    ? (['exposureAtCost', 'exposureAtNav'] as const)
+        .filter((field) => row.approved[field] === null)
+        .map((field) => DIFFERENCE_LABELS[field])
+    : [];
+
+/** "Cost not compared: not on record", under a row's differences; null when every figure was. */
+export function notComparedText(row: Pick<LookthroughRow, 'link' | 'approved'>): string | null {
+  const open = notCompared(row);
+  return open.length === 0 ? null : `${joinList(open)} not compared: not on record`;
+}
+
+/** Under the count of differences: what it counts and, where the record lacks any, what it left out. */
+export function differencesHint(rows: readonly LookthroughRow[]): string {
+  const open = rows.reduce((n, row) => n + notCompared(row).length, 0);
+  const counted = 'Codes or exposures that disagree with the record';
+  return open === 0 ? counted : `${counted}; ${plural(open, 'figure')} not compared: not on record`;
 }
 
 export interface RunSummary {

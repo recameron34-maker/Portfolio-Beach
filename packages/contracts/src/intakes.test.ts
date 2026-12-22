@@ -72,8 +72,15 @@ const weekly = {
 };
 
 describe('intake files from every Phase 1 source', () => {
-  it('names the four sources and carries the template signature a workbook matched', () => {
-    expect(intakeSource.options).toEqual(['accounting', 'weekly', 'lookthrough', 'ops_drop']);
+  it('names every source and carries the template signature a workbook matched', () => {
+    expect(intakeSource.options).toEqual([
+      'accounting',
+      'weekly',
+      'lookthrough',
+      'ops_drop',
+      'book',
+      'entry',
+    ]);
     for (const source of intakeSource.options)
       expect(intakeFile.safeParse({ ...file, source }).success, source).toBe(true);
     expect(intakeFile.safeParse({ ...file, source: 'email' }).success).toBe(false);

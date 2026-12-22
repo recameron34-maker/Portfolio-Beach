@@ -27,6 +27,7 @@ import type {
   ValuationState,
   ValuationSuggestionRow,
 } from '@pb/contracts';
+import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import { valuationMachine } from '@pb/workflows';
 import { previewMode } from '../../app/env.js';
 import {
@@ -71,6 +72,7 @@ import { formatDate, formatMoneyM, formatPct, labelOf, MISSING, plural } from '.
 import { commandLabel, commandOptions, humanizeState, valuationTone } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { NO_INVESTMENT_DATE } from '../../lib/value-words.js';
 import {
   describeValuationError,
   useRefreshIfVersionTaken,
@@ -87,7 +89,6 @@ import {
   isValuationState,
   lastMethodOf,
   latestFirst,
-  methodCodes,
   missingMarks,
   periodCounts,
   startablePositions,
@@ -106,6 +107,7 @@ import {
 } from '../../components/WorkflowActions.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import './valuations.css';
 import { balanceTiles } from '../../lib/tiles.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
@@ -496,6 +498,11 @@ function MissingMarksCard({
                       <Link to="/portfolio/$id" params={{ id: p.id }}>
                         {p.companyName}
                       </Link>
+                      {p.entryDate > period ? (
+                        <span className="pb-cell-sub">
+                          {NO_INVESTMENT_DATE}. Give it first if the position was held then.
+                        </span>
+                      ) : null}
                     </td>
                     <td className="pb-col-text">{p.vehicleName}</td>
                     {suggested === null ? null : (
@@ -503,14 +510,16 @@ function MissingMarksCard({
                     )}
                     {canStart ? (
                       <td>
-                        <Button
-                          size="small"
-                          appearance="outline"
-                          aria-label={`Start valuation, ${p.companyName}`}
-                          onClick={() => onStart(p.id)}
-                        >
-                          Start valuation
-                        </Button>
+                        {p.entryDate > period ? null : (
+                          <Button
+                            size="small"
+                            appearance="outline"
+                            aria-label={`Start valuation, ${p.companyName}`}
+                            onClick={() => onStart(p.id)}
+                          >
+                            Start valuation
+                          </Button>
+                        )}
                       </td>
                     ) : null}
                   </tr>
@@ -743,27 +752,38 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
 
   const isOps = roles.includes('operations');
   const plans = batchPlans(roles);
-  const periods = latestFirst([...page.periods, ...page.items.map((r) => r.quarterEnd)]);
+  const activeItems = active.data?.items ?? [];
+  // A quarter has no version until its first valuation is started, and it is started here: the
+  // last quarter that ended is offered from its first day on, the board opens on what is there.
+  const onRecord = latestFirst([...page.periods, ...page.items.map((r) => r.quarterEnd)]);
+  const ended = latestQuarterEndOnOrBefore(page.asOf);
+  const periods =
+    onRecord.length > 0 || activeItems.length > 0 ? latestFirst([...onRecord, ended]) : [];
   const period =
-    periodChoice !== null && periods.includes(periodChoice) ? periodChoice : periods[0];
+    periodChoice !== null && periods.includes(periodChoice)
+      ? periodChoice
+      : (onRecord[0] ?? periods[0]);
   // The open suggestions of the quarter shown and of no other, so the one page read holds that
   // quarter's alone.
   const suggestions = useQuery({
     ...suggestionsQuery({ periodEnd: period }),
     enabled: reader && period !== undefined,
   });
-  const activeItems = active.data?.items ?? [];
   // The form offers the positions a version may start for; with only the first page of versions
   // loaded that cannot be told, so every active position is offered and the write decides.
   const positions =
     page.nextCursor === null || period === undefined
       ? startablePositions(activeItems, page.items, period ?? '')
       : activeItems;
+  const noneOpen =
+    missingMarks(activeItems, page.items, period ?? '').length === 0
+      ? `Every active position has a version for ${formatDate(period)}`
+      : 'Each position under Missing marks needs its investment date first';
   const newTitle =
     activeItems.length === 0
-      ? 'No active positions loaded'
+      ? 'No active position to value yet'
       : positions.length === 0
-        ? `Every active position has a version for ${formatDate(period)}`
+        ? noneOpen
         : undefined;
   const clearSelection = (): void => setSelected(new Set());
 
@@ -822,8 +842,9 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         <Card>
           <EmptyState
             title="No valuations yet"
-            detail="Valuation versions appear here once operations starts a Draft for a position and period."
+            detail="Valuation versions appear here once a position has a value on record."
           />
+          <AddFilesLine />
         </Card>
       </>
     );
@@ -868,6 +889,14 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         />
         {marksTile(marks, period)}
       </div>
+      {isOps && period !== ended && !onRecord.includes(ended) ? (
+        <p className="pb-notice" data-testid="valuation-quarter-ended">
+          The quarter ended {formatDate(ended)} has no valuation on record yet.{' '}
+          <Button size="small" onClick={() => setPeriodChoice(ended)}>
+            Open it
+          </Button>
+        </p>
+      ) : null}
       <Card testId="valuation-board">
         <SectionHeader
           aside={`${rows.length} of ${plural(forPeriod, 'version')} for ${formatDate(period)}`}
@@ -1018,7 +1047,6 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         <NewValuationDialog
           positions={positions}
           period={period}
-          methods={methodCodes(page.items)}
           methodFor={(id) => lastMethodOf(page.items, id)}
           initialInvestmentId={newFor.investmentId}
           onCancel={() => setNewFor(null)}

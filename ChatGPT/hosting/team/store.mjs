@@ -2,6 +2,8 @@
 import { keys, readSchedule, suggest } from '../portfolio/book.mjs';
 import { checkTables, countTables } from '../portal/tables.mjs';
 import { quickStore } from '../quick.mjs';
+// The full portal's saved books and files (decision 0041), kept in this same store.
+import { BookShelf, SHELF_ORIGIN, serveShelf } from '../../../apps/site/src/private/book-shelf.ts';
 
 import { authenticate } from './auth.mjs';
 const hour = 3600000;
@@ -27,6 +29,9 @@ function ensure(ok, status = 403, message = 'This action is unavailable for your
 }
 const clean = (text, max) =>
   typeof text === 'string' && text.length <= max && !/\p{Cc}/u.test(text) && !!text.trim();
+/** A person's name as people have them: accents of every script, and the apostrophe phones type. */
+const named = (text) => clean(text, 40) && /^[\p{L}\p{M}\p{N} ._'’-]+$/u.test(text);
+const nameRule = 'Use up to 40 letters, spaces, points, apostrophes and hyphens for the name.';
 
 export function validateRows(rows) {
   ensure(
@@ -66,6 +71,7 @@ export class TeamBook {
     INSERT OR IGNORE INTO meta VALUES(1,0,'draft','','',0,0);
     CREATE TABLE IF NOT EXISTS records(slot TEXT, part INTEGER, body BLOB, PRIMARY KEY(slot,part));
     CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, at INTEGER, actor TEXT, action TEXT, version INTEGER, detail TEXT);`);
+    this.shelf = new BookShelf(ctx.storage);
   }
   all(query, ...args) {
     return this.sql.exec(query, ...args).toArray();
@@ -75,6 +81,41 @@ export class TeamBook {
   }
   organization() {
     return this.one('SELECT name FROM organization WHERE id=1')?.name;
+  }
+  /** The person a session belongs to, or undefined when it ended, was revoked or never was. */
+  signedIn(digest, adminDigest, now) {
+    return (
+      digest &&
+      this.one(
+        `SELECT s.id,s.alias,s.role,t.expires FROM seats s JOIN sessions t ON t.seat=s.id
+      WHERE t.digest=? AND s.expires>? AND t.expires>? AND (s.role!='owner' OR s.digest=?)`,
+        digest,
+        now,
+        now,
+        adminDigest,
+      )
+    );
+  }
+  /** The saved book and the uploaded files: the body is bytes, so the sign-in is in the headers. */
+  async bookRequest(request) {
+    const adminDigest = request.headers.get('x-pb-admin') ?? '';
+    const session = request.headers.get('x-pb-session-token');
+    ensure(/^[0-9a-f]{64}$/.test(adminDigest), 503, 'The PE access service is not configured.');
+    const digest = valid(session) ? await hash(session) : null;
+    // Asked once more when a body has arrived: an upload takes a while, and a sign-in can end.
+    return serveShelf(request, this.shelf, () => {
+      const now = Date.now();
+      const actor = this.signedIn(digest, adminDigest, now);
+      ensure(actor, 401, 'Your session ended. Sign in again.');
+      const seat = {
+        id: actor.id,
+        name: actor.alias,
+        role: actor.role,
+        organization: this.organization() ?? null,
+        remaining: actor.expires - now,
+      };
+      return { seat, now };
+    });
   }
   removeSeat(id) {
     this.sql.exec('DELETE FROM sessions WHERE seat=?', id);
@@ -101,6 +142,7 @@ export class TeamBook {
   }
   async fetch(request) {
     try {
+      if (request.url.startsWith(SHELF_ORIGIN + '/')) return await this.bookRequest(request);
       const command = await request.json();
       if (request.url === 'https://quick.internal/')
         return Response.json(
@@ -161,16 +203,7 @@ export class TeamBook {
       }
       return {};
     }
-    const actor =
-      digest &&
-      this.one(
-        `SELECT s.id,s.alias,s.role,t.expires FROM seats s JOIN sessions t ON t.seat=s.id
-      WHERE t.digest=? AND s.expires>? AND t.expires>? AND (s.role!='owner' OR s.digest=?)`,
-        digest,
-        now,
-        now,
-        adminDigest,
-      );
+    const actor = this.signedIn(digest, adminDigest, now);
     ensure(actor, 401, 'Your session ended. Sign in again.');
     const admin = actor.role === 'owner',
       editor = admin || actor.role === 'editor',
@@ -233,24 +266,23 @@ export class TeamBook {
     };
     if (operation === 'invite') {
       ensure(admin);
-      ensure(
-        clean(input.alias, 40) &&
-          /^[\p{L}\p{N} ._-]+$/u.test(input.alias) &&
-          input.alias.trim().toLowerCase() !== 'owner',
-        422,
-        'Use a short, unique name without an email address.',
-      );
+      ensure(named(input.alias), 422, nameRule);
       const alias = input.alias.trim();
+      ensure(
+        alias.toLowerCase() !== 'owner',
+        422,
+        'Choose another name: that one stands for the owner.',
+      );
       ensure(['editor', 'reviewer', 'reader'].includes(input.role), 422, 'Choose a team role.');
       ensure(
         !this.one('SELECT id FROM seats WHERE alias=?', alias),
         409,
-        'Choose a unique alias or revoke the existing seat first.',
+        'Someone on the team already has this name. Choose another, or remove their access first.',
       );
       ensure(
         this.one('SELECT count(*) AS n FROM seats').n < 50,
         422,
-        'Remove unused seats before adding more.',
+        'The team has 50 people, as many as it can have. Remove someone who no longer needs access first.',
       );
       const expires = now + 30 * 24 * hour;
       sql.exec(
@@ -263,6 +295,31 @@ export class TeamBook {
       );
       log('Access granted', alias + ' · ' + input.role);
       return { code: generated, expires };
+    }
+    if (operation === 'rename') {
+      // The owner's seat is made with the name "Owner"; the record should name the person.
+      ensure(admin);
+      ensure(named(input.alias), 422, nameRule);
+      const alias = input.alias.trim();
+      ensure(
+        !this.one('SELECT id FROM seats WHERE alias=? AND id!=?', alias, actor.id),
+        409,
+        'Someone on the team already has this name.',
+      );
+      sql.exec('UPDATE seats SET alias=? WHERE id=?', alias, actor.id);
+      log('Owner named', alias);
+      return { alias };
+    }
+    if (operation === 'extend') {
+      // The same seat for another thirty days, so what the person did stays under one name.
+      ensure(admin);
+      ensure(typeof input.id === 'string' && input.id !== 'owner');
+      const seat = this.one('SELECT alias FROM seats WHERE id=?', input.id);
+      ensure(seat, 404, 'This access was removed. Invite the person again.');
+      const expires = now + 30 * 24 * hour;
+      sql.exec('UPDATE seats SET expires=? WHERE id=?', expires, input.id);
+      log('Access extended', seat.alias);
+      return { expires };
     }
     if (operation === 'revoke') {
       ensure(admin);

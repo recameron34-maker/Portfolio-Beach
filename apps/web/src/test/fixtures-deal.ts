@@ -9,6 +9,7 @@ import type {
   QuarterRow,
   RealizationOutlookDetail,
   SponsorDetail,
+  StatementBeside,
   ValuationPage,
   ValuationRow,
 } from '@pb/contracts';
@@ -17,6 +18,7 @@ import {
   capitalNoticePageFixture,
   ID,
   investmentFixture,
+  markBehind,
   noticeFixture,
   performanceFixture,
   pooledFixture,
@@ -52,14 +54,15 @@ export const DEAL_PATHS = {
   valuations: `/api/v1/valuations?limit=200&investmentId=${DEAL_ID}`,
   notices: `/api/v1/capital-notices?limit=200&investmentId=${DEAL_ID}`,
   sponsor: `/api/v1/sponsors/${ID.sponsor1}`,
-  audit: `/api/v1/audit/events?limit=100&entityId=${DEAL_ID}`,
+  audit: `/api/v1/audit/events?limit=100&entityId=${DEAL_ID}&show=changes`,
+  auditOpened: `/api/v1/audit/events?limit=100&entityId=${DEAL_ID}`,
 } as const;
 
 const METHOD = 'valuation_method.sponsor_mark';
 
 /** An equity co-investment with four valuation versions, one of them reopened, and two cash flows. */
 export function dealDetailFixture(overrides: Partial<InvestmentDetail> = {}): InvestmentDetail {
-  return {
+  const row: InvestmentDetail = {
     // The summary row carries the vehicle and sponsor ids (ID.vehicle1, ID.sponsor1).
     ...investmentFixture(),
     companyId: DEAL_IDS.company,
@@ -126,9 +129,53 @@ export function dealDetailFixture(overrides: Partial<InvestmentDetail> = {}): In
         ebitdaMargin: '0.3074919688',
       },
     },
+    statements: [],
     ...overrides,
   };
+  return { ...row, reported: overrides.reported ?? markBehind(row) };
 }
+
+/** What a holdings schedule states of a position, two million more paid in than is on record. */
+export const statedFixture = ({
+  stated,
+  ours,
+  ...over
+}: Partial<Omit<StatementBeside, 'stated' | 'ours'>> & {
+  stated?: Partial<StatementBeside['stated']>;
+  ours?: Partial<StatementBeside['ours']>;
+} = {}): StatementBeside => ({
+  asOf: '2025-03-31',
+  source: 'schedule',
+  currency: 'USD',
+  payments: 'stated',
+  apart: [{ figure: 'paid_in', by: '2000000', onRecord: 'less', heldOn: null }],
+  note: null,
+  ...over,
+  stated: {
+    committed: null,
+    paidIn: '8000000',
+    cost: null,
+    distributions: '1000000',
+    recallable: null,
+    unfunded: null,
+    value: '9100000',
+    ownership: null,
+    multiple: '1.3',
+    irr: '0.11',
+    ...stated,
+  },
+  ours: {
+    committed: null,
+    paidIn: '6000000',
+    distributions: '1000000',
+    unfunded: null,
+    value: '9100000',
+    multiple: '1.2625',
+    irr: null,
+    irrFlag: 'undated_flows',
+    ...ours,
+  },
+});
 
 /** The commitment a fund position's page reads its committed, called and unfunded from. */
 export const FUND_COMMITMENT_ID = '00000000-0000-4000-8000-000000000506';
@@ -529,6 +576,8 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         action: 'investment.performance.read',
         entity: 'core.investment',
         entityId: DEAL_ID,
+        record: { name: 'PB-0001 Harborview Marine Holdings', date: null },
+        changes: [],
         reason: null,
         requestId: 'req-2',
       },
@@ -540,6 +589,8 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         action: 'valuation.lock',
         entity: 'mon.valuation',
         entityId: DEAL_ID,
+        record: { name: 'Harborview Marine Holdings in Beach Co-Invest', date: '2025-06-30' },
+        changes: [],
         reason: 'Quarter-end close',
         requestId: 'req-1',
       },

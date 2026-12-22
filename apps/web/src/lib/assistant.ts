@@ -7,7 +7,7 @@ import type {
   WatchlistItem,
   WeeklyReport,
 } from '@pb/contracts';
-import { ZERO, toDecimalString, valueChange } from '@pb/calc';
+import { ZERO, addDays, toDecimalString, valueChange } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import {
   formatDate,
@@ -17,8 +17,18 @@ import {
   irrDisplay,
   joinList,
   labelOf,
+  lowerFirst,
   plural,
 } from './format.js';
+import { isSettled, openWords, paymentNote } from './notices.js';
+import { coverageNotes, leftOutNote, openReasons } from './value-words.js';
+import {
+  checkedCount,
+  cleanTitle,
+  cleanWords,
+  unknownWords,
+  WHERE_ON_RECORD,
+} from './watch-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -42,7 +52,17 @@ export const QUESTIONS: readonly FixedQuestion[] = [
   {
     id: 'attention',
     text: 'Which positions need attention?',
-    keywords: ['watchlist', 'watch', 'flag', 'flagged', 'risk', 'problem', 'breach', 'covenant'],
+    keywords: [
+      'watchlist',
+      'watch',
+      'flag',
+      'flagged',
+      'risk',
+      'problem',
+      'breach',
+      'covenant',
+      'late',
+    ],
   },
   {
     id: 'nav',
@@ -209,11 +229,17 @@ export interface QuestionMatch {
   score: number;
 }
 
-/** The fixed question sharing the most word stems with the typed text; ties keep the earlier question; null when none overlap. */
-export function matchQuestion(text: string): QuestionMatch | null {
+/**
+ * The question, of those a page offers, sharing the most word stems with the typed text; ties keep
+ * the earlier question; null when none overlap.
+ */
+export function matchQuestion(
+  text: string,
+  offered: readonly FixedQuestion[] = QUESTIONS,
+): QuestionMatch | null {
   const tokens = tokenize(text);
   let best: QuestionMatch | null = null;
-  for (const question of QUESTIONS) {
+  for (const question of offered) {
     const set = keywordSets.get(question.id);
     const score = set === undefined ? 0 : tokens.filter((t) => set.has(t)).length;
     if (score > 0 && (best === null || score > best.score)) best = { question, score };
@@ -283,16 +309,22 @@ const severity = (item: WatchlistItem): number =>
 function attention(watchlist: Watchlist | null): Built {
   const sources = [SOURCES.watchlist, SOURCES.portfolio];
   if (watchlist === null) return missing('The watchlist', sources);
-  const { bad, watch, clear } = watchlist.counts;
+  const { bad, watch, clear, unknown } = watchlist.counts;
   const asOf = formatDate(watchlist.asOf);
   if (watchlist.items.length === 0) {
+    const clean = cleanWords(watchlist);
     return {
-      paragraphs: [`No position you can see carries a monitoring flag as of ${asOf}.`],
+      paragraphs: [
+        checkedCount(watchlist) === 0
+          ? clean
+          : `${cleanTitle(watchlist)}. ${clean} ${WHERE_ON_RECORD}`,
+      ],
       sources,
       complete: true,
     };
   }
-  const head = `As of ${asOf}, ${plural(bad, 'position')} ${bad === 1 ? 'carries' : 'carry'} a bad flag, ${watch} a watch flag and ${clear} ${clear === 1 ? 'has' : 'have'} none.`;
+  const none = clear + unknown;
+  const head = `As of ${asOf}, ${plural(bad, 'position')} ${bad === 1 ? 'carries' : 'carry'} a bad flag, ${watch} a watch flag and ${none} ${none === 1 ? 'has' : 'have'} none.${unknownWords(none, unknown)}`;
   const ranked = [...watchlist.items].sort(
     (a, b) => severity(b) - severity(a) || a.investmentNumber.localeCompare(b.investmentNumber),
   );
@@ -318,9 +350,11 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
   const a = analytics.active;
   const paragraphs = [
     `Portfolio NAV is ${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')} as of ${formatDate(analytics.asOf)}; invested capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
+    ...coverageNotes(a),
   ];
   // The last two quarter ends of the one NAV series: each counts every position held then, at its
-  // latest Locked mark, so the two cover like with like; a point that is not calculable is said so.
+  // latest Locked mark with the cash since, so the two cover like with like; a point that is not
+  // calculable is said so.
   const [prev, last] = analytics.navSeries.slice(-2);
   if (last === undefined || prev === undefined) {
     paragraphs.push(
@@ -329,7 +363,7 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
   } else if (last.value === null || prev.value === null) {
     const gap = last.value === null ? last : prev;
     paragraphs.push(
-      `The quarter-over-quarter NAV move is not calculable: a position held at ${formatDate(gap.periodEnd)} has no Locked valuation for it yet.`,
+      `The quarter-over-quarter NAV move is not calculable: a position held at ${formatDate(gap.periodEnd)}, or one with no investment date on record, has no Locked valuation for it.`,
     );
   } else {
     // The one mark-to-mark change rule (docs/08 section 2), in exact decimals.
@@ -380,10 +414,18 @@ function capital(notices: CapitalNoticePage | null, report: WeeklyReport | null)
   );
   const describe = (n: CapitalNoticeRow): string => {
     const target = n.companyName ?? n.sponsorFundName ?? n.vehicleName;
-    const overdue = n.daysToDue < 0 ? ` (overdue by ${plural(-n.daysToDue, 'day')})` : '';
-    return `${labelOf(n.noticeType)} of ${formatMoneyM(n.amount)} for ${target}, due ${formatDate(n.dueDate)}${overdue}.`;
+    // The weekly report does not say which payments wait to be confirmed, so nothing is said of any.
+    const known = notices === null ? null : paymentNote(n, notices);
+    const said = [
+      n.daysToDue < 0 && !isSettled(n.state) ? `overdue by ${plural(-n.daysToDue, 'day')}` : null,
+      known === null ? null : known.charAt(0).toLowerCase() + known.slice(1),
+    ].filter((one) => one !== null);
+    const aside = said.length === 0 ? '' : ` (${said.join(', ')})`;
+    return `${labelOf(n.noticeType)} of ${formatMoneyM(n.amount)} for ${target}, due ${formatDate(n.dueDate)}${aside}.`;
   };
-  const head = `${plural(rows.length, 'capital notice')} ${rows.length === 1 ? 'needs' : 'need'} attention as of ${asOf}: not yet reconciled, or due within the alert window (from ${picked.from}).`;
+  // The report lists a notice round its due date whatever became of it; the notices only what is open.
+  const which = `${openWords()}${notices === null ? ', or due within the alert window' : ''}`;
+  const head = `${plural(rows.length, 'capital notice')} ${rows.length === 1 ? 'needs' : 'need'} attention as of ${asOf}: ${which} (from ${picked.from}).`;
   const lines = rows.slice(0, LIMIT).map(describe);
   const rest = rows.length - LIMIT;
   const tail: string[] = [];
@@ -393,8 +435,12 @@ function capital(notices: CapitalNoticePage | null, report: WeeklyReport | null)
   return { paragraphs: [head, ...lines, ...tail], sources, complete: true };
 }
 
-function stale(report: WeeklyReport | null): Built {
-  const sources = [SOURCES.weekly, SOURCES.valuations];
+/**
+ * The report asks for a value of its own quarter from the day the quarter ends (docs/08 section
+ * 7), the watchlist from the day it is due (docs/04 M9). Between the two the answer says so.
+ */
+function stale(report: WeeklyReport | null, watchlist: Watchlist | null): Built {
+  const sources: AssistantSource[] = [SOURCES.weekly, SOURCES.valuations];
   if (report === null) return missing('The weekly report', sources);
   const period = formatDate(report.periodEnd);
   const asOf = formatDate(report.asOf);
@@ -412,6 +458,14 @@ function stale(report: WeeklyReport | null): Built {
     .map((s) => `${s.investmentNumber} ${s.companyName}: ${s.footnote}`);
   const rest = items.length - LIMIT;
   const tail = rest > 0 ? [`${rest} more are listed in the weekly report.`] : [];
+  const due = watchlist?.due.valuation;
+  if (due !== undefined && due.quarterEnd < report.periodEnd) {
+    const from = formatDate(addDays(report.periodEnd, due.days));
+    tail.push(
+      `Values for ${period} are due from ${from}; until then the watchlist does not count them as late.`,
+    );
+    sources.push(SOURCES.watchlist);
+  }
   return { paragraphs: [head, ...lines, ...tail], sources, complete: true };
 }
 
@@ -429,6 +483,7 @@ function sector(analytics: AnalyticsSummary | null): Built {
     };
   }
   const top = buckets.slice(0, LIMIT);
+  const leftOut = leftOutNote(buckets, false);
   return {
     paragraphs: [
       `By NAV as of ${formatDate(analytics.asOf)}, the largest sectors are ${joinList(
@@ -438,6 +493,7 @@ function sector(analytics: AnalyticsSummary | null): Built {
         ),
       )}.`,
       `${plural(buckets.length, 'sector')} in total; each share is the sector's NAV over the NAV of every position you can see.`,
+      ...(leftOut === null ? [] : [leftOut]),
     ],
     sources,
     complete: true,
@@ -459,6 +515,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
   return {
     paragraphs: [
       `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
+      ...coverageNotes(m),
       'Each realized position with its own multiple is on the Portfolio page with Active only switched off.',
     ],
     sources,
@@ -469,7 +526,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
 function largest(analytics: AnalyticsSummary | null): Built {
   const sources = [SOURCES.analytics, SOURCES.portfolio];
   if (analytics === null) return missing('The analytics summary', sources);
-  const top = analytics.topPositions.slice(0, LIMIT);
+  const top = analytics.topPositions.filter((p) => p.nav !== null).slice(0, LIMIT);
   if (top.length === 0) {
     return {
       paragraphs: ['No position with a Locked NAV is on record among the positions you can see.'],
@@ -477,14 +534,26 @@ function largest(analytics: AnalyticsSummary | null): Built {
       complete: true,
     };
   }
-  const lines = top.map(
-    (p, i) =>
-      `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}, ${formatPct(p.navShare)} of NAV, gross MOIC ${formatMoic(p.grossMoic)}.`,
-  );
+  const lines = top.map((p, i) => {
+    const share = p.navShare === null ? '' : `, ${formatPct(p.navShare)} of NAV`;
+    const why = openReasons({ ...p, irrFlag: null }).grossMoic;
+    const moic =
+      why === undefined
+        ? `gross MOIC ${formatMoic(p.grossMoic)}`
+        : `no gross MOIC: ${lowerFirst(why)}`;
+    return `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}${share}, ${moic}.`;
+  });
   const shares = top.map((p) => p.navShare);
-  const tail = shares.includes(null)
-    ? []
-    : [`Together they hold ${formatPct(sumOf(shares))} of NAV.`];
+  // One active position without a value leaves the whole NAV open, and so every share of it.
+  const unvalued = analytics.active.coverage?.withoutValue ?? 0;
+  const [has, it, is] = unvalued === 1 ? ['has', 'it', 'is'] : ['have', 'they', 'are'];
+  const tail = !shares.includes(null)
+    ? [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]
+    : unvalued === 0
+      ? []
+      : [
+          `${plural(unvalued, 'active position')} ${has} no Locked valuation, so ${it} ${is} not ranked and no share of NAV is calculable.`,
+        ];
   return {
     paragraphs: [
       `The ${top.length} largest positions by NAV as of ${formatDate(analytics.asOf)}:`,
@@ -525,7 +594,7 @@ export function answerQuestion(id: QuestionId, inputs: AssistantInputs): Assista
       case 'capital':
         return capital(inputs.capitalNotices, inputs.weeklyReport);
       case 'stale':
-        return stale(inputs.weeklyReport);
+        return stale(inputs.weeklyReport, inputs.watchlist);
       case 'sector':
         return sector(inputs.analytics);
       case 'realized':

@@ -314,6 +314,9 @@ export function knownHeading(heading: Heading): Certainty {
   return known;
 }
 function howKnown(heading: Heading): Certainty {
+  // "At entry" over figures says when they are of. That a field has the name too makes no row of
+  // headings of it: where it is one, others that are known stand beside it.
+  if (heading.core === '' && heading.flags.has('entry')) return null;
   const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
   for (const core of [heading.key, ...coresOf(heading)]) {

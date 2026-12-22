@@ -1,6 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
@@ -12,7 +11,7 @@ import {
   latestQuarter,
   listRuns,
   loadDataset,
-  settled,
+  seriousViolations,
   signInAs,
   startExtractionBatch,
   switchTo,
@@ -41,17 +40,6 @@ test.beforeAll(() => {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, `${cleanExtract.asOf}.json`), cleanExtract.json);
 });
-
-/** The rule ids and node counts axe reports as serious or critical on the page as it stands. */
-async function seriousViolations(page: Page): Promise<string[]> {
-  await settled(page);
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    .analyze();
-  return results.violations
-    .filter((v) => v.impact === 'critical' || v.impact === 'serious')
-    .map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
-}
 
 async function expectNoSeriousViolations(page: Page): Promise<void> {
   expect(await seriousViolations(page)).toEqual([]);
@@ -159,6 +147,38 @@ test('the phone bar and its navigation drawer @a11y', async ({ page }) => {
   await expect(page).toHaveURL(/\/sponsors$/);
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole('table', { name: 'Sponsors' })).toBeVisible();
+});
+
+/** The fields in view whose text is under 16 pixels: an iPhone zooms the page in on each it is given. */
+const fieldsThatZoom = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        'input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select',
+      ),
+    ]
+      .filter((field) => field.getClientRects().length > 0)
+      .map(
+        (field) =>
+          `${field.getAttribute('aria-label') ?? field.id}: ${getComputedStyle(field).fontSize}`,
+      )
+      .filter((field) => Number.parseFloat(field.slice(field.lastIndexOf(' '))) < 16),
+  );
+
+test('a phone does not zoom the page in on a field that is tapped', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs(page, 'ops.one', d);
+  await page.goto('/documents');
+  await page.getByRole('searchbox').or(page.getByLabel('Search')).first().waitFor();
+  expect(await fieldsThatZoom(page), 'the filters of a list').toEqual([]);
+  // A form beside the page: words, a date, a number, a list that is typed into and a long note.
+  await page.goto('/portfolio');
+  await page.getByTestId('portfolio-count').waitFor();
+  await page.getByRole('button', { name: 'Add holding' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByRole('button', { name: 'Add holding' }).waitFor();
+  expect(await form.getByRole('textbox').count()).toBeGreaterThan(3);
+  expect(await fieldsThatZoom(page), 'a form').toEqual([]);
 });
 
 /** The animation each element a locator finds would run, as the browser computes it. */
@@ -415,6 +435,7 @@ const EARLIER_PAGES: Visit[] = [
   { path: '/documents', ready: heading },
   { path: '/reporting/disclosures', ready: heading },
   { path: '/admin/flags', ready: heading },
+  { path: '/data/missing', ready: (p) => p.getByTestId('what-to-add') },
   { path: '/data/health', ready: heading },
   { path: '/data/dictionary', ready: heading },
 ];

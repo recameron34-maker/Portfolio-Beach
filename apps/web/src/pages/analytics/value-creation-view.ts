@@ -29,7 +29,7 @@ export function shownView(view: ValueCreation, filters: ValueCreationFilters): S
   return {
     asOf: view.asOf,
     positions,
-    ...valueCreationRollup(positions, view.cohorts, view.asOf),
+    ...valueCreationRollup(positions, view.cohorts),
     total: view.positions.length,
   };
 }

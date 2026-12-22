@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
-import { ID } from '../../test/fixtures.js';
+import { ID, openPooledFixture } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { DEAL_PATHS, dealDetailFixture, sponsorDetailFixture } from '../../test/fixtures-deal.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -73,7 +73,9 @@ describe('sponsor and contacts tab', () => {
     expect(metrics).toHaveTextContent('Across our positions with this sponsor');
     expect(within(metrics).getByRole('group', { name: 'Positions' })).toHaveTextContent('3');
     expect(within(metrics).getByRole('group', { name: 'Invested' })).toHaveTextContent('$156.4M');
-    expect(within(metrics).getByRole('group', { name: 'NAV' })).toHaveTextContent('$189.7M');
+    expect(within(metrics).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      '$189.7MLocked marks, with cash since',
+    );
     expect(within(metrics).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('1.25x');
 
     const funds = screen.getByRole('table', { name: 'Sponsor funds' });
@@ -124,6 +126,18 @@ describe('sponsor and contacts tab', () => {
     expect(document.body.textContent).not.toContain('not built yet');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('says which positions leave the figures open, without the IRR the card does not show', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.sponsor]: ok(sponsorDetailFixture({ metrics: openPooledFixture() })),
+    });
+    renderWithQuery(<SponsorTab />);
+    const metrics = await screen.findByTestId('deal-sponsor-metrics');
+    expect(within(metrics).getByTestId('coverage-note')).toHaveTextContent(
+      '1 of 2 positions has payments missing from the record. The other one: $10.0M invested, $2.0M distributed, NAV of $13.0M and gross MOIC of 1.50x.',
+    );
   });
 
   it('says so when this is the only position with the sponsor', async () => {

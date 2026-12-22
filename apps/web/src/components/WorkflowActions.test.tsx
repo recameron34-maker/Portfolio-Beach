@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,7 +9,7 @@ import { Button } from '@fluentui/react-components';
 import type { CommandOption } from '../lib/states.js';
 import { ActionLogCard, ActionStatus, CommandButtons, ReasonDialog } from './WorkflowActions.js';
 
-const env = vi.hoisted(() => ({ previewMode: false }));
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
 vi.mock('../app/env.js', () => env);
 
 type Option = CommandOption<string, string>;
@@ -259,6 +261,40 @@ describe('workflow action pieces', () => {
       'aria-describedby',
     );
     expect(screen.queryByText('Needs approver')).toBeNull();
+  });
+
+  it('gives the focus back to what it was opened from, left or sent', async () => {
+    function Reopen(): ReactNode {
+      const [asking, setAsking] = useState(false);
+      return (
+        <>
+          <Button onClick={() => setAsking(true)}>Reopen</Button>
+          {asking ? (
+            <ReasonDialog
+              title="Reopen it"
+              subject="Meridian Data Partners, Jun 30, 2025 v1"
+              onCancel={() => setAsking(false)}
+              onSubmit={() => setAsking(false)}
+            />
+          ) : null}
+        </>
+      );
+    }
+    render(<Reopen />);
+    const button = screen.getByRole('button', { name: 'Reopen' });
+    for (const leave of [
+      () => userEvent.keyboard('{Escape}'),
+      () => userEvent.click(screen.getByRole('button', { name: 'Cancel' })),
+      () => userEvent.type(screen.getByRole('textbox'), 'A later statement came in{Enter}'),
+    ]) {
+      await userEvent.click(button);
+      expect(await screen.findByRole('dialog')).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      await leave();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(button).toHaveFocus();
+    }
   });
 
   it('asks for a reason of at least three characters before sending it, trimmed', async () => {

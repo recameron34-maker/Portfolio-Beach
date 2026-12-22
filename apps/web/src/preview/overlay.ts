@@ -18,28 +18,41 @@ import type { Decimal } from '@pb/calc';
 import {
   capitalNoticePage,
   dataHealth,
+  entryCaseOf,
   featureFlagList,
   investmentDetail,
   investmentPage,
   investmentPerformance,
   investmentSummary,
+  missingData,
   valuationPage,
 } from '@pb/contracts';
 import type {
   CapitalNoticeControlDetail,
+  CapitalNoticeDetail,
   CapitalNoticePage,
+  CapitalNoticeRow,
   DataHealth,
   InvestmentDetail,
   InvestmentPage,
   InvestmentPerformance,
+  MissingData,
   QuarterRow,
+  UnderwritingCaseVersion,
   ValuationPage,
   ValuationRow,
 } from '@pb/contracts';
 import { latestQuarterMarks } from '@pb/workflows';
 import type { z } from 'zod';
 import type { Recordings } from './fixtures.js';
-import { controlDetailOf, controlsTouched, recordedNoticeDetail } from './routes/register.js';
+import { byText } from './routes/common.js';
+import {
+  controlDetailOf,
+  controlsTouched,
+  paymentsBeside,
+  readNoticeDetail,
+  recordedNoticeDetail,
+} from './routes/register.js';
 import type { RecordedNoticeDetail } from './routes/register.js';
 import { QUARTERLY_FIGURE_KEYS, VALUATIONS_PATH, createdInvestmentVisible } from './state.js';
 import type {
@@ -196,31 +209,41 @@ export function overlayInvestmentDetail(
   return { ...detail, valuations };
 }
 
+/**
+ * The notices with this session's steps laid over them, by the API's two rules: what waits for
+ * somebody is every notice that is not Reconciled, the first due first, and it is told by what its
+ * own page has of its payment. `beside` answers for a notice as it now stands, null for one the
+ * reader cannot open.
+ */
 export function overlayCapitalNoticePage(
   page: CapitalNoticePage,
   sims: Iterable<SimNotice>,
   filters: { state?: string },
+  beside: (id: string) => Pick<CapitalNoticeDetail, 'payments' | 'otherAmounts'> | null,
 ): CapitalNoticePage {
   const touched = new Map<string, SimNotice>();
-  for (const sim of sims) if (sim.changed) touched.set(sim.row.id, sim);
+  for (const sim of sims)
+    if (sim.changed && beside(sim.row.id) !== null) touched.set(sim.row.id, sim);
   if (touched.size === 0) return page;
-  let changed = false;
-  const replace = (
-    rows: CapitalNoticePage['items'],
-    keep: (sim: SimNotice) => boolean,
-  ): CapitalNoticePage['items'] =>
-    rows.flatMap((row) => {
-      const sim = touched.get(row.id);
-      if (sim === undefined) return [row];
-      changed = true;
-      return keep(sim) ? [sim.row] : [];
-    });
-  const items = replace(
-    page.items,
-    (sim) => filters.state === undefined || sim.row.state === filters.state,
+  const now = (row: CapitalNoticeRow): CapitalNoticeRow => touched.get(row.id)?.row ?? row;
+  const items = page.items
+    .map(now)
+    .filter(
+      (row) => !touched.has(row.id) || filters.state === undefined || row.state === filters.state,
+    );
+  const waited = new Set(page.attention.map(({ id }) => id));
+  const attention = [
+    ...page.attention.map(now),
+    ...[...touched.values()].map(({ row }) => row).filter(({ id }) => !waited.has(id)),
+  ]
+    .filter(({ state }) => state !== 'Reconciled')
+    .sort((a, b) => byText(a.dueDate, b.dueDate) || byText(a.id, b.id));
+  const shown = [...new Set([...items, ...attention].map(({ id }) => id))];
+  const toConfirm = shown.filter((id) => (beside(id)?.payments.length ?? 0) > 0);
+  const otherAmounts = shown.filter(
+    (id) => !toConfirm.includes(id) && (beside(id)?.otherAmounts.length ?? 0) > 0,
   );
-  const attention = replace(page.attention, () => true);
-  return changed ? { ...page, items, attention } : page;
+  return { ...page, items, attention, toConfirm, otherAmounts };
 }
 
 /**
@@ -291,6 +314,40 @@ export function overlayDataHealth(health: DataHealth, sims: Iterable<SimExceptio
   let open = 0;
   for (const sim of sims) if (sim.state === 'open' || sim.state === 'acknowledged') open += 1;
   return open === 0 ? health : { ...health, openExceptions: health.openExceptions + open };
+}
+
+/** What the API says of a position whose base case is drafted (apps/api/src/missing/needs.ts). */
+const CASE_WAITS = 'A draft of it waits for a second person to confirm it.';
+
+/**
+ * What is missing, after a base case was drafted, withdrawn or confirmed this session: a position
+ * that now has one lacks it no longer, and one whose draft waits says so, by the rule its page
+ * compares with (entryCaseOf). Every other gap stays as recorded: nothing the session simulates
+ * closes one.
+ */
+export function overlayMissing(
+  data: MissingData,
+  cases: readonly UnderwritingCaseVersion[],
+): MissingData {
+  const gap = data.gaps.find(({ need }) => need === 'base_case');
+  if (gap === undefined) return data;
+  const items = gap.items.flatMap((item) => {
+    const own = cases.filter((version) => version.investmentId === item.investmentId);
+    if (entryCaseOf(own) !== null) return [];
+    const why = own.some(({ state }) => state === 'Draft') ? CASE_WAITS : null;
+    return [why === item.why ? item : { ...item, why }];
+  });
+  const closed = gap.items.length - items.length;
+  if (closed === 0 && items.every((item, at) => item === gap.items[at])) return data;
+  return {
+    ...data,
+    lines: data.lines.map((line) =>
+      line.need === gap.need ? { ...line, has: line.has + closed } : line,
+    ),
+    gaps: data.gaps.flatMap((one) =>
+      one !== gap ? [one] : items.length === 0 ? [] : [{ ...gap, items }],
+    ),
+  };
 }
 
 /**
@@ -528,6 +585,11 @@ export function overlayRecordedBody(url: URL, text: string, ctx: OverlayContext)
       });
   }
 
+  if (path === '/api/v1/data/missing' && state.underwritingCases !== null) {
+    const cases = [...state.underwritingCases.values()];
+    return write(parse(missingData), (data) => overlayMissing(data, cases));
+  }
+
   if (state.promotedQuarters.size > 0 && PERFORMANCE.test(path))
     return write(parse(investmentPerformance), (perf) =>
       overlayInvestmentPerformance(perf, state.promotedQuarters.values(), priorYearTolerance()),
@@ -576,6 +638,13 @@ export function overlayRecordedBody(url: URL, text: string, ctx: OverlayContext)
           page,
           notices.values(),
           noticeState === undefined ? {} : { state: noticeState },
+          (id) => {
+            const sim = notices.get(id);
+            const recorded = readNoticeDetail(ctx.recordings, ctx.credential, id);
+            return sim === undefined || recorded === undefined
+              ? null
+              : paymentsBeside(ctx, recorded, sim);
+          },
         ),
       );
     }

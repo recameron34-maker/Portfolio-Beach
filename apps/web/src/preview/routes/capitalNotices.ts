@@ -1,7 +1,7 @@
 import { D } from '@pb/calc';
 import { capitalNoticeCommandBody } from '@pb/contracts';
 import type { CapitalNoticeCommandBody, CapitalNoticeControlDetail, Person } from '@pb/contracts';
-import { attempt, capitalNoticeMachine } from '@pb/workflows';
+import { attempt, capitalNoticeMachine, FLOW_OF_NOTICE } from '@pb/workflows';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureNotices, ensureTickets, ensureWires } from '../state.js';
 import type { SimActor, SimNotice, SimTicket } from '../state.js';
@@ -13,6 +13,7 @@ import {
   counterpartyOfNotice,
   noticeFlagsOf,
   openNoticesOf,
+  paymentsBeside,
   readNoticeDetail,
   recordedFlagsOf,
   registerOf,
@@ -30,25 +31,16 @@ import type { CounterpartyKeys } from './register.js';
  * notice, approveTicket approves it against the active version (dual control, and a third person
  * while a verified change is inside the hold window, SEC-12.3), wireChanged returns it to draft
  * and flags the notice (SEC-12.4), confirmFunding funds it, reconcile writes the one approved
- * cash flow for the amount the ticket was funded for. Bank fields are never extracted (SEC-12.1)
- * and never pass through here; the answer is the notice detail judged on the as-of date, the
- * ticket's release blockers computed for the caller.
+ * cash flow for the amount the ticket was funded for, settle names a payment already on record as
+ * the answer (decision 0041 D14) and withdraws a ticket that was only drafted, reopen takes that
+ * back. Bank fields are never extracted (SEC-12.1) and never pass through here; the answer is the
+ * notice detail judged on the as-of date, the ticket's release blockers computed for the caller.
  */
 
 const NOT_FOUND = 'Capital notice not found';
 const APPROVED = 'record_status.approved';
 /** Why the register fires wireChanged on a notice whose ticket was approved against the old version. */
 export const WIRE_CHANGED_REASON = 'new wire instruction version proposed';
-
-/** The cash flow a notice type reconciles into, signed from the investor's side (money out is negative). */
-const FLOW_OF_NOTICE: Record<string, { flowType: string; sign: 1 | -1 }> = {
-  'notice_type.capital_call': { flowType: 'flow_type.contribution', sign: -1 },
-  'notice_type.distribution': { flowType: 'flow_type.distribution', sign: 1 },
-  'notice_type.equalization': { flowType: 'flow_type.recallable', sign: 1 },
-  'notice_type.interest_payment': { flowType: 'flow_type.interest', sign: 1 },
-  'notice_type.principal_repayment': { flowType: 'flow_type.principal', sign: 1 },
-  'notice_type.fee_notice': { flowType: 'flow_type.fee', sign: -1 },
-};
 
 const personOf = (actor: SimActor): Person => ({ id: actor.userId, name: actor.displayName });
 
@@ -86,6 +78,11 @@ export function runNoticeCommand(
   const ticket = ticketOfNotice(tickets, id);
   const live = ticket !== undefined && ticket.state !== 'Withdrawn';
   const { row } = sim;
+  const named = new Set(body.command === 'settle' ? body.cashFlowIds : []);
+  const payment = paymentsBeside(ctx, recorded, sim).payments.find(
+    ({ cashFlows }) =>
+      cashFlows.length === named.size && cashFlows.every(({ id }) => named.has(id)),
+  );
   const reason = body.reason;
   const result = attempt(capitalNoticeMachine, row.state, body.command, {
     actorId: actor.userId,
@@ -98,6 +95,8 @@ export function runNoticeCommand(
       ticketPreparedBy: live ? ticket.preparedBy.id : undefined,
       ...approvalRecordOf(register, ctx.recordings.asOf),
       ticketApproved: live && ticket.state === 'Approved',
+      paymentOnRecord: payment !== undefined,
+      fundedHere: ticket?.state === 'Funded' || sim.cashFlows.length > 0,
     },
   });
   if (!result.ok)
@@ -199,8 +198,25 @@ export function runNoticeCommand(
       break;
     }
     case 'reconcile': {
-      const refused = writeCashFlow(sim, recorded, ticket, instance);
+      const refused = writeCashFlow(ctx, sim, recorded, ticket, instance);
       if (refused !== null) return { ok: false, response: refused };
+      break;
+    }
+    case 'settle': {
+      // The machine refuses the step without one.
+      if (payment === undefined) break;
+      const { date, cashFlows } = payment;
+      sim.payment = cashFlows.map((flow) => ({ ...flow, date, status: APPROVED }));
+      if (ticket?.state === 'Drafted')
+        Object.assign(ticket, {
+          state: 'Withdrawn' as const,
+          rowVersion: ticket.rowVersion + 1,
+          changed: true,
+        });
+      break;
+    }
+    case 'reopen': {
+      sim.payment = [];
       break;
     }
     case 'extract':
@@ -218,7 +234,10 @@ export function runNoticeCommand(
     from: row.state,
     to: result.to,
   });
-  return { ok: true, detail: controlDetailOf(ctx, credential, recorded, sim) };
+  const detail = controlDetailOf(ctx, credential, recorded, sim);
+  // The lists say what the notice's own page says of its payment.
+  sim.row = { ...sim.row, settledAmount: detail.settledAmount };
+  return { ok: true, detail };
 }
 
 /**
@@ -231,6 +250,7 @@ export function runNoticeCommand(
  * twice.
  */
 function writeCashFlow(
+  ctx: SimContext,
   sim: SimNotice,
   recorded: {
     noticeType: string;
@@ -243,12 +263,14 @@ function writeCashFlow(
 ): Response | null {
   const refuse = (detail: string): Response =>
     problem(422, 'workflow-precondition', detail, { instance, simulated: true });
-  if (sim.cashFlows.length > 0 || recorded.cashFlows.some((f) => f.status === APPROVED))
+  const named = sim.payment ?? recorded.cashFlows;
+  if (sim.cashFlows.length > 0 || named.some((f) => f.status === APPROVED))
     return refuse('capital_notice: an approved cash flow is already recorded for this notice');
   const mapping = FLOW_OF_NOTICE[recorded.noticeType];
   if (mapping === undefined)
     return refuse('capital_notice: no cash flow type is defined for this notice type');
   sim.cashFlows.push({
+    id: ctx.env.newId(),
     date: ticket?.fundingDate ?? recorded.dueDate,
     flowType: mapping.flowType,
     amount: D(ticket?.amount ?? recorded.amount)

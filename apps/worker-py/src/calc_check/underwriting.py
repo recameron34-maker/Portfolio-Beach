@@ -165,6 +165,18 @@ def path_value(flows: list[dict[str, str]], rate: Decimal, as_of: str) -> Decima
     return Decimal(0) if rounded == 0 else rounded
 
 
+def _path_on_date(inp: dict[str, Any], rate: Decimal) -> Fraction:
+    """The path where our own IRR is read: on the day our last mark is counted from, then moved by
+    the cash since as that mark is; on the as-of date when our IRR runs over the cash alone."""
+    mark = inp["reported"]
+    if mark is None or mark["usedUp"]:
+        return Fraction(path_value(inp["flows"], rate, inp["asOf"]))
+    opens = mark["countedFrom"]
+    before = [f for f in inp["flows"] if days_between(f["date"], opens) >= 0]
+    worth = Fraction(path_value(before, rate, opens))
+    return worth + Fraction(mark["paidInSince"]) - Fraction(mark["receivedSince"])
+
+
 def returns(case: dict[str, Any], inp: dict[str, Any], irr_tolerance: Fraction) -> Row:
     """Our IRR against the underwritten one, and our MOIC against the path or the exit target."""
     rate, target, _ = _checked(case)
@@ -180,10 +192,13 @@ def returns(case: dict[str, Any], inp: dict[str, Any], irr_tolerance: Fraction) 
         against = target
     elif inp["asOf"] > case["plannedExitDate"]:
         reason = "past_plan_end"
+    elif inp.get("payments", "dated") != "dated":
+        # The path compounds each payment from its own day (section 18).
+        reason = "payments_missing" if inp["payments"] == "missing" else "undated_flows"
     elif inp["invested"] is None or inp["distributions"] is None or Fraction(inp["invested"]) == 0:
         reason = "no_invested_capital"
     else:
-        worth = Fraction(path_value(inp["flows"], rate, inp["asOf"]))
+        worth = _path_on_date(inp, rate)
         on_path = _held((Fraction(inp["distributions"]) + worth) / abs(Fraction(inp["invested"])))
         against = on_path
     return {

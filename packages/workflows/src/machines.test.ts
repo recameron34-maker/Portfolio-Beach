@@ -9,7 +9,12 @@ import {
   requireReason,
 } from './machine.js';
 import type { Check, Machine, TransitionContext, TransitionResult } from './machine.js';
-import type { ClosingState, DealStage, ReportingPackageState } from './machines.js';
+import type {
+  CapitalNoticeState,
+  ClosingState,
+  DealStage,
+  ReportingPackageState,
+} from './machines.js';
 import {
   MACHINES,
   PACKAGE_POSITIONS_UNREAD,
@@ -23,6 +28,7 @@ import {
   extractionRunMachine,
   reportOverrideMachine,
   reportingPackageMachine,
+  stagingMachine,
   underwritingCaseMachine,
   valuationMachine,
   valuationSuggestionMachine,
@@ -64,6 +70,9 @@ const happyRecord = {
   wireVerified: true,
   wireChangedWithinHold: false,
   ticketApproved: true,
+  // A payment that answers the notice is on record, and its money did not leave through our ticket.
+  paymentOnRecord: true,
+  fundedHere: false,
   passReasonCode: 'valuation',
   requiredTasksDone: true,
   icDecisionRecorded: true,
@@ -116,6 +125,10 @@ const happyRecord = {
   today: '2025-06-30',
   value: '12',
   recounted: '12',
+  // A value a schedule states, for a date with none locked; a replaced one was reopened first.
+  sourceNamed: true,
+  valueLocked: false,
+  lockedVersionReopened: true,
 };
 
 interface CtxOverrides {
@@ -360,7 +373,47 @@ describe('valuation: the source reviewers of a suggested mark (docs/18 sections 
   });
 });
 
+describe('a staged row with a problem (docs/18 section 2)', () => {
+  it('reads well again once it was edited, or compared again with the record', () => {
+    const again = (role: string, record: TransitionContext['record']) =>
+      attempt(stagingMachine, 'flagged', 'revalidate', ctx([role], { record }));
+    for (const record of [{ edited: true }, { comparedAgain: true }]) {
+      expect(again('operations', record)).toEqual({ ok: true, to: 'validated' });
+      for (const role of EVERY_ROLE.filter((r) => r !== 'operations'))
+        expect(again(role, record).ok, role).toBe(false);
+    }
+    for (const record of [{}, { edited: false }, { edited: false, comparedAgain: 'yes' }])
+      expect(again('operations', record)).toEqual({
+        ok: false,
+        code: 'precondition',
+        message: 'staging: a flagged row must be edited before revalidation',
+      });
+  });
+});
+
 describe('capital notice preconditions (docs/18 section 3, SEC-12)', () => {
+  it('a notice is read from its document, or was read in the row a person approved', () => {
+    const extract = (role: string, record: TransitionContext['record']) =>
+      attempt(capitalNoticeMachine, 'Received', 'extract', ctx([role], { record }));
+    const unread = { ...happyRecord, documentIndexed: false };
+    for (const record of [
+      unread,
+      { ...unread, rowApproved: false },
+      { ...unread, rowApproved: 'yes' },
+    ])
+      expect(extract('service', record)).toEqual({
+        ok: false,
+        code: 'precondition',
+        message: 'capital_notice: the notice document must be indexed first',
+      });
+    expect(extract('service', { ...unread, rowApproved: true })).toEqual({
+      ok: true,
+      to: 'Extracted',
+    });
+    // It stays a step of the system, whoever approved the row.
+    for (const role of EVERY_ROLE.filter((r) => r !== 'service'))
+      expect(extract(role, { ...unread, rowApproved: true }).ok, role).toBe(false);
+  });
   it('a notice with extracted bank fields can never be reviewed', () => {
     expect(
       attempt(
@@ -524,6 +577,78 @@ describe('capital notice preconditions (docs/18 section 3, SEC-12)', () => {
       expect(
         attempt(capitalNoticeMachine, 'TicketApproved', 'confirmFunding', ctx([role])),
       ).toMatchObject({ ok: false, code: 'role' });
+  });
+});
+
+describe('a capital notice settled by its payment (docs/18 section 3, decision 0041 D14)', () => {
+  const BEFORE_APPROVAL = ['Received', 'Extracted', 'Reviewed', 'TicketDrafted'] as const;
+  const MAY = ['service', 'operations'];
+  const settle = (from: CapitalNoticeState, roles: string[], record = {}) =>
+    attempt(
+      capitalNoticeMachine,
+      from,
+      'settle',
+      ctx(roles, { reason: null, record: { ...happyRecord, ...record } }),
+    );
+  const reopen = (from: CapitalNoticeState, roles: string[], extra: CtxOverrides = {}) =>
+    attempt(capitalNoticeMachine, from, 'reopen', ctx(roles, extra));
+
+  it('is settled from every state before its ticket is approved, by the system or operations', () => {
+    for (const from of BEFORE_APPROVAL) {
+      for (const role of MAY)
+        expect(settle(from, [role]), `${from} ${role}`).toEqual({ ok: true, to: 'Reconciled' });
+      for (const role of EVERY_ROLE.filter((r) => !MAY.includes(r)))
+        expect(settle(from, [role]), `${from} ${role}`).toMatchObject({ ok: false, code: 'role' });
+    }
+  });
+  it('is settled only by a payment on record', () => {
+    for (const from of BEFORE_APPROVAL)
+      for (const paymentOnRecord of [false, undefined, null, 'yes'])
+        expect(settle(from, ['service'], { paymentOnRecord })).toEqual({
+          ok: false,
+          code: 'precondition',
+          message:
+            'capital_notice: no payment on record answers this notice: it takes an approved cash flow of the same investment or commitment, the same way, for the whole amount',
+        });
+  });
+  it('is never settled once its ticket is approved: funding goes on as it did', () => {
+    for (const from of ['TicketApproved', 'Funded', 'Reconciled'] as const)
+      expect(settle(from, EVERY_ROLE), from).toEqual({
+        ok: false,
+        code: 'forbidden',
+        message: `capital_notice: settle is not allowed from ${from}`,
+      });
+  });
+  it('opens again to be reviewed, with a reason, when its payment is not one any more', () => {
+    for (const role of MAY)
+      expect(reopen('Reconciled', [role])).toEqual({ ok: true, to: 'Extracted' });
+    for (const role of EVERY_ROLE.filter((r) => !MAY.includes(r)))
+      expect(reopen('Reconciled', [role])).toMatchObject({ ok: false, code: 'role' });
+    for (const reason of [null, '', '  '])
+      expect(reopen('Reconciled', ['operations'], { reason })).toEqual({
+        ok: false,
+        code: 'precondition',
+        message: 'capital_notice: a reason is required',
+      });
+  });
+  it('a notice funded through its ticket never opens again, and nothing else does either', () => {
+    for (const fundedHere of [true, undefined, null])
+      expect(reopen('Reconciled', EVERY_ROLE, { record: { ...happyRecord, fundedHere } })).toEqual({
+        ok: false,
+        code: 'precondition',
+        message:
+          'capital_notice: this notice was funded through its trade ticket, so it stays reconciled',
+      });
+    for (const from of capitalNoticeMachine.states.filter((s) => s !== 'Reconciled'))
+      expect(reopen(from, EVERY_ROLE), from).toMatchObject({ ok: false, code: 'forbidden' });
+  });
+  it('releases no money: only an approval reaches TicketApproved, only operations fund (SEC-12.3)', () => {
+    const into = (state: CapitalNoticeState) =>
+      capitalNoticeMachine.transitions
+        .filter((t) => t.to === state)
+        .map((t) => `${t.from} ${t.command} ${t.roles.join('|')}`);
+    expect(into('TicketApproved')).toEqual(['TicketDrafted approveTicket approver|operations']);
+    expect(into('Funded')).toEqual(['TicketApproved confirmFunding operations']);
   });
 });
 

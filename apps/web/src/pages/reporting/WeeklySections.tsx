@@ -6,6 +6,7 @@ import {
   Card,
   EmptyLine,
   NumCell,
+  ReasonCell,
   SectionHeader,
   Subhead,
   TableWrap,
@@ -22,6 +23,8 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { humanizeState } from '../../lib/states.js';
+import { notCalculable, PAYMENTS_MISSING, RECEIVED_NOT_ON_RECORD } from '../../lib/value-words.js';
+import { allLines, openMultiple, openSum } from './weekly-open.js';
 
 /*
  * The weekly report's pipeline section and its schedule of investments (decision 0031, As built:
@@ -37,26 +40,6 @@ type LiveDeal = Pipeline['opportunities'][number];
 type Move = Pipeline['moves'][number];
 type Vehicle = NonNullable<ShownReport['schedule']>[number];
 type Line = Vehicle['lines'][number];
-
-/**
- * A figure the report does not hold: the placeholder, with its reason under the pointer and for
- * a screen reader. A figure that is there, or a placeholder with no reason known, is a plain cell.
- */
-function ReasonCell({
-  text = MISSING,
-  why,
-}: {
-  text?: string;
-  why: string | undefined;
-}): ReactNode {
-  if (why === undefined || (text !== MISSING && text !== 'NM')) return <NumCell>{text}</NumCell>;
-  return (
-    <td className="num is-missing" title={why}>
-      {text}
-      <span className="pb-visually-hidden"> {why}</span>
-    </td>
-  );
-}
 
 /** A stage's recorded targets, one total a currency on its own line: two currencies are never added. */
 function StageTotals({ stage }: { stage: Stage }): ReactNode {
@@ -279,28 +262,47 @@ export function PipelineSection({ report }: { report: ShownReport }): ReactNode 
 }
 
 const NO_CONTRIBUTION = 'No contribution recorded on or before the as-of date';
+const PAID_IN_NOT_ON_RECORD = 'What was paid in is not on record';
 const NO_VALUATION = 'No Locked valuation on or before the as-of date';
 
-const notCalculable = (why: string): string =>
-  `Not calculable: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
+/** Why invested and distributions are empty: a payment that is not on record, or none at all. */
+function noPayments(line: Line): string {
+  if (line.irrFlag === 'payments_missing') return PAYMENTS_MISSING;
+  // The flag names a missing valuation first, so of such a line it does not say which it is.
+  return line.irrFlag === 'no_valuation' ? PAID_IN_NOT_ON_RECORD : NO_CONTRIBUTION;
+}
 
 /**
  * Why a held position's figure is missing, said only where the calculation proves it: no
- * contribution leaves invested and distributions empty, no Locked mark leaves the NAV empty, and
- * either leaves the MOIC uncalculable.
+ * contribution, or a payment that is not on record, leaves invested and distributions empty, a
+ * cost with nothing said of what came back leaves the distributions empty, no Locked mark leaves
+ * the NAV empty, and any of them leaves the MOIC uncalculable.
  */
 function LineCells({ line }: { line: Line }): ReactNode {
+  const paid = noPayments(line);
   const input =
-    line.invested === null ? NO_CONTRIBUTION : line.nav === null ? NO_VALUATION : undefined;
+    line.invested === null
+      ? paid
+      : line.distributions === null
+        ? RECEIVED_NOT_ON_RECORD
+        : line.nav === null
+          ? NO_VALUATION
+          : undefined;
   return (
     <>
       <ReasonCell
         text={formatMoneyM(line.invested)}
-        why={line.invested === null ? NO_CONTRIBUTION : undefined}
+        why={line.invested === null ? paid : undefined}
       />
       <ReasonCell
         text={formatMoneyM(line.distributions)}
-        why={line.invested === null ? notCalculable(NO_CONTRIBUTION) : undefined}
+        why={
+          line.invested !== null
+            ? RECEIVED_NOT_ON_RECORD
+            : paid === PAYMENTS_MISSING
+              ? paid
+              : notCalculable(paid)
+        }
       />
       <ReasonCell
         text={formatMoneyM(line.nav)}
@@ -317,6 +319,27 @@ function LineCells({ line }: { line: Line }): ReactNode {
 
 /** The report works out a gross IRR per position and for the whole portfolio, never per vehicle. */
 const NO_VEHICLE_IRR = 'Not worked out per vehicle';
+
+/** Of a vehicle the report lists no sums for. */
+const NO_SUMS = { invested: null, distributions: null, nav: null, grossMoic: null };
+
+/** The report's own sums over some positions, each open one with how many of them leave it so. */
+export function SumCells({
+  sums,
+  lines,
+}: {
+  sums: Pick<Line, 'invested' | 'distributions' | 'nav' | 'grossMoic'>;
+  lines: readonly Line[];
+}): ReactNode {
+  return (
+    <>
+      <ReasonCell text={formatMoneyM(sums.invested)} why={openSum(lines, 'invested')} />
+      <ReasonCell text={formatMoneyM(sums.distributions)} why={openSum(lines, 'distributions')} />
+      <ReasonCell text={formatMoneyM(sums.nav)} why={openSum(lines, 'nav')} />
+      <ReasonCell text={formatMoic(sums.grossMoic)} why={openMultiple(lines, sums)} />
+    </>
+  );
+}
 
 /** A vehicle's rows: its heading row with the report's own figures for it, then its positions. */
 function VehicleRows({
@@ -335,10 +358,7 @@ function VehicleRows({
             <span className="pb-cell-sub">{labelOf(row.vehicleType)}</span>
           )}
         </th>
-        <NumCell>{formatMoneyM(row?.invested)}</NumCell>
-        <NumCell>{formatMoneyM(row?.distributions)}</NumCell>
-        <NumCell>{formatMoneyM(row?.nav)}</NumCell>
-        <NumCell>{formatMoic(row?.grossMoic)}</NumCell>
+        <SumCells sums={row ?? NO_SUMS} lines={vehicle.lines} />
         <ReasonCell why={NO_VEHICLE_IRR} />
       </tr>
       {vehicle.lines.map((line) => (
@@ -399,10 +419,7 @@ export function ScheduleSection({ report }: { report: ShownReport }): ReactNode 
             <tfoot>
               <tr>
                 <th scope="row">Total</th>
-                <NumCell>{formatMoneyM(s.invested)}</NumCell>
-                <NumCell>{formatMoneyM(s.distributions)}</NumCell>
-                <NumCell>{formatMoneyM(s.nav)}</NumCell>
-                <NumCell>{formatMoic(s.grossMoic)}</NumCell>
+                <SumCells sums={s} lines={allLines(schedule)} />
                 <ReasonCell text={irrDisplay(s)} why={irrFlagHint(s.irrFlag)} />
               </tr>
             </tfoot>

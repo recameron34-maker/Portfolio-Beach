@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D, ZERO, toDecimalString, turnBands, valueChange, valueCreationRollup } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
+import type { Decimal, StatedTotals } from '@pb/calc';
 import {
   investmentPage,
   investmentValueCreation,
@@ -15,7 +15,7 @@ import type {
   ValueCreationPosition,
 } from '@pb/contracts';
 import { parseCsv } from '@pb/validation';
-import { VALUE_CREATION_CSV_COLUMNS } from '../analytics/value-creation.js';
+import { VALUE_CREATION_CSV_COLUMNS, seriesOf } from '../analytics/value-creation.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 import {
@@ -447,8 +447,8 @@ describe('value creation analytics (M13, M20)', () => {
         ['deal.three', '2010-01-01'],
       ] as const) {
         const s = await summaryFor(who, asOf);
-        // What a page does with no filter set: the rows, the cohorts' own bands, the as-of date.
-        const rolled = valueCreationRollup(s.positions, s.cohorts, s.asOf);
+        // What a page does with no filter set: the rows and the cohorts' own bands.
+        const rolled = valueCreationRollup(s.positions, s.cohorts);
         expect(rolled.portfolio, `${who} ${asOf}`).toEqual(s.portfolio);
         expect(rolled.cohorts, `${who} ${asOf}`).toEqual(s.cohorts);
       }
@@ -464,7 +464,7 @@ describe('value creation analytics (M13, M20)', () => {
       expect(want.length).toBeGreaterThanOrEqual(3);
       expect(want.length).toBeLessThan(s.positions.length);
       expect(rows.map((p) => p.id)).toEqual(want.map((p) => p.investment.id));
-      const rolled = valueCreationRollup(rows, s.cohorts, s.asOf);
+      const rolled = valueCreationRollup(rows, s.cohorts);
 
       const included = want.filter((p) => p.split !== null);
       const sum = (pick: (p: ExpectedPosition) => Decimal | null): Decimal =>
@@ -523,7 +523,6 @@ describe('value creation analytics (M13, M20)', () => {
       const none = valueCreationRollup(
         s.positions.filter((p) => matchesValueCreationFilters(p, { entryYear: '1999' })),
         s.cohorts,
-        s.asOf,
       );
       expect(none.portfolio.gain).toBeNull();
       expect(none.portfolio.gainByDriver).toBeNull();
@@ -685,7 +684,7 @@ describe('value creation analytics (M13, M20)', () => {
       );
       s.positions.forEach((row, i) => expectRow(row, want[i]!, asOf));
       for (const row of s.positions) {
-        expect(row.entryDate <= asOf).toBe(true);
+        expect(row.entryDate! <= asOf).toBe(true);
         if (row.current !== null) expect(row.current.periodEnd <= asOf).toBe(true);
       }
       // A position that had entered but not yet reported a quarter: no current quarter, and the
@@ -1216,5 +1215,88 @@ describe('value creation analytics: what does not count (M13, M20)', () => {
       for (const key of Object.keys(analytics)) delete analytics[key];
       Object.assign(analytics, original);
     }
+  });
+});
+
+describe('the mark index sets a mark beside the payments it counts (docs/08 section 2)', () => {
+  /** The index of the one quarter there is, Jun 30, 2025, as of Jul 20: a mark and what was paid in. */
+  const indexOf = (
+    [periodEnd, fairValue]: [string, string],
+    paid: [string, string][],
+    statements: StatedTotals[] = [],
+  ): string | null | undefined =>
+    seriesOf(
+      {
+        row: { exitDate: null },
+        operating: [
+          {
+            periodEnd: '2025-06-30',
+            status: 'record_status.approved',
+            isEntrySnapshot: false,
+            revenueLtm: null,
+            ebitdaLtm: '10000000.00',
+            ev: '100000000.00',
+            netDebt: '40000000.00',
+          },
+        ],
+        valuations: [
+          {
+            periodEnd,
+            fairValue,
+            version: 1,
+            state: 'Locked',
+            method: 'valuation_method.sponsor_mark',
+          },
+        ],
+        flows: paid.map(([flowDate, amount]) => ({
+          flowDate,
+          flowType: 'flow_type.contribution',
+          amount: `-${amount}`,
+        })),
+        statements,
+      },
+      '2025-07-20',
+      7,
+    )[0]?.markIndex;
+  const FIRST: [string, string] = ['2024-01-15', '12000000.00'];
+
+  it('leaves out a call after a mark dated a few days early, and counts one before a late mark', () => {
+    // 14.4M given three days early on the 12.0M paid in by then; the call came the day after.
+    expect(indexOf(['2025-06-27', '14400000.00'], [FIRST, ['2025-06-28', '1000000.00']])).toBe(
+      '120',
+    );
+    // 15.6M given two days late, once the call was in: on 13.0M.
+    expect(indexOf(['2025-07-02', '15600000.00'], [FIRST, ['2025-07-01', '1000000.00']])).toBe(
+      '120',
+    );
+    expect(indexOf(['2025-06-30', '14400000.00'], [FIRST])).toBe('120');
+  });
+
+  it('sets the mark of a closing beside the payment that followed it, and has none without one', () => {
+    expect(indexOf(['2025-06-30', '10000000.00'], [['2025-07-03', '10000000.00']])).toBe('100');
+    expect(indexOf(['2025-06-30', '10000000.00'], [])).toBeNull();
+  });
+
+  it('counts what was paid in as a statement gives it, and nothing where payments are missing', () => {
+    const said = (asOf: string, paidIn: string): StatedTotals => ({
+      asOf,
+      source: 'schedule',
+      paidIn,
+      cost: null,
+      distributions: '0.00',
+      recallable: null,
+      unfunded: null,
+    });
+    const mark: [string, string] = ['2025-06-30', '14400000.00'];
+    expect(indexOf(mark, [], [said('2025-06-30', '12000000.00')])).toBe('120');
+    // One of March, and the payment since: 14.4M on 12.0M.
+    expect(indexOf(mark, [['2025-05-15', '2000000.00']], [said('2025-03-31', '10000000.00')])).toBe(
+      '120',
+    );
+    // One dated after the mark says that more was paid than is on record: by the mark, nobody knows.
+    expect(
+      indexOf(mark, [['2024-01-15', '2000000.00']], [said('2025-07-15', '12000000.00')]),
+    ).toBeNull();
+    expect(indexOf(mark, [FIRST], [said('2025-07-15', '12000000.00')])).toBe('120');
   });
 });

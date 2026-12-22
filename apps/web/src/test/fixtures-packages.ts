@@ -442,8 +442,11 @@ export function packageClientsFixture(): ClientList {
         distributions: null,
         nav: null,
         grossMoic: null,
+        positions: 0,
+        coverage: null,
       },
     ],
+    ownCommitments: [],
     totals: {
       commitment: '50000000.00',
       invested: null,

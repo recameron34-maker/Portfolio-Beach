@@ -1,20 +1,11 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  Inject,
-  Param,
-  Post,
-  Query,
-  Req,
-  StreamableFile,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import type { StreamableFile } from '@nestjs/common';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { weeklyIssueBody } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyReport } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
+import { attachment } from '../common/attachment.js';
 import { ADAPTERS } from '../common/tokens.js';
 import { asOfOrToday, parseOrProblem } from '../common/validate.js';
 import { ReportsService } from './reports.service.js';
@@ -89,11 +80,6 @@ export class ReportsController {
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<StreamableFile> {
-    const kept = await this.service.fileOf(principal, req.id ?? 'unknown', id, format);
-    return new StreamableFile(kept.bytes, {
-      type: kept.mediaType,
-      disposition: `attachment; filename="${kept.fileName}"`,
-      length: kept.bytes.length,
-    });
+    return attachment(await this.service.fileOf(principal, req.id ?? 'unknown', id, format));
   }
 }

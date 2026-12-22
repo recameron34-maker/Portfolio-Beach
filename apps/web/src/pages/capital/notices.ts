@@ -1,9 +1,16 @@
-import type { CapitalNoticeRow, CapitalNoticeState, FundCommitmentRow } from '@pb/contracts';
+import type {
+  CapitalNoticeCommand,
+  CapitalNoticeRow,
+  CapitalNoticeState,
+  FundCommitmentRow,
+} from '@pb/contracts';
 import { capitalNoticeMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
+import { privateMode } from '../../app/env.js';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
 import { formatMoneyM, formatMoneyMIn, labelOf, plural } from '../../lib/format.js';
+import { isSettled, noticeState } from '../../lib/notices.js';
 
 /**
  * Reminder days before a due date (config/definitions.json capitalActivity). The list endpoint
@@ -19,10 +26,18 @@ export function isNoticeState(value: string): value is CapitalNoticeState {
   return (NOTICE_STATES as readonly string[]).includes(value);
 }
 
-/** Money has moved: a Funded or Reconciled notice is no longer due, so it carries no due-date alert. */
-export function isSettled(state: CapitalNoticeState): boolean {
-  return state === 'Funded' || state === 'Reconciled';
+/** The states a filter offers: one for each word this build has for them. */
+export function statesShown(): CapitalNoticeState[] {
+  const words = NOTICE_STATES.map((state) => noticeState(state).word);
+  return NOTICE_STATES.filter((_state, at) => words.indexOf(words[at] ?? '') === at);
 }
+
+/** A command the notice's page offers as a step. What says whether it was paid is no step of a ticket's. */
+export type NoticeStepCommand = Exclude<CapitalNoticeCommand, 'settle' | 'reopen'>;
+
+/** Of those the private portal has one: it keeps no instructions, drafts no ticket and funds nothing. */
+export const isStepHere = (command: CapitalNoticeCommand): command is NoticeStepCommand =>
+  privateMode ? command === 'review' : command !== 'settle' && command !== 'reopen';
 
 /** Who the notice is about: the company for a deal notice, the sponsor fund for a commitment notice. */
 export function noticeSubject(
@@ -76,7 +91,7 @@ export function filterNotices(
   return items
     .filter(
       (n) =>
-        (f.state === '' || n.state === f.state) &&
+        (f.state === '' || noticeState(n.state).word === noticeState(f.state).word) &&
         (f.noticeType === '' || n.noticeType === f.noticeType) &&
         (f.vehicle === '' || n.vehicleName === f.vehicle) &&
         (f.includeReconciled || n.state !== 'Reconciled'),
@@ -113,19 +128,6 @@ export function cashFlowTone(status: string): Tone {
   return 'watch';
 }
 
-export type StepStatus = 'done' | 'current' | 'upcoming';
-
-/** The progress strip: every state before the current one is done, the rest are still to come. */
-export function progressSteps(
-  state: CapitalNoticeState,
-): { state: CapitalNoticeState; status: StepStatus }[] {
-  const at = NOTICE_STATES.indexOf(state);
-  return NOTICE_STATES.map((s, i) => ({
-    state: s,
-    status: i < at ? 'done' : i === at ? 'current' : 'upcoming',
-  }));
-}
-
 /* ---- Commitments and unfunded ---- */
 
 export function isOverCalled(row: Pick<FundCommitmentRow, 'unfunded'>): boolean {
@@ -136,6 +138,8 @@ export interface UnfundedChart {
   bars: BarDatum[];
   /** Commitments left out because no cash flow is recorded, so unfunded is not known. */
   omitted: number;
+  /** Commitments left out because payments are missing from the record. */
+  missing: number;
   /** Labels of the bars that read below zero: called beyond the commitment. */
   overCalled: string[];
 }
@@ -147,6 +151,8 @@ export interface UnfundedChart {
  */
 export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart {
   const known = rows.filter((r) => r.unfunded !== null);
+  const open = rows.filter((r) => r.unfunded === null);
+  const missing = open.filter((r) => r.payments === 'missing').length;
   const perFund = new Map<string, number>();
   for (const r of known) perFund.set(r.sponsorFundName, (perFund.get(r.sponsorFundName) ?? 0) + 1);
   const used = new Set<string>();
@@ -169,7 +175,8 @@ export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   return {
     bars,
-    omitted: rows.length - known.length,
+    omitted: open.length - missing,
+    missing,
     overCalled: labelled.filter(({ row }) => isOverCalled(row)).map(({ label }) => label),
   };
 }
@@ -177,13 +184,16 @@ export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart
 /** The plain-language caveats under the chart: what is left out and what reads below zero. */
 export function unfundedCaveats(chart: UnfundedChart): string[] {
   const out: string[] = [];
-  if (chart.omitted > 0) {
-    out.push(
-      chart.omitted === 1
-        ? '1 commitment has no recorded cash flow, so its unfunded is not known and it is left out.'
-        : `${plural(chart.omitted, 'commitment')} have no recorded cash flow, so their unfunded is not known and they are left out.`,
-    );
-  }
+  const leftOut = (n: number, what: string): void => {
+    if (n > 0)
+      out.push(
+        n === 1
+          ? `1 commitment has ${what}, so its unfunded is not known and it is left out.`
+          : `${plural(n, 'commitment')} have ${what}, so their unfunded is not known and they are left out.`,
+      );
+  };
+  leftOut(chart.omitted, 'no recorded cash flow');
+  leftOut(chart.missing, 'payments missing from the record');
   if (chart.overCalled.length > 0) {
     const names = chart.overCalled.join(', ');
     out.push(

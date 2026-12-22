@@ -78,8 +78,16 @@ export const ADMIN_TABS = [
   { to: '/data/intake', label: 'Intake' },
 ];
 
+/** The team's own files and records (decision 0041): first in the Data group, and not in the demo. */
+export const BOOK_LINKS: { label: string; to: string }[] = [
+  { label: 'Add files', to: '/data/add' },
+  { label: 'Records', to: '/data/records' },
+];
+
 /** The Data group of the main navigation (docs/03 section 4, docs/04 M2); icons live in AppShell. */
 export const DATA_LINKS: { label: string; to: string }[] = [
+  // What the record still lacks, right after the files and the records that close it.
+  { label: 'What is missing', to: '/data/missing' },
   { label: 'Data health', to: '/data/health' },
   { label: 'Data dictionary', to: '/data/dictionary' },
   { label: 'Taxonomy', to: '/data/taxonomy' },
@@ -88,6 +96,25 @@ export const DATA_LINKS: { label: string; to: string }[] = [
   { label: 'Look-through', to: '/data/lookthrough' },
   { label: 'Exceptions', to: '/data/exceptions' },
 ];
+
+/**
+ * Pages whose work needs something the private portal does not have (decision 0041, D6 and D11):
+ * bank details, a connected system or drop folder, a model that reads reports, switches for any
+ * of them, or loans of our own. Files come in through Add files there, and its people have seats,
+ * not roles.
+ */
+export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
+  '/capital-activity/wires',
+  '/capital-activity/tickets',
+  '/documents/extraction',
+  '/analytics/credit',
+  '/data/intake',
+  '/data/weekly',
+  '/data/lookthrough',
+  '/admin/flags',
+  '/admin/access',
+  '/admin/health',
+]);
 
 /** Deal workspace tabs (docs/06 section 2). The Overview tab is the one-pager. */
 export const DEAL_TABS = [

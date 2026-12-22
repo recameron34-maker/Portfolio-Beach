@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fileBase64 } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -105,14 +106,10 @@ export function bookUploadBody(maxBase64Chars?: number): z.ZodObject<{
   contentBase64: z.ZodString;
   choices: z.ZodOptional<typeof bookChoices>;
 }> {
-  const content = z
-    .string()
-    .min(1)
-    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'The file did not arrive whole');
   return z
     .object({
       fileName: words(200),
-      contentBase64: maxBase64Chars === undefined ? content : content.max(maxBase64Chars),
+      contentBase64: fileBase64(maxBase64Chars),
       choices: bookChoices.optional(),
     })
     .strict();
@@ -154,6 +151,8 @@ export const bookChange = z.object({
   field: z.string(),
   before: z.string().nullable(),
   after: z.string().nullable(),
+  /** It follows from the rest, such as the day a position began when an earlier flow comes in. */
+  derived: z.literal(true).optional(),
 });
 export type BookChange = z.infer<typeof bookChange>;
 
@@ -168,6 +167,8 @@ export const bookRow = z.object({
   /** The row as the spreadsheet counts rows; 1 for a form. */
   row: z.number().int().min(1),
   kind: bookKind,
+  /** The record it is about: the one on file, or the one it opened once it is approved. */
+  recordId: uuid.nullable().optional(),
   /** One line that names it: "Example Co in Vehicle A". */
   title: z.string(),
   values: bookValues,
@@ -259,6 +260,8 @@ export const bookFile = z.object({
   counts: bookCounts,
   findings: z.array(bookFinding),
   duplicate: z.boolean(),
+  /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
+  documentId: uuid.optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 
@@ -280,6 +283,11 @@ export const bookEntryBody = z
     /** The record being changed; left out for a new one. */
     recordId: uuid.optional(),
     values: bookValues,
+    /**
+     * What the form showed of the record in the fields it sends. When the record says something
+     * else by now, nothing is written over it: 412, and a new look is asked for.
+     */
+    shown: bookValues.optional(),
     names: z.array(bookNameChoice).max(20).optional(),
     reason: words(500).optional(),
   })
@@ -305,8 +313,20 @@ export const bookRecordList = z.object({
 });
 export type BookRecordList = z.infer<typeof bookRecordList>;
 
+/** How many records of each kind are on record, of those the person who asks may see. */
+export const bookRecordCounts = z.object({
+  kinds: z.array(z.object({ kind: bookKind, count: z.number().int().nonnegative() })),
+});
+export type BookRecordCounts = z.infer<typeof bookRecordCounts>;
+
+/**
+ * The most records of a list in one answer. A download, and the names a form suggests, need the
+ * whole list, and a page of it costs about as much as all of it: the list is worked out either way.
+ */
+export const BOOK_RECORDS_AT_ONCE = 2000;
+
 export const bookRecordQuery = z.object({
   q: z.string().trim().max(200).optional(),
   cursor: z.string().max(400).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(100),
+  limit: z.coerce.number().int().min(1).max(BOOK_RECORDS_AT_ONCE).default(100),
 });

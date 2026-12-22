@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { clearCredential, setCredential } from '../../app/session.js';
 import { mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
+import { mockBookApi } from '../../test/book-api.js';
 import { commitmentFixture, commitmentListFixture } from '../../test/fixtures-capital.js';
 import {
   creditDetailFixture,
@@ -11,6 +14,7 @@ import {
   dealDetailFixture,
   FUND_COMMITMENT_ID,
   fundDetailFixture,
+  statedFixture,
 } from '../../test/fixtures-deal.js';
 import { renderWithQuery } from '../../test/render.js';
 import { InvestmentDetailPage } from '../InvestmentDetail.js';
@@ -27,7 +31,7 @@ const EM_DASH = String.fromCharCode(0x2014);
 const COMMITMENTS = '/api/v1/commitments';
 
 /** The commitments list with the fund position's own commitment in it: 40.0 committed, 23.5 called. */
-const withFundCommitment = () => {
+const withFundCommitment = (row: Parameters<typeof commitmentFixture>[0] = {}) => {
   const list = commitmentListFixture();
   return {
     ...list,
@@ -52,6 +56,7 @@ const withFundCommitment = () => {
         nav: '22180000',
         navDate: '2025-06-30',
         markReason: null,
+        ...row,
       }),
     ],
   };
@@ -75,6 +80,18 @@ describe('deal workspace', () => {
     vi.restoreAllMocks();
   });
 
+  it('gives no investment date where the record has only the first day it knows of', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({ entryDate: '2025-06-30', entryDateKnown: false }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    expect(banner).toHaveTextContent('No investment date on record');
+    expect(banner).not.toHaveTextContent('Investment date June 2025');
+  });
+
   it('shows the banner, the shared tiles and every tab of the workspace', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
     renderWithQuery(<DealWorkspace />);
@@ -85,7 +102,7 @@ describe('deal workspace', () => {
     expect(banner).toHaveTextContent('Beach Co-Invest Fund I');
     expect(banner).toHaveTextContent('Co invest equity');
     expect(banner).toHaveTextContent('Investment date November 2018');
-    expect(banner).toHaveTextContent('As of Jun 30, 2025');
+    expect(banner).toHaveTextContent('Last valued Jun 30, 2025');
     expect(within(banner).getByText('Active')).toBeInTheDocument();
     // The trail: the portfolio, then the position's vehicle.
     const trail = within(banner).getByRole('navigation', { name: 'Breadcrumb' });
@@ -112,7 +129,10 @@ describe('deal workspace', () => {
       '$27.4MLocked Jun 30, 2025',
     );
     expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('4.29x');
-    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent('25.0%');
+    // The IRR runs over the cash up to the value's own date, and the tile says which.
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      '25.0%Position cash flows to Jun 30, 2025, XIRR',
+    );
     expect(within(tiles).queryByRole('group', { name: 'Par' })).not.toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: 'Deal workspace' });
@@ -168,7 +188,7 @@ describe('deal workspace', () => {
       within(banner).getByRole('heading', { level: 1, name: 'Samphire Direct Lending Fund II' }),
     ).toBeInTheDocument();
     expect(banner).toHaveTextContent('INV-0021');
-    expect(banner).toHaveTextContent('As of Jun 30, 2025');
+    expect(banner).toHaveTextContent('Last valued Jun 30, 2025');
     const tiles = screen.getByTestId('deal-tiles');
     const names = within(tiles)
       .getAllByRole('group')
@@ -310,9 +330,245 @@ describe('deal workspace', () => {
     const tiles = await screen.findByTestId('deal-tiles');
     const irr = within(tiles).getByRole('group', { name: 'Gross IRR' });
     expect(irr).toHaveTextContent('NM');
-    expect(irr).toHaveTextContent('Not meaningful: held for less than the minimum period');
+    expect(irr).toHaveTextContent(
+      'Not meaningful: the cash flows cover less than the minimum period',
+    );
     expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
       '-No Locked valuation',
+    );
+  });
+
+  it('says that nothing is on record of a position, and names no day it has none of', async () => {
+    const nothing = {
+      isActive: false,
+      exitDate: '2024-09-30',
+      entryDateKnown: false,
+      invested: null,
+      distributions: null,
+      nav: '0',
+      navDate: null,
+      reported: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'insufficient_flows' as const,
+      latestPeriodEnd: null,
+      cashFlows: [],
+      valuations: [],
+    };
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture(nothing)) });
+    const { unmount } = renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    for (const name of ['Invested capital', 'Gross MOIC'])
+      expect(within(tiles).getByRole('group', { name })).toHaveTextContent(
+        `${name}-No payment on record`,
+      );
+    expect(screen.getByTestId('detail-banner')).toHaveTextContent(/No investment date on record$/);
+    unmount();
+    // A loan's tile says what it counts only where it counts something.
+    mockApi({ [DEAL_PATHS.detail]: ok(creditDetailFixture(nothing)) });
+    renderWithQuery(<DealWorkspace />);
+    expect(
+      within(await screen.findByTestId('deal-tiles')).getByRole('group', { name: 'Funded' }),
+    ).toHaveTextContent('Funded-No payment on record');
+  });
+
+  it('says what was Locked and what moved since, when cash came after the last valuation', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          nav: '25136145.89',
+          navDate: '2025-03-31',
+          reported: {
+            amount: '26886145.89',
+            date: '2025-03-31',
+            countedFrom: '2025-03-31',
+            paidInSince: '1250000',
+            receivedSince: '3000000',
+            usedUp: false,
+          },
+        }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
+      '$25.1M$26.9M Locked Mar 31, 2025, plus $1.3M paid in and less $3.0M received since',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Position cash flows to Mar 31, 2025, XIRR',
+    );
+    expect(screen.getByTestId('detail-banner')).toHaveTextContent('Last valued Mar 31, 2025');
+  });
+
+  it('says why a value is zero when more came back than it held', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          nav: '0',
+          navDate: '2025-03-31',
+          reported: {
+            amount: '26886145.89',
+            date: '2025-03-31',
+            countedFrom: '2025-03-31',
+            paidInSince: '0',
+            receivedSince: '30000000',
+            usedUp: true,
+          },
+        }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
+      '$0.0MNo value left: $30.0M received since the $26.9M Locked Mar 31, 2025',
+    );
+    // Nothing is held against the flows any more: every one of them counts.
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Position cash flows, XIRR',
+    );
+  });
+
+  it('says where what was paid in comes from when it is known only as a total', async () => {
+    const totals = {
+      payments: 'stated' as const,
+      stated: {
+        asOf: '2025-03-31',
+        source: 'schedule' as const,
+        paidIn: '8000000',
+        distributions: '0',
+      },
+      invested: '8000000',
+      distributions: '0',
+      nav: '9100000',
+      grossMoic: '1.1375',
+      grossIrr: null,
+      irrFlag: 'undated_flows' as const,
+    };
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture(totals)) });
+    const { unmount } = renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Invested capital' })).toHaveTextContent(
+      'Invested capital$8.0MStated for Mar 31, 2025',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('1.14x');
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Gross IRR-Not calculable: payments are known only as totals, without their dates',
+    );
+    unmount();
+    // A call recorded after the statement is added to what it said.
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ ...totals, invested: '8500000' })) });
+    renderWithQuery(<DealWorkspace />);
+    expect(
+      within(await screen.findByTestId('deal-tiles')).getByRole('group', {
+        name: 'Invested capital',
+      }),
+    ).toHaveTextContent('$8.5MStated for Mar 31, 2025, with the payments since');
+  });
+
+  it('says that payments are missing in place of what was invested, its MOIC and its IRR', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          payments: 'missing',
+          stated: null,
+          invested: null,
+          distributions: null,
+          grossMoic: null,
+          grossIrr: null,
+          irrFlag: 'payments_missing',
+        }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    for (const name of ['Invested capital', 'Gross MOIC'])
+      expect(within(tiles).getByRole('group', { name })).toHaveTextContent(
+        `${name}-Payments missing from the record`,
+      );
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: payments are missing from the record',
+    );
+    // The value stands on its own: it does not need the payments.
+    expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent('$27.4M');
+  });
+
+  it('says the same of what was called from a fund commitment', async () => {
+    const answers = (
+      row: Parameters<typeof commitmentFixture>[0],
+      detail: Parameters<typeof fundDetailFixture>[0] = {},
+    ) => ({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture(detail)),
+      [COMMITMENTS]: ok(withFundCommitment(row)),
+    });
+    mockApi(
+      answers({
+        payments: 'stated',
+        stated: {
+          asOf: '2025-06-30',
+          source: 'capital_account',
+          paidIn: '23500000',
+          distributions: '3315000',
+        },
+      }),
+    );
+    const { unmount } = renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Called' })).toHaveTextContent(
+      'Called$23.5MStated for Jun 30, 2025',
+    );
+    unmount();
+    mockApi(
+      answers({
+        payments: 'missing',
+        called: null,
+        distributed: null,
+        recallable: null,
+        unfunded: null,
+      }),
+    );
+    renderWithQuery(<DealWorkspace />);
+    const missing = await screen.findByTestId('deal-tiles');
+    for (const name of ['Called', 'Unfunded'])
+      expect(within(missing).getByRole('group', { name })).toHaveTextContent(
+        `${name}-Payments missing from the record`,
+      );
+    cleanup();
+    // What may still be called stands all the same where a statement states it, and says so: the
+    // latest one that gives it, not a later one that does not (docs/08 rule 18.7).
+    const statements = [
+      statedFixture({ asOf: '2025-06-30' }),
+      statedFixture({ asOf: '2025-03-31', stated: { unfunded: '9700000' } }),
+    ];
+    const some = {
+      payments: 'missing',
+      called: null,
+      distributed: null,
+      recallable: null,
+    } as const;
+    const from = 'From the latest statement that gives it, Mar 31, 2025';
+    for (const [unfunded, words] of [
+      ['9700000', `$9.7M${from}. Payments missing from the record`],
+      ['8200000', `$8.2M${from}, with the payments since. Payments missing from the record`],
+    ] as const) {
+      mockApi(answers({ ...some, unfunded }, { statements }));
+      const { unmount: leave } = renderWithQuery(<DealWorkspace />);
+      const tile = within(await screen.findByTestId('deal-tiles')).getByRole('group', {
+        name: 'Unfunded',
+      });
+      expect(tile).toHaveTextContent(words);
+      leave();
+    }
+  });
+
+  it('gives no date to a fund commitment nobody dated', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [COMMITMENTS]: ok(withFundCommitment({ commitmentDateKnown: false })),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Committed' })).toHaveTextContent(
+      'Committed$40.0MNo commitment date on record',
     );
   });
 
@@ -327,6 +583,52 @@ describe('deal workspace', () => {
     expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
       '$0.0MRealized Dec 31, 2024',
     );
+    // It was never valued since: its banner dates the company figures, and every flow counts.
+    expect(screen.getByTestId('detail-banner')).toHaveTextContent('As of Jun 30, 2025');
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Position cash flows, XIRR',
+    );
+  });
+
+  it('lets those who keep the records add a figure from its header, and says under it what came of it', async () => {
+    setCredential('ops.one');
+    mockBookApi({ others: { [DEAL_PATHS.detail]: dealDetailFixture() } });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    await userEvent.click(await within(banner).findByRole('button', { name: 'Add value' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Meridian Data Partners in Beach Co-Invest Fund I');
+    for (const [label, value] of [
+      [/^As of/, '2026-12-31'],
+      [/^Value/, '28,000,000'],
+    ] as const)
+      fireEvent.change(within(dialog).getByLabelText(label, { selector: 'input' }), {
+        target: { value },
+      });
+    const reads = (): number => requested().filter((path) => path === DEAL_PATHS.detail).length;
+    const before = reads();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add value' }));
+    const status = screen.getByTestId('record-status');
+    await waitFor(() => expect(status).toHaveTextContent(/^Value added: /));
+    // Between the header and the tiles, so it is read where the button was pressed.
+    expect(banner.compareDocumentPosition(status)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(status.compareDocumentPosition(screen.getByTestId('deal-tiles'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    // The figures of the page are asked for again.
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    clearCredential();
+  });
+
+  it('offers nothing in its header to a role that keeps no records', async () => {
+    setCredential('viewer.one');
+    mockBookApi({ roles: ['viewer'], others: { [DEAL_PATHS.detail]: dealDetailFixture() } });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    await waitFor(() => expect(requested()).toContain('/api/v1/auth/me'));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(within(banner).queryByRole('button')).toBeNull();
+    clearCredential();
   });
 
   it.each([404, 403] as const)(
@@ -413,6 +715,15 @@ describe('overview tab (the one-pager body)', () => {
     expect(screen.queryByTestId('deal-tiles')).not.toBeInTheDocument();
   });
 
+  it('says that no valuation and no cash flow is on record, never a table with nothing in it', async () => {
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ valuations: [], cashFlows: [] })) });
+    renderWithQuery(<InvestmentDetailPage />);
+    expect(await screen.findByText('No cash flows on record')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Cash flows' })).not.toBeInTheDocument();
+    expect(screen.getByText('No valuation on record')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Valuations' })).not.toBeInTheDocument();
+  });
+
   it('shows a fund position with its fund, manager and strategy, and no company or loan section', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(fundDetailFixture()) });
     renderWithQuery(<InvestmentDetailPage />);
@@ -445,6 +756,30 @@ describe('overview tab (the one-pager body)', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('sets what a source states beside our record, between the company and the valuations', async () => {
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ statements: [statedFixture()] })) });
+    const { unmount } = renderWithQuery(<InvestmentDetailPage />);
+    const card = await screen.findByTestId('as-stated');
+    expect(within(card).getByRole('table')).toHaveAccessibleName(
+      'Stated for Mar 31, 2025, holdings schedule',
+    );
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual([
+      'Deal details',
+      'Financial performance',
+      expect.stringMatching(/^As stated/),
+      'Valuations',
+      'Cash flows',
+    ]);
+    unmount();
+    // Nobody stated anything of it: no card, and nothing said about that.
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    renderWithQuery(<InvestmentDetailPage />);
+    await screen.findByRole('table', { name: 'Valuations' });
+    expect(screen.queryByTestId('as-stated')).not.toBeInTheDocument();
+  });
+
   it('keeps the company rows and the financial performance of an equity position', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
     renderWithQuery(<InvestmentDetailPage />);
@@ -456,6 +791,30 @@ describe('overview tab (the one-pager body)', () => {
     ).toEqual(['Sponsor', 'Sponsor fund', 'Sector', 'Geography', 'Investment number']);
     expect(screen.getByRole('table', { name: 'Financial performance' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
+  });
+
+  it('says why growth is not calculable when the quarter a year earlier is not on record', async () => {
+    const { operating } = dealDetailFixture();
+    if (operating === null) throw new Error('the fixture has figures');
+    const why =
+      'Year on year growth is not calculable: the same quarter a year earlier is not on record.';
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          operating: { ...operating, revenueYoy: null, ebitdaYoy: null, priorYear: null },
+        }),
+      ),
+    });
+    renderWithQuery(<InvestmentDetailPage />);
+    const financials = await screen.findByRole('table', { name: 'Financial performance' });
+    expect(financials).toHaveTextContent('Prior year (not on record)');
+    expect(screen.getByText(why)).toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    renderWithQuery(<InvestmentDetailPage />);
+    await screen.findByRole('table', { name: 'Financial performance' });
+    expect(screen.queryByText(why)).not.toBeInTheDocument();
   });
 
   it('shows the credit terms in place of financial performance for a credit position', async () => {

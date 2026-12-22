@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { missingData } from '@pb/contracts';
 import type {
   CapitalNoticePage,
   InvestmentPerformance,
+  MissingData,
   QuarterRow,
+  UnderwritingCaseVersion,
   ValuationPage,
 } from '@pb/contracts';
+import { caseFixture } from '../pages/deal/underwriting.fixtures.js';
+import { LACKING, missingFixture } from '../test/fixtures-missing.js';
 import { Recordings } from './fixtures.js';
 import { recordedNoticeDetail } from './routes/register.js';
 import {
@@ -15,6 +20,7 @@ import {
   overlayInvestmentDetail,
   overlayInvestmentPerformance,
   overlayLatestQuarter,
+  overlayMissing,
   overlayRecordedBody,
   overlayValuationPage,
   withPriorMark,
@@ -260,6 +266,7 @@ describe('capital notice overlays', () => {
     changed: true,
     flags: null,
     cashFlows: [],
+    payment: null,
     fundedBy: null,
   };
   const notices: CapitalNoticePage = {
@@ -267,20 +274,32 @@ describe('capital notice overlays', () => {
     nextCursor: null,
     asOf: AS_OF,
     attention: [extracted],
+    toConfirm: [],
+    otherAmounts: [],
     alertDaysBeforeDue: 3,
   };
 
   it('replaces by id in the items and the attention list', () => {
-    const out = overlayCapitalNoticePage(notices, [reviewed], {});
+    const none = () => ({ payments: [], otherAmounts: [] });
+    const out = overlayCapitalNoticePage(notices, [reviewed], {}, none);
     expect(out.items[0]?.state).toBe('Reviewed');
     expect(out.attention[0]?.state).toBe('Reviewed');
     expect(out.items[1]).toBe(reconciled);
     // A list filtered to Extracted loses the notice once it moves on; attention keeps it.
     const onlyExtracted = { ...notices, items: [extracted] };
-    const filtered = overlayCapitalNoticePage(onlyExtracted, [reviewed], { state: 'Extracted' });
+    const filtered = overlayCapitalNoticePage(
+      onlyExtracted,
+      [reviewed],
+      { state: 'Extracted' },
+      none,
+    );
     expect(filtered.items).toEqual([]);
     expect(filtered.attention[0]?.state).toBe('Reviewed');
-    expect(overlayCapitalNoticePage(notices, [{ ...reviewed, changed: false }], {})).toBe(notices);
+    expect(overlayCapitalNoticePage(notices, [{ ...reviewed, changed: false }], {}, none)).toBe(
+      notices,
+    );
+    // A step on a notice this reader cannot open changes nothing they see.
+    expect(overlayCapitalNoticePage(notices, [reviewed], {}, () => null)).toBe(notices);
   });
 
   it('lays the session controls over a changed detail: the state, the hold from the register, the ticket, the alerts', () => {
@@ -333,7 +352,7 @@ describe('flag overlay and the recorded-body dispatcher', () => {
       orphanInvestments: 0,
       openExceptions: 2,
       staleInvestments: 0,
-      staleAfterDays: 75,
+      financialsDue: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
       vehiclesWithOwnershipGap: [],
       latestValuationQuarter: '2025-06-30',
       lockedValuationsLatestQuarter: 1,
@@ -384,7 +403,7 @@ describe('flag overlay and the recorded-body dispatcher', () => {
       orphanInvestments: 0,
       openExceptions: 0,
       staleInvestments: 0,
-      staleAfterDays: 75,
+      financialsDue: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
       vehiclesWithOwnershipGap: [],
       latestValuationQuarter: '2025-06-30',
       lockedValuationsLatestQuarter: 1,
@@ -436,13 +455,65 @@ describe('flag overlay and the recorded-body dispatcher', () => {
     expect(read().openExceptions).toBe(0);
   });
 
+  it('takes a base case confirmed this session out of what is missing, and says when a draft waits', () => {
+    const data = missingFixture(['base_case', 'value']);
+    const { alder, cedar } = LACKING;
+    const version = (
+      investmentId: string,
+      state: UnderwritingCaseVersion['state'],
+    ): UnderwritingCaseVersion =>
+      caseFixture({ id: `${investmentId}-${state}`, investmentId, state });
+    // One position has a draft that waits and the other nothing, as recorded: to the letter.
+    expect(overlayMissing(data, [version(alder, 'Draft'), version(cedar, 'Withdrawn')])).toBe(data);
+    const gapOf = (answer: MissingData): (string | null)[][] =>
+      answer.gaps
+        .filter(({ need }) => need === 'base_case')
+        .flatMap(({ items }) => items.map(({ investmentId, why }) => [investmentId, why]));
+    expect(gapOf(data)).toEqual([
+      [alder, 'A draft of it waits for a second person to confirm it.'],
+      [cedar, null],
+    ]);
+    expect(
+      gapOf(overlayMissing(data, [version(alder, 'Draft'), version(cedar, 'Draft')])).map(
+        ([, why]) => why,
+      ),
+    ).toEqual([
+      'A draft of it waits for a second person to confirm it.',
+      'A draft of it waits for a second person to confirm it.',
+    ]);
+
+    const recordings = new Recordings(new FixtureBuilder([USERS.viewer]).build());
+    const state = createPreviewState();
+    const url = new URL('http://x.invalid/api/v1/data/missing');
+    const text = JSON.stringify(data);
+    const read = (): MissingData =>
+      missingData.parse(
+        JSON.parse(overlayRecordedBody(url, text, { credential: 'viewer.one', recordings, state })),
+      );
+    expect(read()).toEqual(data);
+    const lineOf = (answer: MissingData): MissingData['lines'][number] | undefined =>
+      answer.lines.find(({ need }) => need === 'base_case');
+    expect(lineOf(read())).toMatchObject({ has: 10, of: 12 });
+    state.underwritingCases = new Map(
+      [version(alder, 'Draft'), version(cedar, 'Confirmed')].map((one) => [one.id, one]),
+    );
+    expect(gapOf(read()).map(([id]) => id)).toEqual([alder]);
+    expect(lineOf(read())).toMatchObject({ has: 11, of: 12 });
+    // The last one confirmed: the gap is gone, and what else is missing stands.
+    state.underwritingCases = new Map(
+      [version(alder, 'Confirmed'), version(cedar, 'Confirmed')].map((one) => [one.id, one]),
+    );
+    expect(read().gaps.map(({ need }) => need)).toEqual(['value']);
+    expect(lineOf(read())).toMatchObject({ has: 12, of: 12 });
+  });
+
   it('keeps the recorded count when the one recorded page cannot hold the whole latest quarter', () => {
     const health = {
       asOf: AS_OF,
       orphanInvestments: 0,
       openExceptions: 0,
       staleInvestments: 0,
-      staleAfterDays: 75,
+      financialsDue: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
       vehiclesWithOwnershipGap: [],
       latestValuationQuarter: '2025-06-30',
       lockedValuationsLatestQuarter: 40,

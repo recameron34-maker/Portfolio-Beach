@@ -11,14 +11,14 @@ import type {
   CapitalNoticeState,
   TradeTicketPage,
   TradeTicketRow,
-  TradeTicketState,
   capitalNoticeListQuery,
   tradeTicketListQuery,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { attempt, capitalNoticeMachine } from '@pb/workflows';
+import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, isSettled } from '@pb/workflows';
 import type { z } from 'zod';
+import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { fmtDate } from '../common/dates.js';
 import { configInteger, configIntegerList, configStringList } from '../common/definitions.js';
@@ -45,7 +45,27 @@ import {
   recentVerifiedChange,
 } from './register.js';
 import type { RegisterView } from './register.js';
-import { TICKET_ORDER, buildTicketRows } from './tickets.js';
+import {
+  followChange,
+  linkPayments,
+  namedPayment,
+  noticesWithPayments,
+  paymentsOnRecord,
+  placeOf,
+  recordAt,
+  settlementRuleOf,
+  unlinkPayments,
+  withdrawDraft,
+} from './settlement.js';
+import {
+  TICKET_ORDER,
+  buildTicketRows,
+  conflict,
+  lockTicket,
+  ticketImage,
+  writeTicket,
+} from './tickets.js';
+import type { LockedTicket } from './tickets.js';
 
 /*
  * Capital activity (docs/04 M16, docs/18 section 3, SEC-12, decision 0013): the notice register
@@ -74,6 +94,11 @@ import { TICKET_ORDER, buildTicketRows } from './tickets.js';
  * amount, and when that differs from the notice amount the audit event names both and the detail
  * says so in its notes.
  *
+ * A notice whose payment was made elsewhere is settled by the cash flow on record that answers it,
+ * and no money is released by that (settlement.ts, decision 0041 D14): the system does it after an
+ * approval of the book, and here a person names the payment or says that it is not the one. Either
+ * way the notices beside it are looked at again, as a step of the system after the person's.
+ *
  * Writes to the notice by an actor whose role the notice's write policy does not admit (an
  * approver approving a ticket) run as the system actor inside the same transaction (systemStep),
  * after the machine authorized the command for that role. Bank details never pass through here:
@@ -94,6 +119,8 @@ interface Definitions {
     wireChangeHoldDays?: unknown;
     urgencyPhrases?: unknown;
     dueSoonBusinessDays?: unknown;
+    settlementDaysAfterDue?: unknown;
+    settlementClearDays?: unknown;
   };
   [key: string]: unknown;
 }
@@ -117,21 +144,6 @@ const CURSOR =
 const TICKET_CURSOR =
   /^(\d{4}-\d{2}-\d{2})\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
-/**
- * The cash flow a notice type reconciles into (docs/03, docs/08 section 2), signed from the
- * investor's side: money out is negative. An equalization notice credits the equalizing LPs,
- * booked as a recallable distribution as the synthetic sequence shapes it (docs/14); the call to
- * the new LP it follows is a capital call notice of its own.
- */
-const FLOW_OF_NOTICE: Record<string, { flowType: string; sign: 1 | -1 }> = {
-  'notice_type.capital_call': { flowType: 'flow_type.contribution', sign: -1 },
-  'notice_type.distribution': { flowType: 'flow_type.distribution', sign: 1 },
-  'notice_type.equalization': { flowType: 'flow_type.recallable', sign: 1 },
-  'notice_type.interest_payment': { flowType: 'flow_type.interest', sign: 1 },
-  'notice_type.principal_repayment': { flowType: 'flow_type.principal', sign: 1 },
-  'notice_type.fee_notice': { flowType: 'flow_type.fee', sign: -1 },
-};
-
 /** The notice as locked for a command. */
 interface LockedNotice {
   id: string;
@@ -141,6 +153,7 @@ interface LockedNotice {
   commitmentId: string | null;
   amount: string;
   currency: string;
+  issueDate: string;
   dueDate: string;
   sourceDocumentId: string | null;
   urgencyFlag: boolean;
@@ -148,25 +161,6 @@ interface LockedNotice {
   fundedAt: Date | null;
   rowVersion: number;
 }
-
-/** The ticket as locked with its notice; what the audit event carries before and after. */
-interface LockedTicket {
-  id: string;
-  state: TradeTicketState;
-  amount: string;
-  fundingDate: string;
-  preparedBy: string;
-  approvedBy: string | null;
-  wireInstructionId: string | null;
-  rowVersion: number;
-}
-
-const conflict = (what: string): ProblemError =>
-  new ProblemError(
-    409,
-    'conflict',
-    `${what}: another command changed the record first; open it again`,
-  );
 
 @Injectable()
 export class CapitalService {
@@ -178,8 +172,8 @@ export class CapitalService {
 
   /**
    * The capital notice register (M16), latest due date first, with the attention list: every
-   * visible notice that is not Reconciled or falls due within the alert window after the as-of
-   * date (the largest of capitalActivity.alertDaysBeforeDue), whatever the page and filters.
+   * visible notice that is still to be paid or finished (not Reconciled), whatever the page and
+   * the filters; and which of them all wait for a person to say that a payment on record is theirs.
    * Walls and client entitlements apply through row-level security (SEC-5.1, SEC-5.2, SEC-5.3).
    */
   async list(
@@ -218,15 +212,9 @@ export class CapitalService {
         limit: opts.limit + 1,
       });
       const page = rows.slice(0, opts.limit);
-      const attention = await buildNoticeRows(
-        tx,
-        opts.asOf,
-        or(
-          ne(notice.state, 'Reconciled'),
-          and(gte(notice.dueDate, opts.asOf), lte(notice.dueDate, addDays(opts.asOf, alertDays))),
-        ),
-        { orderBy: DUE_ORDER },
-      );
+      const attention = await buildNoticeRows(tx, opts.asOf, ne(notice.state, 'Reconciled'), {
+        orderBy: DUE_ORDER,
+      });
       const last = page[page.length - 1];
       return {
         items: page,
@@ -236,6 +224,10 @@ export class CapitalService {
             : null,
         asOf: opts.asOf,
         attention,
+        ...(await noticesWithPayments(tx, settlementRuleOf(this.definitions), [
+          ...page,
+          ...attention,
+        ])),
         alertDaysBeforeDue: alertDays,
       };
     });
@@ -263,8 +255,8 @@ export class CapitalService {
 
   /**
    * A command on a notice (docs/18 section 3): review, draftTicket, approveTicket, wireChanged,
-   * confirmFunding, reconcile by a person; extract by the system actor. Answers the notice as it
-   * now stands, judged on today's date.
+   * confirmFunding, reconcile, settle and reopen by a person; extract by the system actor. Answers
+   * the notice as it now stands, judged on today's date.
    */
   async command(
     principal: Principal,
@@ -298,6 +290,9 @@ export class CapitalService {
     const today = this.adapters.clock.today();
     const now = new Date(this.adapters.clock.now());
     const holdDays = this.holdDays();
+    const onPayment = body.command === 'settle' || body.command === 'reopen';
+    // One payment answers one notice: whoever says which takes turns with the book.
+    if (onPayment) await lockBook(tx);
     // Visibility is the caller's own (404 past a wall); the lock is taken as the system step for
     // an actor the notice's write policy does not admit, since a row lock under row-level
     // security also passes the UPDATE policy, and an approver's approveTicket would otherwise
@@ -315,6 +310,7 @@ export class CapitalService {
           commitmentId: notice.commitmentId,
           amount: notice.amount,
           currency: notice.currency,
+          issueDate: notice.issueDate,
           dueDate: notice.dueDate,
           sourceDocumentId: notice.sourceDocumentId,
           urgencyFlag: notice.urgencyFlag,
@@ -334,7 +330,7 @@ export class CapitalService {
     const register =
       (await systemStep(tx, principal, () => loadRegisters(tx, [keys]))).get(keyOf(keys)) ??
       EMPTY_REGISTER;
-    const ticketBefore = await this.lockTicket(tx, id);
+    const ticketBefore = await lockTicket(tx, id);
     const documentIndexed =
       locked.sourceDocumentId !== null &&
       (
@@ -343,6 +339,13 @@ export class CapitalService {
           .from(schema.document)
           .where(eq(schema.document.id, locked.sourceDocumentId))
       ).length > 0;
+    const payment =
+      body.command === 'settle'
+        ? await namedPayment(tx, { ...locked, state: from }, body.cashFlowIds)
+        : null;
+    // Where the rule looks again once the person has said which payment it was, or that it was not.
+    const beside = onPayment ? [placeOf(locked)] : [];
+    const before = await recordAt(tx, beside);
     const live = ticketBefore !== null && ticketBefore.state !== 'Withdrawn';
     const recent = recentVerifiedChange(register, today, holdDays);
     const record = {
@@ -357,6 +360,8 @@ export class CapitalService {
       wireProposedByWithinHold: recent?.proposedBy.id ?? null,
       wireVerifiedByWithinHold: recent?.callback?.by.id ?? null,
       ticketApproved: live && ticketBefore.state === 'Approved',
+      paymentOnRecord: payment !== null,
+      fundedHere: locked.fundedAt !== null || ticketBefore?.state === 'Funded',
     };
     const result = attempt(capitalNoticeMachine, from, body.command, {
       actorId: principal.userId,
@@ -403,16 +408,16 @@ export class CapitalService {
             .values({ capitalNoticeId: id, ...values })
             .returning();
           if (inserted === undefined) throw conflict('trade_ticket');
-          ticketAfter = await this.lockTicket(tx, id);
+          ticketAfter = await lockTicket(tx, id);
         } else {
           // A notice already carrying a ticket is re-drafted, never given a second one.
-          ticketAfter = await this.writeTicket(tx, ticketBefore, values);
+          ticketAfter = await writeTicket(tx, ticketBefore, values);
         }
         break;
       }
       case 'approveTicket': {
         if (ticketBefore === null || register.active === null) throw conflict('trade_ticket');
-        ticketAfter = await this.writeTicket(tx, ticketBefore, {
+        ticketAfter = await writeTicket(tx, ticketBefore, {
           approvedBy: principal.userId,
           approvedAt: now,
           wireInstructionId: register.active.id,
@@ -422,7 +427,7 @@ export class CapitalService {
       }
       case 'wireChanged': {
         if (ticketBefore !== null)
-          ticketAfter = await this.writeTicket(tx, ticketBefore, {
+          ticketAfter = await writeTicket(tx, ticketBefore, {
             approvedBy: null,
             approvedAt: null,
             wireInstructionId: null,
@@ -434,7 +439,7 @@ export class CapitalService {
       }
       case 'confirmFunding': {
         if (ticketBefore === null) throw conflict('trade_ticket');
-        ticketAfter = await this.writeTicket(tx, ticketBefore, { state: 'Funded' });
+        ticketAfter = await writeTicket(tx, ticketBefore, { state: 'Funded' });
         patch.fundedAt = now;
         patch.fundedBy = principal.userId;
         details.funded = { at: now.toISOString(), by: principal.userId };
@@ -449,6 +454,19 @@ export class CapitalService {
           now,
           body.reason,
         );
+        break;
+      }
+      case 'settle': {
+        if (payment === null) throw conflict('cash_flow');
+        await linkPayments(tx, [{ noticeId: id, payment }]);
+        ticketAfter = await withdrawDraft(tx, ticketBefore);
+        patch.fundedBy = principal.userId;
+        details.payment = payment;
+        break;
+      }
+      case 'reopen': {
+        details.payment = { cashFlows: (await unlinkPayments(tx, [id])).get(id) ?? [] };
+        patch.fundedBy = principal.userId;
         break;
       }
     }
@@ -466,10 +484,7 @@ export class CapitalService {
     if (isWriter) await write();
     else await systemStep(tx, principal, write);
 
-    details.ticket = {
-      before: ticketBefore === null ? null : this.ticketImage(ticketBefore),
-      after: ticketAfter === null ? null : this.ticketImage(ticketAfter),
-    };
+    details.ticket = { before: ticketImage(ticketBefore), after: ticketImage(ticketAfter) };
     await audit({
       action: `capital_notice.${body.command}`,
       entity: ENTITY,
@@ -477,6 +492,19 @@ export class CapitalService {
       ...(body.reason !== undefined ? { reason: body.reason } : {}),
       details,
     });
+    // The notices beside it are the system's step, after the person's and with the roles that let
+    // them give it: one of them may be the only one a payment can be for now, or not any more.
+    const after = { command: `capital_notice.${body.command}`, id };
+    for (const step of await followChange(tx, settlementRuleOf(this.definitions), beside, before)) {
+      const { action, noticeId, reason } = step;
+      await audit({
+        action,
+        entity: ENTITY,
+        entityId: noticeId,
+        ...(reason !== undefined ? { reason } : {}),
+        details: { ...step.details, after },
+      });
+    }
     return { from, to: result.to };
   }
 
@@ -528,8 +556,9 @@ export class CapitalService {
   }
 
   /**
-   * The detail as the contract shapes it, built inside a transaction: the row, its cash flows,
-   * the hold from the register, the notes, the ticket, the active instruction and the alerts.
+   * The detail as the contract shapes it, built inside a transaction: the row, its cash flows, the
+   * payments that could answer it while it waits for one, the hold from the register, the notes,
+   * the ticket, the active instruction and the alerts.
    * Null when the notice is not visible (or issued after the as-of date).
    */
   private async controlDetail(
@@ -550,26 +579,30 @@ export class CapitalService {
       .select({
         urgencyFlag: notice.urgencyFlag,
         wireChangeFlag: notice.wireChangeFlag,
-        commitmentId: notice.commitmentId,
+        clientName: schema.client.name,
+        positionId: schema.commitment.positionId,
       })
       .from(notice)
+      .leftJoin(schema.commitment, eq(schema.commitment.id, notice.commitmentId))
+      .leftJoin(schema.client, eq(schema.client.id, schema.commitment.clientId))
       .where(eq(notice.id, id));
     if (control === undefined) return null;
+    // Those dated ahead as well: one of them may be what the notice's state rests on. What is paid
+    // by the as-of date is `settledAmount`.
     const cashFlows = await tx
       .select({
+        id: flow.id,
         date: flow.flowDate,
         flowType: flow.flowType,
         amount: flow.amount,
         status: flow.status,
       })
       .from(flow)
-      .where(and(eq(flow.sourceNoticeId, row.id), lte(flow.flowDate, asOf)))
-      .orderBy(asc(flow.flowDate), asc(flow.id));
+      .where(eq(flow.sourceNoticeId, row.id))
+      .orderBy(asc(flow.flowDate), asc(flow.flowType), asc(flow.id));
+    const onRecord = await paymentsOnRecord(tx, settlementRuleOf(this.definitions), row);
 
-    const keys = await counterpartyOfNotice(tx, {
-      investmentId: row.investmentId,
-      commitmentId: control.commitmentId,
-    });
+    const keys = await counterpartyOfNotice(tx, row);
     // The masked active instruction and the hold are facts of the notice its readers see; the
     // register rows themselves stay behind the register's policy (common/system-step.ts).
     const register: RegisterView =
@@ -580,11 +613,11 @@ export class CapitalService {
     const wireChangeHold =
       changedOn === null ? null : { until: addDays(changedOn, holdDays), holdDays };
     const notes: string[] = [];
-    if (wireChangeHold !== null && changedOn !== null)
+    if (wireChangeHold !== null && changedOn !== null && !isSettled(row.state))
       notes.push(
         `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
       );
-    if (row.settledAmount === null)
+    if (!cashFlows.some(({ status }) => status === APPROVED))
       notes.push(
         cashFlows.length === 0
           ? 'No cash flow has been recorded for this notice.'
@@ -609,7 +642,10 @@ export class CapitalService {
     });
     return {
       ...row,
+      clientName: control.clientName,
+      positionId: row.investmentId ?? control.positionId,
       cashFlows,
+      ...onRecord,
       wireChangeHold,
       notes,
       ticket: ticketRow ?? null,
@@ -637,68 +673,6 @@ export class CapitalService {
         'capital_notice: the stored state is not one the workflow knows',
       );
     return parsed.data;
-  }
-
-  private async lockTicket(tx: Tx, noticeId: string): Promise<LockedTicket | null> {
-    const [row] = await tx
-      .select({
-        id: ticket.id,
-        state: ticket.state,
-        amount: ticket.amount,
-        fundingDate: ticket.fundingDate,
-        preparedBy: ticket.preparedBy,
-        approvedBy: ticket.approvedBy,
-        wireInstructionId: ticket.wireInstructionId,
-        rowVersion: ticket.rowVersion,
-      })
-      .from(ticket)
-      .where(eq(ticket.capitalNoticeId, noticeId))
-      .for('update');
-    return row ?? null;
-  }
-
-  /** The one write of a ticket, on the row as it was locked; nothing written is a conflict. */
-  private async writeTicket(
-    tx: Tx,
-    locked: LockedTicket,
-    patch: Partial<typeof ticket.$inferInsert>,
-  ): Promise<LockedTicket> {
-    const updated = await tx
-      .update(ticket)
-      .set(patch)
-      .where(
-        and(
-          eq(ticket.id, locked.id),
-          eq(ticket.state, locked.state),
-          eq(ticket.rowVersion, locked.rowVersion),
-        ),
-      )
-      .returning();
-    const row = updated[0];
-    if (row === undefined) throw conflict('trade_ticket');
-    return {
-      id: row.id,
-      state: row.state,
-      amount: row.amount,
-      fundingDate: row.fundingDate,
-      preparedBy: row.preparedBy,
-      approvedBy: row.approvedBy,
-      wireInstructionId: row.wireInstructionId,
-      rowVersion: row.rowVersion,
-    };
-  }
-
-  /** What the audit event records of a ticket: ids, the figure and the people, never bank details. */
-  private ticketImage(t: LockedTicket): Record<string, unknown> {
-    return {
-      id: t.id,
-      state: t.state,
-      amount: t.amount,
-      fundingDate: t.fundingDate,
-      preparedBy: t.preparedBy,
-      approvedBy: t.approvedBy,
-      wireInstructionId: t.wireInstructionId,
-    };
   }
 
   /**

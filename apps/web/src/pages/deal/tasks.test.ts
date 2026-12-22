@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { noticeFixture } from '../../test/fixtures.js';
 import { DEAL_IDS, valuationRowFixture } from '../../test/fixtures-deal.js';
 import { diligenceTaskFixture, OPP_ID, PIPE_ID } from '../../test/fixtures-pipeline.js';
@@ -7,6 +7,9 @@ import { changeRequestRowFixture, CR_ID, USER_ID } from '../../test/fixtures-val
 import { openItems } from './tasks.js';
 import type { OpenWorkInput } from './tasks.js';
 
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
+vi.mock('../../app/env.js', () => env);
+
 const DEAL_TEAM = { userId: USER_ID.deal, roles: ['deal_team'] } as const;
 const OPERATIONS = { userId: USER_ID.ops, roles: ['operations'] } as const;
 
@@ -14,6 +17,7 @@ const nothing: OpenWorkInput = {
   valuations: [],
   suggestions: [],
   notices: [],
+  payments: { toConfirm: [], otherAmounts: [] },
   requests: [],
   opportunityId: null,
   diligenceTasks: [],
@@ -46,6 +50,7 @@ function world(): OpenWorkInput {
       }),
       noticeFixture({ state: 'Received' }),
     ],
+    payments: { toConfirm: [], otherAmounts: [] },
     requests: [
       changeRequestRowFixture(),
       changeRequestRowFixture({ id: CR_ID.applied, state: 'Applied' }),
@@ -140,6 +145,49 @@ describe('open work on a position', () => {
     expect(reviewed).toMatchObject({ dueDate: '2025-06-28', daysToDue: -2 });
   });
 
+  it('says of an overdue notice what is on record of its payment, and who can say more', () => {
+    const itemOf = (input: Partial<OpenWorkInput>): unknown => {
+      const [item] = openItems({ ...nothing, ...input }, DEAL_TEAM);
+      return [item?.payment, item?.nextWith, item?.yours];
+    };
+    const overdue = noticeFixture({ state: 'TicketDrafted' });
+    expect(itemOf({ notices: [overdue] })).toEqual([
+      'No payment on record',
+      'Approver or operations',
+      null,
+    ]);
+    // A payment on record that may be its own is told apart by operations, before any other step.
+    const page = { toConfirm: [overdue.id], otherAmounts: [] };
+    expect(itemOf({ notices: [overdue], payments: page })).toEqual([
+      'Payment to confirm',
+      'Operations',
+      null,
+    ]);
+    // One of another amount may have nothing to do with it: the notice keeps its own next step.
+    const another = { toConfirm: [], otherAmounts: [overdue.id] };
+    expect(itemOf({ notices: [overdue], payments: another })).toEqual([
+      'Another amount on record',
+      'Approver or operations',
+      null,
+    ]);
+    expect(itemOf({ notices: [noticeFixture({ daysToDue: 4 })] })).toEqual([
+      null,
+      'Operations',
+      null,
+    ]);
+    // Money has moved, or the item is no notice at all: nothing is said of a payment.
+    expect(itemOf({ notices: [noticeFixture({ state: 'Funded' })] })).toEqual([
+      null,
+      'Operations',
+      null,
+    ]);
+    expect(itemOf({ valuations: [valuationRowFixture({ state: 'Draft' })] })).toEqual([
+      null,
+      'Operations',
+      null,
+    ]);
+  });
+
   it('carries no owner and no date for a diligence task that has neither, and none for a version', () => {
     const items = openItems(
       {
@@ -181,6 +229,27 @@ describe('open work on a position', () => {
         'open',
       ],
     ]);
+  });
+
+  describe('in the private portal', () => {
+    afterEach(() => {
+      env.privateMode = false;
+    });
+
+    it('leaves a reviewed notice with whoever puts its payment on record', () => {
+      env.privateMode = true;
+      const withWhom = (state: 'Extracted' | 'Reviewed' | 'Reconciled', toConfirm = false) => {
+        const notice = noticeFixture({ state });
+        const payments = { toConfirm: toConfirm ? [notice.id] : [], otherAmounts: [] };
+        const input = { ...nothing, notices: [notice], payments };
+        return openItems(input, DEAL_TEAM).map((i) => [i.nextWith, i.yours]);
+      };
+      expect(withWhom('Extracted')).toEqual([['Operations', null]]);
+      // No ticket is drafted there: what a reviewed notice waits for is its payment.
+      expect(withWhom('Reviewed')).toEqual([['Operations or deal team or approver', 'role']]);
+      expect(withWhom('Reviewed', true)).toEqual([['Operations', null]]);
+      expect(withWhom('Reconciled')).toEqual([]);
+    });
   });
 
   it('says where each record is opened', () => {

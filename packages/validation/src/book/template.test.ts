@@ -117,6 +117,7 @@ const FILLED: Filled = {
       total_equity: '251000000',
       currency: 'USD',
       commentary: 'Growth held',
+      is_entry_snapshot: 'true',
     },
   ],
   opportunity: [
@@ -317,7 +318,7 @@ describe('the workbook the private area gives out', WHOLE, () => {
       '2 vehicle: vehicle Sample Beach Co-Invest I B2, vehicleType vehicle_type.co_invest C2, vintage 2022 D2, currency USD E2, finalCloseDate 2023-06-30 G2',
       '3 vehicle: vehicle Sample Beach Primary Program B3, vehicleType vehicle_type.primary_program C3, vintage 2021 D3, currency USD E3, finalCloseDate none',
       '2 fund_holding: fund Example Growth Partners III B2, company Trial Oak Group C2',
-      '2 quarter: investmentNumber INV-1 B2, periodEnd 2026-09-30 C2, revenueLtm 158900000.00 D2, ebitdaLtm 33000000.00 E2, ev 363000000.00 F2, netDebt 112000000.00 G2, cash 9000000.00 H2, totalEquity 251000000.00 I2, currency USD J2, commentary Growth held L2',
+      '2 quarter: investmentNumber INV-1 B2, periodEnd 2026-09-30 C2, revenueLtm 158900000.00 D2, ebitdaLtm 33000000.00 E2, ev 363000000.00 F2, netDebt 112000000.00 G2, cash 9000000.00 H2, totalEquity 251000000.00 I2, currency USD J2, commentary Growth held L2, atEntry true M2',
       '2 deal: name Project Sample B2, company Trial Elm Foods C2, sponsor Example Growth Partners E2, fund Example Growth Partners III F2, dealType deal_type.co_invest_equity G2, sector sector.consumer H2, geography geography.north_america I2, receivedDate 2026-11-02 L2, targetCommitment 15000000.00 M2, currency USD N2, source Sponsor O2',
       '2 sponsor: sponsor Example Growth Partners B2, tier sponsor_tier.core D2, geography geography.north_america E2, description none',
       '2 fund: sponsor Example Growth Partners B2, fund Example Growth Partners III C2, vintage 2021 E2, strategy strategy.buyout F2, sizeTarget 4000000000.00 G2, sizeHardCap 5000000000.00 H2, sizeFinal 4800000000.00 I2, currency USD J2',

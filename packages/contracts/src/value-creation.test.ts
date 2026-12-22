@@ -92,6 +92,14 @@ const position = {
   notCalculable: null,
   invested: '10000000',
   nav: '22500000',
+  reported: {
+    amount: '22500000',
+    date: '2025-06-30',
+    countedFrom: '2025-06-30',
+    paidInSince: '0',
+    receivedSince: '0',
+    usedUp: false,
+  },
   distributions: '2000000',
   grossMoic: '2.45',
   grossIrr: '0.1512',
@@ -289,10 +297,26 @@ describe('value creation contracts', () => {
     expect(valueCreationPosition.safeParse({ ...position, flows: [] }).success).toBe(true);
   });
 
+  it('carries the mark behind the NAV, and a row that leaves it out is refused: its IRR would run over the cash alone', () => {
+    expect(valueCreationPosition.parse(position).reported).toEqual(position.reported);
+    expect(valueCreationPosition.safeParse({ ...position, reported: null }).success).toBe(true);
+    const { reported, ...without } = position;
+    expect(valueCreationPosition.safeParse(without).success).toBe(false);
+    for (const broken of [
+      { ...reported, amount: 22500000 },
+      { ...reported, countedFrom: 'June 30' },
+      { ...reported, usedUp: 'no' },
+      { ...reported, state: 'Locked' },
+    ])
+      expect(valueCreationPosition.safeParse({ ...position, reported: broken }).success).toBe(
+        false,
+      );
+  });
+
   it('has the shape the roll-up of the calculation library reads and answers', () => {
     const parsed = valueCreation.parse(response);
     // The contract's rows go into the library as they are, and what comes back is the contract's.
-    const rolled = valueCreationRollup(parsed.positions, parsed.cohorts, parsed.asOf);
+    const rolled = valueCreationRollup(parsed.positions, parsed.cohorts);
     const again = valueCreation.parse({ ...response, ...rolled });
     expect(again.portfolio).toEqual(rolled.portfolio);
     expect(again.cohorts).toEqual(rolled.cohorts);

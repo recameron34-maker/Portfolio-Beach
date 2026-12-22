@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   analyticsSummary,
   capitalNoticePage,
@@ -6,6 +6,7 @@ import {
   watchlist,
   weeklyReport,
 } from '@pb/contracts';
+import type { CapitalNoticeRow, InvestmentSummary } from '@pb/contracts';
 import {
   analyticsFixture,
   capitalNoticesFixture,
@@ -13,8 +14,17 @@ import {
   watchlistFixture,
   weeklyReportFixture,
 } from '../pages/assistants/test-support.js';
+import {
+  COVERAGE_LINE,
+  coverageFixture,
+  openPooledFixture,
+  openPositions,
+} from '../test/fixtures.js';
 import { answerQuestion, matchQuestion, QUESTIONS, tokenize } from './assistant.js';
 import type { AssistantInputs, QuestionId } from './assistant.js';
+
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
+vi.mock('../app/env.js', () => env);
 
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -62,6 +72,7 @@ describe('matching a typed question onto a fixed one', () => {
       ['realized multiples', 'realized'],
       ['which positions need attention', 'attention'],
       ['any covenant breaches?', 'attention'],
+      ['whose quarterly figures are late', 'attention'],
     ];
     for (const [text, id] of cases) expect(matchQuestion(text)?.question.id, text).toBe(id);
   });
@@ -91,6 +102,35 @@ describe('answers assembled from the recorded figures', () => {
     expect(a.sources.map((s) => s.to)).toEqual(['/portfolio/watchlist', '/portfolio']);
   });
 
+  it('says how many positions were checked when none is flagged, and never that none is a clean book', () => {
+    const none = (clear: number, unknown = 0) =>
+      answerQuestion('attention', {
+        ...inputs(),
+        watchlist: watchlistFixture({
+          items: [],
+          counts: { watch: 0, bad: 0, clear, unknown },
+        }),
+      });
+    expect(none(5).complete).toBe(true);
+    expect(none(5).paragraphs).toEqual([
+      'Nothing needs attention. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged. A limit is tested where the figures for it are on record.',
+    ]);
+    expect(none(0).paragraphs).toEqual(['No position you can see was held on Jun 30, 2025.']);
+    expect(none(4, 1).paragraphs).toEqual([
+      'No position is flagged. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged. One of them has no quarterly figures since entry, so what its company reports could not be checked. A limit is tested where the figures for it are on record.',
+    ]);
+  });
+
+  it('says which part of the positions without a flag could not be looked at', () => {
+    const a = answerQuestion('attention', {
+      ...inputs(),
+      watchlist: watchlistFixture({ counts: { watch: 0, bad: 1, clear: 2, unknown: 3 } }),
+    });
+    expect(a.paragraphs[0]).toBe(
+      'As of Jun 30, 2025, 1 position carries a bad flag, 0 a watch flag and 5 have none. 3 of them have no quarterly figures since entry, so what their companies report could not be checked.',
+    );
+  });
+
   it('states NAV, the quarter move and the largest movers', () => {
     const a = answerQuestion('nav', inputs());
     expect(a.paragraphs[0]).toContain(
@@ -102,6 +142,21 @@ describe('answers assembled from the recorded figures', () => {
     expect(a.paragraphs[2]).toBe(
       'The largest Locked fair value moves against the prior quarter are Harbor Analytics (12.0%) and Dune Logistics (-8.0%).',
     );
+  });
+
+  it('says why a figure of the whole book is open, and what the rest of it comes to', () => {
+    const open = openPooledFixture();
+    const nav = answerQuestion('nav', {
+      ...inputs(),
+      analytics: analyticsFixture({ active: open }),
+    });
+    expect(nav.paragraphs[0]).toContain('invested capital is -');
+    expect(nav.paragraphs[1]).toBe(COVERAGE_LINE);
+    const realized = answerQuestion('realized', {
+      ...inputs(),
+      analytics: analyticsFixture({ realized: open }),
+    });
+    expect(realized.paragraphs[1]).toBe(COVERAGE_LINE);
   });
 
   it('says the move is not calculable with fewer than two NAV points', () => {
@@ -123,7 +178,7 @@ describe('answers assembled from the recorded figures', () => {
       }),
     });
     expect(a.paragraphs[1]).toBe(
-      'The quarter-over-quarter NAV move is not calculable: a position held at Mar 31, 2025 has no Locked valuation for it yet.',
+      'The quarter-over-quarter NAV move is not calculable: a position held at Mar 31, 2025, or one with no investment date on record, has no Locked valuation for it.',
     );
   });
 
@@ -154,13 +209,15 @@ describe('answers assembled from the recorded figures', () => {
     expect(fromNotices.paragraphs[0]).toContain(
       '1 capital notice needs attention as of Jun 30, 2025',
     );
-    expect(fromNotices.paragraphs[0]).toContain('from the capital notices');
+    expect(fromNotices.paragraphs[0]).toContain(': not yet reconciled (from the capital notices).');
     expect(fromNotices.paragraphs[1]).toBe(
       'Capital call of $2.5M for Harbor Analytics, due Jul 5, 2025.',
     );
     const fallback = answerQuestion('capital', { ...inputs(), capitalNotices: null });
     expect(fallback.complete).toBe(true);
-    expect(fallback.paragraphs[0]).toContain("from the weekly report's capital activity section");
+    expect(fallback.paragraphs[0]).toContain(
+      ": not yet reconciled, or due within the alert window (from the weekly report's capital activity section).",
+    );
     const none = answerQuestion('capital', {
       ...inputs(),
       capitalNotices: null,
@@ -170,18 +227,61 @@ describe('answers assembled from the recorded figures', () => {
     expect(none.paragraphs[0]).toContain('not available');
   });
 
-  it('marks overdue notices and never adds money paid to money received', () => {
-    const a = answerQuestion('capital', {
-      ...inputs(),
-      capitalNotices: capitalNoticesFixture({
-        attention: [
-          capitalNoticesFixture().items[0]!,
-          { ...capitalNoticesFixture().items[1]!, amount: '1000000.00' },
-        ],
-      }),
+  describe('on what is overdue', () => {
+    afterEach(() => {
+      env.privateMode = false;
     });
-    expect(a.paragraphs[1]).toContain('overdue by 20 days');
-    expect(a.paragraphs.join(' ')).not.toContain('total');
+    const [soon, past] = capitalNoticesFixture().items as [CapitalNoticeRow, CapitalNoticeRow];
+    const overdue = { ...past, state: 'Reviewed', amount: '1000000.00' } as const;
+    const answer = (attention: CapitalNoticeRow[], toConfirm: string[] = []): string[] =>
+      answerQuestion('capital', {
+        ...inputs(),
+        capitalNotices: capitalNoticesFixture({ attention, toConfirm }),
+      }).paragraphs;
+
+    it('marks overdue notices and never adds money paid to money received', () => {
+      const said = answer([soon, overdue]);
+      expect(said[1]).toContain('(overdue by 20 days, no payment on record).');
+      expect(said.join(' ')).not.toContain('total');
+    });
+
+    it('says that a payment on record waits to be confirmed', () => {
+      const said = answer([soon, overdue], [soon.id, overdue.id]);
+      expect(said[1]).toContain('(overdue by 20 days, payment to confirm).');
+      expect(said[2]).toBe(
+        'Capital call of $2.5M for Harbor Analytics, due Jul 5, 2025 (payment to confirm).',
+      );
+    });
+
+    it('says that a payment of another amount is on record, and never that none is', () => {
+      const { paragraphs } = answerQuestion('capital', {
+        ...inputs(),
+        capitalNotices: capitalNoticesFixture({
+          attention: [overdue],
+          otherAmounts: [overdue.id],
+        }),
+      });
+      expect(paragraphs[1]).toContain('(overdue by 20 days, another amount on record).');
+    });
+
+    it('never calls a settled notice overdue, wherever it is listed', () => {
+      const fallback = answerQuestion('capital', {
+        ...inputs(),
+        capitalNotices: null,
+        weeklyReport: weeklyReportFixture({ capitalActivity: [past, overdue] }),
+      });
+      expect(fallback.paragraphs.slice(1).filter((line) => line.includes('overdue'))).toEqual([
+        // The report does not say what is on record of a payment, so neither does the answer.
+        expect.stringMatching(/\(overdue by 20 days\)\.$/),
+      ]);
+    });
+
+    it('asks for payments, not for reconciling, in the private portal', () => {
+      env.privateMode = true;
+      expect(answer([soon])[0]).toBe(
+        '1 capital notice needs attention as of Jun 30, 2025: not yet shown as paid (from the capital notices).',
+      );
+    });
   });
 
   it('lists stale valuations with their footnotes', () => {
@@ -197,12 +297,59 @@ describe('answers assembled from the recorded figures', () => {
       weeklyReport: weeklyReportFixture({ staleValuations: [] }),
     });
     expect(clean.paragraphs[0]).toContain('Every active position has a Locked valuation');
+    expect(clean.paragraphs).toHaveLength(1);
+  });
+
+  it("says from when the report's own quarter is due, so a value nobody can have yet is not taken for late", () => {
+    // The weekly report asks for a value of its own quarter from the day it ends; the watchlist
+    // asks for it from the day it is due.
+    const { due } = watchlistFixture();
+    const a = answerQuestion('stale', inputs());
+    expect(a.paragraphs.at(-1)).toBe(
+      'Values for Jun 30, 2025 are due from Sep 13, 2025; until then the watchlist does not count them as late.',
+    );
+    expect(a.sources.map((s) => s.to)).toEqual([
+      '/reporting',
+      '/valuations',
+      '/portfolio/watchlist',
+    ]);
+    const once = (watchlist: AssistantInputs['watchlist']) =>
+      answerQuestion('stale', { ...inputs(), watchlist });
+    // Due already, or not known: the answer is the report's list as it is.
+    const reached = { quarterEnd: '2025-06-30', since: '2025-09-13', days: 75 };
+    for (const watchlist of [
+      watchlistFixture({ asOf: '2025-09-13', due: { ...due, valuation: reached } }),
+      null,
+    ]) {
+      const b = once(watchlist);
+      expect(b.paragraphs.join(' ')).not.toContain('are due from');
+      expect(b.sources.map((s) => s.to)).toEqual(['/reporting', '/valuations']);
+    }
   });
 
   it('ranks sectors by NAV share', () => {
     const a = answerQuestion('sector', inputs());
     expect(a.paragraphs[0]).toBe(
       'By NAV as of Jun 30, 2025, the largest sectors are Healthcare at 75.0% ($30.0M, 2 positions) and Software at 25.0% ($10.0M, 1 position).',
+    );
+  });
+
+  it('says which positions no share by sector covers', () => {
+    const summary = analyticsFixture();
+    const [first, ...others] = summary.exposures.sector;
+    if (first === undefined) throw new Error('the fixture has a sector');
+    const a = answerQuestion('sector', {
+      ...inputs(),
+      analytics: {
+        ...summary,
+        exposures: {
+          ...summary.exposures,
+          sector: [{ ...first, count: 3, withoutValue: 1 }, ...others],
+        },
+      },
+    });
+    expect(a.paragraphs.at(-1)).toBe(
+      '1 active position has no Locked valuation, so it is in no NAV here.',
     );
   });
 
@@ -227,6 +374,33 @@ describe('answers assembled from the recorded figures', () => {
       '1. Harbor Analytics (Beach Co-Invest Fund I): $11.2M, 28.0% of NAV, gross MOIC 1.60x.',
     );
     expect(a.paragraphs[3]).toBe('Together they hold 46.4% of NAV.');
+  });
+
+  it('says why a large position has no multiple, and ranks only those with a value', () => {
+    const line = (p: InvestmentSummary) => ({ ...p, navShare: null });
+    const analytics = analyticsFixture({
+      topPositions: openPositions().map(line),
+      active: openPooledFixture({
+        count: 3,
+        nav: null,
+        coverage: coverageFixture({ withoutValue: 1, withoutPayments: 1, withoutDistributions: 1 }),
+      }),
+    });
+    expect(answerQuestion('largest', { ...inputs(), analytics }).paragraphs).toEqual([
+      'The 2 largest positions by NAV as of Jun 30, 2025:',
+      '1. Trial Elm Software (Beach Co-Invest Fund I): $27.4M, no gross MOIC: payments missing from the record.',
+      '2. Trial Dune Foods (Beach Co-Invest Fund I): $27.4M, no gross MOIC: what was received is not on record.',
+      '1 active position has no Locked valuation, so it is not ranked and no share of NAV is calculable.',
+    ]);
+    // With no value anywhere there is nothing to rank, and no list of blanks.
+    const [, , neverValued] = openPositions();
+    const none = answerQuestion('largest', {
+      ...inputs(),
+      analytics: { ...analytics, topPositions: [line(neverValued!)] },
+    });
+    expect(none.paragraphs).toEqual([
+      'No position with a Locked NAV is on record among the positions you can see.',
+    ]);
   });
 
   it('names wall members and never a record label the caller cannot see', () => {

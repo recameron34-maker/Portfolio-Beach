@@ -1,11 +1,14 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import { yearOf } from '@pb/calc';
 import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { FUND_COMMITMENT_DEAL_TYPE } from './commitment-position.js';
 import { positionMetrics } from './metrics.js';
-import type { FlowRow, ValuationRow } from './metrics.js';
+import type { DatedPosition, FlowRow, ValuationRow } from './metrics.js';
+import { loadStatements } from './statements.js';
+import type { StatementRow } from './statements.js';
 
 /** The investment row every list, detail and aggregate view starts from. RLS decides what is visible. */
 export interface InvestmentBaseRow {
@@ -17,6 +20,8 @@ export interface InvestmentBaseRow {
   vehicleName: string;
   dealType: string;
   entryDate: string;
+  /** How the entry date is known: `stated`, or `first_on_record` (docs/03, core.investment). */
+  entryDateBasis: string;
   exitDate: string | null;
   isActive: boolean;
   sector: string | null;
@@ -44,6 +49,7 @@ export const INVESTMENT_SELECT = {
   vehicleName: schema.vehicle.name,
   dealType: schema.investment.dealType,
   entryDate: schema.investment.entryDate,
+  entryDateBasis: schema.investment.entryDateBasis,
   exitDate: schema.investment.exitDate,
   isActive: schema.investment.isActive,
   sector: schema.portfolioCompany.sector,
@@ -112,6 +118,20 @@ export async function loadInvestmentRows(
   return options.limit === undefined ? query : query.limit(options.limit);
 }
 
+/** The pooled commitments that name one of a set of positions as their own, each with that position. */
+async function positionsOfCommitments(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const named = await tx
+    .select({ id: schema.commitment.id, positionId: schema.commitment.positionId })
+    .from(schema.commitment)
+    .where(inArray(schema.commitment.positionId, [...ids]));
+  const positionOf = new Map<string, string>();
+  for (const c of named) if (c.positionId !== null) positionOf.set(c.id, c.positionId);
+  return positionOf;
+}
+
 /**
  * The approved cash flows of a set of positions, oldest first and the flows of one day by id, so
  * two reads never differ: the one reader of a position's flows (docs/08 section 13, decision
@@ -133,12 +153,7 @@ export async function loadPositionFlows(
 ): Promise<Map<string, FlowRow[]>> {
   const flows = new Map<string, FlowRow[]>();
   if (ids.length === 0) return flows;
-  const named = await tx
-    .select({ id: schema.commitment.id, positionId: schema.commitment.positionId })
-    .from(schema.commitment)
-    .where(inArray(schema.commitment.positionId, [...ids]));
-  const positionOf = new Map<string, string>();
-  for (const c of named) if (c.positionId !== null) positionOf.set(c.id, c.positionId);
+  const positionOf = await positionsOfCommitments(tx, ids);
   const byPosition = inArray(schema.cashFlow.investmentId, [...ids]);
   const flowRows = await tx
     .select({
@@ -180,14 +195,49 @@ export async function loadPositionFlows(
   return flows;
 }
 
-/** Approved cash flows (by date) and every valuation version (by period, version) for a set of investments, batched. */
-export async function loadFlowsAndValuations(
+/**
+ * The approved statements of what was paid into a set of positions and received from them (docs/08
+ * section 18): those of the position itself and, for a fund commitment's position, those of its
+ * commitment, as its calls and distributions are booked there too (loadPositionFlows).
+ */
+export async function loadPositionStatements(
   tx: Tx,
   ids: readonly string[],
-): Promise<{ flows: Map<string, FlowRow[]>; valuations: Map<string, ValuationRow[]> }> {
+): Promise<Map<string, StatementRow[]>> {
+  if (ids.length === 0) return new Map();
+  const positionOf = await positionsOfCommitments(tx, ids);
+  const statements = await loadStatements(tx, {
+    investments: ids,
+    commitments: [...positionOf.keys()],
+  });
+  const out = new Map<string, StatementRow[]>();
+  for (const { investmentId, commitmentId, ...statement } of statements) {
+    const owner =
+      investmentId ?? (commitmentId === null ? undefined : positionOf.get(commitmentId));
+    if (owner === undefined) continue;
+    const list = out.get(owner);
+    if (list === undefined) out.set(owner, [statement]);
+    else list.push(statement);
+  }
+  return out;
+}
+
+/** What is on record of a position's payments and value: approved flows and statements, and every valuation version. */
+export type OnRecord = Pick<LoadedPosition, 'flows' | 'statements' | 'valuations'>;
+
+/**
+ * Everything the figures of a set of positions are worked out from, batched: approved cash flows
+ * (by date), approved statements (by date) and every valuation version (by period, version). A
+ * position with none of them is there with empty lists.
+ */
+export async function loadPositionRecords(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<(id: string) => OnRecord> {
   const valuations = new Map<string, ValuationRow[]>();
-  if (ids.length === 0) return { flows: new Map(), valuations };
+  if (ids.length === 0) return () => ({ flows: [], statements: [], valuations: [] });
   const flows = await loadPositionFlows(tx, ids);
+  const statements = await loadPositionStatements(tx, ids);
   const valRows = await tx
     .select({
       investmentId: schema.valuation.investmentId,
@@ -200,17 +250,16 @@ export async function loadFlowsAndValuations(
     .from(schema.valuation)
     .where(inArray(schema.valuation.investmentId, [...ids]))
     .orderBy(asc(schema.valuation.periodEnd), asc(schema.valuation.version));
-  for (const v of valRows) {
-    (valuations.get(v.investmentId) ??
-      valuations.set(v.investmentId, []).get(v.investmentId))!.push({
-      periodEnd: v.periodEnd,
-      version: v.version,
-      state: v.state,
-      fairValue: v.fairValue,
-      method: v.method,
-    });
+  for (const { investmentId, ...valuation } of valRows) {
+    const list = valuations.get(investmentId);
+    if (list === undefined) valuations.set(investmentId, [valuation]);
+    else list.push(valuation);
   }
-  return { flows, valuations };
+  return (id) => ({
+    flows: flows.get(id) ?? [],
+    statements: statements.get(id) ?? [],
+    valuations: valuations.get(id) ?? [],
+  });
 }
 
 /** The head office as the contract carries it: the table holds all four parts or none. */
@@ -224,19 +273,39 @@ export function headOffice(
   return { city, country, latitude: Number(latitude), longitude: Number(longitude) };
 }
 
+/** A visible position as of a date with what its figures are worked out from. */
+export interface LoadedPosition {
+  row: InvestmentBaseRow;
+  summary: InvestmentSummary;
+  flows: FlowRow[];
+  statements: StatementRow[];
+  valuations: ValuationRow[];
+}
+
+/** A loaded position as the metrics read it: the one place its parts are handed on from. */
+export const figuresInput = (p: OnRecord & Pick<LoadedPosition, 'row'>): DatedPosition => ({
+  flows: p.flows,
+  statements: p.statements,
+  valuations: p.valuations,
+  isActive: p.row.isActive,
+  entryDate: p.row.entryDate,
+  entryDateBasis: p.row.entryDateBasis,
+  exitDate: p.row.exitDate,
+});
+
 /**
  * The grid row: base columns (with the vehicle and sponsor ids pages link to) plus the calculated
  * position metrics as of a date. The fund and company ids stay with the detail.
  */
 export function summarizeInvestment(
   row: InvestmentBaseRow,
-  flows: readonly FlowRow[],
-  valuations: readonly ValuationRow[],
+  record: OnRecord,
   asOf: string,
 ): InvestmentSummary {
   const {
     sponsorFundId: _f,
     companyId: _c,
+    entryDateBasis: _b,
     sponsorFundStrategy,
     hqCity,
     hqCountry,
@@ -244,42 +313,35 @@ export function summarizeInvestment(
     hqLongitude,
     ...base
   } = row;
+  const metrics = positionMetrics(figuresInput({ row, ...record }), asOf);
   return {
     ...base,
     // The fund's strategy is a fact of the position only where the position is the fund itself.
     fundStrategy: row.dealType === FUND_COMMITMENT_DEAL_TYPE ? sponsorFundStrategy : null,
     hq: headOffice(hqCity, hqCountry, hqLatitude, hqLongitude),
-    vintage: Number(row.entryDate.slice(0, 4)),
-    ...positionMetrics(flows, valuations, asOf, row.isActive, row.exitDate),
+    vintage: yearOf(metrics.entryDate),
+    ...metrics,
   };
 }
 
 /**
  * Everything the aggregate views need for the visible investments that exist as of a date, loaded
- * in three queries, each row's isActive saying whether it is held on that date.
+ * in a few batched queries, each row's isActive saying whether it is held on that date.
  */
 export async function loadInvestmentsWithMetrics(
   tx: Tx,
   asOf: string,
   where?: SQL,
-): Promise<
-  {
-    row: InvestmentBaseRow;
-    summary: InvestmentSummary;
-    flows: FlowRow[];
-    valuations: ValuationRow[];
-  }[]
-> {
+): Promise<LoadedPosition[]> {
   const rows = (await loadInvestmentRows(tx, { where: and(enteredBy(asOf), where) })).map((r) =>
     asOfStatus(r, asOf),
   );
-  const { flows, valuations } = await loadFlowsAndValuations(
+  const recordOf = await loadPositionRecords(
     tx,
     rows.map((r) => r.id),
   );
   return rows.map((row) => {
-    const f = flows.get(row.id) ?? [];
-    const v = valuations.get(row.id) ?? [];
-    return { row, summary: summarizeInvestment(row, f, v, asOf), flows: f, valuations: v };
+    const record = recordOf(row.id);
+    return { row, summary: summarizeInvestment(row, record, asOf), ...record };
   });
 }

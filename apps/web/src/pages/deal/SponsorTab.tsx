@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { InvestmentDetail, SponsorDetail } from '@pb/contracts';
 import { sponsorQuery } from '../../app/queries.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -19,6 +20,7 @@ import { SponsorRelationships } from '../sponsors/Relationships.js';
 import { useDealDetail } from './data.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
+import { NAV_BASIS } from '../../lib/value-words.js';
 
 type SponsorFund = SponsorDetail['funds'][number];
 
@@ -60,13 +62,14 @@ function MetricsCard({ sponsor: s }: { sponsor: SponsorDetail }): ReactNode {
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles">
         <StatTile label="Positions" value={String(m.count)} hint="Active and realized" />
         <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
-        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint="Latest Locked valuations" />
+        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
         <StatTile
           label="Gross MOIC"
           value={formatMoic(m.grossMoic)}
           hint="(Distributions + NAV) / invested"
         />
       </div>
+      <CoverageNote metrics={m} irr={false} />
     </Card>
   );
 }
@@ -214,7 +217,7 @@ export function SponsorTab(): ReactNode {
     <>
       <SponsorCard sponsor={s} />
       <MetricsCard sponsor={s} />
-      <SponsorRelationships sponsorId={s.id} brief />
+      <SponsorRelationships sponsor={s} brief />
       <FundsCard sponsor={s} detail={d} />
       <OtherPositionsCard sponsor={s} detail={d} />
     </>

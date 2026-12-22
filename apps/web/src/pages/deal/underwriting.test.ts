@@ -101,8 +101,14 @@ describe('base case card: figures in words', () => {
       'A figure is missing at entry or in this quarter.',
     );
     expect(PROGRESS_REASON_TEXT.non_positive_ebitda).toBe('EBITDA is zero or less.');
-    expect(irrReasonText('short_period')).toBe('Held under a year, so the IRR is not judged.');
+    expect(irrReasonText('short_period')).toBe(
+      'The cash flows cover under a year, so the IRR is not judged.',
+    );
     expect(irrReasonText('no_valuation')).toBe('No locked valuation yet.');
+    expect(irrReasonText('payments_missing')).toBe('Payments are missing from the record.');
+    expect(irrReasonText('undated_flows')).toBe(
+      'Payments are known only as totals, without their dates.',
+    );
     for (const flag of ['multiple_irr', 'no_root', 'same_sign', 'no_convergence'] as const)
       expect(irrReasonText(flag)).toBe('The cash flows give no single IRR.');
   });
@@ -186,7 +192,7 @@ describe('base case card: the tiles', () => {
     expect(irrTile(returnsOf({ irrFlag: 'short_period', irrStatus: null }), '0.2')).toEqual({
       label: 'Gross IRR against plan',
       value: 'NM',
-      hint: 'Held under a year, so the IRR is not judged.',
+      hint: 'The cash flows cover under a year, so the IRR is not judged.',
       status: null,
     });
     expect(
@@ -255,6 +261,62 @@ describe('base case card: the tiles', () => {
       ).hint,
     ).toBe(
       'No figure on the underwritten path: Nothing invested by this date. Underwritten 2.50x at exit.',
+    );
+    // Totals without dates give a MOIC and no path: the path needs the day of each payment.
+    expect(
+      moicTile(
+        returnsOf({
+          grossMoic: '1.14',
+          moicOnPath: null,
+          moicGap: null,
+          irrFlag: 'undated_flows',
+          pathNotCalculable: 'undated_flows',
+        }),
+        '2.5',
+      ),
+    ).toEqual({
+      label: 'Gross MOIC',
+      value: '1.14x',
+      hint: 'No figure on the underwritten path: Payments are known only as totals, without their dates. Underwritten 2.50x at exit.',
+      status: null,
+    });
+    // A statement that leaves out what was received gives no MOIC, and that is what is said.
+    expect(
+      moicTile(
+        returnsOf({
+          grossMoic: null,
+          moicOnPath: null,
+          moicGap: null,
+          irrFlag: 'undated_flows',
+          pathNotCalculable: 'undated_flows',
+        }),
+        '2.5',
+      ).hint,
+    ).toBe(
+      'What was received is not on record. No figure on the underwritten path: Payments are known only as totals, without their dates. Underwritten 2.50x at exit.',
+    );
+    // Payments missing from the record: the path gives that reason, so it is said once; past the
+    // end of the plan the path has another, and both are said.
+    const missing = { grossMoic: null, moicOnPath: null, moicGap: null } as const;
+    expect(
+      moicTile(
+        returnsOf({
+          ...missing,
+          irrFlag: 'payments_missing',
+          pathNotCalculable: 'payments_missing',
+        }),
+        '2.5',
+      ).hint,
+    ).toBe(
+      'No figure on the underwritten path: Payments are missing from the record. Underwritten 2.50x at exit.',
+    );
+    expect(
+      moicTile(
+        returnsOf({ ...missing, irrFlag: 'payments_missing', pathNotCalculable: 'past_plan_end' }),
+        '2.5',
+      ).hint,
+    ).toBe(
+      'Payments are missing from the record. No figure on the underwritten path: After the plan ends. Underwritten 2.50x at exit.',
     );
     // Realized: the calculation library's own answer for a position no longer held.
     const realized = comparison({ inputs: { isActive: false, grossMoic: '2.1' } }).returns;

@@ -22,7 +22,8 @@ jobs:
       - uses: actions/checkout@v4 # pin to SHA
       - run: bash scripts/check-employer-data.sh
       - run: bash scripts/check-style.sh
-  ci:
+  code:
+    name: types, lint and rules
     needs: guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -39,11 +40,40 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm --filter @pb/worker-py lint
-      - run: pnpm test # unit + db (in-process Postgres, no Docker)
       - run: pnpm test:rls && pnpm test:workflows
       - run: pnpm test:calc # golden + property + Python cross-check
       - run: pnpm test:evals # the gold-set eval with the fixture-backed models (vitest takes no --mock flag)
       - run: pnpm check:classification
+  # Every test of `pnpm test`, in three parts side by side: whole files, each in one part only. One
+  # after the other they took 17 minutes.
+  tests:
+    name: tests (${{ matrix.part }} of 3)
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA
+      - uses: pnpm/action-setup@v4 # pin to SHA
+        with: { version: '${{ env.PNPM_VERSION }}' }
+      - uses: actions/setup-node@v4 # pin to SHA
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck # the tests of one package read the others as they are built
+      - run: pnpm test --shard=${{ matrix.part }}/3 # unit + db (in-process Postgres, no Docker)
+  # The one check that stands for all of the above: green only when every part of them is.
+  ci:
+    needs: [code, tests]
+    if: '!cancelled()'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$CODE $TESTS" = "success success"
+        env:
+          CODE: ${{ needs.code.result }}
+          TESTS: ${{ needs.tests.result }}
   infra:
     name: infrastructure templates
     # The proof a session cannot give (decision 0028, D14): it has no Bicep binary and may not
@@ -65,13 +95,17 @@ jobs:
       # commit. The checkout is thrown away; nothing here commits it.
       - run: node infra/scripts/check.mjs --binary-steps --show-snapshot
         if: failure()
-  e2e:
+  # The journeys through the real app in a browser, in three parts side by side: whole files, each
+  # part with an API and a made-up book of its own. One after the other they took 45 minutes.
+  browser:
+    name: browser tests (${{ matrix.part }} of 3)
     needs: ci
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    # The whole suite took 38 minutes on its first run here (a private repository's runner has two
-    # cores); the limit leaves room for a slow day without letting a hung run burn the hour.
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3] }
     steps:
       - uses: actions/checkout@v4 # pin to SHA
       - uses: pnpm/action-setup@v4 # pin to SHA
@@ -81,9 +115,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm --filter @pb/web exec playwright install --with-deps chromium
+      # The API in a browser's worker, under the policy it is served with (decision 0041): half a
+      # minute, and the only place its build and its stand-ins for Node are run where they are used.
+      - run: pnpm --filter @pb/engine check:browser
+        if: matrix.part == 1
       # One run: it includes the tests tagged @a11y. `pnpm test:a11y` runs those alone, for a
       # laptop; running it here as well repeated 29 of the 64 tests and overran the limit.
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e --shard=${{ matrix.part }}/3
+  # The one check that stands for the three parts.
+  e2e:
+    needs: browser
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$BROWSER" = "success"
+        env:
+          BROWSER: ${{ needs.browser.result }}
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 30

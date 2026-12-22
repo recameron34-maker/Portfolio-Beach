@@ -74,6 +74,94 @@ describe('rows that are no record', () => {
   });
 });
 
+describe('rows nobody has filled in yet', () => {
+  const OPEN = 'It is not filled in yet: it gives no date and no figure.';
+  const named = { Company: 'Example Cedar Holdings', Vehicle: 'Example Fund I', Currency: 'USD' };
+  const paid = { ...named, Type: 'Contribution', Date: '2023-03-31', Amount: '1000000' };
+  const open = [
+    filled('Values', [named]),
+    filled('Company quarters', [{ ...named, 'At entry': 'Yes' }]),
+    filled('Capital account statements', [
+      { 'Sponsor fund': 'Example Pine Partners V', Vehicle: 'Example Fund I', Currency: 'USD' },
+    ]),
+  ];
+
+  it('are set aside, and nothing is asked for them', () => {
+    const reading = readSheets([
+      ...SENT_EXPLAINS,
+      filled('Cash flows', [
+        paid,
+        { ...named, Type: 'Contribution' },
+        { ...named, Date: 'MISSING', Amount: '-', Note: 'Asked the sponsor in December' },
+      ]),
+      ...open,
+    ]);
+    expect(rowLines(reading).map((line) => line.split(':')[0])).toEqual(['3 cash_flow']);
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+    expect(reading.findings).toEqual([]);
+    const flows = sheetOf(reading, 'Cash flows');
+    expect(flows).toMatchObject({ rowCount: 1, needs: [], confidence: 'sure' });
+    expect(skippedLines(flows)).toEqual([
+      '1: It stands over the table.',
+      `4: ${OPEN}`,
+      `5: ${OPEN}`,
+    ]);
+    for (const { name } of open) {
+      expect(sheetOf(reading, name)).toMatchObject({ use: true, rowCount: 0, needs: [] });
+      expect(skippedLines(sheetOf(reading, name)).slice(1), name).toEqual([`3: ${OPEN}`]);
+    }
+  });
+
+  it('are a file with nothing to add yet when every row is one', () => {
+    expect(readSheets(open)).toMatchObject({
+      rows: [],
+      findings: [
+        {
+          code: 'no_rows',
+          severity: 'error',
+          message:
+            'No row of this file is filled in yet. Give its rows their dates and their figures, and add it again.',
+        },
+      ],
+    });
+  });
+
+  it('are records once one of the two is there, and say what they still lack', () => {
+    const reading = readSheets([
+      ...SENT_EXPLAINS,
+      filled('Cash flows', [
+        { ...paid, Date: '' },
+        { ...paid, Amount: '' },
+        { ...paid, Date: 'in spring', Amount: '' },
+      ]),
+      filled('Company quarters', [{ ...named, 'Net debt': '71000000' }]),
+    ]);
+    expect(
+      reading.rows.map(
+        ({ row, kind, findings }) => `${row} ${kind}: ${saidLines({ findings })[0]}`,
+      ),
+    ).toEqual([
+      '3 cash_flow: error A3: Date is missing. Cell A3 is empty.',
+      expect.stringMatching(/^4 cash_flow: error: Row 4 gives none of these: amount, /),
+      expect.stringMatching(/^5 cash_flow: error A5: /),
+      '3 quarter: error: Quarter end is missing. Give it once for the sheet.',
+    ]);
+  });
+
+  it('are still records on a sheet whose rows are no figure of a day, and in a file of another form', () => {
+    const { Currency: _currency, ...position } = named;
+    const reading = readSheets([...SENT_EXPLAINS, filled('Holdings', [position])]);
+    expect(reading.rows).toHaveLength(1);
+    expect(reading.rows[0]?.findings.some(({ code }) => code === 'missing')).toBe(true);
+    const own = gridOfLines('Ledger', [
+      ['Investment', 'Fund name', 'Payment date', 'Type of flow', 'Cash amount'],
+      ['Example Cedar Holdings', 'Example Fund I', '2023-03-31', 'Contribution', '1000000'],
+      ['Example Maple Diagnostics', 'Example Fund I', '', 'Contribution', ''],
+    ]);
+    expect(readSheets(own).rows).toHaveLength(2);
+  });
+});
+
 describe('sheets beside its own', () => {
   const summary = gridOfLines('Summary', [
     ['Sheet', 'Rows', 'Sum of Value', 'Rows in the source', 'Difference'],

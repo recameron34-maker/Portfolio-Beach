@@ -16,6 +16,7 @@ import {
   plural,
   withSign,
 } from '../../lib/format.js';
+import { NOTHING_SAID_RECEIVED, noMoicReason, openNote } from '../../lib/value-words.js';
 
 /*
  * View helpers of the value creation and entry metric tabs and of the deal's value creation card.
@@ -35,6 +36,50 @@ export const REASON_TEXT: Record<ValueCreationReason, string> = {
     'The company equity value at entry is not positive, so our stake has no size',
   no_gain: 'Our gain is not calculable: no Locked valuation, or nothing invested',
 };
+
+/**
+ * Why a position's gain is not split by driver, in words; null when it is. A gain that is not
+ * calculable is named for what is missing: the valuation, the payments or what was received.
+ */
+export function gainReason(
+  p: Pick<
+    ValueCreationPosition,
+    'gainNotCalculable' | 'nav' | 'payments' | 'invested' | 'distributions' | 'grossMoic'
+  >,
+): string | null {
+  if (p.gainNotCalculable === null) return null;
+  if (p.gainNotCalculable !== 'no_gain') return REASON_TEXT[p.gainNotCalculable];
+  const payments = noMoicReason({ ...p, grossMoic: null });
+  if (payments !== null) return payments;
+  if (p.nav === null) return 'No Locked valuation';
+  return p.invested === null ? 'Nothing paid in' : REASON_TEXT.no_gain;
+}
+
+/**
+ * Which positions leave the band that holds them without a MOIC or an IRR, one sentence each: a
+ * band is pooled whole or not at all, so one position with a figure missing leaves it open.
+ */
+export function openBandNotes(
+  positions: readonly Pick<ValueCreationPosition, 'nav' | 'payments' | 'distributions'>[],
+): string[] {
+  type Row = (typeof positions)[number];
+  const lacking = (what: string, test: (p: Row) => boolean): { n: number; what: string } => ({
+    n: positions.filter(test).length,
+    what,
+  });
+  const open = openNote(positions.length, [
+    lacking('no Locked valuation', (p) => p.nav === null),
+    lacking('payments missing from the record', (p) => p.payments === 'missing'),
+    lacking(NOTHING_SAID_RECEIVED, (p) => p.payments === 'stated' && p.distributions === null),
+  ]);
+  const undated = openNote(positions.length, [
+    lacking('what was paid in only as a total, without dates', (p) => p.payments === 'stated'),
+  ]);
+  return [
+    ...(open === null ? [] : [`${open}: a band that holds one has no MOIC and no IRR.`]),
+    ...(undated === null ? [] : [`${undated}: a band that holds one has no IRR.`]),
+  ];
+}
 
 /** What the page calls `other`, the part of our gain the company's change at our stake does not explain. */
 export const MARK_AND_TIMING = 'Mark and timing';

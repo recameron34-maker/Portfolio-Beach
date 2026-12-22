@@ -23,6 +23,20 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint, isFundPosition } from '../../lib/labels.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { InvestmentActions } from '../book/InvestmentActions.js';
+import { RecordResult } from '../book/RecordButton.js';
+import { openBasis } from '../../lib/stated-words.js';
+import {
+  entryDay,
+  irrBasis,
+  NO_COMMITMENT_DATE,
+  NO_INVESTMENT_DATE,
+  noMoicReason,
+  openReasons,
+  paymentsBasis,
+  valueBasis,
+} from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -30,9 +44,24 @@ import { balanceTiles } from '../../lib/tiles.js';
 /**
  * The workspace header (docs/06 section 2): the trail (Portfolio, then the position's vehicle),
  * the company with its investment number and its state beside the title, and one meta line with
- * the deal type, the investment date and the as-of date. Every tab shares it.
+ * the deal type, the investment date and the as-of date. Every tab shares it, and with it what
+ * those who keep the records may change or add.
  */
-function DealBanner({ detail: d }: { detail: InvestmentDetail }): ReactNode {
+function DealBanner({
+  detail: d,
+  actions,
+}: {
+  detail: InvestmentDetail;
+  actions: ReactNode;
+}): ReactNode {
+  const bought = entryDay(d);
+  // Of a position with neither a value nor a quarter of its company, the header names no day.
+  const day =
+    d.navDate !== null
+      ? `Last valued ${formatDate(d.navDate)}`
+      : d.latestPeriodEnd !== null
+        ? `As of ${formatDate(d.latestPeriodEnd)}`
+        : null;
   return (
     <PageHeader
       testId="detail-banner"
@@ -50,10 +79,13 @@ function DealBanner({ detail: d }: { detail: InvestmentDetail }): ReactNode {
       meta={
         <span className="pb-meta-list">
           <span>{labelOf(d.dealType)}</span>
-          <span>Investment date {formatMonthYear(d.entryDate)}</span>
-          <span>As of {formatDate(d.navDate ?? d.latestPeriodEnd)}</span>
+          <span>
+            {bought === null ? NO_INVESTMENT_DATE : `Investment date ${formatMonthYear(bought)}`}
+          </span>
+          {day === null ? null : <span>{day}</span>}
         </span>
       }
+      actions={actions}
     />
   );
 }
@@ -68,9 +100,9 @@ const NO_FLOWS_YET = 'No approved cash flows on this commitment yet';
  * Stat tiles every tab shares. Equity: invested capital, current NAV, gross MOIC and gross IRR.
  * A direct loan (docs/06 section 2): funded, par, fair value, current yield and gross IRR. A fund
  * commitment's position: committed, called and unfunded, each the figure of its commitment's own
- * row, and the NAV its Locked mark gives. A figure the row cannot give shows the placeholder with
- * the reason, never a zero, and an unfunded figure below zero carries the over-called word, as on
- * the Commitments board.
+ * row, and the NAV its Locked mark and the cash since give. A figure the row cannot give shows the
+ * placeholder with the reason, never a zero, and an unfunded figure below zero carries the
+ * over-called word, as on the Commitments board.
  */
 function DealTiles({
   detail: d,
@@ -81,25 +113,34 @@ function DealTiles({
 }): ReactNode {
   const latest = d.credit?.latest ?? null;
   // A realized position holds no NAV (docs/08 section 2): its hint is the exit, not a mark.
-  const navHint = !d.isActive
-    ? `Realized ${formatDate(d.exitDate)}`
-    : d.navDate === null
-      ? 'No Locked valuation'
-      : `Locked ${formatDate(d.navDate)}`;
+  const navHint = d.isActive ? valueBasis(d.reported) : `Realized ${formatDate(d.exitDate)}`;
   if (commitment !== null) {
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
+    // The totals of a statement, or payments that are missing, say so in place of the words that
+    // describe a figure worked out from every payment.
+    const paid = row === null ? null : paymentsBasis(row, [row.called, row.distributed]);
     // A figure of the flows is empty until a cash flow is approved: the tile says so, in place of
     // the words that describe a figure that is there.
     const ofFlows = (figure: string | null, words: string): string =>
-      hint(figure === null ? NO_FLOWS_YET : words);
+      hint(paid ?? (figure === null ? NO_FLOWS_YET : words));
     const overCalled = row !== null && isOverCalled(row);
+    // A statement can say what may still be called where payments are missing (rule 18.7).
+    const open = row?.unfunded ?? null;
+    const openWords =
+      row?.payments === 'missing' && open !== null
+        ? openBasis(open, d.statements)
+        : ofFlows(open, 'Committed less called, plus recallable');
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
           label="Committed"
           value={formatMoneyM(row?.amount ?? null)}
-          hint={hint(`Commitment of ${formatDate(row?.commitmentDate ?? null)}`)}
+          hint={hint(
+            row?.commitmentDateKnown === false
+              ? NO_COMMITMENT_DATE
+              : `Commitment of ${formatDate(row?.commitmentDate ?? null)}`,
+          )}
         />
         <StatTile
           label="Called"
@@ -108,30 +149,32 @@ function DealTiles({
         />
         <StatTile
           label="Unfunded"
-          value={formatMoneyM(row?.unfunded ?? null)}
-          hint={
-            overCalled
-              ? 'Over-called: called beyond the commitment amount'
-              : ofFlows(row?.unfunded ?? null, 'Committed less called, plus recallable')
-          }
+          value={formatMoneyM(open)}
+          hint={overCalled ? 'Over-called: called beyond the commitment amount' : openWords}
           tone={overCalled ? 'watch' : undefined}
         />
         <StatTile label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />
       </div>
     );
   }
+  const unpaid = openReasons(d).invested;
+  const paid = paymentsBasis(d, [d.invested, d.distributions]) ?? unpaid;
   const irr = (
     <StatTile
       label="Gross IRR"
       value={irrDisplay(d)}
-      hint={irrFlagHint(d.irrFlag) ?? 'Position cash flows, XIRR'}
+      hint={irrFlagHint(d.irrFlag) ?? irrBasis(d.reported)}
     />
   );
   if (d.credit !== null) {
     const quarter = latest === null ? undefined : `As of ${formatDate(latest.periodEnd)}`;
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
-        <StatTile label="Funded" value={formatMoneyM(d.invested)} hint="Contributions to date" />
+        <StatTile
+          label="Funded"
+          value={formatMoneyM(d.invested)}
+          hint={paid ?? 'Contributions to date'}
+        />
         <StatTile label="Par" value={formatMoneyM(latest?.parValue ?? null)} hint={quarter} />
         <StatTile label="Fair value" value={formatMoneyM(d.nav)} hint={navHint} />
         <StatTile
@@ -145,9 +188,13 @@ function DealTiles({
   }
   return (
     <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
-      <StatTile label="Invested capital" value={formatMoneyM(d.invested)} />
+      <StatTile label="Invested capital" value={formatMoneyM(d.invested)} hint={paid} />
       <StatTile label="Current NAV" value={formatMoneyM(d.nav)} hint={navHint} />
-      <StatTile label="Gross MOIC" value={formatMoic(d.grossMoic)} />
+      <StatTile
+        label="Gross MOIC"
+        value={formatMoic(d.grossMoic)}
+        hint={noMoicReason(d) ?? unpaid}
+      />
       {irr}
     </div>
   );
@@ -173,6 +220,7 @@ export function DealWorkspace(): ReactNode {
     enabled: isFund && q.data.commitmentId !== null,
     retry: false,
   });
+  const log = useActionLog();
   if (q.isPending || commitments.isLoading) return <PageSkeleton tiles={4} rows={6} />;
   // A 404 or 403 hides the position even when a refetch fails over cached data: after an
   // identity change the cache may still hold what the previous user was allowed to see.
@@ -200,7 +248,8 @@ export function DealWorkspace(): ReactNode {
           : { missing: 'Its commitment is not on the commitments list' };
   return (
     <>
-      <DealBanner detail={d} />
+      <DealBanner detail={d} actions={<InvestmentActions detail={d} onSaid={log.record} />} />
+      <RecordResult log={log} />
       <DealTiles detail={d} commitment={commitment} />
       <TabNav
         label="Deal workspace"

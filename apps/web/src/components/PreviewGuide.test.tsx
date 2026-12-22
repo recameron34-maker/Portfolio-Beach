@@ -7,7 +7,7 @@ import { renderWithQuery } from '../test/render.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { PreviewGuide } from './PreviewGuide.js';
 
-const env = vi.hoisted(() => ({ previewMode: true }));
+const env = vi.hoisted(() => ({ previewMode: true, privateMode: false }));
 vi.mock('../app/env.js', () => env);
 vi.mock('@tanstack/react-router', async () =>
   (await import('../test/router-mock.js')).routerMock(),

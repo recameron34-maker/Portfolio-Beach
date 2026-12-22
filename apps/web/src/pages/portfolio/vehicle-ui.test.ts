@@ -32,6 +32,12 @@ describe('vehicle page helpers', () => {
     ]);
   });
 
+  it('does not say that a commitment without cash flows shows nothing where a statement speaks for it', () => {
+    expect(NO_CASH_FLOW_NOTE).toBe(
+      'A commitment with no cash flow and no statement on record by the as-of date shows - for called, distributed and unfunded.',
+    );
+  });
+
   it('keeps its sentences free of em dashes', () => {
     for (const text of [CLIENT_DATA_VISIBILITY, NO_CASH_FLOW_NOTE]) {
       expect(text).not.toContain(String.fromCharCode(0x2014));

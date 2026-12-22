@@ -170,6 +170,35 @@
   color: var(--pb-muted-strong);
 }
 
+/* "As stated": the source beside the date, the two lines, and close under them what sets them apart. */
+.pb-as-stated-source {
+  font-weight: 400;
+  color: var(--pb-muted-strong);
+}
+.pb-as-stated > p {
+  max-width: 880px;
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-as-stated > .pb-meta {
+  margin-top: var(--pb-space-1);
+}
+.pb-as-stated + .pb-as-stated,
+.pb-as-stated + .pb-details {
+  margin-top: var(--pb-space-4);
+}
+.pb-as-stated .pb-table tbody th {
+  white-space: nowrap;
+}
+/* On a phone the columns stand close enough for every figure of both lines to be in view. */
+@media (max-width: 760px) {
+  .pb-as-stated .pb-table :is(th, td):not(:first-child) {
+    padding-left: var(--pb-space-1);
+  }
+  .pb-as-stated .pb-table :is(th, td):not(:last-child) {
+    padding-right: var(--pb-space-1);
+  }
+}
+
 /* Two blocks side by side inside a card, stacked when the card is narrow (never wider than the card). */
 .pb-deal-split {
   display: grid;

@@ -154,6 +154,15 @@ describe('csvGrids', () => {
     expect(grid?.rows[1]?.map((c) => c.kind)).toEqual(['error', 'empty', 'text']);
   });
 
+  it('takes the marks a chat puts around a table for no row, and leaves every row where it was', () => {
+    expect(texts(csvGrids('```csv\r\nA,B\r\n1,2\r\n```\r\n', 'a.csv')[0])).toEqual([
+      [''],
+      ['A', 'B'],
+      ['1', '2'],
+      [''],
+    ]);
+  });
+
   it('gives one empty grid for a file with nothing in it', () => {
     expect(csvGrids('', 'empty.csv')).toEqual([{ name: 'empty', rows: [] }]);
   });
