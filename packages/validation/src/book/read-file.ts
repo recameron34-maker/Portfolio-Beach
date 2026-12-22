@@ -1,9 +1,10 @@
-import type { BookFinding, BookSheet, BookSheetChoice } from '@pb/contracts';
+import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
+import { isNumber } from './contents.js';
 import { Details, OF_THE_FIGURES } from './details.js';
 import { entrySheetsOf } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
@@ -19,6 +20,7 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { counted, say } from './say.js';
 import { factsAround, NO_FACTS, titlesOf } from './sheet-facts.js';
+import { isOfSomebody, oneAmount } from './one-amount.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
@@ -78,10 +80,21 @@ function likeATable(grid: BookGrid): GridTable | null {
   return null;
 }
 
+/** The table of a sheet on which no row looks like headings, where it can have one. */
+function guessed(grid: BookGrid, kind: BookKind | undefined, fileName: string): GridTable | null {
+  const own = oneAmount(grid);
+  if (own !== null && (kind !== undefined || isOfSomebody(own, fileName))) return own;
+  return own === null ? likeATable(grid) : null;
+}
+
 /** The tables of a sheet, with the row of the headings where the person said it is. */
-function draftsOf(grid: BookGrid, choices: ReadonlyMap<string, BookSheetChoice>): Draft[] {
+function draftsOf(
+  grid: BookGrid,
+  choices: ReadonlyMap<string, BookSheetChoice>,
+  fileName: string,
+): Draft[] {
   const found = tablesOn(grid);
-  const guess = found.length > 0 ? null : likeATable(grid);
+  const guess = found.length > 0 ? null : guessed(grid, choices.get(grid.name)?.kind, fileName);
   const tables = guess === null ? found : [guess];
   if (tables.length === 0) {
     const choice = choices.get(grid.name);
@@ -282,6 +295,7 @@ function leftOut(
 function endsInHeadings({ rows }: BookGrid): boolean {
   const last = rows.findLast((row) => row.some(({ kind }) => kind !== 'empty')) ?? [];
   const words = last.filter(({ kind }) => kind !== 'empty');
+  if (words.some(isNumber)) return false;
   const known = words.map(({ text }) => knownHeading(readHeading(text)));
   // One word alone must be a heading for certain: "Client".
   return words.length === 1
@@ -303,6 +317,15 @@ function withoutTable(draft: Draft): BookSheet {
     return leftOut(draft, say('no_rows', 'note', 'It has one row and nothing under it.'));
   if (endsInHeadings(grid))
     return leftOut(draft, say('no_rows', 'note', 'It has headings and no rows under them.'));
+  if (oneAmount(grid) !== null)
+    return leftOut(
+      draft,
+      say(
+        'of_nobody',
+        'note',
+        'It has one amount on each row and nothing says whose they are, so nothing on it is read. Put the name of the fund or the company over them to have them read.',
+      ),
+    );
   return leftOut(
     draft,
     say(
@@ -450,7 +473,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const drafts = grids.flatMap(
     (grid) =>
       entryDraft(grid, entries.get(grid), choices.get(grid.name)) ??
-      draftsOf(grid, choices).map((draft) => datedDraft(draft, fileName)),
+      draftsOf(grid, choices, fileName).map((draft) => datedDraft(draft, fileName)),
   );
   const contextOf = ({ table, choice }: Draft): SheetContext => ({
     ...context,

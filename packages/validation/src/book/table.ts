@@ -1,5 +1,6 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
+import { coversOf } from './covers.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import {
   describesRow,
@@ -31,6 +32,8 @@ export interface TableColumn {
   place?: string;
   /** How many cells of the sheet it stands for, when a cell of it stands for several. */
   holds?: number;
+  /** The cell that names its currency, when that is another than the one of its heading. */
+  currencyCell?: string;
 }
 
 export interface GridTable {
@@ -171,6 +174,11 @@ interface HeadingCell {
   heading: Heading;
   known: 'certain' | 'loose' | null;
 }
+/** Whether a cell says how long the amounts under it run, and nothing else: "Year to date". */
+const saysHowLong = ({ heading }: HeadingCell): boolean => {
+  const covers = coversOf(heading);
+  return covers !== null && covers.name === '';
+};
 
 /** What one row looks like when it is taken for a row of headings. */
 interface RowLook {
@@ -316,6 +324,8 @@ function isHeadings(look: RowLook): boolean {
   const certain = look.cells.filter((cell) => cell.known === 'certain').length;
   // Two words known for certain are headings, however many beside them are the team's own.
   if (certain >= 2) return true;
+  const lengths = look.cells.filter(saysHowLong);
+  if (lengths.length >= 2 && look.cells.length - lengths.length <= 1) return true;
   const enough =
     (known >= 2 && certain >= 1) ||
     (known >= 1 && look.periods >= 2) ||
@@ -500,12 +510,19 @@ function yearsRunOn(
   return goes((day, before) => day >= before) || goes((day, before) => day <= before);
 }
 
+/** Whether a heading can be the one of the names before the amounts: no day, no time and no figure. */
+const isBeforeAmounts = (heading: Heading): boolean =>
+  dayOf(heading) === null &&
+  coversOf(heading) === null &&
+  (knownHeading(heading) !== 'certain' || describesRow(heading) || isOverFigures(heading));
+
 /**
  * Whether a text over the heading of the names is a title of the sheet and no word of the heading:
- * a name, or the figure that stands under the dates beside it.
+ * a name, or the figure that stands under the dates beside it. Over amounts it is their group's.
  */
 function isTitle(sheet: Sheet, text: string, under: Heading): boolean {
   const { heading, known } = sheet.read(text);
+  if (!isBeforeAmounts(under)) return false;
   if (known === 'certain') return isOverParties(under) && !describesRow(heading);
   if (known !== null || sheet.read(`${text} ${under.text}`).known !== null) return false;
   return [isVehicleLike, isCompanyLike, isFundLike].some((isLike) => isLike(text));
@@ -699,6 +716,15 @@ function goesOnUnderDates({ cells: upper }: RowLook, { cells: lower }: RowLook):
   );
 }
 
+/** Whether the row under "Quarter ended | Year to date | Inception to date" has their days, and nothing else. */
+const hasDaysOf = ({ cells: upper }: RowLook, { cells: lower }: RowLook): boolean => {
+  const lengths = new Set(upper.filter(saysHowLong).map(({ column }) => column));
+  return (
+    lengths.size > 1 &&
+    lower.every(({ column, heading }) => lengths.has(column) && dayOf(heading) !== null)
+  );
+};
+
 /** The headings that stand on or around one row, at their fullest. */
 function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const single: Header = {
@@ -715,7 +741,7 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const below = sheet.look(row + 1);
   if (below === null || isFacts(below, sheet.row(row + 1)) || yearsAreAmounts(below, single))
     return header;
-  if (areOneDate(look, below) || goesOnUnderDates(look, below))
+  if (areOneDate(look, below) || goesOnUnderDates(look, below) || hasDaysOf(look, below))
     return withRowAbove(sheet, paired(sheet, row, row + 1));
   if (below.cells.every(saysOnlyHow))
     return isGroupHeading(sheet, row + 1) ? header : withRowBelow(sheet, header, row + 1);
@@ -1006,6 +1032,26 @@ export function plainTable(grid: BookGrid, row: number): GridTable {
   const sheet = new Sheet(grid);
   const header = plainHeader(sheet, row);
   return tableOf(sheet, header, 0, grid.rows.length, headingsAgain(sheet, header));
+}
+
+/**
+ * The table of a sheet whose rows begin on one (zero-based) and have one column of amounts. Words
+ * right over the amounts and nothing beside them are their heading; else no row is a heading.
+ */
+export function tableFrom(grid: BookGrid, first: number, amounts: number): GridTable {
+  const sheet = new Sheet(grid);
+  const isOver = (row: number): boolean => {
+    const [only, another] = sheet.filled(row);
+    return only === amounts && another === undefined;
+  };
+  let row = first - 1;
+  if (row > 0 && sheet.filled(row).length === 0) row -= 1;
+  let header: Header = { top: first, bottom: first - 1, columns: [], score: 0, facts: false };
+  if (isOver(row)) {
+    header = { ...plainHeader(sheet, row), bottom: first - 1 };
+    if (row > 0 && isOver(row - 1)) header = joined(sheet, row - 1, header);
+  }
+  return tableOf(sheet, header, 0, grid.rows.length, new Set());
 }
 
 /**

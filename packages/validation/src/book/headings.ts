@@ -38,9 +38,10 @@ export {
   onlyDay,
   piecesOf,
   readHeading,
+  timeAmong,
   wordsBeside,
 } from './heading-text.js';
-export type { DateAmong, DayNamed, Heading } from './heading-text.js';
+export type { DateAmong, DayNamed, Heading, TimeAmong } from './heading-text.js';
 
 /* ---- Whose IDs ---- */
 
