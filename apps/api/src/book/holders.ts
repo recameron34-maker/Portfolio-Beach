@@ -47,7 +47,12 @@ function namedHolder(plan: Plan, row: DraftRow, at: Text): Holder | null {
     (vehicle === null && (row.values.vehicle ?? null) !== null) ||
     (named === null && (company ?? fund) !== null);
   if (asked) return null;
-  if (number === null && named?.kind === 'fund') return fundAccount(plan, row, named, vehicle);
+  if (named?.kind === 'fund' && (number === null || positions.numbered(number) === null)) {
+    const account = fundAccount(plan, row, named, vehicle);
+    return account === null || number === null
+      ? account
+      : positions.accountUnder(row, number, account);
+  }
   const position = positions.position(row, { number, company: named, vehicle, at }, false);
   if (position === null) return null;
   sameFund(plan, row, position);

@@ -175,7 +175,7 @@ Stored in `config/definitions.json`, rendered on the Data Dictionary page. Formu
 
 ## 5. Linking and matching rules
 - Resolve by investment number first, then canonical name or alias exact match (`core.fund_alias` for sponsor funds, `core.company_alias` for portfolio companies, `core.record_alias` for vehicles, sponsors and clients). Never fuzzy auto-link.
-- Near-misses and unresolved names go to `ops.data_exception` with suggested candidates for a human. A file of the book (decision 0041 D7) asks instead, on the row: a name near one on record, or paired with one by a match guard, is a problem until a person says it is the same, which keeps it as another name, or new. A name with nothing near it is new, and what would be opened is listed before it is approved.
+- Near-misses and unresolved names go to `ops.data_exception` with suggested candidates for a human. A file of the book (decision 0041 D7) asks instead, on the row: a name near one on record, or paired with one by a match guard, is a problem until a person says it is the same, which keeps it as another name, or new. A name with nothing near it is new, and what would be opened is listed before it is approved. A figure whose investment number is not on record is read by its names, with a note, while those come to one position that has no number of the team's own; two such numbers for one position are asked about.
 - Match guards (`core.match_guard`) block specific pairs permanently.
 
 ## 6. Migration rules

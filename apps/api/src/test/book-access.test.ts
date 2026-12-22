@@ -12,6 +12,7 @@ import {
   bookAs,
   countOf,
   effectsOf,
+  problemsOf,
   rowsReader,
   smallBook,
   takeAndApprove,
@@ -234,6 +235,13 @@ describe('a wall around investments', () => {
     const rows: GivenRow[] = [
       mark({ investmentNumber: 'SB-001', asOf: '2025-03-31', value: '11.00' }),
       mark({ company: CEDAR, vehicle: CO_INVEST, asOf: '2024-12-31', value: '12.00' }),
+      mark({
+        investmentNumber: 'SB-950',
+        company: CEDAR,
+        vehicle: CO_INVEST,
+        asOf: '2024-06-30',
+        value: '13.00',
+      }),
       { kind: 'cash_flow', values: { company: CEDAR, date: '2025-01-31', contribution: '5.00' } },
       quarter({ company: CEDAR, periodEnd: '2025-03-31', ev: '6.00' }),
       {
@@ -251,11 +259,46 @@ describe('a wall around investments', () => {
       mark({ investmentNumber: 'SB-002', asOf: '2025-03-31', value: '4000000.00' }),
     ];
     const reading = await outside.read(rows);
-    expect(reading.rows.map((row) => row.row)).toEqual([8]);
+    expect(reading.rows.map((row) => row.row)).toEqual([9]);
     expect(reading.findings.map((f) => f.code)).toContain('rows_not_shown');
     silent(reading);
     // Whoever is inside reads them all.
     expect((await inside.read(rows)).rows).toHaveLength(rows.length);
+  });
+
+  it('is not given away by the number a commitment behind it goes by', async () => {
+    const fund = 'Trial Shelter Fund I';
+    await takeAndApprove(inside, [
+      {
+        kind: 'holding',
+        values: {
+          company: fund,
+          vehicle: PROGRAM,
+          sponsor: 'Example Growth Partners',
+          dealType: 'deal_type.primary_fund',
+          investmentNumber: 'SB-960',
+          asOf: '2024-12-31',
+          committed: '100.00',
+        },
+      },
+    ]);
+    const flow: GivenRow = {
+      kind: 'cash_flow',
+      values: {
+        investmentNumber: 'SB-961',
+        fund,
+        vehicle: PROGRAM,
+        date: '2025-03-31',
+        contribution: '1.00',
+      },
+    };
+    const said = [
+      `Sheet 1 2: Investment number SB-961 is not on record. ${fund} for ${PROGRAM} is SB-960: use that number, or leave it out.`,
+    ];
+    expect(problemsOf((await outside.read([flow])).rows)).toEqual(said);
+    await wall('Project Breakwater', 'investment', [await idOf('SB-960')]);
+    expect(problemsOf((await inside.read([flow])).rows)).toEqual(said);
+    expect((await outside.read([flow])).rows).toEqual([]);
   });
 
   it('is not given away by a name that is close to one behind it', async () => {

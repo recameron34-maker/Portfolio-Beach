@@ -129,6 +129,105 @@ describe('an investment number nobody has used', () => {
   });
 });
 
+describe('a number of the team on a figure, for what came in without one', () => {
+  const linden = { company: 'Trial Linden Works', vehicle: CO_INVEST_TWO };
+  const estate = { fund: 'Trial Linden Fund II', vehicle: PROGRAM };
+  const flow = (values: BookValues): GivenRow =>
+    row('cash_flow', { date: '2025-03-31', contribution: '250000.00', ...values });
+  const lindenHeld = holding({ ...linden, asOf: '2024-12-31', cost: '5000000.00' });
+
+  it('gives way to the names beside it, in the file that opens the holding and in a later one', async () => {
+    const together = await ops.read([lindenHeld, flow({ ...linden, investmentNumber: 'SB-700' })]);
+    expect(problemsOf(together.rows)).toEqual([]);
+    expect(effectsOf(together.rows)).toEqual(['new', 'new']);
+
+    await takeAndApprove(ops, [lindenHeld]);
+    const { investmentNumber } = (await recordOf('holding', 'linden')).values;
+    expect(investmentNumber).toMatch(/^INV-\d{4}$/);
+    const later = [
+      flow({ ...linden, investmentNumber: 'SB-700' }),
+      mark({ company: linden.company, investmentNumber: 'sb-700' }),
+    ];
+    const done = await takeAndApprove(ops, later);
+    const read = `is not on record: this is read as Trial Linden Works in ${CO_INVEST_TWO}, by the names. To keep the number, give it in the form of that investment.`;
+    expect(done.rows.map((r) => said(r, 'number_not_on_record'))).toEqual([
+      `Investment number SB-700 ${read}`,
+      `Investment number sb-700 ${read}`,
+    ]);
+    const itself = `${investmentNumber} Trial Linden Works in ${CO_INVEST_TWO}`;
+    expect(done.rows.map((r) => linkOf(r, 'investment')?.recordName)).toEqual([itself, itself]);
+    expect((await recordOf('mark', 'linden')).values).toMatchObject({
+      investmentNumber,
+      value: '11000000.00',
+    });
+    expect(effectsOf((await ops.read(later)).rows)).toEqual(['unchanged', 'unchanged']);
+  });
+
+  it('is asked about when one investment is given two, whichever row comes first', async () => {
+    const rows = [
+      flow({ ...linden, investmentNumber: 'SB-701', contribution: '1.00' }),
+      flow({ ...linden, investmentNumber: 'SB-702', contribution: '2.00' }),
+      flow({ ...linden, investmentNumber: 'SB-701', contribution: '3.00' }),
+    ];
+    const asks = (number: string, other: string): string =>
+      `Investment number ${number} is not on record, and the file gives Trial Linden Works in ${CO_INVEST_TWO} the number ${other} too. If they are two investments, add each as a holding with its number first; if they are one, leave the numbers out.`;
+    expect(problemsOf((await ops.read(rows)).rows)).toEqual([
+      `Sheet 1 2: ${asks('SB-701', 'SB-702')}`,
+      `Sheet 1 3: ${asks('SB-702', 'SB-701')}`,
+      `Sheet 1 4: ${asks('SB-701', 'SB-702')}`,
+    ]);
+    const ofOneFund = { fund: CLIENT_FUND, vehicle: PROGRAM };
+    const [client] = (
+      await ops.read([
+        flow({ ...ofOneFund, investmentNumber: 'SB-703' }),
+        flow({ ...ofOneFund, investmentNumber: 'SB-704', contribution: '2.00' }),
+      ])
+    ).rows;
+    expect(said(client, 'no_investment')).toBe(
+      `Investment number SB-703 is not on record, and the file gives ${CLIENT_FUND} for ${PROGRAM}, ${CLIENT} the number SB-704 too. If they are the commitments of two clients, name the client on each row; if they are one, leave the numbers out.`,
+    );
+  });
+
+  it('is read the same way for a commitment, unless the team numbered that one itself', async () => {
+    const committed = row('commitment', {
+      ...estate,
+      sponsor: 'Placeholder Capital',
+      asOf: '2024-12-31',
+      committed: '3000000.00',
+    });
+    await takeAndApprove(ops, [committed]);
+    const read = await first(flow({ ...estate, investmentNumber: 'SB-710' }));
+    expect(problemsOf([read])).toEqual([]);
+    expect(said(read, 'number_not_on_record')).toBe(
+      `Investment number SB-710 is not on record: this is read as Trial Linden Fund II for ${PROGRAM}, by the names. The number is not kept: a commitment goes by its names.`,
+    );
+    await takeAndApprove(ops, [
+      holding({
+        company: estate.fund,
+        vehicle: PROGRAM,
+        dealType: 'deal_type.primary_fund',
+        investmentNumber: 'SB-711',
+        asOf: '2024-12-31',
+        committed: '3000000.00',
+      }),
+    ]);
+    expect(problemsOf([await first(flow({ ...estate, investmentNumber: 'SB-710' }))])).toEqual([
+      `Sheet 1 2: Investment number SB-710 is not on record. Trial Linden Fund II for ${PROGRAM} is SB-711: use that number, or leave it out.`,
+    ]);
+    expect(problemsOf([await first(flow({ ...estate, investmentNumber: 'SB-711' }))])).toEqual([]);
+  });
+
+  it('is read the same way for the account of one client', async () => {
+    const read = await first(
+      flow({ fund: CLIENT_FUND, vehicle: PROGRAM, client: CLIENT, investmentNumber: 'SB-720' }),
+    );
+    expect(problemsOf([read])).toEqual([]);
+    expect(said(read, 'number_not_on_record')).toBe(
+      `Investment number SB-720 is not on record: this is read as ${CLIENT_FUND} for ${PROGRAM}, ${CLIENT}, by the names. The number is not kept: a commitment goes by its names.`,
+    );
+  });
+});
+
 describe('a name that is close to one on record', () => {
   it('is never read as one it was said not to be, whatever the answer', async () => {
     await h.runtime.db.query(

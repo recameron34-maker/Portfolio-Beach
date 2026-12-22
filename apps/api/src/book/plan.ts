@@ -396,6 +396,7 @@ export async function planBook(input: PlanInput): Promise<Planned> {
       finding(row, 'error', 'kind', 'Records of this kind cannot be taken in yet.');
     else planner.link(plan, row);
   }
+  plan.positions.settleNumbers();
   plan.figures = await input.figuresOf(new Set(plan.rows.flatMap((row) => row.holders)));
   // Rows already taken in go first: what is on record because of them is theirs.
   for (const done of [true, false])
