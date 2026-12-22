@@ -153,6 +153,14 @@ test('what the application gains stops nobody, and a column that is gone from it
   const less = compareRegisters(others, modules);
   assert.deepEqual(less.missing.toSorted(), ['core.vehicle.id', 'the table ' + first.source]);
   assert.match(outcome(less), /Leave catalog\.json as it is/);
+  // Named in `gone`, as it says to, both are in order.
+  const gone = { tables: [made[0]], columns: { vehicle: 'id' } };
+  assert.deepEqual(compareRegisters(others, modules, gone).missing, []);
+
+  // The Field guide names the table a register was made from, so a new name is a loss as well.
+  const { source } = tables.vehicle;
+  const renamed = { ...tables, vehicle: { ...tables.vehicle, source: 'core.program' } };
+  assert.deepEqual(compareRegisters(renamed, modules).missing, ['the table ' + source]);
 });
 
 test('cash flows use a commitment when the investment is absent and never count a row twice', () => {

@@ -5,7 +5,7 @@
 // The earlier portal takes no new registers and no new columns (decision 0041, D25). A saved book
 // is arrays in the order of catalog.json, so one more column would make every saved book unreadable.
 // A table or a column that the application gains is the full portal's own: it is named here, and
-// stops nobody. What stops this check is a column a register was made from that is gone.
+// stops nobody. What stops this check is a table or a column a register was made from that is gone.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { catalog, guideSheet } from './tables.mjs';
@@ -72,18 +72,20 @@ const fullPortal = {
   tables: words('positionStatement recordAlias'),
   columns: { commitment: 'date_basis', investment: 'entry_date_basis' },
 };
-/** Columns of a register that the application gave up later, by table. */
-const gone = {};
+/** What a register was made from and the application gave up later: tables, and columns by table. */
+const gone = { tables: [], columns: {} };
 
 /**
  * The application's tables (`{ key: { source, columns } }`) and modules against the registers.
  * `added` is what is new and named nowhere, `missing` what a register was made from and is gone.
  */
-export function compareRegisters(tables, modules) {
+export function compareRegisters(tables, modules, givenUp = gone) {
   const added = [],
     missing = [];
   let mapped = 0;
-  for (const key of made) if (!tables[key]) missing.push('the table ' + catalog[key].source);
+  for (const key of made)
+    if (tables[key]?.source !== catalog[key].source && !givenUp.tables.includes(key))
+      missing.push('the table ' + catalog[key].source);
   for (const [key, { source, columns }] of Object.entries(tables)) {
     if (outside[key] || limited[key] || fullPortal.tables.includes(key)) continue;
     if (!made.includes(key)) {
@@ -95,9 +97,10 @@ export function compareRegisters(tables, modules) {
     known.push(...words(excluded[key] ?? ''), ...words(fullPortal.columns[key] ?? ''));
     mapped += fields.length;
     added.push(...columns.filter((c) => !known.includes(c)).map((c) => source + '.' + c));
+    const without = words(givenUp.columns[key] ?? '');
     missing.push(
       ...fields
-        .filter((name) => !columns.includes(name) && !words(gone[key] ?? '').includes(name))
+        .filter((name) => !columns.includes(name) && !without.includes(name))
         .map((name) => source + '.' + name),
     );
   }
