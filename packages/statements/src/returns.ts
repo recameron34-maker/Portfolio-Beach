@@ -5,6 +5,7 @@ import type { Candidate } from './answers.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
+import type { ReadFigure } from './reading.js';
 import { said } from './say.js';
 import type { Strip } from './strips.js';
 import type { Concept } from './vocabulary.js';
@@ -68,4 +69,71 @@ function checkMultiples([tvpi, dpi, rvpi]: readonly (Fact | null)[], draft: Draf
     says: `${show(paid)} + ${show(left)} = ${show(sum)}, ${verdict}.`,
   });
   if (!agrees) doubt(draft, MULTIPLES, 'DPI and RVPI do not add up to TVPI.');
+}
+
+/** Half of the last printed place of an answered money figure, in whole units. */
+function roomOf({ value, amount }: ReadFigure): DecimalValue {
+  const [printed, whole] = [D(value ?? '0').abs(), D(amount ?? '0').abs()];
+  const unit = printed.isZero() ? D('1') : whole.div(printed);
+  const places = (value ?? '').split('.')[1]?.length ?? 0;
+  return unit.div(D('10').pow(places)).div('2');
+}
+
+/**
+ * The multiples have to be what the amounts make: what was paid out, and what is left, over what
+ * was paid in. A figure taken from the wrong column shows here when it shows nowhere else.
+ */
+export function holdToAmounts(
+  keys: { called: string; distributed: string; left: string },
+  draft: Draft,
+): void {
+  const { figures } = draft;
+  const [called, distributed, left] = [keys.called, keys.distributed, keys.left].map((key) => {
+    const figure = figures[key];
+    return figure?.value && figure.amount !== null ? figure : null;
+  });
+  if (!called?.amount || D(called.amount).isZero()) return;
+  const made = [
+    { key: 'dpi', name: 'DPI', from: [distributed], words: 'distributed' },
+    { key: 'rvpi', name: 'RVPI', from: [left], words: 'of value left' },
+    { key: 'tvpi', name: 'TVPI', from: [distributed, left], words: 'distributed and left' },
+  ].flatMap(({ key, name, from, words }) => {
+    const printed = figures[key]?.value;
+    const parts = from.filter((one) => one !== null && one !== undefined);
+    if (!printed || parts.length < from.length) return [];
+    const sum = parts.reduce((total, { amount }) => total.plus(D(amount ?? '0')), ZERO);
+    const paid = D(called.amount ?? '1');
+    const ratio = sum.div(paid);
+    const places = printed.split('.')[1]?.length ?? 0;
+    const room = D('0.5')
+      .div(D('10').pow(places))
+      .plus(parts.reduce((total, one) => total.plus(roomOf(one)), ZERO).div(paid))
+      .plus(ratio.abs().mul(roomOf(called)).div(paid));
+    return [
+      {
+        key,
+        agrees: ratio.minus(D(printed)).abs().lte(room),
+        says: `${said(ratio, places)} ${words} for each 1 called, and the paper says ${name} ${printed}`,
+        used: [
+          key,
+          keys.called,
+          ...(from.includes(distributed) ? [keys.distributed] : []),
+          ...(from.includes(left) ? [keys.left] : []),
+        ],
+      },
+    ];
+  });
+  if (made.length === 0) return;
+  const odd = made.filter(({ agrees }) => !agrees);
+  draft.checks.push({
+    name: 'Multiples from the amounts',
+    agrees: odd.length === 0,
+    says: `${(odd.length === 0 ? made : odd).map(({ says }) => says).join('; ')}.`,
+  });
+  if (odd.length > 0)
+    doubt(
+      draft,
+      [...new Set(odd.flatMap(({ used }) => used))],
+      'The amounts do not make the multiple the paper prints.',
+    );
 }

@@ -4,13 +4,12 @@ import { datesIn } from './dates.js';
 import type { FoundDate } from './dates.js';
 import type { Fact } from './facts.js';
 import { NO_HEADING } from './headings.js';
-import { readLabel } from './labels.js';
 import type { Label } from './labels.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
 import { shortened } from './quotes.js';
 import type { Found } from './reading.js';
 import { NO_SECTION } from './tables.js';
-import type { Concept, Name, Vocabulary } from './vocabulary.js';
+import type { Concept, Name } from './vocabulary.js';
 
 /*
  * What a letter says in sentences. "Your portion of the call is $1,750,000. After this notice your
@@ -147,12 +146,12 @@ const PART =
   /^ ?(?:is |are |as |of which |represents |representing |constitutes |relates to |relating to )*(?:for |to fund |in respect of |towards? |a |an |the )*(?=[A-Za-z])/;
 const PART_END = /[^A-Za-z' -]| (?:and|for|from|in|that|which|to|will)\b/;
 
-function partOf(after: string, vocabulary: Vocabulary): { name: Name; end: number } | null {
+function partOf(after: string, label: LabelReader): { name: Name; end: number } | null {
   const lead = PART.exec(after)?.[0].length;
   if (lead === undefined) return null;
   const rest = after.slice(lead);
   const stop = PART_END.exec(rest)?.index ?? rest.length;
-  const { name } = readLabel(rest.slice(0, stop), vocabulary, null);
+  const { name } = label(rest.slice(0, stop));
   return name === null || !PARTS.has(name.concept) ? null : { name, end: lead + stop };
 }
 const PARTS: ReadonlySet<Concept> = new Set<Concept>([
@@ -171,7 +170,7 @@ const PARTS: ReadonlySet<Concept> = new Set<Concept>([
 export function proseFacts(
   lines: readonly ReadLine[],
   manner: Manner,
-  { vocabulary, label, payment }: { vocabulary: Vocabulary; label: LabelReader; payment: boolean },
+  { label, payment }: { label: LabelReader; payment: boolean },
 ): Fact[] {
   const facts: Fact[] = [];
   for (const paragraph of paragraphsOf(lines)) {
@@ -183,7 +182,7 @@ export function proseFacts(
       const clause = clauseAt(text, from, end, edge);
       edge = end;
       if (amount.kind !== 'plain') continue;
-      const part = last === null ? null : partOf(clause.after, vocabulary);
+      const part = last === null ? null : partOf(clause.after, label);
       let read: Meaning | null;
       if (part === null) {
         read = meant(clause, last, payment);

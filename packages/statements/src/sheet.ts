@@ -1,7 +1,7 @@
 import { datedLabels } from './dated.js';
 import type { DatedLabel } from './dated.js';
 import { factsOf } from './facts.js';
-import type { Fact } from './facts.js';
+import type { Fact, Unnamed } from './facts.js';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
@@ -23,12 +23,21 @@ export interface Sheet {
   facts: Fact[];
 }
 
-export function sheetOf(paper: Paper, vocabulary: Vocabulary): Sheet {
+export interface SheetOptions {
+  /** What a row is that its own words do not name. */
+  unnamed?: Unnamed;
+  /** The paper is of one day and no period, as a notice is, so no figure on it is an old one. */
+  timeless?: boolean;
+}
+
+export function sheetOf(paper: Paper, vocabulary: Vocabulary, options: SheetOptions = {}): Sheet {
   const manner = mannerOf(paper);
   const label = labelReader(vocabulary, manner.order);
   const lines = readLines(paper, manner, label);
   const tables = tablesOf(lines, label);
   const period = periodOf(paper, lines, tables, manner);
-  const facts = factsOf({ paper, lines, tables, manner, clock: period });
+  const clock = options.timeless === true ? { start: null, end: null } : period;
+  const { unnamed } = options;
+  const facts = factsOf({ paper, lines, tables, manner, clock, unnamed });
   return { paper, manner, label, lines, tables, dated: datedLabels(lines, manner), period, facts };
 }

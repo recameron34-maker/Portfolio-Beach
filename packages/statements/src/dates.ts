@@ -1,5 +1,13 @@
 import { MONTH_NAMES } from '@pb/ai';
-import { addDays, addMonths, daysInMonth, formatIso, isCalendarDate, parseIso } from '@pb/calc';
+import {
+  addDays,
+  addMonths,
+  dateWords,
+  daysInMonth,
+  formatIso,
+  isCalendarDate,
+  parseIso,
+} from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
 
 /*
@@ -261,3 +269,7 @@ export function withoutDates(text: string, dates: readonly FoundDate[]): string 
 
 /** The day before one: what an opening balance stands at when the period starts on the day given. */
 export const dayBefore = (iso: IsoDate): IsoDate => addDays(iso, -1);
+
+/** 7/6/2026 is a day in July or in June, and the paper does not settle which. */
+export const readBothWays = (one: string, other: string): string =>
+  `The date can be read as ${dateWords(one)} or ${dateWords(other)}.`;

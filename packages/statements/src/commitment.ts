@@ -168,7 +168,6 @@ function inParts(strips: readonly TimedStrip[], concept: Concept, key: string, d
   return null;
 }
 
-/** What is committed, less what was paid in, can still be called, give or take what may be called again. */
 function checkUnfunded(
   strips: readonly Strip[],
   chosen: ReadonlyMap<Concept, Fact>,
@@ -178,14 +177,33 @@ function checkUnfunded(
   const [commitment, contributed, unfunded] = (
     ['commitment', 'contributions', 'unfunded'] as const
   ).map((concept) => chosen.get(concept));
-  if (commitment === undefined || contributed === undefined || unfunded === undefined) return;
-  const facts = [commitment, contributed, unfunded];
-  const [all, paid, open] = facts.map(wholeUnits);
-  if (!all || !paid || !open) return;
-  const { show, unit } = shownFor(facts);
   const again = strips
     .flatMap((strip) => strip.facts)
     .find((fact) => fact.name.concept === 'recallable' && isPlain(fact) && fact.value !== null);
+  const key = lines.find(({ concept }) => concept === 'unfunded')?.key;
+  if (commitment === undefined || contributed === undefined || unfunded === undefined) return;
+  const agrees = holdUnfunded({ commitment, contributed, unfunded, again }, draft);
+  if (agrees === false && key !== undefined)
+    doubt(draft, [key], 'The commitment less the contributions is another figure.');
+}
+
+/**
+ * What is committed, less what was paid in, can still be called, give or take what may be called
+ * again. Answers whether it does, or null when the unit of one of them is not known.
+ */
+export function holdUnfunded(
+  {
+    commitment,
+    contributed,
+    unfunded,
+    again,
+  }: { commitment: Fact; contributed: Fact; unfunded: Fact; again?: Fact | undefined },
+  draft: Draft,
+): boolean | null {
+  const facts = [commitment, contributed, unfunded];
+  const [all, paid, open] = facts.map(wholeUnits);
+  if (!all || !paid || !open) return null;
+  const { show, unit } = shownFor(facts);
   const recall = again === undefined ? null : (wholeUnits(again)?.abs() ?? null);
   const left = all.minus(paid.abs());
   const fits = (value: DecimalValue): boolean => meets(value, open, facts);
@@ -200,7 +218,5 @@ function checkUnfunded(
       ? `${sum}, as the unfunded commitment says${unit}.`
       : `${sum}, and the paper says ${show(open)} is unfunded: ${show(made.minus(open).abs())} apart${unit}. Fees paid outside the commitment, or distributions that may be called again, can explain it.`,
   });
-  const key = lines.find(({ concept }) => concept === 'unfunded')?.key;
-  if (!agrees && key !== undefined)
-    doubt(draft, [key], 'The commitment less the contributions is another figure.');
+  return agrees;
 }

@@ -93,15 +93,19 @@ export interface Clock {
   end: IsoDate | null;
 }
 
+/** What a row is that its own words do not name: "Total" under the parts of a call, for one. */
+export type Unnamed = (label: Label) => Name | null;
+
 export interface FactsInput {
   paper: Paper;
   lines: readonly ReadLine[];
   tables: readonly Table[];
   manner: Manner;
   clock: Clock;
+  unnamed?: Unnamed | undefined;
 }
 
-export function factsOf({ paper, lines, tables, manner, clock }: FactsInput): Fact[] {
+export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsInput): Fact[] {
   const units = unitsOf(lines, tables, manner);
   return tables.flatMap((table, index) => {
     const across = new Set(
@@ -111,7 +115,7 @@ export function factsOf({ paper, lines, tables, manner, clock }: FactsInput): Fa
     const periods = listed.length > 0 && listed.every((row) => isMonthEnd(row.label.asOf));
     return table.rows.flatMap((row, place) =>
       row.figures.flatMap((figure): Fact[] => {
-        const named = nameOf(row, figure, across.size > 1);
+        const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
         if (named === null) return [];
         const { name, under, part, account, across: beside } = named;
         const { amount, heading, column } = figure;
@@ -195,6 +199,13 @@ function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
       account: section.account,
     };
   return null;
+}
+
+/** A row without a name, where the kind of paper says what such a row is. */
+function byKind({ label, section }: Row, unnamed: Unnamed | undefined): Named | null {
+  const name = unnamed?.(label) ?? null;
+  const { account } = section;
+  return name === null ? null : { name, under: null, across: false, part: false, account };
 }
 
 /** "Amount due" over a column says that amounts stand in it, and not which. */

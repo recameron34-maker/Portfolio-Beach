@@ -18,11 +18,10 @@ async function letter(
     ),
   );
   const manner = mannerOf(paper);
-  const vocabulary = payment ? PAYMENT_WORDS : CALL_WORDS;
-  const label = labelReader(vocabulary, manner.order);
+  const label = labelReader(payment ? PAYMENT_WORDS : CALL_WORDS, manner.order);
   const read = readLines(paper, manner, label);
   return {
-    says: proseFacts(read, manner, { vocabulary, label, payment }).map(
+    says: proseFacts(read, manner, { label, payment }).map(
       ({ name, value, scale, scope, span, label: { call }, found }) =>
         [
           name.concept,

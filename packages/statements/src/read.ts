@@ -1,0 +1,306 @@
+import { readAccount } from './account.js';
+import { bankLines } from './bank.js';
+import type { Draft } from './draft.js';
+import type { Fact } from './facts.js';
+import type { PaperKind } from './figures.js';
+import { readHoldings } from './holdings.js';
+import { partsOf, titlesOf } from './kind.js';
+import type { PaperPart, Title, TitleKind } from './kind.js';
+import { namesOf } from './names.js';
+import { noticeSheet, readNotice } from './notice.js';
+import type { Paper } from './paper.js';
+import { gap } from './reading.js';
+import type { PaperReading } from './reading.js';
+import { readCompany, readFund } from './report.js';
+import { listed } from './say.js';
+import { sheetOf } from './sheet.js';
+import type { Sheet } from './sheet.js';
+import { stripsOf, timedStripsOf } from './strips.js';
+import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
+import type { Concept } from './vocabulary.js';
+
+export interface ReadOptions {
+  /** The kind a person says it is, when they know better than its title. */
+  as?: PaperKind;
+}
+
+/** Reads a paper: what it is, whose, and every figure its kind is read for, each with its page and its words. */
+export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading {
+  if (paper.lines.length === 0) return unread(paper, null, [NOTHING_TO_READ]);
+  const parts = partsOf(paper, titlesOf(paper));
+  const part = partFor(parts, options.as);
+  const own = part === undefined ? paper : pagesOf(paper, parts, part);
+  const sheets = sheetsOf(own);
+  const settled = settle(options.as ?? null, part?.title ?? null, sheets);
+  const { kind, evidence } = settled;
+  if (kind === null) return unread(paper, settled.why, blankNotes(paper));
+  const sheet = sheets[kind];
+  const title = part?.title ?? null;
+  const draft = draftFor(kind, sheet(), sheets, title);
+  const bank = bankLines(sheet().lines);
+  const names = namesOf({
+    sheet: sheet(),
+    strips: stripsOf(sheet()),
+    title,
+    investment: kind === 'capital_account' ? 'fund' : 'company',
+    ofCompany: kind === 'company_report',
+    bank,
+  });
+  const { currency, notes } = currencyOf(draft, sheet().facts);
+  return {
+    kind,
+    evidence,
+    ...names,
+    currency,
+    figures: draft.figures,
+    checks: draft.checks,
+    notes: [
+      ...blankNotes(paper),
+      ...otherParts(parts, part),
+      ...notes,
+      ...draft.notes,
+      ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
+    ],
+    holdings: draft.holdings,
+  };
+}
+
+const NOTHING_TO_READ =
+  'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.';
+const PAYMENT_DETAILS =
+  'The paper says where to pay. Those lines are left out here: check them with the manager by phone before any money moves.';
+
+function unread(paper: Paper, why: string | null, notes: readonly string[]): PaperReading {
+  const none = gap();
+  return {
+    kind: null,
+    evidence: [],
+    fund: none,
+    investor: none,
+    manager: none,
+    company: none,
+    currency: null,
+    figures: {},
+    checks: [],
+    notes: [...notes, ...(why === null ? [] : [why])],
+    holdings: [],
+  };
+}
+
+/** The pages nothing could be read from, when the others could. */
+function blankNotes({ blankPages, lines }: Paper): string[] {
+  if (blankPages.length === 0 || lines.length === 0) return [];
+  const pages = listed(blankPages.map(String));
+  return [
+    blankPages.length === 1
+      ? `Page ${pages} has no text that can be read: it is a scan or a picture. Look at it yourself.`
+      : `Pages ${pages} have no text that can be read: they are scans or pictures. Look at them yourself.`,
+  ];
+}
+
+// What it is.
+
+const TITLED: Readonly<Record<PaperKind, TitleKind>> = {
+  capital_account: 'capital_account',
+  capital_call: 'capital_call',
+  distribution: 'distribution',
+  company_report: 'report',
+  fund_report: 'report',
+};
+
+/** The part of the file that is of the kind asked for, or its first. */
+const partFor = (parts: readonly PaperPart[], as: PaperKind | undefined): PaperPart | undefined =>
+  (as === undefined ? undefined : parts.find(({ title }) => title.kind === TITLED[as])) ?? parts[0];
+
+/** The pages of one paper of a file, without those of the others. */
+function pagesOf(paper: Paper, parts: readonly PaperPart[], part: PaperPart): Paper {
+  if (parts.length < 2) return paper;
+  const own = parts.filter(({ title }) => title.kind === part.title.kind);
+  return {
+    ...paper,
+    lines: paper.lines.filter(({ page }) => own.some(({ from, to }) => page >= from && page <= to)),
+  };
+}
+
+const KIND_WORDS: Readonly<Record<TitleKind, string>> = {
+  capital_account: 'a capital account statement',
+  capital_call: 'a capital call notice',
+  distribution: 'a distribution notice',
+  report: 'a report',
+};
+
+function otherParts(parts: readonly PaperPart[], part: PaperPart | undefined): string[] {
+  const others = parts.filter(({ title }) => title.kind !== part?.title.kind);
+  return others.map(
+    ({ title, from }) =>
+      `The file also holds ${KIND_WORDS[title.kind]}, from page ${String(from)}, that is not read here.`,
+  );
+}
+
+/** The paper read against the names of each kind, each once and only when it is asked for. */
+type Sheets = Readonly<Record<PaperKind, () => Sheet>>;
+
+function sheetsOf(paper: Paper): Sheets {
+  const once = (make: () => Sheet): (() => Sheet) => {
+    let made: Sheet | null = null;
+    return () => (made ??= make());
+  };
+  const account = once(() => sheetOf(paper, ACCOUNT_WORDS));
+  return {
+    capital_account: account,
+    fund_report: account,
+    company_report: once(() => sheetOf(paper, COMPANY_WORDS)),
+    capital_call: once(() => noticeSheet(paper, false)),
+    distribution: once(() => noticeSheet(paper, true)),
+  };
+}
+
+interface Settled {
+  kind: PaperKind | null;
+  evidence: string[];
+  why: string | null;
+}
+
+/** By the word of a person, by the title, or by what the figures are. */
+function settle(as: PaperKind | null, title: Title | null, sheets: Sheets): Settled {
+  const titled = title === null ? [] : [title.text];
+  if (as !== null) return { kind: as, evidence: titled, why: null };
+  if (title !== null && title.kind !== 'report')
+    return { kind: title.kind, evidence: titled, why: null };
+  const report = reportKind(sheets, title);
+  if (title !== null)
+    return {
+      kind: report.kind,
+      evidence: report.kind === null ? titled : [...titled, ...report.evidence],
+      why:
+        report.kind === null
+          ? `The paper is titled "${title.text}" and has neither a company\u2019s figures nor a fund\u2019s in a form that can be read. Choose what it is, or enter its figures by hand.`
+          : null,
+    };
+  return byFigures(sheets, report);
+}
+
+const FUND_FIGURES: ReadonlySet<Concept> = new Set<Concept>([
+  'tvpi',
+  'dpi',
+  'rvpi',
+  'net_irr',
+  'commitment',
+  'unfunded',
+  'contributions',
+  'distributions',
+]);
+const COMPANY_FIGURES: ReadonlySet<Concept> = new Set<Concept>([
+  'revenue',
+  'ebitda',
+  'adjusted_ebitda',
+  'enterprise_value',
+  'net_debt',
+  'capex',
+  'headcount',
+  'gross_debt',
+]);
+
+/** The different things of a list that a paper has figures for, each by its own words. */
+function namedIn({ facts }: Sheet, concepts: ReadonlySet<Concept>): string[] {
+  const seen = new Map<Concept, string>();
+  for (const { name, value, label, heading, across } of facts)
+    if (value !== null && concepts.has(name.concept) && !seen.has(name.concept))
+      seen.set(name.concept, across ? heading.text : label.text);
+  return [...seen.values()];
+}
+
+/** A report with a fund's own figures is a fund's, whatever it says of its companies. */
+function reportKind(sheets: Sheets, title: Title | null): Settled {
+  const fund = namedIn(sheets.fund_report(), FUND_FIGURES);
+  if (fund.length >= 3) return { kind: 'fund_report', evidence: fund.slice(0, 3), why: null };
+  const company = namedIn(sheets.company_report(), COMPANY_FIGURES);
+  if (company.length >= 2)
+    return { kind: 'company_report', evidence: company.slice(0, 3), why: null };
+  const words = title?.text ?? '';
+  if (fund.length > 0 && /\b(?:fund|partners|investor|lp)\b/i.test(words))
+    return { kind: 'fund_report', evidence: fund, why: null };
+  if (company.length > 0 && /\bcompany\b/i.test(words))
+    return { kind: 'company_report', evidence: company, why: null };
+  return { kind: null, evidence: [], why: null };
+}
+
+const NO_KIND =
+  'Nothing on this paper says that it is a capital account statement, a capital call, a distribution or a quarterly report, so no figure was read. Choose what it is, or enter its figures by hand.';
+
+/** Without a title: an account with both its balances, an amount with the day it is due, or a report's figures. */
+function byFigures(sheets: Sheets, report: Settled): Settled {
+  const account = sheets.capital_account();
+  const roll = timedStripsOf(stripsOf(account), account.period.end).find(
+    ({ roll: { opening, closing, check } }) =>
+      opening !== null && closing !== null && check !== null,
+  )?.roll;
+  if (roll?.opening && roll.closing)
+    return {
+      kind: 'capital_account',
+      evidence: [roll.opening.found.quote, roll.closing.found.quote],
+      why: null,
+    };
+  for (const kind of ['capital_call', 'distribution'] as const) {
+    const sheet = sheets[kind]();
+    const { amount, due_date: due } = readNotice(sheet, kind === 'distribution', null).figures;
+    const said = sheet.lines.some(({ line }) => NOTICE_WORDS[kind].test(line.text));
+    if (said && amount?.value && due?.value)
+      return { kind, evidence: [amount.quote ?? '', due.quote ?? ''], why: null };
+  }
+  return report.kind === null ? { ...report, why: NO_KIND } : report;
+}
+const NOTICE_WORDS = {
+  capital_call: /\bcapital call\b|\bdraw ?down\b|\bcalling capital\b/i,
+  distribution: /\bdistribution\b/i,
+} as const;
+
+// Its figures.
+
+function draftFor(kind: PaperKind, sheet: Sheet, sheets: Sheets, title: Title | null): Draft {
+  switch (kind) {
+    case 'capital_account':
+      return readAccount(sheet);
+    case 'capital_call':
+      return readNotice(sheet, false, title);
+    case 'distribution':
+      return readNotice(sheet, true, title);
+    case 'company_report':
+      return readCompany(sheet);
+    case 'fund_report': {
+      const draft = readFund(sheet);
+      readHoldings(sheets.company_report(), draft);
+      return draft;
+    }
+  }
+}
+
+/** The one currency of the money that was answered, and what a person should know of it. */
+function currencyOf(
+  { figures }: Draft,
+  facts: readonly Fact[],
+): { currency: string | null; notes: string[] } {
+  const answered = Object.values(figures).filter(({ amount }) => amount !== null);
+  const dollars = answered.some(({ unit }) => unit !== null);
+  const others = new Set(
+    facts.flatMap(({ currency, found }) =>
+      currency !== null &&
+      currency !== 'USD' &&
+      answered.some(
+        ({ unit, page, quote }) => unit === null && page === found.page && quote === found.quote,
+      )
+        ? [currency]
+        : [],
+    ),
+  );
+  const codes = [...(dollars ? ['USD'] : []), ...others];
+  const [only] = codes;
+  if (codes.length > 1)
+    return { currency: null, notes: [`The paper\u2019s figures are in ${listed(codes)}.`] };
+  if (only !== undefined && only !== 'USD')
+    return {
+      currency: only,
+      notes: [`The paper is in ${only}: its amounts are in that currency and not converted.`],
+    };
+  return { currency: only ?? null, notes: [] };
+}

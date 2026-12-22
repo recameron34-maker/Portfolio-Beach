@@ -1,6 +1,6 @@
 import { addDays, compareIso, dateWords, parseIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
-import { datesIn, periodIn, withoutDates } from './dates.js';
+import { datesIn, periodIn, readBothWays, withoutDates } from './dates.js';
 import type { FoundPeriod } from './dates.js';
 import { datedLabels, endOf } from './dated.js';
 import type { DatedLabel } from './dated.js';
@@ -56,7 +56,7 @@ export function periodOf(
       other !== undefined
         ? `The paper also says "${other.quote}".`
         : first.period.other !== null
-          ? `The date can be read as ${dateWords(first.period.end)} or ${dateWords(first.period.other)}.`
+          ? readBothWays(first.period.end, first.period.other)
           : first.period.exact
             ? null
             : `The paper names the time and not the day it ends: ${dateWords(first.period.end)} is its last.`;
