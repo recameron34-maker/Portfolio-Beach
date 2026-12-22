@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { BookNameChoice } from '@pb/contracts';
+import { compareText } from '../common/order.js';
 import { entityName, finding, holderName } from './model.js';
 import type { Commitment, DraftRow, Holder, Party, Position, Text } from './model.js';
 import { listNames, newParty, showLink } from './links.js';
@@ -17,6 +18,8 @@ import type { OnRecord, ReaderSees } from './record.js';
 const numberKey = (number: string): string => number.trim().toUpperCase();
 /** A number the book gave because nobody had one ('INV-0042'): the team's own replaces it. */
 const isGiven = (number: Text): boolean => number !== null && /^INV-\d+$/.test(number);
+/** Names to choose from, in one order whichever came on record first. */
+const inOrder = (names: string[]): string => listNames(names.sort(compareText));
 
 function push<T>(map: Map<string, T[]>, key: string, item: T): void {
   const list = map.get(key);
@@ -327,7 +330,7 @@ export class PositionLinks {
       row,
       'error',
       'which_vehicle',
-      `${held} is held by ${listNames(vehicles.map((v) => v.name))}. Say which vehicle this is for.`,
+      `${held} is held by ${inOrder(vehicles.map((v) => v.name))}. Say which vehicle this is for.`,
       'vehicle',
     );
   }
@@ -494,7 +497,7 @@ export class PositionLinks {
         row,
         'error',
         'which_client',
-        `${vehicle.name} holds ${fund.name} for ${listNames(here.map((c) => c.client?.name ?? 'the vehicle itself'))}. Say which client this is for.`,
+        `${vehicle.name} holds ${fund.name} for ${inOrder(here.map((c) => c.client?.name ?? 'the vehicle itself'))}. Say which client this is for.`,
         Object.hasOwn(row.values, 'client') ? 'client' : null,
       );
     else this.noAccount(row, `${fund.name} by ${vehicle.name}`);
