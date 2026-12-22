@@ -403,7 +403,7 @@ describe('the versions kept', () => {
     const all = versions(3600, (i) => NOW - Math.floor(i / 360) * DAY - (i % 360) * 20_000);
     const kept = versionsToKeep(all, NOW);
     const hour = (saved: SavedBook): number => Math.floor(saved.at / 3_600_000);
-    const lastOfHours = all.filter((s, i) => i === 0 || hour(all[i - 1] as SavedBook) !== hour(s));
+    const lastOfHours = all.filter((s, i) => i === 0 || hour(all[i - 1]!) !== hour(s));
     const thisWeek = lastOfHours.filter((saved) => NOW - saved.at <= 7 * DAY);
     expect(thisWeek.length).toBeGreaterThan(20);
     for (const saved of thisWeek) expect(kept.has(saved.version)).toBe(true);
