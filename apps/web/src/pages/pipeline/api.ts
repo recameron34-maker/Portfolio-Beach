@@ -125,6 +125,7 @@ const CONVERSION_KEYS: QueryKey[] = [
   ['sponsors'],
   ['sponsor'],
   ['analytics-summary'],
+  ['missing'],
   ['watchlist'],
   ['weekly-report'],
 ];

@@ -210,7 +210,7 @@ export const FIGURE_RECORDS = {
           : fromDocument
             ? { otherwise: FROM_DOCUMENT }
             : {}),
-        values,
+        values: { ...values, atEntry: isEntrySnapshot ? 'true' : null },
       }),
     );
   },

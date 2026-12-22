@@ -279,6 +279,7 @@ function clientsRead(user: DatasetUser): ClientList {
             positions: 0,
             coverage: null,
           })),
+        ownCommitments: [],
         totals: {
           commitment: null,
           invested: null,
@@ -1775,6 +1776,7 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
             coverage: null,
           },
         ],
+        ownCommitments: [],
         totals: {
           commitment: null,
           invested: null,

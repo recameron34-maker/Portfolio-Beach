@@ -608,6 +608,7 @@ function convert(
       valuations: [],
       credit: null,
       operating: null,
+      statements: [],
     };
     ctx.state.investments.set(detail.id, {
       detail,
