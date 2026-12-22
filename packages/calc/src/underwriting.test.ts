@@ -121,7 +121,12 @@ describe('the names (docs/08 section 11)', () => {
     expect(UNDERWRITING_FORMS).toEqual(['equity', 'credit']);
     expect(PLAN_PROGRESS_REASONS.slice(0, 5)).toEqual(VALUE_CREATION_REASONS.slice(0, 5));
     expect(PLAN_PROGRESS_REASONS.slice(5)).toEqual(['missing_plan_figure']);
-    expect(PLAN_PATH_REASONS).toEqual(['past_plan_end', 'no_invested_capital']);
+    expect(PLAN_PATH_REASONS).toEqual([
+      'past_plan_end',
+      'payments_missing',
+      'undated_flows',
+      'no_invested_capital',
+    ]);
   });
 });
 
@@ -474,6 +479,7 @@ const INPUTS: UnderwritingInputs = {
     { date: '2021-06-30', amount: '-10000000' },
     { date: '2023-06-30', amount: '2000000' },
   ],
+  payments: 'dated',
   invested: '10000000',
   distributions: '2000000',
   reported: markOf('2024-06-30', '22500000'),
@@ -880,6 +886,12 @@ describe('returns against plan (rule 5)', () => {
     expect(path({ invested: null })).toEqual([null, null, 'no_invested_capital']);
     expect(path({ invested: '0.00' })).toEqual([null, null, 'no_invested_capital']);
     expect(path({ distributions: null })).toEqual([null, null, 'no_invested_capital']);
+    // The path compounds every payment from its own day (docs/08 section 18): with totals and no
+    // days, or with a payment missing, there is none, whatever else is known.
+    expect(path({ payments: 'stated' })).toEqual([null, null, 'undated_flows']);
+    expect(path({ payments: 'missing', invested: null })).toEqual([null, null, 'payments_missing']);
+    expect(path({ payments: 'stated', asOf: '2026-07-01' })[2]).toBe('past_plan_end');
+    expect(path({ payments: 'stated', isActive: false })).toEqual([null, '-0.05', null]);
     // Invested capital is a size: its sign does not move the path.
     expect(path({ invested: '-10000000' })).toEqual(path({}));
     // Without a gross MOIC the path stands and the gap does not.

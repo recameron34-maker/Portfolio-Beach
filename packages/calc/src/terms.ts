@@ -86,10 +86,17 @@ export type PlanProgressReason = (typeof PLAN_PROGRESS_REASONS)[number];
 
 /**
  * Why a held position has no MOIC on the underwritten path: the as-of date is after the planned
- * exit, or nothing was invested by the as-of date. A realized position has no path and no reason:
- * its gap is against the underwritten MOIC at exit.
+ * exit; payments behind its value are not on record, or are stated as totals without their dates,
+ * and the path compounds each from its own (docs/08 section 18); or nothing was invested by the
+ * as-of date. A realized position has no path and no reason: its gap is against the underwritten
+ * MOIC at exit.
  */
-export const PLAN_PATH_REASONS = ['past_plan_end', 'no_invested_capital'] as const;
+export const PLAN_PATH_REASONS = [
+  'past_plan_end',
+  'payments_missing',
+  'undated_flows',
+  'no_invested_capital',
+] as const;
 export type PlanPathReason = (typeof PLAN_PATH_REASONS)[number];
 
 /*

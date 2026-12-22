@@ -93,6 +93,7 @@ const position: fc.Arbitrary<RollupPosition> = fc
     if (r.distributed !== null) flows.push({ date: r.received, amount: s(r.distributed) });
     return {
       isActive: r.isActive,
+      payments: 'dated',
       invested: s(r.invested),
       nav: nav === null ? null : s(nav),
       reported,
@@ -293,6 +294,7 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
   it('weights EBITDA growth by invested capital over the positions that have both', () => {
     const row = (invested: string, growth: string | null, band: string): RollupPosition => ({
       isActive: false,
+      payments: 'dated',
       invested,
       nav: '0',
       reported: null,
@@ -341,7 +343,13 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
     { date: '2021-06-30', amount: '-2000000' },
     { date: '2023-06-30', amount: '200000' },
   ];
-  const pool = { count: 2, contributions: '2000000', distributions: '200000', flows };
+  const pool = {
+    count: 2,
+    contributions: '2000000',
+    distributions: '200000',
+    flows,
+    payments: 'dated' as const,
+  };
 
   it('pools the multiples over the sums and the IRR over the flows it is handed, their value among them', () => {
     const ended = [...flows, { date: '2023-06-30', amount: '2220000' }];
@@ -374,6 +382,7 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
         distributions: '0',
         nav: '0',
         flows: [],
+        payments: 'dated',
       }),
     ).toEqual({
       count: 0,
@@ -399,6 +408,7 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
         { date: '2020-06-30', amount: '-500000' },
         { date: '2022-06-30', amount: '720000' },
       ],
+      payments: 'dated',
     });
     expect(toDecimalString(realized.grossIrr)).toBe('0.2');
     const short = pooledReturns({
@@ -410,6 +420,7 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
         { date: '2025-01-01', amount: '-100' },
         { date: '2025-06-30', amount: '110' },
       ],
+      payments: 'dated',
     });
     expect(short.grossIrr).not.toBeNull();
     expect(short.irrFlag).toBe('short_period');
@@ -419,10 +430,108 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
       distributions: '0',
       nav: '50',
       flows: [{ date: '2025-06-30', amount: '50' }],
+      payments: 'dated',
     });
     expect(nothingPaid.invested).toBeNull();
     expect(nothingPaid.distributions).toBeNull();
     expect(nothingPaid.grossMoic).toBeNull();
     expect(nothingPaid.irrFlag).toBe('insufficient_flows');
+  });
+
+  it('keeps the sums that are known, and no IRR, while a payment is missing or has no date', () => {
+    const ended = [...flows, { date: '2023-06-30', amount: '2220000' }];
+    const whole = { ...pool, nav: '2220000', flows: ended };
+    const undated = pooledReturns({ ...whole, payments: 'stated' });
+    expect(undated.grossMoic?.toString()).toBe('1.21');
+    expect([undated.grossIrr, undated.irrFlag]).toEqual([null, 'undated_flows']);
+    const unknown = pooledReturns({ ...whole, distributions: null, payments: 'stated' });
+    expect(unknown.invested?.toString()).toBe('2000000');
+    expect(unknown.rvpi?.toString()).toBe('1.11');
+    expect([unknown.distributions, unknown.dpi, unknown.tvpi, unknown.grossMoic]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+    const missing = pooledReturns({
+      ...whole,
+      contributions: null,
+      distributions: null,
+      payments: 'missing',
+    });
+    expect(missing.nav?.toString()).toBe('2220000');
+    expect([missing.invested, missing.rvpi, missing.grossMoic]).toEqual([null, null, null]);
+    expect([missing.grossIrr, missing.irrFlag]).toEqual([null, 'payments_missing']);
+    // A missing value comes first: it is what a person has to give before anything else.
+    expect(pooledReturns({ ...whole, nav: null, payments: 'missing' }).irrFlag).toBe(
+      'no_valuation',
+    );
+  });
+});
+
+describe('valueCreationRollup over totals stated without their dates (docs/08 section 18)', () => {
+  const row = (rest: Partial<RollupPosition>): RollupPosition => ({
+    isActive: true,
+    payments: 'dated',
+    invested: '100',
+    nav: '120',
+    reported: {
+      amount: '120',
+      date: '2023-06-30',
+      countedFrom: '2023-06-30',
+      paidInSince: '0',
+      receivedSince: '0',
+      usedUp: false,
+    },
+    distributions: '10',
+    gain: '30',
+    gainByDriver: null,
+    gainNotCalculable: 'no_current_quarter',
+    growth: { ebitdaGrowth: null },
+    flows: [
+      { date: '2021-06-30', amount: '-100' },
+      { date: '2023-06-30', amount: '10' },
+    ],
+    entryMultipleBand: 'band_0',
+    entryLeverageBand: NOT_CALCULABLE_BAND,
+    ...rest,
+  });
+  const cohortOf = (...rows: RollupPosition[]) =>
+    valueCreationRollup(rows, BANDS).cohorts.byEntryMultiple[0]!;
+
+  it('takes what a row states, not what little of it is on record', () => {
+    const stated = row({
+      payments: 'stated',
+      invested: '200',
+      distributions: '50',
+      flows: [{ date: '2023-08-15', amount: '5' }],
+    });
+    expect(cohortOf(row({}), stated)).toMatchObject({
+      count: 2,
+      invested: '300',
+      distributions: '60',
+      nav: '240',
+      grossMoic: '1',
+      grossIrr: null,
+      irrFlag: 'undated_flows',
+    });
+  });
+
+  it('has no total over a row whose payments are missing or whose distributions nobody states', () => {
+    const missing = row({ payments: 'missing', invested: null, distributions: null, flows: [] });
+    expect(cohortOf(row({}), missing)).toMatchObject({
+      invested: null,
+      distributions: null,
+      nav: '240',
+      grossMoic: null,
+      irrFlag: 'payments_missing',
+    });
+    expect(cohortOf(row({}), row({ payments: 'stated', distributions: null }))).toMatchObject({
+      invested: '200',
+      distributions: null,
+      rvpi: '1.2',
+      grossMoic: null,
+      irrFlag: 'undated_flows',
+    });
   });
 });

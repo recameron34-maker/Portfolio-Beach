@@ -33,14 +33,24 @@ def _total(values: list[str | None]) -> Decimal:
         return sum((Decimal(v) for v in values if v is not None), Decimal(0))
 
 
+def least_known(payments: list[str]) -> str:
+    """How the payments of several positions are known: as those of the least known one."""
+    return next((basis for basis in ("missing", "stated") if basis in payments), "dated")
+
+
 def pooled(
     count: int,
-    contributions: Decimal,
-    distributions: Decimal,
+    contributions: Decimal | None,
+    distributions: Decimal | None,
     nav: Decimal | None,
     flows: list[Flow],
+    payments: str = "dated",
 ) -> dict[str, Decimal | int | str | None]:
-    """Multiples over the sums; the IRR over the flows, the value of each position among them."""
+    """Multiples over the sums; the IRR over the flows, the value of each position among them.
+
+    A sum nobody knows takes the multiples it is in with it, and a payment without a date or not
+    on record at all takes the IRR (section 18).
+    """
     empty: dict[str, Decimal | int | str | None] = {
         key: None for key in ("invested", "distributions", "nav", "dpi", "rvpi", "tvpi")
     }
@@ -52,27 +62,33 @@ def pooled(
             "grossIrr": None,
             "irrFlag": "insufficient_flows",
         }
-    paid = contributions != 0
+    paid = contributions is not None and contributions != 0
     irr: Decimal | None = None
     flag: str | None
     if nav is None:
         flag = "no_valuation"
+    elif payments != "dated":
+        flag = "payments_missing" if payments == "missing" else "undated_flows"
     else:
         result = xirr(flows)
         irr = result.value
         short = "short_period" if result.short_period else None
         flag = result.reason if irr is None else short
     with localcontext(CTX):
-        total = None if nav is None or not paid else (distributions + nav) / contributions
+
+        def over_paid(value: Decimal | None) -> Decimal | None:
+            return None if value is None or not contributions else value / contributions
+
+        worth = None if nav is None or distributions is None else distributions + nav
         return {
             "count": count,
             "invested": contributions if paid else None,
             "distributions": distributions if paid else None,
             "nav": nav,
-            "dpi": distributions / contributions if paid else None,
-            "rvpi": nav / contributions if paid and nav is not None else None,
-            "tvpi": total,
-            "grossMoic": total,
+            "dpi": over_paid(distributions),
+            "rvpi": over_paid(nav),
+            "tvpi": over_paid(worth),
+            "grossMoic": over_paid(worth),
             "grossIrr": irr,
             "irrFlag": flag,
         }
@@ -127,13 +143,28 @@ def _runs_over(row: Row) -> list[Flow]:
     return [*(f for f in every if f[0] <= on), (on, amount)]
 
 
+def _in_and_back(row: Row) -> tuple[Decimal | None, Decimal | None]:
+    """What a row paid in and received: off its own flows, or as somebody states it."""
+    basis = row.get("payments", "dated")
+    if basis == "missing":
+        return None, None
+    paid = Decimal(row["invested"] or 0)
+    if basis == "stated":
+        return paid, None if row["distributions"] is None else Decimal(row["distributions"])
+    amounts = [Decimal(f["amount"]) for f in row["flows"]]
+    return paid, sum((amount for amount in amounts if amount > 0), Decimal(0))
+
+
 def cohort(band: dict[str, str | None], members: list[Row]) -> dict[str, Any]:
-    amounts = [Decimal(f["amount"]) for r in members for f in r["flows"]]
     flows = [flow for r in members for flow in _runs_over(r)]
     held = [r for r in members if r["isActive"]]
     nav = None if any(r["nav"] is None for r in held) else _total([r["nav"] for r in held])
     with localcontext(CTX):
-        received = sum((amount for amount in amounts if amount > 0), Decimal(0))
+        sides: list[Decimal | None] = []
+        for side in (0, 1):
+            figures = [_in_and_back(r)[side] for r in members]
+            known = [figure for figure in figures if figure is not None]
+            sides.append(sum(known, Decimal(0)) if len(known) == len(figures) else None)
         weighed = [
             (Decimal(r["invested"]), Decimal(r["growth"]["ebitdaGrowth"]))
             for r in members
@@ -143,7 +174,14 @@ def cohort(band: dict[str, str | None], members: list[Row]) -> dict[str, Any]:
         growth = None if weight == 0 else sum((w * g for w, g in weighed), Decimal(0)) / weight
     return {
         **band,
-        **pooled(len(members), _total([r["invested"] for r in members]), received, nav, flows),
+        **pooled(
+            len(members),
+            sides[0],
+            sides[1],
+            nav,
+            flows,
+            least_known([r.get("payments", "dated") for r in members]),
+        ),
         "ebitdaGrowth": growth,
         "ebitdaGrowthPositions": len(weighed),
     }

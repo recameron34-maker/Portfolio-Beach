@@ -1,0 +1,263 @@
+import type { FlowSummary, TypedCashFlow } from './cashflows.js';
+import { summarizeFlows } from './cashflows.js';
+import type { IsoDate } from './dates.js';
+import { addDays } from './dates.js';
+import type { Decimal, DecimalInput } from './decimal.js';
+import { D, travels } from './decimal.js';
+
+/*
+ * What a position has paid in and received by a date when a source states totals and not the dates
+ * of the payments (docs/08 section 18, decision 0041). The approved dated payments are the record
+ * whenever they hold what the source states. Where they fall short of it, some of them are not on
+ * record: the stated totals then hold up to the statement's date, the payments dated after it are
+ * added to them, and nothing that needs the date of a payment is worked out. A position, a
+ * commitment, a pool and a client package read it through value.ts, never on their own.
+ */
+
+/** The kinds of source that state totals, the one that counts first on one date first. */
+export const STATEMENT_SOURCES = ['capital_account', 'schedule'] as const;
+export type StatementSource = (typeof STATEMENT_SOURCES)[number];
+
+/** What a statement or a schedule gives up to its date; null for what it does not state. */
+export interface StatedTotals {
+  asOf: IsoDate;
+  source: StatementSource;
+  /** Everything paid in since the start. */
+  paidIn: DecimalInput | null;
+  /** What is still invested on that date, at cost. */
+  cost: DecimalInput | null;
+  /** Everything received since the start, what may be called again included. */
+  distributions: DecimalInput | null;
+  /** The part of that which may be called again. */
+  recallable: DecimalInput | null;
+  /** What may still be called. */
+  unfunded: DecimalInput | null;
+}
+
+/**
+ * How the payments behind a position's figures are known: `dated`, every one on record with its
+ * day; `stated`, as totals up to a date, with the payments dated since; `missing`, the position
+ * holds a value or received money with no payment before it, on record or stated.
+ */
+export type PaymentsBasis = 'dated' | 'stated' | 'missing';
+
+/** How the payments of a set of positions are known: as the least known of them. */
+export function leastKnown(bases: readonly PaymentsBasis[]): PaymentsBasis {
+  if (bases.includes('missing')) return 'missing';
+  return bases.includes('stated') ? 'stated' : 'dated';
+}
+
+/** The statement whose totals count on a date. */
+export interface StatementInForce {
+  asOf: IsoDate;
+  source: StatementSource;
+  /** What it says was paid in. */
+  paidIn: Decimal;
+  /** What it says was received; null when it does not say. */
+  distributions: Decimal | null;
+  recallable: Decimal | null;
+  unfunded: Decimal | null;
+}
+
+/** What the payments of a position are worked out from. */
+export interface PaymentRecord {
+  /** The approved flows; one dated after `asOf` is left out. */
+  flows: readonly TypedCashFlow[];
+  /** The approved statements; one dated after `asOf` is left out. */
+  statements: readonly StatedTotals[];
+  asOf: IsoDate;
+}
+
+/** What was paid in and received by a date, from the payments on record and what is stated. */
+export interface PaymentsOnDate {
+  basis: 'dated' | 'stated';
+  paidIn: Decimal;
+  /** Null when the totals are stated and what was received is not among them. */
+  received: Decimal | null;
+  recallable: Decimal | null;
+  /** The statement in force, whether or not the record holds its totals; null with none. */
+  statement: StatementInForce | null;
+  /** The day the payments on record hold the stated totals: the statement's own, or up to 30 days later. */
+  heldOn: IsoDate | null;
+}
+
+/** How much of a stated total the payments on record may fall short of and still hold it. */
+const SHORT_OF_STATED = '0.02';
+/** A statement may count a payment that is made within this many days after its date. */
+const COUNTED_AHEAD_DAYS = 30;
+
+/**
+ * What a statement says was paid in. What still stands invested at cost is all of it while nothing
+ * came back, and only when the statement says so: after a return, cost is what is left.
+ */
+function statedPaidIn(said: StatedTotals): Decimal | null {
+  if (said.paidIn !== null) return D(said.paidIn);
+  const nothingBack = said.distributions !== null && D(said.distributions).isZero();
+  return said.cost !== null && nothingBack ? D(said.cost) : null;
+}
+
+/** True when `a` counts before `b`: the later one, and on one date the source listed first. */
+const countsBefore = (a: StatedTotals, b: StatedTotals): boolean =>
+  a.asOf === b.asOf
+    ? STATEMENT_SOURCES.indexOf(a.source) < STATEMENT_SOURCES.indexOf(b.source)
+    : a.asOf > b.asOf;
+
+/** The statement that counts on a date among those that pass: the latest one dated on or before it. */
+export function latestStatement(
+  statements: readonly StatedTotals[],
+  asOf: IsoDate,
+  passes: (said: StatedTotals) => boolean,
+): StatedTotals | null {
+  let best: StatedTotals | null = null;
+  for (const said of statements) {
+    if (said.asOf > asOf || !passes(said)) continue;
+    if (best === null || countsBefore(said, best)) best = said;
+  }
+  return best;
+}
+
+/** The statement in force on a date: the latest that says what was paid in. */
+export function statementInForce(
+  statements: readonly StatedTotals[],
+  asOf: IsoDate,
+): StatementInForce | null {
+  const said = latestStatement(statements, asOf, (s) => statedPaidIn(s) !== null);
+  const paidIn = said === null ? null : statedPaidIn(said);
+  if (said === null || paidIn === null) return null;
+  const read = (value: DecimalInput | null): Decimal | null => (value === null ? null : D(value));
+  return {
+    asOf: said.asOf,
+    source: said.source,
+    paidIn,
+    distributions: read(said.distributions),
+    recallable: read(said.recallable),
+    unfunded: read(said.unfunded),
+  };
+}
+
+/** True when a sum of payments does not fall short of a stated total by more than the share. */
+const holds = (total: Decimal, sum: Decimal): boolean =>
+  sum.gte(total.minus(total.times(SHORT_OF_STATED)));
+/** True when it does not pass it by more than that either: the total is that sum. */
+const isThat = (total: Decimal, sum: Decimal): boolean =>
+  holds(total, sum) && sum.lte(total.plus(total.times(SHORT_OF_STATED)));
+
+/**
+ * The day on which the payments on record hold what a statement says, or null when some of them
+ * are not on record. A statement may count fees and expenses as paid in, so the contributions
+ * count with and without them. That is the statement's own date, where more on record than stated
+ * holds it too (a manager may state calls net of what was returned); or the day of a payment made
+ * within 30 days after it that the statement counted ahead, where the sum has to be the total.
+ */
+function heldOn(said: StatementInForce, flows: readonly TypedCashFlow[]): IsoDate | null {
+  const upTo = (day: IsoDate): FlowSummary => summarizeFlows(flows.filter((f) => f.date <= day));
+  const own = upTo(said.asOf);
+  const back = said.distributions;
+  const paidHeld = holds(said.paidIn, own.contributions.plus(own.feesAndExpenses));
+  const backHeld = back === null || holds(back, own.distributions);
+  if (paidHeld && backHeld) return said.asOf;
+  const last = addDays(said.asOf, COUNTED_AHEAD_DAYS);
+  const days = flows.map((f) => f.date).filter((day) => day > said.asOf && day <= last);
+  for (const day of [...new Set(days)].sort()) {
+    const then = upTo(day);
+    const paidThen =
+      isThat(said.paidIn, then.contributions) ||
+      isThat(said.paidIn, then.contributions.plus(then.feesAndExpenses)) ||
+      (paidHeld && then.contributions.eq(own.contributions));
+    const backThen =
+      back === null ||
+      isThat(back, then.distributions) ||
+      (backHeld && then.distributions.eq(own.distributions));
+    if (paidThen && backThen) return day;
+  }
+  return null;
+}
+
+/** The sums of the payments on record dated after a day and on or before the as-of date. */
+export function onRecordSince(
+  { flows, asOf }: Pick<PaymentRecord, 'flows' | 'asOf'>,
+  day: IsoDate,
+): FlowSummary {
+  return summarizeFlows(flows.filter((f) => f.date > day && f.date <= asOf));
+}
+
+/**
+ * What was paid in and received by a date. With no statement in force the payments on record are
+ * all there is to go by.
+ */
+export function paymentsOnDate(record: PaymentRecord): PaymentsOnDate {
+  const known = record.flows.filter((f) => f.date <= record.asOf);
+  const statement = statementInForce(record.statements, record.asOf);
+  const held = statement === null ? null : heldOn(statement, known);
+  if (statement === null || held !== null) {
+    const { contributions, distributions, recallable } = summarizeFlows(known);
+    return {
+      basis: 'dated',
+      paidIn: contributions,
+      received: distributions,
+      recallable,
+      statement,
+      heldOn: held,
+    };
+  }
+  const since = onRecordSince(record, statement.asOf);
+  return {
+    basis: 'stated',
+    paidIn: statement.paidIn.plus(since.contributions),
+    received: statement.distributions?.plus(since.distributions) ?? null,
+    recallable: statement.recallable?.plus(since.recallable) ?? null,
+    statement,
+    heldOn: null,
+  };
+}
+
+/** What was paid in and received after a day and on or before another. */
+export interface Moved {
+  paidIn: Decimal;
+  received: Decimal;
+}
+
+/**
+ * What moved between a day and the as-of date. That is the sum of the payments on record, unless
+ * the totals were stated after the day: a payment between the two may then have no date on record.
+ * It is known where the same source stated its totals on or before the day as well: it is what the
+ * totals moved by. Two sources may not count alike (fees, what was returned and called again), so
+ * between two of them, and with none before the day, the payments on record are what is known.
+ */
+export function movedSince(day: IsoDate, payments: PaymentsOnDate, record: PaymentRecord): Moved {
+  const onRecord = onRecordSince(record, day);
+  const dated = { paidIn: onRecord.contributions, received: onRecord.distributions };
+  const { basis, statement } = payments;
+  if (basis === 'dated' || statement === null || statement.asOf <= day) return dated;
+  const then = paymentsOnDate({
+    flows: record.flows,
+    statements: record.statements.filter((said) => said.source === statement.source),
+    asOf: day,
+  });
+  if (then.statement === null) return dated;
+  return {
+    paidIn: payments.paidIn.minus(then.paidIn),
+    received:
+      payments.received === null || then.received === null
+        ? dated.received
+        : payments.received.minus(then.received),
+  };
+}
+
+/** The statement in force as it travels (docs/08 section 1). */
+export interface StatedFacts {
+  asOf: IsoDate;
+  source: StatementSource;
+  paidIn: string;
+  distributions: string | null;
+}
+
+export function statedAsItTravels(statement: StatementInForce | null): StatedFacts | null {
+  if (statement === null) return null;
+  return {
+    asOf: statement.asOf,
+    source: statement.source,
+    paidIn: travels(statement.paidIn),
+    distributions: travels(statement.distributions),
+  };
+}

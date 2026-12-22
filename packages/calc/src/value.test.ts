@@ -75,7 +75,7 @@ const at = (
 const irrOf = (p: ReturnType<typeof positionOnDate>) =>
   xirr(returnFlows(p.signed, p.reported)).value;
 const gainOf = (p: ReturnType<typeof positionOnDate>): Decimal | null =>
-  p.nav === null ? null : totalGain(p.totals.distributions, p.nav, p.totals.contributions);
+  p.nav === null ? null : totalGain(p.totals.distributions!, p.nav, p.totals.contributions!);
 
 describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
   it('cash after the mark makes no gain and no loss while the mark can hold it', () => {
@@ -182,17 +182,17 @@ describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
   it('adds the first payment on record to a mark it cannot have been given for', () => {
     const paidAfter = (days: number, ...earlier: TypedCashFlow[]) =>
       at(
-        [...earlier, { date: addDays(MARK, days), kind: 'contribution', amount: '-50.00' }],
+        [...earlier, { date: addDays(MARK, days), kind: 'contribution', amount: '-900.00' }],
         [locked('1000.00')],
       );
     // Within thirty days the mark is the first payment's; later than that it is not.
     expect(paidAfter(30)).toMatchObject({ reported: { countedFrom: addDays(MARK, 30) } });
     expect(paidAfter(30).nav!.toString()).toBe('1000');
     expect(paidAfter(31)).toMatchObject({ reported: { countedFrom: MARK } });
-    expect(paidAfter(31).nav!.toString()).toBe('1050');
+    expect(paidAfter(31).nav!.toString()).toBe('1900');
     // Money that came back before the mark came out of a payment that is not on record.
     for (const kind of ['distribution', 'interest', 'principal', 'recallable'] as const)
-      expect(paidAfter(5, { date: MARK, kind, amount: '7.00' }).nav!.toString()).toBe('1050');
+      expect(paidAfter(5, { date: MARK, kind, amount: '7.00' }).nav!.toString()).toBe('1900');
   });
 
   it('holds nothing once realized and has no value while unmarked', () => {
@@ -252,8 +252,8 @@ describe('pooledOnDate (docs/08 section 2, a set of positions)', () => {
           positions.reduce((acc, p) => acc.plus(pick(p)), ZERO);
         expect(pool.count).toBe(positions.length);
         expect(pool.nav!.eq(sum((p) => p.nav!))).toBe(true);
-        expect(pool.invested!.eq(sum((p) => p.totals.contributions))).toBe(true);
-        expect(pool.distributions!.eq(sum((p) => p.totals.distributions))).toBe(true);
+        expect(pool.invested!.eq(sum((p) => p.totals.contributions!))).toBe(true);
+        expect(pool.distributions!.eq(sum((p) => p.totals.distributions!))).toBe(true);
         const alone = pooledOnDate(positions.slice(0, 1));
         const own = xirr(returnFlows(positions[0]!.signed, positions[0]!.reported));
         expect(alone.grossIrr?.toString()).toBe(own.value?.toString());

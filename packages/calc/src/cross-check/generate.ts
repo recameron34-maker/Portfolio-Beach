@@ -32,7 +32,9 @@ import { dealFit, median } from '../fit.js';
 import type { FitInputs, FitThresholds } from '../fit.js';
 import { valueCreationRollup } from '../rollup.js';
 import { pooledFigures } from '../pooled.js';
-import { pooledOnDate, positionOnDate, reportedAsItTravels } from '../value.js';
+import { STATEMENT_SOURCES, statedAsItTravels } from '../payments.js';
+import type { PaymentsBasis, StatedTotals } from '../payments.js';
+import { pooledOnDate, poolCoverage, positionOnDate, reportedAsItTravels } from '../value.js';
 import type { PositionOnDateInput, ReportedFacts, ValuedMark } from '../value.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
 import type {
@@ -458,16 +460,29 @@ function run(seed: number, perKind: number): Case[] {
               usedUp,
             }
           : null;
-      const gain = nav === null ? null : distributions.plus(nav).minus(invested);
+      // Mostly dated payments; now and then totals stated beside the little that is on record
+      // (docs/08 section 18), what was received among them or not, or a value and nothing else.
+      const payments = pick<PaymentsBasis>([
+        'dated',
+        'dated',
+        'dated',
+        'dated',
+        'stated',
+        'missing',
+      ]);
+      const known = payments !== 'missing';
+      const receivedKnown = known && (payments === 'dated' || rnd() < 0.7);
+      const gain = nav === null || !receivedKnown ? null : distributions.plus(nav).minus(invested);
       const split = gain !== null && rnd() < 0.8 ? [part(), part(), part()] : null;
       const [ebitda, multiple, debt] = split ?? [];
       const revenue = rnd() < 0.6 ? part() : null;
       positions.push({
         isActive,
-        invested: wire(invested),
+        payments,
+        invested: known ? wire(invested) : null,
         nav: nav === null ? null : wire(nav),
         reported,
-        distributions: wire(distributions),
+        distributions: receivedKnown ? wire(distributions) : null,
         gain: gain === null ? null : wire(gain),
         gainByDriver:
           gain === null || ebitda === undefined || multiple === undefined || debt === undefined
@@ -734,6 +749,7 @@ function run(seed: number, perKind: number): Case[] {
       bridge,
       bridgeNotCalculable,
       flows,
+      payments: pick<PaymentsBasis>(['dated', 'dated', 'dated', 'dated', 'stated', 'missing']),
       invested: flows.length === 0 ? null : wire(invested),
       distributions: flows.length === 0 ? null : wire(distributions),
       reported:
@@ -2082,55 +2098,56 @@ function run(seed: number, perKind: number): Case[] {
     'expense',
   ];
   const paidOut: readonly FlowKind[] = ['contribution', 'fee', 'expense'];
+  const aQuarterEnd = (): string =>
+    containingQuarterEnd(`${int(2021, 2026)}-${pick(['02', '05', '08', '11'])}-15`);
+  const positionAround = (quarterEnd: string): Omit<PositionOnDateInput, 'asOf'> => {
+    // Mostly funded well before the quarter end; now and then around it, up to the thirty days
+    // in which a mark can have been given for the first payment and past them, or not at all.
+    const first = addDays(quarterEnd, pick([-1, -1, -1, 1]) * int(0, pick([5, 900, 1800])));
+    const funded =
+      first > addDays(quarterEnd, 60)
+        ? addDays(quarterEnd, pick([int(1, 60), int(1, 25), 30, 31]))
+        : first;
+    const flows: PositionOnDateInput['flows'][number][] = [];
+    if (rnd() > 0.05) {
+      flows.push({
+        date: funded,
+        kind: 'contribution',
+        amount: `-${amount(1_000_000, 30_000_000)}`,
+      });
+      // Money that came back before the first payment on record: a history that starts part way.
+      if (rnd() < 0.15)
+        flows.push({
+          date: addDays(pick([funded, quarterEnd]), -int(0, 40)),
+          kind: pick(['distribution', 'interest', 'principal', 'recallable']),
+          amount: amount(1_000, 900_000),
+        });
+      for (let n = int(0, 7); n > 0; n--) {
+        const kind = pick(allKinds);
+        const size = amount(1_000, pick([900_000, 9_000_000, 40_000_000]));
+        flows.push({
+          // Half of them near the quarter end, where a day decides on which side of a mark they are.
+          date:
+            rnd() < 0.5
+              ? addDays(quarterEnd, pick([-2, -1, 0, 0, 1, 2, 15, 40]))
+              : addDays(funded, int(0, daysBetween(funded, addDays(quarterEnd, 90)))),
+          kind,
+          amount: paidOut.includes(kind) ? `-${size}` : size,
+        });
+      }
+    }
+    const marks = Array.from({ length: int(0, 4) }, (_, n): ValuedMark => ({
+      periodEnd: n === 0 ? quarterEnd : addDays(quarterEnd, pick([0, -1, 1, -92, -184, 30])),
+      state: rnd() < 0.8 ? 'Locked' : pick(states),
+      fairValue: rnd() < 0.1 ? '0.00' : amount(100_000, 40_000_000),
+    }));
+    return { isActive: rnd() < 0.85, flows: shuffled(flows), marks: shuffled(marks) };
+  };
   for (let i = 0; i < perKind; i++) {
-    const quarterEnd = containingQuarterEnd(
-      `${int(2021, 2026)}-${pick(['02', '05', '08', '11'])}-15`,
-    );
+    const quarterEnd = aQuarterEnd();
     const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
     const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
-    for (const name of names) {
-      // Mostly funded well before the quarter end; now and then around it, up to the thirty days
-      // in which a mark can have been given for the first payment and past them, or not at all.
-      const first = addDays(quarterEnd, pick([-1, -1, -1, 1]) * int(0, pick([5, 900, 1800])));
-      const funded =
-        first > addDays(quarterEnd, 60)
-          ? addDays(quarterEnd, pick([int(1, 60), int(1, 25), 30, 31]))
-          : first;
-      const flows: PositionOnDateInput['flows'][number][] = [];
-      if (rnd() > 0.05) {
-        flows.push({
-          date: funded,
-          kind: 'contribution',
-          amount: `-${amount(1_000_000, 30_000_000)}`,
-        });
-        // Money that came back before the first payment on record: a history that starts part way.
-        if (rnd() < 0.15)
-          flows.push({
-            date: addDays(pick([funded, quarterEnd]), -int(0, 40)),
-            kind: pick(['distribution', 'interest', 'principal', 'recallable']),
-            amount: amount(1_000, 900_000),
-          });
-        for (let n = int(0, 7); n > 0; n--) {
-          const kind = pick(allKinds);
-          const size = amount(1_000, pick([900_000, 9_000_000, 40_000_000]));
-          flows.push({
-            // Half of them near the quarter end, where a day decides on which side of a mark they are.
-            date:
-              rnd() < 0.5
-                ? addDays(quarterEnd, pick([-2, -1, 0, 0, 1, 2, 15, 40]))
-                : addDays(funded, int(0, daysBetween(funded, addDays(quarterEnd, 90)))),
-            kind,
-            amount: paidOut.includes(kind) ? `-${size}` : size,
-          });
-        }
-      }
-      const marks = Array.from({ length: int(0, 4) }, (_, n): ValuedMark => ({
-        periodEnd: n === 0 ? quarterEnd : addDays(quarterEnd, pick([0, -1, 1, -92, -184, 30])),
-        state: rnd() < 0.8 ? 'Locked' : pick(states),
-        fairValue: rnd() < 0.1 ? '0.00' : amount(100_000, 40_000_000),
-      }));
-      positions[name] = { isActive: rnd() < 0.85, flows: shuffled(flows), marks: shuffled(marks) };
-    }
+    for (const name of names) positions[name] = positionAround(quarterEnd);
     const on = (name: string, asOf: string): ReturnType<typeof positionOnDate> => {
       const position = positions[name];
       if (position === undefined) throw new Error('unreachable: every name has its position');
@@ -2155,6 +2172,94 @@ function run(seed: number, perKind: number): Case[] {
         pools: pools.map((pool) =>
           pooledFigures(pooledOnDate(pool.positions.map((name) => on(name, pool.asOf)))),
         ),
+      },
+    });
+  }
+
+  // Totals stated without the dates of their payments (docs/08 section 18), last again: positions
+  // as above with statements beside them, at the quarter ends and off them, of either source. What
+  // a statement gives is what the record holds, that and a few percent, that with the fees or with
+  // a payment made days later counted in, or a figure of its own; and it may leave any of it out.
+  for (let i = 0; i < perKind; i++) {
+    const quarterEnd = aQuarterEnd();
+    const statementsBeside = ({ flows }: Pick<PositionOnDateInput, 'flows'>): StatedTotals[] =>
+      Array.from({ length: pick([0, 1, 1, 2, 3]) }, (): StatedTotals => {
+        const asOf = addDays(quarterEnd, pick([0, 0, 0, -92, -92, -1, 20, 60]));
+        const countedTo = rnd() < 0.3 ? addDays(asOf, int(1, 40)) : asOf;
+        const recorded = (...kinds: FlowKind[]): Decimal =>
+          flows
+            .filter((f) => f.date <= countedTo && kinds.includes(f.kind))
+            .reduce((sum, f) => sum.plus(D(f.amount).abs()), D('0'));
+        /** A total near what the record holds, or one of its own; now and then not stated. */
+        const near = (held: Decimal, silent: number): string | null => {
+          if (rnd() < silent) return null;
+          if (rnd() < 0.25) return rnd() < 0.3 ? '0.00' : amount(100_000, 60_000_000);
+          return held
+            .times(pick(['1', '1', '1', '1.01', '1.019', '1.0205', '1.03', '0.97', '1.4']))
+            .toFixed(2);
+        };
+        const paid = rnd() < 0.3 ? recorded(...paidOut) : recorded('contribution');
+        return {
+          asOf,
+          source: pick(STATEMENT_SOURCES),
+          paidIn: near(paid, 0.2),
+          cost: near(paid, 0.5),
+          distributions: near(recorded('distribution', 'interest', 'principal', 'recallable'), 0.2),
+          recallable: near(recorded('recallable'), 0.4),
+          unfunded: near(D(amount(1_000_000, 30_000_000)), 0.4),
+        };
+      });
+    const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
+    const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
+    for (const name of names) {
+      const position = positionAround(quarterEnd);
+      // Now and then nothing at all is on record beside what is stated.
+      const bare = rnd() < 0.25 ? { ...position, flows: [] } : position;
+      positions[name] = { ...bare, statements: statementsBeside(position) };
+    }
+    const on = (name: string, asOf: string): ReturnType<typeof positionOnDate> => {
+      const position = positions[name];
+      if (position === undefined) throw new Error('unreachable: every name has its position');
+      return positionOnDate({ ...position, asOf });
+    };
+    const dates = [quarterEnd, addDays(quarterEnd, int(1, 90)), addDays(quarterEnd, -int(1, 100))];
+    const asked = names.flatMap((position) => dates.map((asOf) => ({ position, asOf })));
+    const pools = dates.map((asOf) => ({ positions: names, asOf }));
+    const accounts = names.map((name) => {
+      const position = positions[name] ?? { flows: [], marks: [], isActive: true };
+      const asOf = pick(dates);
+      return {
+        commitment: amount(5_000_000, 60_000_000),
+        asOf,
+        exitDate: position.isActive ? null : addDays(asOf, pick([0, -30, 1])),
+        flows: position.flows.map((f): FundFlow => ({
+          ...f,
+          character: paidOut.includes(f.kind) || rnd() < 0.3 ? null : pick(DISTRIBUTION_CHARACTERS),
+        })),
+        marks: rnd() < 0.1 ? null : position.marks,
+        statements: position.statements ?? [],
+      };
+    });
+    cases.push({
+      id: id++,
+      kind: 'stated_totals',
+      tolerance: '0',
+      input: { positions, cases: asked, pools, accounts },
+      result: {
+        cases: asked.map(({ position, asOf }) => {
+          const held = on(position, asOf);
+          return {
+            ...pooledFigures(pooledOnDate([held])),
+            payments: held.payments,
+            stated: statedAsItTravels(held.stated),
+            reported: reportedAsItTravels(held.reported),
+          };
+        }),
+        pools: pools.map((pool) => {
+          const held = pool.positions.map((name) => on(name, pool.asOf));
+          return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
+        }),
+        accounts: accounts.map((account) => commitmentAccount(account)),
       },
     });
   }

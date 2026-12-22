@@ -1,18 +1,28 @@
-import type { CashFlow, FlowSummary, TypedCashFlow } from './cashflows.js';
+import type { CashFlow, TypedCashFlow } from './cashflows.js';
 import { summarizeFlows, toSignedFlows } from './cashflows.js';
 import type { IsoDate } from './dates.js';
 import { daysBetween } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { D, ZERO, travels } from './decimal.js';
+import type {
+  PaymentRecord,
+  PaymentsBasis,
+  PaymentsOnDate,
+  StatedTotals,
+  StatementInForce,
+} from './payments.js';
+import { leastKnown, movedSince, paymentsOnDate } from './payments.js';
 import type { MarkRow } from './periods.js';
-import type { PooledReturns } from './pooled.js';
-import { pooledReturns } from './pooled.js';
+import type { PooledFigures, PooledReturns } from './pooled.js';
+import { pooledFigures, pooledReturns, sumOfAll } from './pooled.js';
 
 /*
  * A position's value and its cash on one date (docs/08 section 2, "Value on a date", decision
  * 0042). A sponsor reports a value once a quarter and cash moves in between, so the last mark is
  * brought to the date by what was paid in and received since, and an IRR ends in the mark on its
- * own date. Every view that shows a value, a multiple or an IRR of ours takes it from here: a
+ * own date. What was paid in and received is the sum of the payments on record, or, where a source
+ * states totals the record does not hold, those totals and the payments since (section 18,
+ * payments.ts). Every view that shows a value, a multiple or an IRR of ours takes it from here: a
  * position, a commitment, every pool of positions and a client package.
  */
 
@@ -29,9 +39,9 @@ export interface ReportedValue {
   date: IsoDate;
   /** The date the mark holds the flows up to: its own, or that of the first payment it was given for. */
   countedFrom: IsoDate;
-  /** Contributions dated after that and on or before the date asked for. */
+  /** What was paid in after that and on or before the date asked for. */
   paidInSince: Decimal;
-  /** Distributions, interest, principal and recallable distributions in the same span. */
+  /** What was received in the same span: distributions, interest, principal and recallable ones. */
   receivedSince: Decimal;
   /** More was received than the mark and what was paid in since can hold: the value is 0. */
   usedUp: boolean;
@@ -49,27 +59,66 @@ export function latestLocked<T extends MarkRow>(marks: readonly T[], asOf: IsoDa
 
 /** How soon after a mark the first payment has to follow for the mark to have been given for it. */
 const FIRST_PAYMENT_DAYS = 30;
+/** And how many times the smaller of the two the larger one may be. */
+const FIRST_PAYMENT_RATIO = 2;
 
 /**
- * The date a mark holds the flows up to. That is its own, but for a mark above zero given for a
- * first payment that followed it: a deal valued at its closing and paid days later, a statement
- * that counts a call due just after the quarter. Money that came back before the mark, or a first
- * payment on record that comes later than that, says instead that the payments the mark rests on
- * are not on record. A mark of zero says that nothing was held yet.
+ * The date a mark holds the flows up to. That is its own, but for two marks above zero:
+ *
+ * - One given for a first payment that followed it: a deal valued at its closing and paid days
+ *   later, a statement that counts a call due just after the quarter. The two are of one size
+ *   then, and nothing came back before the mark. Money that did, a first payment on record that
+ *   comes later or one far smaller or larger than the mark says instead that the payments the mark
+ *   rests on are not on record.
+ * - One of the same date as a statement that counted a payment made days after it: the value on
+ *   that statement counts the payment as its totals do.
+ *
+ * A mark of zero says that nothing was held yet.
  */
 function countedFrom(
   mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
   known: readonly TypedCashFlow[],
+  payments: PaymentsOnDate,
 ): IsoDate {
   const { periodEnd } = mark;
+  const amount = D(mark.fairValue);
+  if (!amount.gt(ZERO) || payments.basis === 'stated') return periodEnd;
+  const { heldOn, statement } = payments;
+  if (heldOn !== null && heldOn > periodEnd && statement?.asOf === periodEnd) return heldOn;
   const first = summarizeFlows(known).firstContributionDate;
-  const givenForIt =
-    D(mark.fairValue).gt(ZERO) &&
-    first !== null &&
-    first > periodEnd &&
-    daysBetween(periodEnd, first) <= FIRST_PAYMENT_DAYS &&
-    summarizeFlows(known.filter((f) => f.date <= periodEnd)).distributions.isZero();
-  return givenForIt ? first : periodEnd;
+  if (first === null || first <= periodEnd) return periodEnd;
+  if (daysBetween(periodEnd, first) > FIRST_PAYMENT_DAYS) return periodEnd;
+  if (!summarizeFlows(known.filter((f) => f.date <= periodEnd)).distributions.isZero())
+    return periodEnd;
+  const paid = summarizeFlows(known.filter((f) => f.date === first)).contributions;
+  const ofOneSize =
+    amount.lte(paid.times(FIRST_PAYMENT_RATIO)) && paid.lte(amount.times(FIRST_PAYMENT_RATIO));
+  return ofOneSize ? first : periodEnd;
+}
+
+/** The value a mark gives on the as-of date of a record, from payments already worked out on it. */
+function valueFrom(
+  mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
+  payments: PaymentsOnDate,
+  record: PaymentRecord,
+): { value: Decimal; reported: ReportedValue } {
+  const amount = D(mark.fairValue);
+  const known = record.flows.filter((f) => f.date <= record.asOf);
+  const from = countedFrom(mark, known, payments);
+  const since = movedSince(from, payments, record);
+  const left = amount.plus(since.paidIn).minus(since.received);
+  const usedUp = left.lt(ZERO);
+  return {
+    value: usedUp ? ZERO : left,
+    reported: {
+      amount,
+      date: mark.periodEnd,
+      countedFrom: from,
+      paidInSince: since.paidIn,
+      receivedSince: since.received,
+      usedUp,
+    },
+  };
 }
 
 /**
@@ -81,24 +130,10 @@ export function valueOnDate(
   mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
   flows: readonly TypedCashFlow[],
   asOf: IsoDate,
+  statements: readonly StatedTotals[] = [],
 ): { value: Decimal; reported: ReportedValue } {
-  const amount = D(mark.fairValue);
-  const known = flows.filter((f) => f.date <= asOf);
-  const from = countedFrom(mark, known);
-  const since = summarizeFlows(known.filter((f) => f.date > from));
-  const left = amount.plus(since.contributions).minus(since.distributions);
-  const usedUp = left.lt(ZERO);
-  return {
-    value: usedUp ? ZERO : left,
-    reported: {
-      amount,
-      date: mark.periodEnd,
-      countedFrom: from,
-      paidInSince: since.contributions,
-      receivedSince: since.distributions,
-      usedUp,
-    },
-  };
+  const record = { flows, statements, asOf };
+  return valueFrom(mark, paymentsOnDate(record), record);
 }
 
 export interface PositionOnDateInput {
@@ -106,15 +141,32 @@ export interface PositionOnDateInput {
   flows: readonly TypedCashFlow[];
   /** The marks in any state; of two on one date list the one that counts first. */
   marks: readonly ValuedMark[];
+  /** The approved statements of what was paid in and received; none when left out. */
+  statements?: readonly StatedTotals[];
   asOf: IsoDate;
   /** Held on the as-of date; a position realized by then holds nothing. */
   isActive: boolean;
 }
 
+/** What was paid in and received by a date; null for what neither the record nor a source gives. */
+export interface PositionTotals {
+  /** Contributions paid in, as a positive sum. */
+  contributions: Decimal | null;
+  /** Distributions, interest, principal and recallable distributions received. */
+  distributions: Decimal | null;
+  /** The recallable ones alone. */
+  recallable: Decimal | null;
+  /** The first contribution, while every payment is on record; null when it is not known to be. */
+  firstContributionDate: IsoDate | null;
+}
+
 /** What a position has paid in, received and is worth on a date. */
 export interface PositionOnDate {
-  /** The sums of its flows on or before the date. */
-  totals: FlowSummary;
+  /** How the payments behind the totals are known (section 18). */
+  payments: PaymentsBasis;
+  totals: PositionTotals;
+  /** The statement in force, whether the totals rest on it or the record holds it; null with none. */
+  stated: StatementInForce | null;
   /** Its value on the date: 0 once realized, null while held with no Locked mark. */
   nav: Decimal | null;
   /** The mark behind the value; null once realized and while unmarked. */
@@ -123,21 +175,54 @@ export interface PositionOnDate {
   signed: CashFlow[];
 }
 
+/**
+ * True when a position holds a value or received money and no payment into it is on record or
+ * stated: nothing paid in up to the date its mark is counted from, where the mark is above zero or
+ * money had come back by then; or nothing at all, where money came back.
+ */
+function restsOnNothing(
+  flows: readonly TypedCashFlow[],
+  payments: PaymentsOnDate,
+  reported: ReportedValue | null,
+): boolean {
+  if (payments.statement !== null) return false;
+  if (payments.paidIn.isZero() && payments.received?.gt(ZERO) === true) return true;
+  if (reported === null) return false;
+  const then = summarizeFlows(flows.filter((f) => f.date <= reported.countedFrom));
+  if (!then.contributions.isZero()) return false;
+  return reported.amount.gt(ZERO) || then.distributions.gt(ZERO);
+}
+
 export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
-  const flows = input.flows.filter((f) => f.date <= input.asOf);
-  const totals = summarizeFlows(flows);
-  const signed = toSignedFlows(flows);
-  if (!input.isActive) return { totals, nav: ZERO, reported: null, signed };
-  const mark = latestLocked(input.marks, input.asOf);
-  if (mark === null) return { totals, nav: null, reported: null, signed };
-  const { value, reported } = valueOnDate(mark, flows, input.asOf);
-  return { totals, nav: value, reported, signed };
+  const { asOf } = input;
+  const flows = input.flows.filter((f) => f.date <= asOf);
+  const record = { flows, statements: input.statements ?? [], asOf };
+  const payments = paymentsOnDate(record);
+  const mark = input.isActive ? latestLocked(input.marks, asOf) : null;
+  const held = mark === null ? null : valueFrom(mark, payments, record);
+  const reported = held?.reported ?? null;
+  const missing = restsOnNothing(flows, payments, reported);
+  const dated = !missing && payments.basis === 'dated';
+  return {
+    payments: missing ? 'missing' : payments.basis,
+    totals: {
+      contributions: missing ? null : payments.paidIn,
+      distributions: missing ? null : payments.received,
+      recallable: missing ? null : payments.recallable,
+      firstContributionDate: dated ? summarizeFlows(flows).firstContributionDate : null,
+    },
+    stated: payments.statement,
+    nav: input.isActive ? (held?.value ?? null) : ZERO,
+    reported,
+    signed: toSignedFlows(flows),
+  };
 }
 
 /**
  * The flows an IRR runs over: those up to the date the mark behind the value is counted from, and
  * the mark last. With no mark behind it (a realized position) and with one the cash used up, the
- * cash is the whole return: every flow, and no terminal value.
+ * cash is the whole return: every flow, and no terminal value. They are the whole of it only while
+ * every payment is on record (`payments`): the callers work out no IRR otherwise.
  */
 export function returnFlows(
   signed: readonly CashFlow[],
@@ -150,16 +235,65 @@ export function returnFlows(
 
 /** The pooled returns of a set of positions, each on the same date (docs/08 sections 2 and 3). */
 export function pooledOnDate(positions: readonly PositionOnDate[]): PooledReturns {
-  const sum = (pick: (p: PositionOnDate) => Decimal): Decimal =>
-    positions.reduce((acc, p) => acc.plus(pick(p)), ZERO);
   return pooledReturns({
     count: positions.length,
-    contributions: sum((p) => p.totals.contributions),
-    distributions: sum((p) => p.totals.distributions),
-    // One held position with no Locked mark leaves the NAV of the pool unknown: never a partial sum.
-    nav: positions.some((p) => p.nav === null) ? null : sum((p) => p.nav ?? ZERO),
+    contributions: sumOfAll(positions.map((p) => p.totals.contributions)),
+    distributions: sumOfAll(positions.map((p) => p.totals.distributions)),
+    nav: sumOfAll(positions.map((p) => p.nav)),
     flows: positions.flatMap((p) => returnFlows(p.signed, p.reported)),
+    payments: leastKnown(positions.map((p) => p.payments)),
   });
+}
+
+/** What a pool leaves open, and what the rest of it comes to (docs/08 section 18). */
+export interface PoolCoverage {
+  /** Positions held with no Locked mark. */
+  withoutValue: number;
+  /** Positions with a value, or money received, and no payment on record or stated before it. */
+  withoutPayments: number;
+  /** Positions of which nobody states what was received. */
+  withoutDistributions: number;
+  /** Positions whose payments are stated as totals, so no IRR can be worked out over them. */
+  withoutDates: number;
+  /** The multiples over the positions that lack none of the first three; null when none does or every one. */
+  multiplesOver: Omit<PooledFigures, 'grossIrr' | 'irrFlag'> | null;
+  /** The IRR over the positions with a value and dated payments; null when that is none or every one. */
+  irrOver: Pick<PooledFigures, 'count' | 'grossIrr' | 'irrFlag'> | null;
+}
+
+/**
+ * What a pool cannot say over all of its positions and says over the rest, as it travels, so that
+ * a page can put "38 of 40 positions" beside the figure. Null when nothing is open.
+ */
+export function poolCoverage(positions: readonly PositionOnDate[]): PoolCoverage | null {
+  const count = (open: (p: PositionOnDate) => boolean): number => positions.filter(open).length;
+  const whole = positions.filter(
+    (p) => p.nav !== null && p.totals.contributions !== null && p.totals.distributions !== null,
+  );
+  const dated = positions.filter((p) => p.nav !== null && p.payments === 'dated');
+  if (whole.length === positions.length && dated.length === positions.length) return null;
+  const some = (part: readonly PositionOnDate[]): PooledFigures | null =>
+    part.length === 0 || part.length === positions.length
+      ? null
+      : pooledFigures(pooledOnDate(part));
+  const over = some(whole);
+  const rate = some(dated);
+  let multiplesOver: PoolCoverage['multiplesOver'] = null;
+  if (over !== null) {
+    const { grossIrr: _irr, irrFlag: _flag, ...multiples } = over;
+    multiplesOver = multiples;
+  }
+  return {
+    withoutValue: count((p) => p.nav === null),
+    withoutPayments: count((p) => p.payments === 'missing'),
+    withoutDistributions: count(
+      (p) => p.totals.contributions !== null && p.totals.distributions === null,
+    ),
+    withoutDates: count((p) => p.payments === 'stated'),
+    multiplesOver,
+    irrOver:
+      rate === null ? null : { count: rate.count, grossIrr: rate.grossIrr, irrFlag: rate.irrFlag },
+  };
 }
 
 /** The mark behind a value as it travels (docs/08 section 1). */
