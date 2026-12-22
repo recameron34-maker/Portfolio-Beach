@@ -440,6 +440,49 @@ describe('commitments and unfunded', () => {
     );
   });
 
+  it("shows what a statement says a client's own commitment is worth, with its date and source", async () => {
+    const answer = (nav: string, paidInSince: string): void => {
+      const list = commitmentListFixture();
+      list.items = list.items.map((row) =>
+        row.clientName === 'Client Gamma Insurance'
+          ? {
+              ...row,
+              nav,
+              navDate: '2025-03-31',
+              navSource: 'capital_account' as const,
+              reported: {
+                amount: '7000000',
+                date: '2025-03-31',
+                countedFrom: '2025-03-31',
+                paidInSince,
+                receivedSince: '0',
+                usedUp: false,
+              },
+              markReason: null,
+            }
+          : row,
+      );
+      mockApi({ [COMMITMENTS]: ok(list) });
+    };
+    const value = async (): Promise<HTMLElement> => {
+      const table = await screen.findByRole('table', { name: 'Commitments' });
+      const row = within(table).getByText('Client Gamma Insurance').closest('tr')!;
+      return within(row).getAllByRole('cell')[6]!;
+    };
+    answer('7000000', '0');
+    const { unmount } = renderWithQuery(<CommitmentsPage />);
+    expect(await value()).toHaveTextContent(
+      /^\$7\.0MStated for Mar 31, 2025, capital account statement$/,
+    );
+    unmount();
+    // No Locked mark stands behind it, so the words never say one does, also once cash has moved.
+    answer('7500000', '500000');
+    renderWithQuery(<CommitmentsPage />);
+    expect(await value()).toHaveTextContent(
+      /^\$7\.5M\$7\.0M stated for Mar 31, 2025, capital account statement, with the payments since$/,
+    );
+  });
+
   it('shows the missing placeholder for a vintage or strategy the record lacks, and no client line for a pooled vehicle', async () => {
     const list = commitmentListFixture();
     const first = list.items[0];

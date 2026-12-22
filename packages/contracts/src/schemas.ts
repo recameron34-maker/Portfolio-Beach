@@ -230,70 +230,6 @@ export const statedPayments = z
 export type StatedPayments = z.infer<typeof statedPayments>;
 
 /**
- * Where a stated total of a position's payments is not what is on record by its date, within the
- * 2% of docs/08 rule 18.2, and by how much. `less` and `more`: so much of it is not on record, or
- * is on record beyond it; `later`: it counts a payment made after its date (`heldOn`); `as_fees`:
- * it counts as paid in what is on record as a fee or an expense.
- */
-export const apartFromStated = z
-  .object({
-    figure: z.enum(['paid_in', 'received']),
-    by: decimalString,
-    onRecord: z.enum(['less', 'more', 'later', 'as_fees']),
-  })
-  .strict();
-export type ApartFromStated = z.infer<typeof apartFromStated>;
-
-/**
- * What a schedule or a capital account statement says of a position, beside what the record gives
- * on the same date (decision 0041, D17). Of ours, what was paid in and received is what the
- * payments on record add up to, null with none, so a stated total is never set beside itself; the
- * value, the multiple and the IRR are the position's own figures as of that date.
- */
-export const statementBeside = z
-  .object({
-    asOf: isoDate,
-    source: z.enum(STATEMENT_SOURCES),
-    currency: z.string(),
-    stated: z
-      .object({
-        committed: decimalString.nullable(),
-        /** As it says, or its cost while it says that nothing came back (docs/08 rule 18.1). */
-        paidIn: decimalString.nullable(),
-        cost: decimalString.nullable(),
-        distributions: decimalString.nullable(),
-        recallable: decimalString.nullable(),
-        unfunded: decimalString.nullable(),
-        value: decimalString.nullable(),
-        ownership: decimalString.nullable(),
-        multiple: decimalString.nullable(),
-        irr: decimalString.nullable(),
-      })
-      .strict(),
-    ours: z
-      .object({
-        /** The amount of the commitment, for a position in a fund. */
-        committed: decimalString.nullable(),
-        paidIn: decimalString.nullable(),
-        distributions: decimalString.nullable(),
-        /** Only while every payment is on record: else it is what a statement says. */
-        unfunded: decimalString.nullable(),
-        value: decimalString.nullable(),
-        multiple: decimalString.nullable(),
-        irr: decimalString.nullable(),
-      })
-      .strict(),
-    /** How the payments behind our multiple and IRR are known on that date. */
-    payments: paymentsBasis,
-    /** The day from which the payments on record hold its totals; null while some are missing. */
-    heldOn: isoDate.nullable(),
-    apart: z.array(apartFromStated),
-    note: z.string().nullable(),
-  })
-  .strict();
-export type StatementBeside = z.infer<typeof statementBeside>;
-
-/**
  * One row of the portfolio grid (M9 metrics from packages/calc, null where not calculable). The
  * vehicle and sponsor ids let a page link a position to its vehicle and sponsor.
  */
@@ -391,6 +327,71 @@ export const operatingPeriod = z.object({
   netDebtToEbitda: decimalString.nullable(),
   ebitdaMargin: decimalString.nullable(),
 });
+
+/**
+ * Where a stated total of a position's payments is not what is on record by its date, within the
+ * 2% of docs/08 rule 18.2, and by how much. `less` and `more`: so much of it is not on record, or
+ * is on record beyond it; `later`: it counts a payment made after its date (`heldOn`); `as_fees`:
+ * it counts as paid in what is on record as a fee or an expense.
+ */
+export const apartFromStated = z
+  .object({
+    figure: z.enum(['paid_in', 'received']),
+    by: decimalString,
+    onRecord: z.enum(['less', 'more', 'later', 'as_fees']),
+  })
+  .strict();
+export type ApartFromStated = z.infer<typeof apartFromStated>;
+
+/**
+ * What a schedule or a capital account statement says of a position, beside what the record gives
+ * on the same date (decision 0041, D17). Of ours, what was paid in and received is what the
+ * payments on record add up to, null with none, so a stated total is never set beside itself; the
+ * value, the multiple and the IRR are the position's own figures as of that date.
+ */
+export const statementBeside = z
+  .object({
+    asOf: isoDate,
+    source: z.enum(STATEMENT_SOURCES),
+    currency: z.string(),
+    stated: z
+      .object({
+        committed: decimalString.nullable(),
+        /** As it says, or its cost while it says that nothing came back (docs/08 rule 18.1). */
+        paidIn: decimalString.nullable(),
+        cost: decimalString.nullable(),
+        distributions: decimalString.nullable(),
+        recallable: decimalString.nullable(),
+        unfunded: decimalString.nullable(),
+        value: decimalString.nullable(),
+        ownership: decimalString.nullable(),
+        multiple: decimalString.nullable(),
+        irr: decimalString.nullable(),
+      })
+      .strict(),
+    ours: z
+      .object({
+        /** The amount of the commitment, for a position in a fund. */
+        committed: decimalString.nullable(),
+        paidIn: decimalString.nullable(),
+        distributions: decimalString.nullable(),
+        /** Only while every payment is on record: else it is what a statement says. */
+        unfunded: decimalString.nullable(),
+        value: decimalString.nullable(),
+        multiple: decimalString.nullable(),
+        irr: decimalString.nullable(),
+        irrFlag: investmentSummary.shape.irrFlag,
+      })
+      .strict(),
+    /** How the payments behind our multiple and IRR are known on that date. */
+    payments: paymentsBasis,
+    /** The day from which the payments on record hold its totals; null while some are missing. */
+    heldOn: isoDate.nullable(),
+    apart: z.array(apartFromStated),
+    note: z.string().nullable(),
+  })
+  .strict();
+export type StatementBeside = z.infer<typeof statementBeside>;
 
 export const investmentDetail = investmentSummary.extend({
   companyId: uuid,

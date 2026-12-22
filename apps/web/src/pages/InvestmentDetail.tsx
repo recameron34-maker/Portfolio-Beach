@@ -19,6 +19,7 @@ import {
 } from '../lib/format.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
+import { AsStatedCard } from './deal/AsStatedCard.js';
 import { useDealDetail } from './deal/data.js';
 
 function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
@@ -166,6 +167,7 @@ export function InvestmentDetailPage(): ReactNode {
           <OperatingTable detail={d} />
         </Card>
       )}
+      <AsStatedCard statements={d.statements} />
       <Card>
         <SectionHeader aside={d.valuations.length > 8 ? 'latest 8' : undefined}>
           Valuations

@@ -27,6 +27,7 @@ import { useActionLog } from '../../lib/workflow.js';
 import { InvestmentActions } from '../book/InvestmentActions.js';
 import { RecordResult } from '../book/RecordButton.js';
 import { irrBasis, noMoicReason, paymentsBasis, valueBasis } from '../../lib/value-words.js';
+import { openBasis } from '../../lib/stated-words.js';
 import { isOverCalled } from '../capital/notices.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -109,6 +110,12 @@ function DealTiles({
     const ofFlows = (figure: string | null, words: string): string =>
       hint(paid ?? (figure === null ? NO_FLOWS_YET : words));
     const overCalled = row !== null && isOverCalled(row);
+    // A statement can say what may still be called where payments are missing (rule 18.7).
+    const open = row?.unfunded ?? null;
+    const openWords =
+      row?.payments === 'missing' && open !== null
+        ? openBasis(open, d.statements)
+        : ofFlows(open, 'Committed less called, plus recallable');
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
@@ -123,12 +130,8 @@ function DealTiles({
         />
         <StatTile
           label="Unfunded"
-          value={formatMoneyM(row?.unfunded ?? null)}
-          hint={
-            overCalled
-              ? 'Over-called: called beyond the commitment amount'
-              : ofFlows(row?.unfunded ?? null, 'Committed less called, plus recallable')
-          }
+          value={formatMoneyM(open)}
+          hint={overCalled ? 'Over-called: called beyond the commitment amount' : openWords}
           tone={overCalled ? 'watch' : undefined}
         />
         <StatTile label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />

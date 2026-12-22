@@ -102,6 +102,7 @@ export function besideStatements(
             value: ours.nav,
             multiple: ours.grossMoic,
             irr: ours.grossIrr,
+            irrFlag: ours.irrFlag,
           },
           payments: ours.payments,
           heldOn,

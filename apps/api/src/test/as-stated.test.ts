@@ -255,6 +255,7 @@ describe('what a source states of a position, beside what is on record', () => {
         // (1.0 + 9.1) / 8.0: what is stated was paid in, over which our multiple runs.
         multiple: '1.2625',
         irr: null,
+        irrFlag: 'undated_flows',
       },
       payments: 'stated',
       heldOn: null,
