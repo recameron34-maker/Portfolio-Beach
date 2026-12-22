@@ -16,6 +16,7 @@ const told = async (pages: readonly PaperPage[], options?: ReadOptions): Promise
 
 const HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
 const NO_FIRST_DAY = 'The paper names the time ended Jun 30, 2026 and not its first day.';
+const AFTER_COSTS = 'The paper gives it after fees and costs.';
 const FEES_IN_PARTS = 'The paper gives fees and expenses on lines of their own and no total.';
 const TWO_ACCOUNTS =
   'The statement lists 2 accounts, Sample Beach Co-Invest I, L.P. and Sample Beach Co-Invest II, L.P., and does not say which is ours.';
@@ -80,7 +81,7 @@ describe('a capital account statement', () => {
         'distributions_in_period = 800000 USD, p1 "Distributions (800,000)"',
         'net_gain_loss: none. The paper gives the gain in parts and no total: Net investment loss -87,500, Net realized gain (loss) 310,000 and Net unrealized gain (loss) 627,500, together 850,000.',
         'ending_capital_balance = 20050000 USD, p1 "Net asset value, end of period $20,050,000"',
-        'investment_income = -87500 USD, p1 "Net investment loss (87,500)"',
+        `investment_income ?= -87500 USD, p1 "Net investment loss (87,500)". ${AFTER_COSTS}`,
         'realized_gain = 310000 USD, p1 "Net realized gain (loss) 310,000"',
         'unrealized_gain = 627500 USD, p1 "Net unrealized gain (loss) 627,500"',
       ],
@@ -309,6 +310,40 @@ describe('a capital account statement', () => {
         'yes Opening to closing balance: 18,250,000 at the start + 1,750,000 contributed - 800,000 distributed + 850,000 of gains, income and costs = 20,050,000, as the paper says.',
         'yes One closing balance in every column: The 3 columns that end on this day all close on 20,050,000.',
         'yes Commitment less contributions: 25,000,000 committed - 19,500,000 paid in = 5,500,000, as the unfunded commitment says.',
+      ],
+      notes: [],
+    });
+  });
+
+  it('reads the template with our name and the times over its columns', async () => {
+    expect(await told(STATEMENTS.templateNamedOver())).toEqual({
+      kind: 'capital_account in USD: Partner\u2019s Capital Account Statement (Unaudited) - as of June 30, 2026',
+      names: [
+        'fund = Example Growth Partners III, L.P., p1 "Example Growth Partners III, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Sample Beach Co-Invest I, L.P."',
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "Partner\u2019s Capital Account Statement (Unaudited) - as of June 30, 2026"',
+        'contributions_to_date = 19500000 USD, p1 "Contributions - Cash & Non-Cash 1,750,000 3,000,000 19,500,000"',
+        'distributions_to_date = 4300000 USD, p1 "Distributions - Cash & Non-Cash (input positive values) (800,000) (1,250,000) (4,300,000)"',
+        'beginning_capital_balance = 18250000 USD, p1 "Beginning NAV - Net of Incentive Allocation $18,250,000"',
+        'contributions_in_period = 1750000 USD, p1 "Contributions - Cash & Non-Cash 1,750,000"',
+        'distributions_in_period = 800000 USD, p1 "Distributions - Cash & Non-Cash (input positive values) (800,000)"',
+        'net_gain_loss: none. The paper gives the gain in parts and no total: Total Net Operating Income (Expense) -87,500, Realized Gain / (Loss) 310,000 and Change in Unrealized Gain / (Loss) 627,500, together 850,000.',
+        'ending_capital_balance = 20050000 USD, p1 "Ending NAV - Net of Incentive Allocation $20,050,000"',
+        'period_start = 2026-04-01 DATE, p1 "Apr-26"',
+        `fees_in_period: none. ${FEES_IN_PARTS}`,
+        'management_fees = 80000 USD, p1 "(Management Fees - Gross of Offsets, Waivers & Rebates) (80,000)"',
+        'partnership_expenses = 12500 USD, p1 "(Partnership Expenses - Total) (12,500)"',
+        `investment_income ?= -87500 USD, p1 "Total Net Operating Income (Expense) (87,500)". ${AFTER_COSTS}`,
+        'realized_gain = 310000 USD, p1 "Realized Gain / (Loss) 310,000"',
+        'unrealized_gain = 627500 USD, p1 "Change in Unrealized Gain / (Loss) 627,500"',
+      ],
+      missing:
+        'total_commitment unfunded_commitment investor_share_pct carried_interest recallable_to_date net_irr tvpi dpi rvpi',
+      checks: [
+        'yes Opening to closing balance: 18,250,000 at the start + 1,750,000 contributed - 800,000 distributed + 850,000 of gains, income and costs = 20,050,000, as the paper says.',
+        'yes One closing balance in every column: The 3 columns that end on this day all close on 20,050,000.',
       ],
       notes: [],
     });
@@ -544,7 +579,7 @@ describe('a statement that leaves something open', () => {
         'net_gain_loss: none. The paper gives the gain in parts and no total: Net investment income 35,000 and Net appreciation on investments 165,000, together 200,000.',
         'ending_capital_balance = 4800000 USD, p1 "Partner\u2019s capital, June 30, 2026 $4,800,000"',
         'period_start = 2026-01-01 DATE, p1 "For the period January 1, 2026"',
-        'investment_income = 35000 USD, p1 "Net investment income 35,000"',
+        `investment_income ?= 35000 USD, p1 "Net investment income 35,000". ${AFTER_COSTS}`,
       ],
       missing:
         'total_commitment contributions_to_date distributions_to_date unfunded_commitment investor_share_pct fees_in_period management_fees partnership_expenses realized_gain unrealized_gain carried_interest recallable_to_date net_irr tvpi dpi rvpi',

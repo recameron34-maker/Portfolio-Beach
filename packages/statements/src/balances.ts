@@ -180,6 +180,9 @@ const PARTS: readonly { key: string; concept: Concept; cost: boolean }[] = [
   { key: 'unrealized_gain', concept: 'unrealized', cost: false },
 ];
 
+/** "Net investment loss", "Net operating income (expense)": income less what the fund spent. */
+const AFTER_COSTS = /\b(?:net|operating)\b/i;
+
 function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
   const from = roll.opening === null ? -1 : facts.indexOf(roll.opening);
   const to = roll.closing === null ? -1 : facts.indexOf(roll.closing);
@@ -202,9 +205,12 @@ function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
       const value = wholeUnits(fact);
       return cost && minus ? value?.neg() : (value ?? undefined);
     };
-    draft.figures[key] = found.every((fact) => sameFigure(fact, first))
-      ? figureOf({ fact: first, adds: adds(first) }, 'money')
-      : gap(`The paper has several lines for it: ${partsOf(found, adds)}.`);
+    const figure = figureOf({ fact: first, adds: adds(first) }, 'money');
+    draft.figures[key] = !found.every((fact) => sameFigure(fact, first))
+      ? gap(`The paper has several lines for it: ${partsOf(found, adds)}.`)
+      : concept === 'income' && AFTER_COSTS.test(first.label.text)
+        ? { ...figure, sure: false, why: figure.why ?? 'The paper gives it after fees and costs.' }
+        : figure;
   }
   const fees = between.filter(
     ({ name }) => costs.has(name.concept) && name.concept !== 'carried_interest',

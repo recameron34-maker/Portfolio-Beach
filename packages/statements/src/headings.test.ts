@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feesOf, headingsOver, readHeading, scopeOf } from './headings.js';
+import { feesOf, headingsOver, ownerIn, readHeading, scopeOf } from './headings.js';
 import type { Heading, Place, Placed } from './headings.js';
 import { labelReader } from './lines.js';
 import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
@@ -223,8 +223,21 @@ describe('scopeOf', () => {
     ['All partners', 'fund'],
     ['Quarter to date', null],
     ['Sample Beach Co-Invest I', null],
+    ["Sample Beach Co-Invest I, L.P.'s Allocation of Total Fund", 'ours'],
+    ['Sample Beach Co-Invest I\u2019s Share', 'ours'],
+    ["Example Growth GP III, LLC's Allocation of Total Fund", 'gp'],
   ])('reads whose "%s" is', (text, expected) => {
     expect(scopeOf(text)).toBe(expected);
+  });
+
+  it.each([
+    ["Sample Beach Co-Invest I, L.P.'s Allocation of Total Fund", 'Sample Beach Co-Invest I, L.P.'],
+    ['Sample Beach Partners\u2019 Interest', 'Sample Beach Partners'],
+    ["Limited Partner's Share", null],
+    ["LP #1's Allocation of Total Fund", null],
+    ['Sample Beach Co-Invest I', null],
+  ])('reads the name of the owner in "%s"', (text, expected) => {
+    expect(ownerIn(text)).toBe(expected);
   });
 });
 

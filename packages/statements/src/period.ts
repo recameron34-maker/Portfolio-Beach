@@ -1,4 +1,4 @@
-import { addDays, compareIso, dateWords, parseIso } from '@pb/calc';
+import { addDays, addMonths, compareIso, dateWords, parseIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
 import { datesIn, periodIn, placesOf, readBothWays, withoutDates } from './dates.js';
 import type { FoundPeriod } from './dates.js';
@@ -74,7 +74,9 @@ export function periodOf(
         one.date.exact && endOf(one) === first.period.end && plainWords(one.label).length > 0,
     );
     const cited = plain === undefined ? first : ofLabel(paper, plain);
-    return answer(paper, first.period.end, cited, why, longest ?? first, dated);
+    // "As of June 30, 2026" says no more, and "(Apr-26 - Jun-26)" stands over the columns.
+    const stretch = longest ?? sameTime(over, { start: null, end: first.period.end });
+    return answer(paper, first.period.end, cited, why, stretch ?? first, dated);
   }
   const closing = closingDay(paper, lines, tables);
   if (closing !== null) {
@@ -163,10 +165,15 @@ function sameTime(
   over: readonly Said[],
   { start, end }: Pick<FoundPeriod, 'start' | 'end'>,
 ): Said | null {
-  const same = over.filter(({ period }) => period.end === end);
+  // "(Mar-21 - Jun-26)" is the time since inception, and no paper is for that.
+  const same = over.filter(
+    ({ period }) => period.end === end && compareIso(period.start ?? '', yearBefore(end)) >= 0,
+  );
   const shortest = same.toSorted((a, b) => compareIso(b.period.start ?? '', a.period.start ?? ''));
   return same.find(({ period }) => period.start === start) ?? shortest[0] ?? null;
 }
+
+const yearBefore = (end: IsoDate): IsoDate => addMonths(addDays(end, 1), -12);
 
 /** "Quarter ended: June 30, 2026": the label says how long the time is. */
 function named(label: string, period: FoundPeriod): FoundPeriod {

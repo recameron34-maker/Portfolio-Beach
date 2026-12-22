@@ -565,7 +565,7 @@ function accountOf(strips: readonly Strip[]): ReadFigure | null {
   const named = strips.flatMap(({ owner, account, facts, total }) => {
     const [first] = facts;
     if (first === undefined || total || (owner !== 'ours' && owner !== 'unknown')) return [];
-    const over = nameOver(first);
+    const over = first.heading.owner ?? nameOver(first);
     const name = owner === 'ours' ? (over ?? account) : account;
     if (name === null) return [];
     return [{ name, page: first.found.page, owner }];

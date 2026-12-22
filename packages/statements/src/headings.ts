@@ -28,6 +28,8 @@ export interface Heading {
   /** A year alone over a column. */
   year: number | null;
   scope: Scope | null;
+  /** The investor it names as the owner of its figures: "Sample Beach Co-Invest I's share". */
+  owner: string | null;
   /** A field's own name, in a table that lists accounts or periods down the page. */
   name: Name | null;
   note: MoneyNote | null;
@@ -51,6 +53,7 @@ export const NO_HEADING: Heading = {
   open: false,
   year: null,
   scope: null,
+  owner: null,
   name: null,
   note: null,
   percent: false,
@@ -82,8 +85,21 @@ const WHOSE_WORDS = new Set(
   ).split(' '),
 );
 
+/** "Sample Beach Co-Invest I, L.P.'s Allocation of Total Fund": what is somebody's, by name. */
+const OWNED =
+  /^(\p{Lu}[^'\u2019]{2,90})['\u2019]s? (?:[Pp]ro [Rr]ata )?(?:[Ss]hare|[Aa]llocation|[Pp]ortion|[Ii]nterest|(?:[Cc]apital )?[Aa]ccount)\b/u;
+
+/** The name of the investor a heading says its figures belong to. */
+export function ownerIn(text: string): string | null {
+  const name = OWNED.exec(text)?.[1] ?? null;
+  const words = name?.toLowerCase().match(/[a-z]+/g) ?? [];
+  return words.every((word) => WHOSE_WORDS.has(word)) ? null : name;
+}
+
 /** Whose figures a heading says these are, or null when it does not say. */
 export function scopeOf(text: string): Scope | null {
+  const owner = ownerIn(text);
+  if (owner !== null) return /\b(?:gp|general partner)\b/i.test(owner) ? 'gp' : 'ours';
   const small = text.toLowerCase().replace(/\u2019/g, "'");
   const words = small.match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.some((word) => !WHOSE_WORDS.has(word))) return null;
@@ -224,6 +240,7 @@ function readWords(text: string, label: LabelReader): Heading {
     start: read.start,
     open,
     scope: name === null ? whose : read.scope,
+    owner: whose === 'ours' ? ownerIn(text) : null,
     name,
     note: read.note,
     percent: read.percent || (name === null && /%|\bper ?cent/i.test(text)),
@@ -348,6 +365,7 @@ export function headingsOver(
     heading.start = time?.start ?? null;
     heading.year = time?.asOf === null || time === null ? (year?.year ?? null) : null;
     heading.scope = of('scope')?.scope ?? null;
+    heading.owner = of('scope')?.owner ?? null;
     heading.name = of('name')?.name ?? null;
     heading.named = of('name')?.text ?? '';
     heading.note = of('note')?.note ?? null;
