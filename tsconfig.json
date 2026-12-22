@@ -38,6 +38,9 @@
       "path": "packages/ai"
     },
     {
+      "path": "packages/statements"
+    },
+    {
       "path": "tools/synthetic"
     },
     {

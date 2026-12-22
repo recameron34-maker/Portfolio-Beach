@@ -1,0 +1,257 @@
+import { addDays, compareIso, dateWords, parseIso } from '@pb/calc';
+import type { IsoDate } from '@pb/calc';
+import { datesIn, periodIn, readBothWays, withoutDates } from './dates.js';
+import type { FoundPeriod } from './dates.js';
+import { datedLabels, endOf } from './dated.js';
+import type { DatedLabel } from './dated.js';
+import type { Manner, Piece, ReadLine } from './lines.js';
+import type { Paper } from './paper.js';
+import { dateFigure, foundAt, gap } from './reading.js';
+import type { Found, ReadFigure } from './reading.js';
+import type { Table } from './tables.js';
+import { plainWords } from './words.js';
+
+/*
+ * The time a paper speaks of. Statements say it in a labelled line, in the title ("for the
+ * quarter ended June 30, 2026"), in the row of the closing balance or over the columns, and they
+ * carry other dates beside it: the day of the letter, the day the fund was formed. The places are
+ * asked in that order, and a paper that says two days is not sure.
+ */
+
+export interface PaperPeriod {
+  end: IsoDate | null;
+  /** The first day: as printed, or worked out from "quarter ended". Only a printed one is answered. */
+  start: IsoDate | null;
+  figures: { period_end: ReadFigure; period_start: ReadFigure };
+}
+
+interface Said extends Found {
+  period: FoundPeriod;
+  /** The first day and where it is printed, when it is. */
+  first: Found | null;
+}
+
+/** How far down its first page a paper's title may reach. */
+const TITLE_LINES = 25;
+
+export function periodOf(
+  paper: Paper,
+  lines: readonly ReadLine[],
+  tables: readonly Table[],
+  manner: Manner,
+): PaperPeriod {
+  const dated = datedLabels(lines, manner);
+  const ends = dated.filter(({ name }) => name === 'period_end');
+  const labelled = ends.map((one) => ofLabel(paper, one));
+  // "Statement date: June 30, 2026" is the date of the statement and no title.
+  const others = new Set(dated.filter(({ name }) => name !== 'period_end').map((one) => one.at));
+  const titled = titleLines(lines, manner)
+    .filter((index) => !others.has(lines[index]?.at ?? -1))
+    .flatMap((line) => inTitle(paper, lines, line, manner));
+  const said = [...labelled, ...titled];
+  const [first] = said.toSorted((a, b) => Number(b.period.exact) - Number(a.period.exact));
+  const other = said.find(({ period }) => first !== undefined && period.end !== first.period.end);
+  if (first !== undefined) {
+    const why =
+      other !== undefined
+        ? `The paper also says "${other.quote}".`
+        : first.period.other !== null
+          ? readBothWays(first.period.end, first.period.other)
+          : first.period.exact
+            ? null
+            : `The paper names the time and not the day it ends: ${dateWords(first.period.end)} is its last.`;
+    const longest = said.find(
+      ({ period }) => period.end === first.period.end && period.start !== null,
+    );
+    // "Period end" beside a title of the same day is the plainer place to look it up.
+    const plain = ends.find(
+      (one) =>
+        one.date.exact && endOf(one) === first.period.end && plainWords(one.label).length > 0,
+    );
+    const cited = plain === undefined ? first : ofLabel(paper, plain);
+    return answer(paper, first.period.end, cited, why, longest ?? first, dated);
+  }
+  const closing = closingDay(paper, lines, tables);
+  if (closing !== null) return answer(paper, closing.iso, closing.found, null, null, dated);
+  const stated = dated.find(({ name, date }) => name === 'statement' && endsMonth(date.iso));
+  if (stated !== undefined) {
+    const found = foundAt(paper.lines, stated.words, stated.at, stated);
+    const why = 'The paper gives this as its own date and names no period end.';
+    return answer(paper, stated.date.iso, found, why, null, dated);
+  }
+  const missing = gap('The paper does not say which day its period ends.');
+  return { end: null, start: null, figures: { period_end: missing, period_start: gap() } };
+}
+
+const endsMonth = (iso: IsoDate): boolean => parseIso(addDays(iso, 1)).day === 1;
+
+function answer(
+  paper: Paper,
+  end: IsoDate,
+  found: Found,
+  why: string | null,
+  stretch: Said | null,
+  dated: readonly DatedLabel[],
+): PaperPeriod {
+  const begins = dated.find(({ name }) => name === 'period_start');
+  const start = begins?.date.iso ?? stretch?.period.start ?? null;
+  const named = stretch?.period.start ?? null;
+  const first =
+    begins === undefined
+      ? (stretch?.first ?? null)
+      : foundAt(paper.lines, begins.words, begins.at, begins);
+  return {
+    end,
+    start,
+    figures: {
+      period_end: dateFigure(end, found, why),
+      period_start:
+        start !== null && first !== null
+          ? dateFigure(start, first, null)
+          : named !== null
+            ? gap(`The paper names the time ended ${dateWords(end)} and not its first day.`)
+            : gap(),
+    },
+  };
+}
+
+function ofLabel(paper: Paper, one: DatedLabel): Said {
+  const { date, period, words, at, from, end } = one;
+  const whole = period ?? {
+    start: date.start,
+    end: date.iso,
+    exact: date.exact,
+    other: date.other,
+    from: date.from,
+    to: date.end,
+  };
+  return {
+    ...foundAt(paper.lines, words, at, { from, end }),
+    period: named(one.label, whole),
+    first: one.first === null ? null : foundAt(paper.lines, words, at, one.first),
+  };
+}
+
+/** "Quarter ended: June 30, 2026": the label says how long the time is. */
+function named(label: string, period: FoundPeriod): FoundPeriod {
+  if (period.start !== null) return period;
+  const read = periodIn(`${label.replace(/\bend\b/i, 'ended')} ${period.end}`, null);
+  return { ...period, start: read?.start ?? null };
+}
+
+/**
+ * The lines a title can stand on: the first of the paper that hold no running text, and not two
+ * dates side by side, which are the headings of columns.
+ */
+function titleLines(lines: readonly ReadLine[], manner: Manner): number[] {
+  const page = lines[0]?.line.page;
+  return lines.flatMap((line, index) => {
+    const dates = line.pieces.filter(({ text }) => datesIn(text, manner.order).length > 0);
+    const title = index < TITLE_LINES && line.line.page === page && !line.prose;
+    return title && dates.length < 2 ? [index] : [];
+  });
+}
+
+/** Words that lead to the day a paper is for. */
+const LEADS =
+  /\b(?:as (?:of|at)|ended|ending|for the (?:period|quarter|month|year)(?: from)?|through)[\s:]*$/i;
+/** The words a title is made of beside its date. */
+const TITLES =
+  /\b(?:statements?|reports?|reporting|summary|review|update|letter|financials?|quarterly|valuation|nav)\b/i;
+/** Words that make a date the date of something else. */
+const ELSEWHERE =
+  /\b(?:agreement|dated|inception|formed|formation|commenced|commencement|closing|commitment (?:date|period)|investment (?:date|period)|term|since|prior|previous|due|payable|prepared|issued|printed|generated|page|amended)\b/i;
+
+/** The period a line of the title names, if it names one. */
+function inTitle(paper: Paper, lines: readonly ReadLine[], index: number, manner: Manner): Said[] {
+  const line = lines[index];
+  if (line === undefined) return [];
+  return line.pieces.flatMap((piece): Said[] => {
+    const lead = leadAbove(lines, index, piece, manner);
+    const text = lead === null ? piece.text : `${lead.text} ${piece.text}`;
+    const period = periodIn(text, manner.order);
+    if (period === null || ELSEWHERE.test(text)) return [];
+    const rest = withoutDates(text, datesIn(text, manner.order)).trim();
+    const before = text.slice(0, period.to);
+    const lone = plainWords(rest).length === 0 && (!period.exact || endsMonth(period.end));
+    const asked = LEADS.test(withoutDates(before, datesIn(before, manner.order)));
+    if (!lone && !asked && !(TITLES.test(text) && (!period.exact || endsMonth(period.end))))
+      return [];
+    const words = [
+      ...(lead === null ? [] : [lead]),
+      { at: line.at, text: piece.text, from: piece.from },
+    ];
+    const shift = lead === null ? 0 : lead.text.length + 1;
+    const until = (end: number): Found =>
+      foundAt(paper.lines, words, line.at, { from: piece.from, end: piece.from + end - shift });
+    // "April 1, 2026 to June 30, 2026": a first day of its own stands in the text.
+    const [day] = datesIn(text, manner.order);
+    const start =
+      day !== undefined && day.exact && day.iso === period.start ? until(day.end) : null;
+    return [{ ...until(period.to), period, first: start }];
+  });
+}
+
+/** Words on the line above that lead to a date alone on its own line. */
+function leadAbove(
+  lines: readonly ReadLine[],
+  index: number,
+  piece: Piece,
+  manner: Manner,
+): { at: number; text: string; from: number } | null {
+  if (withoutDates(piece.text, datesIn(piece.text, manner.order)).trim() !== '') return null;
+  const above = lines[index - 1];
+  if (above?.line.page !== lines[index]?.line.page) return null;
+  const over = above?.pieces.find(({ left, right }) => left < piece.right && right > piece.left);
+  if (above === undefined || over === undefined || !LEADS.test(over.text)) return null;
+  return { at: above.at, text: over.text, from: over.from };
+}
+
+/** The latest day a balance is put at, in its own row or over its column. */
+function closingDay(
+  paper: Paper,
+  lines: readonly ReadLine[],
+  tables: readonly Table[],
+): { iso: IsoDate; found: Found } | null {
+  let best: { iso: IsoDate; found: Found } | null = null;
+  const offer = (iso: IsoDate | null, found: () => Found): void => {
+    if (iso !== null && (best === null || compareIso(iso, best.iso) > 0))
+      best = { iso, found: found() };
+  };
+  for (const table of tables)
+    for (const row of table.rows) {
+      const [part] = row.parts;
+      if (part === undefined || row.label.name?.concept !== 'balance') continue;
+      const [last] = row.parts.slice(-1);
+      offer(row.label.asOf, () =>
+        foundAt(paper.lines, row.parts, last?.at ?? part.at, {
+          from: last?.from ?? part.from,
+          end: (last?.from ?? part.from) + (last?.text.length ?? 0),
+        }),
+      );
+      for (const { heading } of row.figures)
+        offer(heading.asOf, () => overColumn(paper, lines, table, heading.asOf));
+    }
+  return best;
+}
+
+/** Where the day over a column is printed. */
+function overColumn(
+  paper: Paper,
+  lines: readonly ReadLine[],
+  table: Table,
+  day: IsoDate | null,
+): Found {
+  for (const line of lines) {
+    if (line.line.page !== table.page || line.figures) continue;
+    for (const piece of line.pieces) {
+      const date = datesIn(piece.text, null).find(({ iso }) => iso === day);
+      if (date !== undefined)
+        return foundAt(paper.lines, [], line.at, {
+          from: piece.from,
+          end: piece.from + piece.text.length,
+        });
+    }
+  }
+  return { page: table.page, quote: '' };
+}

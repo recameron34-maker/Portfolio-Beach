@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+import { bankLines } from './bank.js';
+import { partsOf, titlesOf } from './kind.js';
+import { namesOf } from './names.js';
+import { paperOfPdf } from './paper.js';
+import { sheetOf } from './sheet.js';
+import type { PaperKind } from './figures.js';
+import { stripsOf } from './strips.js';
+import { left, page, pdfOf, right } from './test/papers.js';
+import type { Page } from './test/papers.js';
+import { PAY_TO } from './test/pay-to.js';
+import { ACCOUNT_WORDS } from './vocabulary.js';
+
+/** The names of one page, those that are not sure with a question mark, as "role: name (quote)". */
+async function names(
+  draw: (page: Page) => void,
+  kind: PaperKind = 'capital_account',
+): Promise<string[]> {
+  const paper = paperOfPdf(await pdfOf(page(draw)));
+  const sheet = sheetOf(paper, ACCOUNT_WORDS);
+  const read = namesOf({
+    sheet,
+    strips: stripsOf(sheet),
+    title: partsOf(paper, titlesOf(paper))[0]?.title ?? null,
+    kind,
+    bank: bankLines(sheet.lines),
+  });
+  return Object.entries(read).flatMap(([role, { value, quote, sure }]) =>
+    value === null ? [] : [`${role}${sure ? '' : '?'}: ${String(value)} (${String(quote)})`],
+  );
+}
+
+describe('the names on a paper', () => {
+  it('reads names behind their labels, in one text and in two', async () => {
+    expect(
+      await names((p) => {
+        p.text('Fund: Example Growth Partners III, L.P.');
+        p.rowAt([left(54), left(200)], ['Limited Partner', 'Sample Beach Co-Invest I, L.P.']);
+        p.rowAt([left(54), left(200)], ['General Partner:', 'Example Growth GP III, LLC']);
+        p.text('Capital Account Statement');
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III, L.P. (Fund: Example Growth Partners III, L.P.)',
+      'investor: Sample Beach Co-Invest I, L.P. (Limited Partner Sample Beach Co-Invest I, L.P.)',
+      'manager: Example Growth GP III, LLC (General Partner: Example Growth GP III, LLC)',
+    ]);
+  });
+
+  it('cuts off what stands behind a name', async () => {
+    expect(
+      await names((p) => {
+        p.text('Capital Account Statement');
+        p.text('Prepared for Sample Beach Co-Invest I, reference INV-0003');
+        p.text('Fund Name: Example Growth Partners III, L.P. (the "Fund")');
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III, L.P. (Fund Name: Example Growth Partners III, L.P.)',
+      'investor: Sample Beach Co-Invest I (Prepared for Sample Beach Co-Invest I)',
+    ]);
+  });
+
+  it('reads names under the labels of a row of fields', async () => {
+    expect(
+      await names((p) => {
+        p.text('Capital Account Statement');
+        p.rowAt([left(54), left(260), left(460)], ['Fund Name', 'Investor Name', 'Statement date']);
+        p.rowAt(
+          [left(54), left(260), left(460)],
+          ['Example Growth Partners III', 'Sample Beach Co-Invest I', 'June 30, 2026'],
+        );
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III (Example Growth Partners III)',
+      'investor: Sample Beach Co-Invest I (Sample Beach Co-Invest I)',
+    ]);
+  });
+
+  it('reads the names a letter gives words of their own', async () => {
+    expect(
+      await names((p) => {
+        p.text('RE: Capital Call Notice No. 7');
+        p.text(
+          'Pursuant to the agreement of Example Growth Partners III, L.P. (the "Fund"), Example Growth GP III,',
+        );
+        p.text(
+          'LLC (the "General Partner") hereby calls capital from Sample Beach Co-Invest I, L.P. (the "Investor").',
+        );
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III, L.P. (Example Growth Partners III, L.P.)',
+      'investor: Sample Beach Co-Invest I, L.P. (Sample Beach Co-Invest I, L.P.)',
+      'manager: Example Growth GP III, LLC (Example Growth GP III, LLC)',
+    ]);
+  });
+
+  it('reads the manager from the signature and the fund from the subject', async () => {
+    expect(
+      await names((p) => {
+        p.text('Re: Example Growth Partners III, L.P. - Capital Call Notice No. 7');
+        p.text('Sincerely,');
+        p.text('By: Example Growth GP III, LLC, its general partner');
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III, L.P. (Re: Example Growth Partners III, L.P. - Capital Call Notice No. 7)',
+      'manager: Example Growth GP III, LLC (By: Example Growth GP III, LLC, its general partner)',
+    ]);
+  });
+
+  it('says that a name at the head of the paper is not sure', async () => {
+    expect(
+      await names((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement');
+        p.text('For the quarter ended June 30, 2026');
+        p.text('Sample Beach Co-Invest I, L.P.');
+        p.text('100 Example Street, Suite 400');
+        p.text('Sample City, NY 10001');
+      }),
+    ).toEqual([
+      'fund?: Example Growth Partners III, L.P. (Example Growth Partners III, L.P.)',
+      'investor?: Sample Beach Co-Invest I, L.P. (Sample Beach Co-Invest I, L.P.)',
+    ]);
+  });
+
+  it('takes the name over our own column for the investor', async () => {
+    expect(
+      await names((p) => {
+        p.text('Example Growth Partners III Capital Account Statement');
+        p.rowAt([right(420), right(558)], ['Sample Beach Co-Invest I', 'Total Fund']);
+        p.rowAt([left(54), right(420), right(558)], ['Opening balance', '1,000,000', '40,000,000']);
+        p.rowAt([left(54), right(420), right(558)], ['Net gain', '100,000', '4,000,000']);
+        p.rowAt([left(54), right(420), right(558)], ['Closing balance', '1,100,000', '44,000,000']);
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III (Example Growth Partners III Capital Account Statement)',
+      'investor: Sample Beach Co-Invest I (Sample Beach Co-Invest I)',
+    ]);
+  });
+
+  it('names nobody from a greeting to everybody', async () => {
+    expect(
+      await names((p) => {
+        p.text('Quarterly Report');
+        p.text('To: The Limited Partners');
+        p.text('Dear Investor,');
+        p.text('To Our Limited Partners');
+      }),
+    ).toEqual([]);
+  });
+
+  it('reads the company of a report, named or under the title', async () => {
+    expect(
+      await names((p) => {
+        p.text('Example Growth Partners III');
+        p.text('Quarterly Report');
+        p.text('for the quarter ended 30 June 2026');
+        p.text('Trial Cedar Analytics');
+      }, 'company_report'),
+    ).toEqual([
+      'fund?: Example Growth Partners III (Example Growth Partners III)',
+      'company?: Trial Cedar Analytics (Trial Cedar Analytics)',
+    ]);
+    expect(
+      await names(
+        (p) => p.rowAt([left(54), left(200)], ['Investment', 'Trial Cedar Holdings']),
+        'capital_call',
+      ),
+    ).toEqual(['company: Trial Cedar Holdings (Investment Trial Cedar Holdings)']);
+  });
+
+  it('never takes a name from the lines that say where to pay', async () => {
+    expect(
+      await names((p) => {
+        p.text('Capital Call Notice');
+        p.rowAt([left(54), left(200)], ['Investor', 'Sample Beach Co-Invest I']);
+        p.text('Wire instructions');
+        p.rowAt([left(54), left(200)], ['Bank name', PAY_TO.bank]);
+        p.rowAt([left(54), left(200)], ['ABA', PAY_TO.branch]);
+        p.rowAt([left(54), left(200)], ['Account name', 'Example Growth Partners III Operating']);
+        p.rowAt([left(54), left(200)], ['Account number', PAY_TO.account]);
+        p.rowAt([left(54), left(200)], ['Fund', 'Example Growth Escrow']);
+      }),
+    ).toEqual(['investor: Sample Beach Co-Invest I (Investor Sample Beach Co-Invest I)']);
+  });
+});

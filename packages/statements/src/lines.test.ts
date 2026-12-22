@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { labelReader, mannerOf, readLines } from './lines.js';
+import type { ReadLine } from './lines.js';
+import { paperOfPdf } from './paper.js';
+import { left, page, pdfOf, right } from './test/papers.js';
+import type { Page, PageOptions } from './test/papers.js';
+import { ACCOUNT_WORDS } from './vocabulary.js';
+
+async function lines(draw: (page: Page) => void, options?: PageOptions): Promise<ReadLine[]> {
+  const paper = paperOfPdf(await pdfOf(page(draw, options)));
+  const manner = mannerOf(paper);
+  return readLines(paper, manner, labelReader(ACCOUNT_WORDS, manner.order));
+}
+
+/** The pieces of each line: words as they stand, a figure as what it says. */
+const brief = (read: ReadLine[]): string[][] =>
+  read.map(({ pieces }) =>
+    pieces.map(({ text, amount }) =>
+      amount === null
+        ? text
+        : `= ${amount.value ?? 'nothing'}${amount.kind === 'plain' ? '' : ` ${amount.kind}`}`,
+    ),
+  );
+
+describe('readLines', () => {
+  it('tells the figures of a line from its words, wherever the paper parts them', async () => {
+    const read = await lines((p) => {
+      p.row('Capital contributions', '1,234,567');
+      p.text('Net asset value: $20,940,000.00');
+      p.text('Distributions (350,000)');
+      p.text('Commitment 25');
+    });
+    expect(brief(read)).toEqual([
+      ['Capital contributions', '= 1234567'],
+      ['Net asset value:', '= 20940000.00'],
+      ['Distributions', '= -350000'],
+      ['Commitment', '= 25'],
+    ]);
+    expect(read.every((line) => line.figures)).toBe(true);
+  });
+
+  it('puts a currency sign, a bracket or a percent sign of its own with the figure beside it', async () => {
+    const read = await lines(
+      (p) => {
+        p.row('Ending balance', '$', '20,940,000');
+        p.row('Distributions', '($', '350,000', ')');
+        p.row('Ownership', '', '12.50', '%');
+      },
+      { stops: [left(72), left(400), right(500), left(515)] },
+    );
+    expect(brief(read)).toEqual([
+      ['Ending balance', '= 20940000'],
+      ['Distributions', '= -350000'],
+      ['Ownership', '= 0.1250 percent'],
+    ]);
+    expect(read[0]!.pieces[1]!.amount).toMatchObject({ currency: '$' });
+  });
+
+  it('takes two figures off one piece of text', async () => {
+    const read = await lines((p) => p.text('Contributions 1,234 5,678'));
+    expect(brief(read)).toEqual([['Contributions', '= 1234', '= 5678']]);
+  });
+
+  it('leaves a name, a date and a year over a column alone', async () => {
+    const read = await lines(
+      (p) => {
+        p.text('Example Growth Fund 3');
+        p.text('For the quarter ended June 30, 2026');
+        p.row('', '2026', '2025');
+        p.row('As of', '06/30/2026');
+      },
+      { stops: [left(72), right(440), right(540)] },
+    );
+    expect(brief(read)[0]).toEqual(['Example Growth Fund 3']);
+    expect(brief(read)[1]).toEqual(['For the quarter ended June 30, 2026']);
+    expect(read.map((line) => line.figures)).toEqual([false, false, false, false]);
+  });
+
+  it('knows running text, which makes no row though a figure ends its line', async () => {
+    const read = await lines(
+      (p) => {
+        p.text(
+          'Net debt was $31.1M and cash $2.7M against an enterprise value of $90.3M, for total equity of $59.3M',
+        );
+        p.text(
+          'during the period, and the company expects to end the year with net debt of $30.0M',
+        );
+      },
+      { size: 9 },
+    );
+    expect(read.map((line) => [line.prose, line.figures])).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+  });
+});

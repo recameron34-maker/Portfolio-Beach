@@ -17,6 +17,14 @@ export const BASELINE_TOLERANCE = 2;
 const GAP_FRACTION = 1 / 3;
 
 export function buildLines(runs: readonly TextRun[]): TextLine[] {
+  return groupRuns(runs).map(joinRuns);
+}
+
+/**
+ * The runs of each line, line for line with `buildLines`, each left to right: for a reader that
+ * needs where the pieces of a line stand (a table's columns) and quotes the line's own text.
+ */
+export function groupRuns(runs: readonly TextRun[]): TextRun[][] {
   const ordered = runs
     .map((run, index) => ({ run, index }))
     .sort((a, b) => b.run.y - a.run.y || a.index - b.index)
@@ -27,15 +35,16 @@ export function buildLines(runs: readonly TextRun[]): TextLine[] {
     if (last && Math.abs(last.y - run.y) <= BASELINE_TOLERANCE) last.runs.push(run);
     else groups.push({ y: run.y, runs: [run] });
   }
-  return groups.map((group) => joinRuns(group.runs));
+  return groups.map((group) =>
+    group.runs
+      .map((run, index) => ({ run, index }))
+      .sort((a, b) => a.run.x - b.run.x || a.index - b.index)
+      .map((entry) => entry.run),
+  );
 }
 
-/** One line from its runs: the baseline of the left-most run and the text left to right. */
-function joinRuns(runs: TextRun[]): TextLine {
-  const ordered = runs
-    .map((run, index) => ({ run, index }))
-    .sort((a, b) => a.run.x - b.run.x || a.index - b.index)
-    .map((entry) => entry.run);
+/** One line from its runs, left to right: the baseline of the left-most run and the text. */
+function joinRuns(ordered: readonly TextRun[]): TextLine {
   let text = '';
   let previous: TextRun | null = null;
   for (const run of ordered) {

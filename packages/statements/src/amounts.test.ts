@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import {
+  amountAt,
+  amountOf,
+  decimalMarkOf,
+  isStrongAmount,
+  loneLead,
+  opensAmount,
+  tailAmount,
+} from './amounts.js';
+
+const EN = String.fromCharCode(0x2013);
+const EM = String.fromCharCode(0x2014);
+const MINUS = String.fromCharCode(0x2212);
+
+/** What an amount says in one line: value, kind, currency, scale. */
+const said = (text: string, mark: '.' | ',' = '.'): string | null => {
+  const amount = amountOf(text, mark);
+  if (amount === null) return null;
+  const parts = [amount.value ?? 'nothing', amount.kind, amount.currency, amount.scale];
+  return parts.filter((part) => part !== null && part !== 'plain').join(' ');
+};
+
+describe('amountOf', () => {
+  it.each([
+    ['1,234,567', '1234567'],
+    ['1,234.50', '1234.50'],
+    ['1234.5', '1234.5'],
+    ['0.00', '0.00'],
+    ['.5', '0.5'],
+    ['$1,234', '1234 $'],
+    ['$ 1,234', '1234 $'],
+    ['US$1.2m', '1.2 USD millions'],
+    ['USD 12.34 million', '12.34 USD millions'],
+    ['1,234 USD', '1234 USD'],
+    ['€12.5 bn', '12.5 EUR billions'],
+    ['CHF 1’234’567.90', '1234567.90 CHF'],
+    ["1'234'567", '1234567'],
+    ['£250k', '250 GBP thousands'],
+    ['1 234 567', '1234567'],
+    ['12,34,567.00', '1234567.00'],
+    ['+1,234', '1234'],
+  ])('reads %s', (text, expected) => {
+    expect(said(text)).toBe(expected);
+  });
+
+  it.each([
+    ['(1,234)', '-1234'],
+    ['($1,234.50)', '-1234.50 $'],
+    ['$(1,234)', '-1234 $'],
+    ['$ (1,234)', '-1234 $'],
+    ['[1,234]', '-1234'],
+    ['-1,234', '-1234'],
+    ['-$1,234', '-1234 $'],
+    [`${EN}1,234`, '-1234'],
+    [`${MINUS}1,234`, '-1234'],
+    ['1,234-', '-1234'],
+    [`1,234.00${EN}`, '-1234.00'],
+    ['(0.35)', '-0.35'],
+    ['(0)', '0'],
+  ])('reads %s as negative', (text, expected) => {
+    expect(said(text)).toBe(expected);
+  });
+
+  it.each([
+    ['62.50%', '0.6250 percent'],
+    ['(12.5)%', '-0.125 percent'],
+    ['(12.5%)', '-0.125 percent'],
+    ['12.5 %', '0.125 percent'],
+    ['100%', '1.00 percent'],
+    ['7 percent', '0.07 percent'],
+    ['1.85x', '1.85 multiple'],
+    ['1.85 x', '1.85 multiple'],
+    ['0.9X', '0.9 multiple'],
+  ])('reads %s with its kind', (text, expected) => {
+    expect(said(text)).toBe(expected);
+  });
+
+  it('reads a European paper by its own marks', () => {
+    expect(said('1.234.567,89', ',')).toBe('1234567.89');
+    expect(said('1.234', ',')).toBe('1234');
+    expect(said('1,234', ',')).toBe('1.234');
+    expect(said('12,5 %', ',')).toBe('0.125 percent');
+    expect(said('1 234 567,00', ',')).toBe('1234567.00');
+    expect(said('(1.234,00) €', ',')).toBe('-1234.00 EUR');
+  });
+
+  it('reads both marks in one figure whatever the paper does elsewhere', () => {
+    expect(said('1.234,50', '.')).toBe('1234.50');
+    expect(said('1,234.50', ',')).toBe('1234.50');
+  });
+
+  it.each(['-', EN, EM, '--', '$ -', `$${EM}`, '-%', `(${EM})`, 'n/a', 'N/A', 'n.m.', 'NM'])(
+    'takes %s as nothing stated',
+    (text) => {
+      expect(amountOf(text, '.')).toMatchObject({ value: null });
+    },
+  );
+
+  it('takes nil and -0- as nought, which is stated', () => {
+    expect(said('nil')).toBe('0');
+    expect(said('-0-')).toBe('0');
+    expect(said('Nil')).toBe('0');
+  });
+
+  it('leaves a footnote mark after a figure out of it', () => {
+    expect(said('1,234 (1)')).toBe('1234');
+    expect(said('1,234*')).toBe('1234');
+    expect(said('1,234(a)')).toBe('1234');
+    expect(said(`1,234${String.fromCharCode(0xb2)}`)).toBe('1234');
+    expect(said('(1,234) [2]')).toBe('-1234');
+  });
+
+  it.each([
+    'June 30, 2026',
+    '30.06.2026',
+    '6/30/2026',
+    '06-30-2026',
+    '2Q26',
+    '30th',
+    '10-12',
+    '10:30',
+    '1.2.3',
+    '1,2345,678',
+    '0012345',
+    '12 months',
+    '3 and 4',
+    'III',
+    '',
+    '(a)',
+    '%',
+    '$',
+  ])('says "%s" is no amount', (text) => {
+    expect(amountOf(text, '.')).toBeNull();
+  });
+
+  it('reads a comma with two figures after it as a decimal comma, for it can be nothing else', () => {
+    expect(said('1,23')).toBe('1.23');
+  });
+
+  it('knows a figure only a figure can be from a plain whole number', () => {
+    expect(amountOf('1,234', '.')).toMatchObject({ strong: true, places: 0 });
+    expect(amountOf('12.40', '.')).toMatchObject({ strong: true, places: 2 });
+    expect(amountOf('127', '.')).toMatchObject({ strong: false });
+    expect(amountOf('2026', '.')).toMatchObject({ strong: false });
+  });
+});
+
+describe('amountAt', () => {
+  it('finds an amount inside a sentence and where it ends', () => {
+    const text = 'Your portion of the call is $1,750,000. After this notice';
+    const at = text.indexOf('$');
+    const found = amountAt(text, at, '.');
+    expect(found?.amount).toMatchObject({ value: '1750000', currency: '$' });
+    expect(text.slice(at, found?.end)).toBe('$1,750,000');
+  });
+});
+
+describe('tailAmount', () => {
+  it.each([
+    ['Capital contributions 1,234,567', 'Capital contributions', '1234567'],
+    ['Net asset value: $1,234.50', 'Net asset value:', '1234.50'],
+    ['Sponsor ownership 62.50%', 'Sponsor ownership', '0.6250'],
+    ['Net gain (loss) (1,234)', 'Net gain (loss)', '-1234'],
+    ['Amount due USD 12.34 million', 'Amount due', '12.34'],
+    [`Distributions ${EM}`, 'Distributions', null],
+  ])('parts %s', (text, label, value) => {
+    const found = tailAmount(text, '.');
+    expect(found?.label).toBe(label);
+    expect(found?.amount.value).toBe(value);
+    expect(text.slice(found?.at)).toBe(text.slice(label.length).trim());
+  });
+
+  it('answers a plain whole number only as such, and nothing where no amount ends the text', () => {
+    expect(tailAmount('Headcount 127', '.')?.amount.strong).toBe(false);
+    expect(tailAmount('Example Growth Partners III', '.')).toBeNull();
+    expect(tailAmount('at $1,234 a share', '.')).toBeNull();
+    expect(tailAmount('1,234', '.')).toBeNull();
+    expect(tailAmount('for the quarter ended June 30, 2026', '.')?.amount.strong).toBe(false);
+  });
+});
+
+describe('the shapes a line is parted by', () => {
+  it('knows a whole amount and what opens one', () => {
+    expect(isStrongAmount('1,234')).toBe(true);
+    expect(isStrongAmount(EM)).toBe(true);
+    expect(isStrongAmount('12')).toBe(false);
+    expect(isStrongAmount('Fund III')).toBe(false);
+    expect(opensAmount('1,234', '1,234')).toBe(true);
+    expect(opensAmount('$', '$ 1,234')).toBe(true);
+    expect(opensAmount('(1,234)', '1,234')).toBe(true);
+    expect(opensAmount('€', '1.234,00')).toBe(false);
+    expect(opensAmount('(1)', '1,234')).toBe(false);
+    expect(opensAmount('million', '12.5')).toBe(false);
+    expect(opensAmount('567', '1 234')).toBe(false);
+  });
+});
+
+describe('loneLead', () => {
+  it('knows a sign that stands before its figure in a cell of its own', () => {
+    expect(loneLead('$')).toEqual({ currency: '$', negative: false });
+    expect(loneLead('-$')).toEqual({ currency: '$', negative: true });
+    expect(loneLead('($')).toEqual({ currency: '$', negative: true });
+    expect(loneLead('(')).toEqual({ currency: null, negative: true });
+    expect(loneLead('USD')).toEqual({ currency: 'USD', negative: false });
+    expect(loneLead('-')).toBeNull();
+    expect(loneLead('$1')).toBeNull();
+    expect(loneLead('')).toBeNull();
+  });
+});
+
+describe('decimalMarkOf', () => {
+  it('decides by the figures that can be written only one way', () => {
+    expect(decimalMarkOf(['1,234,567', '12.5%'])).toBe('.');
+    expect(decimalMarkOf(['1.234.567,89', '12,5 %'])).toBe(',');
+    expect(decimalMarkOf(['1.234.567', '2.345.678'])).toBe(',');
+    expect(decimalMarkOf(['1 234 567,00', '30.06.2026'])).toBe(',');
+    expect(decimalMarkOf(['1,234', '5,678'])).toBe('.');
+    expect(decimalMarkOf([])).toBe('.');
+    expect(decimalMarkOf(['Section 3.3 of the agreement', '1.234,00', '2.000,00'])).toBe(',');
+  });
+});

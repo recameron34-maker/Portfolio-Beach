@@ -1,0 +1,552 @@
+import type { PaperKind } from './figures.js';
+import type { ReadLine } from './lines.js';
+import type { Title } from './kind.js';
+import { paragraphsOf } from './prose.js';
+import { quoteOf, shortened } from './quotes.js';
+import { gap } from './reading.js';
+import type { Found, ReadFigure } from './reading.js';
+import { listed } from './say.js';
+import type { Sheet } from './sheet.js';
+import { nameOver } from './strips.js';
+import type { Strip } from './strips.js';
+import { plainWords } from './words.js';
+
+/*
+ * Whose paper it is: the fund, the investor it is made for, the manager and the company, each as
+ * written. A label says it ("Limited Partner: Sample Beach Co-Invest I"), or a sentence that gives
+ * the name a word of its own (`(the "Fund")`), or the title. A name that only stands at the head
+ * of the page is answered too, and not as sure. No name is taken from the lines that say where to
+ * pay: the name on that account is not ours to repeat.
+ */
+
+export interface PaperNames {
+  fund: ReadFigure;
+  investor: ReadFigure;
+  manager: ReadFigure;
+  company: ReadFigure;
+}
+type Role = keyof PaperNames;
+
+const LABELS: Readonly<Record<Role, readonly string[]>> = {
+  fund: [
+    'fund',
+    'fund name',
+    'name of fund',
+    'partnership',
+    'partnership name',
+    'name of partnership',
+    'fund / partnership',
+    'vehicle',
+    'investment vehicle',
+    'entity',
+    'entity name',
+    'fund entity',
+    'underlying fund',
+    'investee fund',
+    'investment fund',
+  ],
+  investor: [
+    'investor',
+    'investor name',
+    'name of investor',
+    'investor legal name',
+    'investing entity',
+    'investor entity',
+    'investor account',
+    'investor / account',
+    'limited partner',
+    'limited partner name',
+    'name of limited partner',
+    'lp',
+    'lp name',
+    'name of lp',
+    'partner',
+    'partner name',
+    'name of partner',
+    'member',
+    'member name',
+    'shareholder',
+    'shareholder name',
+    'unitholder',
+    'holder',
+    'registered holder',
+    'subscriber',
+    'client',
+    'client name',
+    'account name',
+    'name of account',
+    'legal name',
+    'to',
+    'prepared for',
+    'statement prepared for',
+    'account',
+    'addressed to',
+  ],
+  manager: [
+    'general partner',
+    'general partner name',
+    'name of general partner',
+    'gp',
+    'gp name',
+    'manager',
+    'fund manager',
+    'investment manager',
+    'investment adviser',
+    'investment advisor',
+    'management company',
+    'managing member',
+    'managed by',
+    'aifm',
+    'sponsor',
+    'gp sponsor',
+    'lead sponsor',
+    'sponsor name',
+  ],
+  company: [
+    'company',
+    'company name',
+    'name of company',
+    'portfolio company',
+    'portfolio company name',
+    'investee',
+    'investee company',
+    'issuer',
+    'target',
+    'target company',
+    'borrower',
+    'business',
+  ],
+};
+const keyOf = (text: string): string => plainWords(text).join(' ');
+const ROLES: ReadonlyMap<string, Role> = new Map(
+  (Object.entries(LABELS) as [Role, readonly string[]][]).flatMap(([role, labels]) =>
+    labels.map((label): [string, Role] => [keyOf(label), role]),
+  ),
+);
+/** "Investment" is the company on a notice and on a company's report, and the fund on a statement. */
+const INVESTMENT = new Set(['investment', 'investment name', 'name of investment'].map(keyOf));
+
+interface NamesInput {
+  sheet: Sheet;
+  strips: readonly Strip[];
+  title: Title | null;
+  kind: PaperKind;
+  /** The lines that say where to pay. */
+  bank: ReadonlySet<number>;
+}
+
+const isNotice = ({ kind }: NamesInput): boolean =>
+  kind === 'capital_call' || kind === 'distribution';
+
+export function namesOf(input: NamesInput): PaperNames {
+  const { strips, title } = input;
+  const lines = input.sheet.lines.filter(({ at }) => !input.bank.has(at));
+  const names = new Map<Role, ReadFigure>();
+  const put = (role: Role, figure: ReadFigure): void => {
+    if (!names.has(role)) names.set(role, figure);
+  };
+  for (const { role, name, found } of [
+    ...labelled(lines, input),
+    ...inSentences(lines),
+    ...atTheEnd(lines, input),
+    ...inTitle(input),
+  ])
+    put(role, named(name, found, null));
+  const account = accountOf(strips);
+  if (account !== null) put('investor', account);
+  const company = isNotice(input) ? movedBy(lines, input) : null;
+  if (company !== null) put('company', company);
+  for (const { role, name, found } of atTheHead(lines, title, names, input)) {
+    // A numbered fund over the title of a paper made for somebody else is the fund it is about.
+    const investor = names.get('investor');
+    const other = investor !== undefined && (investor.sure || investor.value === null);
+    const known = role === 'fund' && other && NUMBERED.test(name);
+    put(role, named(name, found, known ? null : AT_THE_HEAD));
+  }
+  const of = (role: Role): ReadFigure => names.get(role) ?? gap();
+  return {
+    fund: of('fund'),
+    investor: of('investor'),
+    manager: of('manager'),
+    company: of('company'),
+  };
+}
+
+const AT_THE_HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
+const NUMBERED =
+  /\bfund\b|\b(?:[ivx]{1,5}|\d{1,2})\b(?=,? (?:l\.?p\.?|llc|ltd|limited|s\.?c\.?sp|slp|plc)|$)/i;
+
+interface NameFound {
+  role: Role;
+  name: string;
+  found: Found;
+}
+
+const named = (name: string, { page, quote }: Found, why: string | null): ReadFigure => ({
+  value: name,
+  unit: null,
+  page,
+  quote,
+  sure: why === null,
+  why,
+  amount: null,
+});
+
+// What is a name.
+
+/** Words behind a name that are none of it: a defined term, a reference, an account number, an address. */
+const TAIL =
+  / ?\((?:the|each|together|collectively|"|\u201c|'|\u2018|investor|account|id|ref)|,? (?:reference|ref\.?|investor (?:id|no|number|ref)|account (?:no|number|#|id)|c\/o|attn|attention)\b| ?[|;]/i;
+/** "The Limited Partners", "Our Investors", "All Members": everybody, and so nobody by name. */
+const EVERYBODY =
+  /^(?:(?:the|our|all|dear|each|to|of) )*(?:limited partners?|general partners?|investors?|partners?|members?|shareholders?|unitholders?|clients?|(?:whom|who) .*|valued .*|sir.*|madam.*|colleagues?|friends?)\b[^,]{0,3}$/i;
+/** Words the other fields of a form are named with: a "name" of nothing else is the next field's label. */
+const FIELD_WORDS = new Set(
+  (
+    'statement notice date number no id type class series currency base period reporting report ' +
+    'due issue issued payment settlement effective closing commitment amount status reference ' +
+    'account code tax fund investor partner company name legal entity general limited vintage ' +
+    'year quarter term purpose description address contact details information summary overview ' +
+    'percent ownership interest inception final initial strategy sector industry location'
+  ).split(' '),
+);
+const ADDRESS =
+  /\b(?:street|avenue|road|boulevard|suite|floor|p\.?o\.? box|plaza|tel|phone|fax|email|www)\b|@|\b[A-Z]{2} \d{5}\b/i;
+
+function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
+  const cut = TAIL.exec(text);
+  const name = cutEnd(cut === null ? text : text.slice(0, cut.index), BREAKS);
+  if (name.length < 2 || name.length > 100 || name.split(' ').length > 14) return null;
+  if (!/^["\u201c(]?[\p{Lu}\d]/u.test(name) || !/\p{Lu}/u.test(name)) return null;
+  if (EVERYBODY.test(name) || ADDRESS.test(name)) return null;
+  if (plainWords(name).every((word) => FIELD_WORDS.has(word))) return null;
+  const said = label(name);
+  // A date, a period and the name of a figure are no names of anybody.
+  if (said.name !== null || said.asOf !== null) return null;
+  return said.when !== null || said.scope !== null || said.total ? null : name;
+}
+
+/** What parts a name from what stands beside it. */
+const BREAKS = ' ,;:|-\u2013\u2014';
+/** A text without some marks at its end, and without them at its start. */
+function cutEnd(text: string, marks: string): string {
+  let end = text.length;
+  while (end > 0 && marks.includes(text[end - 1] ?? '')) end -= 1;
+  return text.slice(0, end);
+}
+function cutStart(text: string, marks: string): string {
+  let from = 0;
+  while (from < text.length && marks.includes(text[from] ?? '')) from += 1;
+  return text.slice(from);
+}
+
+/** Where words stand in a line, found one after another. */
+function placeOf(text: string, words: string, from: number): { from: number; end: number } {
+  let cursor = from;
+  let start = -1;
+  for (const word of words.split(' ')) {
+    const found = text.indexOf(word, cursor);
+    if (found === -1) continue;
+    if (start === -1) start = found;
+    cursor = found + word.length;
+  }
+  return { from: start === -1 ? from : start, end: cursor };
+}
+
+// Said by a label.
+
+/** "Prepared for Sample Beach Co-Invest I", with no colon and no gap between the two. */
+const RUN_ON =
+  /^((?:statement )?prepared for|(?:capital account )?statement for|for the account of|to|investor|limited partner|general partner|portfolio company)\s+(?=[\p{Lu}\d])/iu;
+
+function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): NameFound[] {
+  return lines.flatMap((line, index) => {
+    if (line.prose) return [];
+    const { pieces } = line;
+    return pieces.flatMap((piece, place): NameFound[] => {
+      if (piece.amount !== null) return [];
+      const colon = piece.text.indexOf(':');
+      const whole = colon !== -1 || ROLES.has(keyOf(piece.text));
+      const run = whole ? null : (RUN_ON.exec(piece.text)?.[1] ?? null);
+      const head = run ?? (colon === -1 ? piece.text : piece.text.slice(0, colon));
+      const key = keyOf(head);
+      const role = INVESTMENT.has(key)
+        ? kind === 'capital_account'
+          ? 'fund'
+          : 'company'
+        : (ROLES.get(key) ?? (run === null ? undefined : 'investor'));
+      if (role === undefined) return [];
+      const rest = piece.text.slice(run === null ? colon + 1 : run.length).trim();
+      const inside = (run !== null || colon !== -1) && rest !== '';
+      const next = pieces[place + 1];
+      const beside = inside ? rest : next?.amount === null ? next.text : null;
+      const name = beside === null ? null : nameIn(beside, sheet);
+      if (name !== null) {
+        if (run !== null && !ENTITY.test(name)) return [];
+        const { end } = placeOf(
+          line.line.text,
+          name,
+          inside ? piece.from + head.length : (next?.from ?? 0),
+        );
+        const found = quoteOf(sheet.paper.lines, [], line.at, { from: piece.from, end });
+        return [{ role, name, found: { page: line.line.page, quote: found } }];
+      }
+      return inside ? [] : under(lines, index, piece, role, sheet);
+    });
+  });
+}
+
+/** A label over its name, as cards and rows of fields have them. */
+function under(
+  lines: readonly ReadLine[],
+  index: number,
+  label: ReadLine['pieces'][number],
+  role: Role,
+  sheet: Sheet,
+): NameFound[] {
+  const above = lines[index];
+  const line = lines[index + 1];
+  if (above === undefined || line?.line.page !== above.line.page || line.prose) return [];
+  const piece = line.pieces.find(({ left, right }) => left < label.right && right > label.left);
+  if (piece?.amount !== null) return [];
+  const name = nameIn(piece.text, sheet);
+  if (name === null || !ENTITY.test(name)) return [];
+  // Several names one under the other are a list, and the label over them is a heading.
+  const further = lines[index + 2]?.pieces.find(
+    ({ left, right }) => left < piece.right && right > piece.left,
+  );
+  if (line.figures && further?.amount === null) return [];
+  const place = placeOf(line.line.text, name, piece.from);
+  const words = [{ at: above.at, text: label.text, from: label.from }];
+  const quote = quoteOf(sheet.paper.lines, words, line.at, place);
+  return [{ role, name, found: { page: line.line.page, quote } }];
+}
+
+// Said in a sentence.
+
+const TERMS: readonly [Role, RegExp][] = [
+  ['fund', /\((?:the |each,? a )?["\u201c](?:the )?(?:Fund|Partnership|Vehicle)["\u201d]/],
+  [
+    'manager',
+    /\((?:the )?["\u201c](?:the )?(?:General Partner|Manager|Investment Manager|Sponsor|GP)["\u201d]/,
+  ],
+  ['investor', /\((?:the )?["\u201c](?:the )?(?:Investor|Limited Partner|Subscriber)["\u201d]/],
+  ['company', /\((?:the )?["\u201c](?:the )?(?:Company|Portfolio Company|Issuer)["\u201d]/],
+];
+const SIGNED =
+  /\bBy:? (.{3,90}?),? (?:its|as|acting as) (?:sole |managing )?(?:General Partner|Manager|Investment Manager)\b/i;
+
+function inSentences(lines: readonly ReadLine[]): NameFound[] {
+  return paragraphsOf(lines).flatMap(({ text, page }) => {
+    const terms = TERMS.flatMap(([role, term]): NameFound[] => {
+      const found = term.exec(text);
+      const name = found === null ? null : nameBefore(text.slice(0, found.index));
+      return name === null ? [] : [{ role, name, found: { page, quote: shortened(name) } }];
+    });
+    const signed = SIGNED.exec(text);
+    const name = signed?.[1] === undefined ? null : nameBefore(signed[1]);
+    if (name !== null && signed !== null)
+      terms.push({ role: 'manager', name, found: { page, quote: shortened(signed[0]) } });
+    return terms;
+  });
+}
+
+const OFFICE =
+  /^(?:(?:its|as|acting as) )?(?:the )?(?:sole |managing )?(?:general partner|manager|investment manager|managing member)(?: of .*)?$/i;
+
+/** A name with "General Partner" under it, as a letter is signed. */
+function atTheEnd(lines: readonly ReadLine[], { sheet }: NamesInput): NameFound[] {
+  return lines.flatMap((line, index): NameFound[] => {
+    const above = lines[index - 1];
+    if (above?.at !== line.at - 1 || !OFFICE.test(line.line.text)) return [];
+    const [only] = above.pieces;
+    if (only === undefined || above.pieces.length > 1 || above.line.page !== line.line.page)
+      return [];
+    const name = nameIn(only.text.replace(/^by:? /i, ''), sheet);
+    if (name === null || !ENTITY.test(name)) return [];
+    const quote = shortened(`${only.text} ${line.line.text}`);
+    return [{ role: 'manager', name, found: { page: line.line.page, quote } }];
+  });
+}
+
+// Said by what the money is for.
+
+const ROWS = {
+  capital_call: /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? /i,
+  distribution:
+    /^(?:less:? )?(?:(?:cash )?distributions? (?:of (?:sale |exit )?proceeds )?from|(?:sale |exit )?proceeds from(?: the)?(?: sale of)?|(?:partial )?sale of|exit of|dividends? from|income from) /i,
+};
+const IN_WORDS =
+  /\b(?:investments? in(?:to)?|acquisition of|sale of|exit (?:of|from)|disposition of|disposal of|recapitali[sz]ation of|refinancing of|proceeds (?:of|from)|dividend from) (?=[A-Z])/g;
+
+/** The one company a notice calls for or pays out from. */
+function movedBy(lines: readonly ReadLine[], { sheet, kind }: NamesInput): ReadFigure | null {
+  const leads = kind === 'distribution' ? ROWS.distribution : ROWS.capital_call;
+  const inRows = lines.flatMap(({ line, pieces, prose }): NameFound[] =>
+    prose
+      ? []
+      : pieces.flatMap(({ text }): NameFound[] => {
+          const lead = leads.exec(text)?.[0];
+          const name = lead === undefined ? null : nameIn(text.slice(lead.length), sheet);
+          if (name === null || !/^[\p{Lu}\d]/u.test(name)) return [];
+          return [{ role: 'company', name, found: { page: line.page, quote: shortened(text) } }];
+        }),
+  );
+  const [row] = inRows;
+  if (row !== undefined) {
+    const names = [...new Set(inRows.map(({ name }) => name))];
+    if (names.length === 1) return named(row.name, row.found, null);
+    return gap(`The paper names ${String(names.length)} companies: ${listed(names)}.`, row.found);
+  }
+  const said = paragraphsOf(lines).flatMap(({ text, page }) =>
+    [...text.matchAll(IN_WORDS)].flatMap(({ index, 0: lead }): NameFound[] => {
+      const name = nameAfter(text.slice(index + lead.length));
+      if (name === null || nameIn(name, sheet) === null) return [];
+      return [{ role: 'company', name, found: { page, quote: shortened(`${lead}${name}`) } }];
+    }),
+  );
+  const [first] = said;
+  if (first === undefined || said.some(({ name }) => name !== first.name)) return null;
+  return named(first.name, first.found, 'A sentence names it, and no label says what it is.');
+}
+
+/** The capitalized words a text starts with. */
+function nameAfter(text: string): string | null {
+  const words = text.split(' ');
+  let count = 0;
+  while (count < words.length) {
+    const word = words[count] ?? '';
+    if (!/^[\p{Lu}\d&]/u.test(word) && !(count > 0 && JOINING.has(word))) break;
+    count += 1;
+    if (
+      /[,;:)]$/.test(word) ||
+      (/[.]$/.test(word) && !/^(?:L\.P|S\.A|Inc|Ltd|Co|Corp)\.$/.test(word))
+    )
+      break;
+  }
+  while (count > 0 && JOINING.has(words[count - 1] ?? '')) count -= 1;
+  const name = cutEnd(words.slice(0, count).join(' '), ' ,;:.)');
+  return name.length > 3 && /[a-z]/.test(name) ? name : null;
+}
+
+const JOINING = new Set(['of', 'and', '&', 'de', 'la', 'le', 'for', 'the']);
+
+/** The capitalized words that end a text: "... of Example Growth Partners III, L.P." */
+function nameBefore(text: string): string | null {
+  const words = text.trim().split(' ');
+  let from = words.length;
+  while (from > 0) {
+    const word = words[from - 1] ?? '';
+    const ends = from < words.length && /[a-z]{3}[.;!?]$|:$|["\u201d]|\)[,;.]$/.test(word);
+    if (ends || !(/^["\u201c(]?[\p{Lu}\d&]/u.test(word) || JOINING.has(word))) break;
+    from -= 1;
+  }
+  while (from < words.length && JOINING.has((words[from] ?? '').toLowerCase())) from += 1;
+  const name = cutEnd(words.slice(from).join(' '), ' ,;:');
+  return name.length > 3 && /[a-z]/i.test(name) ? name : null;
+}
+
+// Said by the title.
+
+const SUBJECT = /^(?:re|ref|reference|subject) ?[:.] ?/i;
+/** Words of a title before its phrase that are about its time and not its name. */
+const TIME =
+  /^(?:q[1-4]|[1-4]q|h[12]|quarter|draft|final|revised|net|individual|quarterly|annual|interim|(?:19|20)\d{2})[,']?$/i;
+const NUMBER = /^ ?(?:(?:no|number)\b\.? ?|# ?)?\d*/i;
+
+function inTitle({ sheet, title, kind: paper }: NamesInput): NameFound[] {
+  if (title === null) return [];
+  const { text, phrase, page, kind } = title;
+  const subject = SUBJECT.exec(text)?.[0].length ?? 0;
+  const before = cutEnd(text.slice(subject, phrase.from), BREAKS).split(' ');
+  while (TIME.test(before[before.length - 1] ?? '')) before.pop();
+  const behind = text.slice(phrase.end).replace(NUMBER, '');
+  const main: Role = paper === 'company_report' ? 'company' : 'fund';
+  const forWhom = kind === 'capital_account' && /^ ?(?:for|of) /i.test(behind);
+  // "Distribution of proceeds from Trial Cedar Holdings" names what was sold, and not who pays.
+  const sold = kind === 'distribution' && /\bfrom\b/i.test(behind);
+  const second: Role | null = forWhom ? 'investor' : sold ? null : main;
+  const after = cutStart(behind, BREAKS).replace(/^(?:for|of|to|from) /i, '');
+  const parts: [Role | null, string][] = [
+    [main, before.join(' ')],
+    [second, after],
+  ];
+  return parts.flatMap(([role, part]): NameFound[] => {
+    const name = role === null || part === '' ? null : nameIn(part, sheet);
+    if (name === null || role === null || (role !== 'company' && !ENTITY.test(name))) return [];
+    return [{ role, name, found: { page, quote: shortened(text) } }];
+  });
+}
+
+// Said by a column or a group of rows.
+
+/** The one name over our own column, or over the only account the paper lists; of several, none. */
+function accountOf(strips: readonly Strip[]): ReadFigure | null {
+  const named = strips.flatMap(({ owner, account, facts, total }) => {
+    const [first] = facts;
+    if (first === undefined || total || (owner !== 'ours' && owner !== 'unknown')) return [];
+    const over = nameOver(first);
+    const name = owner === 'ours' ? (over ?? account) : account;
+    if (name === null) return [];
+    return [{ name, page: first.found.page, owner }];
+  });
+  const ours = named.filter(({ owner }) => owner === 'ours');
+  const names = [...new Set((ours.length > 0 ? ours : named).map(({ name }) => name))];
+  const [only] = ours.length > 0 ? ours : named;
+  if (only === undefined || !names.every((name) => /\p{Lu}/u.test(name))) return null;
+  if (names.length === 1) return nameFigure(only.name, only.page);
+  const all = names.length > 4 ? [...names.slice(0, 3), 'others'] : names;
+  return gap(`The paper lists ${String(names.length)} accounts: ${listed(all)}.`);
+}
+const nameFigure = (name: string, page: number): ReadFigure =>
+  named(name, { page, quote: shortened(name) }, null);
+
+// Standing at the head of the paper.
+
+/** Words that make a name the name of a fund, a vehicle or a firm. */
+const ENTITY =
+  /\b(?:funds?|partners|partnership|l\.?p\.?|llc|l\.l\.c\.?|llp|ltd|limited|inc|corp|plc|gmbh|s\.?a\.?r\.?l|s\.?c\.?sp|s\.?c\.?a|sicav|sicar|capital|holdings?|co-invest(?:ment)?|ventures?|equity|opportunit(?:y|ies)|trust|vehicle|program(?:me)?|feeder|parallel|investors?|growth|buyout|credit|infrastructure|company|group|pension|foundation|endowment|[ivx]{1,5})\b/i;
+const FIRM = /\b(?:management|advis[oe]rs?|gp)\b/i;
+const SERVICE = /\b(?:services|administrat\w*|trust company|bank|solutions)\b/i;
+const HEAD_LINES = 10;
+
+function atTheHead(
+  all: readonly ReadLine[],
+  title: Title | null,
+  known: ReadonlyMap<Role, ReadFigure>,
+  { sheet, kind }: NamesInput,
+): NameFound[] {
+  const first = title?.page ?? 1;
+  const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
+  const stop = lines.findIndex(({ prose, figures }) => prose || figures);
+  const taken = new Set([...known.values()].map(({ value }) => value));
+  const heads = (stop === -1 ? lines : lines.slice(0, stop)).flatMap(({ line, pieces, at }) =>
+    at === title?.at || pieces.length > 2
+      ? []
+      : pieces.flatMap(({ text }) => {
+          const name =
+            text.includes(':') || /[.,:;]$/.test(text.replace(/\bL\.P\.$/i, ''))
+              ? null
+              : nameIn(text, sheet);
+          return name === null || taken.has(name) || SERVICE.test(name)
+            ? []
+            : [{ name, at, found: { page: line.page, quote: shortened(name) } }];
+        }),
+  );
+  const firms = heads.filter(({ name }) => FIRM.test(name) && !/\bfund\b/i.test(name));
+  const others = heads.filter((head) => !firms.includes(head));
+  const out: NameFound[] = firms.slice(0, 1).map((head) => ({ role: 'manager', ...head }));
+  const entities = others.filter(({ name }) => ENTITY.test(name));
+  const below = others.filter(({ at }) => title !== null && at > title.at);
+  if (kind === 'company_report') {
+    const [company] = below.length > 0 ? below : others;
+    if (company !== undefined && !known.has('company')) out.push({ role: 'company', ...company });
+    const fund = entities.find((head) => head !== company);
+    if (fund !== undefined) out.push({ role: 'fund', ...fund });
+    return out;
+  }
+  const [one, two] = entities;
+  if (one !== undefined) out.push({ role: known.has('fund') ? 'investor' : 'fund', ...one });
+  if (two !== undefined && !known.has('fund')) out.push({ role: 'investor', ...two });
+  return out;
+}

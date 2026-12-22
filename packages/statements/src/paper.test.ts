@@ -1,0 +1,248 @@
+import { measureText } from '@pb/pdf';
+import type { PdfDocument } from '@pb/pdf';
+import { describe, expect, it } from 'vitest';
+import { paperOfGrid, paperOfPdf } from './paper.js';
+import type { Paper } from './paper.js';
+import { gridOf, left, page, pdfOf, right } from './test/papers.js';
+
+const texts = (paper: Paper): string[][] => paper.lines.map((l) => l.cells.map((c) => c.text));
+
+/** A piece of a line as a printer sets it: its text, the space before it, and how small and how high it stands. */
+interface Piece {
+  text: string;
+  after?: number;
+  at?: number;
+  size?: number;
+  up?: number;
+}
+
+/** One line set piece by piece, each a run of its own, one after the other unless told where. */
+function pieces(...set: Piece[]): Promise<PdfDocument> {
+  return pdfOf(
+    page((p) => {
+      let x = 72;
+      for (const piece of set) {
+        const size = piece.size ?? 10;
+        x = piece.at ?? x + (piece.after ?? 0);
+        p.put(x, 700 + (piece.up ?? 0), piece.text, { size });
+        x += measureText(piece.text, 'Helvetica', size);
+      }
+    }),
+  );
+}
+
+describe('paperOfPdf', () => {
+  it('answers the cells of each line where they stand, with the line as the page has it', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.text('Example Growth Partners III, L.P.');
+          p.row('Capital contributions', '1,234,567.00');
+        }),
+      ),
+    );
+    expect(paper.pages).toBe(1);
+    expect(paper.blankPages).toEqual([]);
+    expect(texts(paper)).toEqual([
+      ['Example Growth Partners III, L.P.'],
+      ['Capital contributions', '1,234,567.00'],
+    ]);
+    const [, row] = paper.lines;
+    expect(row).toMatchObject({ page: 1, line: 2, text: 'Capital contributions 1,234,567.00' });
+    expect(row!.cells[0]!.left).toBeCloseTo(72, 1);
+    expect(row!.cells[1]!.right).toBeCloseTo(540, 1);
+  });
+
+  it('joins a word a printer split into runs, and splits none that belong together', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Capi' },
+        { text: 'tal' },
+        { text: 'ca', after: 3.5 },
+        { text: 'lls', after: 0.2 },
+        { text: '1,2', at: 300 },
+        { text: '34,' },
+        { text: '567' },
+      ),
+    );
+    expect(texts(paper)).toEqual([['Capital calls', '1,234,567']]);
+  });
+
+  it('parts two amounts that stand close, and keeps an amount grouped with spaces whole', async () => {
+    const close = await pieces(
+      { text: 'Contributions' },
+      { text: '1,234,567', at: 200 },
+      { text: '2,345,678', after: 4 },
+    );
+    expect(texts(paperOfPdf(close))).toEqual([['Contributions', '1,234,567', '2,345,678']]);
+    const grouped = await pieces({ text: 'Contributions' }, { text: '1 234 567,00', at: 200 });
+    expect(texts(paperOfPdf(grouped))).toEqual([['Contributions', '1 234 567,00']]);
+  });
+
+  it('parts two headings that all but touch where the columns under them end', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page(
+          (p) => {
+            p.row('Purpose', 'This call', 'Contributions to date', 'Unfunded after');
+            p.row('Investments', '1,500,000', '18,000,000', '30,000,000');
+            p.row('Fees', '250,000', '2,000,000', '');
+          },
+          { stops: [left(72), right(340), right(440), right(540)] },
+        ),
+      ),
+    );
+    expect(texts(paper)[0]).toEqual([
+      'Purpose',
+      'This call',
+      'Contributions to date',
+      'Unfunded after',
+    ]);
+    // Words set apart by hand in running text end where no column ends.
+    const words = await pieces(
+      { text: 'This' },
+      { text: 'call is', after: 4 },
+      { text: 'ours', after: 4 },
+    );
+    expect(texts(paperOfPdf(words))).toEqual([['This call is ours']]);
+  });
+
+  it('reads columns a typist made with spaces', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => p.text('Commitment            10,000,000     100.00%'), { font: 'Courier' }),
+      ),
+    );
+    expect(texts(paper)).toEqual([['Commitment', '10,000,000', '100.00%']]);
+    const [label, first, second] = paper.lines[0]!.cells;
+    expect(label!.right).toBeLessThan(first!.left);
+    expect(first!.right).toBeLessThan(second!.left);
+  });
+
+  it('drops the dots between a label and its figure, drawn as one word or as many', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.text('Capital contributions ................. 1,234,567');
+          p.text('Distributions . . . . . . . . . . . . . (350,000)');
+          p.text('Fees........................................12,500');
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['Capital contributions', '1,234,567'],
+      ['Distributions', '(350,000)'],
+      ['Fees', '12,500'],
+    ]);
+    expect(paper.lines[0]!.text).toBe('Capital contributions ................. 1,234,567');
+  });
+
+  it('leaves a small raised mark out of the figure it stands on', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Management fees' },
+        { text: '1', size: 6, up: 1.5 },
+        { text: '12,500', at: 300 },
+        { text: '2', size: 6, up: 1.5 },
+      ),
+    );
+    expect(texts(paper)).toEqual([['Management fees', '12,500']]);
+  });
+
+  it('drops a raised mark that the page sets on a line of its own, and keeps the line count', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Management fees' },
+        { text: '1', size: 6, up: 4 },
+        { text: '12,500', at: 300 },
+      ),
+    );
+    expect(texts(paper)).toEqual([['Management fees', '12,500']]);
+    expect(paper.lines[0]!.line).toBe(2);
+  });
+
+  it('reads text printed twice for weight once', async () => {
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Ending balance', at: 72 },
+        { text: 'Ending balance', at: 72.3 },
+        { text: '20,940,000', at: 300 },
+        { text: '20,940,000', at: 300.3 },
+      ),
+    );
+    expect(texts(paper)).toEqual([['Ending balance', '20,940,000']]);
+  });
+
+  it('names the pages with no text on them', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => p.text('A covering letter')),
+        page(() => undefined),
+        page(() => undefined),
+      ),
+    );
+    expect(paper.pages).toBe(3);
+    expect(paper.blankPages).toEqual([2, 3]);
+  });
+
+  it('counts a page whose text cannot be decoded as one with no text', async () => {
+    const blank = await pdfOf(page(() => undefined));
+    const run = { x: 72, y: 700, width: 40, size: 10, font: 'Odd', text: '' };
+    const paper = paperOfPdf({
+      ...blank,
+      pages: [
+        {
+          ...blank.pages[0]!,
+          runs: [{ ...run, undecodable: true }],
+          lines: [{ y: 700, text: '' }],
+        },
+      ],
+    });
+    expect(paper.blankPages).toEqual([1]);
+    expect(paper.lines).toEqual([]);
+  });
+
+  it('keeps two tables side by side in cells of their own', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page(
+          (p) => {
+            p.row('Commitment', '25,000,000', 'Net IRR', '14.2%');
+          },
+          { stops: [left(54), right(270), left(320), right(540)] },
+        ),
+      ),
+    );
+    expect(texts(paper)).toEqual([['Commitment', '25,000,000', 'Net IRR', '14.2%']]);
+  });
+});
+
+describe('paperOfGrid', () => {
+  it('sets a sheet out as lines of cells in columns, with shares as they are shown', () => {
+    const paper = paperOfGrid(
+      gridOf('Statement', [
+        ['Capital account statement', '', ''],
+        [],
+        ['', 'Quarter', 'To date'],
+        ['Contributions', '#1234.5', '#20000'],
+        ['Ownership', '', '%0.1250'],
+        ['As of', '@2026-06-30', ''],
+      ]),
+    );
+    expect(texts(paper)).toEqual([
+      ['Capital account statement'],
+      ['Quarter', 'To date'],
+      ['Contributions', '1234.5', '20000'],
+      ['Ownership', '12.50%'],
+      ['As of', '2026-06-30'],
+    ]);
+    expect(paper.lines.map((l) => l.line)).toEqual([1, 3, 4, 5, 6]);
+    expect(paper.lines[2]!.text).toBe('Contributions 1234.5 20000');
+    expect(paper.lines[2]!.cells[2]!.left).toBe(paper.lines[3]!.cells[1]!.left);
+    expect(paper).toMatchObject({ pages: 1, blankPages: [] });
+  });
+
+  it('says an empty sheet holds nothing', () => {
+    expect(paperOfGrid(gridOf('Empty', []))).toEqual({ pages: 1, lines: [], blankPages: [1] });
+  });
+});
