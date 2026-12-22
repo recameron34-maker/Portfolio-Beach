@@ -146,7 +146,8 @@ export function office({ held } = {}) {
     const key = seed ?? page.match(/id="setup-key"[^>]*>([A-Z2-7]+)</)[1];
     const otp = await timeCode(key, Math.floor(Date.now() / 30000) + steps);
     const done = await form('/secret/team/verify', { otp, organization }, step);
-    assert.equal(done.status, 303, await done.text());
+    // Why it was refused, without the page around it: that shows the setup key.
+    assert.equal(done.status, 303, /role="alert">([^<]+)/.exec(await done.text())?.[1]);
     assert.equal(
       done.headers.get('location'),
       '/secret/team' + door + (door === '/app' ? '/' : ''),

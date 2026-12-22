@@ -10,10 +10,9 @@ import { keys, readSchedule, suggest, workbookRows } from './portfolio/book.mjs'
 import { unseal } from './portfolio/device.mjs';
 import { catalog, checkTables, countTables } from './portal/tables.mjs';
 
-const written = (name) =>
-  JSON.parse(readFileSync(new URL('fixtures/' + name, import.meta.url), 'utf8'));
-const held = written('earlier-portal.json');
-const full = written('full-portal.json');
+const text = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const held = JSON.parse(text('fixtures/earlier-portal.json'));
+const full = JSON.parse(text('fixtures/full-portal.json'));
 const { signIn, answers, tables, device } = held;
 /** The day after it was written: its members still have their thirty days. */
 const nextDay = Date.parse(held.savedAt) + 19 * 3600000;
@@ -37,6 +36,21 @@ const lasting = ({ remaining, ...rest }) => {
 /** A stored value as the file has it. */
 const plain = (value) =>
   value instanceof Uint8Array ? { base64: Buffer.from(value).toString('base64') } : value;
+
+test('the site opens the store it has: under another name, class or tag it would be an empty one', () => {
+  const settings = text('../../wrangler.toml');
+  assert.equal(
+    settings.slice(settings.indexOf('[[durable_objects')),
+    `[[durable_objects.bindings]]
+name = "PE_TEAM"
+class_name = "TeamBook"
+
+[[migrations]]
+tag = "pe-team-v1"
+new_sqlite_classes = ["TeamBook"]
+`,
+  );
+});
 
 test('every table of the store keeps its name, its columns and its rows, and new ones only join them', (t) => {
   const at = open(t);

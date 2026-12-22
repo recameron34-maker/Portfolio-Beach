@@ -30,4 +30,4 @@ The limit is 96 tabs, 24 MB for both the uploaded workbook and its expanded part
 
 ## Recheck after changes
 
-With the packages built (`pnpm typecheck`), run `pnpm check:area` from the main checkout. The schema check names the tables, columns and modules the application gained, which the full portal takes, and fails only when a column that a register was made from is gone. The browser check and worked workbook are versioned under `ChatGPT/checks` and `ChatGPT/previews` on the local-ai-development branch.
+With the packages built (`pnpm typecheck`), run `pnpm check:area` from the main checkout. The schema check names the tables, columns and modules the application gained, which the full portal takes, and fails only when a table or a column that a register was made from is gone. The browser check and worked workbook are versioned under `ChatGPT/checks` and `ChatGPT/previews` on the local-ai-development branch.
