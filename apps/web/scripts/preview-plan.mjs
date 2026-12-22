@@ -193,6 +193,31 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'investment underwriting',
         paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/underwriting')),
       },
+      // The securities a position holds in its company (decision 0035), its payoff curve, the
+      // waterfall at its Locked mark and its company's capital structure: every position at the
+      // default date, so a position that is not an equity holding replays the API's own 422, a
+      // walled one its 404 and a role outside the routes its 403. Each security class is recorded
+      // by id once the dataset seeds any.
+      {
+        name: 'investment securities',
+        paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/securities')),
+      },
+      {
+        name: 'investment payoff curve',
+        paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/securities/payoff')),
+      },
+      {
+        name: 'investment waterfall at the mark',
+        paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/securities/at-mark')),
+      },
+      {
+        name: 'investment capital structure',
+        paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/capital-structure')),
+      },
+      {
+        name: 'security class detail',
+        paths: idsOf(dataset.securityClasses).map((id) => segment('/api/v1/security-classes', id)),
+      },
       {
         name: 'investment valuations',
         paths: investmentIds.map((id) =>

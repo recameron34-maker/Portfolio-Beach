@@ -3235,6 +3235,28 @@ def test_caps_hold_and_a_rank_is_paid_in_proportion_once_every_senior_rank_is_wh
 
 
 @settings(max_examples=200, deadline=None)
+@given(_waterfalls(), st.integers(0, 2000))
+def test_a_claim_total_is_its_units_times_its_claim_and_paid_whole_once_every_claim_can_be(
+    classes: list[dict[str, Any]], more: int
+) -> None:
+    # (10) All the claims can come to: each class at its claim or, converted, at what it keeps.
+    most = sum(
+        (cls["units"] * max(cls["claim"] or 0, cls["kept"] or 0) for cls in classes), Fraction(0)
+    )
+    answer = _fall(classes, most * (1000 + more) / 1000)
+    rows = {row["classId"]: row for row in answer["classes"]}
+    for cls in classes:
+        total = securities.claim_total(cls)
+        if cls["role"] != securities.CLAIM:
+            # A class that is no claim has no total.
+            assert total is None
+            continue
+        assert total == cls["units"] * cls["claim"]
+        if not rows[cls["classId"]]["converted"]:
+            assert rows[cls["classId"]]["claimPaid"] == total
+
+
+@settings(max_examples=200, deadline=None)
 @given(
     st.integers(1, 3_000_000),
     st.lists(

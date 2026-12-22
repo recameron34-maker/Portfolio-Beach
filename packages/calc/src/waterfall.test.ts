@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { D, ZERO, allocateWaterfall, impliedCompanyValue, payoffCurve, toCents } from './index.js';
+import {
+  D,
+  ZERO,
+  allocateWaterfall,
+  claimTotal,
+  impliedCompanyValue,
+  payoffCurve,
+  toCents,
+} from './index.js';
 import type { Decimal, PayoffPoint, WaterfallAllocation, WaterfallClass } from './index.js';
 
 /*
  * The waterfall at one company value (docs/08 rule 15.7, decision 0035). The worked examples and
- * every reason a stack gives no waterfall are the golden file (fixture 41); here are the nine
+ * every reason a stack gives no waterfall are the golden file (fixture 41); here are the ten
  * properties the rule lists, over generated stacks, and the tie a ratio held to 34 digits makes.
  * After them, the properties of the payoff curve (rule 15.8, fixture 42) and of the company value
  * a mark implies (rule 15.9, fixture 43), over the same stacks.
@@ -353,6 +361,36 @@ describe('the waterfall at one company value (docs/08 rule 15.7)', () => {
           .filter((cls) => cls.convertible && D(cls.kept ?? '0').gt(cls.claim ?? '0'))
           .map((cls) => cls.classId);
         expect([...answer.converted].sort()).toEqual(always.sort());
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('(10) a claim total is its units times its claim a unit, and a claim that has not converted is paid it whole once every claim can be', () => {
+    fc.assert(
+      fc.property(stack, fc.nat(2000), (classes, more) => {
+        // All the claims can come to: each class at its claim or, converted, at what it keeps.
+        const most = classes.reduce((sum, cls) => {
+          const owed = D(cls.claim ?? '0');
+          const kept = D(cls.kept ?? '0');
+          return sum.plus(D(cls.units).times(owed.gt(kept) ? owed : kept));
+        }, ZERO);
+        const value = most
+          .times(1000 + more)
+          .div(1000)
+          .toFixed();
+        const answer = allocateWaterfall({ value, classes });
+        for (const cls of classes) {
+          const total = claimTotal(cls);
+          if (cls.role !== 'claim') {
+            // A class that is no claim has no total.
+            expect(total).toBeNull();
+            continue;
+          }
+          expect(total?.eq(D(cls.units).times(cls.claim ?? '0'))).toBe(true);
+          const row = answer.classes.find((each) => each.classId === cls.classId);
+          if (row?.converted === false) expect(row.claimPaid.eq(total ?? ZERO)).toBe(true);
+        }
       }),
       { numRuns: 300 },
     );

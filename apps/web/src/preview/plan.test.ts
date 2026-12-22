@@ -91,6 +91,7 @@ interface PlanModule {
       changeRequests?: { id: string }[];
       opportunities?: { id: string }[];
       closings?: { id: string }[];
+      securityClasses?: { id: string }[];
     },
     options: { dealTypes: readonly string[] },
   ) => { public: string[]; families: PlanFamily[] };
@@ -122,6 +123,7 @@ const OPP = '30000000-0000-4000-8000-000000000009';
 const CLOSING = '30000000-0000-4000-8000-000000000010';
 /** A position past the first ten by number: its versions are not recorded in detail. */
 const LATER = '30000000-0000-4000-8000-000000000011';
+const CLASS = '30000000-0000-4000-8000-000000000013';
 const DEAL_TYPES = ['deal_type.co_invest_equity', 'deal_type.private_credit'];
 
 /** The positions of the planned dataset: the first, nine more inside the detailed ten, and one past them. */
@@ -148,6 +150,7 @@ const plan = buildPlan(
     changeRequests: [{ id: REQUEST }],
     opportunities: [{ id: OPP }],
     closings: [{ id: CLOSING }],
+    securityClasses: [{ id: CLASS }],
   },
   { dealTypes: DEAL_TYPES },
 );
@@ -428,6 +431,21 @@ describe('the recording plan', () => {
     expect(paths('investment underwriting')).toEqual(
       each((id) => `/api/v1/investments/${id}/underwriting`),
     );
+    // The securities reads (decision 0035): every position, so the API's own 422, 404 and 403
+    // are what a credential replays, and every security class the dataset seeds.
+    expect(paths('investment securities')).toEqual(
+      each((id) => `/api/v1/investments/${id}/securities`),
+    );
+    expect(paths('investment payoff curve')).toEqual(
+      each((id) => `/api/v1/investments/${id}/securities/payoff`),
+    );
+    expect(paths('investment waterfall at the mark')).toEqual(
+      each((id) => `/api/v1/investments/${id}/securities/at-mark`),
+    );
+    expect(paths('investment capital structure')).toEqual(
+      each((id) => `/api/v1/investments/${id}/capital-structure`),
+    );
+    expect(paths('security class detail')).toEqual([`/api/v1/security-classes/${CLASS}`]);
     expect(paths('vehicle detail')).toEqual([`/api/v1/vehicles/${VEH}`]);
     expect(paths('sponsor detail')).toEqual([`/api/v1/sponsors/${SPO}`]);
     // Contacts and interactions (docs/04 M6): recorded for every user, so the role gate's 403 and

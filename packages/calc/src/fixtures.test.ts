@@ -13,6 +13,7 @@ import {
   bandIndexOf,
   capitalizePik,
   cashOnCash,
+  claimTotal,
   commitmentAccount,
   conversionRatio,
   conversionRatioWords,
@@ -148,6 +149,7 @@ import type {
   UnderwritingInputs,
   UnderwritingTolerances,
   WaterfallAllocationInput,
+  WaterfallClass,
   WaterfallInput,
   WaterfallStackInput,
   WaterfallTerms,
@@ -1391,6 +1393,10 @@ describe('golden fixtures', () => {
               return figuresAsTheyTravel(
                 allocateWaterfall(stated as unknown as WaterfallAllocationInput),
               );
+            }
+            if (stated.rule === 'claim_total') {
+              const row = stated as unknown as Pick<WaterfallClass, 'role' | 'units' | 'claim'>;
+              return figuresAsTheyTravel({ claimTotal: claimTotal(row) });
             }
             const c = statedCase(stated, input.records) as unknown as Omit<
               WaterfallInput,
