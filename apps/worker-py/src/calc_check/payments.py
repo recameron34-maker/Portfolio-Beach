@@ -27,6 +27,8 @@ SOURCES = ("capital_account", "schedule")
 LEEWAY = Fraction(2, 100)
 # a statement may already hold a payment that is made up to this many days after its own.
 DAYS_AHEAD = 30
+# Once the last of those is made, the two readings are no further apart than this share.
+CLOSE = Fraction(1, 1000)
 
 
 def day(iso: str) -> date:
@@ -173,20 +175,21 @@ def _comes_to(statement: Row, what: str, flows: list[Row], ways: Ways) -> date |
 def _held_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
     """The last day whose payments each of a statement's two totals already held.
 
-    An account with no call in it by the statement's day cannot show that of a call, nor an empty
-    one of a receipt.
+    Money that had come back came of a call: with none in our account by the statement's day, a
+    first one of ours is another. And an empty account cannot show that a receipt was counted.
     """
     first = day(statement["asOf"])
     ours = account(flows, first)
     called = ours.paid_in != 0
-    in_to = _comes_to(statement, "paidIn", flows, _went_in) if called else None
+    another = not called and bool(statement["distributions"])
+    in_to = None if another else _comes_to(statement, "paidIn", flows, _went_in)
     begun = called or ours.received != 0
     back_to = _comes_to(statement, "distributions", flows, _came_back) if begun else None
     return in_to or first, back_to or first
 
 
-def _holds_up_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
-    """The last days whose payments in, and whose payments out, a statement already held.
+def _holds_about(statement: Row, flows: list[Row]) -> tuple[date, date]:
+    """The last days whose payments in, and whose payments out, a statement held, by the leeway.
 
     One day for both when our account comes to the statement on it, else a day for each total. What
     it leaves out it cannot have counted ahead: that it holds up to its own day.
@@ -200,14 +203,50 @@ def _holds_up_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
     )
 
 
+def _reads_just(statement: Row, what: str, flows: list[Row], ways: Ways, by: date) -> date | None:
+    """The first day, up to another, on which our account reads just what a total is; or None.
+
+    The leeway calls a total ours while a small payment it held is still to be made. On the day of
+    that payment nothing is left between the two readings but a rounding.
+    """
+    stated, first = Fraction(statement[what]), day(statement["asOf"])
+    for ahead in range(min((by - first).days, DAYS_AHEAD) + 1):
+        then = first + timedelta(days=ahead)
+        if any(abs(ours - stated) <= CLOSE * stated for ours in ways(account(flows, then))):
+            return then
+    return None
+
+
+def _holds_up_to(
+    statement: Row, flows: list[Row], by: tuple[date, date] = (date.max, date.max)
+) -> tuple[date, date]:
+    """The last days whose payments in, and whose payments out, a statement already held.
+
+    Where the leeway calls a total ours, the day we read just that total shows which payment was the
+    last it held; the days up to `by` are read. All we have on file is read for it, whichever day is
+    asked about: a payment is no news while a later one is due.
+    """
+    in_to, back_to = _holds_about(statement, flows)
+
+    def last(what: str, ways: Ways, about: date, until: date) -> date:
+        stated = statement[what]
+        if stated is None or _short(stated, max(ways(account(flows, about)))):
+            return about
+        return _reads_just(statement, what, flows, ways, until) or about
+
+    return (
+        last("paidIn", _went_in, in_to, by[0]),
+        last("distributions", _came_back, back_to, by[1]),
+    )
+
+
 def _carried(statement: Row, flows: list[Row], until: date) -> tuple[Fraction | None, ...]:
     """A statement's two totals on a later day: our payments they did not hold are added."""
-    known = [f for f in flows if day(f["date"]) <= until]
-    in_to, back_to = _holds_up_to(statement, known)
+    in_to, back_to = _holds_up_to(statement, flows)
     paid_in, back = statement["paidIn"], statement["distributions"]
     return (
-        None if paid_in is None else paid_in + account(known, until, after=in_to).paid_in,
-        None if back is None else back + account(known, until, after=back_to).received,
+        None if paid_in is None else paid_in + account(flows, until, after=in_to).paid_in,
+        None if back is None else back + account(flows, until, after=back_to).received,
     )
 
 
@@ -229,12 +268,17 @@ def _said_on(statements: list[Row], on: str) -> Row:
     }
 
 
-def held_by_a_value(statements: list[Row], flows: list[Row], on: str) -> tuple[date, date]:
+def held_by_a_value(
+    statements: list[Row], flows: list[Row], on: str, by: tuple[date, date]
+) -> tuple[tuple[date, date], tuple[date, date]]:
     """The last days whose payments in, and whose payments out, a value of a day already holds.
 
-    Those of the statements of that day, whichever one counts now.
+    Those of the statements of that day, whichever one counts now, and the same by the leeway
+    alone. `by` are the last days whose payments the totals beside the value hold: a small payment
+    still to be made after those is in neither.
     """
-    return _holds_up_to(_said_on(statements, on), flows)
+    said = _said_on(statements, on)
+    return _holds_up_to(said, flows, by), _holds_about(said, flows)
 
 
 def _asked(what: str, statements: list[Row], until: date) -> Row | None:
@@ -365,8 +409,7 @@ def totals(flows: list[Row], statements: list[Row], as_of: str) -> Row:
     until = day(as_of)
     statement = in_force(statements, until)
     known = [f for f in flows if day(f["date"]) <= until]
-    held_from = None if statement is None else holds_from(statement, known)
-    if statement is None or held_from is not None:
+    if statement is None or holds_from(statement, known) is not None:
         ours = account(known, until)
         return {
             "basis": "dated",
@@ -374,13 +417,13 @@ def totals(flows: list[Row], statements: list[Row], as_of: str) -> Row:
             "received": ours.received,
             "recallable": ours.again,
             "statement": statement,
-            "heldFrom": held_from,
+            "heldTo": None if statement is None else _holds_up_to(statement, flows),
             "addedAfter": None,
             "moreBack": _more_back(statements, until, lambda on: account(flows, on).received),
         }
     # Each total is added to from a day of its own: the last one whose payments it holds.
-    in_to, back_to = _held_to(statement, known)
-    paid_in, received = _carried(statement, known, until)
+    in_to, back_to = _holds_up_to(statement, flows)
+    paid_in, received = _carried(statement, flows, until)
     back = statement["distributions"]
     more_back = None
     if back is not None:
@@ -394,10 +437,21 @@ def totals(flows: list[Row], statements: list[Row], as_of: str) -> Row:
         "received": received,
         "recallable": None if statement["recallable"] is None else statement["recallable"] + again,
         "statement": statement,
-        "heldFrom": None,
+        "heldTo": (in_to, back_to),
         "addedAfter": (in_to.isoformat(), back_to.isoformat()),
         "moreBack": more_back,
     }
+
+
+def counted_by(now: Row, until: date) -> tuple[date, date]:
+    """The last days whose payments in, and whose payments out, the totals of a day hold.
+
+    That day, unless they are somebody's who had counted a payment that is made after it.
+    """
+    ahead = now["addedAfter"]
+    if ahead is None:
+        return until, until
+    return max(until, day(ahead[0])), max(until, day(ahead[1]))
 
 
 def moved(
@@ -411,13 +465,13 @@ def moved(
     """What went into a value and came out of it between the day it opens on and another day.
 
     `held` are the last days whose payments the value holds, for the two sums. Our own payments
-    after them, unless a later statement counted some we do not have: then each sum is set against
-    the last word on it by the opening day, whoever's it was.
+    after them and up to those the totals hold, unless a later statement counted some we do not
+    have: then each sum is set against the last word on it by the opening day, whoever's it was.
     """
-    until, (in_to, back_to) = day(as_of), held
+    in_by, back_by = counted_by(now, day(as_of))
     ours = (
-        account(flows, until, after=in_to).paid_in,
-        account(flows, until, after=back_to).received,
+        account(flows, in_by, after=held[0]).paid_in,
+        account(flows, back_by, after=held[1]).received,
     )
     statement = now["statement"]
     if now["basis"] == "dated" or day(statement["asOf"]) <= day(opens):

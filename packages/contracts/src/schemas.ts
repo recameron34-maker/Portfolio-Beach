@@ -190,9 +190,9 @@ export type CompanyHq = z.infer<typeof companyHq>;
 
 /**
  * What a value of ours rests on (docs/08 section 2, "Value on a date"): the latest Locked mark on
- * or before the as-of date, and the cash that moved after the date it is counted from. The value
- * is the mark plus what was paid in less what was received since, and an IRR ends in the mark on
- * `countedFrom`: the mark's own date, or that of the first payment it was given for.
+ * or before the as-of date, and the cash since that the mark does not hold. The value is the mark
+ * plus what was paid in less what was received since, and an IRR ends in the mark on
+ * `countedFrom`: the mark's own date, or that of a payment after it which it holds (rule 18.5).
  */
 export const reportedValue = z
   .object({
