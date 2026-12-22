@@ -170,6 +170,14 @@ def _comes_to(statement: Row, what: str, flows: list[Row], ways: Ways) -> date |
     return None
 
 
+def short_of(statement: Row, flows: list[Row]) -> tuple[bool, bool]:
+    """Whether our account never comes to what a statement says went in, and to what came back."""
+    return (
+        _comes_to(statement, "paidIn", flows, _went_in) is None,
+        _comes_to(statement, "distributions", flows, _came_back) is None,
+    )
+
+
 def _held_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
     """The last day whose payments each of a statement's two totals already held.
 

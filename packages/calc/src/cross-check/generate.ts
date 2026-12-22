@@ -2410,6 +2410,7 @@ function run(seed: number, perKind: number): Case[] {
             ...pooledFigures(pooledOnDate([held])),
             payments: held.payments,
             missing: held.missing,
+            shortOf: held.shortOf,
             firstContributionDate: held.totals.firstContributionDate,
             stated: statedAsItTravels(held.stated),
             reported: reportedAsItTravels(held.reported),

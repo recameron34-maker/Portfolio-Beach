@@ -6,6 +6,7 @@ import type { Decimal, DecimalInput } from './decimal.js';
 import { D, ZERO, travels } from './decimal.js';
 import type {
   AddedAfter,
+  DayOfEach,
   MoreTold,
   PaymentRecord,
   PaymentsBasis,
@@ -21,6 +22,7 @@ import {
   moreToldNext,
   onRecordAfter,
   paymentsOnDate,
+  totalsHeldOn,
 } from './payments.js';
 import type { MarkRow } from './periods.js';
 import type { PooledFigures, PooledReturns } from './pooled.js';
@@ -203,6 +205,12 @@ export interface PositionOnDate {
   payments: PaymentsBasis;
   /** What shows that payments are missing; null unless `payments` says so. */
   missing: MissingPayments | null;
+  /**
+   * Of each of the two totals, the day of a statement that gives more of it than is on record; null
+   * where none does. With payments `stated` and neither short, every payment is on record and the
+   * return waits for a value it can end in, or for totals that one day holds (rules 18.2 and 18.5).
+   */
+  shortOf: DayOfEach;
   totals: PositionTotals;
   /** The statement in force, whether the totals rest on it or the record holds it; null with none. */
   stated: StatementInForce | null;
@@ -234,17 +242,19 @@ export interface MissingPayments {
  * comes later and says that more was paid, and one that is silent on what was paid in and has more
  * received, or more left at cost, than is known. While a statement is in force only more paid in, or
  * more left at cost, can show it: more received leaves that figure open then, and no other. `next`
- * is what the next statement tells, where it is asked.
+ * is what the next statement tells, where it is asked, and `left` the day of the one that has more
+ * left at cost.
  */
 function missingPayments(
   { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
   payments: PaymentsOnDate,
   next: MoreTold | null,
+  left: IsoDate | null,
 ): MissingPayments | null {
   const record = { flows: all, statements, asOf };
   const byStatement = (date: IsoDate | null): MissingPayments | null =>
     date === null ? null : { shownBy: 'statement', date };
-  const moreLeft = byStatement(moreLeftAtCost(record, payments));
+  const moreLeft = byStatement(left);
   const isInForce = payments.statement !== null;
   if (next !== null && (next.paidIn || (next.received && !isInForce)))
     return byStatement(next.date);
@@ -268,6 +278,25 @@ function missingPayments(
     : (byStatement(payments.moreReceived) ?? moreLeft);
 }
 
+/**
+ * Whose word it is that more of a total was paid than is on record: first one that leaves the
+ * figure open, and then the statement in force, whose totals stand in the place of the record's.
+ */
+function shortOf(
+  { statement, moreReceived }: PaymentsOnDate,
+  flows: readonly TypedCashFlow[],
+  next: MoreTold | null,
+  left: IsoDate | null,
+): DayOfEach {
+  const held = statement === null ? null : totalsHeldOn(statement, flows);
+  const inForce = (total: keyof DayOfEach): IsoDate | null =>
+    held?.[total] === null ? (statement?.asOf ?? null) : null;
+  return {
+    paidIn: next?.paidIn === true ? next.date : (left ?? inForce('paidIn')),
+    received: next?.received === true ? next.date : (moreReceived ?? inForce('received')),
+  };
+}
+
 export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   const { asOf } = input;
   const flows = input.flows.filter((f) => f.date <= asOf);
@@ -281,7 +310,8 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   // before. A later mark may hold what only the next statement knows of.
   const isAnswered = statement !== null && (mark === null || mark.periodEnd <= statement.asOf);
   const next = isAnswered ? null : moreToldNext(record, payments);
-  const missing = missingPayments(input, payments, next);
+  const left = moreLeftAtCost(record, payments);
+  const missing = missingPayments(input, payments, next, left);
   const known = missing === null ? payments : null;
   // While somebody says that more came back than is known, what was received is open, and with it
   // the part of it that may be called again.
@@ -291,6 +321,7 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   return {
     payments: basis,
     missing,
+    shortOf: shortOf(payments, flows, next, left),
     totals: {
       contributions: known?.paidIn ?? null,
       distributions: isOpen ? null : (known?.received ?? null),

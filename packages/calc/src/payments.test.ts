@@ -691,7 +691,8 @@ describe('what was paid in and received, from totals stated without their dates 
   });
 
   it('a statement that names no total for what was paid in says nothing of it', () => {
-    const alone = at({ marks: [locked('100.00')] });
+    // No figure but the word on what is short, which it may still give of what came back.
+    const { shortOf: _none, ...alone } = at({ marks: [locked('100.00')] });
     for (const silent of [
       says(null, null),
       says(null, '5.00'),
@@ -699,7 +700,7 @@ describe('what was paid in and received, from totals stated without their dates 
       says(null, null, { cost: '80.00' }),
       says(null, '5.00', { cost: '80.00' }),
     ]) {
-      const one = at({ marks: [locked('100.00')], statements: [silent] });
+      const { shortOf: _told, ...one } = at({ marks: [locked('100.00')], statements: [silent] });
       expect(one).toEqual(alone);
       expect(one.payments).toBe('missing');
     }
@@ -1396,6 +1397,91 @@ describe('our account in a fund commitment from stated totals (docs/08 section 1
       irrFlag: 'no_valuation',
       payments: 'stated',
     });
+  });
+});
+
+describe('of which total some is not on record, and by whose word (docs/08 rule 18.4)', () => {
+  const NONE = { paidIn: null, received: null };
+
+  it('is of neither once what it falls short of is on record, and the other one stays as it was', () => {
+    const word = fc.tuple(cents(0, 12 * M), fc.option(cents(0, 12 * M)));
+    fc.assert(
+      fc.property(payments(-900, 60), word, (flows, [paid, back]) => {
+        const read = (...more: TypedCashFlow[]) =>
+          at({ flows: [...flows, ...more], statements: [says(paid, back)] }).shortOf;
+        const short = read();
+        const by = flows.filter((f) => f.date <= STATED);
+        for (const [side, kind, total] of [
+          ['paidIn', 'contribution', D(paid).minus(sum(by, 'contribution'))],
+          ['received', 'distribution', D(back ?? '0').minus(sum(by, ...BACK))],
+        ] as const) {
+          if (short[side] === null) continue;
+          expect(short[side]).toBe(STATED);
+          expect(read(flow(STATED, kind, total.toFixed(2)))).toEqual({ ...short, [side]: null });
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('is of one at least where a statement shows that payments are missing, and of none on dated ones', () => {
+    const word = fc
+      .record({
+        asOf: fc.integer({ min: -200, max: 120 }).map((days) => addDays(STATED, days)),
+        source: fc.constantFrom('capital_account' as const, 'schedule' as const),
+        paidIn: fc.option(cents(0, 12 * M)),
+        cost: fc.option(cents(0, 12 * M)),
+        distributions: fc.option(cents(0, 6 * M)),
+      })
+      .map((rest) => says(rest.paidIn, rest.distributions, rest));
+    const marks = fc.array(cents(0, 20 * M), { maxLength: 1 });
+    fc.assert(
+      fc.property(
+        payments(-900, 110),
+        fc.array(word, { maxLength: 4 }),
+        marks,
+        (flows, statements, values) => {
+          const p = at({ flows, statements, marks: values.map((value) => locked(value)) });
+          const { shortOf, missing, totals, stated: inForce } = p;
+          if (missing?.shownBy === 'statement')
+            expect([shortOf.paidIn, shortOf.received]).toContain(missing.date);
+          if (p.payments === 'dated') expect(shortOf).toEqual(NONE);
+          // Received is open beside what was paid in where nobody states it, or by that word.
+          if (totals.contributions !== null && totals.distributions === null)
+            expect(inForce?.distributions === null || shortOf.received !== null).toBe(true);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+
+  it('names each of the two by the statement that says more of it', () => {
+    const followOn = flow('2023-03-15', 'contribution', '2000000.00');
+    const atCost = says(null, null, { cost: '8000000.00', asOf: '2023-06-30' });
+    const back = says(null, '1000000.00');
+    const marks = [locked('12000000.00')];
+    expect(at({ flows: [followOn], marks, statements: [atCost, back] })).toMatchObject({
+      missing: { shownBy: 'statement', date: STATED },
+      shortOf: { paidIn: '2023-06-30', received: STATED },
+    });
+  });
+
+  it('is of neither where only the value waits for the next one (worked example 10)', () => {
+    const flows = [
+      flow('2021-09-30', 'contribution', '9000000.00'),
+      flow('2023-10-03', 'distribution', '1500000.00'),
+      flow('2023-10-05', 'contribution', '1000000.00'),
+    ];
+    for (const said of [
+      says('10000000.00', '0.00'),
+      says('10000000.00', null),
+      says(null, null, { cost: '10000000.00' }),
+    ])
+      expect(at({ flows, marks: [locked('14000000.00')], statements: [said] })).toMatchObject({
+        payments: 'stated',
+        missing: null,
+        shortOf: NONE,
+      });
   });
 });
 

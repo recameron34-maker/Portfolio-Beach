@@ -1664,7 +1664,9 @@ def test_only_what_came_back_is_open_when_the_next_statement_says_no_more_was_pa
     next_one = said(MARKED_ON, 10_000_000, 4_000_000)
     position = on_date.position_on_date({**inp, "statements": [june, next_one]})
     assert alone["received"] == 1_000_000
-    assert position == {**alone, "received": None}
+    # And it is the next one that says so, no longer the one whose total stood there.
+    short = {"paidIn": june["asOf"], "received": MARKED_ON}
+    assert position == {**alone, "received": None, "shortOf": short}
 
 
 def test_what_may_still_be_called_is_as_stated_while_the_next_statement_says_more_came_back() -> (
