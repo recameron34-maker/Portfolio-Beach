@@ -39,6 +39,7 @@ import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { STANDING_VIEWS } from './row-views.js';
 import { RowsSection } from './Rows.js';
+import { PanelRefusal } from './SidePanel.js';
 import './book.css';
 
 const STATUS_ID = 'book-file-status';
@@ -225,7 +226,7 @@ function RowCommands({
   };
   return (
     <>
-      {failed === null ? null : <Notice tone="bad">{failed}</Notice>}
+      <PanelRefusal words={failed === null ? [] : [failed]} />
       {waiting && !ready ? (
         <p className="pb-meta">
           It changes a value that is locked, so it is added by the {rolesLabel(BOOK_ROLES.unlock)}{' '}

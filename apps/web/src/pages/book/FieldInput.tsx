@@ -8,16 +8,13 @@ import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { labelOf } from '../../lib/format.js';
 import { termsOf } from '../pipeline/pipeline.js';
-import { tidied } from './form-values.js';
+import { LONG_TEXTS, tidied } from './form-values.js';
 
 /*
  * One input for one field of a record, by what the field holds (packages/validation/src/book/
  * kinds.ts). The forms and the questions a file asks both use it, so a date, a share or a name is
  * given the same way everywhere. It holds what was typed; form-values.ts says what that means.
  */
-
-/** Texts that take more than a line. */
-const LONG_TEXTS = new Set(['note', 'description', 'commentary']);
 
 /** What a half-typed date stands for here: the browser gives it as no value at all. */
 const UNFINISHED_DATE = 'unfinished';

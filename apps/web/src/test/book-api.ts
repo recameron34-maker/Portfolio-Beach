@@ -1,9 +1,40 @@
 import { vi } from 'vitest';
-import type { Principal } from '@pb/contracts';
+import type { Principal, Taxonomy } from '@pb/contracts';
 import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
 import { rolePrincipal } from './fixtures-valuations.js';
+
+/** The lists of the taxonomy fixture, and those only the forms of the book choose from. */
+export function bookTaxonomy(): Taxonomy {
+  const list = (domain: string, labels: readonly string[]): Taxonomy['domains'][number] => ({
+    domain,
+    terms: labels.map((label, at) => ({
+      code: `${domain}.${label.toLowerCase().replace(/[^a-z]+/g, '_')}`,
+      label,
+      parentCode: null,
+      active: true,
+      sortOrder: at + 1,
+    })),
+  });
+  return {
+    domains: [
+      ...taxonomyFixture().domains,
+      list('vehicle_type', ['Co-invest fund', 'CV fund', 'Primary program (fund of funds)']),
+      list('sponsor_tier', ['Core relationship', 'Active', 'Watch', 'New']),
+      list('strategy', ['Buyout', 'Growth', 'Secondaries']),
+      list('flow_type', [
+        'Contribution',
+        'Distribution',
+        'Fee',
+        'Expense',
+        'Recallable distribution',
+      ]),
+      list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
+      list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
+    ],
+  };
+}
 
 export interface BookApi extends StandInBook {
   /** Who is signed in from now on. */
@@ -31,7 +62,7 @@ export function mockBookApi({
   const answerTo = (method: string, url: string, body: unknown): StandInAnswer | null => {
     const { pathname } = new URL(url, 'http://test.local');
     if (pathname === '/api/v1/auth/me') return { status: 200, body: rolePrincipal(signedIn) };
-    if (pathname === '/api/v1/taxonomy') return { status: 200, body: taxonomyFixture() };
+    if (pathname === '/api/v1/taxonomy') return { status: 200, body: bookTaxonomy() };
     if (pathname in others) return { status: 200, body: others[pathname] };
     return book.answer(method, url, body);
   };

@@ -6,6 +6,7 @@ import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
+import { AnswerButtons } from './AnswerButtons.js';
 import { answersTo, saidAnswer } from './answers.js';
 import type { BookAnswer } from './answers.js';
 import { count, partyWord, rowsText, sheetFindings } from './book.js';
@@ -36,35 +37,6 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
   'multiple',
   'count',
 ]);
-
-/** A few answers side by side, the one given pressed. */
-function Answers({
-  label,
-  answers,
-  given,
-  onAnswer,
-}: {
-  label: string;
-  answers: readonly { value: string | null; words: string }[];
-  /** The value given, null among them; undefined when none was. */
-  given: string | null | undefined;
-  onAnswer: (value: string | null) => void;
-}): ReactNode {
-  return (
-    <div className="pb-segmented pb-book-answers" role="group" aria-label={label}>
-      {answers.map((answer) => (
-        <button
-          key={answer.value ?? ''}
-          type="button"
-          aria-pressed={given === answer.value}
-          onClick={() => onAnswer(answer.value)}
-        >
-          {answer.words}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** More answers than this are a list to choose from; as many as this stand side by side. */
 const SIDE_BY_SIDE = 3;
@@ -105,7 +77,7 @@ function WrittenAnswer({
       <span className="pb-book-answers-label" aria-hidden="true">
         {label}
       </span>
-      <Answers
+      <AnswerButtons
         label={label}
         answers={answers}
         given={given ?? undefined}
@@ -393,7 +365,7 @@ function NameQuestion({
       answered={answered}
       meta={`${words.charAt(0).toUpperCase()}${words.slice(1)}, in ${rowsText(rowsNaming(reading, item))}`}
       answer={
-        <Answers
+        <AnswerButtons
           label={`What ${item.name} is`}
           answers={answers}
           given={said}

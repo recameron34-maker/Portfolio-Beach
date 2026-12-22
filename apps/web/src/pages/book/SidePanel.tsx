@@ -9,6 +9,7 @@ import {
 } from '@fluentui/react-components';
 import { Dismiss20Regular } from '@fluentui/react-icons';
 import { DrawerSlide, useReducedMotion } from '../../components/motion.js';
+import { Notice } from '../../components/ui.js';
 import { PanelClose } from './panel-close.js';
 import './book.css';
 
@@ -24,6 +25,7 @@ export function SidePanel({
   head,
   foot,
   wide = false,
+  mayClose,
   onClosed,
   onFocusLost,
   children,
@@ -36,6 +38,8 @@ export function SidePanel({
   /** The panel's own commands, always in view at its foot. */
   foot?: ReactNode;
   wide?: boolean;
+  /** Asked when the person leaves with Escape, beside the panel or with its close button: false keeps it open. */
+  mayClose?: (() => boolean) | undefined;
   onClosed: () => void;
   /** What opened the panel is gone from the page: the page gives focus a place. */
   onFocusLost?: (() => void) | undefined;
@@ -65,12 +69,15 @@ export function SidePanel({
     if (reduced) onClosed();
     else setOpen(false);
   };
+  const leave = (): void => {
+    if (mayClose?.() !== false) close();
+  };
   return (
     <PanelClose value={close}>
       <OverlayDrawer
         open={open}
         onOpenChange={(_e, data) => {
-          if (!data.open) close();
+          if (!data.open) leave();
         }}
         position="end"
         className={wide ? 'pb-drawer pb-book-panel is-wide' : 'pb-drawer pb-book-panel'}
@@ -96,7 +103,7 @@ export function SidePanel({
             appearance="subtle"
             icon={<Dismiss20Regular />}
             aria-label="Close"
-            onClick={close}
+            onClick={leave}
           />
         </DrawerHeader>
         <DrawerBody className="pb-drawer-body pb-book-panel-body">
@@ -112,5 +119,18 @@ export function SidePanel({
         )}
       </OverlayDrawer>
     </PanelClose>
+  );
+}
+
+/** What a press at the foot of the panel ran into, beside its button and read out at once. */
+export function PanelRefusal({ words }: { words: readonly string[] }): ReactNode {
+  return (
+    <div role="alert" className="pb-book-panel-refusal" data-testid="panel-refusal">
+      {words.map((one) => (
+        <Notice key={one} tone="bad">
+          {one}
+        </Notice>
+      ))}
+    </div>
   );
 }

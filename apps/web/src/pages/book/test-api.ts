@@ -699,13 +699,15 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     return out;
   };
 
+  const isSame = (field: BookField, a: string | null, b: string | null): boolean =>
+    a === null || b === null ? a === b : FIGURES.has(field.type) ? D(a).eq(D(b)) : a === b;
+
   const changesOf = (kind: BookKind, values: BookValues, before: BookRecord): BookChange[] =>
     given(values).flatMap(([key, after]): BookChange[] => {
       const field = bookField(kind, key);
       const was = before.values[key] ?? null;
       if (field === undefined || key === 'asOf' || field.party !== undefined) return [];
-      const numeric = FIGURES.has(field.type);
-      const same = was !== null && (numeric ? D(was).eq(D(after)) : was === after);
+      const same = isSame(field, was, after);
       // Last quarter's value stands: the new one is another date's, so there is nothing before it.
       return same ? [] : [{ label: field.label, field: key, before: was, after }];
     });
@@ -1149,6 +1151,14 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     if (known !== undefined && row !== undefined) {
       const now = resolved(body.kind, values, judged.links);
       openNames(body.kind, now, `Entered in the ${form}`);
+      // A form that changes a record says what became of a name as well.
+      row.effect = 'changed';
+      row.changes = spec.fields.flatMap((field): BookChange[] => {
+        const { key, label } = field;
+        const [before, after] = [known.values[key] ?? null, now[key] ?? null];
+        return isSame(field, before, after) ? [] : [{ label, field: key, before, after }];
+      });
+      if (row.changes.length === 0) row.effect = 'unchanged';
       Object.assign(known, {
         values: now,
         title: titleOf(body.kind, now),

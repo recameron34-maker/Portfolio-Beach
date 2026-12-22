@@ -1,0 +1,306 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Button, Field as FluentField, Input } from '@fluentui/react-components';
+import type { BookKind, BookRecord } from '@pb/contracts';
+import { BOOK_KIND_SPECS } from '@pb/validation';
+import { formatDate } from '../../lib/format.js';
+import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
+import { useEnterRecord } from './api.js';
+import { lowerFirst, nameKey } from './book.js';
+import { usePanelClose } from './panel-close.js';
+import {
+  enteredWords,
+  fieldsShown,
+  isTouched,
+  namesSaid,
+  readForm,
+  refusalOf,
+  startOf,
+} from './record-entry.js';
+import type { Facts, Refusal, SaidNames, Typed } from './record-entry.js';
+import { RecordForm } from './RecordForm.js';
+import { PanelRefusal, SidePanel } from './SidePanel.js';
+
+const NO_FACTS: Facts = {};
+
+/** Fields beyond which the panel is wide enough for three beside each other. */
+const MANY_FIELDS = 8;
+
+/** What a record on record is told by: its sort, where it came from last, and when. */
+function About({ kind, record }: { kind: BookKind; record: BookRecord }): ReactNode {
+  return (
+    <span className="pb-meta-list">
+      <span>{BOOK_KIND_SPECS[kind].label}</span>
+      {record.source === null ? null : <span>{record.source}</span>}
+      {record.updatedAt === null ? null : <span>{formatDate(record.updatedAt.slice(0, 10))}</span>}
+    </span>
+  );
+}
+
+/** Asked at the foot when the person leaves with something typed: it is kept nowhere else. */
+function LeaveQuestion({ onStay }: { onStay: () => void }): ReactNode {
+  const close = usePanelClose();
+  return (
+    <span className="pb-actions">
+      <Button appearance="primary" autoFocus onClick={onStay}>
+        Keep typing
+      </Button>
+      <Button onClick={close}>Close without saving</Button>
+    </span>
+  );
+}
+
+function FormCommands({
+  formId,
+  label,
+  pending,
+  mayClose,
+}: {
+  formId: string;
+  label: string;
+  pending: boolean;
+  mayClose: () => boolean;
+}): ReactNode {
+  const close = usePanelClose();
+  return (
+    <span className="pb-actions">
+      <Button appearance="primary" type="submit" form={formId} disabledFocusable={pending}>
+        {label}
+      </Button>
+      <Button
+        onClick={() => {
+          if (mayClose()) close();
+        }}
+      >
+        Cancel
+      </Button>
+    </span>
+  );
+}
+
+/** The form, with the way to close the panel it stands in once it is sent. */
+function PanelForm({
+  onSubmit,
+  ...form
+}: Omit<Parameters<typeof RecordForm>[0], 'onSubmit'> & {
+  onSubmit: (close: () => void) => void;
+}): ReactNode {
+  const close = usePanelClose();
+  return <RecordForm {...form} onSubmit={() => onSubmit(close)} />;
+}
+
+/**
+ * One record added or changed in a side panel (decision 0041, D6). The page it opens from stays
+ * where it was; what came of it is said there, through `onSaid`. What the API refuses is said
+ * here, each part beside its field, and nothing typed is lost to it.
+ */
+export function RecordPanel({
+  kind,
+  record: opened = null,
+  fixed = NO_FACTS,
+  about,
+  onSaid,
+  onClosed,
+}: {
+  kind: BookKind;
+  /** The record to change; left out for a new one. */
+  record?: BookRecord | null | undefined;
+  /** What the page it opens from has settled for a new record: not asked, and sent with the rest. */
+  fixed?: Facts | undefined;
+  /** What a new record is for, in the place of what the kind says of itself. */
+  about?: ReactNode;
+  onSaid: (tone: 'good' | 'bad', words: string) => void;
+  onClosed: () => void;
+}): ReactNode {
+  const formId = useId();
+  const reasonId = useId();
+  const enter = useEnterRecord();
+  const [{ record, start }, setAt] = useState(() => ({
+    record: opened,
+    start: startOf(kind, opened),
+  }));
+  const [typed, setTyped] = useState<Typed>(start);
+  const [said, setSaid] = useState<SaidNames>({});
+  const [reason, setReason] = useState('');
+  /** Why a reason is needed, once the API has said so. */
+  const [why, setWhy] = useState<string | null>(null);
+  /** How often the person tried to send it: from the first try on, what is missing is said. */
+  const [tries, setTries] = useState(0);
+  const [refused, setRefused] = useState<{ refusal: Refusal; typed: Typed } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const cameFrom = useRef<Element | null>(null);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+
+  const spec = BOOK_KIND_SPECS[kind];
+  const what = lowerFirst(spec.label);
+  const title = record === null ? `Add ${what}` : record.title;
+  const read = readForm({ kind, record, fixed, typed });
+  const problems = tries === 0 ? {} : read.problems;
+  // What was refused stands only as long as the field holds what was sent.
+  const refusals = Object.fromEntries(
+    Object.entries(refused?.refusal.fields ?? {}).filter(
+      ([key]) => refused?.typed[key] === typed[key],
+    ),
+  );
+  const marked = new Set([...Object.keys(problems), ...Object.keys(refusals)]).size;
+  const nothing = record !== null && Object.keys(read.values).length === 0;
+
+  // To the first field that needs another look, or to the reason, after each try and each answer.
+  useEffect(() => {
+    if (tries === 0) return;
+    const form = document.getElementById(formId);
+    const first = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    (first ?? document.getElementById(reasonId))?.focus();
+  }, [tries, refused, formId, reasonId]);
+
+  const mayClose = (): boolean => {
+    if (enter.isPending || !isTouched(start, typed)) return true;
+    if (!leaving) cameFrom.current = document.activeElement;
+    setLeaving(true);
+    return false;
+  };
+  const stay = (): void => {
+    setLeaving(false);
+    if (cameFrom.current instanceof HTMLElement) cameFrom.current.focus();
+  };
+
+  const submit = (close: () => void): void => {
+    if (enter.isPending) return;
+    setTries((n) => n + 1);
+    if (Object.keys(read.problems).length > 0 || nothing) return;
+    if (why !== null && !isReason(reason)) return;
+    const { values } = read;
+    const names = namesSaid(kind, typed, said);
+    setRefused(null);
+    enter
+      .mutateAsync({
+        kind,
+        ...(record === null ? {} : { recordId: record.id }),
+        values,
+        ...(names.length === 0 ? {} : { names }),
+        ...(why === null ? {} : { reason: reason.trim() }),
+      })
+      .then(
+        (file) => {
+          onSaid('good', enteredWords(kind, file, values, record !== null));
+          close();
+        },
+        (error: unknown) => {
+          const refusal = refusalOf(error, fieldsShown(kind, fixed));
+          if (!isOpen.current) {
+            const all = [...Object.values(refusal.fields), refusal.reason ?? '', ...refusal.rest];
+            onSaid('bad', `${title}: nothing was saved. ${all.join(' ').trim()}`);
+            return;
+          }
+          if (refusal.reason !== null) setWhy(refusal.reason);
+          setRefused({ refusal, typed });
+        },
+      );
+  };
+
+  const words = leaving
+    ? ['What you typed is not saved.']
+    : [
+        ...(marked === 0
+          ? []
+          : [
+              marked === 1
+                ? 'Nothing was saved: 1 field needs another look.'
+                : `Nothing was saved: ${marked} fields need another look.`,
+            ]),
+        ...(tries > 0 && nothing ? ['Nothing is changed yet.'] : []),
+        ...(refused?.refusal.rest ?? []),
+      ];
+  return (
+    <SidePanel
+      title={title}
+      meta={record === null ? (about ?? spec.says) : <About kind={kind} record={record} />}
+      wide={fieldsShown(kind, fixed).length > MANY_FIELDS}
+      mayClose={mayClose}
+      onClosed={onClosed}
+      foot={
+        <>
+          <PanelRefusal words={words} />
+          {why === null || leaving ? null : (
+            <FluentField
+              label="Reason"
+              required
+              {...(isReason(reason)
+                ? {}
+                : {
+                    validationState: 'error' as const,
+                    validationMessage: `${why} At least ${MIN_REASON_LENGTH} characters.`,
+                  })}
+            >
+              <Input id={reasonId} value={reason} onChange={(_e, data) => setReason(data.value)} />
+            </FluentField>
+          )}
+          {leaving ? (
+            <LeaveQuestion onStay={stay} />
+          ) : (
+            <FormCommands
+              formId={formId}
+              label={record === null ? title : 'Save changes'}
+              pending={enter.isPending}
+              mayClose={mayClose}
+            />
+          )}
+        </>
+      }
+    >
+      <PanelForm
+        key={record?.id ?? 'new'}
+        id={formId}
+        title={title}
+        kind={kind}
+        record={record}
+        fixed={fixed}
+        typed={typed}
+        start={start}
+        problems={problems}
+        refusals={refusals}
+        onTyped={(key, text) => {
+          setTyped((now) => ({ ...now, [key]: text }));
+          setLeaving(false);
+        }}
+        onName={(field, name, recordId) => {
+          const { party } = field;
+          if (party === undefined) return;
+          setTyped((now) => ({ ...now, [field.key]: name }));
+          setSaid((now) => ({ ...now, [nameKey(party, name)]: recordId }));
+          // The question is answered, so its words go, also when the name stays as it was typed.
+          setRefused((now) =>
+            now === null
+              ? null
+              : {
+                  ...now,
+                  refusal: {
+                    ...now.refusal,
+                    fields: Object.fromEntries(
+                      Object.entries(now.refusal.fields).filter(([key]) => key !== field.key),
+                    ),
+                  },
+                },
+          );
+        }}
+        onOpen={(known) => {
+          const stands = startOf(kind, known);
+          const given = Object.entries(typed).filter(
+            ([key, text]) => text.trim() !== '' && known.values[key] !== text.trim(),
+          );
+          setAt({ record: known, start: stands });
+          setTyped({ ...stands, ...Object.fromEntries(given), [kind]: stands[kind] ?? '' });
+          setTries(0);
+          setRefused(null);
+        }}
+        onSubmit={submit}
+      />
+    </SidePanel>
+  );
+}

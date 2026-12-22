@@ -15,6 +15,9 @@ export type TypedValue = { value: string | null } | { problem: string };
 
 type FieldType = Pick<BookField, 'type'>;
 
+/** Texts that take more than a line, by field. */
+export const LONG_TEXTS: ReadonlySet<string> = new Set(['note', 'description', 'commentary']);
+
 const MAX_TEXT = 4000;
 const MAX_NAME = 300;
 /** The whole digits an amount on record can hold (numeric(20,2)). */

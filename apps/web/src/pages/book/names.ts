@@ -28,6 +28,10 @@ export function useKnownRecords(party: BookParty | undefined): KnownRecords {
     : { records: query.data ?? NONE, known: query.isSuccess };
 }
 
+/** Whether a field holds the name a record of the kind goes by, and not the name of another record. */
+export const isOwnName = (kind: BookKind, party: BookParty | undefined): boolean =>
+  party !== undefined && KIND_OF[party] === kind;
+
 /** The name a record goes by. */
 export const nameOf = (party: BookParty, record: BookRecord): string =>
   record.values[party] ?? record.title;

@@ -308,7 +308,8 @@
 }
 /* A list is as wide as its column of the form, not the width it would take by itself. */
 .pb-book-sheet-body :is(.fui-Dropdown, .fui-Combobox),
-.pb-book-question-answer :is(.fui-Dropdown, .fui-Combobox) {
+.pb-book-question-answer :is(.fui-Dropdown, .fui-Combobox),
+.pb-book-form :is(.fui-Dropdown, .fui-Combobox) {
   min-width: 0;
 }
 .pb-book-columns {
@@ -386,9 +387,30 @@
   padding: var(--pb-space-3) var(--pb-space-5);
   border-top: 1px solid var(--pb-hairline);
 }
-.pb-book-panel-foot > .pb-notice,
+.pb-book-panel-refusal > .pb-notice,
 .pb-book-panel-foot > .pb-meta {
   margin: 0;
+}
+.pb-book-panel-refusal {
+  display: grid;
+  gap: var(--pb-space-1);
+}
+.pb-book-panel-refusal:empty {
+  display: none;
+}
+.pb-book-form-asks {
+  margin: 0 0 var(--pb-space-4);
+}
+.pb-book-form {
+  gap: var(--pb-space-4);
+}
+.pb-book-form > .is-long {
+  grid-column: 1 / -1;
+}
+/* What is asked about a field stands under its words, not beside the next field. */
+.pb-book-form .pb-book-answers,
+.pb-book-form .pb-btn-quiet {
+  margin-top: var(--pb-space-2);
 }
 .pb-book-values th[scope='row'] {
   width: 36%;
