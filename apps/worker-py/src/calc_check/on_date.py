@@ -203,7 +203,8 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
 
     Whoever values it from the sale on says what the claim is worth. Until somebody does it is
     worth what the position was, until the price is there or the time to pay it has run out: a
-    quarter, or longer when something of a later day shows that it was still open then.
+    quarter, or longer when something of a later day shows that it was still open then. A price
+    paid in parts within that time is not there while at least half of the rest is still to come.
     """
     sold, as_of = str(inp["exitDate"]), str(inp["asOf"])
     settled = Worth(Fraction(0), None, True, payments.known_to(paid, flows, as_of))
@@ -235,19 +236,22 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
         in_parts = back + more >= MOST_OF_IT * whole_of_it
         return in_parts or price + more >= A_PRICE * (whole_of_it - (back - price))
 
-    if paid_with(Fraction(0)):
-        return settled
-    yet_to_come = [
-        payments.account(flows, date.max, after=until).received,
-        *(
+    def yet_to_come(last_day: date) -> Fraction:
+        told = [
             Fraction(s["distributions"]) - ever
             for s in statements
-            if s["distributions"] is not None and _day(s["asOf"]) > until
-        ),
-    ]
-    in_time = (until - _day(sold)).days <= DAYS_TO_PAY_OUT
+            if s["distributions"] is not None and until < _day(s["asOf"]) <= last_day
+        ]
+        return max([payments.account(flows, last_day, after=until).received, *told])
+
+    time_is_up = _day(sold) + timedelta(days=DAYS_TO_PAY_OUT)
+    if paid_with(Fraction(0)):
+        due = whole_of_it - back
+        # What stands has to be the rest itself: some of what came back may have no day.
+        a_part = still.amount in (None, due) and due > 0
+        return still if a_part and yet_to_come(time_is_up) >= MOST_OF_IT * due else settled
     valued_later = any(_day(m["periodEnd"]) > until for m in locked)
-    if in_time or valued_later or paid_with(max(yet_to_come)):
+    if until <= time_is_up or valued_later or paid_with(yet_to_come(date.max)):
         return still
     said = paid["statement"]
     late_enough = (

@@ -340,7 +340,8 @@ export function statesInvestment(
  * 2. Without one the last value before the sale stands until the sale is paid. With no value
  *    either, what was paid in stands in for it, to tell whether it was paid. It stands for 90 days,
  *    and after them for as long as something later shows that it was still open: money that pays it,
- *    on record or in a total, or a value given for what was owed.
+ *    on record or in a total, or a value given for what was owed. A sale paid in parts is paid by
+ *    the first of them that is a price, unless most of what it left still came within those 90 days.
  * 3. After that nothing is owed, and unless a statement dated later than those 90 days says what
  *    was received, the money of the sale is missing.
  */
@@ -386,14 +387,29 @@ function valueAfterSale(
   const isPaidWith = (more: Decimal): boolean =>
     back.plus(more).gte(atStake.times(MOST_OF_IT_BACK)) ||
     fromSale.plus(more).gte(left.times(PRICE_OF_A_SALE));
-  if (isPaidWith(ZERO)) return nothing;
+  /** What came after the date and by another, or ever: on record, or as a later total has it. */
+  const cameLater = (by: IsoDate | null): Decimal =>
+    Decimal.max(
+      receivedOnRecord(flows, asOf, by),
+      ...statements
+        .filter(
+          (said) =>
+            said.distributions !== null && said.asOf > asOf && (by === null || said.asOf <= by),
+        )
+        .map((said) => D(said.distributions ?? ZERO).minus(known)),
+    );
+  if (isPaidWith(ZERO)) {
+    const rest = atStake.minus(back);
+    // Money nobody can place is not off the value that stands: the two would count it twice.
+    const isOffIt = held === null || held.worth.nav.eq(rest);
+    const inTime = cameLater(addDays(sold, PAID_OUT_WITHIN_DAYS));
+    const isAPart = isOffIt && rest.gt(ZERO) && inTime.gte(rest.times(MOST_OF_IT_BACK));
+    return isAPart ? stands : nothing;
+  }
 
-  const statedLater = statements
-    .filter((said) => said.asOf > asOf && said.distributions !== null)
-    .map((said) => D(said.distributions ?? ZERO).minus(known));
   const isStillOpen =
     daysBetween(sold, asOf) <= PAID_OUT_WITHIN_DAYS ||
-    isPaidWith(Decimal.max(receivedOnRecord(flows, asOf, null), ...statedLater)) ||
+    isPaidWith(cameLater(null)) ||
     locked.some((m) => m.periodEnd > asOf);
   if (isStillOpen) return stands;
   const { statement } = payments;

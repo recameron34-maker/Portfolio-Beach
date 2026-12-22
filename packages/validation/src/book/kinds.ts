@@ -116,7 +116,12 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       fund,
       { key: 'dealType', label: 'Deal type', type: 'term', domain: 'deal_type' },
       { key: 'entryDate', label: 'Investment date', type: 'date' },
-      { key: 'exitDate', label: 'Exit date', type: 'date' },
+      {
+        key: 'exitDate',
+        label: 'Exit date',
+        type: 'date',
+        help: 'The day it was sold. Give what is still owed for it as a value on that day or later.',
+      },
       { key: 'sector', label: 'Sector', type: 'term', domain: 'sector' },
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
       currency,

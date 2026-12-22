@@ -328,6 +328,29 @@ describe('a position after its sale (docs/08 section 2, After a sale)', () => {
     );
   });
 
+  it('sold at its last value and paid in parts within the 90 days, it makes no gain and no loss on any day', () => {
+    const part = fc.record({ size: cents(1, 20_000_000), day: fc.integer({ min: 0, max: 90 }) });
+    fc.assert(
+      fc.property(
+        before,
+        fc.array(part, { minLength: 1, maxLength: 5 }),
+        fc.integer({ min: 0, max: 400 }),
+        (early, parts, days) => {
+          const price = parts.reduce((sum, { size }) => sum.plus(size), ZERO).toFixed(2);
+          const flows = parts.map(({ size, day }): TypedCashFlow => ({
+            date: addDays(SOLD, day),
+            kind: 'distribution',
+            amount: size,
+          }));
+          const on = (asOf: string) =>
+            at([...early, ...flows], [locked(price)], { asOf, exitDate: SOLD });
+          expect(gainOf(on(addDays(SOLD, days)))!.eq(gainOf(on(MARK))!)).toBe(true);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
   it('what is still owed is the mark given since, brought to the day, and never below zero', () => {
     fc.assert(
       fc.property(before, after, cents(0, 6_000_000), (early, late, owed) => {
