@@ -3,7 +3,7 @@ import { editDistance, foldAccents } from '../linking.js';
 import { currencyNamed } from './currencies.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 import { dateParts, unitNamed } from './values.js';
-import type { Unit } from './values.js';
+import type { DateParts, Unit } from './values.js';
 
 /*
  * The words people put over a column, by kind and field (decision 0041, D7). A heading is first
@@ -180,13 +180,18 @@ function besideHeading(word: string): Beside | null {
   return null;
 }
 
+/** Currencies of more than one word: "US dollars", "pounds sterling". */
+const MONEY_IN_WORDS =
+  /\b(?:us|u\.s\.|united states|canadian|australian) dollars?\b|\bpounds? sterling\b|\bbritish pounds\b|\bswiss francs?\b|\bjapanese yen\b/gi;
+
 /** Words that only lead up to a unit: "in thousands", "amounts in USD", "whole dollars". */
 const LEADS_UP = new Set('in of amount amounts figures all stated shown expressed'.split(' '));
 const WHOLE = new Set('whole actual full units ones'.split(' '));
 
-/** The words of a heading as written, with whether each stands in brackets. */
-function piecesOf(line: string): { word: string; inside: boolean }[] {
+/** The words of a line as written, with whether each stands in brackets. */
+export function piecesOf(source: string): { word: string; inside: boolean }[] {
   const pieces: { word: string; inside: boolean }[] = [];
+  const line = source.replace(MONEY_IN_WORDS, (words) => currencyNamed(words) ?? words);
   let depth = 0;
   let word = '';
   const end = (): void => {
@@ -228,28 +233,55 @@ const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
 /** The most words a date or a period in a heading runs to: "quarter ended 30 September 2026". */
 const LONGEST_PERIOD = 5;
 
-/** A date or a period among the words of a heading, and the words without it. */
+/** A date or a period found among words: where it stands and how it can be read. */
+export interface DateAmong {
+  at: number;
+  length: number;
+  text: string;
+  parts: DateParts;
+  /** 2026E and 2026B are what someone expects; 2025A is what happened. */
+  forecast: boolean;
+}
+
+/** The dates and periods among some words, left to right, each as long as it runs. */
+export function datesAmong(words: readonly string[]): DateAmong[] {
+  const found: DateAmong[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    for (let length = Math.min(LONGEST_PERIOD, words.length - at); length > 0; length -= 1) {
+      const text = words.slice(at, at + length).join(' ');
+      if (!/\d/.test(text)) break;
+      const marked = /^(.*\d)(a|e|b|f|p)$/i.exec(text);
+      const parts = dateParts(marked?.[1] ?? text);
+      if (parts === null) continue;
+      const forecast = marked !== null && !/^a$/i.test(marked[2] ?? '');
+      found.push({ at, length, text, parts, forecast });
+      at += length - 1;
+      break;
+    }
+  }
+  return found;
+}
+
+/** The one day a date names, or the last of its period; null when it could be either of two days. */
+export function oneDay({ dayFirst, monthFirst, period }: DateParts): string | null {
+  if (period !== null) return period;
+  if (dayFirst === null || monthFirst === null) return dayFirst ?? monthFirst;
+  return dayFirst === monthFirst ? dayFirst : null;
+}
+
+/** The date or period a heading names, and its words without it. */
 function periodIn(
   words: readonly string[],
 ): { period: string; forecast: boolean; rest: string[] } | null {
-  for (let length = Math.min(LONGEST_PERIOD, words.length); length > 0; length -= 1) {
-    for (let at = 0; at + length <= words.length; at += 1) {
-      const window = words.slice(at, at + length).join(' ');
-      if (!/\d/.test(window)) continue;
-      // 2025A is what happened and 2026E is what someone expects.
-      const marked = /^(.*\d)(a|e|b|f|p)$/i.exec(window);
-      const parts = dateParts(marked?.[1] ?? window);
-      if (parts === null) continue;
-      const day = parts.dayFirst ?? parts.monthFirst;
-      const sameDay =
-        parts.dayFirst === null || parts.monthFirst === null || parts.dayFirst === parts.monthFirst;
-      const period = parts.period ?? (sameDay ? day : null);
-      const rest = [...words.slice(0, at), ...words.slice(at + length)];
-      if (period === null) continue;
-      // "Vintage 2021" is a vintage, not the year 2021.
-      if (/^\d{4}$/.test(window) && rest.some((word) => /^vintage$/i.test(word))) continue;
-      return { period, forecast: marked !== null && !/^a$/i.test(marked[2] ?? ''), rest };
-    }
+  // The fullest one counts: "2021 NAV at 30 September 2026" is of 2026.
+  const dates = datesAmong(words).sort((a, b) => b.length - a.length);
+  for (const { at, length, text, parts, forecast } of dates) {
+    const period = oneDay(parts);
+    if (period === null) continue;
+    const rest = [...words.slice(0, at), ...words.slice(at + length)];
+    // "Vintage 2021" is a vintage, not the year 2021.
+    if (/^\d{4}$/.test(text) && rest.some((word) => /^vintage$/i.test(word))) continue;
+    return { period, forecast, rest };
   }
   return null;
 }
