@@ -3,7 +3,7 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { sponsorDetail, sponsorPage } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { ID } from '../../test/fixtures.js';
+import { COVERAGE_LINE, ID, openPooledFixture } from '../../test/fixtures.js';
 import {
   fundCommitmentFixture,
   NOT_CALCULABLE,
@@ -302,6 +302,19 @@ describe('sponsor 360', () => {
       within(commitments).queryByRole('columnheader', { name: 'Client' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/no recorded cash flow yet shows -/)).not.toBeInTheDocument();
+  });
+
+  it('says which positions leave the figures open, and what the others come to', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok(
+        sponsorDetailFixture({ metrics: openPooledFixture() }),
+      ),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
   it('says when no active position has a NAV yet', async () => {

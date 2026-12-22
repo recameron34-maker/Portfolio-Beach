@@ -36,6 +36,7 @@ import {
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { irrFlagHint } from '../../lib/labels.js';
 import { dueLabel, humanizeState, noticeTone } from '../../lib/states.js';
 import { isSettled } from '../capital/notices.js';
 import { changeBadge } from './report-ui.js';
@@ -68,7 +69,7 @@ function SummaryTiles({ report }: { report: ShownReport }): ReactNode {
       <StatTile
         label="Gross IRR"
         value={irrDisplay(s)}
-        hint={s.irrFlag === null ? 'Pooled cash flows' : `Flag: ${s.irrFlag.replace(/_/g, ' ')}`}
+        hint={irrFlagHint(s.irrFlag) ?? 'Pooled cash flows'}
       />
     </div>
   );

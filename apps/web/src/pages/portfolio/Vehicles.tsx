@@ -14,6 +14,7 @@ import { vehicleQuery, vehiclesQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { pictureFor } from '../../components/marks/fund-picture.js';
 import { FundStamp } from '../../components/marks/Stamp.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -526,6 +527,7 @@ export function VehicleDetailPage(): ReactNode {
         }
       />
       {pooled ? <VehicleTiles vehicle={v} /> : null}
+      {pooled ? <CoverageNote metrics={v.metrics} /> : null}
       {pooled ? (
         <NavTrendCard
           points={v.navSeries}

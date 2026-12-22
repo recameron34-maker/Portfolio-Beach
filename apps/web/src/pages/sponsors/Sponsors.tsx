@@ -8,6 +8,7 @@ import type { SponsorDetail, SponsorSummary } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { sponsorQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -210,26 +211,29 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
     );
   }
   return (
-    <div ref={balanceTiles} className="pb-tiles pb-sponsors-tiles" data-testid="sponsor-tiles">
-      <StatTile
-        label="Positions"
-        value={String(m.count)}
-        hint={`${sponsor.activeInvestments} active`}
-      />
-      <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
-      <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
-      <StatTile
-        label="Gross MOIC"
-        value={formatMoic(m.grossMoic)}
-        hint="(Distributions + NAV) / invested"
-      />
-      <StatTile
-        label="Gross IRR"
-        value={irrDisplay(m)}
-        hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
-      />
-      <CommittedTile sponsor={sponsor} />
-    </div>
+    <>
+      <div ref={balanceTiles} className="pb-tiles pb-sponsors-tiles" data-testid="sponsor-tiles">
+        <StatTile
+          label="Positions"
+          value={String(m.count)}
+          hint={`${sponsor.activeInvestments} active`}
+        />
+        <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
+        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
+        <StatTile
+          label="Gross MOIC"
+          value={formatMoic(m.grossMoic)}
+          hint="(Distributions + NAV) / invested"
+        />
+        <StatTile
+          label="Gross IRR"
+          value={irrDisplay(m)}
+          hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
+        />
+        <CommittedTile sponsor={sponsor} />
+      </div>
+      <CoverageNote metrics={m} />
+    </>
   );
 }
 

@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { InvestmentDetail, SponsorDetail } from '@pb/contracts';
 import { sponsorQuery } from '../../app/queries.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -68,6 +69,7 @@ function MetricsCard({ sponsor: s }: { sponsor: SponsorDetail }): ReactNode {
           hint="(Distributions + NAV) / invested"
         />
       </div>
+      <CoverageNote metrics={m} irr={false} />
     </Card>
   );
 }

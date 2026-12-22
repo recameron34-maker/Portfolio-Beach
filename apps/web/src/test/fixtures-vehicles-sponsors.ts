@@ -76,6 +76,7 @@ export const NOT_CALCULABLE: PooledMetrics = {
   grossMoic: null,
   grossIrr: null,
   irrFlag: 'insufficient_flows',
+  coverage: null,
 };
 
 export function fundCommitmentFixture(
@@ -105,6 +106,8 @@ export function fundCommitmentFixture(
     navDate: null,
     reported: null,
     markReason: 'no_position',
+    payments: 'dated',
+    stated: null,
     ...overrides,
   };
 }

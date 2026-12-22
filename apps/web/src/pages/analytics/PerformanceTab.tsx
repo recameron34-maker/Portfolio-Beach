@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { AnalyticsSummary } from '@pb/contracts';
 import { analyticsQuery } from '../../app/queries.js';
 import { HorizontalBars, LineChart, SharedScale } from '../../components/charts/index.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -218,6 +219,7 @@ export function PerformanceAnalyticsTab(): ReactNode {
           hint={irrFlagHint(t.irrFlag) ?? POOLED_IRR_BASIS}
         />
       </div>
+      <CoverageNote metrics={t} />
       <NavTrendCard points={summary.navSeries} testId="performance-nav-series" />
       <CashFlowsCard summary={summary} />
       <TopPositionsCard summary={summary} />

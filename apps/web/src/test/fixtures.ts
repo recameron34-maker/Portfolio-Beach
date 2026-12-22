@@ -7,6 +7,7 @@ import type {
   InvestmentPage,
   InvestmentPerformance,
   InvestmentSummary,
+  PoolCoverage,
   PooledMetrics,
   Principal,
   ReportedValue,
@@ -51,8 +52,51 @@ export function pooledFixture(overrides: Partial<PooledMetrics> = {}): PooledMet
     grossMoic: '1.2866906248',
     grossIrr: '0.0530216124',
     irrFlag: null,
+    coverage: null,
     ...overrides,
   };
+}
+
+/** A set in which one position has payments missing; the one other position adds up. */
+export function coverageFixture(overrides: Partial<PoolCoverage> = {}): PoolCoverage {
+  return {
+    withoutValue: 0,
+    withoutPayments: 1,
+    withoutDistributions: 0,
+    withoutDates: 0,
+    multiplesOver: {
+      count: 1,
+      invested: '10000000',
+      distributions: '2000000',
+      nav: '13000000',
+      dpi: '0.2',
+      rvpi: '1.3',
+      tvpi: '1.5',
+      grossMoic: '1.5',
+    },
+    irrOver: { count: 1, grossIrr: '0.121', irrFlag: null },
+    ...overrides,
+  };
+}
+
+/** What the line under the figures of that set says. */
+export const COVERAGE_LINE =
+  '1 of 2 positions has payments missing from the record. The other one: $10.0M invested, $2.0M distributed, NAV of $13.0M, gross MOIC of 1.50x and gross IRR of 12.1%.';
+
+/** The pooled figures of that set: its own multiples and IRR are not calculable. */
+export function openPooledFixture(overrides: Partial<PooledMetrics> = {}): PooledMetrics {
+  return pooledFixture({
+    invested: null,
+    distributions: null,
+    dpi: null,
+    rvpi: null,
+    tvpi: null,
+    grossMoic: null,
+    grossIrr: null,
+    irrFlag: 'payments_missing',
+    coverage: coverageFixture(),
+    ...overrides,
+  });
 }
 
 /**
@@ -95,6 +139,8 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
     holdingPeriodYears: '6.6273972603',
     invested: '6900000.00',
     distributions: '2200000.00',
+    payments: 'dated',
+    stated: null,
     nav: '27400000.00',
     navDate: AS_OF,
     grossMoic: '4.2898550725',

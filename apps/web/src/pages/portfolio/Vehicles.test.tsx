@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { vehicleDetail, vehicleList } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { AS_OF, ID } from '../../test/fixtures.js';
+import { AS_OF, COVERAGE_LINE, ID, openPooledFixture } from '../../test/fixtures.js';
 import {
   primaryProgramFixture,
   vehicleDetailFixture,
@@ -369,6 +369,21 @@ describe('vehicle detail', () => {
     expect(screen.getByTestId('client-commitments-empty')).toHaveTextContent(
       'No client commitments',
     );
+  });
+
+  it('says which positions leave the figures open, and what the others come to', async () => {
+    params.id = VS_ID.vehicleCv;
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok(vehicleDetailFixture({ metrics: openPooledFixture() })),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+    expect(
+      screen
+        .getByTestId('vehicle-tiles')
+        .compareDocumentPosition(screen.getByTestId('coverage-note')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('says not found or not visible for a 404 and for a 403', async () => {

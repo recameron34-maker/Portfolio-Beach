@@ -4,11 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import {
   analyticsFixture,
+  COVERAGE_LINE,
   CREDIT_BUCKET,
   CV_BUCKET,
   ID,
   investmentFixture,
   investmentPageFixture,
+  openPooledFixture,
   performanceFixture,
 } from '../../test/fixtures.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -232,6 +234,13 @@ describe('analytics tabs', () => {
     expect(screen.getByRole('img', { name: 'Ashby Renewables Group: $79.1M' })).toBeInTheDocument();
   });
 
+  it('performance: says which positions leave the figures open, and what the others come to', async () => {
+    mockApi({ [ANALYTICS]: ok(analyticsFixture({ totals: openPooledFixture() })) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    await screen.findByTestId('performance-tiles');
+    expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+  });
+
   it('performance: on a phone the largest positions hold the company, with its number under it', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 760px)',
@@ -340,6 +349,16 @@ describe('analytics tabs', () => {
       within(card).getByText('This direct loan has no facility terms on record.'),
     ).toBeInTheDocument();
     expect(card).not.toHaveTextContent(/private credit/i);
+  });
+
+  it('realizations: says which positions leave the figures open, and what the others come to', async () => {
+    mockApi({
+      [ANALYTICS]: ok(analyticsFixture({ realized: openPooledFixture() })),
+      [REALIZED]: ok(investmentPageFixture([])),
+    });
+    renderWithQuery(<RealizationsTab />);
+    await screen.findByTestId('realizations-tiles');
+    expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
   it('realizations: realized tiles and the table with holding period and NM', async () => {

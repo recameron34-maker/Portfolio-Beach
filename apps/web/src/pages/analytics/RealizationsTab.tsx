@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { InvestmentPage, PooledMetrics } from '@pb/contracts';
 import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -27,18 +28,21 @@ import { balanceTiles } from '../../lib/tiles.js';
 
 function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: number }): ReactNode {
   return (
-    <div ref={balanceTiles} className="pb-tiles" data-testid="realizations-tiles">
-      <StatTile label="Realized positions" value={String(count)} />
-      <StatTile label="Invested" value={formatMoneyM(realized.invested)} />
-      <StatTile label="Distributions" value={formatMoneyM(realized.distributions)} />
-      <StatTile label="DPI" value={formatMoic(realized.dpi)} hint="Distributions / invested" />
-      <StatTile label="Gross MOIC" value={formatMoic(realized.grossMoic)} />
-      <StatTile
-        label="Gross IRR"
-        value={irrDisplay(realized)}
-        hint={irrFlagHint(realized.irrFlag) ?? 'Pooled cash flows, XIRR'}
-      />
-    </div>
+    <>
+      <div ref={balanceTiles} className="pb-tiles" data-testid="realizations-tiles">
+        <StatTile label="Realized positions" value={String(count)} />
+        <StatTile label="Invested" value={formatMoneyM(realized.invested)} />
+        <StatTile label="Distributions" value={formatMoneyM(realized.distributions)} />
+        <StatTile label="DPI" value={formatMoic(realized.dpi)} hint="Distributions / invested" />
+        <StatTile label="Gross MOIC" value={formatMoic(realized.grossMoic)} />
+        <StatTile
+          label="Gross IRR"
+          value={irrDisplay(realized)}
+          hint={irrFlagHint(realized.irrFlag) ?? 'Pooled cash flows, XIRR'}
+        />
+      </div>
+      <CoverageNote metrics={realized} />
+    </>
   );
 }
 

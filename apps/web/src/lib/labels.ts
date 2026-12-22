@@ -23,7 +23,7 @@ export function isFundPosition(position: { dealType: string }): boolean {
 /** Why a commitment row shows no value, as the title of its placeholder. */
 const NO_MARK_TITLES: Record<CommitmentMarkReason, string> = {
   no_position: 'This commitment has no position yet.',
-  client_directed: 'No mark is kept for a client-directed commitment yet.',
+  client_directed: 'No statement of this client-directed commitment gives a value yet.',
   no_locked_mark: 'No Locked mark yet.',
 };
 
@@ -71,6 +71,8 @@ const IRR_FLAG_REASONS: Record<string, string> = {
   insufficient_flows: 'too few cash flows',
   no_convergence: 'the calculation did not converge',
   no_valuation: 'a position still held has no Locked valuation',
+  payments_missing: 'payments are missing from the record',
+  undated_flows: 'what was paid in is known only as a total, without dates',
 };
 
 export function irrFlagHint(flag: string | null): string | undefined {

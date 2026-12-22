@@ -470,6 +470,8 @@ export function investmentFixture(
     isActive: true,
     invested: '1000.00',
     distributions: '0.00',
+    payments: 'dated',
+    stated: null,
     nav: '1100.00',
     holdingPeriodYears: '2.2465753425',
     navDate: '2025-03-31',

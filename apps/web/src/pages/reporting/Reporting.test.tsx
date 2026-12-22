@@ -28,6 +28,23 @@ describe('weekly report page', () => {
     expect(() => weeklyReport.parse(weeklyReportFixture())).not.toThrow();
   });
 
+  it('says why the gross IRR is missing in the words of every other page', async () => {
+    const report = weeklyReportFixture();
+    mockApi({
+      '/api/v1/reports/weekly': {
+        body: {
+          ...report,
+          summary: { ...report.summary, grossIrr: null, irrFlag: 'undated_flows' },
+        },
+      },
+    });
+    render(withQueries(<WeeklyReportPage />));
+    const tiles = await screen.findByTestId('weekly-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: what was paid in is known only as a total, without dates',
+    );
+  });
+
   it('lays out the report sections in order from the recorded figures', async () => {
     mockApi({ '/api/v1/reports/weekly': { body: weeklyReportFixture() } });
     render(withQueries(<WeeklyReportPage />));

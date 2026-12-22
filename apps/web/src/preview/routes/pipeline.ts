@@ -528,6 +528,9 @@ function convert(
     holdingPeriodYears: null,
     invested: null,
     distributions: null,
+    // Nothing is paid in yet, which is known: no payment is missing.
+    payments: 'dated',
+    stated: null,
     nav: null,
     navDate: null,
     reported: null,

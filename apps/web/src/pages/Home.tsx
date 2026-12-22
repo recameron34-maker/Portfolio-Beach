@@ -11,6 +11,7 @@ import {
   watchlistQuery,
 } from '../app/queries.js';
 import { HorizontalBars, knownRuns, Sparkline } from '../components/charts/index.js';
+import { CoverageNote } from '../components/CoverageNote.js';
 import { NavTrendCard } from '../components/NavTrendCard.js';
 import { roleWords } from '../components/people.js';
 import { PreviewGuide } from '../components/PreviewGuide.js';
@@ -64,48 +65,55 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
   // Seven cells: one row from about 1100px, four and three below that, two on a phone. Each hint
   // names the figure's basis; how the figure is worked out is under the pointer.
   return (
-    <div ref={balanceTiles} className="pb-tiles pb-home-figures" data-testid="home-tiles">
-      <StatTile label="Active positions" value={String(summary.activeInvestments)} />
-      <StatTile label="Invested capital" value={formatMoneyM(a.invested)} hint="Active positions" />
-      <StatTile
-        label="Current NAV"
-        value={formatMoneyM(a.nav)}
-        hint="Locked marks"
-        title={NAV_BASIS}
-        figure={
-          navPoints.length >= 2 ? (
-            <Sparkline
-              values={navPoints}
-              label={`NAV trend over the last ${navPoints.length} quarters`}
-            />
-          ) : undefined
-        }
-      />
-      <StatTile
-        label="Gross MOIC"
-        value={formatMoic(a.grossMoic)}
-        hint="Pooled"
-        title="(distributions + NAV) / invested"
-      />
-      <StatTile
-        label="DPI"
-        value={formatMoic(a.dpi)}
-        hint="Pooled"
-        title="Distributions / invested"
-      />
-      <StatTile
-        label="TVPI"
-        value={formatMoic(a.tvpi)}
-        hint="Pooled"
-        title="Total value / invested"
-      />
-      <StatTile
-        label="Gross IRR"
-        value={irrDisplay(a)}
-        hint={irrFlagHint(a.irrFlag) ?? 'Pooled, XIRR'}
-        title={POOLED_IRR_BASIS}
-      />
-    </div>
+    <>
+      <div ref={balanceTiles} className="pb-tiles pb-home-figures" data-testid="home-tiles">
+        <StatTile label="Active positions" value={String(summary.activeInvestments)} />
+        <StatTile
+          label="Invested capital"
+          value={formatMoneyM(a.invested)}
+          hint="Active positions"
+        />
+        <StatTile
+          label="Current NAV"
+          value={formatMoneyM(a.nav)}
+          hint="Locked marks"
+          title={NAV_BASIS}
+          figure={
+            navPoints.length >= 2 ? (
+              <Sparkline
+                values={navPoints}
+                label={`NAV trend over the last ${navPoints.length} quarters`}
+              />
+            ) : undefined
+          }
+        />
+        <StatTile
+          label="Gross MOIC"
+          value={formatMoic(a.grossMoic)}
+          hint="Pooled"
+          title="(distributions + NAV) / invested"
+        />
+        <StatTile
+          label="DPI"
+          value={formatMoic(a.dpi)}
+          hint="Pooled"
+          title="Distributions / invested"
+        />
+        <StatTile
+          label="TVPI"
+          value={formatMoic(a.tvpi)}
+          hint="Pooled"
+          title="Total value / invested"
+        />
+        <StatTile
+          label="Gross IRR"
+          value={irrDisplay(a)}
+          hint={irrFlagHint(a.irrFlag) ?? 'Pooled, XIRR'}
+          title={POOLED_IRR_BASIS}
+        />
+      </div>
+      <CoverageNote metrics={a} />
+    </>
   );
 }
 

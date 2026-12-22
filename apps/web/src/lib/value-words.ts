@@ -1,10 +1,12 @@
-import type { InvestmentSummary, ReportedValue } from '@pb/contracts';
-import { formatDate, formatMoneyM, joinList } from './format.js';
+import type { InvestmentSummary, PooledMetrics, ReportedValue } from '@pb/contracts';
+import { formatDate, formatMoic, formatMoneyM, formatPct, joinList, plural } from './format.js';
 
 /*
  * What stands behind a value, in words (docs/08 section 2, "Value on a date"): a page shows the
  * latest Locked valuation with the cash since, so the line under it says which valuation, and what
- * moved. The figures are the API's; nothing is worked out here.
+ * moved. And what stands behind what was paid in and received (docs/08 section 18): every payment
+ * on record, or the totals a schedule or a capital account statement states. The figures are the
+ * API's; nothing is worked out here.
  */
 
 /** Under a value pooled over positions: each one's Locked mark with its own cash since. */
@@ -55,4 +57,95 @@ export function irrBasis(reported: ReportedValue | null): string {
   return reported === null || reported.usedUp
     ? 'Position cash flows, XIRR'
     : `Position cash flows to ${formatDate(reported.countedFrom)}, XIRR`;
+}
+
+/**
+ * The line under what was paid into a position and received from it, where the figures are not
+ * simply its payments: the totals of a schedule or a statement, with the payments recorded since
+ * once the figures say more than it did, or that payments are missing. Null when every payment is
+ * on record. `figures` are the two amounts the page shows.
+ */
+export function paymentsBasis(
+  { payments, stated }: Pick<InvestmentSummary, 'payments' | 'stated'>,
+  figures: readonly [invested: string | null, distributions: string | null],
+): string | null {
+  if (payments === 'missing') return 'Payments missing from the record';
+  if (payments === 'dated' || stated === null) return null;
+  const words = `Stated for ${formatDate(stated.asOf)}`;
+  const moved = differs(figures[0], stated.paidIn) || differs(figures[1], stated.distributions);
+  return moved ? `${words}, with the payments since` : words;
+}
+
+/** Whether two amounts of one position are not the same; one that is not known says nothing. */
+const differs = (shown: string | null, stated: string | null): boolean =>
+  shown !== null && stated !== null && Number(shown) !== Number(stated);
+
+/** "2 of 40 positions have", and for a set of one position "The one position has". */
+const have = (open: number, all: number): string =>
+  all === 1
+    ? 'The one position has'
+    : `${open} of ${plural(all, 'position')} ${open === 1 ? 'has' : 'have'}`;
+
+/** "The other 35", and "the other one" for a single position. */
+const numberOrOne = (n: number): string => (n === 1 ? 'one' : String(n));
+
+/**
+ * What a set of positions leaves open and what the rest of it comes to, one sentence or two each,
+ * for the line under its figures (docs/08 section 18): a figure the whole set does not have shows
+ * the placeholder, and this says which positions keep it from one and what the others come to.
+ * Nothing when every position has all of it, and nothing of the IRR where the page shows none.
+ */
+export function coverageNotes(
+  { count, coverage }: Pick<PooledMetrics, 'count' | 'coverage'>,
+  irr = true,
+): string[] {
+  if (coverage === null) return [];
+  const { multiplesOver, irrOver } = coverage;
+  const rate =
+    !irr || irrOver === null || irrOver.grossIrr === null || irrOver.irrFlag !== null
+      ? null
+      : formatPct(irrOver.grossIrr);
+  const notes: string[] = [];
+  const open = [
+    { n: coverage.withoutValue, what: 'no Locked valuation' },
+    { n: coverage.withoutPayments, what: 'payments missing from the record' },
+    { n: coverage.withoutDistributions, what: 'no figure for what was received' },
+  ].filter((o) => o.n > 0);
+  if (open.length > 0) {
+    const missing = joinList(
+      open.map((o, i) =>
+        i === 0
+          ? `${have(o.n, count)} ${o.what}`
+          : `${o.n} ${o.n === 1 ? 'has' : 'have'} ${o.what}`,
+      ),
+    );
+    const rest =
+      multiplesOver === null
+        ? ''
+        : ` The other ${numberOrOne(multiplesOver.count)}: ${joinList([
+            `${formatMoneyM(multiplesOver.invested)} invested`,
+            `${formatMoneyM(multiplesOver.distributions)} distributed`,
+            `NAV of ${formatMoneyM(multiplesOver.nav)}`,
+            `gross MOIC of ${formatMoic(multiplesOver.grossMoic)}`,
+            ...(rate !== null && irrOver?.count === multiplesOver.count
+              ? [`gross IRR of ${rate}`]
+              : []),
+          ])}.`;
+    notes.push(`${missing}.${rest}`);
+  }
+  if (!irr) return notes;
+  if (coverage.withoutDates === count)
+    notes.push(
+      'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows would give one.',
+    );
+  else if (coverage.withoutDates > 0) {
+    const over =
+      rate === null || irrOver === null
+        ? ''
+        : ` Over the ${numberOrOne(irrOver.count)} with ${coverage.withoutValue === 0 ? '' : 'a value and '}dated payments it is ${rate}.`;
+    notes.push(
+      `${have(coverage.withoutDates, count)} what was paid in only as a total, without dates, so no gross IRR covers them all.${over}`,
+    );
+  }
+  return notes;
 }

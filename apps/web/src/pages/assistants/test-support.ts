@@ -37,6 +37,7 @@ export const pooled = (over: Partial<PooledMetrics> = {}): PooledMetrics => ({
   grossMoic: '1.5',
   grossIrr: '0.142',
   irrFlag: null,
+  coverage: null,
   ...over,
 });
 

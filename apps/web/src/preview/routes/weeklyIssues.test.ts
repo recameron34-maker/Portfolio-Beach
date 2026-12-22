@@ -229,6 +229,8 @@ const commitmentsWithAccount: CommitmentList = {
       nav: null,
       navDate: null,
       reported: null,
+      payments: 'dated',
+      stated: null,
       markReason: null,
     },
   ],

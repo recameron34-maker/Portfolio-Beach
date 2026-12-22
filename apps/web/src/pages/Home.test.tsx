@@ -5,9 +5,11 @@ import type { MockRoutes } from '../test/api-mock.js';
 import {
   analyticsFixture,
   capitalNoticePageFixture,
+  COVERAGE_LINE,
   dataHealthFixture,
   ID,
   noticeFixture,
+  openPooledFixture,
   pooledFixture,
   principalFixture,
   watchlistFixture,
@@ -243,6 +245,19 @@ describe('home dashboard', () => {
     expect(irr).toHaveTextContent(
       'Not meaningful: the cash flows cover less than the minimum period',
     );
+  });
+
+  it('says which positions leave the figures open, and what the others come to', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok(analyticsFixture({ active: openPooledFixture() })),
+    });
+    renderWithQuery(<HomePage />);
+    const tiles = await screen.findByTestId('home-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: payments are missing from the record',
+    );
+    expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
   it('keeps the rest of the dashboard when analytics is not visible to the role', async () => {
