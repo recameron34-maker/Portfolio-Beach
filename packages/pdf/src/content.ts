@@ -3,11 +3,16 @@
  * stack (q, Q, cm), the text object (BT, ET), the text state (Tf, Tc, Tw, Tz, TL, Ts), text
  * positioning (Td, TD, Tm, T*) and text showing (Tj, TJ, ', "). Every string shown becomes one
  * run positioned by the text rendering matrix (font size and rise, then the text matrix, then
- * the current transformation matrix), so x and y are page coordinates with y up. Form XObjects
+ * the current transformation matrix), so x and y are page coordinates with y up; text that is
+ * turned or not drawn (Tr) says so. Form XObjects
  * are entered with their /Matrix and resources; images, paths, color, clipping, shading and
  * every other operator are skipped (their operands dropped). Inline images are skipped by their
- * `ID ... EI` extent. Operators are counted against the read limit across the whole document.
+ * `ID ... EI` extent. A marked span that states its text (BDC with /ActualText, section 14.9.4)
+ * is one run of that text: a browser prints figures of one width, ligatures and the like as
+ * glyphs that map to no character of their own, and says there what they stand for. Operators
+ * are counted against the read limit across the whole document.
  */
+import { textString } from './bytes.js';
 import { PdfError } from './errors.js';
 import { loadFont, undecodableFont, type LoadedFont } from './fonts.js';
 import {
@@ -50,6 +55,26 @@ export function apply(m: Matrix, x: number, y: number): { x: number; y: number }
   return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
 }
 
+/** Turns clockwise, so that text turned so many degrees the other way reads left to right. */
+export function turnedBack(degrees: number): Matrix {
+  const angle = (degrees * Math.PI) / 180;
+  // A quarter exactly, so that the pieces of a line keep one height.
+  const exact = (value: number): number => (degrees % 90 === 0 ? Math.round(value) : value);
+  const [cos, sin] = [exact(Math.cos(angle)), exact(Math.sin(angle))];
+  return [cos, -sin, sin, cos, 0, 0];
+}
+
+/** A baseline this many degrees from a quarter is a page that lay askew, and counts as the quarter. */
+const ASKEW = 10;
+
+/** How far a matrix turns what is drawn with it, in degrees counter-clockwise, below 360. */
+function turnOf([a, b]: Matrix): number {
+  const degrees = (Math.atan2(b, a) * 180) / Math.PI;
+  const quarter = Math.round(degrees / 90) * 90;
+  const turn = Math.abs(degrees - quarter) <= ASKEW ? quarter : Math.round(degrees);
+  return (turn + 360) % 360;
+}
+
 export interface TextRun {
   /** The start of the baseline, in page units (y up). */
   x: number;
@@ -63,6 +88,16 @@ export interface TextRun {
   text: string;
   /** Present when the font could not decode the run; `text` is then empty, never a guess. */
   undecodable?: true;
+  /**
+   * How far the baseline is turned from left to right, in degrees counter-clockwise: 90 reads up
+   * the page. Absent for text that is not turned, give or take a page that lay askew.
+   */
+  turn?: number;
+  /**
+   * Present for text that is not drawn (rendering mode 3): the words a machine recognized in a
+   * picture, laid under it so that they can be searched and copied.
+   */
+  hidden?: true;
 }
 
 /** The budget one document's content streams share. */
@@ -80,6 +115,14 @@ interface GraphicsState {
   horizontalScale: number;
   leading: number;
   rise: number;
+  /** The text rendering mode (Tr): filled, outlined, or not drawn at all. */
+  rendering: number;
+}
+
+/** Marked content on the way in: the text it states for its glyphs, and where its runs begin. */
+interface MarkedSpan {
+  text: string | null;
+  from: number;
 }
 
 interface Context {
@@ -120,6 +163,7 @@ async function fontFor(
 class Interpreter {
   private state: GraphicsState;
   private readonly stack: GraphicsState[] = [];
+  private readonly spans: MarkedSpan[] = [];
   private textMatrix: Matrix = IDENTITY;
   private lineMatrix: Matrix = IDENTITY;
 
@@ -141,6 +185,7 @@ class Interpreter {
           horizontalScale: 1,
           leading: 0,
           rise: 0,
+          rendering: 0,
         };
   }
 
@@ -239,6 +284,9 @@ class Interpreter {
       case 'Ts':
         this.state.rise = n(0);
         break;
+      case 'Tr':
+        this.state.rendering = n(0);
+        break;
       case 'Tj': {
         const text = args[args.length - 1];
         if (isString(text)) this.show(text.bytes);
@@ -272,6 +320,17 @@ class Interpreter {
         if (isName(name)) await this.drawXObject(name.name);
         break;
       }
+      case 'BMC':
+        this.spans.push({ text: null, from: this.context.runs.length });
+        break;
+      case 'BDC': {
+        const text = await this.statedText(args[1]);
+        this.spans.push({ text, from: this.context.runs.length });
+        break;
+      }
+      case 'EMC':
+        this.closeSpan();
+        break;
       default:
         break;
     }
@@ -317,6 +376,64 @@ class Interpreter {
       text: undecodable ? '' : text,
     };
     if (undecodable) run.undecodable = true;
+    const turn = turnOf(start);
+    if (turn !== 0) run.turn = turn;
+    if (state.rendering === NOT_DRAWN) run.hidden = true;
+    this.context.runs.push(run);
+  }
+
+  /** The text a span states for its glyphs, from its own properties or those named in the resources. */
+  private async statedText(properties: PdfObject | undefined): Promise<string | null> {
+    const { file } = this.context;
+    let dict = properties ?? null;
+    if (isName(dict)) {
+      const named = await file.get(this.resources, 'Properties');
+      dict = isDict(named) ? await file.get(named, dict.name) : null;
+    }
+    const stated = isDict(dict) ? await file.get(dict, 'ActualText') : null;
+    if (!isString(stated)) return null;
+    try {
+      return textString(stated.bytes, 'The text of a span').replace(/\s+/g, ' ');
+    } catch (error) {
+      if (error instanceof PdfError) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Puts the text a span states in the place of its glyphs: one run from the first of them to the
+   * last on its line, or none when they stand for nothing (a hyphen where a word is broken). A
+   * number is not taken on its word against glyphs that show another: that run is undecodable.
+   */
+  private closeSpan(): void {
+    const span = this.spans.pop();
+    if (span === undefined || span.text === null) return;
+    const { text, from } = span;
+    const glyphs = this.context.runs.splice(from);
+    const [first] = glyphs;
+    if (first === undefined || text === '') return;
+    // Along the line they stand on, whichever way it runs.
+    const back = turnedBack(first.turn ?? 0);
+    const placed = glyphs.map((glyph) => ({ glyph, ...apply(back, glyph.x, glyph.y) }));
+    const line = placed
+      .filter(({ y }) => Math.abs(y - (placed[0]?.y ?? y)) <= first.size / 100)
+      .toSorted((a, b) => a.x - b.x);
+    const start = line[0] ?? { glyph: first, x: first.x };
+    const { size, font, turn, hidden } = first;
+    const run: TextRun = {
+      x: start.glyph.x,
+      y: start.glyph.y,
+      width: Math.max(...line.map(({ glyph, x }) => x + glyph.width)) - start.x,
+      size,
+      font,
+      text,
+      ...(turn === undefined ? {} : { turn }),
+      ...(hidden === undefined ? {} : { hidden }),
+    };
+    const shown = digitsOf(glyphs.map((each) => each.text).join(''));
+    const stated = digitsOf(text);
+    if (shown !== '' && stated !== '' && shown !== stated)
+      Object.assign(run, { text: '', undecodable: true });
     this.context.runs.push(run);
   }
 
@@ -368,6 +485,10 @@ class Interpreter {
     }
   }
 }
+
+const digitsOf = (text: string): string => text.replace(/\D/g, '');
+/** The text rendering mode that neither fills nor outlines (section 9.3.6). */
+const NOT_DRAWN = 3;
 
 /** Skips the binary data of an inline image: after `ID` and one white-space byte, up to `EI`. */
 function skipInlineImage(parser: Parser): void {
