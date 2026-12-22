@@ -7,7 +7,7 @@ import { readDays } from './days.js';
 import { doubt, draftOf, note } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
-import { answerParts, checkParts, keysBeside, partsIn, sumOfParts } from './notice-parts.js';
+import { answerParts, checkParts, keysBeside, makes, partsIn, sumOfParts } from './notice-parts.js';
 import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
 import { listed, shownFor } from './say.js';
@@ -126,7 +126,12 @@ function readAmount(
     against === null ? { gross: able, net: [] } : halves(able, stated, against.value, payment);
   // "Distribution of proceeds from Trial Cedar Holdings" is the amount where no line sums it up.
   const lines = payment ? stated.filter((one) => of('distributions')(one) && isCurrent(one)) : [];
-  const gross = own.length > 0 ? own : lines;
+  // So is "Gross distribution", where its parts come to it: nothing is taken off then.
+  const steps = stated.filter(
+    (one) => of('gross')(one) && isCurrent(one) && one.owner !== 'whole' && against === null,
+  );
+  const proven = steps.filter(({ fact }) => makes(partsIn(stated, fact, payment), fact));
+  const gross = [own, lines, proven].find((some) => some.length > 0) ?? [];
   if (against !== null) saySetOff(gross, net, against, draft, payment);
   if (gross.length === 0 && net.length > 0) return null;
   // After tax and other money kept back, what is paid is the net amount.
@@ -134,6 +139,12 @@ function readAmount(
   const candidates = withoutSteps(ranked(gross, stated, (one) => (kept && !saysNet(one) ? 1 : 0)));
   const best = bestRank(candidates);
   const answer = choose(candidates);
+  const [step] = steps;
+  if (answer === null && step !== undefined)
+    draft.figures.amount = gap(
+      `The paper gives an amount before what is taken off, and not what is ${payment ? 'paid' : 'due'} in the end.`,
+      step.fact.found,
+    );
   if (answer === null) return null;
   if (best >= WHOLE) {
     draft.figures.amount = gap(OF_THE_WHOLE, answer.fact.found);

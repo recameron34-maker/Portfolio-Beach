@@ -314,6 +314,11 @@ describe('readLabel on a notice', () => {
     ['Fund operating costs', 'partnership_expenses'],
     ['Unfunded capital commitment post capital call', 'unfunded, after call'],
     ['Percentage of commitment called', 'nothing known'],
+    ['Total to be wired', 'amount, total'],
+    ['Total requested', 'amount, total'],
+    ['Total due by July 15, 2026', 'amount, total, 2026-07-15'],
+    ['Amount payable on or before July 15, 2026', 'amount, 2026-07-15'],
+    ['Net due from investor', 'amount'],
   ])('knows "%s" on a call', (text, expected) => {
     expect(said(text, CALL_WORDS)).toBe(expected);
   });

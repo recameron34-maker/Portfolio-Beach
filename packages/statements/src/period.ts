@@ -214,16 +214,22 @@ function titleLines(paper: Paper, lines: readonly ReadLine[], manner: Manner): n
   // A title with a long name in it is as long as a line of running text.
   const titles = new Set(titlesOf(paper).map(({ at }) => at));
   return lines.flatMap((line, index) => {
-    const dates = line.pieces.filter(({ text }) => datesIn(text, manner.order).length > 0);
+    const dates = line.pieces.flatMap(({ text }) => {
+      const found = datesIn(text, manner.order);
+      return found.length === 0 ? [] : [{ found, bare: withoutDates(text, found).trim() === '' }];
+    });
     const plain = !line.prose || titles.has(line.at);
     const title = index < TITLE_LINES && line.line.page === page && plain;
-    return title && dates.length < 2 ? [index] : [];
+    // "Q2 2026 | June 30, 2026" is one time said in two ways.
+    const [one, two] = dates.map(({ found, bare }) => (bare ? found[0] : undefined));
+    const twice = dates.length === 2 && one?.iso === two?.iso && one?.exact !== two?.exact;
+    return title && (dates.length < 2 || twice) ? [index] : [];
   });
 }
 
 /** Words that lead to the day a paper is for. */
 const LEADS =
-  /\b(?:as (?:of|at)|ended|ending|for the (?:period|quarter|month|year)(?: from)?|through)[\s:]*$/i;
+  /\b(?:as (?:of|at)|close of business(?: on)?|ended|ending|q\/?e|(?:year|quarter)[ -]to[ -]date|[yq]td|for the (?:period|quarter|month|year)(?: from)?|through)[\s:]*$/i;
 /** The words a title is made of beside its date. */
 const TITLES =
   /\b(?:statements?|reports?|reporting|summary|review|update|letter|financials?|quarterly|valuation|nav)\b/i;
@@ -250,12 +256,12 @@ function inTitle(
     const text = lead === null ? piece.text : `${lead.text} ${piece.text}`;
     const period = periodIn(text, manner.order);
     if (period === null || ELSEWHERE.test(text)) return [];
-    const rest = withoutDates(text, datesIn(text, manner.order)).trim();
-    const before = text.slice(0, period.to);
+    const without = (words: string): string =>
+      withoutDates(words, placesOf(datesIn(words, manner.order), period));
     // "30-Sep-24" in a row of figures is the day of an investment, and no title.
-    const alone = !line.figures && saysNoDay(rest);
+    const alone = !line.figures && saysNoDay(without(text).trim(), period.first !== null);
     const lone = alone && (!period.exact || endsMonth(period.end));
-    const asked = LEADS.test(withoutDates(before, datesIn(before, manner.order)));
+    const asked = LEADS.test(without(text.slice(0, period.to)));
     if (!lone && !asked && !(TITLES.test(text) && (!period.exact || endsMonth(period.end))))
       return [];
     const words = [
@@ -276,14 +282,19 @@ function inTitle(
 const ASIDE = new Set(
   plainWords(
     'all amounts figures values shown stated expressed presented reported except unless otherwise noted ' +
-      'unaudited audited reviewed preliminary provisional estimated estimate final draft confidential',
+      'unaudited audited reviewed preliminary provisional estimated estimate final draft confidential ' +
+      'monday tuesday wednesday thursday friday saturday sunday',
   ),
 );
+/** What leads to a first day and a last one: "Period from April 1, 2026 to June 30, 2026". */
+const FROM_TO = new Set(
+  plainWords('from between period quarter statement reporting covering activity'),
+);
 /** Whether the words beside a day are such, or the unit of the figures: "June 30, 2026 ($ in thousands)". */
-function saysNoDay(rest: string): boolean {
+function saysNoDay(rest: string, isStretch: boolean): boolean {
   const note = moneyNote(rest);
   const words = note === null ? rest : `${rest.slice(0, note.from)} ${rest.slice(note.end)}`;
-  return plainWords(words).every((word) => ASIDE.has(word));
+  return plainWords(words).every((word) => ASIDE.has(word) || (isStretch && FROM_TO.has(word)));
 }
 
 /** Words on the line above that lead to a date alone on its own line. */

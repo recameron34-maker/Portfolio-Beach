@@ -128,6 +128,14 @@ describe('what a letter says in sentences', () => {
     expect(due).toEqual(['2026-08-04 "Funds will be wired on or about Tuesday, August 4, 2026"']);
   });
 
+  it('knows a day that is only expected', async () => {
+    const { due } = await letter(
+      true,
+      'We expect to pay the distribution on or around July 15, 2026.',
+    );
+    expect(due.map((one) => one.slice(0, 10))).toEqual(['2026-07-15']);
+  });
+
   it('takes no other day for the day money is due', async () => {
     const { due } = await letter(
       false,

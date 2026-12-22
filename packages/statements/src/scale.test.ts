@@ -48,6 +48,22 @@ describe('moneyNote', () => {
     ['stated in Canadian dollars', 'CAD, no scale'],
     ['As of 30 June 2026, EUR in millions', 'EUR, millions'],
     ['Quarter ended June 30, 2026 | USD thousands', 'USD, thousands'],
+    ['Units: Thousands', 'no currency, thousands'],
+    ['Unit: USD thousands', 'USD, thousands'],
+    ['Currency: US Dollar | Units: Thousands', 'USD, thousands'],
+    ['Scale: millions', 'no currency, millions'],
+    ['Rounded to the nearest thousand', 'no currency, thousands'],
+    ['Reported in USD (000s)', 'USD, thousands'],
+    ['(All dollar amounts in thousands)', '$, thousands'],
+    ['Dollar amounts in millions, except per unit data', '$, millions'],
+    ['(USD thousands, except percentages)', 'USD, thousands'],
+    ['TEUR', 'EUR, thousands'],
+    ['in kUSD', 'USD, thousands'],
+    ['Net debt (MEUR)', 'EUR, millions'],
+    ['T€', 'EUR, thousands'],
+    ['CCY: USD', 'USD, no scale'],
+    ['Curr. EUR', 'EUR, no scale'],
+    ['Amounts shown in whole dollars', '$, no scale'],
   ])('reads %s', (text, expected) => {
     expect(said(text)).toBe(expected);
   });
@@ -63,6 +79,11 @@ describe('moneyNote', () => {
     '000 12',
     'a commitment of 25,000,000',
     'The dollar was weaker in the quarter',
+    'one of several thousand units',
+    'Class A units: 12 million',
+    'Units outstanding',
+    'MAPLE',
+    'Total units: 1,234',
     '',
   ])('takes "%s" for no statement of how amounts are given', (text) => {
     expect(moneyNote(text)).toBeNull();

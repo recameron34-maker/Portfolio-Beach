@@ -349,7 +349,7 @@ const isWord = (char: string | undefined): boolean => char !== undefined && /[\w
 const DUE =
   /\b(?:due|payable|paid|pay|payment|received?|funded|fund|wired?|remit(?:ted)?|contributed?|contribution|distribut(?:e|ed|ion)|credited|settle[sd]?|made|call(?:ed|ing)?)\b/;
 const LEADS_TO_DAY =
-  /(?:\b(?:on|by|before|than|about|until|is|be|of)|[:,)]|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,?|\b(?:time|noon|a\.?m\.?|p\.?m\.?),?) ?(?:on |the )?$/;
+  /(?:\b(?:on|by|before|than|about|around|until|is|be|of)|[:,)]|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,?|\b(?:time|noon|a\.?m\.?|p\.?m\.?),?) ?(?:on |the )?$/;
 const NOT_DUE =
   /\b(?:dated|agreement|as of|as at|ended|ending|closing (?:date|of)|since|inception|notice (?:is )?dated)\b/;
 
