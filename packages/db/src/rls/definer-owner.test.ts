@@ -19,9 +19,10 @@ import type { ActorName } from './matrix.js';
  * bypasses row-level security, so the matrix alone cannot tell whether walls hold for the owner a
  * deployment has (an administrator that is neither SUPERUSER nor BYPASSRLS). This file makes such a
  * role the owner of the wall tables and of the function, then reruns the whole read matrix
- * (migration 0009, SEC-5.3). pb.client_position_counts reads core.investment and
- * core.lp_commitment the same way (migrations 0035 and 0044): the same role owns them and the
- * function, and its answer must still take in the walled positions.
+ * (migration 0009, SEC-5.3). pb.sees_all_walled reads the wall tables the same way: a read rule asks
+ * it once before it asks about a record by itself (migration 0068). pb.client_position_counts reads
+ * core.investment and core.lp_commitment the same way (migrations 0035 and 0044): the same role
+ * owns them and the function, and its answer must still take in the walled positions.
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -35,6 +36,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       alter table core.walled_record owner to pb_migrator;
       alter table core.wall_member owner to pb_migrator;
       alter function pb.can_see_walled(text, uuid) owner to pb_migrator;
+      alter function pb.sees_all_walled(text) owner to pb_migrator;
       alter function pb.user_inside_wall(text, uuid, uuid) owner to pb_migrator;
       alter table core.investment owner to pb_migrator;
       alter table core.lp_commitment owner to pb_migrator;
@@ -60,7 +62,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     }>(
       `select p.proname as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'user_inside_wall', 'client_position_counts')
+       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'sees_all_walled', 'user_inside_wall', 'client_position_counts')
        order by 1`,
     );
     const definer = {
@@ -71,6 +73,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     expect(rows).toEqual([
       { name: 'can_see_walled', ...definer },
       { name: 'client_position_counts', ...definer },
+      { name: 'sees_all_walled', ...definer },
       { name: 'user_inside_wall', ...definer },
     ]);
   });
@@ -146,6 +149,46 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     expect(await asks('deal_team')).toEqual({ open: true, walled: false });
     expect(await asks('wall_member(deal_team)')).toEqual({ open: true, walled: true });
     expect(await asks('service')).toEqual({ open: true, walled: true });
+  });
+
+  it('answers for a whole kind of record at once: yes when no wall of it keeps anything from them (migration 0068)', async () => {
+    /** Whether every walled investment and every walled sponsor is open to them, once the walls were changed. */
+    const asks = async (name: ActorName, change = '') => {
+      await handle.exec(`begin; ${change}`);
+      try {
+        const a = actorByName(name);
+        const [row] = await handle.query<{ investments: boolean; sponsors: boolean }>(
+          `select pb.sees_all_walled('investment') as investments, pb.sees_all_walled('sponsor') as sponsors
+             from (select set_config('app.user_id', '${a.userId ?? ''}', true), set_config('app.roles', '${a.roles.join(',')}', true)) as them`,
+        );
+        return row;
+      } finally {
+        await handle.exec('rollback');
+      }
+    };
+    // The walled investment of the fixture is behind two walls, and nobody is inside the second:
+    // it is open from inside either, as pb.can_see_walled has it.
+    expect(await asks('deal_team')).toEqual({ investments: false, sponsors: false });
+    expect(await asks('wall_member(deal_team)')).toEqual({ investments: true, sponsors: true });
+    expect(await asks('service')).toEqual({ investments: true, sponsors: true });
+    // Inside one wall and outside another: not every investment is open, and every sponsor still is.
+    const another = `insert into core.walled_record (wall_id, entity, entity_id)
+      values ('${ids.wallOther}', 'investment', '${ids.investment1}');`;
+    expect(await asks('wall_member(deal_team)', another)).toEqual({
+      investments: false,
+      sponsors: true,
+    });
+    const none = 'delete from core.walled_record;';
+    expect(await asks('deal_team', none)).toEqual({ investments: true, sponsors: true });
+  });
+
+  it('keeps the grant of what is asked of a whole kind: the role every request runs as, and nobody else', async () => {
+    const rows = await handle.query<{ public_grants: number; app: boolean }>(
+      `select (select count(*)::int from aclexplode(p.proacl) a where a.grantee = 0) as public_grants,
+              has_function_privilege('pb_app', p.oid, 'execute') as app
+         from pg_proc p where p.oid = 'pb.sees_all_walled(text)'::regprocedure`,
+    );
+    expect(rows).toEqual([{ public_grants: 0, app: true }]);
   });
 
   it('answers the wall question about a named person only to someone who can see the record (migration 0014)', async () => {
