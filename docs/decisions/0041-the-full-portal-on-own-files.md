@@ -114,10 +114,43 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 **D20. Documents are added by hand, and chosen by their title.** The hub took documents only from a store that is indexed, and three forms asked a person to type a document's id. Now:
 - A person of the deal team or operations adds a file (PDF, Excel, Word, PowerPoint or CSV) and can say what it is, the position or fund it belongs to and its date. Left unsaid, the type is read from its text; when that is not certain the file waits in the review queue until a person says. The same file is kept once, by its content.
 - Every form that needs a document has one field: it finds a document by its title and can take a new file in on the spot. The search finds every word by how it begins, so "Alder rep" finds "Trial Alder report".
-- **A file added from a page is filed for the position of that page.** A wall reaches a document only through its position (`doc.document.investment_id`); a document of no position is open to everyone who is signed in. A field that knows no position therefore offers no way to add a file, or the paper of a deal behind a wall would be open to all. The private portal has no walls, so there the button is always shown.
+- **A file added from a page is filed for the position of that page.** A wall reaches a document only through what it belongs to (`doc.document.investment_id`, and since D24 `opportunity_id`); a document of neither is open to everyone who is signed in. A field that knows neither therefore offers no way to add a file, or the paper of a deal behind a wall would be open to all. The private portal has no walls, so there the button is always shown.
 - When the same content is already here as a document the person may not open, they are told only that it is kept among documents they cannot open: no name, no position (SEC-5.3).
 
-Set aside: a link from a document to a deal, which would let a deal's own papers follow its wall and move to the position at the close. It needs a column and a policy of its own and follows in a later slice.
+A link from a document to a deal was set aside here and is built by D24.
+
+**D24. A paper is kept, read beside its figures and filed with its deal; and what was said is written down.** Whoever drops thirty files has papers among them that hold no figure: an investment memo, a letter, an agreement, a scan. "Add files" said of each that nothing in it could be read, and it was lost, since D10 keeps only what gave rows. A deal had no place for its papers until it closed (D20 set it aside). The figures of a paper stood on one page and the paper opened on another. And a call or a meeting could be recorded nowhere, because all activity waits for a mailbox that is not connected (D11).
+
+*Any paper on "Add files".* A file that gives no row is answered with what it would be kept as, and a person confirms it.
+- *What it says of itself is filled in*: its type by the rules the hub classifies by, from its name and first page; the deal, the position or the fund whose name stands in it in full, as the person may read them; and its date where its type has one. What the rules are not sure of is asked. "Other" is never proposed, and a closed or passed deal is not proposed but can be chosen. Reading a file writes nothing, as before.
+- *Many at once are one table*, apart from the files with figures: a line for each, one answer for all where it is the same for all, and one button that keeps those that are ready and says how many wait.
+- *A paper of figures that does not say what it is* stays among the files to add, with its question, and can be kept from there. A workbook without a row becomes a document only when somebody asks.
+- *Word and PowerPoint go in wherever a document does* (SEC-10.3). A file is the type of its main part, not of its name. One that holds a macro or may is refused, and so are the older formats, each with what to save it as.
+- *One size limit for every way in*, 20 MB (`documents.maxFileBytes`), said before anything is sent. The feed of the accounting system keeps its own.
+
+*The paper beside its figures.* On the page of a file that came from a PDF, and while its figures are settled before it is taken in, the paper stands on the left at the page of the row or figure in hand (`docs/06`). Each figure carries its own place in the contract (`cells` of a row: the column, the page or cell address, the words). The browser's own viewer cannot mark a word, so the words stand beside the figure. A figure that stands under the heading of its own column says nothing more, since the heading says it already.
+
+*The documents of a deal.* A document belongs to a deal, or to a position or a fund, never to both.
+- *Its wall is the wall of the deal*, before and after the close (SEC-5.3), by a policy of its own that holds beside the others. A reading of it, its values and its name in the audit trail follow it.
+- *The same content is one document for each deal and one for everything else.* With one for all, a person outside the wall who adds the same file would be told that it is here, and a paper of a walled deal would be open or a colleague's would vanish behind the wall.
+- *After the close each position finds the papers of the deal that made it*, by the link the deal keeps to its positions. Nothing is copied, so nothing can drift, and a paper added to the deal later is found as well.
+- *What a deal is judged on is chosen from its own papers first*: the evidence of a task, an item of the checklist, a legal term, and the paper of an IC decision, which now has a field of its own.
+
+*What was read from a document.* Its page shows the rows it gave, each with its figures, its page and whether it waits or is approved, and the paper beside them. A record's panel leads from its source to the document at its page (SEC-9.4). The link is found by the content of the file, so it holds for a document that was kept before its figures were read and for one added by hand after.
+
+*A call, a meeting, a note.* A person writes down the day, who was there, what was said and what comes next, on a sponsor, a contact, a deal or a position.
+- *It is an interaction like the captured ones* (rule 7): one list, one "last contact", with the name of its writer. The words of a person have a column of their own that a captured message cannot fill, so the rule against raw mail stays enforced by the database (SEC-6.4).
+- *It is kept with the sponsor*, and can be about one deal or one position of that sponsor. Then it is read inside both walls. A deal whose sponsor the reader may not open shows no notes and takes none.
+- *Its writer alone puts it right or takes it back.* What it said before stays in the history and is shown under it.
+- *What comes next is a task of a person* (`docs/18` section 27), read by whoever may read the note. It waits on its owner's Home, on the note and among the tasks of the position. Only people who can open what the note is about are offered.
+
+Set aside:
+- Keeping such files without asking, filed by the classifier. A paper in the wrong place behind no wall is worse than a question.
+- A copy of a deal's papers for its position at the close, or moving them there. Two copies drift; a move would open them to whoever may open the position but not the deal, and would lose them from the deal.
+- Several homes for one document. Two walls on one paper need a rule on which wins, and a reader inside one would learn of the other.
+- A viewer of our own that marks the words. It is a large program to carry and to keep safe for a mark that the words beside the figure give already.
+- The text of a mail pasted into a note as a kind of its own. What a person writes is theirs; a kind for mail would invite what rule 4 forbids.
+- A note by hand as a captured item with an opt-in. The opt-in of SEC-13.1 is about reading a mailbox; writing something down is a person's own act.
 
 ## Consequences
 
@@ -125,7 +158,7 @@ Set aside: a link from a document to a deal, which would let a deal's own papers
 - **Security, what does not hold.** The whole book is opened in each person's browser, so the app's roles decide what a person is shown and may do, but they do not keep a determined member of the team from reading the rest. Access is therefore given only to people who may see the whole book, and the page that invites them says so. In the firm's Azure the same rules run on a server and hold fully. This is the main reason the Azure installation stays the destination.
 - **Cost.** None new. The store counts toward the host's storage; the app shows how much is used.
 - **Operations.** A release changes the app for everyone on their next visit. A book is never changed by a release until someone saves; an older version can always be opened.
-- **Migration.** One migration, 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. The book moves to Azure as it is: it is a Postgres database.
+- **Migration.** One migration, 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. D24 adds one, 0064: the documents of a deal, and what a person writes down about a call or a meeting. The book moves to Azure as it is: it is a Postgres database.
 
 ## Words for the owner
 
