@@ -2,7 +2,7 @@ import { foldAccents } from '../linking.js';
 import { currencyNamed, isDollar } from './currencies.js';
 import { FILLER, headingKey, keyOf, wordsOf } from './heading-key.js';
 import type { HeadingFlag } from './heading-words.js';
-import { dateParts, unitNamed } from './values.js';
+import { dateParts, dayOfNoYear, lastTime, unitNamed } from './values.js';
 import type { DateParts, Unit } from './values.js';
 
 /*
@@ -27,6 +27,10 @@ export interface Heading {
   period: string | null;
   /** That is a quarter, a month or a year, and no day. */
   spans?: true;
+  /** That is a year and no part of one. */
+  isYear: boolean;
+  /** The day it names where nothing yet says of which year: "09-30" for "Q3" and "Sept 30". */
+  yearless: string | null;
   flags: ReadonlySet<HeadingFlag>;
   /** Of a heading two rows deep: what it is without the words above it, tried when the whole is not known. */
   or?: readonly string[];
@@ -159,10 +163,26 @@ export function oneDay({ dayFirst, monthFirst, period }: DateParts): string | nu
   return dayFirst === monthFirst ? dayFirst : null;
 }
 
-/** The date or period a heading names, and its words without it. */
-export function periodIn(
-  words: readonly string[],
-): { period: string; spans: boolean; forecast: boolean; rest: string[] } | null {
+/** What some words say of a day, and the words without it. */
+export interface DayNamed {
+  /** The day, or the last one of its period; null when no year goes with it. */
+  period: string | null;
+  /** The day of a year that is not named. */
+  yearless: string | null;
+  /** It is a quarter, a month or a year, and no day. */
+  spans: boolean;
+  /** It is a year and no part of one. */
+  isYear: boolean;
+  /** It is the name of a month and nothing more, which can be a word of a name too. */
+  isMonth: boolean;
+  forecast: boolean;
+  rest: string[];
+}
+
+const ONLY_YEAR = /^(?:fy|cy)? ?'?(?:\d{4}|\d{2})[abefp]?$/i;
+
+/** The date or period with its year among some words. */
+function periodAmong(words: readonly string[]): DayNamed | null {
   // The fullest one counts: "2021 NAV at 30 September 2026" is of 2026.
   const dates = datesAmong(words).sort((a, b) => b.length - a.length);
   for (const { at, length, text, parts, forecast } of dates) {
@@ -171,9 +191,85 @@ export function periodIn(
     const rest = [...words.slice(0, at), ...words.slice(at + length)];
     // "Vintage 2021" is a vintage, not the year 2021.
     if (/^\d{4}$/.test(text) && rest.some((word) => /^vintage$/i.test(word))) continue;
-    return { period, spans: parts.period !== null, forecast, rest };
+    const isYear = ONLY_YEAR.test(text);
+    const spans = parts.period !== null;
+    return { period, yearless: null, spans, isYear, isMonth: false, forecast, rest };
   }
   return null;
+}
+
+/** Names of months that are words of their own too, and say nothing without a day beside them. */
+const ALSO_A_WORD = /^(?:mars|marco|mayo|mei|set|out|ago|gen|mag|dic|ott|lug|giu)$/i;
+/** How a quarter or a half is written, apart from the end of a month. */
+const NAMES_A_PART = /[qh]\W?\d|\d\W?[qh]|quarter|qtr|half/i;
+/** Only a quarter, a half or the end of a month is of figures: "Call 15 Sep" is not. */
+const ENDS_A_MONTH = /-(?:28|29|30|31)$/;
+
+/** The day without its year among some words, and whether it is a quarter or a month and no day. */
+function yearlessAmong(words: readonly string[]): DayNamed | null {
+  for (let length = Math.min(LONGEST_PERIOD, words.length); length > 0; length -= 1)
+    for (let at = 0; at + length <= words.length; at += 1) {
+      const text = words.slice(at, at + length).join(' ');
+      const isMonth = !/\d/.test(text) && !NAMES_A_PART.test(text);
+      // "Set of accounts" and "15 Sep" name no month of figures.
+      const beside = [words[at - 1], words[at + 1]].some((word) => /^\d{1,2}$/.test(word ?? ''));
+      if (isMonth && (length > 1 || beside || ALSO_A_WORD.test(text))) continue;
+      // "Q4E" is what someone expects of the fourth quarter.
+      const marked = /^(.*\d)(a|e|b|f|p)$/i.exec(text);
+      const yearless = dayOfNoYear(marked?.[1] ?? text);
+      if (yearless === null || !ENDS_A_MONTH.test(yearless)) continue;
+      return {
+        period: null,
+        yearless,
+        spans: isMonth || NAMES_A_PART.test(text),
+        isYear: false,
+        isMonth,
+        forecast: marked !== null && !/^a$/i.test(marked[2] ?? ''),
+        rest: [...words.slice(0, at), ...words.slice(at + length)],
+      };
+    }
+  return null;
+}
+
+/** The day some words name, as far as they name it, and the words without it. */
+export function dayIn(words: readonly string[]): DayNamed | null {
+  const dated = periodAmong(words);
+  if (dated !== null && !dated.isYear) return dated;
+  // A year can stand apart from its quarter: "Q3 NAV 2026", "2025A Q3".
+  const part = yearlessAmong(dated?.rest ?? words);
+  const [year, day] = [dated?.period ?? null, part?.yearless ?? null];
+  if (part === null || day === null || year === null) return dated ?? part;
+  return {
+    ...part,
+    period: lastTime(day, year),
+    yearless: null,
+    forecast: part.forecast || dated?.forecast === true,
+  };
+}
+
+/** A text that names a day, or a time that ends on one, and nothing else. */
+export interface OnlyDay {
+  /** Null when it names no year, or could be either of two days. */
+  day: string | null;
+  /** The day without its year; null when it could be either of two. */
+  yearless: string | null;
+  isYear: boolean;
+  /** It is a quarter, a month or a year, and no day. */
+  spans: boolean;
+}
+
+/** The day a text names that says nothing else: "Q2 2026", "As of June 30", "2025". */
+export function onlyDay(text: string): OnlyDay | null {
+  const parts = dateParts(text);
+  if (parts !== null) {
+    const day = oneDay(parts);
+    const spans = parts.period !== null;
+    return { day, yearless: day?.slice(5) ?? null, isYear: ONLY_YEAR.test(text.trim()), spans };
+  }
+  const yearless = dayOfNoYear(text);
+  if (yearless === null || ALSO_A_WORD.test(text.trim())) return null;
+  const spans = !/\d/.test(text) || NAMES_A_PART.test(text);
+  return { day: null, yearless, isYear: false, spans };
 }
 
 /** Whether some words name two currencies. A bare dollar sign is the dollar beside it. */
@@ -227,11 +323,8 @@ export function readHeading(source: string): Heading {
     delete beside.currency;
     flags.add('local');
   }
-  let period: string | null = null;
-  const found = periodIn(left);
-  const spans = found?.spans === true;
+  const found = dayIn(left);
   if (found !== null) {
-    period = found.period;
     left = found.rest;
     if (found.forecast) flags.add('forecast');
   }
@@ -245,7 +338,7 @@ export function readHeading(source: string): Heading {
   let core = rest.trim() === '' ? [] : wordsOf(rest);
   if (flags.size > 0 && core.every((word) => FILLER.has(word))) core = [];
   // "Fair value as of" once its date is taken out.
-  if (period !== null && core.length > 1) core = core.filter((word) => word !== 'asof');
+  if (found !== null && core.length > 1) core = core.filter((word) => word !== 'asof');
   return {
     text,
     key: headingKey(text),
@@ -254,20 +347,20 @@ export function readHeading(source: string): Heading {
     currency: beside.currency ?? null,
     percent: beside.percent === true,
     multiple: beside.multiple === true,
-    period,
-    ...(spans ? { spans } : {}),
+    period: found?.period ?? null,
+    ...(found?.spans === true ? { spans: true } : {}),
+    isYear: found?.isYear === true,
+    yearless: found?.yearless ?? null,
     flags,
   };
 }
 
 /** The words of a heading as written, without its date, its unit and what stands in brackets. */
-export function wordsBeside({ text, period }: Heading): string {
+export function wordsBeside({ text, period, yearless }: Heading): string {
   const words = piecesOf(text).flatMap(({ word, inside }) =>
     inside || besideHeading(word) !== null ? [] : [word],
   );
-  if (period !== null) {
-    const [date] = datesAmong(words).sort((a, b) => b.length - a.length);
-    if (date !== undefined) words.splice(date.at, date.length);
-  }
-  return words.filter((word) => /[\p{L}\p{Nd}]/u.test(word)).join(' ');
+  const day = period === null && yearless === null ? null : dayIn(words);
+  const names = day === null || day.isMonth ? words : day.rest;
+  return names.filter((word) => /[\p{L}\p{Nd}]/u.test(word)).join(' ');
 }

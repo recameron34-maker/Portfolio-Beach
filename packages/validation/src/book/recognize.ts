@@ -56,6 +56,8 @@ export interface ColumnUse {
   either?: true;
   /** The day its heading gives, on a sheet with a column for each date. */
   of?: string;
+  /** Its heading gives none, and it goes with the latest one. */
+  undated?: true;
   /** Of a column of IDs: the name each stands for, or null when the file does not say. */
   stands?: (id: string) => string | null;
   /** What it would be read as if another column did not give that already. */

@@ -52,6 +52,7 @@ const AS_OF =
   'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|stichtag|date de valorisation';
 const AS_OF_LOOSE =
   'date|quarter|period|snapshot date|end|last statement|last valuation|last mark|last nav';
+const YEARS = 'year|year end|fiscal year|financial year|reporting year|calendar year|fy';
 const SECTOR =
   'sector|sector name|industry|industry sector|industry group|gics sector|gics industry|vertical|primary sector|industry vertical|gics|industry classification|sector classification|primary industry|sector focus|industry focus|gics industry group|sektor|branche|secteur|sector economico';
 const GEOGRAPHY =
@@ -216,7 +217,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   quarter: {
     periodEnd: [
       `${AS_OF}|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial period|financial date|financials as of|ltm as of|ltm period|ltm date|ltm end|ltm period end|quartal|trimestre`,
-      'date|month|month end|year end|fiscal year|end',
+      `date|month|month end|end|${YEARS}`,
     ],
     revenueLtm: [
       'ltm revenue|ltm net revenue|ltm sales|ltm net sales|ltm total revenue|ltm turnover',
@@ -245,6 +246,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
   },
   mark: {
+    asOf: [AS_OF, `${AS_OF_LOOSE}|${YEARS}`],
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
     vehicle: [VEHICLE, OUR_VEHICLE],
     method: [

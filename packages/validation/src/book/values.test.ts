@@ -507,7 +507,7 @@ describe('dates', () => {
       ['09/2026', '2026-09-30'],
       ['Q4 FY26', '2026-12-31'],
       ['Third quarter 2026', '2026-09-30'],
-      ['Feb-28', '2028-02-29'],
+      ['Feb-24', '2024-02-29'],
       ['2026', '2026-12-31'],
     ];
     for (const [text, expected] of cases) {
@@ -542,8 +542,6 @@ describe('dates', () => {
       '31/31/2026',
       '2026-02-30',
       'soon',
-      '30 Sep',
-      '9/30',
       '12.5',
       '1850-01-01',
       '30 Smarch 2026',
@@ -552,6 +550,12 @@ describe('dates', () => {
       const reading = read('date', text);
       expect(reading.value, text).toBeNull();
       expect(reading.problem?.code, text).toMatch(/not_date|no_day/);
+    }
+    // "Feb-28" is a day of a year not named, or a month of 2028: it is never guessed which.
+    for (const text of ['30 Sep', '9/30', 'Sept 30', 'Sep-30', 'Feb-28', 'Q3', 'June']) {
+      expect(read('date', text).value, text).toBeNull();
+      expect(read('date', text).problem?.code, text).toBe('no_year');
+      expect(read(PERIOD, text).problem?.code, text).toBe('no_year');
     }
     expect(value('date', 'TBD')).toBeNull();
     expect(read('date', 'TBD').problem).toBeUndefined();

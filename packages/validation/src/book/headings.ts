@@ -2,7 +2,7 @@ import type { BookKind } from '@pb/contracts';
 import { headingKey, keyOf, wordsOf } from './heading-key.js';
 import { byNumber, byParts, isSlip, loosely } from './heading-parts.js';
 import type { Look } from './heading-parts.js';
-import { periodIn, piecesOf, readHeading } from './heading-text.js';
+import { dayIn, piecesOf, readHeading } from './heading-text.js';
 import type { Heading } from './heading-text.js';
 import {
   BY_KIND,
@@ -19,8 +19,9 @@ import {
   WORKED_OUT,
 } from './heading-words.js';
 import type { NamedParty } from './heading-words.js';
-import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookFieldType } from './kinds.js';
+import { lastTime } from './values.js';
 
 /*
  * What a heading means (decision 0041, D7). It is first taken apart (`heading-text.ts`): its unit,
@@ -31,13 +32,15 @@ import type { BookFieldType } from './kinds.js';
 export { firstWord, headingKey } from './heading-key.js';
 export {
   datesAmong,
+  dayIn,
   namesTwo,
   oneDay,
+  onlyDay,
   piecesOf,
   readHeading,
   wordsBeside,
 } from './heading-text.js';
-export type { DateAmong, Heading } from './heading-text.js';
+export type { DateAmong, DayNamed, Heading } from './heading-text.js';
 
 /* ---- Whose IDs ---- */
 
@@ -301,17 +304,56 @@ export function knownHeading(heading: Heading): 'certain' | 'loose' | null {
   return best ?? (byParts(heading, look, fields).length > 0 ? 'loose' : null);
 }
 
+/**
+ * The day of a heading two rows deep. A quarter or a day without its year is of the year over it,
+ * or of the one under it: "Q3" under "2025", and "September 30," over "2025".
+ */
+function dayUnder(
+  over: Heading,
+  under: Heading,
+  whole: Heading,
+): Pick<Heading, 'period' | 'yearless' | 'isYear'> {
+  const none = { yearless: null, isYear: false };
+  if (under.yearless !== null && over.period !== null)
+    return { ...none, period: lastTime(under.yearless, over.period) };
+  if (over.yearless !== null && under.period !== null && under.isYear)
+    return { ...none, period: lastTime(over.yearless, under.period) };
+  const { period = null, isYear = false } =
+    [under, whole, over].find((heading) => heading.period !== null) ?? {};
+  const yearless = period === null ? (under.yearless ?? over.yearless) : null;
+  return { period, yearless, isYear };
+}
+
+/** What is so on a day: figures, and what is said of them. */
+const OF_A_DAY: ReadonlySet<string> = new Set(['amount', 'signed', 'percent', 'multiple']);
+const REMARKS: ReadonlySet<string> = new Set(['commentary', 'note']);
+
+/** Whether a heading is for certain over what a row is of, which has no date and no side: "Sector". */
+export function describesRow(heading: Heading): boolean {
+  const named = BOOK_KIND_ORDER.flatMap((kind) =>
+    fieldsOfHeading(kind, heading).flatMap(({ field, strength }) =>
+      field === null || strength !== 'strong' ? [] : (bookField(kind, field) ?? []),
+    ),
+  );
+  return (
+    named.length > 0 && named.every(({ key, type }) => !OF_A_DAY.has(type) && !REMARKS.has(key))
+  );
+}
+
 /** A heading two rows deep: the words of a merged group over the words of its column. */
 export function headingUnder(group: string, own: string): Heading {
   if (group.trim() === '') return readHeading(own);
   if (own.trim() === '') return readHeading(group);
   const [over, under] = [readHeading(group), readHeading(own)];
   const whole = readHeading(`${over.text} ${under.text}`);
+  // A quarter under a day is of the year of that day, and neither of the two is a word of it.
+  const isInside = under.yearless !== null && over.period !== null;
   return {
     ...whole,
+    ...(isInside ? { core: keyOf([...wordsOf(over.core), ...wordsOf(under.core)]) } : {}),
+    ...dayUnder(over, under, whole),
     unit: under.unit ?? over.unit,
     currency: under.currency ?? over.currency,
-    period: under.period ?? over.period,
     flags: new Set([...over.flags, ...under.flags]),
     or: under.core === '' ? [over.core] : [under.core],
   };
@@ -343,9 +385,7 @@ export function kindOfSheetName(name: string): BookKind | null {
   const look = (words: readonly string[]): BookKind | null => names.get(keyOf(words)) ?? null;
   const cut = (text: string): string[] => {
     const words = piecesOf(text).map(({ word }) => word);
-    return wordsOf((periodIn(words)?.rest ?? words).join(' ')).filter(
-      (word) => !PASSING.test(word),
-    );
+    return wordsOf((dayIn(words)?.rest ?? words).join(' ')).filter((word) => !PASSING.test(word));
   };
   const whole = look(cut(name));
   if (whole !== null) return whole;

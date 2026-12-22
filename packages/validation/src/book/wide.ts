@@ -1,4 +1,4 @@
-import { isQuarterEnd } from '@pb/calc';
+import { dateWords, isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { contentsOf, isVehicleLike } from './contents.js';
 import type { Contents } from './contents.js';
@@ -25,6 +25,7 @@ import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js
 import { listed, say } from './say.js';
 import { DAY_OF } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
+import { isUnplaced } from './values.js';
 
 /*
  * A sheet with a column for each date (decision 0041, D7): one figure, or a few, of many
@@ -244,7 +245,11 @@ class Wide {
     const plain = this.plain
       .filter((column) => !once.includes(column))
       .map((column) => this.nameOnly(column));
-    const on = (day: string, kind: BookKind | undefined): Recognition =>
+    const on = (
+      day: string,
+      kind: BookKind | undefined,
+      more: readonly TableColumn[] = [],
+    ): Recognition =>
       recognize(
         {
           ...table,
@@ -253,11 +258,26 @@ class Wide {
             ...kept
               .filter((column) => column.heading.period === day)
               .map((column) => withFigure(column, heading)),
+            ...more,
           ],
         },
         { ...context, dates: true, kind },
       );
-    const base = on(days.at(-1) ?? '', context.kind);
+    const latest = days.at(-1) ?? '';
+    const alone = on(latest, context.kind);
+    const whole = once.length === 0 ? alone : on(latest, context.kind, once);
+    // What was committed, given once, makes a list of commitments with how each stood at a date.
+    const isList =
+      whole.kind === 'statement' &&
+      context.kind === undefined &&
+      whole.columns.some(
+        ({ column: { index }, field }) =>
+          field === 'committed' && once.some((one) => one.index === index),
+      );
+    const asList = isList
+      ? { ...on(latest, 'commitment', once), confidence: whole.confidence }
+      : whole;
+    const base = [asList, whole].find((one) => readsAllOf(alone, one)) ?? alone;
     const { kind } = base;
     if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
     const day = bookField(kind, DAY_OF[kind] ?? '');
@@ -270,9 +290,10 @@ class Wide {
       )
         uses.set(use.column.index, use);
     for (const period of days) {
-      const found = period === days.at(-1) ? base : on(period, kind);
+      const found = period === latest ? base : on(period, kind);
       for (const use of found.columns) {
-        if (uses.has(use.column.index)) continue;
+        if (uses.has(use.column.index) || once.some(({ index }) => index === use.column.index))
+          continue;
         const fitting = day?.type !== 'quarter_end' || isQuarterEnd(period);
         uses.set(
           use.column.index,
@@ -282,8 +303,8 @@ class Wide {
         );
       }
     }
-    for (const column of once)
-      uses.set(column.index, { ...unread(column, GIVEN_ONCE), unknown: true });
+    const given = this.givenOnce(once, base, latest);
+    for (const use of given) uses.set(use.column.index, use);
     for (const [column, reason] of this.reasons) uses.set(column.index, unread(column, reason));
 
     const columns = table.columns.map((column) => uses.get(column.index) ?? unread(column, ''));
@@ -304,9 +325,26 @@ class Wide {
         ...(from?.loose === true && named !== null ? [...figures] : []),
       ],
       dated: null,
-      notes: [this.sayByDate(named, from)],
+      notes: [this.sayByDate(named, from), ...given.flatMap((use) => sayLatest(use, latest))],
       asked,
     };
+  }
+
+  /**
+   * The amounts that stand beside the figures of each date and have none. What was committed is so
+   * at every date. A cost is the one of now, so it goes with the latest date and with no other.
+   */
+  private givenOnce(
+    once: readonly TableColumn[],
+    { kind, columns }: Recognition,
+    latest: string,
+  ): ColumnUse[] {
+    return once.map((column) => {
+      const use = columns.find(({ column: { index } }) => index === column.index);
+      if (kind === null || use === undefined || use.field === null)
+        return { ...unread(column, GIVEN_ONCE), unknown: true };
+      return use.field === 'committed' ? use : { ...use, of: latest, undated: true };
+    });
   }
 
   /** A field of the kind a person gave, or a value, for a figure nothing names yet. */
@@ -381,6 +419,24 @@ class Wide {
     return notRead(this.table, 'quarter', singleQuarters());
   }
 }
+
+/** Whether a reading of some columns still reads every one that another reads, as the same figure. */
+const readsAllOf = ({ columns }: Recognition, more: Recognition): boolean =>
+  more.kind !== null &&
+  more.use &&
+  columns.every(
+    ({ column: { index }, field }) =>
+      field === null ||
+      more.columns.some((use) => use.column.index === index && use.field === field),
+  );
+
+/** Says that an amount without a date is read as of the latest one. */
+const sayLatest = ({ column, field, undated }: ColumnUse, latest: string): BookFinding[] => {
+  if (undated !== true) return [];
+  const day = isUnplaced(latest) ? '' : `, ${dateWords(latest)}`;
+  const message = `Column ${column.letter}, "${column.heading.text}", names no date, and is read as of the latest one${day}.`;
+  return [say('once_latest', 'note', message, field, column.cell)];
+};
 
 export const singleQuarters = (): BookFinding =>
   say(

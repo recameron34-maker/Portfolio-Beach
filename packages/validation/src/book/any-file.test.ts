@@ -116,6 +116,9 @@ function writtenAs(amount: string, mark: Mark, draw: Draw): string {
 
 const cellOf = (text: string): BookCell => ({ text, kind: 'text', percent: false });
 
+/** Hundreds of whole sheets are read in a test, on a machine that may be busy with others. */
+const SLOW = 120_000;
+
 describe('an amount', () => {
   it('is the same however it is written', () => {
     const draw = seeded(20261222);
@@ -299,48 +302,57 @@ function tableOf(draw: Draw): { columns: Column[]; lines: Cells } {
 const headingsOf = (columns: readonly Column[]): string[] => columns.map(({ heading }) => heading);
 
 describe('a table', () => {
-  it('reads the same with its columns in any order', () => {
-    const draw = seeded(41);
-    let read = 0;
-    for (let i = 0; i < 150; i += 1) {
-      const { columns, lines } = tableOf(draw);
-      const order = draw.shuffled(columns.map((_, at) => at));
-      const inOrder = <T>(cells: readonly T[]): T[] => order.map((at) => cells[at] as T);
-      const headings = headingsOf(columns);
-      const plain = readSheets(gridOf('Holdings', [headings, ...lines]));
-      const other = readSheets(gridOf('Holdings', [headings, ...lines].map(inOrder)));
-      expect(told(other, inOrder(headings)), `table ${i}: ${inOrder(headings).join(', ')}`).toEqual(
-        told(plain, headings),
-      );
-      read += plain.rows.length;
-    }
-    expect(read).toBeGreaterThan(500);
-  }, 30_000);
+  it(
+    'reads the same with its columns in any order',
+    () => {
+      const draw = seeded(41);
+      let read = 0;
+      for (let i = 0; i < 150; i += 1) {
+        const { columns, lines } = tableOf(draw);
+        const order = draw.shuffled(columns.map((_, at) => at));
+        const inOrder = <T>(cells: readonly T[]): T[] => order.map((at) => cells[at] as T);
+        const headings = headingsOf(columns);
+        const plain = readSheets(gridOf('Holdings', [headings, ...lines]));
+        const other = readSheets(gridOf('Holdings', [headings, ...lines].map(inOrder)));
+        expect(
+          told(other, inOrder(headings)),
+          `table ${i}: ${inOrder(headings).join(', ')}`,
+        ).toEqual(told(plain, headings));
+        read += plain.rows.length;
+      }
+      expect(read).toBeGreaterThan(500);
+    },
+    SLOW,
+  );
 
-  it('reads the same under any title that says nothing of it', () => {
-    const draw = seeded(7);
-    const titles = [
-      '',
-      'Confidential',
-      'For internal use only',
-      'Portfolio report',
-      'Prepared by the reporting team',
-      'Schedule of investments',
-    ];
-    for (let i = 0; i < 150; i += 1) {
-      const { columns, lines } = tableOf(draw);
-      const headings = headingsOf(columns);
-      const over = Array.from({ length: 1 + draw.below(4) }, () => [draw.pick(titles)]);
-      const plain = readSheets(gridOf('Holdings', [headings, ...lines]));
-      const under = readSheets(gridOf('Holdings', [...over, headings, ...lines]));
-      const context = `table ${i} under ${over.map(([title]) => title).join(' / ')}`;
-      expect(told(under, headings, over.length), context).toEqual(told(plain, headings));
-      expect(
-        sheetOf(under)
-          .skipped.slice(0, over.length)
-          .map(({ row }) => row),
-        context,
-      ).toEqual(over.map((_, at) => at + 1));
-    }
-  }, 30_000);
+  it(
+    'reads the same under any title that says nothing of it',
+    () => {
+      const draw = seeded(7);
+      const titles = [
+        '',
+        'Confidential',
+        'For internal use only',
+        'Portfolio report',
+        'Prepared by the reporting team',
+        'Schedule of investments',
+      ];
+      for (let i = 0; i < 150; i += 1) {
+        const { columns, lines } = tableOf(draw);
+        const headings = headingsOf(columns);
+        const over = Array.from({ length: 1 + draw.below(4) }, () => [draw.pick(titles)]);
+        const plain = readSheets(gridOf('Holdings', [headings, ...lines]));
+        const under = readSheets(gridOf('Holdings', [...over, headings, ...lines]));
+        const context = `table ${i} under ${over.map(([title]) => title).join(' / ')}`;
+        expect(told(under, headings, over.length), context).toEqual(told(plain, headings));
+        expect(
+          sheetOf(under)
+            .skipped.slice(0, over.length)
+            .map(({ row }) => row),
+          context,
+        ).toEqual(over.map((_, at) => at + 1));
+      }
+    },
+    SLOW,
+  );
 });

@@ -1,10 +1,11 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
-import { isVehicleLike } from './contents.js';
+import { isFundLike, isVehicleLike } from './contents.js';
 import { currencyNamed } from './currencies.js';
 import {
   datesAmong,
+  dayIn,
   fieldsOfHeading,
   headingKey,
   kindOfSheetName,
@@ -14,12 +15,12 @@ import {
   piecesOf,
   readHeading,
 } from './headings.js';
-import type { DateAmong, Heading } from './headings.js';
+import type { DateAmong, DayNamed, Heading } from './headings.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import { bookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
-import { isGap } from './values.js';
+import { dayOfNoYear, isGap, lastTime } from './values.js';
 import type { Unit } from './values.js';
 
 /*
@@ -57,6 +58,8 @@ export interface SheetFacts {
   open: OpenDay[];
   /** Days that are not said to be of the figures: when a file was made, most often. Only ever offered. */
   otherDays: Fact[];
+  /** Years that stand by themselves, for the quarters and days that name none: "NAV by quarter, 2026". */
+  years: Fact[];
   unit: { unit: Unit; from: string } | null;
   /** As `currencyNamed` gives it. */
   currency: Fact | null;
@@ -77,12 +80,19 @@ export const NO_FACTS: SheetFacts = {
   start: null,
   open: [],
   otherDays: [],
+  years: [],
   unit: null,
   currency: null,
   unread: {},
   labelled: new Map(),
   names: [],
 };
+
+/** A title is written with care, a tab in a hurry, and a file is often a copy of another. */
+export function trustOf({ from }: Fact): number {
+  if (from.startsWith('the name of the file')) return 2;
+  return from.startsWith('the name of the sheet') ? 1 : 0;
+}
 
 /** A line of text outside the table. */
 interface Line {
@@ -346,10 +356,13 @@ interface Dated {
   words: string[];
 }
 
+const wordsIn = (text: string): string[] =>
+  piecesOf(text.replace(/[\u2013\u2014]/g, ' - ')).map(({ word }) => word);
+
 /** The days a line names. A dash or an underscore between a name and a date is only then taken for a space. */
 function datesIn(text: string): Dated {
   for (const line of [text, text.replace(/[-_]+/g, ' ')]) {
-    const words = piecesOf(line.replace(/[\u2013\u2014]/g, ' - ')).map(({ word }) => word);
+    const words = wordsIn(line);
     const dates = datesAmong(words).filter(
       // A year by itself is more often a vintage or a part of a name.
       ({ text: date, forecast }) => !/^\d{4}$/.test(date) && !forecast,
@@ -364,7 +377,11 @@ function readDays(line: Line, lead: string, found: Finding): void {
   const { dates, words } = datesIn(line.text);
   const [first, second] = dates;
   const { from } = line;
-  if (first !== undefined && second !== undefined && line.where === 'title') {
+  if (first === undefined) {
+    readPartOfDay(line, lead, found);
+    return;
+  }
+  if (second !== undefined && line.where === 'title') {
     const between = words.slice(first.at + first.length, second.at);
     const [start, end] = [oneDay(first.parts), oneDay(second.parts)];
     if (between.every((word) => BETWEEN_DAYS.test(word)) && start !== null && end !== null) {
@@ -385,12 +402,88 @@ function readDays(line: Line, lead: string, found: Finding): void {
       continue;
     }
     if (line.where === 'note' && !stated) continue;
-    const said = stated && line.where === 'title';
-    if (said) found.stated.push({ value: day, from });
-    else if (stated || parts.period !== null || isMonthEnd(day)) {
-      const into = { title: found.bare, sheet: found.sheet, file: found.file, note: found.note };
-      into[line.where].push({ value: day, from });
-    } else found.otherDays.push({ value: day, from });
+    // "FY26" is a year as well, for quarters that name none.
+    if (/^(?:fy|cy)\W?\d+$/i.test(text)) found.years.push({ value: day.slice(0, 4), from });
+    if (stated || parts.period !== null || isMonthEnd(day))
+      found[placeOf(line, stated)].push({ value: day, from });
+    else found.otherDays.push({ value: day, from });
+  }
+}
+
+/** Where the days the figures can be of are filed, the surest place first. */
+const PLACES = ['stated', 'bare', 'sheet', 'file', 'note'] as const;
+type DayPlace = (typeof PLACES)[number];
+const placeOf = ({ where }: Line, stated: boolean): DayPlace =>
+  where !== 'title' ? where : stated ? 'stated' : 'bare';
+
+/** Files a year that stands by itself, or a day whose year stands somewhere else. */
+function readPartOfDay(line: Line, lead: string, found: Finding): void {
+  const { where, from } = line;
+  const text = where === 'title' ? line.text : line.text.replace(/[-_]+/g, ' ');
+  const words = wordsIn(text);
+  const day = dayIn(words);
+  const stated = OF_FIGURES.test(`${lead} ${text}`);
+  if (day === null || day.forecast || NOT_OF_FIGURES.test(text)) return;
+  if (where === 'note' && !stated) return;
+  if (day.isYear) {
+    const [year, another] = words.filter((word) => /^(?:19|20)\d{2}$/.test(word));
+    if (year !== undefined && another === undefined && !endsWithYear(text, year))
+      found.years.push({ value: year, from });
+    return;
+  }
+  const place = placeOf(line, stated);
+  if (day.period !== null) found[place].push({ value: day.period, from });
+  // "March" can be the first word of a name.
+  else if (day.yearless !== null && (stated || !day.isMonth || day.rest.length === 0))
+    found.parts.push({ yearless: day.yearless, text: onlyDay(words, day), from, place });
+}
+
+/** The words of a day without what leads up to it: "as of September 30" is "September 30". */
+function onlyDay(words: readonly string[], { rest, yearless }: DayNamed): string {
+  const left = [...rest];
+  let own = words.filter((word) => {
+    const at = left.indexOf(word);
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
+  while (own.length > 1 && dayOfNoYear(own.slice(1).join(' ')) === yearless) own = own.slice(1);
+  return own.join(' ');
+}
+
+/** Whether a year is the last word of a name, as that of a vehicle is: "Sample Beach Co-Invest 2021". */
+function endsWithYear(text: string, year: string): boolean {
+  const before = text.slice(0, text.lastIndexOf(year)).trimEnd();
+  const name =
+    before
+      .split(/ - |[|:,;(\u2013\u2014]/)
+      .at(-1)
+      ?.trim() ?? '';
+  // One with a number of its own needs no year: "Sample Beach Co-Invest I 2026".
+  return (
+    (isVehicleLike(name) || isFundLike(`${name} II`)) && !/\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name)
+  );
+}
+
+/**
+ * Gives the days without a year the one that stands in another place: "as of September 30" in a
+ * file called "Holdings 2026". A day with its year in as good a place says more, and is taken.
+ */
+function joinParts(found: Finding, unread: SheetFacts['unread']): void {
+  const years = [
+    ...found.years.map(({ value, from }) => ({ value: `${value}-12-31`, from })),
+    ...PLACES.flatMap((place) => found[place]),
+    ...found.otherDays,
+  ].sort((a, b) => trustOf(a) - trustOf(b));
+  for (const { yearless, text, from, place } of found.parts) {
+    const asGood = PLACES.slice(0, PLACES.indexOf(place) + 1);
+    if (asGood.some((better) => found[better].length > 0)) continue;
+    const [year] = years;
+    if (year === undefined) unread.day ??= { value: text, from };
+    else
+      found[place].push({
+        value: lastTime(yearless, year.value),
+        from: `${from} (its year is from ${year.from})`,
+      });
   }
 }
 
@@ -436,7 +529,7 @@ function namesIn(line: Line): string[] {
   text = text.replace(/[([][^()[\]]*[)\]]/g, (inside) => (/^.\d+.$/.test(inside) ? '' : ' - '));
   for (const { text: date } of datesIn(text).dates) {
     // The date's words are looked for as they stand, whatever marks part them.
-    const [start, end] = placeOf(text, date.split(' '));
+    const [start, end] = spanOf(text, date.split(' '));
     if (start < 0) continue;
     const before = text.slice(0, start).split(' ');
     for (;;) {
@@ -471,7 +564,7 @@ const kindOfWholeName = (part: string): BookKind | null =>
   part.split(/\s+/).length <= 2 && !/[ivx\d]$/i.test(part) ? kindOfSheetName(part) : null;
 
 /** Where some words stand in a text, one after the other: the start and the end, or -1 twice. */
-function placeOf(text: string, words: readonly string[]): [number, number] {
+function spanOf(text: string, words: readonly string[]): [number, number] {
   let start = -1;
   let at = 0;
   for (const word of words) {
@@ -524,6 +617,9 @@ interface Finding {
   sheet: Fact[];
   file: Fact[];
   note: Fact[];
+  years: Fact[];
+  /** Days whose year stands somewhere else, if anywhere. */
+  parts: { yearless: string; text: string; from: string; place: DayPlace }[];
 }
 
 /** The fields of a kind that are the day its figures are of. */
@@ -572,6 +668,8 @@ export function factsAround(
     sheet: [],
     file: [],
     note: [],
+    years: [],
+    parts: [],
   };
   const labelled = new Map<string, LabelledFact>();
   let unit: SheetFacts['unit'] = null;
@@ -601,7 +699,7 @@ export function factsAround(
     }
     const isBare = heading.key === DATE_KEY && !OF_A_DAY.has(kind);
     if (isBare || labelsDay(kind, label, heading)) {
-      if (datesIn(text).dates.length > 0) {
+      if (datesIn(text).dates.length > 0 || dayIn(wordsIn(text)) !== null) {
         // "Date" alone can be the day somebody wrote the sheet, so it is taken as any day in a title.
         readDays(line, isBare ? '' : 'as of', found);
         continue;
@@ -623,15 +721,17 @@ export function factsAround(
     if (line.where !== 'note')
       for (const value of namesIn(line)) names.push({ value, from: line.from });
   }
-  const { stated, bare, sheet, file, note, start, open, otherDays } = found;
+  joinParts(found, unread);
+  const { start, open, otherDays, years } = found;
   // One place that says it is enough.
   if (unit !== null) delete unread.unit;
   if (currency !== null) delete unread.currency;
   return {
-    days: [...stated, ...bare, ...sheet, ...file, ...note],
+    days: PLACES.flatMap((place) => found[place]),
     start,
     open,
     otherDays,
+    years,
     unit,
     currency,
     unread,

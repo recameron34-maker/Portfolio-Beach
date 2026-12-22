@@ -1,7 +1,7 @@
 import { daysInMonth } from '@pb/calc';
 import { oneDay } from './headings.js';
 import type { GridTable } from './table.js';
-import { dateParts } from './values.js';
+import { dateParts, dayInYear, dayOfNoYear } from './values.js';
 
 /*
  * What the days in a table say of its rows (decision 0041, D7). A column headed only "Date" gives
@@ -20,6 +20,15 @@ export interface DatedRow {
   day: string;
 }
 
+/** A year to put days in that name none: they are only compared with each other. */
+const ANY_YEAR = 2001;
+function dayAt(text: string): string | null {
+  const parts = dateParts(text);
+  if (parts !== null) return oneDay(parts) ?? text;
+  const yearless = text === '' ? null : dayOfNoYear(text);
+  return yearless === null ? null : dayInYear(yearless, ANY_YEAR);
+}
+
 /** The rows of a table that give a day. A name written once stands for the rows under it. */
 export function datedRows(
   { grid, header, end, repeats }: GridTable,
@@ -36,9 +45,8 @@ export function datedRows(
       if (text !== '') last[i] = text;
     });
     const text = cells[date]?.text.trim() ?? '';
-    const parts = dateParts(text);
-    if (parts !== null)
-      found.push({ name: last[0] ?? '', who: last.join('|'), day: oneDay(parts) ?? text });
+    const day = dayAt(text);
+    if (day !== null) found.push({ name: last[0] ?? '', who: last.join('|'), day });
   }
   return found;
 }

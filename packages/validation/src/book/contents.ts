@@ -5,7 +5,7 @@ import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
-import { dateParts, isGap, numberParts } from './values.js';
+import { dateParts, dayOfNoYear, isGap, numberParts } from './values.js';
 
 /*
  * What the cells under a heading are, from the first rows of a table: names, amounts, dates or
@@ -24,6 +24,8 @@ export interface Contents {
   numbers: number;
   /** Days and periods, and the day numbers a spreadsheet keeps for them. */
   dates: number;
+  /** Numbers that can be a year. They are days only under a heading that says so. */
+  years: number;
   currencies: number;
   emails: number;
   /** The numbers are 1, 2, 3 and so on, or begin with 0: the column counts the rows. */
@@ -70,11 +72,16 @@ function isAddress(text: string): boolean {
 export const isNumber = (cell: BookCell | undefined): boolean =>
   cell?.kind === 'number' || (cell?.kind === 'text' && numberParts(cell.text) !== null);
 
+/** A text longer than this is no "September 30" and no "Quarter ended June 30". */
+const LONGEST_DAY = 24;
+const isDayText = (text: string): boolean =>
+  /\d/.test(text) &&
+  (dateParts(text) !== null || (text.length <= LONGEST_DAY && dayOfNoYear(text) !== null));
+
 /** Whether a cell is a day or a period: a date, one typed as text, or the number a spreadsheet keeps for a day. */
 export function isDay(cell: BookCell | undefined): boolean {
   if (cell?.kind === 'date') return true;
-  if (cell === undefined || !isNumber(cell))
-    return cell?.kind === 'text' && /\d/.test(cell.text) && dateParts(cell.text) !== null;
+  if (cell === undefined || !isNumber(cell)) return cell?.kind === 'text' && isDayText(cell.text);
   const text = cell.text.trim();
   const day = /^\d{5}$/.test(text) ? Number(text) : 0;
   const isDayNumber = day >= FIRST_DAY_NUMBER && day <= LAST_DAY_NUMBER;
@@ -83,7 +90,7 @@ export function isDay(cell: BookCell | undefined): boolean {
 
 function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
   const texts = new Set<string>();
-  const found = { filled: 0, numbers: 0, dates: 0, currencies: 0, emails: 0 };
+  const found = { filled: 0, numbers: 0, dates: 0, years: 0, currencies: 0, emails: 0 };
   let next = 1;
   let counted = 0;
   for (const cell of cells) {
@@ -97,6 +104,7 @@ function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
     if (currencyNamed(text) !== null) found.currencies += 1;
     if (isNumber(cell)) {
       found.numbers += 1;
+      if (/^(?:19|20)\d\d$/.test(text)) found.years += 1;
       if (found.numbers === 1 && text === '0') next = 0;
       if (Number(text) === next) {
         counted += 1;
@@ -117,6 +125,9 @@ export function readAsTerms(texts: ReadonlySet<string>, domain: string, lists: T
   return read;
 }
 
+/** Whether a day is the one figures are of, which a whole year or a quarter can give. */
+const isOfFigures = ({ type, key }: BookField): boolean => type === 'quarter_end' || key === 'asOf';
+
 /**
  * Whether the cells of a column can be values of a field. A heading that only loosely names a
  * coded field needs half its values to be on the list; one that names it for certain keeps it,
@@ -128,7 +139,7 @@ export function fits(
   certain: boolean,
   lists: TermLists,
 ): boolean {
-  const { filled, numbers, dates, currencies, emails, texts } = contents;
+  const { filled, numbers, dates, years, currencies, emails, texts } = contents;
   if (filled === 0) return true;
   const most = (count: number): boolean => count * 2 >= filled;
   switch (field.type) {
@@ -143,7 +154,8 @@ export function fits(
       return most(numbers) || most(dates);
     case 'date':
     case 'quarter_end':
-      return most(dates);
+      // Figures of a whole year are as of its last day. Nothing is bought or paid on a year.
+      return most(dates) || (most(years) && isOfFigures(field));
     case 'currency':
       return most(currencies);
     case 'email':

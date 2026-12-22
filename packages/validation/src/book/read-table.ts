@@ -42,15 +42,17 @@ import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
-import { cellAt, rowAt } from './table.js';
+import { IN_THE_HEADINGS, cellAt, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
-import { labelOf, takeFacts } from './table-facts.js';
+import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
-import { LONGEST_TEXT, PLAIN_STYLE, isGap, readCell } from './values.js';
-import type { CellReading, ColumnStyle, Question, Said } from './values.js';
+import { LONGEST_TEXT, PLAIN_STYLE, isGap, isUnplaced, readCell } from './values.js';
+import type { CellReading, ColumnStyle, Question, Said, UpTo } from './values.js';
+import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
+import type { YearsOpen, YearsTaken } from './years.js';
 
 /*
  * One table to its rows and its entry on the page (decision 0041, D7). Everything read is shown
@@ -64,6 +66,8 @@ export interface TableInput {
   kind: BookKind;
   recognition: Recognition;
   facts: SheetFacts;
+  /** The years of days in the headings that name none, and the headings whose year nothing gives. */
+  years: YearsTaken;
   choice: BookSheetChoice | undefined;
   file: FileContext;
 }
@@ -156,7 +160,6 @@ export const tableNotes = (table: GridTable): BookFinding[] => [
 
 /* ---- Questions about how a sheet is written ---- */
 
-const YOU = 'your answer';
 const ASKED: Readonly<Record<Question, { label: string; could: string }>> = {
   dateOrder: {
     label: 'Dates are written',
@@ -221,6 +224,13 @@ interface Draft extends PositionLine {
   said: RowSaid;
 }
 
+/** Whether a line over the group of a row gives it a field. */
+const isOver = ({ sections }: RecordRow, key: string): boolean =>
+  sections.some(({ field }) => field === key);
+
+/** Whether a column of days is put together from the headings over the figures. */
+const isInHeadings = ({ use }: ReadColumn): boolean => use.column.place === IN_THE_HEADINGS;
+
 class TableReader {
   /** The columns that give each field, on some row at least. */
   private readonly fields = new Map<string, ReadColumn[]>();
@@ -240,6 +250,10 @@ class TableReader {
   private readonly once = new Map<string, { said: Said; column: ReadColumn; cells: Set<string> }>();
   /** The dates of a sheet with a column for each, in the order of its columns. */
   private readonly days: readonly string[];
+  /** The day that a quarter without its year is counted back from. */
+  private readonly upTo: UpTo | null;
+  /** The cells of the column of days that name no year, found or not. */
+  private yearless: YearsOpen['stops'] = [];
   /** Cells of such a sheet that hold no figure, so that nothing is recorded for their date. */
   private readonly blank: string[] = [];
   /** Its rows that hold none at any date. */
@@ -270,8 +284,15 @@ class TableReader {
       answers,
       file: file.writing,
     });
-    this.days = [...new Set(this.read.columns.flatMap(({ use }) => use.of ?? []))];
+    this.days = [
+      ...new Set(
+        this.read.columns.flatMap(({ use }) => (use.undated === true ? [] : (use.of ?? []))),
+      ),
+    ];
+    this.upTo = recognition.plain === true ? null : upToOf(table, facts, choice);
     for (const column of this.read.columns) {
+      if (column.field.key === DAY_OF[kind] && !isInHeadings(column) && this.upTo !== null)
+        column.style.upTo = this.upTo;
       if (![...cellsUnder(table, column.use.column)].some(({ text }) => !isGap(text))) {
         this.unfilled.add(column.field.key);
         continue;
@@ -284,8 +305,8 @@ class TableReader {
   }
 
   run(): TableReading {
-    const { table, kind, recognition, choice, file } = this.input;
-    this.findings.push(...(recognition.notes ?? []));
+    const { table, kind, recognition, facts, choice, file } = this.input;
+    this.findings.push(...(recognition.notes ?? []), ...sayYears(this.input.years.taken));
     for (const { question, label, reason } of recognition.asked ?? [])
       this.need(question, label, reason);
     this.sayColumns();
@@ -298,11 +319,15 @@ class TableReader {
       leaveOut: new Set(choice?.leaveOut ?? []),
       known: (party, name) => file.names.has(party, name),
       answer: answerTo(choice, 'sections'),
+      upTo: this.upTo,
+      day: recognition.dated?.value ?? facts.days[0]?.value ?? null,
       context: file,
       exactOf: this.exactOf,
       plain: recognition.plain === true,
     });
     this.takeAround(sorted);
+    if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
+    this.askYears(sorted.open);
     const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
     const currencies = this.settleCurrency(drafts);
     this.askBlanks(drafts);
@@ -376,7 +401,8 @@ class TableReader {
     for (const [key, text] of Object.entries(choice?.fixed ?? {})) {
       if (Object.hasOwn(BOOK_ANSWERS, key)) {
         const answer = answerTo(choice, key as BookQuestion);
-        if (answer !== null && key !== 'scale') this.given.set(key, { value: answer, from: YOU });
+        if (answer !== null && key !== 'scale')
+          this.given.set(key, { value: answer, from: YOUR_ANSWER });
         continue;
       }
       const field = bookField(kind, key);
@@ -384,7 +410,7 @@ class TableReader {
       const typed: BookCell = { text, kind: 'text', percent: false };
       const { value, problem } = readCell(field, typed, style, file);
       if (value !== null) {
-        this.given.set(key, { value, from: YOU });
+        this.given.set(key, { value, from: YOUR_ANSWER });
         continue;
       }
       const why = problem?.message ?? 'It could mean two things. Write a date as 30 Sep 2026.';
@@ -442,6 +468,34 @@ class TableReader {
     );
   }
 
+  /** Asks once for the year of the days over the columns or the groups of rows, when nothing gives it. */
+  private askYears(overGroups: YearsOpen | null): void {
+    const { kind, years } = this.input;
+    const day = bookField(kind, DAY_OF[kind] ?? '');
+    const isByColumn = this.days.some(isUnplaced) || this.read.columns.some(isInHeadings);
+    const inCells: YearsOpen | null =
+      this.upTo === null && this.yearless.length > 0
+        ? { stops: this.yearless, upTo: null, areCells: true }
+        : null;
+    const open = isByColumn ? years.open : (overGroups ?? inCells);
+    if (open === null || day === undefined) return;
+    this.need(day.key, day.label, whyNoYear(open, dayOrQuarter(day)));
+  }
+
+  private cellsWithoutYear(records: readonly RecordRow[]): YearsOpen['stops'] {
+    const { table, kind } = this.input;
+    const own = (this.fields.get(DAY_OF[kind] ?? '') ?? []).filter((one) => !isInHeadings(one));
+    return own.flatMap((column) =>
+      records.flatMap(({ index }) => {
+        const { notes = [], problem } = this.readingAt(index, column) ?? {};
+        if (problem?.code !== 'no_year' && !notes.some(({ code }) => code === 'year_taken'))
+          return [];
+        const { text = '' } = table.grid.rows[index]?.[column.index] ?? {};
+        return [{ text: text.trim(), cell: cellAt(table, index, column.index) }];
+      }),
+    );
+  }
+
   private need(field: string, label: string, reason: string): void {
     if (!this.needs.some((need) => need.field === field)) this.needs.push({ field, label, reason });
   }
@@ -452,9 +506,13 @@ class TableReader {
     const { records } = sorted;
     const { kind } = this.input;
     if (records.length === 0) return;
+    const day = DAY_OF[kind];
     const inSections = new Set(
       records.flatMap(({ sections }) => sections.map(({ field }) => field)),
     );
+    // Rows over the first line with a day are still of none.
+    if (day !== undefined && !records.every((record) => isOver(record, day)))
+      inSections.delete(day);
     const { taken, needs, findings } = takeFacts({
       ...this.input,
       hasColumn: (field) => this.fields.has(field),
@@ -462,7 +520,7 @@ class TableReader {
         this.fields.has(field) ||
         (!OF_THE_FIGURES.has(field) &&
           records.every((record) => (this.detailOf(record)?.row.values[field] ?? null) !== null)) ||
-        (this.days.length > 0 && field === DAY_OF[kind]) ||
+        (this.days.length > 0 && field === day) ||
         this.given.has(field) ||
         inSections.has(field) ||
         // A deal without a name of its own is called what the company is.
@@ -549,12 +607,16 @@ class TableReader {
         blank.push(...own.map(({ index }) => cellAt(table, record.index, index)));
         return [];
       }
-      const [first] = own;
-      const dated =
-        day === undefined || first === undefined
-          ? undefined
-          : { field: day, value, cell: first.use.column.cell };
-      return [this.draftOf(record, place, [...shared, ...own], dated)];
+      const first = own.find(({ use }) => use.undated !== true);
+      if (day === undefined || first === undefined)
+        return [this.draftOf(record, place, [...shared, ...own])];
+      const { cell, heading } = first.use.column;
+      const isOpen = isUnplaced(value);
+      const dated = { field: day, value: isOpen ? null : value, cell };
+      const draft = this.draftOf(record, place, [...shared, ...own], dated);
+      if (isOpen)
+        draft.findings.push(say('no_year', 'error', noYearAbove(heading.text), day.key, cell));
+      return [draft];
     });
     if (drafts.length === 0) {
       const text = rowText(table.grid.rows[record.index] ?? []);
@@ -611,12 +673,17 @@ class TableReader {
       if (field === undefined || (this.fields.has(key) && !isOver)) continue;
       const typed: BookCell = { text, kind: 'text', percent: false };
       const { value, problem } = readCell(field, typed, PLAIN_STYLE, this.input.file);
-      if (problem !== undefined) this.hold(problem, field, { at: cell, text, row }, findings);
+      if (problem !== undefined) {
+        const said =
+          problem.code === 'no_year' ? { ...problem, message: noYearAbove(text) } : problem;
+        this.hold(said, field, { at: cell, text, row }, findings);
+      }
       values.set(key, { field, value, cell });
     }
     this.fillDetails(values, record, findings);
     for (const [key, { value }] of this.taken) this.fillFact(values, key, value);
-    for (const [key, { value }] of this.given) this.overrule(values, key, value);
+    for (const [key, { value }] of this.given)
+      if (!this.isOfHeading(key, record, dated)) this.overrule(values, key, value);
     this.route(values);
     this.nameDeal(values);
     findings.push(...this.waiting(values, record.index));
@@ -638,6 +705,16 @@ class TableReader {
       part,
       said: { row, amounts, column: currency, beside: this.currencyBeside(record) },
     };
+  }
+
+  /**
+   * Whether a heading or a cell names the day of a row, so that a person's answer says only of
+   * which year it is: one day for all the columns of a sheet would make them one.
+   */
+  private isOfHeading(key: string, record: RecordRow, dated: Filled | undefined): boolean {
+    if (key !== DAY_OF[this.input.kind]) return false;
+    if (dated !== undefined || isOver(record, key) || this.yearless.length > 0) return true;
+    return (this.fields.get(key) ?? []).some(isInHeadings);
   }
 
   /** Which security a row says it is, in a column of its own. */
@@ -778,7 +855,15 @@ class TableReader {
     const { field } = column;
     const { problem, question, notes } = reading;
     const { at: cell, text } = place;
-    if (problem !== undefined) this.hold(problem, field, place, findings);
+    if (problem !== undefined) {
+      const isOpen = isInHeadings(column)
+        ? this.input.years.open !== null
+        : problem.code === 'no_year' &&
+          field.key === DAY_OF[this.input.kind] &&
+          this.yearless.length > 0;
+      const said = isOpen ? { code: 'no_year', message: noYearAbove(text) } : problem;
+      this.hold(said, field, place, findings);
+    }
     if (question !== undefined) {
       const { label, could } = ASKED[question];
       const reason = `Cell ${cell} says "${text}", ${could}, and nothing in the file settles it.`;
