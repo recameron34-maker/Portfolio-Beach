@@ -44,8 +44,11 @@ export interface Planned {
   opens: { party: BookParty; name: string }[];
   /** About the file as a whole. */
   findings: BookFinding[];
-  /** A row is about a record behind a wall, so not everyone who opens the file may read all of it. */
-  walled: boolean;
+  /**
+   * The records behind walls that rows are about, each with the position it is, if it is one. With
+   * any, not everyone who opens the file may read all of it.
+   */
+  behindWalls: ReadonlyMap<string, Position | null>;
 }
 
 type Counts = (row: DraftRow) => boolean;
@@ -86,7 +89,12 @@ export function finishRows(plan: Plan): Planned {
     rows: planned,
     opens: opensOf(planned.filter((row) => counts(row) && readsAll(row.about, sees))),
     findings: currencyTaken(plan, rows),
-    walled: planned.some((row) => [...row.about.keys()].some((id) => record.walled.has(id))),
+    behindWalls: new Map(
+      planned
+        .flatMap((row) => [...row.about.keys()])
+        .filter((id) => record.walled.has(id))
+        .map((id) => [id, record.positions.find((position) => position.id === id) ?? null]),
+    ),
   };
 }
 

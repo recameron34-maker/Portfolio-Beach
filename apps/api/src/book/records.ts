@@ -11,6 +11,7 @@ import { FIGURE_RECORDS } from './records-figures.js';
 import { PARTY_RECORDS } from './records-parties.js';
 import { POSITION_RECORDS } from './records-positions.js';
 import type { Text } from './model.js';
+import { pageOf } from './paper.js';
 import { LOCATOR, cameFrom } from './staged.js';
 import { titleOf } from './titles.js';
 
@@ -34,6 +35,8 @@ export interface RecordRow {
   values: BookValues;
   /** Where it came from, when its own record says so in words. */
   source?: Text;
+  /** Said when no file and no form of the book is known to have given it. */
+  otherwise?: string;
   /** The row of the file it came from, when its table keeps that (staged.ts): one row may give several figures. */
   locator?: Text;
 }
@@ -137,16 +140,27 @@ async function toRecords(
   });
 }
 
-/** Where each record came from last: the file with its sheet and row, or the form. */
+interface FromRow {
+  source: string;
+  fileName: string;
+  sheet: Text;
+  row: string;
+  kind: BookKind | null;
+  cells: Record<string, string> | null;
+}
+
+/** Where each record came from last: the file with its sheet and row or its page, or the form. */
 async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<string, string>> {
   const sources = new Map<string, string>();
   /** The records that keep the row they came from, by that row. */
   const byRow = new Map<string, Map<number, string[]>>();
   const byTarget: string[] = [];
-  for (const { id, source = null, locator = null } of records) {
+  for (const { id, source = null, otherwise, locator = null } of records) {
     const [, fileId, rowNo] = LOCATOR.exec(locator ?? '') ?? [];
-    if (source !== null) sources.set(id, source);
-    else if (fileId === undefined) byTarget.push(id);
+    const said = source ?? otherwise;
+    if (said !== undefined) sources.set(id, said);
+    if (source !== null) continue;
+    if (fileId === undefined) byTarget.push(id);
     else {
       const rows = byRow.get(fileId) ?? new Map<number, string[]>();
       byRow.set(fileId, rows);
@@ -161,7 +175,15 @@ async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<str
     sheet: sql<Text>`${r.payload} ->> 'sheet'`,
     // The accounting import keeps no row number of its own beside the staged row's.
     row: sql<string>`coalesce(${r.payload} ->> 'row', ${r.rowNo}::text)`,
+    kind: sql<BookKind | null>`${r.payload} ->> 'kind'`,
+    cells: sql<Record<string, string> | null>`${r.payload} -> 'cells'`,
   };
+  /** The words for a staged row; only one of the book says which cell or page each value stands on. */
+  const wordsOf = ({ source, fileName, kind, cells, ...at }: FromRow): string =>
+    cameFrom(
+      { source, fileName },
+      { ...at, page: kind === null || cells === null ? null : pageOf(kind, cells) },
+    );
   if (byTarget.length > 0) {
     const rows = await tx
       .selectDistinctOn([r.targetId], { targetId: r.targetId, ...from })
@@ -175,8 +197,8 @@ async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<str
         ),
       )
       .orderBy(r.targetId, sql`${r.promotedAt} desc`, sql`${r.id}`);
-    for (const { targetId, source, fileName, sheet, row } of rows)
-      if (targetId !== null) sources.set(targetId, cameFrom({ source, fileName }, sheet, row));
+    for (const { targetId, ...row } of rows)
+      if (targetId !== null) sources.set(targetId, wordsOf(row));
   }
   if (byRow.size > 0) {
     const rows = await tx
@@ -190,9 +212,8 @@ async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<str
           ),
         ),
       );
-    for (const { fileId, rowNo, source, fileName, sheet, row } of rows)
-      for (const id of byRow.get(fileId)?.get(rowNo) ?? [])
-        sources.set(id, cameFrom({ source, fileName }, sheet, row));
+    for (const { fileId, rowNo, ...row } of rows)
+      for (const id of byRow.get(fileId)?.get(rowNo) ?? []) sources.set(id, wordsOf(row));
   }
   return sources;
 }

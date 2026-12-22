@@ -1,4 +1,5 @@
 import type { Principal } from '@pb/adapters';
+import type { IntakeFile } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
@@ -6,6 +7,7 @@ import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import type { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { locatorOf } from './staged.js';
 import { FIGURE_KINDS } from './model.js';
+import { pageOf } from './paper.js';
 import type {
   DraftRow,
   Entity,
@@ -34,7 +36,8 @@ export interface Approval {
   audit: AuditWriter;
   /** The person who approves. */
   principal: Principal;
-  file: { id: string; source: string; fileName: string };
+  /** `documentId` is the document that keeps it, whoever may open that; null for a form and most workbooks. */
+  file: Pick<IntakeFile, 'id' | 'source' | 'fileName'> & { documentId: Text };
   /** What the person said, or the file the rows came from. */
   reason: string;
   /** What the person said, when they said anything: a figure that is locked is changed for a reason. */
@@ -124,9 +127,18 @@ export class Work {
     };
   }
 
-  /** The place in the file, as the lineage column of a table keeps it. */
-  locator(row: DraftRow): string {
-    return locatorOf(this.approval.file.id, row.no);
+  /** The document, the page and the row a figure came from, as the lineage columns of a table keep them. */
+  lineage(row: DraftRow): {
+    sourceDocumentId: Text;
+    sourcePage: number | null;
+    sourceLocator: string;
+  } {
+    const { id, documentId } = this.approval.file;
+    return {
+      sourceDocumentId: documentId,
+      sourcePage: documentId === null ? null : pageOf(row.kind, row.cells),
+      sourceLocator: locatorOf(id, row.no),
+    };
   }
 
   event(

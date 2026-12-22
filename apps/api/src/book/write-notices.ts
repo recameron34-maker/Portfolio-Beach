@@ -61,9 +61,11 @@ async function addNotices(work: Work, notices: readonly NoticeToWrite[]): Promis
   const state = readInItsRow();
   for (const batch of inChunks(all))
     await tx.insert(schema.capitalNotice).values(
-      batch.map(({ id, write }) => ({
+      batch.map(({ id, write, row }) => ({
         id,
         ...keyOf(write.holder),
+        // The place on it is on the row that names the notice (records.ts).
+        sourceDocumentId: work.lineage(row).sourceDocumentId,
         vehicleId: write.holder.vehicle.id,
         noticeType: write.noticeType,
         issueDate: write.issueDate,

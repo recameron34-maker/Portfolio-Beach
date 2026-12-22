@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import {
   bookChange,
   bookEffect,
@@ -31,6 +31,7 @@ import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
+import { pageOf } from './paper.js';
 
 /*
  * A row of the book in the staging tables: what it says, what it is linked to and what it would
@@ -98,15 +99,35 @@ export interface StagedBookRow {
   findings: BookFinding[];
 }
 
-/** Where a record or a figure came from, in the words its page shows. A text file has no sheets. */
-export const cameFrom = (
+/** The place in its file a row was read from. */
+export interface FilePlace {
+  /** A text file has no sheets. */
+  sheet: string | null;
+  row: string | number;
+  /** The page of a paper: what a person looks for there, not a row. */
+  page: number | null;
+}
+
+export const placeOf = ({
+  kind,
+  sheet,
+  row,
+  cells,
+}: Pick<PlannedRow, 'kind' | 'sheet' | 'row' | 'cells'>): FilePlace => ({
+  sheet,
+  row,
+  page: pageOf(kind, cells),
+});
+
+/** Where a record or a figure came from, in the words its page shows. */
+export function cameFrom(
   file: { source: string; fileName: string },
-  sheet: string | null,
-  row: string | number,
-): string =>
-  file.source === 'entry'
-    ? `Entered in the ${file.fileName}`
-    : `${file.fileName}, row ${row}${sheet === null ? '' : ` of ${sheet}`}`;
+  { sheet, row, page }: FilePlace,
+): string {
+  if (file.source === 'entry') return `Entered in the ${file.fileName}`;
+  if (page !== null) return `${file.fileName}, page ${page}`;
+  return `${file.fileName}, row ${row}${sheet === null ? '' : ` of ${sheet}`}`;
+}
 
 /**
  * The row of a file a figure came from, as the lineage column of its table keeps it
@@ -243,6 +264,8 @@ export type StoredReading = z.infer<typeof readingShape>;
 export interface LoadedBookFile {
   header: FileHeader;
   source: BookSource;
+  /** SHA-256 of the file as it was sent; null for a form. */
+  fileHash: Text;
   /** The rows the caller may read. */
   rows: StagedBookRow[];
   book: BookFile;
@@ -288,9 +311,12 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       ? withoutCells({ ...kept, sheets: kept.sheets.filter(({ name }) => seen.has(name)) })
       : kept;
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
+  const fileHash = kept.fileHash ?? null;
+  const documentId = await documentKeeping(tx, fileHash);
   return {
     header,
     source,
+    fileHash,
     rows,
     book: {
       id: header.file.id,
@@ -317,8 +343,22 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       counts: countEffects(rows.map((r) => r.payload.effect)),
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
+      ...(documentId === null ? {} : { documentId }),
     },
   };
+}
+
+/** The document that keeps a file, for a reader who may open it: the same content is the same document. */
+async function documentKeeping(tx: Tx, fileHash: Text): Promise<Text> {
+  if (fileHash === null) return null;
+  const d = schema.document;
+  const [found] = await tx
+    .select({ id: d.id })
+    .from(d)
+    .where(and(eq(d.contentHash, fileHash), ne(d.reviewStatus, 'Duplicate')))
+    .orderBy(asc(d.indexedAt), asc(d.id))
+    .limit(1);
+  return found?.id ?? null;
 }
 
 /** A finding of the book as the list of every intake keeps one: a note has no place there. */

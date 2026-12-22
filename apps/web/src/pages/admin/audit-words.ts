@@ -134,6 +134,7 @@ const DONE: Record<string, string> = {
 const WHOLE: Record<string, string> = {
   'capital_notice.wire_change_flag': 'Capital notice marked for changed bank details',
   'closing.reuse': 'Closing opened again for the deal',
+  'document.link': 'Document linked to what it is about',
   'documents.index': 'Documents looked for in the store',
   'intake.approve': 'File added to the book',
   'intake.enter': 'Form sent in',

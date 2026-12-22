@@ -1,6 +1,6 @@
 import { positionOf } from './model.js';
 import type { ValueWrite } from './model.js';
-import { cameFrom } from './staged.js';
+import { cameFrom, placeOf } from './staged.js';
 import { lockStatedValues } from './stated-value.js';
 import type { StatedValue } from './stated-value.js';
 import { AS_STATED } from './stated.js';
@@ -42,7 +42,7 @@ export async function writeValues(work: Work): Promise<void> {
       method: write.method ?? AS_STATED,
       currency,
       inputs: {
-        source: cameFrom(file, row.sheet, row.row),
+        source: cameFrom(file, placeOf(row)),
         ...(write.note === null ? {} : { note: write.note }),
       },
       replaces: write.replaces,

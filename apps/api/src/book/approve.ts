@@ -79,7 +79,12 @@ export const choicesOf = (rows: readonly StagedBookRow[]): BookNameChoice[] => {
   return [...all.values()];
 };
 
-export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInput): Promise<void> {
+/** Writes the rows approved, and answers how the file stood when they were. */
+export async function approveRows(
+  tx: Tx,
+  audit: AuditWriter,
+  input: ApproveInput,
+): Promise<Planned> {
   const { principal, every, taking, against } = input;
   const approver = principal.roles.includes('approver');
   for (const status of new Set(taking.map((row) => row.status))) {
@@ -129,6 +134,7 @@ export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInpu
       // As they are written, not as the file has them: a record is opened by the row that is about it.
       rows: inFillOrder(approvedRows),
     });
+    return planned;
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     throw new ProblemError(

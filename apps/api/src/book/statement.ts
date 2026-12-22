@@ -94,7 +94,7 @@ export async function writeStatements(work: Work): Promise<void> {
           approvedBy: principal.userId,
           approvedAt: at,
           approvalReason: reason,
-          sourceLocator: first === undefined ? null : work.locator(first),
+          ...(first === undefined ? {} : work.lineage(first)),
         };
       }),
     );

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import type { AdapterSet, Principal } from '@pb/adapters';
-import { base64Chars, canonicalJson } from '@pb/contracts';
+import type { AdapterSet, DocumentRef, Principal } from '@pb/adapters';
+import { base64Chars, canonicalJson, documentFileEnding } from '@pb/contracts';
 import type {
   BookCommandBody,
   BookEntryBody,
@@ -27,6 +27,10 @@ import { ADAPTERS, BOOK_READER, DEFINITIONS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
+import { DocumentsService } from '../documents/documents.service.js';
+import type { PaperFiling } from '../documents/documents.service.js';
+import { looksLikePdf } from '../documents/receive.js';
+import type { ReceivedFile } from '../documents/receive.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import {
   NOT_FOUND,
@@ -43,6 +47,7 @@ import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
 import { requireAsShown, rowOfForm, toCorrect } from './form.js';
 import type { PlannedRow } from './model.js';
+import { filingOf, notKept } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
@@ -64,6 +69,7 @@ import {
   statusOf,
 } from './staged.js';
 import type { LoadedBookFile, StagedBookRow } from './staged.js';
+import type { Approval } from './work.js';
 import { checkValues, legible, missingFrom } from './values.js';
 
 /*
@@ -102,6 +108,7 @@ export class BookService {
     @Inject(DEFINITIONS) private readonly definitions: BookDefinitions,
     @Inject(BOOK_READER) private readonly reader: BookFileReader,
     private readonly suggestions: SuggestionDerivationService,
+    private readonly documents: DocumentsService,
   ) {}
 
   /** The largest file one request may carry, as the body's schema takes it: that of a document. */
@@ -214,13 +221,18 @@ export class BookService {
    * Takes a file in: read as above and staged for approval, once for the same content and the same
    * choices (stage.ts). The same file with other choices is another taking in, because its rows
    * read otherwise. Added again as it was, its rows with a problem are compared again: what they
-   * lacked may be on record by now.
+   * lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
+   * day it is taken in: whoever approves its figures can open it (paper.ts).
    */
   async take(principal: Principal, requestId: string, body: BookUploadBody): Promise<BookFile> {
     const known = await this.known(principal, requestId);
     const bytes = Buffer.from(body.contentBase64, 'base64');
     const fileHash = contentHashOf(bytes);
     const names = body.choices?.names ?? [];
+    const isPaper = looksLikePdf(bytes);
+    let planned: Planned = NOTHING_PLANNED;
+    let filing: PaperFiling | null = null;
+    let kept: { file: ReceivedFile; ref: DocumentRef; filing: PaperFiling } | null = null;
     const received = await receiveFile<Prepared, IntakeFile & { book: BookFile }>(
       this.db,
       principal,
@@ -232,7 +244,6 @@ export class BookService {
         action: 'intake.import',
         read: async () => {
           const read = await this.readFile(body, bytes, known);
-          let planned: Planned = { rows: [], opens: [], findings: [], walled: false };
           return {
             fileFindings: intakeFindingsOf(read.findings),
             templateSignature: null,
@@ -242,24 +253,39 @@ export class BookService {
                 names,
                 ...this.against(known.sees),
               });
+              if (isPaper) filing = filingOf(planned.rows, planned.behindWalls, isThere);
               return planned.rows.map((row) => ({ status: statusOf(row), row }));
             },
             reading: () =>
               readingToKeep(
                 fileHash,
                 read.sheets,
-                [...read.findings, ...planned.findings],
-                planned.walled,
+                [
+                  ...read.findings,
+                  ...planned.findings,
+                  ...(isPaper && filing === null ? notKept(planned.rows, planned.behindWalls) : []),
+                ],
+                planned.behindWalls.size > 0,
               ),
+            keep: async () => {
+              if (filing === null) return;
+              const file = paperFile(body.fileName, bytes, fileHash);
+              kept = { file, ref: await this.documents.keep(file), filing };
+            },
           };
         },
-        insertRows: async (tx, fileId, prepared) => {
+        insertRows: async (tx, fileId, prepared, audit) => {
           const rows = stagedRows(
             fileId,
             prepared.map((p) => p.row),
             names,
           );
           await writeStaged(tx, schema.intakeRow, rows, []);
+          if (kept !== null)
+            await this.documents.filePaper(tx, audit, principal, {
+              ...kept,
+              from: { intakeFileId: fileId },
+            });
           return {};
         },
         load: async (tx, fileId) => {
@@ -337,11 +363,14 @@ export class BookService {
         row.status === 'validated' && (approver || !row.payload.needsApprover),
     );
     if (taking.length === 0) return 0;
-    const { file } = loaded.header;
-    await approveRows(tx, audit, {
+    const { fileHash } = loaded;
+    const documentId = fileHash === null ? null : await this.documents.holding(tx, fileHash);
+    const file = { ...loaded.header.file, documentId };
+    const every = await loadEveryRow(tx, file.id);
+    const taken = await approveRows(tx, audit, {
       principal,
       file,
-      every: await loadEveryRow(tx, file.id),
+      every,
       taking,
       reason: body.reason ?? importLabel(file),
       given: body.reason ?? null,
@@ -349,6 +378,14 @@ export class BookService {
       suggestions: this.suggestions,
       against: this.against(await whatReaderSees(tx)),
     });
+    // A paper may be for a position its own rows open: it belongs to that one from now on.
+    if (fileHash !== null && documentId !== null && taking.length === every.length) {
+      const filing = filingOf(taken.rows, taken.behindWalls, () => true);
+      if (filing !== null)
+        await this.documents.linkPaper(tx, audit, fileHash, filing.links, {
+          intakeFileId: file.id,
+        });
+    }
     return taking.length;
   }
 
@@ -484,7 +521,7 @@ export class BookService {
     planned: Planned,
     names: BookEntryBody['names'] & object,
     fileName: string,
-  ): Promise<{ file: { id: string; source: 'entry'; fileName: string }; row: StagedBookRow }> {
+  ): Promise<{ file: Approval['file']; row: StagedBookRow }> {
     const id = randomUUID();
     const [staged] = stagedRows(id, [row], names);
     if (staged === undefined) throw new Error('the form was not staged');
@@ -506,7 +543,7 @@ export class BookService {
     const every = await loadEveryRow(tx, id);
     const only = every[0];
     if (only === undefined) throw new Error('the form was not staged');
-    return { file: { id, source: 'entry', fileName }, row: only };
+    return { file: { id, source: 'entry', fileName, documentId: null }, row: only };
   }
 
   /** What is on record of a kind, as the forms show it. */
@@ -532,6 +569,18 @@ const NO_ROWS: BookFinding = {
   field: null,
   cell: null,
 };
+
+const NOTHING_PLANNED: Planned = { rows: [], opens: [], findings: [], behindWalls: new Map() };
+
+const isThere = (record: { onRecord: boolean }): boolean => record.onRecord;
+
+/** A PDF under the name it was added with. One whose name says something else is still a PDF. */
+const paperFile = (name: string, bytes: Uint8Array, contentHash: string): ReceivedFile => ({
+  name: documentFileEnding(name) === 'pdf' ? name : `${name}.pdf`,
+  ending: 'pdf',
+  bytes,
+  contentHash,
+});
 
 const inFileOrder = (rows: readonly PlannedRow[]): PlannedRow[] =>
   [...rows].sort((a, b) => a.no - b.no);
