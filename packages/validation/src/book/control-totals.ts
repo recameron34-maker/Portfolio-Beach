@@ -151,6 +151,20 @@ const ZERO = D('0');
 const CENT_OF_ROUNDING = D('0.005');
 const UNITS = ['1000', '1000000'] as const;
 
+/** The slips that change an amount by a multiple of itself: what each leaves as a difference. */
+const SLIPS: readonly {
+  because: 'sign' | 'double' | 'too small' | 'too large';
+  leaves: string;
+  times?: (typeof UNITS)[number];
+}[] = [
+  { because: 'sign', leaves: '-2' },
+  { because: 'double', leaves: '-0.5' },
+  { because: 'too small', leaves: '999', times: '1000' },
+  { because: 'too large', leaves: '-0.999', times: '1000' },
+  { because: 'too small', leaves: '999999', times: '1000000' },
+  { because: 'too large', leaves: '-0.999999', times: '1000000' },
+];
+
 /**
  * A total as a person writes it, with the place of its last digit: "412m" says nothing below the
  * million. Null when it is no amount.
@@ -252,28 +266,44 @@ function grouped<T, K>(all: readonly T[], by: (one: T) => K): Map<K, T[]> {
 const sum = (figures: readonly DecimalValue[]): DecimalValue =>
   figures.reduce((so, figure) => so.plus(figure), ZERO);
 
-/** An amount with two digits beside each other changed about, for each pair where that is another amount. */
-function withDigitsChanged(amount: DecimalValue): DecimalValue[] {
-  const text = amount.abs().toFixed(2);
-  const minus = amount.isNegative() ? '-' : '';
-  const places = [...text].flatMap((sign, at) => (sign === '.' ? [] : [at]));
-  return places.flatMap((at, i) => {
-    const next = places[i + 1];
-    if (next === undefined || text[at] === text[next]) return [];
-    // An amount is not written with a nought first.
-    if (i === 0 && text[next] === '0') return [];
-    const signs = [...text];
-    [signs[at], signs[next]] = [text[next] ?? '', text[at] ?? ''];
-    return [D(`${minus}${signs.join('')}`)];
-  });
+/**
+ * The places where two digits changed about leave a difference, the highest first: 0 is the units,
+ * -2 the last cent. They leave nine times the gap between the two, at the place of the lower one,
+ * so for most differences there is none, and no amount has to be tried.
+ */
+function placesChanged(size: DecimalValue, slack: DecimalValue): number[] {
+  const most = size.plus(slack);
+  const places: number[] = [];
+  for (let place = -2, nine = D('0.09'); nine.lte(most); place += 1, nine = nine.times('10')) {
+    const gap = [1, 2, 3, 4, 5, 6, 7, 8, 9].some((times) =>
+      nine.times(String(times)).minus(size).abs().lte(slack),
+    );
+    if (gap) places.unshift(place);
+  }
+  return places;
+}
+
+/** An amount with the digit at a place and the one before it changed about; null where that is no other. */
+function withDigitsChanged(amount: DecimalValue, place: number): DecimalValue | null {
+  const signs = [...amount.abs().toFixed(2)];
+  // The point stands between the units and the cents.
+  const at = (of: number): number => signs.length - of - (of < 0 ? 3 : 4);
+  const [upper, lower] = [signs[at(place + 1)], signs[at(place)]];
+  if (upper === undefined || lower === undefined || upper === lower) return null;
+  // An amount is not written with a nought first.
+  if (at(place + 1) === 0 && lower === '0') return null;
+  [signs[at(place + 1)], signs[at(place)]] = [lower, upper];
+  return D(`${amount.isNegative() ? '-' : ''}${signs.join('')}`);
 }
 
 export class ControlTotals {
   private readonly rows: readonly CountedRow[];
   private readonly sheets: ReadonlyMap<string, readonly CountedRow[]>;
   private readonly amounts = new Map<CountedRow, Map<string, DecimalValue>>();
-  /** Added up once: a page asks for the same again with each total that is typed. */
+  /** Worked out once: a page asks for the same again with each total that is typed. */
   private readonly added = new Map<TotalsCut | 'whole', SheetTotals[]>();
+  private readonly compared = new Map<string, ComparedTotal>();
+  private readonly explained = new WeakMap<ComparedTotal, readonly TotalReason[]>();
 
   constructor(readonly file: CountedFile) {
     this.rows = countedRows(file);
@@ -374,10 +404,11 @@ export class ControlTotals {
     const parts = { new: ZERO, changed: ZERO, unchanged: ZERO, problem: ZERO, leftOut: ZERO };
     if (measure === ROW_COUNT) {
       // A row of the sheet is one row, however many records it gives.
-      for (const own of grouped(rows, ({ row }) => row).values()) {
-        const part = FIRST_OF.find((one) => own.some((row) => row.part === one));
-        if (part !== undefined) parts[part] = parts[part].plus('1');
-      }
+      const fared = [...grouped(rows, ({ row }) => row).values()].map((own) =>
+        FIRST_OF.find((one) => own.some((row) => row.part === one)),
+      );
+      for (const part of TOTAL_PARTS)
+        parts[part] = D(String(fared.filter((one) => one === part).length));
       return parts;
     }
     for (const row of rows)
@@ -428,6 +459,13 @@ export class ControlTotals {
 
   /** Holds what a person gave against what of that line goes into the book. */
   compare(given: BookTotalGiven): ComparedTotal {
+    const key = JSON.stringify([given.given, placeOfTotal(given)]);
+    const known = this.compared.get(key) ?? this.comparedNow(given);
+    this.compared.set(key, known);
+    return known;
+  }
+
+  private comparedNow(given: BookTotalGiven): ComparedTotal {
     const { given: text } = given;
     const place = placeOfTotal(given);
     const rows = this.rowsOf(place);
@@ -455,7 +493,13 @@ export class ControlTotals {
   }
 
   /** What could explain that a total differs, the surest first. Empty when nothing on the sheet does. */
-  whyApart({ given, value, inBook, apart: by }: ComparedTotal): TotalReason[] {
+  whyApart(compared: ComparedTotal): readonly TotalReason[] {
+    const known = this.explained.get(compared) ?? this.reasonsOf(compared);
+    this.explained.set(compared, known);
+    return known;
+  }
+
+  private reasonsOf({ given, value, inBook, apart: by }: ComparedTotal): TotalReason[] {
     const place = placeOfTotal(given);
     const step = readTotal(given.given)?.step ?? null;
     if (value === null || step === null) return [];
@@ -463,7 +507,8 @@ export class ControlTotals {
     const apart = D(by);
     const slack = this.slack(rows, place, step);
     if (apart.abs().lte(slack)) return [];
-    const isIt = (figure: DecimalValue): boolean => figure.minus(apart).abs().lte(slack);
+    const [least, most] = [apart.minus(slack), apart.plus(slack)];
+    const isIt = (figure: DecimalValue): boolean => figure.gte(least) && figure.lte(most);
     const isCount = place.measure === ROW_COUNT;
 
     const out = this.outside(rows, place.measure, isIt);
@@ -491,12 +536,13 @@ export class ControlTotals {
       'too many',
       having(inIt, (amount) => isIt(amount.neg())),
     );
-    const others = (this.sheets.get(place.sheet) ?? []).filter((row) => !rows.includes(row));
+    const own = new Set(rows);
+    const others = (this.sheets.get(place.sheet) ?? []).filter((row) => !own.has(row));
     file('elsewhere', having(others, isIt));
     file('too few', having(inIt, isIt));
     found.push(...this.unitOf(given, D(value), D(inBook), D(step)));
     // Which digit is wrong can only be told from a total that is given in full.
-    if (D(step).lte('1')) found.push(...this.slips(inIt, place.measure, isIt));
+    if (D(step).lte('1')) found.push(...this.slips(inIt, place.measure, apart, slack));
     if (D(value).eq(D(inBook).neg())) return [{ because: 'other sign' }];
     if (found.length === 0 && out.reasons.length === 0 && this.isOfNines(apart, step))
       return [{ because: 'nines' }];
@@ -565,28 +611,31 @@ export class ControlTotals {
   private slips(
     rows: readonly CountedRow[],
     measure: string,
-    isIt: (figure: DecimalValue) => boolean,
+    apart: DecimalValue,
+    slack: DecimalValue,
   ): TotalReason[] {
-    const found: TotalReason[] = [];
-    for (const row of rows) {
+    const [least, most] = [apart.minus(slack), apart.plus(slack)];
+    const places = placesChanged(apart.abs(), slack);
+    // The amounts each slip would have to be of, so that a row costs no more than to compare it.
+    const slips = SLIPS.map((slip) => {
+      const [a, b] = [least.div(slip.leaves), most.div(slip.leaves)];
+      return a.lte(b) ? { ...slip, from: a, to: b } : { ...slip, from: b, to: a };
+    });
+    return rows.flatMap((row): TotalReason[] => {
       const amount = this.amountIn(row, measure);
-      if (amount === null || amount.isZero()) continue;
-      const would = (because: TotalReason['because'], to: DecimalValue, more = {}): boolean => {
-        if (!isIt(to.minus(amount))) return false;
-        found.push({ because, rows: [row], ...more, to: to.toFixed(2) });
-        return true;
-      };
-      const isSwap = withDigitsChanged(amount).some((to) => would('digits', to));
-      if (isSwap) continue;
-      if (isIt(amount.times('-2'))) found.push({ because: 'sign', rows: [row] });
-      else if (!would('double', amount.div('2')))
-        UNITS.some(
-          (times) =>
-            would('too small', amount.times(times), { times }) ||
-            would('too large', amount.div(times), { times }),
-        );
-    }
-    return found;
+      if (amount === null || amount.isZero()) return [];
+      const changed = places
+        .flatMap((place) => withDigitsChanged(amount, place) ?? [])
+        .find((to) => to.minus(amount).gte(least) && to.minus(amount).lte(most));
+      if (changed !== undefined)
+        return [{ because: 'digits', rows: [row], to: changed.toFixed(2) }];
+      const slip = slips.find(({ from, to }) => amount.gte(from) && amount.lte(to));
+      if (slip === undefined) return [];
+      const { because, leaves, times } = slip;
+      if (because === 'sign') return [{ because, rows: [row] }];
+      const to = amount.plus(amount.times(leaves)).toFixed(2);
+      return [{ because, rows: [row], ...(times === undefined ? {} : { times }), to }];
+    });
   }
 
   private isOfNines(apart: DecimalValue, step: string): boolean {

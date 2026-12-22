@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { D } from '@pb/calc';
 import type { BookEffect, BookRow, BookSheetChoice, BookTotalGiven } from '@pb/contracts';
 import { ControlTotals, readTotal } from './control-totals.js';
 import type { SheetTotals, TotalLine } from './control-totals.js';
@@ -507,6 +508,46 @@ describe('what could explain a difference', () => {
     expect(why(totalsOf(HOLDINGS), paidIn('27,530,000'))).toEqual(['digits rows 4 to 5130000.00']);
     // 12,000,000 for 21,000,000: both ends of the figure.
     expect(why(totalsOf(HOLDINGS), paidIn('36,710,000'))).toEqual(['digits rows 2 to 21000000.00']);
+  });
+
+  it('finds two digits wherever they stand in an amount, and no other difference', () => {
+    const [amount, rest] = ['71,320,954.86', '5,000,000'];
+    const totals = totalsOf(
+      drawnSheet(
+        'Holdings',
+        `
+        Company                | Vehicle                  | Paid in    | As of      | Currency
+        Example Cedar Holdings | Sample Beach Co-Invest I | ${amount}  | 2026-09-30 | USD
+        Example Birch Group    | Sample Beach Co-Invest I | ${rest}    | 2026-09-30 | USD
+        `,
+      ),
+    );
+    const text = amount.replaceAll(',', '');
+    const digits = [...text].flatMap((sign, at) => (sign === '.' ? [] : [at]));
+    const swapped = digits.slice(1).map((at, i) => {
+      const signs = [...text];
+      const before = digits[i] ?? 0;
+      [signs[before], signs[at]] = [text[at] ?? '', text[before] ?? ''];
+      return signs.join('');
+    });
+    expect(swapped).toHaveLength(9);
+    for (const to of swapped) {
+      const given = D(to).plus('5000000').toFixed(2);
+      expect(why(totals, paidIn(given)), to).toEqual([`digits rows 2 to ${to}`]);
+      // Two cents beside it, it is neither that nor another slip.
+      const beside = D(given).plus('0.02').toFixed(2);
+      expect(why(totals, paidIn(beside)), beside).toEqual([]);
+    }
+  });
+
+  it('is worked out once for the same total', () => {
+    const totals = totalsOf(HOLDINGS);
+    const compared = totals.compare(paidIn('27,530,000'));
+    expect(totals.compare(paidIn('27,530,000'))).toBe(compared);
+    expect(totals.whyApart(compared)).toBe(totals.whyApart(compared));
+    // Another line, or another figure for the same line, is another question.
+    expect(totals.compare(paidIn('27,530,000', { currency: 'EUR' }))).not.toBe(compared);
+    expect(totals.compare(paidIn('27.53m')).given.given).toBe('27.53m');
   });
 
   it('is a scale a thousand times off, of the whole line or of one row', () => {
