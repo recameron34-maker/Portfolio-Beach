@@ -76,7 +76,7 @@ export interface StatementTolerances {
 export interface ContributionsCheck {
   /** T: the contributions to date times our share, to the cent; null when not stated or the share is out of range. */
   statement: string | null;
-  /** R: the approved contributions on the position on or before the period end. */
+  /** R: what the record says was paid into the position on or before the period end. */
   record: string;
   /** T - R; null when not checked. */
   difference: string | null;
