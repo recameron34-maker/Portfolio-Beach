@@ -117,6 +117,8 @@ describe('contracts', () => {
     });
     expect(ok.success).toBe(true);
     expect(investmentSummary.safeParse({ ...ok.data, invested: 1000 }).success).toBe(false);
+    // An answer recorded before the mark behind a value travelled reads as one with none named.
+    expect(ok.data?.reported).toBeNull();
   });
 
   it('carries a head office whole or as null, on the globe, with a two-letter country', () => {

@@ -9,10 +9,12 @@ import {
   addMonths,
   alignedQuarterEnd,
   daysBetween,
+  latestLocked,
   latestPeriod,
   latestQuarterEndOnOrBefore,
   lockedNear,
   valueChange,
+  valueOnDate,
 } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import type {
@@ -40,11 +42,11 @@ import {
 } from '../portfolio/loaders.js';
 import type { InvestmentBaseRow } from '../portfolio/loaders.js';
 import {
-  latestLockedValuation,
   lockedNavSeries,
   operatingView,
   pooledPositionMetrics,
   str,
+  typedFlows,
 } from '../portfolio/metrics.js';
 import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
@@ -110,6 +112,8 @@ export interface CreditInputs {
 }
 
 export interface WatchInputs {
+  /** The approved cash flows: what moved since the latest mark, and what the mark rests on. */
+  flows: readonly FlowRow[];
   valuations: readonly ValuationRow[];
   operating: readonly OperatingRow[];
   credit: CreditInputs | null;
@@ -307,6 +311,42 @@ function topPositions(
 }
 
 /**
+ * What the cash says about the latest Locked mark of a position still held (docs/08 section 2,
+ * "Value on a date"): more came back since than the mark holds, so the position shows no value
+ * and is waiting for its exit or a new mark; or no payment on record stands before the mark, so
+ * what it rests on was never recorded and no multiple or IRR can hold it.
+ */
+function cashFlags(mark: ValuationRow, rows: readonly FlowRow[], asOf: string): WatchFlag[] {
+  const flows = typedFlows(rows);
+  const { reported } = valueOnDate(mark, flows, asOf);
+  const flags: WatchFlag[] = [];
+  const day = fmtDate(mark.periodEnd);
+  if (reported.usedUp) {
+    const received = str(reported.receivedSince)!;
+    const held = str(reported.amount.plus(reported.paidInSince))!;
+    flags.push({
+      code: 'value_used_up',
+      severity: 'bad',
+      message: `Cash received since the Locked valuation for ${day} (${fmtMoneyM(received)}) is more than that value and what was paid in since (${fmtMoneyM(held)}), so no value is left: record the exit, or enter a new valuation`,
+      value: received,
+      threshold: held,
+    });
+  }
+  const restsOnPayments = flows.some(
+    (f) => f.kind === 'contribution' && f.date <= reported.countedFrom,
+  );
+  if (reported.amount.gt(ZERO) && !restsOnPayments)
+    flags.push({
+      code: 'payments_missing',
+      severity: 'bad',
+      message: `No payment is on record on or before the Locked valuation for ${day}, so MOIC and IRR leave out what was paid for it: add the payments made up to then`,
+      value: null,
+      threshold: null,
+    });
+  return flags;
+}
+
+/**
  * Monitoring flags for one active position (docs/04 M9). Every threshold comes from config. A
  * figure that is not calculable never raises a flag on its own; only an explicit data gap does.
  */
@@ -320,7 +360,7 @@ export function evaluateFlags(
   const labelOf = (code: string): string => labels.get(code) ?? code;
   const quarterEnd = latestQuarterEndOnOrBefore(asOf);
 
-  const locked = latestLockedValuation(input.valuations, asOf);
+  const locked = latestLocked(input.valuations, asOf);
   if (locked === null) {
     flags.push({
       code: 'no_locked_valuation',
@@ -339,6 +379,7 @@ export function evaluateFlags(
       threshold: null,
     });
   }
+  if (locked !== null) flags.push(...cashFlags(locked, input.flows, asOf));
 
   const operating = operatingView(input.operating, asOf, t.priorYearToleranceDays);
   if (operating !== null) {
@@ -656,6 +697,7 @@ export class AnalyticsService {
         // marks at the earlier quarter ends, as each vehicle's own series counts them.
         navSeries: lockedNavSeries(
           positions.map((p) => ({
+            flows: p.flows,
             valuations: p.valuations,
             entryDate: p.row.entryDate,
             exitDate: p.row.exitDate,
@@ -697,7 +739,7 @@ export class AnalyticsService {
     return {
       asOf,
       positions: rows,
-      ...rollupOf(rows, bands, asOf),
+      ...rollupOf(rows, bands),
       leftOut: leftOutOf(others, await loadLabels(tx)),
       calcVersion: CALC_VERSION,
     };
@@ -806,6 +848,7 @@ export class AnalyticsService {
       for (const p of positions) {
         const flags = evaluateFlags(
           {
+            flows: p.flows,
             valuations: p.valuations,
             operating: operating.get(p.row.id) ?? [],
             credit: credit.get(p.row.id) ?? null,

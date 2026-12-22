@@ -447,8 +447,8 @@ describe('value creation analytics (M13, M20)', () => {
         ['deal.three', '2010-01-01'],
       ] as const) {
         const s = await summaryFor(who, asOf);
-        // What a page does with no filter set: the rows, the cohorts' own bands, the as-of date.
-        const rolled = valueCreationRollup(s.positions, s.cohorts, s.asOf);
+        // What a page does with no filter set: the rows and the cohorts' own bands.
+        const rolled = valueCreationRollup(s.positions, s.cohorts);
         expect(rolled.portfolio, `${who} ${asOf}`).toEqual(s.portfolio);
         expect(rolled.cohorts, `${who} ${asOf}`).toEqual(s.cohorts);
       }
@@ -464,7 +464,7 @@ describe('value creation analytics (M13, M20)', () => {
       expect(want.length).toBeGreaterThanOrEqual(3);
       expect(want.length).toBeLessThan(s.positions.length);
       expect(rows.map((p) => p.id)).toEqual(want.map((p) => p.investment.id));
-      const rolled = valueCreationRollup(rows, s.cohorts, s.asOf);
+      const rolled = valueCreationRollup(rows, s.cohorts);
 
       const included = want.filter((p) => p.split !== null);
       const sum = (pick: (p: ExpectedPosition) => Decimal | null): Decimal =>
@@ -523,7 +523,6 @@ describe('value creation analytics (M13, M20)', () => {
       const none = valueCreationRollup(
         s.positions.filter((p) => matchesValueCreationFilters(p, { entryYear: '1999' })),
         s.cohorts,
-        s.asOf,
       );
       expect(none.portfolio.gain).toBeNull();
       expect(none.portfolio.gainByDriver).toBeNull();

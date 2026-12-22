@@ -172,6 +172,25 @@ export const companyHq = z.object({
 export type CompanyHq = z.infer<typeof companyHq>;
 
 /**
+ * What a value of ours rests on (docs/08 section 2, "Value on a date"): the latest Locked mark on
+ * or before the as-of date, and the cash that moved after the date it is counted from. The value
+ * is the mark plus what was paid in less what was received since, and an IRR ends in the mark on
+ * `countedFrom`: the mark's own date, or that of the first payment it was given for.
+ */
+export const reportedValue = z
+  .object({
+    amount: decimalString,
+    date: isoDate,
+    countedFrom: isoDate,
+    paidInSince: decimalString,
+    receivedSince: decimalString,
+    /** More was received since than the mark holds: the value is 0, and no mark stands behind it. */
+    usedUp: z.boolean(),
+  })
+  .strict();
+export type ReportedValue = z.infer<typeof reportedValue>;
+
+/**
  * One row of the portfolio grid (M9 metrics from packages/calc, null where not calculable). The
  * vehicle and sponsor ids let a page link a position to its vehicle and sponsor.
  */
@@ -201,8 +220,15 @@ export const investmentSummary = z.object({
   holdingPeriodYears: decimalString.nullable(),
   invested: decimalString.nullable(),
   distributions: decimalString.nullable(),
+  /** Our value on the as-of date: the latest Locked mark with the cash that moved since (`reported`). */
   nav: decimalString.nullable(),
+  /** The date of that mark. */
   navDate: isoDate.nullable(),
+  /**
+   * The mark behind the value; null for a realized position and for one with no Locked mark. It
+   * defaults to null on parse so answers recorded before the field existed still read.
+   */
+  reported: reportedValue.nullable().default(null),
   grossMoic: decimalString.nullable(),
   grossIrr: decimalString.nullable(),
   /** Why grossIrr is missing or not meaningful; no_valuation: something still held has no Locked mark. */
@@ -507,14 +533,16 @@ export const fundCommitmentRow = z.object({
   commitmentDate: isoDate,
   /**
    * The position that carries the commitment's mark (docs/03 section 2, decision 0027) with its
-   * number, and our value in the fund: the position's latest Locked mark on or before the as-of
-   * date (docs/08 rule 13.2). Without a mark `markReason` says why, and the value is null, never
-   * 0. All five default to null on parse so answers recorded before the fields existed still read.
+   * number, and our value in the fund as that position shows it: its latest Locked mark on or
+   * before the as-of date with the cash that moved since (docs/08 rule 13.2). Without a mark
+   * `markReason` says why, and the value is null, never 0. All six default to null on parse so
+   * answers recorded before the fields existed still read.
    */
   positionId: uuid.nullable().default(null),
   investmentNumber: z.string().nullable().default(null),
   nav: decimalString.nullable().default(null),
   navDate: isoDate.nullable().default(null),
+  reported: reportedValue.nullable().default(null),
   markReason: commitmentMarkReason.nullable().default(null),
 });
 export type FundCommitmentRow = z.infer<typeof fundCommitmentRow>;
@@ -1055,6 +1083,8 @@ export type InvestmentPerformance = z.infer<typeof investmentPerformance>;
 export const watchFlagCode = z.enum([
   'no_locked_valuation',
   'stale_valuation',
+  'value_used_up',
+  'payments_missing',
   'missing_prior_year',
   'negative_ebitda',
   'leverage_above_max',
@@ -2950,6 +2980,8 @@ export const valueCreationPosition = z
     notCalculable: bridgeReason.nullable(),
     invested: decimalString.nullable(),
     nav: decimalString.nullable(),
+    /** The mark behind the NAV: a pooled IRR runs over `flows` up to its date and ends in it. */
+    reported: reportedValue.nullable(),
     distributions: decimalString.nullable(),
     grossMoic: decimalString.nullable(),
     grossIrr: decimalString.nullable(),
@@ -2970,7 +3002,8 @@ export const valueCreationPosition = z
     gainNotCalculable: valueCreationReason.nullable(),
     /**
      * The position's cash flows on or before the as-of date, signed from our side (paid out
-     * negative, received positive; fees and expenses included): what a pooled IRR runs over.
+     * negative, received positive; fees and expenses included): with `reported`, what a pooled
+     * IRR runs over.
      */
     flows: z.array(z.object({ date: isoDate, amount: decimalString }).strict()),
     /** The key of the position's cohort in cohorts.byEntryMultiple (NOT_CALCULABLE_BAND when it has no entry multiple). */

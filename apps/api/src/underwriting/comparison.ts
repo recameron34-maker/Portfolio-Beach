@@ -134,6 +134,7 @@ export function comparisonInputs(
     flows: signedFlows(position, asOf),
     invested: summary.invested,
     distributions: summary.distributions,
+    reported: summary.reported,
     grossMoic: summary.grossMoic,
     grossIrr: summary.grossIrr,
     irrFlag: summary.irrFlag,

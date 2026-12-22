@@ -226,7 +226,7 @@ export function computePosition(
   const { bridge, reason } = bridgeOf(entry, current, forwardDated);
 
   // Our side is the position's own summary (the figures the portfolio grid shows), never a
-  // second calculation: invested, distributions and NAV as of the date.
+  // second calculation: invested, distributions and NAV as of the date, and the mark behind it.
   const { invested, distributions, nav } = summary;
   const calculable = invested !== null && distributions !== null && nav !== null;
   const gain = calculable ? totalGain(distributions, nav, invested) : null;
@@ -287,6 +287,7 @@ export function computePosition(
     notCalculable: reason,
     invested,
     nav,
+    reported: summary.reported,
     distributions,
     grossMoic: summary.grossMoic,
     grossIrr: summary.grossIrr,
@@ -328,16 +329,11 @@ export function computePosition(
 export function rollupOf(
   positions: readonly ValueCreationPosition[],
   bands: EntryBands,
-  asOf: string,
 ): Pick<ValueCreation, 'portfolio' | 'cohorts'> {
-  return valueCreationRollup(
-    positions,
-    {
-      byEntryMultiple: entryCohortBands(bands.multiple),
-      byEntryLeverage: entryCohortBands(bands.leverage),
-    },
-    asOf,
-  );
+  return valueCreationRollup(positions, {
+    byEntryMultiple: entryCohortBands(bands.multiple),
+    byEntryLeverage: entryCohortBands(bands.leverage),
+  });
 }
 
 /** The visible positions these views do not cover, counted by deal type and ordered by label. */

@@ -6,9 +6,10 @@ import {
   CALC_VERSION,
   addDays,
   daysBetween,
-  valueChange,
+  latestLocked,
   latestQuarterEndOnOrBefore,
   lockedNear,
+  valueChange,
 } from '@pb/calc';
 import {
   canonicalJson,
@@ -73,7 +74,7 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { NOT_VISIBLE, instantOf, loadOpportunities, stageOf } from '../pipeline/rows.js';
 import { heldOn, loadInvestmentRows, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
-import { latestLockedValuation, pooledPositionMetrics, str } from '../portfolio/metrics.js';
+import { pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
 import { fmtMoneyM, fmtMoic, fmtPct, fmtSignedPct, plural, joinList } from '../common/format.js';
 import { weeklyIssueNotes } from '../disclosures/library.js';
@@ -121,6 +122,44 @@ const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
   no_convergence: 'IRR did not converge',
   no_valuation: 'a position still held has no Locked valuation',
 };
+
+/** Money as the report's cells show it, or null when they would show it as nothing. */
+const shownMoney = (value: string): string | null =>
+  fmtMoneyM(value) === fmtMoneyM('0') ? null : fmtMoneyM(value);
+
+/**
+ * The report's footnotes on the values that cash has moved since they were reported, and on the
+ * date its IRRs run to (docs/08 section 2, "Value on a date"), so a reader who holds a line
+ * against the manager's last report sees why the two differ.
+ */
+function valueNotes(positions: readonly Position[], asOf: string): string[] {
+  const notes = positions.flatMap(({ row, summary }) => {
+    const { reported } = summary;
+    if (reported === null) return [];
+    const name = `${row.investmentNumber} ${row.companyName}`;
+    const mark = `Locked valuation of ${fmtMoneyM(reported.amount)} for ${fmtDate(reported.date)}`;
+    const paidIn = shownMoney(reported.paidInSince);
+    const received = shownMoney(reported.receivedSince);
+    if (reported.usedUp)
+      return [
+        `${name}: ${fmtMoneyM(reported.receivedSince)} was received since the ${mark}, more than it holds, so NAV is zero.`,
+      ];
+    const moved = [
+      ...(paidIn === null ? [] : [`${paidIn} paid in`]),
+      ...(received === null ? [] : [`${received} received`]),
+    ];
+    return moved.length === 0
+      ? []
+      : [`${name}: NAV is the ${mark}, with ${joinList(moved)} since.`];
+  });
+  if (
+    positions.some(({ summary: { reported } }) => reported !== null && reported.countedFrom < asOf)
+  )
+    notes.push(
+      `An IRR runs to the date of the latest Locked valuation behind it, not to ${fmtDate(asOf)}.`,
+    );
+  return notes;
+}
 
 const issue = schema.weeklyIssue;
 const file = schema.reportFile;
@@ -312,6 +351,7 @@ export class ReportsService {
           word: shortPeriodAs,
         }),
       );
+      footnotes.push(...valueNotes(positions, asOf));
       footnotes.push('Figures are gross, before fees and carry.');
 
       return {
@@ -943,7 +983,7 @@ export class ReportsService {
   ): Stale[] {
     const out: Stale[] = [];
     for (const p of positions) {
-      const latest = latestLockedValuation(p.valuations, asOf);
+      const latest = latestLocked(p.valuations, asOf);
       if (latest !== null && daysBetween(latest.periodEnd, periodEnd) <= tolerance) continue;
       out.push({
         investmentId: p.row.id,

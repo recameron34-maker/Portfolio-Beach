@@ -4,7 +4,7 @@ import { analyticsSummary, investmentPage, watchlist as watchlistSchema } from '
 import type { AnalyticsSummary, ExposureBucket, Watchlist } from '@pb/contracts';
 import { evaluateFlags, vehicleByDealType } from '../analytics/analytics.service.js';
 import type { Thresholds } from '../analytics/analytics.service.js';
-import type { ValuationRow } from '../portfolio/metrics.js';
+import type { FlowRow, ValuationRow } from '../portfolio/metrics.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 import { expectedNavSeries } from './nav-oracle.js';
@@ -489,9 +489,14 @@ describe('the markdown flag measures the change with the one value change rule',
     fairValue,
     method: 'valuation_method.sponsor_mark',
   });
+  /** The payment every mark below rests on, made before the first of them. */
+  const PAID: FlowRow[] = [
+    { flowDate: '2024-01-15', flowType: 'flow_type.contribution', amount: '-1000.00' },
+  ];
   const flagsFor = (prior: string, current: string): ReturnType<typeof evaluateFlags> =>
     evaluateFlags(
       {
+        flows: PAID,
         valuations: [lockedMark('2025-03-31', prior), lockedMark('2025-06-30', current)],
         operating: [],
         credit: null,
@@ -521,7 +526,7 @@ describe('the markdown flag measures the change with the one value change rule',
 
   const markdownsFor = (valuations: ValuationRow[]) =>
     evaluateFlags(
-      { valuations, operating: [], credit: null },
+      { flows: PAID, valuations, operating: [], credit: null },
       '2025-06-30',
       thresholds,
       new Map(),
@@ -543,5 +548,89 @@ describe('the markdown flag measures the change with the one value change rule',
     expect(flag?.message).toBe(
       'Locked fair value for Jun 30, 2025 is 30.0% below Apr 3, 2025 (limit 20.0%)',
     );
+  });
+
+  describe('what the cash says about the latest Locked mark (docs/08 section 2)', () => {
+    const flow = (flowDate: string, kind: string, amount: string): FlowRow => ({
+      flowDate,
+      flowType: `flow_type.${kind}`,
+      amount,
+    });
+    const cashFlagsOf = (
+      fairValue: string,
+      flows: FlowRow[],
+      asOf = '2025-07-20',
+    ): (string | null)[][] =>
+      evaluateFlags(
+        { flows, valuations: [lockedMark('2025-06-30', fairValue)], operating: [], credit: null },
+        asOf,
+        thresholds,
+        new Map(),
+      ).map((f) => [f.code, f.severity, f.message, f.value, f.threshold]);
+    const paid = flow('2024-01-15', 'contribution', '-20000000.00');
+
+    it('says nothing while the mark holds what came back since, to the last dollar', () => {
+      expect(cashFlagsOf('25000000.00', [paid])).toEqual([]);
+      expect(
+        cashFlagsOf('25000000.00', [paid, flow('2025-07-10', 'distribution', '25000000.00')]),
+      ).toEqual([]);
+    });
+
+    it('raises a value the cash used up, a later payment counted with the mark', () => {
+      expect(
+        cashFlagsOf('25000000.00', [
+          paid,
+          flow('2025-07-02', 'contribution', '-1000000.00'),
+          flow('2025-07-10', 'distribution', '31500000.00'),
+        ]),
+      ).toEqual([
+        [
+          'value_used_up',
+          'bad',
+          'Cash received since the Locked valuation for Jun 30, 2025 ($31.5M) is more than that value and what was paid in since ($26.0M), so no value is left: record the exit, or enter a new valuation',
+          '31500000',
+          '26000000',
+        ],
+      ]);
+      // The day before the money came the mark still stands.
+      expect(
+        cashFlagsOf(
+          '25000000.00',
+          [paid, flow('2025-07-10', 'distribution', '31500000.00')],
+          '2025-07-09',
+        ),
+      ).toEqual([]);
+    });
+
+    it('raises a mark no payment on record stands before, and not one given for the first payment', () => {
+      const missing = [
+        [
+          'payments_missing',
+          'bad',
+          'No payment is on record on or before the Locked valuation for Jun 30, 2025, so MOIC and IRR leave out what was paid for it: add the payments made up to then',
+          null,
+          null,
+        ],
+      ];
+      expect(cashFlagsOf('25000000.00', [])).toEqual(missing);
+      // A payment 31 days after the mark is a later one; within 30 days it is the one the mark is for.
+      expect(
+        cashFlagsOf(
+          '25000000.00',
+          [flow('2025-07-31', 'contribution', '-5000000.00')],
+          '2025-08-15',
+        ),
+      ).toEqual(missing);
+      expect(
+        cashFlagsOf(
+          '25000000.00',
+          [flow('2025-07-30', 'contribution', '-25000000.00')],
+          '2025-08-15',
+        ),
+      ).toEqual([]);
+      // Fees are no payment for the holding, and a mark of zero rests on nothing.
+      expect(cashFlagsOf('25000000.00', [flow('2025-01-10', 'fee', '-10000.00')])).toEqual(missing);
+      expect(cashFlagsOf('0', [])).toEqual([]);
+    });
   });
 });

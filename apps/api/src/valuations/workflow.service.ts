@@ -52,7 +52,7 @@ import { ValuationsService } from './valuations.service.js';
  * enforces it below the API), so a correction reopens it into a new Draft version and alerts the
  * prior approvers through ops.task; operations then edits that Draft (the method, the value, the
  * inputs) before preparing it, and only a Draft can be edited. Reports read Locked versions only
- * (portfolio/metrics.ts latestLockedValuation), which the reporting gate test proves. Every
+ * (latestLocked of @pb/calc), which the reporting gate test proves. Every
  * command locks the row for the transaction, guards its write on the state and row version it
  * read (409 when another command got there first, 412 when the caller's If-Match is stale),
  * writes one mon.valuation_approval row and one audit event with the state before and after
