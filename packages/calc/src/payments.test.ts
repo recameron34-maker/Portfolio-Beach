@@ -16,6 +16,7 @@ import {
   xirr,
 } from './index.js';
 import type {
+  CommitmentAccountInput,
   Decimal,
   FlowKind,
   PositionOnDate,
@@ -490,6 +491,119 @@ describe('what was paid in and received, from totals stated without their dates 
     expect(both.totals.contributions!.toString()).toBe('90');
   });
 
+  it('leaves what came back open while a statement says that more did than is known', () => {
+    const paid = flow('2021-09-30', 'contribution', '10000000.00');
+    const back = (date: string, size = '2000000.00') => flow(date, 'distribution', size);
+    const marks = [locked('12000000.00')];
+    const june = { asOf: '2023-06-30' };
+    const atCost = { source: 'schedule', cost: '8000000.00' };
+    const shown = (flows: TypedCashFlow[], ...statements: StatedTotals[]) => {
+      const p = at({ flows, marks, statements });
+      const { invested, distributions, rvpi, tvpi, irrFlag } = pooledFigures(pooledOnDate([p]));
+      return [p.payments, invested, distributions, rvpi, tvpi, irrFlag];
+    };
+    const open = ['stated', '10000000', null, '1.2', null, 'undated_flows'];
+    // The totals that count are silent on what came back, and an earlier statement is not, or
+    // another one of the same day.
+    const silent = says('10000000.00', null, { source: 'schedule' });
+    const twoBack = says('10000000.00', '2000000.00', june);
+    expect(shown([paid], twoBack, silent)).toEqual(open);
+    expect(
+      shown([paid], says('10000000.00', null), says('10000000.00', '2000000.00', atCost)),
+    ).toEqual(open);
+    // They say that nothing did, and a later one that is silent on what was paid in says 2,000,000.00.
+    const nothingBack = says('10000000.00', '0.00', june);
+    expect(shown([paid], nothingBack, says(null, '2000000.00', atCost))).toEqual(open);
+    expect(shown([], says('10000000.00', '1000000.00', june), says(null, '2000000.00'))).toEqual(
+      open,
+    );
+    // Nobody says it by the as-of date, and the first statement after it does.
+    const next = says('10000000.00', '2000000.00', { asOf: '2023-12-31' });
+    expect(shown([paid], silent, next)).toEqual(open);
+
+    // On record, by then or as one of the payments it counted ahead, it is no longer open.
+    const alone = shown([paid, back('2022-06-30')]);
+    expect(alone.slice(0, 3)).toEqual(['dated', '10000000', '2000000']);
+    expect(shown([paid, back('2022-06-30')], twoBack, silent)).toEqual(alone);
+    expect(shown([paid, back('2022-06-30')], nothingBack, says(null, '2000000.00'))).toEqual(alone);
+    expect(shown([paid, back('2023-10-12')], silent, says(null, '2000000.00'))[4]).toBe('1.2');
+    expect(shown([paid, back('2023-12-27')], silent, next)[0]).toBe('dated');
+    // One it states less of than is on record says nothing.
+    expect(shown([paid, back('2022-06-30', '9000000.00')], twoBack, silent)[0]).toBe('dated');
+  });
+
+  it('moves nothing but what was received when another statement says that more came back', () => {
+    const paid = flow('2021-09-30', 'contribution', '10000000.00');
+    const figures = (input: Partial<PositionOnDateInput>) => {
+      const { totals, nav } = at(input);
+      return [totals.contributions, totals.distributions, nav].map((v) => v?.toString() ?? null);
+    };
+    // The record holds what was paid in, the fees beside it: what was invested stays 10,000,000.00.
+    const fee = flow('2022-03-31', 'fee', '500000.00');
+    const marks = [locked('12000000.00')];
+    const withFee = says('10500000.00', null, { source: 'schedule' });
+    const twoBack = says('10500000.00', '2000000.00', { asOf: '2023-06-30' });
+    expect(figures({ flows: [paid, fee], marks, statements: [withFee, twoBack] })).toEqual([
+      '10000000',
+      null,
+      '12000000',
+    ]);
+    // A mark given for the first payment still holds it.
+    const closing = flow('2023-10-05', 'contribution', '10000000.00');
+    const december = says('10000000.00', null, { asOf: '2023-12-15' });
+    const oneBack = says(null, '1000000.00', { asOf: '2023-12-15', source: 'schedule' });
+    expect(
+      figures({
+        flows: [closing],
+        marks: [locked('10000000.00')],
+        statements: [december, oneBack],
+      }),
+    ).toEqual(['10000000', null, '10000000']);
+    // What the source says came back since a mark still comes off it.
+    const june = { marks: [locked('12000000.00', '2023-06-30')] };
+    const own = [
+      says('10000000.00', '1000000.00', { asOf: '2023-06-30' }),
+      says('10000000.00', '3000000.00'),
+    ];
+    const fourBack = says(null, '4000000.00', { asOf: '2023-10-31', source: 'schedule' });
+    expect(figures({ ...june, statements: own })).toEqual(['10000000', '3000000', '10000000']);
+    expect(figures({ ...june, statements: [...own, fourBack] })).toEqual([
+      '10000000',
+      null,
+      '10000000',
+    ]);
+  });
+
+  it('what may still be called is as the statement says when more came back than is on record', () => {
+    const account = (rest: Partial<StatedTotals>, flows: CommitmentAccountInput['flows']) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows,
+        marks: null,
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [
+          says('10000000.00', null, rest),
+          says('10000000.00', '3000000.00', { asOf: '2023-06-30' }),
+        ],
+      });
+    const paid = { ...flow('2021-09-30', 'contribution', '9000000.00'), character: null };
+    const ahead = { ...flow('2023-10-10', 'contribution', '1000000.00'), character: null };
+    const again = { ...flow('2022-06-30', 'recallable', '1000000.00'), character: null };
+    // The statement had counted the call of October, in what may still be called as well.
+    const stated = account({ unfunded: '13000000.00' }, [paid, again, ahead]);
+    expect(stated).toMatchObject({
+      payments: 'stated',
+      paidIn: '10000000',
+      distributed: null,
+      recallable: null,
+      notSplitToDate: null,
+      unfunded: '13000000',
+    });
+    // Without its word, what is on record of it: 20 - 10 + 1.
+    expect(account({}, [paid, again, ahead]).unfunded).toBe('11000000');
+  });
+
   it('what came back is unknown when nobody states it, whatever came back since', () => {
     fc.assert(
       fc.property(stated, payments(1, 83), ([paid, , mark], later) => {
@@ -622,6 +736,88 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
           // An earlier one the record holds vouches for the payments up to it.
           const before = { ...says(paid, null), asOf: '2023-06-30' };
           expect(asked([before, says(stated, null)]).payments).toBe('dated');
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('a statement that is silent on what was paid in still shows that payments are missing', () => {
+    const paid = flow('2021-09-30', 'contribution', '10000000.00');
+    const back = (date: string) => flow(date, 'distribution', '2000000.00');
+    const followOn = flow('2023-03-15', 'contribution', '2000000.00');
+    const marks = [locked('12000000.00')];
+    const atCost = (rest = {}) => says(null, null, { cost: '8000000.00', ...rest });
+    const shown = (flows: TypedCashFlow[], statements: StatedTotals[], asOf = AS_OF) =>
+      at({ flows, marks, statements, asOf }).missing;
+    const byStatement = (date = STATED) => ({ shownBy: 'statement', date });
+    // More came back than is on record: 1.4x, never 12 / 10.
+    const returned = says(null, '2000000.00', { cost: '8000000.00' });
+    expect(shown([paid], [returned])).toEqual(byStatement());
+    expect(shown([paid], [says(null, '2000000.00')])).toEqual(byStatement());
+    // More is left at cost than went in: never 12 / 2 over a follow-on alone.
+    expect(shown([followOn], [atCost()])).toEqual(byStatement());
+    // The totals in force say what was paid in up to their date, and no more than that.
+    const early = says('2000000.00', '0.00', { asOf: '2023-06-30' });
+    expect(shown([followOn], [early, atCost()])).toEqual(byStatement());
+    expect(at({ marks, statements: [early, atCost()] })).toMatchObject({
+      payments: 'missing',
+      stated: { asOf: '2023-06-30' },
+    });
+    // The first one after the as-of date shows it as well, where none says so by then.
+    const before = '2023-08-15';
+    expect(shown([paid], [returned], before)).toEqual(byStatement());
+    expect(shown([followOn], [atCost()], before)).toEqual(byStatement());
+    const juneHeld = says(null, '0.00', { cost: '2000000.00', asOf: '2023-06-30' });
+    expect(shown([followOn], [{ ...juneHeld, distributions: null }, atCost()], before)).toBeNull();
+    // Nothing is missing once the record holds what they say, a payment counted ahead or a fee too.
+    expect(shown([paid, back('2022-06-30')], [returned])).toBeNull();
+    expect(shown([paid, back('2023-10-12')], [returned])).toBeNull();
+    expect(shown([paid, back('2023-10-12')], [returned], '2023-10-11')).toEqual(byStatement());
+    expect(shown([paid, back('2023-10-31')], [returned])).toEqual(byStatement());
+    const fee = flow('2022-03-31', 'fee', '500000.00');
+    expect(shown([paid, fee], [atCost({ cost: '10500000.00' })])).toBeNull();
+    // Nor on a loan, whose cost may hold interest that was added to it and never paid in.
+    const coupon = flow('2022-12-31', 'interest', '100000.00');
+    const accreted = atCost({ cost: '10600000.00' });
+    expect(shown([paid, coupon], [accreted])).toBeNull();
+    for (const other of [{ kind: 'distribution' as const }, { amount: '0.00' }])
+      expect(shown([paid, { ...coupon, ...other }], [accreted])).toEqual(byStatement());
+    // Nor where somebody says later what was paid in, or says it beside what is left at cost.
+    const later = says('2000000.00', '0.00');
+    expect(shown([followOn], [atCost({ asOf: '2023-06-30' }), later])).toBeNull();
+    expect(shown([followOn], [atCost({ paidIn: '2000000.00' })])).toBeNull();
+    // An older one that a later one of its kind replaces says nothing either.
+    const replaced = says(null, '5000000.00', { asOf: '2023-06-30' });
+    expect(shown([paid, back('2022-06-30')], [replaced, returned])).toBeNull();
+  });
+
+  it('a silent statement that says no more than is known changes no figure', () => {
+    fc.assert(
+      fc.property(
+        stated,
+        payments(-1200, 83),
+        fc.integer({ min: 0, max: 102 }),
+        fc.integer({ min: 0, max: 102 }),
+        fc.boolean(),
+        fc.integer({ min: 0, max: 83 }),
+        ([paid, back, mark], more, ofPaid, ofBack, inForce, behind) => {
+          const flows = [flow(START, 'contribution', paid), ...more];
+          const marks = [locked(mark)];
+          const june = says(paid, back, { asOf: '2023-06-30' });
+          const statements = inForce ? [june] : [];
+          const day = addDays(STATED, behind);
+          const by = at({ flows, marks, statements, asOf: day }).totals;
+          const share = (sum: Decimal, percent: number): string =>
+            sum.times(percent).div(100).toFixed(2, 1);
+          const silent = says(null, share(by.distributions!, ofBack), {
+            asOf: day,
+            source: 'schedule',
+            cost: share(by.contributions!, ofPaid),
+          });
+          fc.pre(!D(silent.distributions!).isZero());
+          const alone = at({ flows, marks, statements });
+          expect(at({ flows, marks, statements: [...statements, silent] })).toEqual(alone);
         },
       ),
       { numRuns: 200 },

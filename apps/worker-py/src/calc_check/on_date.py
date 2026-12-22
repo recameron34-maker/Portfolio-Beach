@@ -43,8 +43,12 @@ def latest_locked(marks: list[Row], as_of: str) -> Row | None:
 
 
 def _paid_by(flows: list[Row], as_of: str) -> list[Row]:
-    """The payments on record by a day. A line of zero is none: nothing moved on its date."""
-    return [f for f in flows if _day(f["date"]) <= _day(as_of) and _size(f) != 0]
+    return [f for f in flows if _day(f["date"]) <= _day(as_of)]
+
+
+def _that_moved(flows: list[Row]) -> list[Row]:
+    """The payments on record, without the lines of zero: nothing moved on their dates."""
+    return [f for f in flows if _size(f) != 0]
 
 
 def _opens_on(mark: Row, known: list[Row], paid: Row) -> str:
@@ -74,9 +78,9 @@ def value_on_date(
 ) -> tuple[Fraction, Row]:
     """What a mark is worth on a later day, and the account it was worked out on."""
     opening = Fraction(mark["fairValue"])
-    known = _paid_by(flows, as_of)
+    known = _paid_by(_that_moved(flows), as_of)
     said = statements or []
-    paid = payments.totals(known, said, as_of)
+    paid = payments.totals(_that_moved(flows), said, as_of)
     opens = _opens_on(mark, known, paid)
     if paid["basis"] == "stated" and opening > 0 and paid["statement"]["asOf"] == opens:
         # The value on the statement that counts holds the payments its two totals hold.
@@ -96,18 +100,36 @@ def value_on_date(
     }
 
 
-def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> bool:
-    """The first money back, or the first value above zero, that no payment on record came before.
+def _gap(inp: Row, known: Row) -> Row | None:
+    """What shows that some payment is neither on record nor stated, and its day; None with none.
 
-    What was paid before either is missing from the record for good: no later payment, value or
-    sale puts it there. Only somebody who states the totals does; and somebody who first states
-    them on a later day may show that they are short on this one too.
+    The first money back, or the first value above zero, that no payment on record came before:
+    what was paid before either is missing for good, and no later payment, value or sale puts it
+    there. Only somebody who states the totals does; and somebody who first states them on a later
+    day may show that they are short on this one too. One who leaves out what was paid in is heard
+    last: more came back than we know of, or more is left at cost than ever went in.
     """
+    everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+
+    def shown(by: str, on: str | None) -> Row | None:
+        return None if on is None else {"shownBy": by, "date": on}
+
+    at_cost = shown(
+        "statement", payments.more_left_at_cost(everything, statements, known, inp["asOf"])
+    )
     if known["statement"] is not None:
-        return False
-    if payments.next_falls_short(inp["flows"], inp.get("statements") or [], inp["asOf"]):
-        return True
-    begins = [_day(f["date"]) for f in flows if f["kind"] in RECEIVED]
+        return at_cost
+    first_told = payments.next_falls_short(everything, statements, inp["asOf"])
+    if first_told is not None:
+        return shown("statement", first_told)
+    flows = _paid_by(everything, inp["asOf"])
+
+    def unpaid(on: str) -> bool:
+        return payments.account(flows, _day(on)).paid_in == 0
+
+    back = min((f["date"] for f in flows if f["kind"] in RECEIVED), key=_day, default=None)
+    if back is not None and unpaid(back):
+        return shown("receipt", back)
     worth = [
         m
         for m in inp["marks"]
@@ -115,16 +137,16 @@ def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> bool:
         and _day(m["periodEnd"]) <= _day(inp["asOf"])
         and Fraction(m["fairValue"]) > 0
     ]
-    days = [min(begins)] if begins else []
-    if worth:
-        earliest = min(worth, key=lambda m: _day(m["periodEnd"]))
-        days.append(_day(_opens_on(earliest, flows, known)))
-    return any(payments.account(flows, on).paid_in == 0 for on in days)
+    earliest = min(worth, key=lambda m: _day(m["periodEnd"]), default=None)
+    if earliest is not None and unpaid(_opens_on(earliest, flows, known)):
+        return shown("mark", earliest["periodEnd"])
+    return shown("statement", known["moreBack"]) or at_cost
 
 
 def position_on_date(inp: Row) -> Row:
     """What a position has paid in, received and is worth on a day, and what its IRR runs over."""
-    flows = _paid_by(inp["flows"], inp["asOf"])
+    everything = _that_moved(inp["flows"])
+    flows = _paid_by(everything, inp["asOf"])
     statements = inp.get("statements") or []
     signed: list[Flow] = [
         (f["date"], _decimal(_size(f) if f["kind"] in RECEIVED else -_size(f))) for f in flows
@@ -136,21 +158,27 @@ def position_on_date(inp: Row) -> Row:
         if mark is None:
             nav = None
         else:
-            nav, reported = value_on_date(mark, flows, inp["asOf"], statements)
+            nav, reported = value_on_date(mark, everything, inp["asOf"], statements)
     runs_over = signed
     if reported is not None and not reported["usedUp"]:
         opens = reported["countedFrom"]
         runs_over = [f for f in signed if _day(f[0]) <= _day(opens)]
         runs_over.append((opens, _decimal(reported["amount"])))
-    known = payments.totals(flows, statements, inp["asOf"])
-    nobody_knows = _begins_part_way(inp, flows, known)
+    known = payments.totals(everything, statements, inp["asOf"])
+    gap = _gap(inp, known)
+    # Somebody else says that more came back: how much did, nobody can say then.
+    told_all = gap is None and known["moreBack"] is None
+    whole = told_all and known["basis"] == "dated"
+    paid_on = [f["date"] for f in flows if f["kind"] in PAID_IN]
     return {
-        "payments": "missing" if nobody_knows else known["basis"],
-        "paidIn": None if nobody_knows else known["paidIn"],
-        "received": None if nobody_knows else known["received"],
-        "recallable": None if nobody_knows else known["recallable"],
+        "payments": "missing" if gap is not None else ("dated" if whole else "stated"),
+        "missing": gap,
+        "paidIn": known["paidIn"] if gap is None else None,
+        "received": known["received"] if told_all else None,
+        "recallable": known["recallable"] if told_all else None,
+        "firstPaidOn": min(paid_on, key=_day, default=None) if whole else None,
         "stated": known["statement"],
-        "addedAfter": None if nobody_knows else known["addedAfter"],
+        "addedAfter": known["addedAfter"] if gap is None else None,
         "nav": nav,
         "reported": reported,
         "returnFlows": runs_over,
@@ -227,7 +255,8 @@ def coverage(positions: list[Row]) -> Row | None:
 
 def answers(inp: Row, stated: bool = False) -> Row:
     """Each position on its day, and each pool, as the fixtures and the cross-check state them;
-    with how their payments are known when statements are among them (section 18)."""
+    with how their payments are known, and what shows that some are missing, when statements are
+    among them (section 18)."""
 
     def on(name: str, as_of: str) -> Row:
         return position_on_date({**inp["positions"][name], "asOf": as_of})
@@ -236,6 +265,8 @@ def answers(inp: Row, stated: bool = False) -> Row:
         answer = {**pooled_figures([p]), "reported": reported_as_it_travels(p["reported"])}
         if stated:
             answer["payments"] = p["payments"]
+            answer["missing"] = p["missing"]
+            answer["firstContributionDate"] = p["firstPaidOn"]
             answer["stated"] = stated_as_it_travels(p["stated"])
         return answer
 

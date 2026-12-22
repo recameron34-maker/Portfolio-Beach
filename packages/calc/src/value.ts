@@ -14,6 +14,7 @@ import type {
 } from './payments.js';
 import {
   leastKnown,
+  moreLeftAtCost,
   movedSince,
   nextStatementNotHeld,
   onRecordAfter,
@@ -163,7 +164,7 @@ export interface PositionOnDateInput {
   isActive: boolean;
 }
 
-/** What was paid in and received by a date; null for what neither the record nor a source gives. */
+/** What was paid in and received by a date; null for what is open. */
 export interface PositionTotals {
   /** Contributions paid in, as a positive sum. */
   contributions: Decimal | null;
@@ -198,7 +199,7 @@ export interface PositionOnDate {
 export interface MissingPayments {
   /**
    * `receipt`, money was received, or `mark`, a Locked mark above zero given, that no payment on
-   * record came before; `statement`, a later statement says that more was paid than is on record.
+   * record came before; `statement`, one says that more was paid in or received than is on record.
    */
   shownBy: 'receipt' | 'mark' | 'statement';
   date: IsoDate;
@@ -209,15 +210,21 @@ export interface MissingPayments {
  * null when nothing does. The first receipt and the first mark above zero decide it: what was paid
  * before them is missing whatever is paid, marked or sold later, and a multiple of the payments
  * that are on record alone is no multiple of ours. So does the first statement there is, when it
- * comes later and says that more was paid.
+ * comes later and says that more was paid, and one that is silent on what was paid in and has more
+ * received, or more left at cost, than is known. While a statement is in force only the last of
+ * these can show it: more received leaves that figure open then, and no other.
  */
 function missingPayments(
   { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
   payments: PaymentsOnDate,
 ): MissingPayments | null {
-  if (payments.statement !== null) return null;
-  const next = nextStatementNotHeld({ flows: all, statements, asOf });
-  if (next !== null) return { shownBy: 'statement', date: next.asOf };
+  const record = { flows: all, statements, asOf };
+  const byStatement = (date: IsoDate | null): MissingPayments | null =>
+    date === null ? null : { shownBy: 'statement', date };
+  const moreLeft = byStatement(moreLeftAtCost(record, payments));
+  if (payments.statement !== null) return moreLeft;
+  const next = byStatement(nextStatementNotHeld(record));
+  if (next !== null) return next;
   const flows = all.filter((f) => f.date <= asOf);
   const nothingPaidBy = (day: IsoDate): boolean =>
     summarizeFlows(flows.filter((f) => f.date <= day)).contributions.isZero();
@@ -234,28 +241,31 @@ function missingPayments(
   }
   return first !== null && nothingPaidBy(countedFrom(first, flows, payments))
     ? { shownBy: 'mark', date: first.periodEnd }
-    : null;
+    : (byStatement(payments.moreReceived) ?? moreLeft);
 }
 
 export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   const { asOf } = input;
   const flows = input.flows.filter((f) => f.date <= asOf);
-  const record = { flows, statements: input.statements ?? [], asOf };
+  const record = { flows: input.flows, statements: input.statements ?? [], asOf };
   const payments = paymentsOnDate(record);
   const mark = input.isActive ? latestLocked(input.marks, asOf) : null;
   const held = mark === null ? null : valueFrom(mark, payments, record);
   const reported = held?.reported ?? null;
   const missing = missingPayments(input, payments);
   const known = missing === null ? payments : null;
+  // While somebody says that more came back than is known, what was received is open, and with it
+  // the part of it that may be called again.
+  const isOpen = payments.moreReceived !== null;
+  const basis = known !== null && isOpen ? 'stated' : (known?.basis ?? 'missing');
   return {
-    payments: known?.basis ?? 'missing',
+    payments: basis,
     missing,
     totals: {
       contributions: known?.paidIn ?? null,
-      distributions: known?.received ?? null,
-      recallable: known?.recallable ?? null,
-      firstContributionDate:
-        known?.basis === 'dated' ? summarizeFlows(flows).firstContributionDate : null,
+      distributions: isOpen ? null : (known?.received ?? null),
+      recallable: isOpen ? null : (known?.recallable ?? null),
+      firstContributionDate: basis === 'dated' ? summarizeFlows(flows).firstContributionDate : null,
     },
     stated: payments.statement,
     addedAfter: known?.addedAfter ?? null,
@@ -300,7 +310,7 @@ export interface PoolCoverage {
   withoutValue: number;
   /** Positions some payment into which is neither on record nor stated. */
   withoutPayments: number;
-  /** Positions of which nobody states what was received. */
+  /** Positions whose receipts are open: nobody states them, or somebody says more than is known. */
   withoutDistributions: number;
   /** Positions whose payments are stated as totals, so no IRR can be worked out over them. */
   withoutDates: number;

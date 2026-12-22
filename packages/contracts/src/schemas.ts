@@ -477,7 +477,7 @@ export const poolCoverage = z
     withoutValue: z.number().int(),
     /** Positions some payment into which is neither on record nor stated. */
     withoutPayments: z.number().int(),
-    /** Positions of which nobody states what was received. */
+    /** Positions whose receipts are open: nobody states them, or somebody says more than is known. */
     withoutDistributions: z.number().int(),
     /** Positions whose payments are stated as totals, so no IRR runs over them. */
     withoutDates: z.number().int(),

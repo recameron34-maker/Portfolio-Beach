@@ -656,6 +656,8 @@ describe('golden fixtures', () => {
               return {
                 ...pooledFigures(pooledOnDate([held])),
                 payments: held.payments,
+                missing: held.missing,
+                firstContributionDate: held.totals.firstContributionDate,
                 stated: statedAsItTravels(held.stated),
                 reported: reportedAsItTravels(held.reported),
               };
