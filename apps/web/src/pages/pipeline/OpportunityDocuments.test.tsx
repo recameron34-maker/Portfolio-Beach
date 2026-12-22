@@ -127,6 +127,21 @@ describe('the documents of a deal', () => {
     expect(row).not.toHaveTextContent('Kept with the deal');
   }, 30_000);
 
+  it('asks for a file only once somebody adds one, and gives the keyboard its place back', async () => {
+    kept = [];
+    open(['deal_team']);
+    const add = await screen.findByRole('button', { name: 'Add a document' });
+    // Fluent plants stops for the keyboard around a dialog that is in the page, open or not.
+    const stops = (): number =>
+      document.querySelectorAll('[aria-hidden="true"][tabindex="0"]').length;
+    expect(stops()).toBe(0);
+    await userEvent.click(add);
+    const dialog = await screen.findByRole('dialog', { name: 'Add a document' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(add).toHaveFocus());
+  }, 30_000);
+
   it('are what evidence is chosen from first, and what a file added there joins', async () => {
     kept = [memoOf(OPP_ID.diligence)];
     open(['deal_team'], opportunityDetailFixture(), {

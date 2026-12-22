@@ -149,22 +149,36 @@ for (const width of [1280, 360]) {
       const waiting = page.getByRole('list', { name: 'Files to add' });
       const back = (): Promise<void> =>
         page.getByRole('main').getByRole('link', { name: 'Add files' }).click();
-      const open = async (name: string): Promise<void> => {
-        await waiting.getByRole('button', { name: `Check and add, ${name}` }).click();
-        await page.getByTestId('add-bar').waitFor();
-        await page.evaluate(() => {
+      const unfold = (): Promise<void> =>
+        page.evaluate(() => {
           for (const fold of document.querySelectorAll('main details'))
             fold.setAttribute('open', '');
         });
+      const open = async (name: string): Promise<void> => {
+        await waiting.getByRole('button', { name: `Check and add, ${name}` }).click();
+        await page.getByTestId('add-bar').waitFor();
+        await unfold();
       };
-      await choose(page, [FILES.statement, FILES.doubtful, FILES.letter, FILES.report]);
+      await choose(page, [
+        ...[FILES.statement, FILES.doubtful, FILES.letter, FILES.report],
+        ...[FILES.memo, FILES.quarterLetter, FILES.deck, FILES.scan],
+      ]);
       await expect(waiting.getByText('Reading', { exact: true })).toHaveCount(0);
-      await look(page, 'papers read');
+      const papers = page.getByTestId('files-to-keep');
+      await expect(papers.getByRole('rowheader')).toHaveCount(5);
+      await look(page, 'papers read, with those that hold no figures');
 
-      await open(FILES.letter);
+      // A paper without a figure is asked about: it may be one of ours that says so nowhere.
+      await papers.getByRole('button', { name: `See how it was read, ${FILES.letter}` }).click();
+      await page.getByTestId('keep-as-document').waitFor();
+      await unfold();
       await expect(page.getByTestId('to-settle')).toContainText('This paper is');
       await look(page, 'a paper that does not say what it is');
       await back();
+      // Those that say what they are are kept together; the others wait for a person.
+      await papers.getByRole('button', { name: /^Keep the 3 that are ready/ }).click();
+      await expect(papers.getByText('Kept', { exact: true })).toHaveCount(3);
+      await look(page, 'files kept as documents');
       await open(FILES.doubtful);
       await expect(page.getByTestId('to-settle')).toContainText('do not add up');
       await look(page, 'a statement that does not add up');
