@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fileBase64 } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -105,14 +106,10 @@ export function bookUploadBody(maxBase64Chars?: number): z.ZodObject<{
   contentBase64: z.ZodString;
   choices: z.ZodOptional<typeof bookChoices>;
 }> {
-  const content = z
-    .string()
-    .min(1)
-    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'The file did not arrive whole');
   return z
     .object({
       fileName: words(200),
-      contentBase64: maxBase64Chars === undefined ? content : content.max(maxBase64Chars),
+      contentBase64: fileBase64(maxBase64Chars),
       choices: bookChoices.optional(),
     })
     .strict();

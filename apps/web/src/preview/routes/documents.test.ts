@@ -314,6 +314,50 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
     expect(window.__pbPreviewMisses).toEqual([]);
   });
 
+  it('gives a document back as it is bundled, under its own name, to whoever may see its row', async () => {
+    const { f, state } = setup();
+    await index(f);
+    const file = async (who: string, id: string): Promise<Response> =>
+      f(`/api/v1/documents/${id}/file`, {
+        headers: { accept: 'application/pdf', authorization: `Bearer ${who}` },
+      });
+    const original = (await hub(f, 'deal.three')).find((d) => d.fileName === duplicateOriginal);
+    const answer = await file('viewer.one', original?.id ?? '');
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('content-type')).toBe('application/pdf');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(answer.headers.get('content-disposition')).toBe(
+      `attachment; filename="${duplicateOriginal}"`,
+    );
+    const kept = set.documents.find((d) => d.fileName === duplicateOriginal);
+    const given = new Uint8Array(await answer.arrayBuffer());
+    expect(given.length).toBe(kept?.bytes.length);
+    expect([...given]).toEqual([...(kept?.bytes ?? [])]);
+    // Behind the wall the file is answered as its page is: not found, for everyone outside it.
+    const hidden = [...state.documents.values()].find((d) => d.investmentId === walledId);
+    expect(hidden).toBeDefined();
+    expect((await file('viewer.one', hidden?.id ?? '')).status).toBe(404);
+    expect((await file('viewer.one', '00000000-0000-4000-8000-000000000000')).status).toBe(404);
+    // Nothing counted as a request the demo has no answer for.
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('says the documents cannot be reached when the bundled file does not arrive', async () => {
+    let away = false;
+    const { f } = setup({
+      samples: (input, init) =>
+        away ? Promise.resolve(new Response('', { status: 404 })) : assets(input, init),
+    });
+    await index(f);
+    const [first] = await hub(f, 'deal.three');
+    away = true;
+    const answer = await send(f, 'viewer.one', 'GET', `/api/v1/documents/${first?.id ?? ''}/file`);
+    expect(answer.status).toBe(503);
+    expect(problemOf(answer)).toMatchObject({
+      detail: 'The documents cannot be reached at the moment. Try again in a minute.',
+    });
+  });
+
   it('classifies the scan by hand through the table for the roles the contract names, with checked links', async () => {
     const { f, state } = setup();
     await index(f);

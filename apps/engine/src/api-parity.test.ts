@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Server } from 'node:http';
-import { ROUTES, problemDetails } from '@pb/contracts';
+import { ROUTES, documentAddResult, problemDetails } from '@pb/contracts';
 import type { RouteDefinition } from '@pb/contracts';
-import { JSON_BODY_LIMIT_BYTES } from '@pb/api/dist/common/request-rules.js';
+import { FILE_BODY_LIMIT_BYTES, JSON_BODY_LIMIT_BYTES } from '@pb/api/dist/common/request-rules.js';
 import { approveStatistic, startHarness } from '@pb/api/dist/test/harness.js';
 import type { Harness } from '@pb/api/dist/test/harness.js';
 import { createPageApp } from './page-app.js';
@@ -306,6 +306,42 @@ describe('the API through the page adapter', () => {
       expect(comparable(await firstBy(request(key, 'Another body')))).toEqual(reused);
     }
     expect((await same(request('bad key with spaces', 'Trial') as Asked)).status).toBe(400);
+  });
+
+  it('takes in a file larger than any other body, where a file is taken in, and gives it back', async () => {
+    const bytes = Buffer.concat([
+      Buffer.from('%PDF-1.7 made up'),
+      Buffer.alloc(JSON_BODY_LIMIT_BYTES),
+    ]);
+    const add = (path: string, fileName: string): Asked => ({
+      method: 'POST',
+      path,
+      who: 'operations',
+      body: JSON.stringify({ fileName, contentBase64: bytes.toString('base64') }),
+    });
+    const made = jsonOf(await page.handle(asked(add('/API/v1/documents/', 'Café “one”.pdf'))));
+    const { document } = documentAddResult.parse(made);
+    // The same content again is the same document, whichever of the two is asked.
+    const again = await same(add('/api/v1/documents?again=1', 'Another name.pdf'));
+    expect(again.status).toBe(201);
+    expect(documentAddResult.parse(jsonOf(again.answer))).toEqual({ document, alreadyHere: true });
+    const file = await same({ path: `/api/v1/documents/${document!.id}/file`, who: 'viewer' });
+    expect(file.status).toBe(200);
+    expect(file.headers['content-disposition']).toMatch(/^attachment; filename="Caf_ _one_.pdf"; /);
+    expect(Buffer.compare(Buffer.from(file.answer.body), bytes)).toBe(0);
+
+    const over = JSON.stringify({
+      fileName: 'a.pdf',
+      contentBase64: 'A'.repeat(FILE_BODY_LIMIT_BYTES),
+    });
+    expect(
+      (await same({ method: 'POST', path: '/api/v1/documents', who: 'operations', body: over }))
+        .status,
+    ).toBe(413);
+    // The path below it takes no file, so it takes no larger body than any other.
+    expect(
+      (await same(add(`/api/v1/documents/${document!.id}/commands`, 'Café one.pdf'))).status,
+    ).toBe(413);
   });
 
   it('downloads the same files', async () => {

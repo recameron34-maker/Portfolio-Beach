@@ -22,12 +22,29 @@ export const DOCUMENT_MEDIA_TYPE =
 export const DECK_MEDIA_TYPE =
   'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
+/** The media type of a comma-separated file: the body of a route that serves one. */
+export const CSV_MEDIA_TYPE = 'text/csv';
+
+/** The media type of a file whose kind is not known: a browser saves it and never opens it. */
+export const UNKNOWN_MEDIA_TYPE = 'application/octet-stream';
+
 /** The media types a kept file can have. */
 export type FileMediaType =
   | typeof WORKBOOK_MEDIA_TYPE
   | typeof PDF_MEDIA_TYPE
   | typeof DOCUMENT_MEDIA_TYPE
-  | typeof DECK_MEDIA_TYPE;
+  | typeof DECK_MEDIA_TYPE
+  | typeof CSV_MEDIA_TYPE
+  | typeof UNKNOWN_MEDIA_TYPE;
+
+/**
+ * The largest file any route takes in, in bytes: what the private area's store keeps of one file
+ * (decision 0041). Config sets the limit a person meets and may not go over this one.
+ */
+export const MAX_FILE_BYTES = 24 * 1024 * 1024;
+
+/** How many characters of base64 text carry this many bytes. */
+export const base64Chars = (bytes: number): number => Math.ceil(bytes / 3) * 4;
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -49,7 +66,15 @@ export interface RouteDefinition {
    * each is a raw binary body of that type.
    */
   responseContentType?:
-    'application/json' | 'text/csv' | typeof WORKBOOK_MEDIA_TYPE | readonly FileMediaType[];
+    | 'application/json'
+    | typeof CSV_MEDIA_TYPE
+    | typeof WORKBOOK_MEDIA_TYPE
+    | readonly FileMediaType[];
+  /**
+   * The body holds a whole file as base64 text, so it may be larger than any other body. Such a
+   * path has no parameter: the reader of the body matches it as it stands.
+   */
+  carriesFile?: boolean;
   /**
    * The route accepts an Idempotency-Key header and a repeat returns the original result (docs/17
    * section 3): every command and create that changes a financial record.

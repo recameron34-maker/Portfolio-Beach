@@ -13,9 +13,18 @@ import {
 import type { ClassifierOutput, DocumentFileName } from '@pb/ai';
 import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
+import {
+  DOCUMENT_FILES,
+  documentFileEnding,
+  UNKNOWN_MEDIA_TYPE,
+  UPLOADS_FOLDER,
+} from '@pb/contracts';
 import type {
+  DocumentAddBody,
+  DocumentAddResult,
   DocumentCommandBody,
   DocumentDetail,
+  DocumentFacts,
   DocumentIndexResult,
   DocumentPage,
   DocumentPages,
@@ -29,12 +38,14 @@ import { EXPECTED_DOC_TYPES, statementHold } from '@pb/validation';
 import { attempt, documentClassificationMachine } from '@pb/workflows';
 import type { DocumentCommand, DocumentState } from '@pb/workflows';
 import type { z } from 'zod';
+import type { KeptFile } from '../common/attachment.js';
 import { AT_ID_CURSOR, decodeAtIdCursor, encodeCursor } from '../common/cursor.js';
 import type { Logger } from '../common/logging.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import type { AuditEntry } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
 import { EXCEPTION_SEVERITY } from '../intake/stage.js';
 import { matchExpectedDocument } from './expected.service.js';
@@ -45,10 +56,14 @@ import {
   isPdfError,
   readDocument,
   readStoredDocument,
+  storeProblem,
+  storedBytes,
   storedDocumentProblem,
   stripExtension,
   titleOf,
 } from './read.js';
+import { receivedFile } from './receive.js';
+import type { ReceivedFile } from './receive.js';
 import {
   INBOX,
   NOT_FOUND,
@@ -80,8 +95,10 @@ import type { DocumentDefinitions } from '@pb/contracts';
  * fund's, could not be put right. With the switch off, a refused
  * or failed call, or an item the reader refuses, the document is flagged for review instead
  * (docs/18 section 6: nothing stays in Received), the unreadable one with a data exception
- * (DOC-READ-01). Every state change goes through documentClassificationMachine; the
- * index writes as the system actor inside the caller's transaction (migration 0011: walled
+ * (DOC-READ-01). A document a person adds by hand (add) is kept in the same store and goes the
+ * same way, except that a person who says what it is settles it: the model is then not asked.
+ * Every state change goes through documentClassificationMachine; a new
+ * document is written as the system actor inside the caller's transaction (migration 0011: walled
  * positions get their documents) and the caller's audit event records each change. Everything a
  * caller reads runs under their own row-level security: a document attached to a position past
  * their walls is not found, in the list, the search, the detail and the pages (SEC-8.5, M3 AC).
@@ -126,6 +143,20 @@ interface Classifiable {
 /** The links a document carries, as the file name or the classifier resolved them. */
 type Links = Pick<DocumentLinks, 'investmentId' | 'sponsorFundId' | 'sponsorId'>;
 
+/** What the documents of one step are read and classified with. */
+interface Reading {
+  directory: DocumentDirectory;
+  settings: DocumentDefinitions;
+  threshold: Decimal;
+  now: Date;
+  /** Whether the ai.classifier switch is on. */
+  classifierOn: boolean;
+  /** What the person who adds the document says it is; null for one the index found. */
+  filedAs: DocumentFacts | null;
+}
+
+const UNLINKED: Links = { investmentId: null, sponsorFundId: null, sponsorId: null };
+
 /**
  * The links the file name alone resolves, before any model runs: `<period> <Fund> - <Type> -
  * <Company>.pdf` names the position exactly or not at all (never fuzzy), so a report of a walled
@@ -143,6 +174,68 @@ function linksFromName(
     },
     directory,
   );
+}
+
+/** An item of the store on its way in: what its row says before anything of it is read. */
+interface Incoming {
+  row: Omit<typeof d.$inferInsert, 'title'>;
+  fromName: DocumentFileName | null;
+  /** What the file name alone names. */
+  named: DocumentLinks;
+}
+
+/**
+ * The links the file name resolves are written with the row on every path, so the wall of the
+ * position named holds whether or not a model ever reads the document (SEC-5.3).
+ */
+function incoming(ref: DocumentRef, directory: DocumentDirectory): Incoming {
+  const fromName = parseDocumentFileName(ref.name);
+  const named = linksFromName(fromName, directory);
+  return {
+    fromName,
+    named,
+    row: {
+      sourceSystem: SOURCE_SYSTEM,
+      sourceItemId: ref.id,
+      fileName: ref.name,
+      folder: ref.folder,
+      contentHash: ref.contentHash,
+      sizeBytes: ref.sizeBytes,
+      receivedAt: new Date(ref.modifiedAt),
+      investmentId: named.investmentId,
+      sponsorFundId: named.sponsorFundId,
+      sponsorId: named.sponsorId,
+    },
+  };
+}
+
+/** The document on record with this content: the earliest that is not itself a copy. */
+async function originalOf(
+  stx: Tx,
+  contentHash: string,
+): Promise<Pick<
+  typeof d.$inferSelect,
+  'id' | 'title' | 'pageCount' | 'investmentId' | 'sponsorFundId' | 'sponsorId' | 'periodEnd'
+> | null> {
+  const rows = await stx
+    .select({
+      id: d.id,
+      title: d.title,
+      pageCount: d.pageCount,
+      investmentId: d.investmentId,
+      sponsorFundId: d.sponsorFundId,
+      sponsorId: d.sponsorId,
+      periodEnd: d.periodEnd,
+    })
+    .from(d)
+    .where(eq(d.contentHash, contentHash))
+    .orderBy(
+      asc(sql`case when ${d.reviewStatus} = 'Duplicate' then 1 else 0 end`),
+      asc(d.indexedAt),
+      asc(d.id),
+    )
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 /**
@@ -178,6 +271,26 @@ export function indexOrder(refs: readonly DocumentRef[]): DocumentRef[] {
   });
 }
 
+/** The caller's audit event for a document that came in, by the index or by hand. */
+function newDocumentEvent(
+  action: 'document.index' | 'document.add',
+  fileName: string,
+  outcome: Extract<IndexOutcome, { kind: 'indexed' }>,
+): AuditEntry {
+  return {
+    action,
+    entity: ENTITY,
+    entityId: outcome.id,
+    ...(outcome.reason === null ? {} : { reason: outcome.reason }),
+    details: {
+      fileName,
+      command: outcome.command,
+      state: { before: machine.initial, after: outcome.state },
+      docType: outcome.docType,
+    },
+  };
+}
+
 /** The problem when a command finds the document already changed by another command. */
 const conflict = (): ProblemError =>
   new ProblemError(409, 'conflict', 'document: another command changed it first; open it again');
@@ -206,12 +319,17 @@ export class DocumentsService {
     const refs = indexOrder(await this.adapters.documents.list(INBOX));
     const now = new Date(this.adapters.clock.now());
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const directory = await asSystemActor(tx, documentDirectory);
+      const reading: Reading = {
+        directory: await asSystemActor(tx, documentDirectory),
+        settings,
+        threshold,
+        now,
+        classifierOn,
+        filedAs: null,
+      };
       const result: DocumentIndexResult = { indexed: 0, duplicates: 0, unchanged: 0 };
       for (const ref of refs) {
-        const outcome = await asSystemActor(tx, (stx) =>
-          this.indexOne(stx, ref, directory, settings, threshold, classifierOn, now),
-        );
+        const outcome = await asSystemActor(tx, (stx) => this.indexOne(stx, ref, reading));
         if (outcome.kind === 'unchanged') {
           result.unchanged += 1;
           continue;
@@ -232,18 +350,7 @@ export class DocumentsService {
           continue;
         }
         result.indexed += 1;
-        await audit({
-          action: 'document.index',
-          entity: ENTITY,
-          entityId: outcome.id,
-          ...(outcome.reason === null ? {} : { reason: outcome.reason }),
-          details: {
-            fileName: ref.name,
-            command: outcome.command,
-            state: { before: machine.initial, after: outcome.state },
-            docType: outcome.docType,
-          },
-        });
+        await audit(newDocumentEvent('document.index', ref.name, outcome));
       }
       await audit({ action: 'documents.index', entity: ENTITY, details: { ...result } });
       return result;
@@ -251,15 +358,7 @@ export class DocumentsService {
   }
 
   /** One item of the store, as the system actor: unchanged, a duplicate, or read and classified. */
-  private async indexOne(
-    stx: Tx,
-    ref: DocumentRef,
-    directory: DocumentDirectory,
-    settings: DocumentDefinitions,
-    threshold: Decimal,
-    classifierOn: boolean,
-    now: Date,
-  ): Promise<IndexOutcome> {
+  private async indexOne(stx: Tx, ref: DocumentRef, reading: Reading): Promise<IndexOutcome> {
     const existing = (
       await stx
         .select({ id: d.id, contentHash: d.contentHash })
@@ -276,47 +375,10 @@ export class DocumentsService {
         );
       return { kind: 'unchanged' };
     }
-    const base = {
-      sourceSystem: SOURCE_SYSTEM,
-      sourceItemId: ref.id,
-      fileName: ref.name,
-      folder: ref.folder,
-      contentHash: ref.contentHash,
-      sizeBytes: ref.sizeBytes,
-      receivedAt: new Date(ref.modifiedAt),
-    };
-    // The links the file name resolves are written with the row on every path below, so the wall
-    // of the position named holds whether or not a model ever reads the document (SEC-5.3).
-    const fromName = parseDocumentFileName(ref.name);
-    const named = linksFromName(fromName, directory);
-    const links: Links = {
-      investmentId: named.investmentId,
-      sponsorFundId: named.sponsorFundId,
-      sponsorId: named.sponsorId,
-    };
-
-    // The same bytes indexed before: the earliest non-duplicate row is the original.
-    const original = (
-      await stx
-        .select({
-          id: d.id,
-          title: d.title,
-          pageCount: d.pageCount,
-          investmentId: d.investmentId,
-          sponsorFundId: d.sponsorFundId,
-          sponsorId: d.sponsorId,
-          periodEnd: d.periodEnd,
-        })
-        .from(d)
-        .where(eq(d.contentHash, ref.contentHash))
-        .orderBy(
-          asc(sql`case when ${d.reviewStatus} = 'Duplicate' then 1 else 0 end`),
-          asc(d.indexedAt),
-          asc(d.id),
-        )
-        .limit(1)
-    )[0];
-    if (original !== undefined) {
+    const item = incoming(ref, reading.directory);
+    // The same bytes indexed before: the copy is linked to the original and not read again.
+    const original = await originalOf(stx, ref.contentHash);
+    if (original !== null) {
       const marked = attempt(machine, machine.initial, 'markDuplicate', {
         ...SYSTEM,
         record: { sameHashAsExisting: true },
@@ -326,7 +388,7 @@ export class DocumentsService {
       // wall on the original is the wall on the copy from the start; the classify command keeps
       // them aligned afterwards.
       const id = await insertDocument(stx, {
-        ...base,
+        ...item.row,
         title: original.title,
         pageCount: original.pageCount,
         reviewStatus: marked.to,
@@ -340,92 +402,113 @@ export class DocumentsService {
       return { kind: 'duplicate', id, duplicateOfId: original.id };
     }
 
-    let doc: PdfDocument;
-    try {
-      doc = await readDocument(await this.adapters.documents.read(ref.id), settings);
-    } catch (error) {
-      if (!isPdfError(error)) throw error;
-      const flagged = attempt(machine, machine.initial, 'flagForReview', { ...SYSTEM, record: {} });
-      if (!flagged.ok) throw workflowProblem(flagged);
-      const reason = `unreadable (${error.code})`;
-      const id = await insertDocument(stx, { ...base, ...links, title: stripExtension(ref.name) });
-      if (id === null) return { kind: 'unchanged' };
-      await stx
-        .update(d)
-        .set({
-          reviewStatus: flagged.to,
-          classifierEvidence: {
-            keywords: [],
-            candidates: [{ reason }, ...named.candidates],
-            reason: 'unreadable',
-            code: error.code,
-          },
-        })
-        .where(eq(d.id, id));
-      await stx.insert(schema.dataException).values({
-        source: EXCEPTION_SOURCE,
-        entity: ENTITY,
-        entityId: id,
-        ruleId: UNREADABLE_RULE,
-        expected: 'a PDF the reader accepts',
-        actual: `the reader refused it (${error.code})`,
-        severity: EXCEPTION_SEVERITY,
-        state: 'open',
-        candidates: [],
-      });
-      this.logger.warn({ document_id: id, code: error.code }, 'indexed item is unreadable');
-      return {
-        kind: 'indexed',
-        id,
-        command: 'flagForReview',
-        state: flagged.to,
-        docType: null,
-        reason,
-      };
-    }
+    return this.takeIn(stx, item, await this.adapters.documents.read(ref.id), reading);
+  }
 
-    const pageTexts = doc.pages.map((p) => p.text);
+  /**
+   * A document that is new here, as the system actor: its row with what could be read of it, then
+   * its type, from the classifier or left for a person. Of the files a person adds only a PDF is
+   * read; what the index finds is always tried.
+   */
+  private async takeIn(
+    stx: Tx,
+    { row, fromName, named }: Incoming,
+    bytes: Uint8Array,
+    reading: Reading,
+  ): Promise<IndexOutcome> {
+    const { filedAs } = reading;
+    const byHand = row.folder === UPLOADS_FOLDER;
+    let doc: PdfDocument | null = null;
+    let refused: string | null = null;
+    if (!byHand || documentFileEnding(row.fileName) === 'pdf')
+      try {
+        doc = await readDocument(bytes, reading.settings);
+      } catch (error) {
+        if (!isPdfError(error)) throw error;
+        refused = error.code;
+      }
+    const pageTexts = doc?.pages.map((p) => p.text) ?? [];
     const id = await insertDocument(stx, {
-      ...base,
-      ...links,
-      title: titleOf(doc, ref.name),
-      pageCount: doc.pageCount,
-      textExcerpt: excerptOf(pageTexts),
+      ...row,
+      // A person looks for a file they added by the name they gave it, not by what a program
+      // wrote into it.
+      title: doc === null || byHand ? stripExtension(row.fileName) : titleOf(doc, row.fileName),
+      pageCount: doc?.pageCount ?? null,
+      textExcerpt: doc === null ? null : excerptOf(pageTexts),
     });
     if (id === null) return { kind: 'unchanged' };
-    if (!classifierOn) {
-      // The kill switch is a graceful degradation (docs/17 section 5): the item queues for a
-      // person through the same transition a failed call takes, so nothing stays in Received.
-      const flagged = attempt(machine, machine.initial, 'flagForReview', { ...SYSTEM, record: {} });
-      if (!flagged.ok) throw workflowProblem(flagged);
-      await stx
-        .update(d)
-        .set({
-          reviewStatus: flagged.to,
-          classifierEvidence: {
-            keywords: [],
-            candidates: named.candidates,
-            reason: 'classifier off',
-          },
-        })
-        .where(eq(d.id, id));
-      return {
-        kind: 'indexed',
-        id,
-        command: 'flagForReview',
-        state: flagged.to,
-        docType: null,
-        reason: 'classifier off',
-      };
+    const said = filedAs === null ? [] : [{ reason: 'the person who added it said what it is' }];
+    if (refused !== null) {
+      const reason = `unreadable (${refused})`;
+      this.logger.warn({ document_id: id, code: refused }, 'indexed item is unreadable');
+      // Someone who says what it is needs nothing read, so there is nothing to look into.
+      if (filedAs === null)
+        await stx.insert(schema.dataException).values({
+          source: EXCEPTION_SOURCE,
+          entity: ENTITY,
+          entityId: id,
+          ruleId: UNREADABLE_RULE,
+          expected: 'a PDF the reader accepts',
+          actual: `the reader refused it (${refused})`,
+          severity: EXCEPTION_SEVERITY,
+          state: 'open',
+          candidates: [],
+        });
+      return this.leaveForReview(stx, id, reason, {
+        candidates: [...said, { reason }, ...named.candidates],
+        reason: 'unreadable',
+        code: refused,
+      });
     }
+    if (filedAs !== null)
+      return this.leaveForReview(stx, id, 'filed by hand', {
+        candidates: [...said, ...named.candidates],
+        reason: 'filed by hand',
+      });
+    // The kill switch is a graceful degradation (docs/17 section 5): the item queues for a
+    // person through the same transition a failed call takes, so nothing stays in Received. So
+    // does a file that is no PDF: there is no page to ask the model about.
+    const unasked = doc === null ? 'only a PDF is read' : 'classifier off';
+    if (doc === null || !reading.classifierOn)
+      return this.leaveForReview(stx, id, unasked, {
+        candidates: doc === null ? [{ reason: unasked }, ...named.candidates] : named.candidates,
+        reason: unasked,
+      });
     return this.classify(
       stx,
-      { id, fileName: ref.name, fromName, contentHash: ref.contentHash, pageCount: doc.pageCount },
+      {
+        id,
+        fileName: row.fileName,
+        fromName,
+        contentHash: row.contentHash,
+        pageCount: doc.pageCount,
+      },
       pageTexts,
-      directory,
-      threshold,
-      now,
+      reading,
     );
+  }
+
+  /** Leaves a new document for a person, with what is known about it so far (docs/18 section 6). */
+  private async leaveForReview(
+    stx: Tx,
+    id: string,
+    reason: string,
+    evidence: { candidates: { reason: string }[]; reason: string; code?: string },
+  ): Promise<IndexOutcome> {
+    const flagged = attempt(machine, machine.initial, 'flagForReview', { ...SYSTEM, record: {} });
+    if (!flagged.ok) throw workflowProblem(flagged);
+    await stx
+      .update(d)
+      .set({ reviewStatus: flagged.to, classifierEvidence: { keywords: [], ...evidence } })
+      .where(eq(d.id, id));
+    return {
+      kind: 'indexed',
+      id,
+      command: 'flagForReview',
+      state: flagged.to,
+      docType: null,
+      reason,
+    };
   }
 
   /**
@@ -440,14 +523,12 @@ export class DocumentsService {
     stx: Tx,
     row: Classifiable,
     pageTexts: readonly string[],
-    directory: DocumentDirectory,
-    threshold: Decimal,
-    now: Date,
+    { directory, threshold, now }: Reading,
   ): Promise<IndexOutcome> {
     const { pages, counts: redactions } = redactPages(pageTexts);
     const ref = promptRef('document_classifier');
     let output: ClassifierOutput | null = null;
-    let failure: string | null = null;
+    let failure = 'classifier call failed';
     try {
       const input = buildInput({
         metadata: {
@@ -476,10 +557,7 @@ export class DocumentsService {
       );
       output = res.output;
     } catch (error) {
-      failure =
-        error instanceof AiError
-          ? `classifier input refused (${error.code})`
-          : 'classifier call failed';
+      if (error instanceof AiError) failure = `classifier input refused (${error.code})`;
       this.logger.warn(
         {
           prompt_id: ref.promptId,
@@ -491,25 +569,11 @@ export class DocumentsService {
         'classifier call failed',
       );
     }
-    if (output === null) {
-      const flagged = attempt(machine, machine.initial, 'flagForReview', { ...SYSTEM, record: {} });
-      if (!flagged.ok) throw workflowProblem(flagged);
-      await stx
-        .update(d)
-        .set({
-          reviewStatus: flagged.to,
-          classifierEvidence: { keywords: [], candidates: [{ reason: failure }], reason: failure },
-        })
-        .where(eq(d.id, row.id));
-      return {
-        kind: 'indexed',
-        id: row.id,
-        command: 'flagForReview',
-        state: flagged.to,
-        docType: null,
+    if (output === null)
+      return this.leaveForReview(stx, row.id, failure, {
+        candidates: [{ reason: failure }],
         reason: failure,
-      };
-    }
+      });
 
     const { fromName } = row;
     const links = linkDocument(
@@ -584,6 +648,116 @@ export class DocumentsService {
       state: result.to,
       docType: classified ? output.docType : null,
       reason,
+    };
+  }
+
+  /**
+   * A document a person adds (deal team, operations). The same content is the same document, so
+   * adding it again answers the one on record. A type or a link that cannot be used is said
+   * before the file is kept, and the file is kept before the database is asked to wait for it.
+   */
+  async add(
+    principal: Principal,
+    requestId: string,
+    body: DocumentAddBody,
+  ): Promise<DocumentAddResult> {
+    const filedAs = body.filedAs ?? null;
+    const file = receivedFile(body);
+    const known = await this.db.run(principal, requestId, async (tx, audit) => {
+      if (filedAs !== null) await this.checkLinks(tx, filedAs, UNLINKED, 'filedAs.');
+      return this.onRecord(tx, audit, principal, file, filedAs);
+    });
+    if (known !== null) return known;
+    const ref = await this.keep(file);
+    const classifierOn = filedAs === null && (await this.flags.isEnabled(CLASSIFIER_SWITCH));
+    return this.db.run(principal, requestId, (tx, audit) =>
+      this.fileKept(tx, audit, principal, file, ref, filedAs, classifierOn),
+    );
+  }
+
+  /** Puts the file in the store under its content, so the same file is there once. */
+  async keep(file: ReceivedFile): Promise<DocumentRef> {
+    try {
+      const ref = await this.adapters.documents.put(
+        UPLOADS_FOLDER,
+        `${file.contentHash}.${file.ending}`,
+        file.bytes,
+      );
+      return {
+        ...ref,
+        name: file.name,
+        folder: UPLOADS_FOLDER,
+        modifiedAt: this.adapters.clock.now(),
+      };
+    } catch (error) {
+      throw storeProblem(error);
+    }
+  }
+
+  /**
+   * The document on record with this content, or null. One that still waits for a person takes
+   * what this person says it is. One the caller may not open is answered as there and not shown.
+   */
+  private async onRecord(
+    tx: Tx,
+    audit: (entry: AuditEntry) => Promise<void>,
+    principal: Principal,
+    file: ReceivedFile,
+    filedAs: DocumentFacts | null,
+  ): Promise<DocumentAddResult | null> {
+    const original = await asSystemActor(tx, (stx) => originalOf(stx, file.contentHash));
+    if (original === null) return null;
+    await audit({
+      action: 'document.add',
+      entity: ENTITY,
+      entityId: original.id,
+      details: { fileName: file.name, alreadyHere: true },
+    });
+    const document = await loadDetail(tx, original.id);
+    return {
+      document:
+        document !== null && filedAs !== null && document.reviewStatus === 'NeedsReview'
+          ? await this.classifyByHand(tx, audit, principal, document.id, filedAs)
+          : document,
+      alreadyHere: true,
+    };
+  }
+
+  /** Files a kept file as a document, in the caller's transaction. */
+  async fileKept(
+    tx: Tx,
+    audit: (entry: AuditEntry) => Promise<void>,
+    principal: Principal,
+    file: ReceivedFile,
+    ref: DocumentRef,
+    filedAs: DocumentFacts | null,
+    classifierOn: boolean,
+  ): Promise<DocumentAddResult> {
+    const reading: Reading = {
+      directory: await asSystemActor(tx, documentDirectory),
+      settings: documentSettingsOf(this.definitions),
+      threshold: classifierThresholdOf(this.definitions),
+      now: new Date(this.adapters.clock.now()),
+      classifierOn,
+      filedAs,
+    };
+    const outcome = await asSystemActor(tx, (stx) =>
+      this.takeIn(stx, incoming(ref, reading.directory), file.bytes, reading),
+    );
+    if (outcome.kind !== 'indexed') {
+      // Someone else added the same file between the look and the write: theirs is the document.
+      const known = await this.onRecord(tx, audit, principal, file, filedAs);
+      if (known === null) throw conflict();
+      return known;
+    }
+    await audit(newDocumentEvent('document.add', file.name, outcome));
+    const added = await loadDetail(tx, outcome.id);
+    return {
+      document:
+        added === null || filedAs === null
+          ? added
+          : await this.classifyByHand(tx, audit, principal, added.id, filedAs),
+      alreadyHere: false,
     };
   }
 
@@ -680,6 +854,32 @@ export class DocumentsService {
     };
   }
 
+  /** The document itself, as the store keeps it; one the caller cannot see is 404. The read is audited. */
+  async file(principal: Principal, requestId: string, id: string): Promise<KeptFile> {
+    requireUuid(id, NOT_FOUND);
+    const row = await this.db.run(principal, requestId, async (tx, audit) => {
+      const found = (
+        await tx
+          .select({ fileName: d.fileName, sourceItemId: d.sourceItemId })
+          .from(d)
+          .where(eq(d.id, id))
+      )[0];
+      if (found === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+      await audit({ action: 'document.file.read', entity: ENTITY, entityId: id });
+      return found;
+    });
+    const ending = documentFileEnding(row.fileName);
+    try {
+      return {
+        fileName: row.fileName,
+        mediaType: ending === null ? UNKNOWN_MEDIA_TYPE : DOCUMENT_FILES[ending],
+        bytes: await storedBytes(this.adapters.documents, row.sourceItemId),
+      };
+    } catch (error) {
+      throw storedDocumentProblem(error);
+    }
+  }
+
   /**
    * classify (deal team, operations): NeedsReview > Classified through the machine with the
    * body's type and links, each checked to exist and to be visible to the caller; a link left out
@@ -694,108 +894,116 @@ export class DocumentsService {
     body: DocumentCommandBody,
   ): Promise<DocumentDetail> {
     requireUuid(id, NOT_FOUND);
-    return this.db.run(principal, requestId, async (tx, audit) => {
-      const locked = (
-        await tx
-          .select({
-            id: d.id,
-            fileName: d.fileName,
-            reviewStatus: d.reviewStatus,
-            docType: d.docType,
-            investmentId: d.investmentId,
-            sponsorFundId: d.sponsorFundId,
-            sponsorId: d.sponsorId,
-            periodEnd: d.periodEnd,
-            rowVersion: d.rowVersion,
-          })
-          .from(d)
-          .where(eq(d.id, id))
-          .for('update')
-      )[0];
-      if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
-      const from = reviewStatusOf(locked.reviewStatus);
-      const links = await this.checkLinks(tx, body, locked);
-      const result = attempt(machine, from, body.command, {
-        actorId: principal.userId,
-        actorRoles: principal.roles,
-        ...(body.reason !== undefined ? { reason: body.reason } : {}),
-        record: {},
-      });
-      if (!result.ok) throw workflowProblem(result);
-      const after = {
-        reviewStatus: result.to,
-        docType: body.docType,
-        investmentId: links.investmentId,
-        sponsorFundId: links.sponsorFundId,
-        sponsorId: links.sponsorId,
-        periodEnd: body.periodEnd ?? locked.periodEnd,
-      };
-      const claimed = await tx
+    return this.db.run(principal, requestId, (tx, audit) =>
+      this.classifyByHand(tx, audit, principal, id, body),
+    );
+  }
+
+  private async classifyByHand(
+    tx: Tx,
+    audit: (entry: AuditEntry) => Promise<void>,
+    principal: Principal,
+    id: string,
+    body: DocumentFacts,
+  ): Promise<DocumentDetail> {
+    const locked = (
+      await tx
+        .select({
+          id: d.id,
+          fileName: d.fileName,
+          reviewStatus: d.reviewStatus,
+          docType: d.docType,
+          investmentId: d.investmentId,
+          sponsorFundId: d.sponsorFundId,
+          sponsorId: d.sponsorId,
+          periodEnd: d.periodEnd,
+          rowVersion: d.rowVersion,
+        })
+        .from(d)
+        .where(eq(d.id, id))
+        .for('update')
+    )[0];
+    if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    const from = reviewStatusOf(locked.reviewStatus);
+    const links = await this.checkLinks(tx, body, locked);
+    const result = attempt(machine, from, 'classify', {
+      actorId: principal.userId,
+      actorRoles: principal.roles,
+      ...(body.reason !== undefined ? { reason: body.reason } : {}),
+      record: {},
+    });
+    if (!result.ok) throw workflowProblem(result);
+    const after = {
+      reviewStatus: result.to,
+      docType: body.docType,
+      investmentId: links.investmentId,
+      sponsorFundId: links.sponsorFundId,
+      sponsorId: links.sponsorId,
+      periodEnd: body.periodEnd ?? locked.periodEnd,
+    };
+    const claimed = await tx
+      .update(d)
+      .set({
+        ...after,
+        classifiedBy: principal.userId,
+        classifiedAt: new Date(this.adapters.clock.now()),
+      })
+      .where(and(eq(d.id, id), eq(d.rowVersion, locked.rowVersion)))
+      .returning();
+    if (claimed[0] === undefined) throw conflict();
+    await asSystemActor(tx, async (stx) => {
+      await stx
         .update(d)
         .set({
-          ...after,
-          classifiedBy: principal.userId,
-          classifiedAt: new Date(this.adapters.clock.now()),
+          investmentId: after.investmentId,
+          sponsorFundId: after.sponsorFundId,
+          sponsorId: after.sponsorId,
+          periodEnd: after.periodEnd,
         })
-        .where(and(eq(d.id, id), eq(d.rowVersion, locked.rowVersion)))
-        .returning();
-      if (claimed[0] === undefined) throw conflict();
-      await asSystemActor(tx, async (stx) => {
-        await stx
-          .update(d)
-          .set({
-            investmentId: after.investmentId,
-            sponsorFundId: after.sponsorFundId,
-            sponsorId: after.sponsorId,
-            periodEnd: after.periodEnd,
-          })
-          .where(eq(d.duplicateOfId, id));
-        await matchExpectedDocument(stx, { id, ...after });
-      });
-      await audit({
-        action: 'document.classify',
-        entity: ENTITY,
-        entityId: id,
-        ...(body.reason !== undefined ? { reason: body.reason } : {}),
-        details: {
-          fileName: locked.fileName,
-          command: body.command,
-          before: {
-            reviewStatus: from,
-            docType: locked.docType,
-            investmentId: locked.investmentId,
-            sponsorFundId: locked.sponsorFundId,
-            periodEnd: locked.periodEnd,
-          },
-          after: {
-            reviewStatus: after.reviewStatus,
-            docType: after.docType,
-            investmentId: after.investmentId,
-            sponsorFundId: after.sponsorFundId,
-            periodEnd: after.periodEnd,
-          },
-        },
-      });
-      const detail = await loadDetail(tx, id);
-      if (detail === null) throw new ProblemError(404, 'not-found', NOT_FOUND);
-      return detail;
+        .where(eq(d.duplicateOfId, id));
+      await matchExpectedDocument(stx, { id, ...after });
     });
+    await audit({
+      action: 'document.classify',
+      entity: ENTITY,
+      entityId: id,
+      ...(body.reason !== undefined ? { reason: body.reason } : {}),
+      details: {
+        fileName: locked.fileName,
+        command: 'classify',
+        before: {
+          reviewStatus: from,
+          docType: locked.docType,
+          investmentId: locked.investmentId,
+          sponsorFundId: locked.sponsorFundId,
+          periodEnd: locked.periodEnd,
+        },
+        after: {
+          reviewStatus: after.reviewStatus,
+          docType: after.docType,
+          investmentId: after.investmentId,
+          sponsorFundId: after.sponsorFundId,
+          periodEnd: after.periodEnd,
+        },
+      },
+    });
+    const detail = await loadDetail(tx, id);
+    if (detail === null) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    return detail;
   }
 
   /**
    * The type and the links of a classify command, each checked under the caller's own row-level
    * security: an unknown type, or an investment or fund the caller cannot open, is a 400 naming
    * the field, so nothing reveals whether a hidden record exists beyond "not one you may name".
+   * `within` is where the fields are in the body that was sent.
    */
   private async checkLinks(
     tx: Tx,
-    body: DocumentCommandBody,
-    locked: { investmentId: string | null; sponsorFundId: string | null; sponsorId: string | null },
-  ): Promise<{
-    investmentId: string | null;
-    sponsorFundId: string | null;
-    sponsorId: string | null;
-  }> {
+    body: DocumentFacts,
+    locked: Links,
+    within: '' | 'filedAs.' = '',
+  ): Promise<Links> {
     const errors: { path: string; message: string }[] = [];
     const term = (
       await tx
@@ -809,7 +1017,8 @@ export class DocumentsService {
           ),
         )
     )[0];
-    if (term === undefined) errors.push({ path: 'docType', message: 'Unknown document type' });
+    if (term === undefined)
+      errors.push({ path: `${within}docType`, message: 'Unknown document type' });
     let investmentId = locked.investmentId;
     let sponsorFundId = locked.sponsorFundId;
     let sponsorId = locked.sponsorId;
@@ -825,7 +1034,7 @@ export class DocumentsService {
           .where(eq(schema.investment.id, body.investmentId))
       )[0];
       if (investment === undefined)
-        errors.push({ path: 'investmentId', message: 'Unknown investment' });
+        errors.push({ path: `${within}investmentId`, message: 'Unknown investment' });
       else {
         investmentId = investment.id;
         sponsorId = investment.sponsorId;
@@ -840,7 +1049,7 @@ export class DocumentsService {
           .where(eq(schema.sponsorFund.id, body.sponsorFundId))
       )[0];
       if (fund === undefined)
-        errors.push({ path: 'sponsorFundId', message: 'Unknown sponsor fund' });
+        errors.push({ path: `${within}sponsorFundId`, message: 'Unknown sponsor fund' });
       else {
         sponsorFundId = fund.id;
         if (body.investmentId === undefined) sponsorId = fund.sponsorId;

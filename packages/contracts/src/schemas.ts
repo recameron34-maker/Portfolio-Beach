@@ -1,5 +1,15 @@
 import { ISO_DATE, VALUE_CREATION_REASONS, isCalendarDate, isQuarterEnd } from '@pb/calc';
 import { z } from 'zod';
+import {
+  CSV_MEDIA_TYPE,
+  DECK_MEDIA_TYPE,
+  DOCUMENT_MEDIA_TYPE,
+  MAX_FILE_BYTES,
+  PDF_MEDIA_TYPE,
+  WORKBOOK_MEDIA_TYPE,
+  base64Chars,
+} from './route.js';
+import type { FileMediaType } from './route.js';
 
 /** A decimal amount or rate as text, never a float: the one pattern every reader checks against. */
 export const DECIMAL_PATTERN = /^-?\d+(\.\d+)?$/;
@@ -2298,8 +2308,72 @@ const documentClassifyCommand = z
     reason: plainText(500).optional(),
   })
   .strict();
+/** What a person says a document is: the type, and the links the type needs. */
+export const documentFacts = documentClassifyCommand.omit({ command: true });
+export type DocumentFacts = z.infer<typeof documentFacts>;
 export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;
+
+/**
+ * What a person may add to the hub (SEC-10.3), by the ending of the file's name, with the media
+ * type it is given back as. An email is not among them: its attachment is what is kept (rule 4).
+ */
+export const DOCUMENT_FILES = {
+  pdf: PDF_MEDIA_TYPE,
+  xlsx: WORKBOOK_MEDIA_TYPE,
+  docx: DOCUMENT_MEDIA_TYPE,
+  pptx: DECK_MEDIA_TYPE,
+  csv: CSV_MEDIA_TYPE,
+} as const satisfies Readonly<Record<string, FileMediaType>>;
+export type DocumentFileEnding = keyof typeof DOCUMENT_FILES;
+
+/** The ending of a file's name in small letters, or null when files of that kind are not taken. */
+export function documentFileEnding(fileName: string): DocumentFileEnding | null {
+  const ending = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
+  return Object.hasOwn(DOCUMENT_FILES, ending) ? (ending as DocumentFileEnding) : null;
+}
+
+/** The folder of a document a person added by hand; every other one names where it was found. */
+export const UPLOADS_FOLDER = 'uploads';
+
+/** The bytes of a file as base64 text, whole; over the limit it says how large a file may be. */
+export const fileBase64 = (maxChars = base64Chars(MAX_FILE_BYTES)): z.ZodString =>
+  z
+    .string()
+    .min(1, 'This file is empty')
+    .max(
+      maxChars,
+      `This file is too large: up to ${Math.floor((maxChars * 3) / 4 / 1024 / 1024)} MB can be added`,
+    )
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/, 'The file did not arrive whole: add it again');
+
+/**
+ * A document a person adds (docs/04 M3), with what they say it is: checked as a classify command
+ * is, and settled by it. With nothing said, the file is read and classified as an indexed one is.
+ * The limit is config (documents.maxFileBytes), so the body is built with it.
+ */
+export function documentAddBody(maxBase64Chars?: number): z.ZodObject<{
+  fileName: z.ZodString;
+  contentBase64: z.ZodString;
+  filedAs: z.ZodOptional<typeof documentFacts>;
+}> {
+  return z
+    .object({
+      fileName: trimmedText(200).min(1),
+      contentBase64: fileBase64(maxBase64Chars),
+      filedAs: documentFacts.optional(),
+    })
+    .strict();
+}
+export type DocumentAddBody = z.infer<ReturnType<typeof documentAddBody>>;
+
+export const documentAddResult = z.object({
+  /** The document as it now stands; null when it belongs to a record the caller may not open. */
+  document: documentDetail.nullable(),
+  /** The same file was here before, so nothing was added. */
+  alreadyHere: z.boolean(),
+});
+export type DocumentAddResult = z.infer<typeof documentAddResult>;
 
 /* ---- Expected documents (M3 tracker; status derived from the clock and config, never stored) ---- */
 
@@ -2773,8 +2847,8 @@ const fraction = z.number().min(0).max(1);
 
 /**
  * config/definitions.json `documents`: when a quarter's report is due (days after the quarter end),
- * when it counts as late and then missing (days after the due date), the search page size and the
- * limits the PDF reader works to.
+ * when it counts as late and then missing (days after the due date), the search page size, the
+ * largest file a person may add and the limits the PDF reader works to.
  */
 export const documentDefinitions = z
   .object({
@@ -2783,6 +2857,7 @@ export const documentDefinitions = z
     lateAfterDays: wholeNumber,
     missingAfterDays: wholeNumber,
     searchPageSize: z.number().int().min(1).max(200),
+    maxFileBytes: z.number().int().min(1).max(MAX_FILE_BYTES),
     maxPdfBytes: z.number().int().min(1),
     maxPages: z.number().int().min(1),
   })

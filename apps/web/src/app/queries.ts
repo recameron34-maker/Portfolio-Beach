@@ -42,6 +42,7 @@ import {
   watchlist,
   weeklyReport,
   PDF_MEDIA_TYPE,
+  UNKNOWN_MEDIA_TYPE,
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
@@ -413,6 +414,21 @@ export async function fetchWeeklyIssueFile(
     format === 'pdf' ? PDF_MEDIA_TYPE : WORKBOOK_MEDIA_TYPE,
   );
   return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
+}
+
+/**
+ * GET /api/v1/documents/{id}/file: a document as it was kept, byte for byte, and the kind of file
+ * the API says it is. 404 for a document that is not the reader's; 503 when the place it is kept
+ * in does not answer.
+ */
+export async function fetchDocumentFile(
+  id: string,
+): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  const res = await fetchRaw(`/api/v1/documents/${encodeURIComponent(id)}/file`, '*/*');
+  return {
+    bytes: reportFileBytes.parse(new Uint8Array(await res.arrayBuffer())),
+    mediaType: res.headers.get('content-type') ?? UNKNOWN_MEDIA_TYPE,
+  };
 }
 
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */

@@ -400,10 +400,15 @@ const isOver = (text: string, limitBytes: number): boolean =>
 /**
  * Reads a JSON body into `body`, as the server's reader does: only when the request says it is
  * JSON, only an object or a list, and not over the limit. A request without a body keeps none,
- * except that an empty one which says it is JSON counts as an empty object.
+ * except that an empty one which says it is JSON counts as an empty object. With `reads`, only
+ * the requests it says yes to; a body another reader has read already is left alone.
  */
-export function jsonBodyReader(limitBytes: number): Handler {
+export function jsonBodyReader(
+  limitBytes: number,
+  reads: (req: PageRequest) => boolean = () => true,
+): Handler {
   return (req, _res, next) => {
+    if (req.body !== undefined || !reads(req)) return next();
     const isJson = req.header('content-type')?.split(';')[0]?.trim().toLowerCase();
     // A browser sends the length of nothing for these two methods, and no length for the others.
     const hasBody = req.sent !== null || req.method === 'POST' || req.method === 'PUT';
