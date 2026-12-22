@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -167,6 +167,15 @@ export function ReasonDialog({
   const unchosen = choice !== undefined && chosen === null;
   const valid = isReason(reason) && !unchosen;
   const motion = dialogSurfaceMotion(useReducedMotion());
+  // It has no trigger of its own: once it has gone, and holds the focus inside itself no longer,
+  // focus goes back to what it was opened from.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    },
+    [opener],
+  );
   return (
     <Dialog
       open

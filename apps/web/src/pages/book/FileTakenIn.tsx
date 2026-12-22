@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -116,17 +116,6 @@ function FileCommands({
 }): ReactNode {
   const [asking, setAsking] = useState<'add' | 'turn down' | null>(null);
   const { pending, issue } = useCommands(file);
-  const turnDown = useRef<HTMLButtonElement | null>(null);
-  const captureTurnDown = useCallback((el: HTMLButtonElement | null): void => {
-    turnDown.current = el;
-  }, []);
-  const returnFocus = useRef(false);
-  // The dialog has no trigger of its own: when it closes, focus goes back to what opened it.
-  useEffect(() => {
-    if (asking !== null || !returnFocus.current) return;
-    returnFocus.current = false;
-    turnDown.current?.focus();
-  }, [asking]);
   const { rows } = addable(file.rows.filter(isWaiting), roles);
   const down = turnedDownBy(file.rows, roles);
   const mayAdd = canUse(roles, 'decide') && rows.length > 0;
@@ -151,14 +140,7 @@ function FileCommands({
           </Button>
         ) : null}
         {down.length === 0 ? null : (
-          <Button
-            ref={captureTurnDown}
-            disabledFocusable={pending}
-            onClick={() => {
-              returnFocus.current = true;
-              setAsking('turn down');
-            }}
-          >
+          <Button disabledFocusable={pending} onClick={() => setAsking('turn down')}>
             {downWords}
           </Button>
         )}
@@ -403,13 +385,13 @@ function TakenInFile({
     record(arrival.tone, arrival.words);
     document.getElementById(STATUS_ID)?.focus();
   }, [arrival, record]);
-  const open = file.rows.some((row) => isWaiting(row) || row.status === 'flagged');
-  // The last command took the buttons with it: focus goes to what it did.
+  // A command takes its own button with it when nothing is left for it: focus goes to what it did. A
+  // person who opened a row while it was on its way stays there.
   useEffect(() => {
-    if (open || !acted.current) return;
+    if (!acted.current) return;
     acted.current = false;
-    document.getElementById(STATUS_ID)?.focus();
-  }, [open]);
+    if (document.activeElement === document.body) document.getElementById(STATUS_ID)?.focus();
+  }, [file]);
   const isHere = useIsHere();
   /** Said here, or when the page is opened again if the person has left it meanwhile. */
   const say = (tone: Arrival['tone'], words: string): void => {
