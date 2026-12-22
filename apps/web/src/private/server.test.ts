@@ -88,13 +88,18 @@ describe('the private store as the page speaks to it', () => {
       expect(await failure(answer)).toBeInstanceOf(UnreachableError);
   });
 
-  it('ends the sign-in without following where the answer leads, and says when nobody answered', async () => {
+  it('ends the sign-in without following where the answer leads, and says when that did not work', async () => {
     const { server, send } = answering(() => new Response(null, { status: 303 }));
     await expect(server.signOut()).resolves.toBe(true);
     expect(send).toHaveBeenCalledWith(`${area}logout`, { method: 'POST', redirect: 'manual' });
+    // How a browser gives a redirect that is not followed.
+    const browser = answering(() => ({ type: 'opaqueredirect', status: 0 }) as Response);
+    await expect(browser.server.signOut()).resolves.toBe(true);
     const silent = answering(() => {
       throw new TypeError('Failed to fetch');
     });
     await expect(silent.server.signOut()).resolves.toBe(false);
+    const broken = answering(() => new Response('Bad gateway', { status: 502 }));
+    await expect(broken.server.signOut()).resolves.toBe(false);
   });
 });

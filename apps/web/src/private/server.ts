@@ -244,14 +244,15 @@ export class PrivateServer {
   }
 
   /**
-   * Ends the sign-in for every tab. False when nobody answered: this browser is then still signed
-   * in, until the sign-in ends by itself within hours, and only the private area can change that.
+   * Ends the sign-in for every tab. False when the private area did not answer: this browser is
+   * then still signed in, until the sign-in ends by itself within hours.
    */
   async signOut(): Promise<boolean> {
     try {
-      // The answer sends a browser to the sign-in page; here only the end of the sign-in matters.
-      await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' });
-      return true;
+      // The answer sends a browser to the sign-in page, which is not followed: a browser gives that
+      // the status 0. Only the end of the sign-in matters here.
+      const answer = await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' });
+      return answer.status < 400;
     } catch {
       return false;
     }
