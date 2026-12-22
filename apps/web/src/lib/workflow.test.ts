@@ -41,4 +41,14 @@ describe('workflow action rules (docs/18)', () => {
     ]);
     expect(result.current.latest?.text).toBe('Refused');
   });
+
+  it('lists what was said beside its own part of the page, which the status region does not repeat', () => {
+    const { result } = renderHook(() => useActionLog());
+    act(() => result.current.list('good', 'Kept'));
+    expect(result.current.latest).toBeNull();
+    act(() => result.current.record('good', 'Prepared'));
+    act(() => result.current.list('good', 'Kept again'));
+    expect(result.current.entries.map((e) => e.text)).toEqual(['Kept again', 'Prepared', 'Kept']);
+    expect(result.current.latest?.text).toBe('Prepared');
+  });
 });

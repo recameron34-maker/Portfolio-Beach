@@ -6,6 +6,7 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { Card, EmptyLine, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { plural } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
+import type { ActionLog } from '../../lib/workflow.js';
 import { AddNote } from './AddNote.js';
 import { useReadsNotes, useWriter } from './api.js';
 import type { NoteAbout } from './api.js';
@@ -13,12 +14,25 @@ import { InteractionList } from './Interactions.js';
 import { NOTES_TITLE } from './notes.js';
 
 /** What is written down about one deal, newest first. Roles that read none of it see no card. */
-export function NotesCard({ about, testId }: { about: NoteAbout; testId: string }): ReactNode {
+export function NotesCard({
+  about,
+  onSaid,
+  testId,
+}: {
+  about: NoteAbout;
+  /** What was done, for the page's list of all that was done on it. */
+  onSaid: ActionLog['list'];
+  testId: string;
+}): ReactNode {
   const reads = useReadsNotes();
   const notes = useQuery({ ...interactionsQuery(about.kind, about.id), enabled: reads });
   const writer = useWriter(notes.data?.people);
   const log = useActionLog();
   if (!reads) return null;
+  const say: ActionLog['record'] = (tone, words) => {
+    log.record(tone, words);
+    onSaid(tone, words);
+  };
   const items = notes.data?.items ?? [];
   const older = (notes.data?.nextCursor ?? null) !== null;
   return (
@@ -29,7 +43,7 @@ export function NotesCard({ about, testId }: { about: NoteAbout; testId: string 
             ? undefined
             : `${older ? 'The latest ' : ''}${plural(items.length, 'note')}, newest first`
         }
-        actions={<AddNote about={about} page={notes.data} onSaid={log.record} />}
+        actions={<AddNote about={about} page={notes.data} onSaid={say} />}
       >
         {NOTES_TITLE}
       </SectionHeader>
@@ -60,7 +74,7 @@ export function NotesCard({ about, testId }: { about: NoteAbout; testId: string 
           label={NOTES_TITLE}
           about={about}
           page={notes.data}
-          onSaid={log.record}
+          onSaid={say}
         />
       )}
     </Card>

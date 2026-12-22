@@ -312,10 +312,12 @@ function Body({
       <DocumentsCard
         home={{ opportunityId: detail.id }}
         empty={noPapers}
+        onSaid={log.list}
         testId="opportunity-documents"
       />
       <NotesCard
         about={{ kind: 'deal', id: detail.id, name: detail.name, sponsor: detail.sponsor }}
+        onSaid={log.list}
         testId="opportunity-notes"
       />
       <DiligenceTasksCard

@@ -18,6 +18,7 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, plural } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
+import type { ActionLog } from '../../lib/workflow.js';
 import { AddDocument } from './AddDocument.js';
 import { dayOf, docTypeLabel, mayAdd, reviewWord } from './documents.js';
 import './documents.css';
@@ -95,11 +96,14 @@ function DocumentsOf({
 export function DocumentsCard({
   home,
   empty,
+  onSaid,
   testId,
 }: {
   home: DocumentHome;
   /** What it says while it holds nothing, to a person who can add to it and to one who cannot. */
   empty: (adds: boolean) => { title: string; detail: string };
+  /** What was done, for a page that lists all that was done on it. */
+  onSaid?: ActionLog['list'];
   testId: string;
 }): ReactNode {
   const me = useQuery(meQuery);
@@ -113,7 +117,13 @@ export function DocumentsCard({
         aside={n > 0 ? `${plural(n, 'document')}, newest first` : undefined}
         actions={
           adds ? (
-            <AddDocument home={home} onSaid={(words) => log.record('good', words)} />
+            <AddDocument
+              home={home}
+              onSaid={(words) => {
+                log.record('good', words);
+                onSaid?.('good', words);
+              }}
+            />
           ) : undefined
         }
       >

@@ -125,6 +125,11 @@ describe('the documents of a deal', () => {
     expect(row).toHaveTextContent('Classified');
     // It is on the page of its own deal: nothing says so again.
     expect(row).not.toHaveTextContent('Kept with the deal');
+    // Said once, beside the documents, and in the page's list of what was done on it.
+    const said = 'Investment memo, draft 2 is added to the documents.';
+    expect(within(card).getByRole('status')).toHaveTextContent(said);
+    expect(screen.getByRole('list', { name: 'Actions this session' })).toHaveTextContent(said);
+    expect(screen.getByTestId('opportunity-action-status')).toBeEmptyDOMElement();
   }, 30_000);
 
   it('asks for a file only once somebody adds one, and gives the keyboard its place back', async () => {

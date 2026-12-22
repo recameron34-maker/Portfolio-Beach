@@ -53,10 +53,12 @@ afterEach(() => {
 });
 
 describe('calls, meetings and notes on the page of a deal', () => {
+  const onSaid = vi.fn();
   const card = (): void => {
     renderWithQuery(
       <NotesCard
         about={{ kind: 'deal', id: ON_DEAL.id, name: ON_DEAL.name, sponsor: NOTE_SPONSOR }}
+        onSaid={onSaid}
         testId="notes"
       />,
     );
@@ -77,6 +79,8 @@ describe('calls, meetings and notes on the page of a deal', () => {
     expect(list).toHaveTextContent('They sent the data room.');
     expect(screen.getByTestId('notes-status')).toHaveTextContent('Note of');
     expect(screen.getByTestId('notes')).toHaveTextContent('1 note, newest first');
+    // The page keeps it in its list of what was done.
+    expect(onSaid.mock.calls).toEqual([['good', screen.getByTestId('notes-status').textContent]]);
   });
 
   it('is read by whom a wall keeps from the sponsor as a card without a form', async () => {
