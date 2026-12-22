@@ -2,20 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogBody,
-  DialogContent,
-  DialogSurface,
-  DialogTitle,
-  Field,
-  Input,
-  Select,
-  useRestoreFocusTarget,
-} from '@fluentui/react-components';
-import { dialogSurfaceMotion, useReducedMotion } from '../components/motion.js';
+import { Button, Field, Input, Select, useRestoreFocusTarget } from '@fluentui/react-components';
 import {
   Badge,
   Card,
@@ -23,7 +10,6 @@ import {
   KeyValueTable,
   Notice,
   PageHeader,
-  RowsSkeleton,
   SectionHeader,
   TableWrap,
 } from '../components/ui.js';
@@ -31,30 +17,23 @@ import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { SignedOutError } from './server.js';
-import type { ActivityEvent, Member, PrivateServer, SavedBook } from './server.js';
+import type { ActivityEvent, Member, PrivateServer } from './server.js';
+import { Ask, Said, Unread, VersionTable } from './team-parts.js';
+import type { Outcome } from './team-parts.js';
+import { BOOK_FILE, bookFileName, downloadVersion } from './version-file.js';
 import {
   activityDetail,
-  dayOf,
   momentOf,
   SEAT_WORDS,
   saveSign,
   sizeOf,
   versionLine,
+  wordsOf,
 } from './words.js';
 import './private.css';
 
 /** The versions a page shows before "Show all". */
 const FIRST_VERSIONS = 12;
-const BOOK_FILE = '.pbbook';
-
-function wordsOf(error: unknown): string {
-  // Read after the next sign-in: until then the page is covered.
-  if (error instanceof SignedOutError)
-    return 'Your sign-in had ended, so this was not done. Try it again.';
-  return error instanceof Error && error.message !== ''
-    ? error.message
-    : 'This did not work. Try again.';
-}
 
 /** A read of the private store. An ended sign-in locks the page, as it does while saving. */
 function useStore<T>(
@@ -79,11 +58,6 @@ function useStore<T>(
   });
 }
 
-/** What an action came to, in words. A card says it in one place, so the last one is what is read. */
-interface Outcome {
-  tone: 'good' | 'bad';
-  text: string;
-}
 type Say = (said: Outcome | null) => void;
 
 /** One action of this page: it says its result or its refusal, and the lists are read again. */
@@ -111,71 +85,6 @@ function useAction<A, R>(
   return { run: action.mutate, busy: action.isPending };
 }
 
-function Said({ said }: { said: Outcome | null }): ReactNode {
-  return (
-    <div role="status">{said === null ? null : <Notice tone={said.tone}>{said.text}</Notice>}</div>
-  );
-}
-
-function Unread({ query, what }: { query: UseQueryResult; what: string }): ReactNode {
-  if (query.isPending) return <RowsSkeleton rows={3} label={`Loading ${what}`} />;
-  if (query.isError)
-    return (
-      <>
-        <EmptyLine title={`Could not read ${what}`} detail={wordsOf(query.error)} />
-        <Button
-          size="small"
-          disabledFocusable={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          Try again
-        </Button>
-      </>
-    );
-  return null;
-}
-
-function Ask({
-  title,
-  children,
-  yes,
-  onYes,
-  onNo,
-}: {
-  title: string;
-  children: ReactNode;
-  yes: string;
-  onYes: () => void;
-  onNo: () => void;
-}): ReactNode {
-  const motion = dialogSurfaceMotion(useReducedMotion());
-  return (
-    <Dialog
-      open
-      surfaceMotion={motion}
-      onOpenChange={(_event, data) => {
-        if (!data.open) onNo();
-      }}
-    >
-      <DialogSurface className="pb-dialog" backdrop={{ className: 'pb-dialog-backdrop' }}>
-        <DialogBody>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogContent className="pb-dialog-content">{children}</DialogContent>
-          <DialogActions>
-            <Button onClick={onNo}>Cancel</Button>
-            <Button appearance="primary" onClick={onYes}>
-              {yes}
-            </Button>
-          </DialogActions>
-        </DialogBody>
-      </DialogSurface>
-    </Dialog>
-  );
-}
-
-const fileName = (at: number, version: number, unsaved: number): string =>
-  `portfolio-beach-${dayOf(at)}-version-${String(version)}${unsaved > 0 ? '-with-unsaved-changes' : ''}${BOOK_FILE}`;
-
 function Now(): ReactNode {
   const desk = useDesk();
   const view = useDeskView();
@@ -187,7 +96,7 @@ function Now(): ReactNode {
       const { unsaved } = desk.view;
       const bytes = await desk.copy();
       downloadBytes(
-        fileName(Date.now(), view.book?.version ?? 0, unsaved),
+        bookFileName(Date.now(), view.book?.version ?? 0, unsaved),
         bytes,
         'application/octet-stream',
       );
@@ -256,8 +165,7 @@ function Versions(): ReactNode {
   const list = useStore(['versions', view.book?.version ?? 0], (server) => server.versions());
   const [all, setAll] = useState(false);
   const [said, say] = useState<Outcome | null>(null);
-  // What is asked about before it is done: an earlier version, or a copy from the computer.
-  const [back, setBack] = useState<SavedBook | null>(null);
+  /** A copy from the computer, which is asked about before it is opened. */
   const [copy, setCopy] = useState<File | null>(null);
   const opener = useRestoreFocusTarget();
   const goBack = useAction(
@@ -268,11 +176,7 @@ function Versions(): ReactNode {
   );
   const download = useAction(
     say,
-    async (version: number) => {
-      const opened = await desk.server.open(version);
-      if (opened === null) throw new Error('This version is no longer kept.');
-      downloadBytes(fileName(opened.book.at, version, 0), opened.bytes, 'application/octet-stream');
-    },
+    (version: number) => downloadVersion(desk.server, version),
     (_result, version) => `Version ${String(version)} is on its way to your downloads.`,
   );
   const open = useAction(
@@ -302,64 +206,14 @@ function Versions(): ReactNode {
         />
       ) : null}
       {shown.length === 0 ? null : (
-        <TableWrap label="Saved versions">
-          <table className="pb-table" aria-label="Saved versions">
-            <thead>
-              <tr>
-                <th className="num">Version</th>
-                <th>Saved</th>
-                <th>By</th>
-                <th>What changed</th>
-                <th className="num">Size</th>
-                <th>
-                  <span className="pb-visually-hidden">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((book, index) => (
-                <tr key={book.version}>
-                  <td className="num">{book.version}</td>
-                  <td className="pb-nowrap">{momentOf(book.at)}</td>
-                  <td>{book.by}</td>
-                  <td>
-                    {book.note === '' ? <span className="pb-meta">Not named</span> : book.note}
-                  </td>
-                  <td className="num">{sizeOf(book.bytes)}</td>
-                  <td>
-                    <span className="pb-command-buttons">
-                      <Button
-                        size="small"
-                        appearance="subtle"
-                        disabledFocusable={download.busy}
-                        aria-label={`Download version ${String(book.version)}`}
-                        onClick={() => {
-                          download.run(book.version);
-                        }}
-                      >
-                        Download
-                      </Button>
-                      {owner && index > 0 ? (
-                        <Button
-                          size="small"
-                          appearance="subtle"
-                          disabledFocusable={goBack.busy}
-                          aria-label={`Go back to version ${String(book.version)}`}
-                          {...opener}
-                          onClick={() => {
-                            setBack(book);
-                          }}
-                        >
-                          Go back to this
-                        </Button>
-                      ) : null}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+        <VersionTable
+          versions={shown}
+          downloading={download.busy}
+          onDownload={download.run}
+          goingBack={goBack.busy}
+          onGoBack={owner ? goBack.run : undefined}
+          undone={UNDONE}
+        />
       )}
       {versions.length > FIRST_VERSIONS ? (
         <Button
@@ -412,22 +266,6 @@ function Versions(): ReactNode {
             aria-label="Room used in the private store"
           />
         </div>
-      )}
-      {back === null ? null : (
-        <Ask
-          title={`Go back to version ${String(back.version)}`}
-          yes="Go back"
-          onNo={() => {
-            setBack(null);
-          }}
-          onYes={() => {
-            goBack.run(back.version);
-            setBack(null);
-          }}
-        >
-          <p>{`Everything becomes as it was when ${back.by} saved on ${momentOf(back.at)}, for everyone on the team.`}</p>
-          <p>{UNDONE}</p>
-        </Ask>
       )}
       {copy === null ? null : (
         <Ask
