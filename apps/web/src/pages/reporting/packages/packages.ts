@@ -948,11 +948,6 @@ export function shortHash(hash: string): string {
   return hash.length <= 16 ? hash : `${hash.slice(0, 8)}\u2026${hash.slice(-8)}`;
 }
 
-/** "Download started: 2025-q2-gross-v1.xlsx": the page started it and cannot see whether the browser kept it. */
-export function downloadStartedWords(fileName: string): string {
-  return `Download started: ${fileName}`;
-}
-
 /**
  * What happens next from each state, and who does it (docs/18 section 5). Once the checks have
  * passed, the one way back is a send back to Draft with a reason (decision 0031, D18), and the

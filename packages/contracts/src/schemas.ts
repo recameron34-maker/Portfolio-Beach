@@ -2319,6 +2319,15 @@ export const DOCUMENT_FILES = {
 } as const satisfies Readonly<Record<string, FileMediaType>>;
 export type DocumentFileEnding = keyof typeof DOCUMENT_FILES;
 
+/** The ending of a file's name in small letters, or null when files of that kind are not taken. */
+export function documentFileEnding(fileName: string): DocumentFileEnding | null {
+  const ending = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
+  return Object.hasOwn(DOCUMENT_FILES, ending) ? (ending as DocumentFileEnding) : null;
+}
+
+/** The folder of a document a person added by hand; every other one names where it was found. */
+export const UPLOADS_FOLDER = 'uploads';
+
 /** The bytes of a file as base64 text, whole; over the limit it says how large a file may be. */
 export const fileBase64 = (maxChars = base64Chars(MAX_FILE_BYTES)): z.ZodString =>
   z

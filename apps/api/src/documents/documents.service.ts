@@ -13,7 +13,12 @@ import {
 import type { ClassifierOutput, DocumentFileName } from '@pb/ai';
 import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
-import { DOCUMENT_FILES, UNKNOWN_MEDIA_TYPE } from '@pb/contracts';
+import {
+  DOCUMENT_FILES,
+  documentFileEnding,
+  UNKNOWN_MEDIA_TYPE,
+  UPLOADS_FOLDER,
+} from '@pb/contracts';
 import type {
   DocumentAddBody,
   DocumentAddResult,
@@ -57,13 +62,12 @@ import {
   stripExtension,
   titleOf,
 } from './read.js';
-import { fileEnding, receivedFile } from './receive.js';
+import { receivedFile } from './receive.js';
 import type { ReceivedFile } from './receive.js';
 import {
   INBOX,
   NOT_FOUND,
   SOURCE_SYSTEM,
-  UPLOADS,
   d,
   latestRunsFor,
   loadDetail,
@@ -413,10 +417,10 @@ export class DocumentsService {
     reading: Reading,
   ): Promise<IndexOutcome> {
     const { filedAs } = reading;
-    const byHand = row.folder === UPLOADS;
+    const byHand = row.folder === UPLOADS_FOLDER;
     let doc: PdfDocument | null = null;
     let refused: string | null = null;
-    if (!byHand || fileEnding(row.fileName) === 'pdf')
+    if (!byHand || documentFileEnding(row.fileName) === 'pdf')
       try {
         doc = await readDocument(bytes, reading.settings);
       } catch (error) {
@@ -675,14 +679,14 @@ export class DocumentsService {
   async keep(file: ReceivedFile): Promise<DocumentRef> {
     try {
       const ref = await this.adapters.documents.put(
-        UPLOADS,
+        UPLOADS_FOLDER,
         `${file.contentHash}.${file.ending}`,
         file.bytes,
       );
       return {
         ...ref,
         name: file.name,
-        folder: UPLOADS,
+        folder: UPLOADS_FOLDER,
         modifiedAt: this.adapters.clock.now(),
       };
     } catch (error) {
@@ -864,7 +868,7 @@ export class DocumentsService {
       await audit({ action: 'document.file.read', entity: ENTITY, entityId: id });
       return found;
     });
-    const ending = fileEnding(row.fileName);
+    const ending = documentFileEnding(row.fileName);
     try {
       return {
         fileName: row.fileName,

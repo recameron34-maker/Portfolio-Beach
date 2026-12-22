@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DOCUMENT_FILES } from '@pb/contracts';
+import { documentFileEnding } from '@pb/contracts';
 import type { DocumentFileEnding } from '@pb/contracts';
 import { ProblemError } from '../common/problem.js';
 
@@ -44,19 +44,13 @@ const isWhatItSays: Record<DocumentFileEnding, (bytes: Uint8Array) => boolean> =
     UTF_16.some((mark) => startsWith(bytes, mark)) || !bytes.subarray(0, TEXT_SAMPLE).includes(0),
 };
 
-/** The ending of a file's name in small letters, or null when files of that kind are not taken. */
-export function fileEnding(name: string): DocumentFileEnding | null {
-  const ending = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  return Object.hasOwn(DOCUMENT_FILES, ending) ? (ending as DocumentFileEnding) : null;
-}
-
 const refused = (path: string, message: string): ProblemError =>
   new ProblemError(400, 'validation', message, [{ path, message }]);
 
 export function receivedFile(sent: { fileName: string; contentBase64: string }): ReceivedFile {
   // A name that comes with its folders is the last part of them.
   const name = (sent.fileName.split(/[\\/]/).at(-1) ?? '').trim();
-  const ending = fileEnding(name);
+  const ending = documentFileEnding(name);
   if (ending === null)
     throw refused('fileName', 'Add a PDF, an Excel, Word or PowerPoint file, or a CSV file.');
   const bytes = new Uint8Array(Buffer.from(sent.contentBase64, 'base64'));

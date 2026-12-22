@@ -1,14 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
+import { ArrowDownload16Regular, Open16Regular } from '@fluentui/react-icons';
 import type { DocumentDetail, DocumentPages } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { describeActionError, useClassifyDocument } from '../../app/mutations.js';
 import {
   documentPagesQuery,
   documentQuery,
+  fetchDocumentFile,
   investmentsQuery,
   meQuery,
   sponsorQuery,
@@ -31,6 +33,7 @@ import {
   SimulatedBadge,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { downloadBytes, downloadStartedWords, showPdf, tabFor } from '../../lib/download.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
@@ -46,13 +49,17 @@ import {
   dayOf,
   docTypeLabel,
   docTypeOptions,
+  folderText,
   hashShort,
+  isPdf,
   keywordsText,
   mayClassify,
+  noTextLine,
   reviewWord,
   sizeText,
   statementHoldLine,
   subjectOf,
+  whyAskedLine,
 } from './documents.js';
 import type { ClassifyForm } from './documents.js';
 import './documents.css';
@@ -113,6 +120,53 @@ function Links({ doc }: { doc: DocumentDetail }): ReactNode {
   );
 }
 
+/**
+ * The document as it was kept: a PDF opens in a tab of its own, and any file can be saved. The
+ * file is asked for on each press, so that each reading of it is on the audit trail.
+ */
+function FileActions({ doc, log }: { doc: DocumentDetail; log: ActionLog }): ReactNode {
+  const read = useMutation({
+    mutationFn: (_tab: Window | null) => fetchDocumentFile(doc.id),
+    onSuccess: ({ bytes, mediaType }, tab) => {
+      if (tab !== null) {
+        showPdf(tab, bytes);
+        return;
+      }
+      downloadBytes(doc.fileName, bytes, mediaType);
+      log.record('good', downloadStartedWords(doc.fileName));
+    },
+    onError: (error, tab) => {
+      tab?.close();
+      log.record('bad', `${doc.fileName}: ${describeActionError(error)}`);
+    },
+  });
+  return (
+    <>
+      {isPdf(doc) ? (
+        <Button
+          size="small"
+          appearance="primary"
+          icon={<Open16Regular />}
+          disabledFocusable={read.isPending}
+          // Where the browser opens no tab, the file is saved instead.
+          onClick={() => read.mutate(tabFor(doc.fileName))}
+        >
+          Open the file
+        </Button>
+      ) : null}
+      <Button
+        size="small"
+        appearance={isPdf(doc) ? 'outline' : 'primary'}
+        icon={<ArrowDownload16Regular />}
+        disabledFocusable={read.isPending}
+        onClick={() => read.mutate(null)}
+      >
+        Download
+      </Button>
+    </>
+  );
+}
+
 /** The store's metadata and what the classifier found; never the document's own content. */
 function MetadataCard({ doc }: { doc: DocumentDetail }): ReactNode {
   return (
@@ -122,7 +176,7 @@ function MetadataCard({ doc }: { doc: DocumentDetail }): ReactNode {
         label="Document metadata"
         rows={[
           { label: 'File name', value: doc.fileName },
-          { label: 'Folder', value: doc.folder },
+          { label: 'Folder', value: folderText(doc.folder) },
           {
             label: 'Content hash',
             value: (
@@ -191,7 +245,7 @@ function DuplicatesCard({ doc }: { doc: DocumentDetail }): ReactNode {
               <Link to="/documents/$id" params={{ id: d.id }}>
                 {d.fileName}
               </Link>
-              <span className="pb-meta">{d.folder}</span>
+              <span className="pb-meta">{folderText(d.folder)}</span>
               <span className="pb-meta">Indexed {dayOf(d.indexedAt)}</span>
               <Badge tone={reviewStatusTone(d.reviewStatus)}>{reviewWord(d.reviewStatus)}</Badge>
             </li>
@@ -255,13 +309,18 @@ function PagesView({ pages }: { pages: DocumentPages }): ReactNode {
 
 /** The document's text page by page, read from the store on demand (audited); a file the reader refuses says so. */
 function PagesCard({ doc }: { doc: DocumentDetail }): ReactNode {
-  const q = useQuery(documentPagesQuery(doc.id));
+  const without = noTextLine(doc);
+  const q = useQuery({ ...documentPagesQuery(doc.id), enabled: without === null });
   return (
     <Card testId="document-pages">
       <SectionHeader aside={doc.pageCount === null ? undefined : plural(doc.pageCount, 'page')}>
         Pages
       </SectionHeader>
-      {q.isPending ? (
+      {without !== null ? (
+        <p className="pb-meta" data-testid="document-no-text">
+          {without}
+        </p>
+      ) : q.isPending ? (
         <RowsSkeleton rows={4} label="Loading the document's text" />
       ) : q.isError ? (
         <UnavailableState
@@ -336,7 +395,7 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
         </p>
       )}
       <p className="pb-meta">
-        {hold === null ? 'The classifier was not sure. ' : null}
+        {hold === null ? `${whyAskedLine(doc)} ` : null}
         Name the type, and the position or the sponsor fund and the period the document is about; a
         link left blank keeps what the classifier found. The decision is audited with your reason.
       </p>
@@ -510,6 +569,7 @@ function DocumentBody({
             <Links doc={doc} />
           </span>
         }
+        actions={<FileActions doc={doc} log={log} />}
         testId="document-banner"
       />
       <ActionStatus latest={log.latest} testId="document-action-status" />

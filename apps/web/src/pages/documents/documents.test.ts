@@ -19,23 +19,27 @@ import {
   docTypeOptions,
   EXPECTED_STATUSES,
   expectedWord,
+  folderText,
   GENERATE_ROLES,
   generateResultText,
   hashShort,
   INDEX_ROLES,
   indexResultText,
   isExpectedStatus,
+  isPdf,
   isReviewStatus,
   keywordsText,
   mayClassify,
   mayGenerate,
   mayIndex,
+  noTextLine,
   quarterEndProblem,
   REVIEW_STATUSES,
   reviewWord,
   sizeText,
   statementHoldLine,
   subjectOf,
+  whyAskedLine,
 } from './documents.js';
 import {
   CONTENT_HASH,
@@ -94,6 +98,33 @@ describe('documents helpers', () => {
       link: null,
     });
     expect(subjectOf(scanFixture())).toEqual({ text: '-', link: null });
+  });
+
+  it('says how a document arrived, and what a file is whose text is not shown', () => {
+    expect(folderText('inbox')).toBe('inbox');
+    expect(folderText('uploads')).toBe('Added by hand');
+    // The index reads whatever it finds, so a page count says more than the name does.
+    expect(noTextLine({ fileName: 'scan', pageCount: 3 })).toBeNull();
+    // A PDF the reader refused is asked for all the same: the answer says why it was refused.
+    expect(noTextLine({ fileName: 'Statement.PDF', pageCount: null })).toBeNull();
+    expect(isPdf({ fileName: 'Statement.PDF' })).toBe(true);
+    const line = (fileName: string): string => noTextLine({ fileName, pageCount: null }) ?? '';
+    expect(line('Marks.xlsx')).toContain('This is an Excel workbook, and only the text of a PDF');
+    expect(line('Deck.pptx')).toContain('a PowerPoint deck');
+    expect(line('Flows.csv')).toContain('a CSV file');
+    expect(line('notes')).toContain('This is not a PDF, and');
+  });
+
+  it('says why a person is asked what a document is', () => {
+    expect(whyAskedLine({ fileName: 'scan.pdf', pageCount: 2 })).toBe(
+      'The classifier was not sure.',
+    );
+    expect(whyAskedLine({ fileName: 'locked.pdf', pageCount: null })).toContain(
+      'could not be read',
+    );
+    expect(whyAskedLine({ fileName: 'letter.docx', pageCount: null })).toContain(
+      'Only a PDF is read',
+    );
   });
 
   it('shortens the hash, sizes the file and shows the confidence as a percentage', () => {

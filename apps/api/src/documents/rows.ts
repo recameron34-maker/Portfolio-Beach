@@ -25,10 +25,8 @@ import { EXACT_AT_FORMAT } from '../common/cursor.js';
 export const NOT_FOUND = 'Document not found';
 /** The store the prototype indexes (docs/04 M3: SharePoint in production). */
 export const SOURCE_SYSTEM = 'local_folder';
-/** The folder the index scans. */
+/** The folder the index scans. A document added by hand (UPLOADS_FOLDER) has its row already. */
 export const INBOX = 'inbox';
-/** The folder of the documents people add by hand. The index does not scan it: each has its row already. */
-export const UPLOADS = 'uploads';
 
 export const d = schema.document;
 const run = schema.extractionRun;

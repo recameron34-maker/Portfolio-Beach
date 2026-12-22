@@ -1,6 +1,7 @@
 import type {
   ClassifierEvidence,
   DocumentCommandBody,
+  DocumentFileEnding,
   DocumentIndexResult,
   DocumentReviewStatus,
   DocumentSummary,
@@ -9,7 +10,13 @@ import type {
   ExpectedDocumentStatus,
   Taxonomy,
 } from '@pb/contracts';
-import { documentReviewStatus, expectedDocumentStatus, ROUTES } from '@pb/contracts';
+import {
+  documentFileEnding,
+  documentReviewStatus,
+  expectedDocumentStatus,
+  ROUTES,
+  UPLOADS_FOLDER,
+} from '@pb/contracts';
 import { isCalendarDate, isQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { isStatementHoldReason, STATEMENT_HOLD_REASONS } from '@pb/validation';
 import { formatDate, formatPct, labelOf, MISSING } from '../../lib/format.js';
@@ -117,6 +124,40 @@ export function sizeText(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
   if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} KB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+/** How a document arrived: the folder of the store it was found in, or by hand. */
+export function folderText(folder: string): string {
+  return folder === UPLOADS_FOLDER ? 'Added by hand' : folder;
+}
+
+const FILE_KINDS: Record<DocumentFileEnding, string> = {
+  pdf: 'a PDF',
+  xlsx: 'an Excel workbook',
+  docx: 'a Word document',
+  pptx: 'a PowerPoint deck',
+  csv: 'a CSV file',
+};
+
+type FileFacts = Pick<DocumentSummary, 'fileName' | 'pageCount'>;
+
+/** The browser's own reader shows it. */
+export const isPdf = (doc: Pick<DocumentSummary, 'fileName'>): boolean =>
+  documentFileEnding(doc.fileName) === 'pdf';
+
+/** Why a document has no text to show, or null for one whose text can be asked for. */
+export function noTextLine(doc: FileFacts): string | null {
+  if (doc.pageCount !== null || isPdf(doc)) return null;
+  const ending = documentFileEnding(doc.fileName);
+  return `This is ${ending === null ? 'not a PDF' : FILE_KINDS[ending]}, and only the text of a PDF is shown here. Download it to read it.`;
+}
+
+/** Why a person is asked what a document is. */
+export function whyAskedLine(doc: FileFacts): string {
+  if (doc.pageCount !== null) return 'The classifier was not sure.';
+  return isPdf(doc)
+    ? 'This PDF could not be read, so nothing has said what it is.'
+    : 'Only a PDF is read, so nothing has said what this file is.';
 }
 
 /** "97%" from a classifier's or an extractor's decimal confidence; the missing placeholder when there is none. */
