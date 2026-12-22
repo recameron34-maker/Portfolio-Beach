@@ -218,6 +218,10 @@ export async function loadCommitmentRows(
           clientsOwn && account.markReason !== null
             ? ('client_directed' as const)
             : account.markReason,
+        dpi: account.dpi,
+        tvpi: account.tvpi,
+        irr: account.irr,
+        irrFlag: account.irrFlag,
       };
     });
 }

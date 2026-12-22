@@ -227,9 +227,28 @@ describe('sponsor 360', () => {
     ).toHaveAttribute('href', `/portfolio/vehicles/${VS_ID.vehicleSma}`);
     const smaRow = rowWith(commitments, 'Client Gamma Insurance');
     expect(within(smaRow).getByText('$8.0M')).toBeInTheDocument();
-    expect(within(smaRow).getAllByText('-')).toHaveLength(2);
+    // The figures of a commitment read as on the commitments page.
+    expect(
+      within(commitments)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Vehicle',
+      'Sponsor fund',
+      'Client',
+      'Committed',
+      'Called',
+      'Distributed',
+      'Unfunded',
+      'NAV',
+      'TVPI',
+      'IRR',
+    ]);
+    // No cash flow and no value yet: placeholders, never a zero.
+    for (const cell of within(smaRow).getAllByRole('cell').slice(4))
+      expect(cell).toHaveClass('is-missing');
     const primaryRow = rowWith(commitments, 'Kelpwood Fund I');
-    expect(within(primaryRow).getByText('-')).toHaveClass('is-missing');
+    expect(within(primaryRow).getAllByRole('cell')[2]).toHaveClass('is-missing');
     expect(
       within(commitments).getByRole('rowheader', { name: 'Total' }).closest('tr'),
     ).toHaveTextContent('$33.0M');

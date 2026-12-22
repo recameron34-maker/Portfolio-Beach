@@ -5,6 +5,7 @@ import {
   irrBasis,
   NAV_BASIS,
   navBasis,
+  noMoicReason,
   paymentsBasis,
   POOLED_IRR_BASIS,
   valueBasis,
@@ -121,6 +122,29 @@ describe('where what was paid in is known from (docs/08 section 18)', () => {
     expect(paymentsBasis({ payments: 'missing', stated: null }, [null, null])).toBe(
       'Payments missing from the record',
     );
+  });
+});
+
+describe('why a position has no MOIC', () => {
+  const held = {
+    payments: 'dated' as const,
+    invested: '8000000',
+    distributions: '0',
+    grossMoic: '1.2' as string | null,
+  };
+
+  it('says nothing beside a MOIC, or where the value is what is missing', () => {
+    expect(noMoicReason(held)).toBeNull();
+    expect(noMoicReason({ ...held, grossMoic: null })).toBeNull();
+  });
+
+  it('names payments that are missing, and what was received when nobody states it', () => {
+    expect(
+      noMoicReason({ payments: 'missing', invested: null, distributions: null, grossMoic: null }),
+    ).toBe('Payments missing from the record');
+    expect(
+      noMoicReason({ ...held, payments: 'stated', distributions: null, grossMoic: null }),
+    ).toBe('What was received is not on record');
   });
 });
 

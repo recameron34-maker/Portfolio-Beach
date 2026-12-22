@@ -380,6 +380,113 @@ describe('deal workspace', () => {
     );
   });
 
+  it('says where what was paid in comes from when it is known only as a total', async () => {
+    const totals = {
+      payments: 'stated' as const,
+      stated: {
+        asOf: '2025-03-31',
+        source: 'schedule' as const,
+        paidIn: '8000000',
+        distributions: '0',
+      },
+      invested: '8000000',
+      distributions: '0',
+      nav: '9100000',
+      grossMoic: '1.1375',
+      grossIrr: null,
+      irrFlag: 'undated_flows' as const,
+    };
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture(totals)) });
+    const { unmount } = renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Invested capital' })).toHaveTextContent(
+      'Invested capital$8.0MStated for Mar 31, 2025',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('1.14x');
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Gross IRR-Not calculable: what was paid in is known only as a total, without dates',
+    );
+    unmount();
+    // A call recorded after the statement is added to what it said.
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ ...totals, invested: '8500000' })) });
+    renderWithQuery(<DealWorkspace />);
+    expect(
+      within(await screen.findByTestId('deal-tiles')).getByRole('group', {
+        name: 'Invested capital',
+      }),
+    ).toHaveTextContent('$8.5MStated for Mar 31, 2025, with the payments since');
+  });
+
+  it('says that payments are missing in place of what was invested, its MOIC and its IRR', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          payments: 'missing',
+          stated: null,
+          invested: null,
+          distributions: null,
+          grossMoic: null,
+          grossIrr: null,
+          irrFlag: 'payments_missing',
+        }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    for (const name of ['Invested capital', 'Gross MOIC'])
+      expect(within(tiles).getByRole('group', { name })).toHaveTextContent(
+        `${name}-Payments missing from the record`,
+      );
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: payments are missing from the record',
+    );
+    // The value stands on its own: it does not need the payments.
+    expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent('$27.4M');
+  });
+
+  it('says the same of what was called from a fund commitment', async () => {
+    const list = withFundCommitment();
+    const answers = (row: Parameters<typeof commitmentFixture>[0]) => ({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [COMMITMENTS]: ok({
+        ...list,
+        items: list.items.map((c) => (c.id === FUND_COMMITMENT_ID ? { ...c, ...row } : c)),
+      }),
+    });
+    mockApi(
+      answers({
+        payments: 'stated',
+        stated: {
+          asOf: '2025-06-30',
+          source: 'capital_account',
+          paidIn: '23500000',
+          distributions: '3315000',
+        },
+      }),
+    );
+    const { unmount } = renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Called' })).toHaveTextContent(
+      'Called$23.5MStated for Jun 30, 2025',
+    );
+    unmount();
+    mockApi(
+      answers({
+        payments: 'missing',
+        called: null,
+        distributed: null,
+        recallable: null,
+        unfunded: null,
+      }),
+    );
+    renderWithQuery(<DealWorkspace />);
+    const missing = await screen.findByTestId('deal-tiles');
+    for (const name of ['Called', 'Unfunded'])
+      expect(within(missing).getByRole('group', { name })).toHaveTextContent(
+        `${name}-Payments missing from the record`,
+      );
+  });
+
   it('hints a realized position with its exit date, not a Locked mark', async () => {
     mockApi({
       [DEAL_PATHS.detail]: ok(

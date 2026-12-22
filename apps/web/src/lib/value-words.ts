@@ -1,4 +1,4 @@
-import type { InvestmentSummary, PooledMetrics, ReportedValue } from '@pb/contracts';
+import type { InvestmentSummary, PoolCoverage, PooledMetrics, ReportedValue } from '@pb/contracts';
 import { formatDate, formatMoic, formatMoneyM, formatPct, joinList, plural } from './format.js';
 
 /*
@@ -14,6 +14,9 @@ export const NAV_BASIS = 'Locked marks, with cash since';
 
 /** Under an IRR pooled over positions: each one's flows end at the date its value is counted from. */
 export const POOLED_IRR_BASIS = 'Pooled cash flows to each Locked mark, XIRR';
+
+/** Under a figure that needs every payment, when one is neither on record nor stated. */
+export const PAYMENTS_MISSING = 'Payments missing from the record';
 
 /** Money as a page shows it, or null when it would show as nothing. */
 const shown = (value: string): string | null => {
@@ -69,7 +72,7 @@ export function paymentsBasis(
   { payments, stated }: Pick<InvestmentSummary, 'payments' | 'stated'>,
   figures: readonly [invested: string | null, distributions: string | null],
 ): string | null {
-  if (payments === 'missing') return 'Payments missing from the record';
+  if (payments === 'missing') return PAYMENTS_MISSING;
   if (payments === 'dated' || stated === null) return null;
   const words = `Stated for ${formatDate(stated.asOf)}`;
   const moved = differs(figures[0], stated.paidIn) || differs(figures[1], stated.distributions);
@@ -80,11 +83,33 @@ export function paymentsBasis(
 const differs = (shown: string | null, stated: string | null): boolean =>
   shown !== null && stated !== null && Number(shown) !== Number(stated);
 
+/**
+ * Why a position has no gross MOIC, where it is its payments and not its value: the line under the
+ * value says when no valuation is Locked, so this says nothing of it.
+ */
+export function noMoicReason({
+  payments,
+  invested,
+  distributions,
+  grossMoic,
+}: Pick<InvestmentSummary, 'payments' | 'invested' | 'distributions' | 'grossMoic'>):
+  string | null {
+  if (grossMoic !== null) return null;
+  if (payments === 'missing') return PAYMENTS_MISSING;
+  return invested !== null && distributions === null ? 'What was received is not on record' : null;
+}
+
 /** "2 of 40 positions have", and for a set of one position "The one position has". */
 const have = (open: number, all: number): string =>
   all === 1
     ? 'The one position has'
     : `${open} of ${plural(all, 'position')} ${open === 1 ? 'has' : 'have'}`;
+
+/** The IRR of the others in words, when they have one that means something. */
+function rateOf(over: PoolCoverage['irrOver']): string | null {
+  if (over?.irrFlag !== null) return null;
+  return over.grossIrr === null ? null : formatPct(over.grossIrr);
+}
 
 /** "The other 35", and "the other one" for a single position. */
 const numberOrOne = (n: number): string => (n === 1 ? 'one' : String(n));
@@ -101,10 +126,7 @@ export function coverageNotes(
 ): string[] {
   if (coverage === null) return [];
   const { multiplesOver, irrOver } = coverage;
-  const rate =
-    !irr || irrOver === null || irrOver.grossIrr === null || irrOver.irrFlag !== null
-      ? null
-      : formatPct(irrOver.grossIrr);
+  const rate = irr ? rateOf(irrOver) : null;
   const notes: string[] = [];
   const open = [
     { n: coverage.withoutValue, what: 'no Locked valuation' },

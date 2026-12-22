@@ -361,6 +361,11 @@ describe('a commitment given as a statement', () => {
         distributions: '9250000',
       },
       markReason: null,
+      // (9,250,000 + 36,800,000) / 31,500,000; an IRR needs the day of each call.
+      dpi: '0.2936507937',
+      tvpi: '1.4619047619',
+      irr: null,
+      irrFlag: 'undated_flows',
     });
     expect(await pageOf(row.investmentNumber!)).toMatchObject({
       invested: '31500000',
@@ -382,6 +387,9 @@ describe('a commitment given as a statement', () => {
       navDate: Q1,
       payments: 'stated',
       markReason: null,
+      dpi: '0',
+      tvpi: '1.075',
+      irr: null,
     });
     const vehicle = vehicleDetail.parse(await get(`/vehicles/${row.vehicleId}`));
     expect(vehicle.metrics).toMatchObject({ count: 1, nav: '36800000' });

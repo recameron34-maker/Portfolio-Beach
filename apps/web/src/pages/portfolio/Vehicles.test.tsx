@@ -313,9 +313,30 @@ describe('vehicle detail', () => {
     expect(within(kelpwood).getByText('$25.0M')).toBeInTheDocument();
     expect(within(kelpwood).getByText('$22.8M')).toBeInTheDocument();
     expect(within(kelpwood).getByText('Mar 31, 2015')).toBeInTheDocument();
-    // A commitment with no recorded cash flow yet: called, distributed, recallable and unfunded are missing.
-    const marram = rowWith(funds, 'Marram Fund III');
-    expect(within(marram).getAllByText('-')).toHaveLength(4);
+    // The figures of a commitment read as on the commitments page: one table's worth of columns.
+    expect(
+      within(funds)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Sponsor fund',
+      'Committed',
+      'Called',
+      'Distributed',
+      'Unfunded',
+      'NAV',
+      'TVPI',
+      'IRR',
+    ]);
+    // A commitment with no recorded cash flow yet: called, distributed and unfunded are missing,
+    // and with no position it has no value and no return.
+    const marram = within(rowWith(funds, 'Marram Fund III')).getAllByRole('cell').slice(2);
+    expect(marram.map((cell) => cell.textContent)).toEqual([
+      '-',
+      '-',
+      '-',
+      ...Array.from({ length: 3 }, () => '- This commitment has no position yet.'),
+    ]);
     expect(screen.getByText(NO_CASH_FLOW_NOTE)).toBeInTheDocument();
 
     expect(screen.getByTestId('client-commitments-hidden')).toHaveTextContent(

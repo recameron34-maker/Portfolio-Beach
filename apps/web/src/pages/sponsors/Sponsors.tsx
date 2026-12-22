@@ -34,6 +34,11 @@ import {
 import { irrFlagHint } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import {
+  COMMITMENT_RETURNS,
+  CommitmentFigures,
+  CommitmentHeads,
+} from '../capital/commitment-figures.js';
 import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   filterSponsors,
@@ -428,16 +433,13 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
       ) : (
         <>
           <TableWrap label="Commitments">
-            <table className="pb-table" aria-label="Commitments">
+            <table className="pb-table pb-cap-commitments" aria-label="Commitments">
               <thead>
                 <tr>
                   <th>Vehicle</th>
                   <th>Sponsor fund</th>
                   {withClient ? <th>Client</th> : null}
-                  <th className="num">Committed</th>
-                  <th className="num">Called</th>
-                  <th className="num">Unfunded</th>
-                  <th>Date</th>
+                  <CommitmentHeads />
                 </tr>
               </thead>
               <tbody>
@@ -454,10 +456,7 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                         {c.clientName ?? MISSING}
                       </td>
                     ) : null}
-                    <NumCell>{formatMoneyM(c.amount)}</NumCell>
-                    <NumCell>{formatMoneyM(c.called)}</NumCell>
-                    <NumCell>{formatMoneyM(c.unfunded)}</NumCell>
-                    <td className="pb-nowrap">{formatDate(c.commitmentDate)}</td>
+                    <CommitmentFigures row={c} />
                   </tr>
                 ))}
               </tbody>
@@ -467,18 +466,17 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                     Total
                   </th>
                   <NumCell>{formatMoneyM(sponsor.totalCommitted)}</NumCell>
-                  <td />
-                  <td />
-                  <td />
+                  <td colSpan={6} />
                 </tr>
               </tfoot>
             </table>
           </TableWrap>
-          {noFlows ? (
-            <p className="pb-note">
-              A commitment with no recorded cash flow yet shows {MISSING} for called and unfunded.
-            </p>
-          ) : null}
+          <p className="pb-note">
+            {noFlows
+              ? `A commitment with no recorded cash flow yet shows ${MISSING} for called and unfunded. `
+              : ''}
+            {COMMITMENT_RETURNS}
+          </p>
         </>
       )}
     </Card>

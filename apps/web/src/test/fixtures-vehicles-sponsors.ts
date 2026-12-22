@@ -108,6 +108,10 @@ export function fundCommitmentFixture(
     markReason: 'no_position',
     payments: 'dated',
     stated: null,
+    dpi: '0.1658177827',
+    tvpi: null,
+    irr: null,
+    irrFlag: 'no_valuation',
     ...overrides,
   };
 }

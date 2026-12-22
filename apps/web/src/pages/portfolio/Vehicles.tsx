@@ -44,6 +44,11 @@ import {
 import { irrFlagHint } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import {
+  COMMITMENT_RETURNS,
+  CommitmentFigures,
+  CommitmentHeads,
+} from '../capital/commitment-figures.js';
 import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   activePositionBars,
@@ -363,18 +368,11 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
       ) : (
         <>
           <TableWrap label="Fund commitments">
-            <table className="pb-table" aria-label="Fund commitments">
+            <table className="pb-table pb-cap-commitments" aria-label="Fund commitments">
               <thead>
                 <tr>
-                  <th>Sponsor fund and sponsor</th>
-                  <th className="num">Vintage</th>
-                  <th>Strategy</th>
-                  <th className="num">Committed</th>
-                  <th className="num">Called</th>
-                  <th className="num">Distributed</th>
-                  <th className="num">Recallable</th>
-                  <th className="num">Unfunded</th>
-                  <th>Date</th>
+                  <th>Sponsor fund</th>
+                  <CommitmentHeads />
                 </tr>
               </thead>
               <tbody>
@@ -382,26 +380,24 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
                   <tr key={c.id}>
                     <td>
                       {c.sponsorFundName}
-                      <span className="pb-vehicles-sub">
-                        <Link to="/sponsors/$id" params={{ id: c.sponsorId }}>
-                          {c.sponsorName}
-                        </Link>
+                      <span className="pb-cell-sub pb-cap-fund-detail">
+                        <span>
+                          <Link to="/sponsors/$id" params={{ id: c.sponsorId }}>
+                            {c.sponsorName}
+                          </Link>
+                        </span>
+                        <span>{c.vintage ?? MISSING}</span>
+                        <span>{labelOf(c.strategy)}</span>
                       </span>
                     </td>
-                    <NumCell>{c.vintage === null ? MISSING : String(c.vintage)}</NumCell>
-                    <td>{labelOf(c.strategy)}</td>
-                    <NumCell>{formatMoneyM(c.amount)}</NumCell>
-                    <NumCell>{formatMoneyM(c.called)}</NumCell>
-                    <NumCell>{formatMoneyM(c.distributed)}</NumCell>
-                    <NumCell>{formatMoneyM(c.recallable)}</NumCell>
-                    <NumCell>{formatMoneyM(c.unfunded)}</NumCell>
-                    <td className="pb-nowrap">{formatDate(c.commitmentDate)}</td>
+                    <CommitmentFigures row={c} />
                   </tr>
                 ))}
               </tbody>
             </table>
           </TableWrap>
           <p className="pb-meta pb-vehicles-note">{NO_CASH_FLOW_NOTE}</p>
+          <p className="pb-meta pb-vehicles-note">{COMMITMENT_RETURNS}</p>
         </>
       )}
     </Card>

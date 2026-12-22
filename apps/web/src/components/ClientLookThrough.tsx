@@ -10,7 +10,6 @@ import {
   formatPct,
   joinList,
   labelOf,
-  MISSING,
   plural,
 } from '../lib/format.js';
 import { UnavailableState } from './UnavailableState.js';
@@ -20,6 +19,7 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   StatTile,
   TableWrap,
@@ -28,20 +28,6 @@ import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
 import { balanceTiles } from '../lib/tiles.js';
 
 const ENTITLED = `Client data is visible to ${WHO_READS_EVERY_CLIENT}, and to the investor relations users entitled to each client.`;
-
-/**
- * A figure of a vehicle's row. A share the client has no figure for carries the row's reason on its
- * placeholder, under the pointer and for a screen reader, as the package positions do.
- */
-function ShareTd({ text, why }: { text: string; why: string | undefined }): ReactNode {
-  if (text !== MISSING || why === undefined) return <NumCell>{text}</NumCell>;
-  return (
-    <td className="num is-missing" title={why}>
-      {text}
-      <span className="pb-visually-hidden"> {why}</span>
-    </td>
-  );
-}
 
 function ClientCard({ client }: { client: ClientSummary }): ReactNode {
   const reasonId = useId();
@@ -121,8 +107,9 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
                   </td>
                   <NumCell>{formatMoneyM(v.commitment)}</NumCell>
                   <NumCell>{String(v.closingNumber)}</NumCell>
+                  {/* A share the client has no figure for carries the row's reason. */}
                   {shares.map((text, i) => (
-                    <ShareTd key={i} text={text} why={rowWhy} />
+                    <ReasonCell key={i} text={text} why={rowWhy} />
                   ))}
                 </tr>
               );

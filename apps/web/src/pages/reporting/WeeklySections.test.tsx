@@ -461,6 +461,37 @@ describe('the schedule of investments of the weekly report', () => {
     );
   });
 
+  it('says that payments are missing, not that nothing was paid in', async () => {
+    const [vehicle] = schedule;
+    const line = vehicle!.lines[0]!;
+    await live({
+      schedule: [
+        {
+          ...vehicle!,
+          lines: [
+            {
+              ...line,
+              invested: null,
+              distributions: null,
+              grossMoic: null,
+              grossIrr: null,
+              irrFlag: 'payments_missing',
+            },
+          ],
+        },
+      ],
+    });
+    const table = screen.getByRole('table', { name: 'Schedule of investments' });
+    const row = [...table.querySelectorAll('tbody tr')].find((r) =>
+      r.textContent?.includes(line.investmentNumber),
+    );
+    const [invested, distributions, , moic, irr] = row!.querySelectorAll('td');
+    for (const cell of [invested, distributions])
+      expect(cell).toHaveAttribute('title', 'Payments missing from the record');
+    expect(moic).toHaveAttribute('title', 'Not calculable: payments missing from the record');
+    expect(irr).toHaveAttribute('title', 'Not calculable: payments are missing from the record');
+  });
+
   it('says so when no position is held', async () => {
     await live({ schedule: [] });
     expect(screen.queryByRole('table', { name: 'Schedule of investments' })).toBeNull();

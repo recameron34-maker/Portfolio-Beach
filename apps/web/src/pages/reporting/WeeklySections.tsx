@@ -6,6 +6,7 @@ import {
   Card,
   EmptyLine,
   NumCell,
+  ReasonCell,
   SectionHeader,
   Subhead,
   TableWrap,
@@ -22,6 +23,7 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { humanizeState } from '../../lib/states.js';
+import { PAYMENTS_MISSING } from '../../lib/value-words.js';
 
 /*
  * The weekly report's pipeline section and its schedule of investments (decision 0031, As built:
@@ -37,26 +39,6 @@ type LiveDeal = Pipeline['opportunities'][number];
 type Move = Pipeline['moves'][number];
 type Vehicle = NonNullable<ShownReport['schedule']>[number];
 type Line = Vehicle['lines'][number];
-
-/**
- * A figure the report does not hold: the placeholder, with its reason under the pointer and for
- * a screen reader. A figure that is there, or a placeholder with no reason known, is a plain cell.
- */
-function ReasonCell({
-  text = MISSING,
-  why,
-}: {
-  text?: string;
-  why: string | undefined;
-}): ReactNode {
-  if (why === undefined || (text !== MISSING && text !== 'NM')) return <NumCell>{text}</NumCell>;
-  return (
-    <td className="num is-missing" title={why}>
-      {text}
-      <span className="pb-visually-hidden"> {why}</span>
-    </td>
-  );
-}
 
 /** A stage's recorded targets, one total a currency on its own line: two currencies are never added. */
 function StageTotals({ stage }: { stage: Stage }): ReactNode {
@@ -281,26 +263,36 @@ export function PipelineSection({ report }: { report: ShownReport }): ReactNode 
 const NO_CONTRIBUTION = 'No contribution recorded on or before the as-of date';
 const NO_VALUATION = 'No Locked valuation on or before the as-of date';
 
+/** Why invested and distributions are empty: a payment that is not on record, or none at all. */
+const noPayments = (line: Line): string =>
+  line.irrFlag === 'payments_missing' ? PAYMENTS_MISSING : NO_CONTRIBUTION;
+
 const notCalculable = (why: string): string =>
   `Not calculable: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
 
 /**
  * Why a held position's figure is missing, said only where the calculation proves it: no
- * contribution leaves invested and distributions empty, no Locked mark leaves the NAV empty, and
- * either leaves the MOIC uncalculable.
+ * contribution, or a payment that is not on record, leaves invested and distributions empty, no
+ * Locked mark leaves the NAV empty, and either leaves the MOIC uncalculable.
  */
 function LineCells({ line }: { line: Line }): ReactNode {
-  const input =
-    line.invested === null ? NO_CONTRIBUTION : line.nav === null ? NO_VALUATION : undefined;
+  const paid = noPayments(line);
+  const input = line.invested === null ? paid : line.nav === null ? NO_VALUATION : undefined;
   return (
     <>
       <ReasonCell
         text={formatMoneyM(line.invested)}
-        why={line.invested === null ? NO_CONTRIBUTION : undefined}
+        why={line.invested === null ? paid : undefined}
       />
       <ReasonCell
         text={formatMoneyM(line.distributions)}
-        why={line.invested === null ? notCalculable(NO_CONTRIBUTION) : undefined}
+        why={
+          line.invested !== null
+            ? undefined
+            : paid === PAYMENTS_MISSING
+              ? paid
+              : notCalculable(NO_CONTRIBUTION)
+        }
       />
       <ReasonCell
         text={formatMoneyM(line.nav)}

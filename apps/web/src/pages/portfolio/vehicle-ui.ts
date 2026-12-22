@@ -11,7 +11,7 @@ import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 export const CLIENT_DATA_VISIBILITY = `Client commitments are visible to ${WHO_READS_EVERY_CLIENT}, and to entitled investor relations users`;
 
 /** Under the fund commitments: why a row can show the missing placeholder (docs/08 section 2). */
-export const NO_CASH_FLOW_NOTE = `A commitment with no recorded cash flow by the as-of date shows ${MISSING} for called, distributed, recallable and unfunded.`;
+export const NO_CASH_FLOW_NOTE = `A commitment with no recorded cash flow by the as-of date shows ${MISSING} for called, distributed and unfunded.`;
 
 export function closingsLabel(count: number): string {
   return count === 1 ? '1 closing' : `${count} closings`;

@@ -638,6 +638,16 @@ export const fundCommitmentRow = z.object({
   navDate: isoDate.nullable().default(null),
   reported: reportedValue.nullable().default(null),
   markReason: commitmentMarkReason.nullable().default(null),
+  /**
+   * What the commitment has returned on the same date (docs/08 rule 13.2): what came back over
+   * what was called, that and the value over what was called, and the IRR over the dated cash
+   * flows with the value as the last, or the flag that says why there is none. Our own account in
+   * the fund, so after the manager's fees and carry. They default to null on parse as above.
+   */
+  dpi: decimalString.nullable().default(null),
+  tvpi: decimalString.nullable().default(null),
+  irr: decimalString.nullable().default(null),
+  irrFlag: irrFlag.default(null),
 });
 export type FundCommitmentRow = z.infer<typeof fundCommitmentRow>;
 

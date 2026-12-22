@@ -26,7 +26,7 @@ import { irrFlagHint, isFundPosition } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { InvestmentActions } from '../book/InvestmentActions.js';
 import { RecordResult } from '../book/RecordButton.js';
-import { irrBasis, valueBasis } from '../../lib/value-words.js';
+import { irrBasis, noMoicReason, paymentsBasis, valueBasis } from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -101,10 +101,13 @@ function DealTiles({
   if (commitment !== null) {
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
+    // The totals of a statement, or payments that are missing, say so in place of the words that
+    // describe a figure worked out from every payment.
+    const paid = row === null ? null : paymentsBasis(row, [row.called, row.distributed]);
     // A figure of the flows is empty until a cash flow is approved: the tile says so, in place of
     // the words that describe a figure that is there.
     const ofFlows = (figure: string | null, words: string): string =>
-      hint(figure === null ? NO_FLOWS_YET : words);
+      hint(paid ?? (figure === null ? NO_FLOWS_YET : words));
     const overCalled = row !== null && isOverCalled(row);
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
@@ -132,6 +135,7 @@ function DealTiles({
       </div>
     );
   }
+  const paid = paymentsBasis(d, [d.invested, d.distributions]) ?? undefined;
   const irr = (
     <StatTile
       label="Gross IRR"
@@ -143,7 +147,11 @@ function DealTiles({
     const quarter = latest === null ? undefined : `As of ${formatDate(latest.periodEnd)}`;
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
-        <StatTile label="Funded" value={formatMoneyM(d.invested)} hint="Contributions to date" />
+        <StatTile
+          label="Funded"
+          value={formatMoneyM(d.invested)}
+          hint={paid ?? 'Contributions to date'}
+        />
         <StatTile label="Par" value={formatMoneyM(latest?.parValue ?? null)} hint={quarter} />
         <StatTile label="Fair value" value={formatMoneyM(d.nav)} hint={navHint} />
         <StatTile
@@ -157,9 +165,13 @@ function DealTiles({
   }
   return (
     <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
-      <StatTile label="Invested capital" value={formatMoneyM(d.invested)} />
+      <StatTile label="Invested capital" value={formatMoneyM(d.invested)} hint={paid} />
       <StatTile label="Current NAV" value={formatMoneyM(d.nav)} hint={navHint} />
-      <StatTile label="Gross MOIC" value={formatMoic(d.grossMoic)} />
+      <StatTile
+        label="Gross MOIC"
+        value={formatMoic(d.grossMoic)}
+        hint={noMoicReason(d) ?? undefined}
+      />
       {irr}
     </div>
   );
