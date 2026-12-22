@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookFile, BookRow } from '@pb/contracts';
+import type { BookFile, BookLink, BookRow } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -103,6 +103,31 @@ describe('A file taken in', () => {
     );
     expect(buttons()).toEqual(['Add 1 row', 'Turn down 1 row']);
     expect(screen.getByTestId('left-out')).toHaveTextContent('Other figures');
+  });
+
+  it('says what a record is that no value of the row names', async () => {
+    const name = 'Trial Fund II for Sample Program';
+    const commitment: BookLink = {
+      party: 'commitment',
+      name,
+      state: 'found',
+      recordId: 'a1a1a1a1-0000-4000-8000-000000000001',
+      recordName: name,
+      candidates: [],
+    };
+    await open(STAND_IN_FILES.statement, {
+      first: (file) =>
+        api.once(new RegExp(`/api/v1/book/files/${file.id}$`), () => ({
+          status: 200,
+          body: {
+            ...file,
+            rows: file.rows.map((row) => ({ ...row, links: [...row.links, commitment] })),
+          },
+        })),
+    });
+    expect(screen.getByRole('list', { name: 'Other records it is about' })).toHaveTextContent(
+      `Its commitment: ${name} On record`,
+    );
   });
 
   it('opens the paper its figures were read from, and leads to it among the documents', async () => {

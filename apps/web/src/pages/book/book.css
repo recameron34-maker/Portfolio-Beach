@@ -587,6 +587,9 @@
 .pb-book-panel-findings {
   margin-bottom: var(--pb-space-4);
 }
+.pb-book-panel-links {
+  margin-top: var(--pb-space-3);
+}
 .fui-DrawerFooter.pb-book-panel-foot {
   display: grid;
   justify-content: start;

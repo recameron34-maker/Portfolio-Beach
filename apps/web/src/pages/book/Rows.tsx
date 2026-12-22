@@ -600,10 +600,11 @@ function RowDetails({
         </p>
       )}
       {otherLinks.length === 0 ? null : (
-        <ul className="pb-item-list" aria-label="Other records it is about">
+        <ul className="pb-item-list pb-book-panel-links" aria-label="Other records it is about">
           {otherLinks.map((link) => (
             <li key={`${link.party}|${link.name}`}>
-              {link.name} <span className="pb-meta">{linkWords(link, taken)}</span>
+              Its {partyWord(link.party)}: {link.name}{' '}
+              <span className="pb-meta">{linkWords(link, taken)}</span>
             </li>
           ))}
         </ul>
