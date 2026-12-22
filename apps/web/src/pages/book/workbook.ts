@@ -3,9 +3,10 @@ import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
 import type { StyledCell, StyledSheetInput } from '@pb/xlsx';
-import { MISSING } from '../../lib/format.js';
+import { joinList, MISSING } from '../../lib/format.js';
 import { fieldsUsed, neededWords, valueText } from './book.js';
 import { asTyped, LONG_TEXTS } from './form-values.js';
+import type { GapRow } from './gaps.js';
 import { isOwnName } from './names.js';
 
 /*
@@ -86,30 +87,77 @@ const headed = (kind: BookKind, field: BookField): BookField =>
 /** That line and the headings stay in view. */
 const FROZEN_ROWS = 2;
 
+/** A sheet of records of a kind: one line that says what a row holds, the headings, then the rows. */
+function sheetOf(
+  kind: BookKind,
+  columns: readonly BookField[],
+  over: string,
+  lines: readonly StyledCell[][],
+): StyledSheetInput {
+  const later = LATER[kind] ?? [];
+  return {
+    name: BOOK_KIND_SPECS[kind].plural,
+    columnWidths: [...columns.map(widthOf), ...later.map(headingWidth)],
+    frozenRows: FROZEN_ROWS,
+    rows: [
+      [{ t: 'text', v: over, style: 'note' }],
+      [...columns.map(({ label }) => label), ...later].map((v) => ({
+        t: 'text',
+        v,
+        style: 'header',
+      })),
+      ...lines,
+    ],
+  };
+}
+const columnsOf = (kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] =>
+  fieldsUsed(kind, records).map((field) => headed(kind, field));
+
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
   BOOK_KIND_ORDER.map((kind) => {
-    const { plural, says } = BOOK_KIND_SPECS[kind];
     const records = onRecord[kind] ?? [];
-    const columns = fieldsUsed(kind, records).map((field) => headed(kind, field));
-    const later = LATER[kind] ?? [];
-    return {
-      name: plural,
-      columnWidths: [...columns.map(widthOf), ...later.map(headingWidth)],
-      frozenRows: FROZEN_ROWS,
-      rows: [
-        // What a row holds and what it needs, in one line over the headings.
-        [{ t: 'text', v: `${says} Needed: ${neededWords(kind, columns)}.`, style: 'note' }],
-        [...columns.map(({ label }) => label), ...later].map((v) => ({
-          t: 'text',
-          v,
-          style: 'header',
-        })),
-        ...records.map(({ values }) =>
-          columns.map((field) => cellOf(field, values[field.key] ?? null)),
-        ),
-      ],
-    };
+    const columns = columnsOf(kind, records);
+    return sheetOf(
+      kind,
+      columns,
+      `${BOOK_KIND_SPECS[kind].says} Needed: ${neededWords(kind, columns)}.`,
+      records.map(({ values }) => columns.map((field) => cellOf(field, values[field.key] ?? null))),
+    );
   });
 
 export const bookWorkbook = (records: OnRecord): Uint8Array =>
   writeStyledWorkbook({ sheets: bookSheets(records) });
+
+/* ---- What is missing (decision 0041, D17) ---- */
+
+/** What the line over the headings adds where a gap takes more than one row. */
+const MORE_ROWS: Readonly<Partial<Record<BookKind, string>>> = {
+  cash_flow: ' Each payment is a row of its own, so copy the row for the next one.',
+};
+
+/**
+ * The same workbook with a row for each record that closes a gap: only the sheets that have one.
+ * What is known is filled in, so that nobody writes over it unawares, and what is not is an empty
+ * cell, a name too: on a sheet of this workbook an empty cell is read as nothing said.
+ */
+export const gapSheets = (rows: readonly GapRow[]): StyledSheetInput[] =>
+  BOOK_KIND_ORDER.flatMap((kind) => {
+    const own = rows.filter((row) => row.kind === kind);
+    if (own.length === 0) return [];
+    const columns = columnsOf(kind, own);
+    const open = columns.filter(({ key }) => own.some((row) => row.open.includes(key)));
+    return sheetOf(
+      kind,
+      columns,
+      `${BOOK_KIND_SPECS[kind].says} Fill in the empty cells under ${joinList(open.map(({ label }) => label))}.${MORE_ROWS[kind] ?? ''} The rest is what is on record, and a cell that stays empty changes nothing.`,
+      own.map(({ values }) =>
+        columns.map((field): StyledCell => {
+          const value = values[field.key] ?? null;
+          return value === null ? { t: 'empty' } : cellOf(field, value);
+        }),
+      ),
+    );
+  });
+
+export const gapWorkbook = (rows: readonly GapRow[]): Uint8Array =>
+  writeStyledWorkbook({ sheets: gapSheets(rows) });

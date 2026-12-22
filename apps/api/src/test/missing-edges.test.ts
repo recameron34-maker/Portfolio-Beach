@@ -384,3 +384,52 @@ describe('who is told what', () => {
         .expect(400);
   });
 });
+
+describe('an investment on record without any figure', () => {
+  it('takes its date alone from its form, and its day and value with it from one row of the workbook', async () => {
+    // As a closing leaves one: the names are there, and nobody has given a figure or a date yet.
+    const left = [
+      ['ED-007', 'Trial Grove Packaging'],
+      ['ED-008', 'Trial Hazel Bakeries'],
+    ] as const;
+    for (const [number, company] of left) {
+      const id = randomUUID();
+      await h.runtime.db.query(
+        'insert into core.portfolio_company (id, name, canonical_name) values ($1, $2, $3)',
+        [id, company, company.toLowerCase()],
+      );
+      await h.runtime.db.query(
+        `insert into core.investment (investment_number, vehicle_id, portfolio_company_id, sponsor_id, deal_type, entry_date, entry_date_basis)
+         select $1, vehicle_id, $2, sponsor_id, deal_type, '2025-03-14', 'first_on_record'
+           from core.investment where investment_number = 'ED-001'`,
+        [number, id],
+      );
+    }
+    const before = await missing();
+    const records = left.map(([, company]) => itemOf(before, 'entry_date', company)?.record);
+    for (const record of records)
+      expect(record).toMatchObject({
+        kind: 'holding',
+        values: { vehicle: CO_INVEST, asOf: null, value: null, entryDate: null },
+        missing: ['entryDate'],
+      });
+    const [form, row] = records;
+    await ops.enter({
+      kind: 'holding',
+      recordId: form!.id!,
+      shown: form!.values,
+      values: { entryDate: '2025-02-28' },
+    });
+    await takeAndApprove(ops, [
+      {
+        kind: 'holding',
+        values: { ...row!.values, entryDate: '2025-02-28', asOf: Q1, value: '9000000.00' },
+      },
+    ]);
+    const after = await missing();
+    const needs = left.map(([, company]) => needsOf(after, company));
+    expect(needs[0]).toContain('value');
+    expect(needs[1]).not.toContain('value');
+    expect(needs.flat()).not.toContain('entry_date');
+  });
+});

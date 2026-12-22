@@ -1,15 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BookKind, BookRecord } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from '@pb/validation';
+import {
+  BOOK_FILE_LIMITS,
+  BOOK_KIND_ORDER,
+  BOOK_KIND_SPECS,
+  bookFieldsOf,
+  readBookFile,
+  workbookGrids,
+} from '@pb/validation';
+import type { BookCell, BookFileReading, BookGrid } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
 import type { StyledCell, WorkbookSheet } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { SENT_SHEETS } from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { bookTaxonomy } from '../../test/book-api.js';
+import { missingFixture } from '../../test/fixtures-missing.js';
+import { gapRows } from './gaps.js';
+import type { GapRow } from './gaps.js';
 import { isOwnName } from './names.js';
 import { standInBook } from './test-api.js';
-import { bookSheets, bookWorkbook } from './workbook.js';
+import { bookSheets, bookWorkbook, gapSheets, gapWorkbook } from './workbook.js';
 
 const read = async (records: Parameters<typeof bookSheets>[0]): Promise<WorkbookSheet[]> =>
   (await readWorkbook(bookWorkbook(records), { inflateRaw: nodeInflateRaw })).sheets;
@@ -166,5 +177,160 @@ describe('the workbook of everything on record', () => {
     const odd = 'Trial \u0001 & <Cedar> "Holdings"\nInc.';
     const rows = await rowsOf({ company: [record({ company: odd }, 'company')] });
     expect(rows.get('company')?.[2]?.[0]).toBe(odd);
+  });
+});
+
+describe('the workbook of what is missing', () => {
+  const rows = gapRows(missingFixture().gaps);
+  const kinds = BOOK_KIND_ORDER.filter((kind) => rows.some((row) => row.kind === kind));
+  const rowsAs = (kind: BookKind): GapRow[] => rows.filter((row) => row.kind === kind);
+  /** The workbook as Add files opens it, by the reader the API has. */
+  const opened = (): Promise<BookGrid[]> =>
+    workbookGrids(gapWorkbook(rows), { inflateRaw: nodeInflateRaw, limits: BOOK_FILE_LIMITS });
+  const readBack = (grids: readonly BookGrid[]): BookFileReading =>
+    readBookFile({
+      fileName: 'what-is-missing.xlsx',
+      grids,
+      lists: new Map(bookTaxonomy().domains.map(({ domain, terms }) => [domain, terms])),
+      bookCurrency: 'USD',
+      limits: { maxRows: 5000 },
+    });
+  /** What a row says, as the reader and the page give it: by field, without the gaps. */
+  const said = (values: BookRecord['values']): [string, string][] =>
+    Object.entries(values).flatMap(([key, value]) => (value === null ? [] : [[key, value]]));
+
+  it('has the sheets that have rows alone, each under the headings of the blank workbook', async () => {
+    const blank = new Map((await read({})).map((sheet) => [sheet.name, sheet.rows[1]]));
+    const sheets = await opened();
+    expect(sheets.map(({ name }) => name)).toEqual(
+      kinds.map((kind) => BOOK_KIND_SPECS[kind].plural),
+    );
+    expect(sheets.map(({ name }) => name)).toEqual([
+      'Companies',
+      'Client commitments',
+      'Fund commitments',
+      'Holdings',
+      'Cash flows',
+      'Capital account statements',
+      'Company quarters',
+    ]);
+    for (const { name, rows: lines } of sheets)
+      expect(
+        lines[1]?.map(({ text }) => text),
+        name,
+      ).toEqual(blank.get(name));
+  });
+
+  it('fills in what is known and leaves empty what is not, names too', () => {
+    const cells = gapSheets(rows).flatMap(({ rows: [, , ...lines] }) => lines);
+    expect(cells).toHaveLength(rows.length);
+    cells.forEach((line, at) => {
+      const { kind, values } = rows[at] ?? { kind: 'holding', values: {} };
+      const known = Object.values(values).filter((value) => value !== null).length;
+      expect(
+        line.filter(({ t }) => t !== 'empty'),
+        kind,
+      ).toHaveLength(known);
+    });
+    // No cell says that nothing is on record: it waits to be filled in.
+    expect(cells.flat().filter((cell) => cell.t === 'text' && cell.v === MISSING)).toEqual([]);
+  });
+
+  it('says over the headings which cells to fill in', () => {
+    const over = new Map(
+      gapSheets(rows).map(({ name, rows: [[cell] = []] }) => [name, cell?.t === 'text' && cell.v]),
+    );
+    expect(over.get('Holdings')).toBe(
+      'What one of our investments cost, paid back and is worth at a date. Fill in the empty cells under Investment date, As of, Distributions to date and Value. The rest is what is on record, and a cell that stays empty changes nothing.',
+    );
+    expect(over.get('Cash flows')).toBe(
+      'Money that moved between one of our vehicles and an investment or a fund on a day. Fill in the empty cells under Date, Type and Amount. Each payment is a row of its own, so copy the row for the next one. The rest is what is on record, and a cell that stays empty changes nothing.',
+    );
+  });
+
+  it('comes back as it was handed out: what is on record, and rows that wait to be filled in', async () => {
+    const reading = readBack(await opened());
+    // The investment without a value has no day either: its row says what it still lacks, and the
+    // one question of the file is about its day.
+    const [open, ...others] = reading.rows.filter(({ findings }) =>
+      findings.some(({ severity }) => severity === 'error'),
+    );
+    expect(others).toEqual([]);
+    expect(open?.values.investmentNumber).toBe('MI-004');
+    expect(open?.findings.map(({ field }) => field)).toEqual(['asOf', null]);
+    expect(reading.sheets.flatMap(({ needs }) => needs.map(({ field }) => field))).toEqual([
+      'asOf',
+    ]);
+    const completes = rows.filter(
+      ({ kind, values }) =>
+        !['cash_flow', 'mark', 'statement'].includes(kind) && values.periodEnd !== null,
+    );
+    expect(reading.rows.map(({ kind, values }) => [kind, ...said(values)])).toEqual(
+      completes.map(({ kind, values }) => [kind, ...said(values)]),
+    );
+    const setAside = reading.sheets.flatMap(({ skipped }) => skipped.filter(({ row }) => row > 2));
+    expect(setAside).toHaveLength(rows.length - completes.length);
+    expect(new Set(setAside.map(({ reason }) => reason)).size).toBe(1);
+  });
+
+  it('comes back filled in as the records that close the gaps', async () => {
+    const answers: Record<string, string> = {
+      date: '2023-04-28',
+      amount: '10000000.00',
+      flowType: 'flow_type.contribution',
+      asOf: '2026-09-30',
+      value: '15500000.00',
+      paidIn: '1000000.00',
+      distributions: '250000.00',
+      entryDate: '2022-05-20',
+      commitmentDate: '2021-12-10',
+      periodEnd: '2026-09-30',
+      revenueLtm: '61000000.00',
+      ebitdaLtm: '12500000.00',
+      ev: '125000000.00',
+      netDebt: '39000000.00',
+      sector: 'sector.software',
+      geography: 'geography.europe',
+      ownership: '0.625',
+    };
+    const typed = (key: string): BookCell => {
+      const text = answers[key] ?? '';
+      if (/^\d{4}-/.test(text)) return { text, kind: 'date', percent: false };
+      if (/^\d/.test(text)) return { text, kind: 'number', percent: false };
+      const terms = bookTaxonomy().domains.flatMap((domain) => domain.terms);
+      const label = terms.find(({ code }) => code === text)?.label ?? '';
+      return { text: label, kind: 'text', percent: false };
+    };
+    const filled = (await opened()).map((grid, at) => {
+      const own = rowsAs(kinds[at] ?? 'holding');
+      const { fields } = BOOK_KIND_SPECS[kinds[at] ?? 'holding'];
+      const [over = [], headings = [], ...lines] = grid.rows;
+      return {
+        ...grid,
+        rows: [
+          over,
+          headings,
+          ...lines.map((line, i) =>
+            headings.map(({ text: heading }, column): BookCell => {
+              const field = fields.find(({ label }) => label === heading);
+              return field !== undefined && own[i]?.open.includes(field.key) === true
+                ? typed(field.key)
+                : (line[column] ?? { text: '', kind: 'empty', percent: false });
+            }),
+          ),
+        ],
+      };
+    });
+    const reading = readBack(filled);
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+    expect(reading.rows.map(({ kind, values }) => [kind, new Map(said(values))])).toEqual(
+      rows.map(({ kind, values, open }) => [
+        kind,
+        new Map([
+          ...said(values),
+          ...open.map((key): [string, string] => [key, answers[key] ?? '']),
+        ]),
+      ]),
+    );
   });
 });
