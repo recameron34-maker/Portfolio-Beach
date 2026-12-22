@@ -4,6 +4,7 @@ import { bookFieldsOf, normalizeName } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, joinList } from '../common/format.js';
+import { datesOnRecord } from './finish.js';
 import { showLink } from './links.js';
 import {
   FIRST_ON_RECORD,
@@ -340,6 +341,8 @@ function compareInvestment(plan: Plan, stating: Stating, position: Position): vo
       `The exit date, ${fmtDate(exit)}, is before the investment date, ${fmtDate(entry)}. Correct one of the two.`,
       (row.values.exitDate ?? null) === null ? 'entryDate' : 'exitDate',
     );
+  if (exit !== null && exit === row.values.exitDate && exit !== position.facts.exitDate)
+    stillWorthMore(plan, row, position, exit);
   for (const field of ['sector', 'geography']) {
     if (!plan.speaks(row, field)) continue;
     // A form that moves the investment to another company still shows what it knew of the first.
@@ -462,6 +465,15 @@ function began(plan: Plan, stating: Stating, holder: Holder, from: string): void
   // A form shows the first date known and sends it back: nobody has stated it by that.
   if (row.recordId !== null && firstKnown && before === date) return;
   if (!stating.fact(holder, field, { from, firm: true })) return;
+  const [first] = datesOnRecord(plan, holder).sort();
+  if (before !== date && first !== undefined && first < date)
+    finding(
+      row,
+      'warning',
+      'before_it_began',
+      `The record has figures of ${fmtDate(first)}, before this ${label.toLowerCase()}. Nothing of them counts until then. Check the date.`,
+      from,
+    );
   const silent = { from, after: STATED, silent: true };
   plan.fact(row, holder, basis, silent);
   if (firstKnown && before === date)
@@ -573,6 +585,22 @@ export function beforeItBegan(row: DraftRow, holder: Holder, date: string, field
 
 /** Whether the row says that something is still held. */
 export const isWorthMore = (row: DraftRow): boolean => D(row.values.value ?? '0').gt(0);
+
+/** An exit before a value on record: it would count for nothing on a day it was still worth something. */
+function stillWorthMore(plan: Plan, row: DraftRow, position: Position, exit: string): void {
+  const later = plan.figures.values
+    .get(position.id)
+    ?.filter(({ state, asOf, value }) => state === 'Locked' && asOf > exit && D(value).gt(0))
+    .at(-1);
+  if (later !== undefined)
+    finding(
+      row,
+      'warning',
+      'after_it_ended',
+      `The record has a value of ${fmtAmount(later.value)} at ${fmtDate(later.asOf)}, after this exit date. Nothing of it counts from the exit on. Check the date.`,
+      'exitDate',
+    );
+}
 
 /** A figure from after the day an investment ended, when there was nothing left of it: a slip again. */
 export function afterItEnded(row: DraftRow, holder: Holder, date: string, field: string): void {

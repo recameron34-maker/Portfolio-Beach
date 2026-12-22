@@ -473,6 +473,28 @@ describe('the next schedule', () => {
     expect(changesOf(earlier)).toEqual(['Value at Dec 31, 2020: none to 1000000.00']);
   });
 
+  it('asks about an investment date that comes after what is on record of it', async () => {
+    const { rows } = await ops.read([
+      holding({ ...foods, asOf: '2025-06-30', value: null, entryDate: '2025-05-15' }),
+      {
+        kind: 'commitment',
+        values: {
+          vehicle: PROGRAM,
+          fund: 'Example Growth Partners IV',
+          committed: '20000000.00',
+          commitmentDate: '2025-05-15',
+        },
+      },
+    ]);
+    expect(changesOf(rows[0])).toEqual(['Investment date: 2021-11-15 to 2025-05-15']);
+    const said = rows.map((row) => row.findings.find((f) => f.code === 'before_it_began'));
+    expect(said[0]).toMatchObject({ severity: 'warning', field: 'entryDate' });
+    expect(said[0]?.message).toBe(
+      'The record has figures of Mar 31, 2025, before this investment date. Nothing of them counts until then. Check the date.',
+    );
+    expect(said[1]?.message).toContain('before this commitment date');
+  });
+
   it('records an exit, and the position is no longer held from that day', async () => {
     await takeAndApprove(ops, [
       holding({
@@ -798,6 +820,27 @@ describe('an investment that has ended', () => {
       holding({ ...gull, asOf: '2025-06-30', distributions: '105.00', value: '0.00' }),
     ]);
     expect(after.rows.map(said)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('counts for nothing from that day on: an exit before a value on record is asked about', async () => {
+    const farms = { investmentNumber: 'SB-081', company: 'Trial Gull Farms', vehicle: CO_INVEST };
+    await takeAndApprove(ops, [
+      holding({
+        ...farms,
+        sponsor: 'Placeholder Capital',
+        entryDate: '2022-01-31',
+        asOf: '2025-03-31',
+        value: '4000000.00',
+      }),
+    ]);
+    const sold = (exitDate: string): GivenRow =>
+      holding({ ...farms, asOf: '2025-06-30', exitDate, cost: '3000000.00', value: '0.00' });
+    const { rows } = await ops.read([sold('2024-10-31')]);
+    expect(changesOf(rows[0])).toContain('Exit date: none to 2024-10-31');
+    expect(said(rows[0])).toBe(
+      'The record has a value of 4,000,000 at Mar 31, 2025, after this exit date. Nothing of it counts from the exit on. Check the date.',
+    );
+    expect((await ops.read([sold('2025-04-30')])).rows[0]?.findings).toEqual([]);
   });
 });
 

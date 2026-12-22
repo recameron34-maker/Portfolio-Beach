@@ -578,6 +578,36 @@ describe('when an investment began', () => {
     expect((await page('SB-002')).entryDate).toBe('2024-04-30');
   });
 
+  it('follows the first flow when that is put right, also once the investment has ended', async () => {
+    const mills = { investmentNumber: 'SB-060', company: 'Trial Gull Mills', vehicle: CO_INVEST };
+    const paid = (date: string): GivenRow =>
+      flow({ date, investmentNumber: 'SB-060', flowType: OUT, amount: '100.00' });
+    await takeAndApprove(ops, [
+      {
+        kind: 'holding',
+        values: {
+          ...mills,
+          sponsor: 'Placeholder Capital',
+          dealType: 'deal_type.co_invest_equity',
+          exitDate: '2025-04-30',
+          asOf: '2025-03-31',
+          cost: '200.00',
+        },
+      },
+      paid('2023-01-31'),
+      paid('2023-06-30'),
+    ]);
+    expect((await page('SB-060')).entryDate).toBe('2023-01-31');
+    const [first] = await flowsListed('SB-060');
+    const saved = await ops.enter({
+      kind: 'cash_flow',
+      recordId: first?.id ?? '',
+      values: { date: '2023-02-28' },
+    });
+    expect(changesOf(saved.rows[0])).toContain('Investment date: 2023-01-31 to 2023-02-28');
+    expect((await page('SB-060')).entryDate).toBe('2023-02-28');
+  });
+
   it('is not moved by a flow before a stated date, which is pointed out', async () => {
     const reading = await ops.read([
       flow({ date: '2022-05-02', investmentNumber: 'SB-001', flowType: OUT, amount: '1.00' }),

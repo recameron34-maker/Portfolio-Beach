@@ -210,14 +210,15 @@ const firstKnown = (holder: Holder, stated: ReadonlySet<Holder>): string | null 
 };
 
 /** Every date the record knows something of a position for, but for one flow. */
-function datesOnRecord(plan: Plan, holder: Holder, except: string): string[] {
+export function datesOnRecord(plan: Plan, holder: Holder, except = ''): string[] {
   const { flows, statements, values } = plan.figures;
   const position = positionOf(holder);
+  const ended = position?.facts.exitDate ?? null;
   return [
     ...(flows.get(holder.id) ?? []).flatMap((f) => (f.id === except ? [] : f.date)),
     ...(statements.get(holder.id) ?? []).map((s) => s.asOf),
     ...((position === null ? undefined : values.get(position.id)) ?? []).map((v) => v.asOf),
-    ...(position?.facts.exitDate ?? []),
+    ...(ended === null ? [] : [ended]),
   ];
 }
 
