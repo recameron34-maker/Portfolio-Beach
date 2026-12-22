@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""make-lane.py ARGS_JSON BASE_SHA BASE_NOTE OUT_JS
+Fills SET_AT_LAUNCH / BASE_AT_LAUNCH in the lane's arguments and writes a lane script
+from the base build workflow, with line 13 (index 12) replaced by `const A = <json>`."""
+import json, sys
+import os
+BASE = os.environ['LANE_BASE']  # the lean workflow script, docs/handoff/workflow-build-group-lean.js.txt copied to a .js file
+args_path, sha, note, out = sys.argv[1:5]
+a = json.load(open(args_path))
+def fill(v):
+    if isinstance(v, str):
+        return v.replace('SET_AT_LAUNCH', sha).replace('BASE_AT_LAUNCH', note)
+    if isinstance(v, list):
+        return [fill(x) for x in v]
+    if isinstance(v, dict):
+        return {k: fill(x) for k, x in v.items()}
+    return v
+a = fill(a)
+left = [k for k, v in a.items() if 'AT_LAUNCH' in json.dumps(v)]
+assert not left, left
+json.dump(a, open(args_path, 'w'), indent=2, ensure_ascii=False)
+L = open(BASE).read().split('\n')
+assert L[12].startswith('const A = args'), L[12]
+L[12] = 'const A = ' + json.dumps(a, ensure_ascii=False)
+open(out, 'w').write('\n'.join(L))
+print('wrote', out, 'base', a.get('base'))
