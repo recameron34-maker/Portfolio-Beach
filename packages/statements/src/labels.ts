@@ -88,6 +88,9 @@ say({ when: 'opening' }, [
   'bop',
   'boq',
   'carried from prior period',
+  'starting period',
+  'starting period balance',
+  'beginning period balance',
 ]);
 say({ when: 'closing' }, [
   'ending',
@@ -108,6 +111,8 @@ say({ when: 'closing' }, [
   'cf',
   'eop',
   'eoq',
+  'ending period',
+  'ending period balance',
   'current',
   'latest',
 ]);
@@ -314,7 +319,22 @@ say({}, [
   'between',
   'ended',
   'cash and non-cash',
+  'input positive values',
+  'input negative values',
 ]);
+say(
+  {},
+  [
+    'this call',
+    'this capital call',
+    'this notice',
+    'this distribution',
+    'this drawdown',
+    'current notice',
+    'current call',
+  ],
+  'after',
+);
 say({ percent: true }, ['%', 'percent', 'in %'], 'after');
 say(
   { carry: 'net' },
@@ -324,6 +344,10 @@ say(
     'net of incentive allocation',
     'net of accrued incentive allocation',
     'net of carry',
+    'net of accrued / earned / paid carried interest',
+    'after potential incentive allocation',
+    'after potential carried interest',
+    'including cumulative carried interest allocation',
     'net of fees and carried interest',
     'after carried interest',
     'after accrued carried interest',
@@ -338,6 +362,8 @@ say(
     'gross of incentive allocation',
     'gross of accrued incentive allocation',
     'gross of carry',
+    'gross of accrued / earned / paid carried interest',
+    'before potential incentive allocation',
     'before carried interest',
     'before accrued carried interest',
     'excluding accrued carried interest',

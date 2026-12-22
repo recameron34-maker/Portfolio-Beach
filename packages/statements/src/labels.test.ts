@@ -103,12 +103,55 @@ describe('readLabel on a statement', () => {
     ['DPI', 'dpi'],
     ['Investor ownership percentage', 'share'],
     ['Our share of the vehicle', 'share, ours'],
+    // the industry templates, their guidelines and what auditors print
+    [
+      'Beginning NAV - Net of Accrued/Earned/Paid Carried Interest',
+      'balance, opening, net of carry',
+    ],
+    ['Ending NAV - Gross of Carried Interest', 'balance, closing, gross of carry'],
+    ['Ending NAV After Potential Incentive Allocation', 'balance, closing, net of carry'],
+    ['Capital Account at Fair Value as of 31 December 2025', 'balance, 2025-12-31'],
+    ['Capital Account at Fair Value opening balance', 'balance, opening'],
+    ['Balance, December 31, 2025', 'balance, bare, 2025-12-31'],
+    ['Beginning Balance (Net Asset Value)', 'balance, opening'],
+    ['Residual NAV', 'balance'],
+    ['Contributions from Investor (Paid-in Capital)', 'contributions'],
+    ['Paid in Capital from Investors', 'contributions'],
+    ['Capital contributions/calls', 'contributions'],
+    ['Cumulative Capital Called / Paid-in Capital', 'contributions, to_date'],
+    ['Called/Drawn', 'contributions'],
+    ['Distributions - Cash & Non-Cash (input positive values)', 'distributions'],
+    ['Capital withdrawals/distributions', 'distributions'],
+    ['Total Cash / Non-Cash Flows (Contributions, Less Distributions)', 'net_flows, total'],
+    ['Net contributions', 'net_flows'],
+    ['Less Management Fee Rebate (input positive values)', 'offsets, -'],
+    ['Less Offsets to Management Fees (Applied During Period)', 'offsets, period, -'],
+    ['(Management Fees - Net of Offsets, Waivers & Rebates)', 'management_fees'],
+    ['Management fee, gross', 'management_fees'],
+    ['Total Fees & Expenses: Net of Offsets, Waivers & Rebates', 'fees_and_expenses, total'],
+    ['Net Operating Income / (Deficit)', 'income'],
+    ['Realised portfolio gains/(losses)', 'realized'],
+    ['Net Realized Gain / (Loss) due to F/X', 'other_movement'],
+    ['Pro-rata allocation of net income/(loss)', 'gain'],
+    ['Net change in provision for carried interest', 'carried_interest'],
+    ['Accrued/Earned/Paid Carried Interest - Starting Period Balance', 'carried_interest, opening'],
+    ['Unfunded Commitment available for Capital Calls at 31 December 2025', 'unfunded, 2025-12-31'],
+    ['Unfunded Commitment / Remaining Commitment', 'unfunded'],
+    ['(Less Expired/Released Commitments)', 'released, -'],
+    ['+/- Other Unfunded Adjustment', 'released'],
+    ['LP % of Fund', 'share'],
+    ['Ownership % of Fund', 'share'],
+    ['Internal rate of return, since inception', 'irr, to_date'],
+    ['Total value to paid-in capital (TVPI)', 'tvpi'],
+    ['Residual Value to Paid-in Capital (RVPI)', 'rvpi'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text)).toBe(expected);
   });
 
   it.each([
-    'Net contributions',
+    'Net contributions to escrow',
+    'Paid-in Capital to Committed Capital (PiCC)',
+    'Total fair value of the current portfolio',
     'Contributions to escrow',
     'Commitment fee income received from borrowers',
     'Net asset value per unit',
@@ -145,6 +188,14 @@ describe('readLabel on a company report', () => {
     ['Number of employees', 'headcount'],
     ['Sponsor ownership', 'ownership'],
     ['100% equity value', 'total_equity'],
+    ['EBITDA (TTM)', 'ebitda, ltm'],
+    ['Total Net Debt (B)', 'net_debt, total'],
+    ['Total Enterprise Value (A+B+C)', 'enterprise_value'],
+    ['Minority Interests and Other Net Assets (C)', 'minority'],
+    ['Fund Ownership %', 'ownership'],
+    ['Cash on Hand', 'cash'],
+    ['Reported Value', 'fund_fair_value'],
+    ['Total Invested (A)', 'fund_cost, total'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text, COMPANY_WORDS)).toBe(expected);
   });
@@ -163,8 +214,23 @@ describe('readLabel on a notice', () => {
     expect(said('Your share of this capital call', CALL_WORDS)).toBe('amount, ours');
     expect(said('Total amount due', CALL_WORDS)).toBe('amount, total');
     expect(said('Management fees (outside commitment)', CALL_WORDS)).toBe('management_fees');
+    expect(said('LP Total Net Amount Called / (Distributed)', CALL_WORDS)).toBe('amount, total');
+    expect(said('LP Amount (Current Notice)', CALL_WORDS)).toBe('amount');
+    expect(said('Capital Call: Investments', CALL_WORDS)).toBe('investments');
+    expect(said('Call: Management Fee (inside commitment)', CALL_WORDS)).toBe('management_fees');
+    expect(said('Amount due from you on this call', CALL_WORDS)).toBe('amount, ours');
     expect(said('Net amount payable to you', PAYMENT_WORDS)).toBe('amount, ours');
     expect(said('Return of capital', PAYMENT_WORDS)).toBe('return_of_capital');
+    expect(said('Distribution: Return of Capital - Cash', PAYMENT_WORDS)).toBe('return_of_capital');
+    expect(said('Dist: Tax Withheld', PAYMENT_WORDS)).toBe('withheld');
+    expect(said('Amount being distributed', PAYMENT_WORDS)).toBe('amount');
+  });
+
+  it('knows a balance before the notice from the same balance after it', () => {
+    expect(said('LP Unfunded Balance (Prior to Current Notice)')).toBe('unfunded, before call');
+    expect(said('LP Unfunded Balance (Including Current Notice)')).toBe('unfunded, after call');
+    expect(said('Contributed before this call')).toBe('contributions, before call');
+    expect(said('Unfunded commitment following this capital call')).toBe('unfunded, after call');
   });
 });
 

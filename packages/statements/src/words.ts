@@ -61,17 +61,20 @@ const JOINED: readonly (readonly [RegExp, string])[] = [
   [/\bl\.?\s?p\.?(?=\W|$)/g, 'lp'],
   [/\bg\.?\s?p\.?(?=\W|$)/g, 'gp'],
   [/\bper\s+cent\b/g, 'percent'],
+  [/\bf\/x\b/g, 'fx'],
   [/\bco[\s-]+invest/g, 'coinvest'],
 ];
 
 /** A footnote reference in brackets, and "see note 4". "(s)" goes with them: "Contribution(s)". */
 const REFERENCES = /[([]\s?\S{1,3}\s?[)\]]|\b(?:see )?note \d{1,2}\b/g;
 const REFERENCE = /^[([]\s?(?:\d{1,2}|[a-z]|[ivx]{2,3})\s?[)\]]$|^(?:see )?note/;
+/** "(A+B+C)": how the paper adds a line up, by its own letters. */
+const FORMULA = /\([a-z](?: ?[-+/] ?[a-z]){1,5}\)/g;
 /** The signs of a footnote: stars, daggers, section marks and raised figures. */
 const MARKS = /[*\u2020\u2021\u00a7\u00b9\u00b2\u00b3\u2070\u2074-\u2079]/g;
 
 const GAINS = new Set(['gain', 'income', 'profit', 'increase', 'appreciation', 'earning']);
-const LOSSES = new Set(['loss', 'decrease', 'depreciation', 'expense', 'reduction']);
+const LOSSES = new Set(['loss', 'decrease', 'depreciation', 'expense', 'reduction', 'deficit']);
 
 function singular(word: string): string {
   if (word.length <= 3 || /(?:ss|us|is)$/.test(word) || !word.endsWith('s')) return word;
@@ -107,6 +110,7 @@ export function plainWords(text: string): string[] {
     .toLowerCase()
     .replace(/['\u2018\u2019`\u00b4]/g, '')
     .replace(REFERENCES, (part) => (REFERENCE.test(part) ? ' ' : part))
+    .replace(FORMULA, ' ')
     .replace(/&/g, ' and ')
     .replace(/%/g, ' percent ')
     .replace(/^\s*#/, 'number ')

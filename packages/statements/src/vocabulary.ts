@@ -136,6 +136,14 @@ const COMMITMENT = {
     'balance of commitment',
     'callable capital',
     'unfunded obligation',
+    'unfunded balance',
+    'unfunded commitment balance',
+    'unfunded commitment available for capital calls',
+    'unfunded commitment available for capital call',
+    'unfunded commitment available for drawdown',
+    'remaining capital available to be called',
+    'dry powder',
+    'uncalled / dry powder',
   ],
   contributions: [
     'contributions',
@@ -148,6 +156,11 @@ const COMMITMENT = {
     'called commitment',
     'commitment called',
     'called',
+    'calls',
+    'contributed',
+    'amount contributed',
+    'capital contributions / calls',
+    'contributions from investor paid-in capital',
     'drawdowns',
     'capital drawdowns',
     'capital drawn',
@@ -196,6 +209,18 @@ const COMMITMENT = {
     'redemptions',
   ],
   distributions_part: [...partsOf(PAID_HEADS, PAID_USES), 'return of capital'],
+  /** Contributions less distributions: a step in the sum of a statement. */
+  net_flows: [
+    'cash / non-cash flows',
+    'cash / non-cash flows contributions less distributions',
+    'cash / deemed flows',
+    'net contributions',
+    'net contributions and distributions',
+    'net capital activity',
+    'net cash flow',
+    'net cash flows',
+    'net capital flows',
+  ],
   recallable: [
     'recallable distributions',
     'recallable capital distributions',
@@ -234,7 +259,9 @@ const COMMITMENT = {
     'cancelled commitment',
     'canceled commitment',
     'commitment released',
+    'expired commitment',
     'other unfunded adjustment',
+    'other change to unfunded',
   ],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -262,6 +289,8 @@ const CAPITAL = {
     'value of interest',
     'fair value of interest',
     'value of your interest',
+    'residual nav',
+    'residual net asset value',
     'value of investment',
     'net asset value of investment',
     'net asset value of interest',
@@ -325,6 +354,12 @@ const CAPITAL = {
     'share of net profit',
     'share of profit',
     'share of net gain',
+    'pro rata allocation',
+    'pro rata allocation of net income',
+    'allocations of income and loss',
+    'allocation of income',
+    'net income after carried interest to general partner',
+    'net income after carried interest',
     'gain and income',
     'net gain and income',
     ...fromOperations(['net increase', 'increase', 'net change', 'change', 'net decrease']),
@@ -356,6 +391,7 @@ const CAPITAL = {
     'income',
     'ordinary income',
     'other income',
+    'other investment income',
     'interest',
     'dividends',
     'net operating income',
@@ -379,6 +415,7 @@ const CAPITAL = {
     'realized profit',
     'net realized capital gain',
     'realized capital gain',
+    'realized portfolio gain',
     'capital gain',
   ],
   unrealized: [
@@ -409,6 +446,11 @@ const CAPITAL = {
     'net increase in unrealized appreciation',
     'change in unrealized value',
     'net change in unrealized value',
+    'unrealized gain / change in unrealized valuation',
+    'change in unrealized valuation',
+    'unrealized portfolio gain',
+    'net change in unrealized gain from investments',
+    'net change in unrealized appreciation on investments and foreign currency transactions',
     'change in fair value',
     'net change in fair value',
     'change in fair value of investments',
@@ -426,6 +468,7 @@ const CAPITAL = {
     'realized and unrealized appreciation',
     'net realized and unrealized appreciation',
     'net realized gain and change in unrealized appreciation',
+    'net realized and change in unrealized gain',
   ],
   management_fees: [
     'management fees',
@@ -437,6 +480,8 @@ const CAPITAL = {
     'management fees gross of offsets',
     'management fees gross of offsets waivers and rebates',
     'management fees net of offsets waivers and rebates',
+    'gross management fees',
+    'management fees paid',
     'investment management fees',
     'asset management fees',
     'advisory fees',
@@ -477,7 +522,9 @@ const CAPITAL = {
     'management fees and partnership expenses',
     'management fees and fund expenses',
     'management fees and other expenses',
-    'total fees and expenses',
+    'fees and expenses net of offsets waivers and rebates',
+    'fees and expenses gross of offsets waivers and rebates',
+    'management fees and partnership expenses net of offsets and rebates gross of fee waiver',
     'fees expenses and carried interest',
     'expenses and fees',
     'fees',
@@ -491,8 +538,8 @@ const CAPITAL = {
     'fee rebate',
     'fee offset',
     'offsets to fees and expenses',
-    'total offsets to fees and expenses',
-    'offsets to fees and expenses applied during the period',
+    'offsets to management fees',
+    'offsets waivers and rebates',
     'waivers',
     'rebates',
   ],
@@ -509,6 +556,14 @@ const CAPITAL = {
     'change in accrued carried interest',
     'net change in accrued carried interest',
     'accrued carried interest',
+    'accrued / earned / paid carried interest',
+    'carried interest accrued',
+    'carried interest accrued / earned',
+    'carried interest earned',
+    'carried interest accrual',
+    'change in provision for carried interest',
+    'net change in provision for carried interest',
+    'carried interest allocation to general partner',
     'incentive allocation',
     'change in accrued incentive allocation',
     'accrued incentive allocation',
@@ -552,7 +607,11 @@ const CAPITAL = {
     'cumulative translation adjustment',
     'effect of exchange rates',
     'exchange differences',
-    'total cash non-cash flows',
+    'realized gain due to fx',
+    'net realized gain due to fx',
+    'net realized gain from foreign currency transactions',
+    'net change in unrealized gain from translation of assets and liabilities in foreign currencies',
+    'capital transfers',
     'other',
     'other adjustments',
     'adjustments',
@@ -582,6 +641,9 @@ const CAPITAL = {
     'percentage of total commitments',
     'percentage of the fund',
     'percentage of fund',
+    'ownership percentage of the fund',
+    'percentage of capital account',
+    'percentage of nav',
     'percentage share',
     'pro rata share',
     'pro rata percentage',
@@ -664,6 +726,7 @@ const RETURNS = {
     'rvpi net',
     'residual value to paid-in',
     'residual value to paid-in capital',
+    'residual value to paid-in ratio',
     'remaining value to paid-in',
     'remaining value to paid-in capital',
     'residual value / paid-in',
@@ -727,6 +790,13 @@ const COMPANY = {
     'long term debt',
   ],
   capex: ['capex', 'capital expenditures', 'capital spending', 'capital expenditure'],
+  /** The third part of an enterprise value, beside equity and net debt. */
+  minority: [
+    'minority interests',
+    'non-controlling interests',
+    'minority interests and other net assets',
+    'other net assets',
+  ],
   ownership: [
     'ownership',
     'sponsor ownership',
@@ -744,6 +814,10 @@ const COMPANY = {
     'sponsor stake',
     'fund stake',
     'share of equity',
+    'fund ownership',
+    'fund ownership percentage',
+    'fund ownership fully diluted',
+    'fund ownership percentage fully diluted',
   ],
   fund_fair_value: [
     'fair value',
@@ -781,6 +855,7 @@ const COMPANY = {
     'invested amount',
     'equity invested',
     'invested equity',
+    'current cost',
   ],
   headcount: [
     'headcount',
@@ -803,11 +878,12 @@ const CALL = {
   amount: [
     'amount due',
     'net amount due',
-    'amount due from you',
-    'amount due from investor',
-    'amount due from limited partner',
     'amount payable',
-    'net amount payable by you',
+    'net amount payable',
+    'amount current notice',
+    'net amount called / distributed',
+    'amount being drawn down',
+    'amount being called',
     'due',
     'call amount',
     'capital call amount',
@@ -943,11 +1019,12 @@ const PAYMENT = {
   amount: [
     'amount payable',
     'net amount payable',
-    'amount payable to you',
-    'amount due to you',
-    'amount due to investor',
-    'net amount due to you',
-    'net amount due to investor',
+    'amount due',
+    'net amount due',
+    'amount current notice',
+    'net amount called / distributed',
+    'amount being distributed',
+    'distributions',
     'distribution',
     'distribution amount',
     'amount of distribution',
@@ -1034,6 +1111,21 @@ const PAYMENT = {
   ],
 } as const satisfies Record<string, readonly string[]>;
 
+/** "Capital Call: Management Fees" and "Dist: Return of Capital - Cash": the parts as a list of transactions names them. */
+function asTransactions<K extends string>(
+  heads: readonly string[],
+  tails: readonly string[],
+  parts: Readonly<Record<K, readonly string[]>>,
+): Record<string, readonly string[]> {
+  const spelled = (name: string): string[] =>
+    heads.flatMap((head) => [`${head} ${name}`, ...tails.map((tail) => `${head} ${name} ${tail}`)]);
+  return Object.fromEntries(
+    Object.entries<readonly string[]>(parts)
+      .filter(([concept]) => concept !== 'amount')
+      .map(([concept, names]) => [concept, names.flatMap(spelled)]),
+  );
+}
+
 export type Concept =
   | keyof typeof COMMITMENT
   | keyof typeof CAPITAL
@@ -1117,7 +1209,27 @@ export const COMPANY_WORDS = vocabularyOf(COMPANY, {
   gross_multiple: RETURNS.gross_multiple,
   gross_irr: RETURNS.gross_irr,
 });
-/** What a capital call names for the call itself; the balances around it are the account's words. */
-export const CALL_WORDS = vocabularyOf(CALL);
-/** What a distribution notice names for the payment itself. */
-export const PAYMENT_WORDS = vocabularyOf(PAYMENT);
+/** Names of one paper laid over another's: "capital contribution" on a call is the call itself. */
+const layered = (first: Vocabulary, second: Vocabulary): Vocabulary =>
+  new Map([...second, ...first]);
+
+/** What a capital call names for the call itself, and behind it the balances of the account. */
+export const CALL_WORDS = layered(
+  vocabularyOf(
+    asTransactions(
+      ['capital call', 'call', 'capital called', 'capital contribution'],
+      ['inside commitment', 'outside commitment', 'inside fund', 'outside fund'],
+      CALL,
+    ),
+    CALL,
+  ),
+  ACCOUNT_WORDS,
+);
+/** What a distribution notice names for the payment itself, and behind it the balances of the account. */
+export const PAYMENT_WORDS = layered(
+  vocabularyOf(
+    asTransactions(['distribution', 'cash distribution'], ['cash', 'stock'], PAYMENT),
+    PAYMENT,
+  ),
+  ACCOUNT_WORDS,
+);
