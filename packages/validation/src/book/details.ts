@@ -61,6 +61,13 @@ export class Details {
     return named.length === 1 ? (named[0] ?? null) : null;
   }
 
+  /** The same facts, for rows that are left out: what those take is not remembered here. */
+  apart(): Details {
+    const apart = new Details();
+    for (const { sheet, row } of this.rows) apart.add(sheet, [row]);
+    return apart;
+  }
+
   /** Remembers that a row of figures took the facts of this one. */
   meet({ row }: Detail): void {
     this.met.add(row);

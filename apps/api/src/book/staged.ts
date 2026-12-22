@@ -386,7 +386,13 @@ const withoutCells = <T extends StoredReading>(reading: T): T => ({
     ...sheet,
     columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
     fixed: [],
-    skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
+    skipped: sheet.skipped.map(({ row, reason, says }) => ({
+      row,
+      reason,
+      text: '',
+      // That a record is left out can be counted; what it holds is not kept.
+      ...(says === undefined ? {} : { says: says.map(() => ({})) }),
+    })),
     totals: [],
     findings: sheet.findings.filter((f) => f.cell === null),
   })),

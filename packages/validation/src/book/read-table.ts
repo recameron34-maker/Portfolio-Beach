@@ -7,6 +7,7 @@ import type {
   BookScale,
   BookSheet,
   BookSheetChoice,
+  BookValues,
 } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import {
@@ -22,6 +23,7 @@ import {
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
 import { isFundLike } from './contents.js';
+import { isInTotals } from './counted-by.js';
 import { bookCurrencyOf } from './currencies.js';
 import { OF_THE_FIGURES } from './details.js';
 import type { Detail } from './details.js';
@@ -54,6 +56,7 @@ import type { FileContext } from './table-facts.js';
 import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
+import { Unlisted } from './unlisted.js';
 import { LONGEST_TEXT, PLAIN_STYLE, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
@@ -227,6 +230,8 @@ export function noFigures(cells: readonly string[]): BookFinding {
 /** Why a row is set aside that has a gap wherever a figure could be. */
 export const NO_FIGURE_AT_ALL = 'It holds no figure at any date.';
 
+type Skipped = BookSheet['skipped'][number];
+
 /** Where a cell stands and what it says. */
 interface Place {
   at: string;
@@ -361,6 +366,7 @@ class TableReader {
     this.sayDifferences();
     this.askSections(sorted);
     const { lines, added } = this.addedUp(drafts);
+    const said = this.saidLeftOut(sorted);
     const { totals, findings } = totalsOf(
       table,
       sorted,
@@ -381,7 +387,9 @@ class TableReader {
         columns: table.columns.map((column) => columnOf(table, column, byColumn.get(column.index))),
         fixed: [...this.given, ...this.taken].map(([field, fact]) => ({ field, ...fact })),
         needs: this.needs,
-        skipped: [...sorted.skipped, ...this.without, ...added].sort((a, b) => a.row - b.row),
+        skipped: [...sorted.skipped.map(said), ...this.without, ...added].sort(
+          (a, b) => a.row - b.row,
+        ),
         totals,
         findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
         rowCount: sorted.records.length - added.length,
@@ -459,6 +467,38 @@ class TableReader {
       return { named: said.unit, words: said.words, from };
     }
     return null;
+  }
+
+  /**
+   * Puts with each row left out what it would have recorded, for the sums of the sheet. The rows are
+   * read like the others by a reader of their own, so nothing about them is asked or said.
+   */
+  private saidLeftOut({ leftOut, titles }: SortedRows): (row: Skipped) => Skipped {
+    if (leftOut.length === 0) return (row) => row;
+    const { kind, file } = this.input;
+    const apart = new TableReader({
+      ...this.input,
+      file: { ...file, unlisted: new Unlisted(file, []), details: file.details.apart() },
+    });
+    apart.taken = this.taken;
+    for (const key of this.partly) apart.partly.add(key);
+    const drafts = leftOut.flatMap((record, i) => apart.draftsOf(record, i));
+    apart.settleCurrency(drafts, titles);
+    const says = new Map<number, BookValues[]>();
+    for (const { row, values } of drafts) {
+      const kept = [...values].flatMap(([key, { field, value }]) =>
+        value === null || !isInTotals(kind, field) ? [] : [[key, value] as const],
+      );
+      const known = says.get(row);
+      if (known === undefined) says.set(row, [Object.fromEntries(kept)]);
+      else known.push(Object.fromEntries(kept));
+    }
+    // One row of the sheet can stand in the list twice, as two blocks side by side: said once.
+    return (row) => {
+      const own = says.get(row.row);
+      says.delete(row.row);
+      return own === undefined ? row : { ...row, says: own };
+    };
   }
 
   /** What stands behind a name in a cell and is said of the amounts: "(EUR in thousands)". */

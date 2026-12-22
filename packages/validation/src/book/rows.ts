@@ -67,6 +67,8 @@ export interface TotalRow {
 export interface SortedRows {
   records: RecordRow[];
   skipped: BookSheet['skipped'];
+  /** The skipped rows that are records all the same, for the sums of the sheet. */
+  leftOut: RecordRow[];
   totals: TotalRow[];
   /** Headings over groups that could name anything. */
   unnamed: { row: number; text: string }[];
@@ -238,7 +240,8 @@ type Amount = ReturnType<typeof D>;
 const ZERO: Amount = D('0');
 
 type Sort =
-  | { is: 'skip'; reason: string }
+  /** A record can be left out for what it is or by whom: by its status, as cash, by a person. */
+  | { is: 'skip'; reason: string; isRecord?: boolean }
   | {
       is: 'total';
       label: string;
@@ -258,6 +261,8 @@ type Sort =
         yearless: string | null;
       })
   | { is: 'record' };
+const isLeftOut = (sort: Sort): boolean => sort.is === 'skip' && sort.isRecord === true;
+
 /**
  * A heading in force over some rows. One that gives them no field can still say what their amounts
  * are in, and is ended by a total like any other.
@@ -313,6 +318,7 @@ class Sorter {
   private readonly out: SortedRows = {
     records: [],
     skipped: [],
+    leftOut: [],
     totals: [],
     unnamed: [],
     titles: [],
@@ -404,17 +410,27 @@ class Sorter {
 
   /** What a row is by itself. */
   private sortOf(row: number): Sort {
-    const { table, leaveOut } = this.input;
     const filled = this.filled(row);
     const [first] = filled;
     if (first === undefined) return { is: 'skip', reason: REASONS.empty };
-    if (leaveOut.has(row + 1)) return { is: 'skip', reason: REASONS.leftOut };
+    if (this.input.leaveOut.has(row + 1)) {
+      const own = this.sortFilled(row, filled);
+      const isRecord =
+        own.is === 'record' ||
+        (own.is === 'skip' && own.isRecord === true) ||
+        (own.is === 'alone' && this.isNameOfList(own.at));
+      return { is: 'skip', reason: REASONS.leftOut, isRecord };
+    }
+    return this.sortFilled(row, filled);
+  }
+  private sortFilled(row: number, filled: readonly number[]): Sort {
+    const { table } = this.input;
     if (table.repeats.has(row)) return { is: 'skip', reason: REASONS.repeat };
     const status = this.status === null ? undefined : this.cell(row, this.status)?.text.trim();
     if (status !== undefined && SET_ASIDE.test(status))
-      return { is: 'skip', reason: `Its status is "${status}".` };
+      return { is: 'skip', reason: `Its status is "${status}".`, isRecord: true };
     if (this.flowType !== null && VALUE_AT_DATE.test(this.textOf(row, this.flowType)))
-      return { is: 'skip', reason: REASONS.valueAtDate };
+      return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
     if (this.input.plain) {
       const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
       const text = label === undefined ? '' : this.textOf(row, label);
@@ -434,7 +450,7 @@ class Sorter {
     if (this.isBeside(row))
       return TOTAL.test(text)
         ? { is: 'total', label: text, at: label, rest: '', sure: true, beside: true }
-        : { is: 'skip', reason: REASONS.notInvested };
+        : { is: 'skip', reason: REASONS.notInvested, isRecord: true };
     const line = filled.length > 1 ? this.underLedger(row, filled) : null;
     if (line !== null) return line;
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
@@ -606,7 +622,8 @@ class Sorter {
     const text = this.textOf(row, at);
     const line = ledgerLineOf(text, types);
     if (line === null) return null;
-    if (line.is !== 'total') return { is: 'skip', reason: NO_FLOW[line.is] };
+    if (line.is !== 'total')
+      return { is: 'skip', reason: NO_FLOW[line.is], isRecord: line.is !== 'net' };
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
@@ -685,6 +702,7 @@ class Sorter {
     for (const { row, sort } of sorts) {
       if (sort.is === 'skip') {
         this.skip(row, sort.reason);
+        if (isLeftOut(sort)) this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
         if (sort.reason === REASONS.notInvested) this.beside.push(row);
         // The securities under a company are its own when the row of the company is left out.
         if (sort.reason === REASONS.leftOut) this.headingsOver(row, this.under(open).facts);
@@ -782,12 +800,22 @@ class Sorter {
     return open;
   }
 
+  /** A record with what the headings in force say of it. */
+  private recordAt(
+    row: number,
+    open: readonly OpenHeading[],
+    carried: RecordRow['carried'] = NOTHING_CARRIED,
+  ): RecordRow {
+    const { facts, currency: named, unit } = this.under(open);
+    const currency = named ?? this.input.table.origin?.currency(row) ?? null;
+    return { index: row, sections: facts, currency, unit, carried };
+  }
+
   private keep(row: number, open: readonly OpenHeading[], carried: RecordRow['carried']): void {
     const place = this.out.records.length;
-    const { facts, currency: named, unit, names: called } = this.under(open);
-    const currency = named ?? this.input.table.origin?.currency(row) ?? null;
+    const { facts, names: called } = this.under(open);
     const sections = this.headingsOver(row, facts);
-    this.out.records.push({ index: row, sections, currency, unit, carried });
+    this.out.records.push({ ...this.recordAt(row, open, carried), sections });
     this.addFlow(row);
     this.money.forEach((column, i) => {
       const sums = this.sums[i] ?? [];
@@ -1368,6 +1396,11 @@ class Sorter {
             put(row, column.index, from);
             under.push(rowAt(this.input.table, row));
           }
+        } else if (isLeftOut(sort)) {
+          // A name on a row that is left out still stands over the ones under it; "Cash" is no name.
+          if (this.cell(row, column.index) === undefined) {
+            if (from !== null) put(row, column.index, from);
+          } else if (!this.isBeside(row)) from = row;
         } else if (sort.is !== 'skip') from = null;
       }
       if (under.length === 0) continue;
@@ -1406,7 +1439,8 @@ class Sorter {
     let blank = 0;
     for (const { row, sort } of sorts) {
       if (!records.has(row)) {
-        if (sort.is !== 'skip') from = null;
+        if (isLeftOut(sort) && this.cell(row, company.index) !== undefined) from = row;
+        else if (sort.is !== 'skip') from = null;
       } else if (this.cell(row, company.index) !== undefined) from = row;
       else if (from !== null && this.says(row, { index: security })) {
         if (!isFilled(row, company)) blank += 1;

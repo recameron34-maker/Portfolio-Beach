@@ -100,17 +100,43 @@ export const bookChoices = z
   .strict();
 export type BookChoices = z.infer<typeof bookChoices>;
 
+/**
+ * One line of a file's control totals (decision 0041, D23): a sheet, what is counted or added up,
+ * and the part of it. A part that is left out is not told apart; an empty one is of the rows that
+ * give none.
+ */
+const totalPlace = {
+  sheet: words(200),
+  /** "rows", or the amount field that is added up. */
+  measure: words(60),
+  currency: z.string().max(10).optional(),
+  type: z.string().max(100).optional(),
+  /** A day, or the year of a movement. */
+  date: z
+    .string()
+    .regex(/^(?:\d{4}(?:-\d{2}-\d{2})?)?$/)
+    .optional(),
+  vehicle: z.string().max(300).optional(),
+};
+/** What a line should be, from the person's own source, as they typed it: "412m", "412,000,000". */
+export const bookTotalGiven = z.object({ ...totalPlace, given: words(60) }).strict();
+export type BookTotalGiven = z.infer<typeof bookTotalGiven>;
+export const bookTotalsGiven = z.array(bookTotalGiven).max(1000);
+
 /** A file and what the person said about it. The limit is config, so the body is built with it. */
 export function bookUploadBody(maxBase64Chars?: number): z.ZodObject<{
   fileName: z.ZodString;
   contentBase64: z.ZodString;
   choices: z.ZodOptional<typeof bookChoices>;
+  expected: z.ZodOptional<typeof bookTotalsGiven>;
 }> {
   return z
     .object({
       fileName: words(200),
       contentBase64: fileBase64(maxBase64Chars),
       choices: bookChoices.optional(),
+      /** What its totals should be. They are no part of the file: the same file stays the same. */
+      expected: bookTotalsGiven.optional(),
     })
     .strict();
 }
@@ -206,7 +232,15 @@ export const bookSheet = z.object({
   /** What the sheet needs and does not say: the person gives it once for the sheet. */
   needs: z.array(z.object({ field: z.string(), label: z.string(), reason: z.string() })),
   /** Rows not read as records, with the reason in plain words. */
-  skipped: z.array(z.object({ row: z.number().int(), reason: z.string(), text: z.string() })),
+  skipped: z.array(
+    z.object({
+      row: z.number().int(),
+      reason: z.string(),
+      text: z.string(),
+      /** Of a record that is left out: its amounts and what they are of, so the sheet's sums hold it. */
+      says: z.array(bookValues).optional(),
+    }),
+  ),
   /** A stated total against the rows it covers. */
   totals: z.array(
     z.object({
