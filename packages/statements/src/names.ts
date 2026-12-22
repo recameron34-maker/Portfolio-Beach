@@ -261,7 +261,7 @@ function cutStart(text: string, marks: string): string {
 }
 
 /** Words a name may end on, and so the only ones of a line that is no more than its end. */
-const FORMS = new Set(
+export const FORMS: ReadonlySet<string> = new Set(
   'lp llp llc ltd limited inc corp plc gmbh sa sarl scsp sca scs sicav raif bv nv ag kg'.split(' '),
 );
 const LAST_WORDS = new Set([
@@ -271,7 +271,8 @@ const LAST_WORDS = new Set([
     'program programme co-invest coinvest series i ii iii iv v vi vii viii ix x xi xii'
   ).split(' '),
 ]);
-const wordsOf = (text: string): string[] =>
+/** The words of a name in small letters, without the stops and brackets in them. */
+export const wordsOf = (text: string): string[] =>
   text
     .toLowerCase()
     .split(/[ ,]+/)

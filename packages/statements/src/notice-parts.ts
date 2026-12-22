@@ -7,7 +7,7 @@ import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { shownFor } from './say.js';
-import { WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
+import { OF_THE_WHOLE, WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
 import type { Stated } from './stated.js';
 import type { Concept } from './vocabulary.js';
 
@@ -54,18 +54,26 @@ export interface Parts {
   gross: Fact | null;
   /** Lines beside them whose names say nothing the list knows. */
   others: Fact[];
+  /** What the paper gives of a part for the whole fund alone. */
+  whole: PartLine[];
 }
 
 /** The lines the amount is made of: those that stand with it, or else the best there are. */
 export function partsIn(stated: readonly Stated[], amount: Fact | null, payment: boolean): Parts {
-  const all = stated.filter(isCurrent);
-  const lines = (payment ? PAYMENT_PARTS : CALL_PARTS).flatMap((part) =>
-    linesOf(part, all, amount).map((fact) => ({ part, fact })),
-  );
+  const every = stated.filter(isCurrent);
+  const all = every.filter(({ owner }) => owner !== 'whole');
+  const names = payment ? PAYMENT_PARTS : CALL_PARTS;
+  const lines = names.flatMap((part) => linesOf(part, all, amount).map((fact) => ({ part, fact })));
+  const whole = names.flatMap((part) => {
+    const fact = lines.some((line) => line.part === part)
+      ? undefined
+      : every.find((one) => one.owner === 'whole' && of(part.concept)(one))?.fact;
+    return fact === undefined ? [] : [{ part, fact }];
+  });
   const beside = all.filter(({ fact }) => amount !== null && standsWith(fact, amount));
   const others = beside.filter((one) => !isKnown(one)).map(({ fact }) => fact);
   const gross = beside.find(of('gross'))?.fact ?? null;
-  return { payment, flipped: amount?.value?.startsWith('-') === true, lines, gross, others };
+  return { payment, flipped: amount?.value?.startsWith('-') === true, lines, gross, others, whole };
 }
 
 function linesOf({ concept }: Part, all: readonly Stated[], amount: Fact | null): Fact[] {
@@ -111,6 +119,8 @@ export const sumOfParts = (parts: Parts): DecimalValue | null =>
 
 export function answerParts(parts: Parts, draft: Draft): void {
   const { payment, lines } = parts;
+  for (const { part, fact } of parts.whole)
+    if (part.key !== null) draft.figures[part.key] = gap(OF_THE_WHOLE, fact.found);
   for (const { key, concept, off, words } of payment ? PAYMENT_PARTS : CALL_PARTS) {
     const facts = lines.flatMap(({ part, fact }) => (part.concept === concept ? [fact] : []));
     const [first] = facts;

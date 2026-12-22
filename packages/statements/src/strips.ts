@@ -125,9 +125,23 @@ function byOwner(
   const owners = groupedBy(group, ownerOf);
   const known = [...owners.keys()].filter((owner) => owner !== 'unknown');
   const [only] = known;
-  if (known.length < 2) return [{ owner: only ?? 'unknown', own: [...group] }];
+  if (known.length < 2 && !isTold(owners.get('whole') ?? [], owners.get('unknown') ?? []))
+    return [{ owner: only ?? 'unknown', own: [...group] }];
   return [...owners].map(([owner, own]) => ({ owner, own }));
 }
+
+/** "Total fund commitments" beside "Commitment": what the paper gives of the fund by name, it does not give of it again. */
+const isTold = (named: readonly Fact[], open: readonly Fact[]): boolean =>
+  open.some((fact) =>
+    named.some(
+      (other) =>
+        other.name.concept === fact.name.concept &&
+        other.moment === fact.moment &&
+        other.span === fact.span &&
+        other.kind === fact.kind &&
+        other.value !== fact.value,
+    ),
+  );
 
 const MOVING: ReadonlySet<Concept> = new Set<Concept>([
   'contributions',

@@ -53,6 +53,8 @@ interface Known {
   moved: { value: DecimalValue; facts: Fact[]; words: string } | null;
 }
 
+const MORE_THAN_COMMITTED = 'The call is more than the commitment, so one of the two is not ours.';
+
 export function readStanding(
   stated: readonly Stated[],
   amount: Fact | null,
@@ -77,6 +79,9 @@ export function readStanding(
       ? gap(OF_THE_WHOLE, commitment.fact.found)
       : commitment.figure;
   const own = commitment !== null && !isWhole(commitment) ? commitment.fact : null;
+  const [called, most] = [payment ? null : sizeOf(amount), sizeOf(own)];
+  if (called !== null && most?.lt(called) === true)
+    doubt(draft, ['amount', 'total_commitment'], MORE_THAN_COMMITTED);
   const again = againIn(stated, payment);
   figures.recallable = again.figure;
   const moved = movedBy(stated, { amount, again, against }, payment);

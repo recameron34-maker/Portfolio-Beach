@@ -145,7 +145,8 @@ export function ranked(
     .map((one) => ({
       fact: one.fact,
       rank: (one.owner === 'whole' ? WHOLE : one.owner === 'unknown' && owned ? 2 : 0) + more(one),
-      order: one.written ? 1 : 0,
+      // What says that it is ours is quoted before what only stands beside it.
+      order: (one.written ? 2 : 0) + (owned && one.fact.scope !== 'ours' ? 1 : 0),
       adds: wholeUnits(one.fact)?.abs(),
     }));
 }

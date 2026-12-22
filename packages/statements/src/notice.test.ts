@@ -301,6 +301,155 @@ describe('a capital call', () => {
     },
   );
 
+  describe('that gives the whole call and our part of it in one column', () => {
+    const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Call Notice');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.skip(8);
+        for (const row of rows) p.row(...row);
+      }),
+    ];
+    const WHOLE = 'It is the whole fund\u2019s, and the paper does not give our part of it.';
+
+    it.each<[string, [string, string][], string]>([
+      [
+        'by a line that is our share of the one above it',
+        [
+          ['Total capital call', '$10,000,000'],
+          ['Your share', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Your share $250,000"',
+      ],
+      [
+        'by our percentage',
+        [
+          ['Total capital call', '$400,000'],
+          ['Your percentage', '62.5%'],
+          ['Your contribution', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Your contribution $250,000"',
+      ],
+      [
+        'by our part of all commitments',
+        [
+          ['Total fund commitments', '$200,000,000'],
+          ['Commitment', '$5,000,000'],
+          ['Total capital call', '$4,000,000'],
+          ['Amount due', '$100,000'],
+        ],
+        'amount = 100000 USD, p1 "Amount due $100,000"',
+      ],
+      [
+        'by a call that is more than our commitment',
+        [
+          ['Commitment', '$5,000,000'],
+          ['Total capital call', '$10,000,000'],
+          ['Amount due', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Amount due $250,000"',
+      ],
+      [
+        'by a line in our own name',
+        [
+          ['Total capital call', '$10,000,000'],
+          ['Sample Beach Co-Invest I', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Sample Beach Co-Invest I $250,000"',
+      ],
+      [
+        'by a line that names us behind the amount',
+        [
+          ['Total capital call', '$10,000,000'],
+          ['Amount due from Sample Beach Co-Invest I, L.P.', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Amount due from Sample Beach Co-Invest I, L.P. $250,000"',
+      ],
+      [
+        'by the percentage beside our share, where "aggregate" is of all partners',
+        [
+          ['Aggregate amount of the capital call', '$10,000,000'],
+          ['Your share (2.5%)', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Your share (2.5%) $250,000"',
+      ],
+    ])('tells the two apart %s', async (_how, rows, expected) => {
+      const { figures } = await told(slip(rows));
+      expect(figures.filter((figure) => figure.startsWith('amount'))).toEqual([expected]);
+    });
+
+    it('takes the parts of the whole call for no parts of ours', async () => {
+      const { figures, checks } = await told(
+        slip([
+          ['Investments', '$9,000,000'],
+          ['Management fees', '1,000,000'],
+          ['Total capital call', '$10,000,000'],
+          ['Your share', '$250,000'],
+        ]),
+      );
+      expect(figures).toEqual([
+        'amount = 250000 USD, p1 "Your share $250,000"',
+        `investments: none, p1 "Investments $9,000,000". ${WHOLE}`,
+        `management_fees: none, p1 "Management fees 1,000,000". ${WHOLE}`,
+      ]);
+      expect(checks).toEqual([]);
+    });
+
+    it('leaves all our calls so far ours, though they are called aggregate', async () => {
+      const { figures } = await told(
+        slip([
+          ['Your share of the call', '$250,000'],
+          ['Aggregate capital contributions, including this call', '$3,000,000'],
+          ['Commitment', '$5,000,000'],
+          ['Remaining commitment', '$2,000,000'],
+        ]),
+      );
+      expect(figures).toEqual([
+        'amount = 250000 USD, p1 "Your share of the call $250,000"',
+        'total_commitment = 5000000 USD, p1 "Commitment $5,000,000"',
+        'cumulative_called = 3000000 USD, p1 "Aggregate capital contributions, including this call $3,000,000"',
+        'remaining_commitment = 2000000 USD, p1 "Remaining commitment $2,000,000"',
+      ]);
+    });
+
+    it('is not sure where the larger one may be ours with something added', async () => {
+      const { figures } = await told(
+        slip([
+          ['Your contribution', '$250,000'],
+          ['Total amount due', '$260,000'],
+        ]),
+      );
+      expect(figures).toEqual([
+        'amount ?= 250000 USD, p1 "Your contribution $250,000". The paper also has "Total amount due $260,000".',
+      ]);
+      const added = await told(
+        slip([
+          ['Your contribution', '$100,000'],
+          ['Equalization interest', '$150,000'],
+          ['Total amount due', '$250,000'],
+        ]),
+      );
+      expect(added.figures.slice(0, 1)).toEqual([
+        'amount ?= 100000 USD, p1 "Your contribution $100,000". The paper also has "Total amount due $250,000".',
+      ]);
+    });
+
+    it('is not sure of a call that is more than the commitment', async () => {
+      const { figures } = await told(
+        slip([
+          ['Commitment', '$5,000,000'],
+          ['Amount due', '$10,000,000'],
+        ]),
+      );
+      const why = 'The call is more than the commitment, so one of the two is not ours.';
+      expect(figures).toEqual([
+        `amount ?= 10000000 USD, p1 "Amount due $10,000,000". ${why}`,
+        `total_commitment ?= 5000000 USD, p1 "Commitment $5,000,000". ${why}`,
+      ]);
+    });
+  });
+
   it('says by how much the parts miss the amount, and that the days are the wrong way round', async () => {
     const { figures, checks } = await told(NOTICES.wrongCall());
     const parts = 'The parts do not add up to the amount.';
@@ -459,6 +608,20 @@ describe('a distribution', () => {
       ],
       notes: ['The paper is in EUR: its amounts are in that currency and not converted.'],
     });
+  });
+
+  it('takes the share of a payment for ours, and the payment above it for the whole fund\u2019s', async () => {
+    const { figures } = await told([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Distribution Notice');
+        p.row('Total distribution', '$10,000,000');
+        p.row('Investor share', '$250,000');
+      }),
+    ]);
+    expect(figures.filter((figure) => figure.startsWith('amount'))).toEqual([
+      'amount = 250000 USD, p1 "Investor share $250,000"',
+    ]);
   });
 
   it('reads two tables of which the first ends in a column of yes and no', async () => {

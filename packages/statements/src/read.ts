@@ -10,6 +10,7 @@ import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
 import { namesOf } from './names.js';
+import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
 import { NOT_STATED, gap } from './reading.js';
@@ -48,7 +49,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     kind,
     bank,
   });
-  const draft = draftFor(kind, sheets, names.fund.value);
+  const draft = draftFor(kind, sheets, names);
   if (
     kind === 'capital_account' &&
     names.investor.why === NOT_STATED &&
@@ -298,19 +299,19 @@ const NOTICE_WORDS = {
 
 // Its figures.
 
-function draftFor(kind: PaperKind, sheets: Sheets, fund: string | null): Draft {
+function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperNames): Draft {
   const sheet = sheets[kind]();
   switch (kind) {
     case 'capital_account':
       return readAccount(sheet);
     case 'capital_call':
-      return readNotice(sheet, false);
+      return readNotice(sheet, false, investor.value);
     case 'distribution':
-      return readNotice(sheet, true);
+      return readNotice(sheet, true, investor.value);
     case 'company_report':
       return readCompany(sheet);
     case 'fund_report': {
-      const draft = readFund(sheet, fund);
+      const draft = readFund(sheet, fund.value);
       readHoldings(sheets.company_report(), draft);
       return draft;
     }

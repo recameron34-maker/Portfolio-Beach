@@ -22,6 +22,7 @@ import {
   statedIn,
 } from './stated.js';
 import type { Half, Stated } from './stated.js';
+import { apart, ownLines } from './whose.js';
 
 /*
  * A notice: money asked for, or money on its way. It says one amount that is ours, what it is made
@@ -30,9 +31,15 @@ import type { Half, Stated } from './stated.js';
  * is the whole of its own half and the difference is said beside it.
  */
 
-export function readNotice(sheet: Sheet, payment: boolean): Draft {
+export function readNotice(
+  paper: Sheet,
+  payment: boolean,
+  /** The investor the notice names, whose lines are ours. */
+  investor: string | null = null,
+): Draft {
   const draft = draftOf(payment ? 'distribution' : 'capital_call');
-  const stated = statedIn(sheet, payment);
+  const sheet = { ...paper, facts: ownLines(paper, investor) };
+  const stated = apart(statedIn(sheet, payment), sheet, payment);
   if (!listsAccounts(stated, draft)) {
     const against = sizeOfHalf(otherHalf(stated, payment));
     const amount = readAmount(stated, against, draft, payment);
