@@ -230,6 +230,7 @@ export function xirr(flows: readonly CashFlow[], options: IrrOptions = {}): IrrR
   const outflows = sideOf(moving, start, true);
   if (inflows === null || outflows === null) return none('no_root', shortPeriod);
 
+  // Which side is worth more, in decimals: the search asks where its own numbers cannot tell.
   const exactSign = (growth: number): number => {
     const power = powersOf(factorAt(growth));
     return worth(inflows, power).comparedTo(worth(outflows, power));
