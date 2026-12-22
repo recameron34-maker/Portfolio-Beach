@@ -77,6 +77,27 @@ describe('the positions grid', () => {
     expect(told('grossMoic', neverValued!)).toBe('No Locked valuation');
   });
 
+  it('shows no investment date where none is on record, and sorts it last either way', () => {
+    const [valueAlone] = openPositions();
+    const given = investmentFixture({ entryDate: '2021-06-30' });
+    const { header, rows } = fileOf([valueAlone!, given]);
+    expect(rows.map((row) => row[header.indexOf('Entry')])).toEqual([MISSING, 'Jun 30, 2021']);
+    expect(told('entryDate', valueAlone!)).toBe('No investment date on record');
+    expect(told('entryDate', given)).toBeNull();
+    const sorted = (sort: 'asc' | 'desc'): unknown[] => {
+      const api = createGrid(document.createElement('div'), {
+        columnDefs: columnsFor(false),
+        rowData: [valueAlone!, given, investmentFixture()],
+      });
+      api.applyColumnState({ state: [{ colId: 'entryDate', sort }] });
+      const { rows: file } = parseCsv(api.getDataAsCsv({ columnKeys: ['entryDate'] }) ?? '');
+      api.destroy();
+      return file.map(([date]) => date);
+    };
+    expect(sorted('asc')).toEqual(['Nov 15, 2018', 'Jun 30, 2021', MISSING]);
+    expect(sorted('desc')).toEqual(['Jun 30, 2021', 'Nov 15, 2018', MISSING]);
+  });
+
   it('says what an IRR runs to and nothing over amounts whose payments are on record', () => {
     const dated = investmentFixture();
     for (const field of ['invested', 'distributions', 'grossMoic'] as const)
@@ -125,7 +146,7 @@ describe('the file of the positions grid', () => {
       '',
       `Stated for Mar 31, 2025, with the payments since; ${undated}`,
       'Gross IRR not meaningful: the cash flows cover less than the minimum period',
-      'Payments missing from the record',
+      'Payments missing from the record; no investment date on record',
       `Stated for Mar 31, 2025; what was received is not on record; ${undated}`,
       'No Locked valuation',
     ]);

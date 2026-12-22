@@ -82,8 +82,11 @@ function doubtSize(draft: Draft): void {
   };
   const committed = amountOf('total_commitment');
   if (committed === null || committed.isZero()) return;
+  // Beside our share the balances are the whole fund's, and our part of them is what has to fit.
+  const share = draft.figures.investor_share_pct?.value ?? '1';
+  const wholes: readonly string[] = BALANCE_KEYS;
   for (const key of OF_AN_ACCOUNT) {
-    const amount = amountOf(key);
+    const amount = amountOf(key)?.times(wholes.includes(key) ? share : '1');
     if (amount?.gt(committed.times(TIMES)) !== true) continue;
     const times = said(amount.div(committed), 1);
     doubt(draft, [key], `It is ${times} times the commitment, so one of the two may not be ours.`);

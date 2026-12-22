@@ -59,12 +59,14 @@ export function readBalances(
     .toSorted((a, b) => compare(a.rank, b.rank) || Number(b.ties) - Number(a.ties));
   const [first] = able;
   if (first === undefined) {
-    readApart(sheet, strips, draft);
+    // A summary of balances alone: the whole fund's with our share of it, or our own.
+    if (readApart(sheet, strips, draft, sharesIn(strips).length > 0)) readShare(strips, draft);
+    else noteShare(strips, draft);
     return;
   }
   const { strip: best } = first;
   if (best.owner === 'whole' && hasOwn(strips)) {
-    readApart(sheet, strips, draft);
+    readApart(sheet, strips, draft, false);
     leaveWhole(best.roll, draft);
     noteShare(strips, draft);
     checkShare(best.roll.closing, strips, draft);
@@ -80,7 +82,8 @@ export function readBalances(
   const roll = pooled(best, equals);
   answer(roll, draft);
   readParts(best.facts, roll, draft);
-  if (roll.opening === null || roll.closing === null) readApart(sheet, strips, draft);
+  if (roll.opening === null || roll.closing === null)
+    readApart(sheet, strips, draft, best.owner === 'whole');
   // Without the balance they start from, only their own words say what time the lines are of.
   if (roll.opening === null && ![...roll.adds.keys()].some(saysTime))
     doubt(draft, MOVEMENTS, NO_TIME);
@@ -275,15 +278,23 @@ function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
     );
 }
 
-/** Balances that stand apart from the lines of the period, as a summary has them. */
-function readApart({ facts }: Sheet, strips: readonly Strip[], draft: Draft): void {
+/**
+ * Balances that stand apart from the lines of the period, as a summary has them. The whole fund's
+ * are asked for only where our share of it is answered with them. Whether one of them is.
+ */
+function readApart(
+  { facts }: Sheet,
+  strips: readonly Strip[],
+  draft: Draft,
+  wholes: boolean,
+): boolean {
   const owned = strips.some(({ owner }) => owner === 'ours');
   const all = strips.filter(({ owner }) => owner !== 'other');
   const accounts = [
     ...new Set(all.flatMap(({ account, total }) => (total ? [] : (account ?? [])))),
   ];
-  // The whole fund's and our share of it, and never the whole fund's beside a balance of our own.
-  const shared = sharesIn(strips).length > 0 && !hasOwn(strips);
+  const shared = wholes && !hasOwn(strips);
+  let ofWhole = false;
   const before = facts.filter(({ moment, prior }) => moment === 'opening' && prior === 'period');
   for (const [key, moment] of [
     ['beginning_capital_balance', 'opening'],
@@ -309,9 +320,13 @@ function readApart({ facts }: Sheet, strips: readonly Strip[], draft: Draft): vo
       candidates.push(...before.filter(isIt).map((fact) => ({ fact, rank: 1 })));
     if (candidates.length === 0) continue;
     const mine = candidates.filter(({ rank }) => shared || rank !== 2);
+    const answer = choose(mine);
     if (accounts.length > 1) draft.figures[key] = gap(severalAccounts(accounts));
-    else draft.figures[key] = mine.length === 0 ? gap(WHOLE_ONLY) : (choose(mine)?.figure ?? gap());
+    else if (mine.length === 0) draft.figures[key] = gap(OF_THE_WHOLE, candidates[0]?.fact.found);
+    else draft.figures[key] = answer?.figure ?? gap();
+    ofWhole ||= mine.some(({ fact, rank }) => rank === 2 && fact === answer?.fact);
   }
+  return ofWhole;
 }
 
 // What speaks against them.

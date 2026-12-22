@@ -282,6 +282,19 @@ export function refusalOf(error: unknown, shown: readonly Pick<BookField, 'key'>
   return { fields, reason, rest: issues.length === 0 ? [describeActionError(error)] : rest };
 }
 
+/** Said on the page when its form was closed by the time it failed: `enteredWords` of a failure. */
+export function notEnteredWords(
+  title: string,
+  error: unknown,
+  { fields, reason, rest }: Refusal,
+): string {
+  const why = [...Object.values(fields), reason ?? '', ...rest].join(' ').trim();
+  // Only a refusal says that nothing was saved.
+  return error instanceof ApiError
+    ? `${title}: nothing was saved. ${why}`
+    : `${sentence(title)} ${why}`;
+}
+
 /* ---- What became of it ---- */
 
 /** As many changes as one line can say; the record itself shows the rest. */

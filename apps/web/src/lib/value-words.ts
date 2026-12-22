@@ -42,6 +42,19 @@ export const RECEIVED_NOT_ON_RECORD = 'What was received is not on record';
 /** What a position of a set lacks, where a source says what was paid in and no more. */
 export const NOTHING_SAID_RECEIVED = 'no figure for what was received';
 
+/** In place of the day a position was bought, where nobody gave it and no payment shows it. */
+export const NO_INVESTMENT_DATE = 'No investment date on record';
+
+/**
+ * The day a position was bought; null where the record has only the first day it knows of the
+ * position, which is no day we bought anything on (docs/08 rule 18.8).
+ */
+export const entryDay = ({
+  entryDate,
+  entryDateKnown,
+}: Pick<InvestmentSummary, 'entryDate' | 'entryDateKnown'>): string | null =>
+  entryDateKnown ? entryDate : null;
+
 /** Money as a page shows it, or null when it would show as nothing. */
 const shown = (value: string): string | null => {
   const text = formatMoneyM(value);
@@ -157,8 +170,8 @@ export function openReasons(
 
 /**
  * The same words on one line, for a row of a file, where no cell can say anything under the
- * pointer: what its amounts rest on and why a figure is open, each once. Empty where every payment
- * and the value are on record.
+ * pointer: what its amounts rest on and why a figure or the investment date is open, each once.
+ * Empty where all of it is on record.
  */
 export function rowNotes(p: InvestmentSummary): string {
   const why = openReasons(p);
@@ -172,6 +185,7 @@ export function rowNotes(p: InvestmentSummary): string {
     why.nav,
     why.grossMoic,
     ...irr,
+    entryDay(p) === null ? NO_INVESTMENT_DATE : null,
   ].flatMap((note) => note ?? []);
   return [...new Set(notes)].map((note, i) => (i === 0 ? note : lowerFirst(note))).join('; ');
 }

@@ -22,6 +22,7 @@ import {
   valueCreationBridge,
   valueCreationRollup,
   valueOnDate,
+  yearOf,
 } from '@pb/calc';
 import type { Decimal, PositionOnDateInput, StatedTotals, ValueCreationBridge } from '@pb/calc';
 import { matchesValueCreationFilters } from '@pb/contracts';
@@ -209,6 +210,7 @@ export function computePosition(
   bands: EntryBands,
 ): ValueCreationPosition {
   const { row, summary } = inputs;
+  const bought = summary.entryDateKnown ? summary.entryDate : null;
   const { entry, current, forwardDated } = entryAndCurrent(inputs.operating, asOf, row.exitDate);
   const measures =
     entry === null || current === null
@@ -239,8 +241,8 @@ export function computePosition(
     sponsorName: row.sponsorName,
     sector: row.sector,
     dealType: row.dealType,
-    entryDate: row.entryDate,
-    entryYear: Number(row.entryDate.slice(0, 4)),
+    entryDate: bought,
+    entryYear: bought === null ? null : yearOf(bought),
     exitDate: row.exitDate,
     isActive: row.isActive,
     status: row.isActive ? 'active' : 'realized',
@@ -505,7 +507,7 @@ function csvCells(
     sector: p.sector,
     dealType: p.dealType,
     entryDate: p.entryDate,
-    entryYear: String(p.entryYear),
+    entryYear: p.entryYear === null ? null : String(p.entryYear),
     exitDate: p.exitDate,
     status: p.status,
     entryPeriodEnd: p.entry?.periodEnd ?? null,

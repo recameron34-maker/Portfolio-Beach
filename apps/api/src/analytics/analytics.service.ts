@@ -14,6 +14,7 @@ import {
   lockedNear,
   positionOnDate,
   valueChange,
+  yearOf,
 } from '@pb/calc';
 import type { Decimal, MissingPayments, PeriodRow, StatedTotals } from '@pb/calc';
 import type {
@@ -52,7 +53,7 @@ import {
   str,
   typedFlows,
 } from '../portfolio/metrics.js';
-import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
+import type { FlowRow, OperatingRow, OperatingView, ValuationRow } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
 import { fmtDate } from '../common/dates.js';
 import { fmtMoneyM, plural } from '../common/format.js';
@@ -202,13 +203,21 @@ function exposures(
     }));
 }
 
+/** The bucket of the positions whose value in a cut nobody recorded. */
+const NOT_RECORDED = { key: 'unknown', label: 'Not recorded' } as const;
+
 /** The bucket of a taxonomy code with its label; a code nobody recorded is its own bucket. */
 const taxonomyBucket =
   (labels: ReadonlyMap<string, string>) =>
   (code: string | null): { key: string; label: string } =>
-    code === null
-      ? { key: 'unknown', label: 'Not recorded' }
-      : { key: code, label: labels.get(code) ?? code };
+    code === null ? NOT_RECORDED : { key: code, label: labels.get(code) ?? code };
+
+/** The bucket of the year a position was bought in. */
+function entryYearBucket({ summary }: Position): { key: string; label: string } {
+  if (!summary.entryDateKnown) return NOT_RECORDED;
+  const year = String(yearOf(summary.entryDate));
+  return { key: year, label: year };
+}
 
 /**
  * The cut of the active positions by a company's sector or geography: the Exposure tab's buckets,
@@ -436,12 +445,13 @@ const LATE: Record<
 const asPeriods = <Row extends { status: string }>(rows: readonly Row[]): Row[] =>
   rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
 
-/**
- * The quarters a company has given figures for. One approved with its commentary alone has not
- * come yet, and does not stand in front of the last one that has.
- */
+/** The quarters a company has given figures for: one approved with its commentary alone has not come. */
 const withFigures = (rows: readonly OperatingRow[]): OperatingRow[] =>
   rows.filter((r) => [r.revenueLtm, r.ebitdaLtm, r.ev, r.netDebt].some((v) => v !== null));
+
+/** The quarters that give every one of these figures. */
+const giving = <Row extends object>(rows: readonly Row[], ...figures: (keyof Row)[]): Row[] =>
+  rows.filter((row) => figures.every((figure) => row[figure] !== null));
 
 /** The newest approved quarter with figures by a day, of the company or of the loan. */
 const newestFigures = (
@@ -495,6 +505,8 @@ function lateFlag(
  * Monitoring flags for one active position (docs/04 M9): what a person should look at. Every
  * threshold comes from config. A figure that is not calculable raises no flag of its own, and
  * neither does a quarter nobody gave us: the pages that show the figure say why it is missing.
+ * Each limit is judged by the newest quarter that gives its figures, and the sentence names that
+ * quarter: a newer one that leaves a figure out does not clear what the last one said of it.
  */
 export function evaluateFlags(
   input: WatchInputs,
@@ -518,7 +530,10 @@ export function evaluateFlags(
   flags.push(...lateFlag('valuation', locked?.periodEnd ?? null, input, asOf, t));
   flags.push(...cashFlags(input, asOf));
 
-  const operating = operatingView(withFigures(input.operating), asOf, t.priorYearToleranceDays);
+  const newestGiving = (...figures: (keyof OperatingRow)[]): OperatingView | null =>
+    operatingView(giving(input.operating, ...figures), asOf, t.priorYearToleranceDays);
+  const operating = newestGiving('ebitdaLtm');
+  const indebted = newestGiving('ebitdaLtm', 'netDebt');
   if (operating !== null) {
     if (operating.ebitdaLtm !== null && D(operating.ebitdaLtm).lte(0)) {
       flags.push({
@@ -529,8 +544,8 @@ export function evaluateFlags(
         threshold: '0',
       });
     }
-    if (operating.netDebtToEbitda !== null) {
-      const leverage = D(operating.netDebtToEbitda);
+    if (indebted !== null && indebted.netDebtToEbitda !== null) {
+      const leverage = D(indebted.netDebtToEbitda);
       if (leverage.gt(t.netDebtToEbitdaMax)) {
         // Two decimals unless the figure rounds onto the limit, when the message would read as equal.
         const limit = t.netDebtToEbitdaMax.toFixed(2);
@@ -538,8 +553,8 @@ export function evaluateFlags(
         flags.push({
           code: 'leverage_above_max',
           severity: 'bad',
-          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(operating.periodEnd)} is above the ${limit}x limit`,
-          value: operating.netDebtToEbitda,
+          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(indebted.periodEnd)} is above the ${limit}x limit`,
+          value: indebted.netDebtToEbitda,
           threshold: str(t.netDebtToEbitdaMax),
         });
       }
@@ -551,7 +566,7 @@ export function evaluateFlags(
         flags.push({
           code: 'ebitda_decline',
           severity: 'watch',
-          message: `EBITDA LTM fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
+          message: `EBITDA LTM for ${fmtDate(operating.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
           value: operating.ebitdaYoy,
           threshold: str(limit),
         });
@@ -586,34 +601,34 @@ export function evaluateFlags(
   }
 
   if (input.credit !== null) {
-    const latest = latestPeriod(asPeriods(input.credit.rows), asOf);
-    if (latest !== null) {
-      if (latest.covenantStatus === 'covenant_status.breach') {
-        flags.push({
-          code: 'covenant_breach',
-          severity: 'bad',
-          message: `Covenant status is ${labelOf(latest.covenantStatus)} for ${fmtDate(latest.periodEnd)}`,
-          value: null,
-          threshold: null,
-        });
-      } else if (latest.covenantStatus === 'covenant_status.waiver') {
-        flags.push({
-          code: 'covenant_waiver',
-          severity: 'watch',
-          message: `Covenant status is ${labelOf(latest.covenantStatus)} for ${fmtDate(latest.periodEnd)}`,
-          value: null,
-          threshold: null,
-        });
-      }
-      if (latest.paymentStatus !== null && latest.paymentStatus !== 'payment_status.current') {
-        flags.push({
-          code: 'payment_not_current',
-          severity: 'bad',
-          message: `Payment status is ${labelOf(latest.paymentStatus)} for ${fmtDate(latest.periodEnd)}`,
-          value: null,
-          threshold: null,
-        });
-      }
+    const quarters = asPeriods(input.credit.rows);
+    const covenants = latestPeriod(giving(quarters, 'covenantStatus'), asOf);
+    if (covenants?.covenantStatus === 'covenant_status.breach') {
+      flags.push({
+        code: 'covenant_breach',
+        severity: 'bad',
+        message: `Covenant status is ${labelOf(covenants.covenantStatus)} for ${fmtDate(covenants.periodEnd)}`,
+        value: null,
+        threshold: null,
+      });
+    } else if (covenants?.covenantStatus === 'covenant_status.waiver') {
+      flags.push({
+        code: 'covenant_waiver',
+        severity: 'watch',
+        message: `Covenant status is ${labelOf(covenants.covenantStatus)} for ${fmtDate(covenants.periodEnd)}`,
+        value: null,
+        threshold: null,
+      });
+    }
+    const payments = latestPeriod(giving(quarters, 'paymentStatus'), asOf);
+    if (payments !== null && payments.paymentStatus !== 'payment_status.current') {
+      flags.push({
+        code: 'payment_not_current',
+        severity: 'bad',
+        message: `Payment status is ${labelOf(payments.paymentStatus!)} for ${fmtDate(payments.periodEnd)}`,
+        value: null,
+        threshold: null,
+      });
     }
     const maturity = input.credit.maturityDate;
     if (maturity !== null) {
@@ -815,10 +830,7 @@ export class AnalyticsService {
             key: p.row.sponsorId,
             label: p.row.sponsorName,
           })),
-          vintage: exposures(active, activeNav, (p) => {
-            const year = p.row.entryDate.slice(0, 4);
-            return { key: year, label: year };
-          }),
+          vintage: exposures(active, activeNav, entryYearBucket),
           vehicleByDealType: vehicleByDealType(active, activeNav, dealTypes, dealTypeOf),
         },
         // Every position, not only those held today: a position exited since still held its

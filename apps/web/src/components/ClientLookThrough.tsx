@@ -39,7 +39,7 @@ function openShare(v: ClientSummary['vehicles'][number]): string | null {
 }
 
 /** Which totals of a client are open, to begin the sentence that says why; all four are "Totals". */
-function openTotals(t: ClientSummary['totals']): string {
+function whichTotals(t: ClientSummary['totals']): string {
   const open = [
     { what: 'invested share', value: t.invested },
     { what: 'distributions share', value: t.distributions },
@@ -60,7 +60,7 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
     return reason === null ? [] : [`${v.vehicleName}: ${reason}`];
   });
   // Said once, under the strip; each total it leaves out points to it.
-  const why = open.length === 0 ? undefined : `${openTotals(t)} not calculable. ${open.join(' ')}`;
+  const why = open.length === 0 ? undefined : `${whichTotals(t)} not calculable. ${open.join(' ')}`;
   const reasonFor = (value: string | null): string | undefined =>
     value === null && why !== undefined ? reasonId : undefined;
   const bases = client.reportingBases.map((b) => labelOf(b)).join(', ');
