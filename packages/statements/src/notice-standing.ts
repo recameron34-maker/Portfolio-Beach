@@ -1,8 +1,8 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose, figureOf } from './answers.js';
-import type { Answer } from './answers.js';
-import { meets } from './balances.js';
+import type { Answer, Candidate } from './answers.js';
+import { meets, whole } from './balances.js';
 import { holdUnfunded } from './commitment.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
@@ -10,8 +10,18 @@ import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import type { ReadFigure } from './reading.js';
 import { shownFor } from './say.js';
-import { OF_THE_WHOLE, WHOLE, isCurrent, isToDate, of, ranked, sizeOf } from './stated.js';
+import {
+  OF_THE_WHOLE,
+  WHOLE,
+  bestRank,
+  isCurrent,
+  isToDate,
+  of,
+  ranked,
+  sizeOf,
+} from './stated.js';
 import type { Half, Stated } from './stated.js';
+import type { Concept } from './vocabulary.js';
 
 /*
  * Where the commitment stands. A notice gives what was called and what is left before this notice,
@@ -26,11 +36,19 @@ interface Stages {
   bare: Answer | null;
 }
 
+/** What may be called again: of this notice, as an answer and as a sum, and of all payments so far. */
+interface Again {
+  figure: ReadFigure;
+  /** Null when the paper prints no size for it. */
+  value: DecimalValue | null;
+  facts: Fact[];
+  soFar: Fact | null;
+}
+
 interface Known {
   payment: boolean;
   amount: Fact | null;
   commitment: Fact | null;
-  again: Fact | null;
   /** What this notice takes off the commitment that is left, or adds to it. */
   moved: { value: DecimalValue; facts: Fact[]; words: string } | null;
 }
@@ -44,21 +62,13 @@ export function readStanding(
   payment: boolean,
 ): void {
   const open = stagesOf(stated.filter(of('unfunded')), stated);
-  const sums = stagesOf(
-    stated.filter(
-      (one) =>
-        of(payment ? 'distributions' : 'contributions', 'amount')(one) &&
-        (isToDate(one) || one.stage !== null),
-    ),
-    stated,
-  );
-  const commitment = choose(ranked(stated.filter(of('commitment')), stated));
-  const again = choose(
-    ranked(
-      stated.filter((one) => of('recallable')(one) && (!payment || !isToDate(one))),
+  const sumsOf = (...concepts: readonly Concept[]): Stages =>
+    stagesOf(
+      stated.filter((one) => of(...concepts)(one) && (isToDate(one) || one.stage !== null)),
       stated,
-    ),
-  );
+    );
+  const sums = sumsOf(payment ? 'distributions' : 'contributions', 'amount');
+  const commitment = choose(ranked(stated.filter(of('commitment')), stated));
   const isWhole = ({ fact }: Answer): boolean =>
     stated.find((one) => one.fact === fact)?.owner === 'whole';
   const { figures } = draft;
@@ -66,17 +76,11 @@ export function readStanding(
     figures.total_commitment = isWhole(commitment)
       ? gap(OF_THE_WHOLE, commitment.fact.found)
       : commitment.figure;
-  if (again !== null && !isWhole(again)) figures.recallable = again.figure;
-  else if (payment) figures.recallable = givenBack(stated);
   const own = commitment !== null && !isWhole(commitment) ? commitment.fact : null;
-  const back = again === null || isWhole(again) ? null : again.fact;
-  const known: Known = {
-    payment,
-    amount,
-    commitment: own,
-    again: back,
-    moved: movedBy(stated, { amount, again: back, against }, payment),
-  };
+  const again = againIn(stated, payment);
+  figures.recallable = again.figure;
+  const moved = movedBy(stated, { amount, again, against }, payment);
+  const known: Known = { payment, amount, commitment: own, moved };
   const paid = payment ? null : sums;
   const proven = provesOpen(open, paid, known);
   figures.remaining_commitment = standing(open, proven, known);
@@ -86,14 +90,19 @@ export function readStanding(
     known,
   );
   checkMoves(open, sums, known, draft);
-  const contributed = (paid?.after ?? paid?.bare)?.fact;
+  // A payment leaves what was paid in alone, so there it is of no moment.
+  const given = payment ? sumsOf('contributions') : sums;
+  const contributed = (given.after ?? given.bare ?? (payment ? given.before : null))?.fact;
   const unfunded = (open.after ?? open.bare)?.fact;
   if (own === null || contributed === undefined || unfunded === undefined) return;
   // Before this call and after it are not to be mixed: the two have to be of one moment.
-  if ((paid?.after === null) !== (open.after === null) && !proven) return;
+  if (!payment && (given.after === null) !== (open.after === null) && !proven) return;
   const beside = [
-    { fact: back, words: 'that may be called again' },
-    { fact: totalOf(stated, 'outside_commitment'), words: 'called outside it' },
+    {
+      value: again.soFar === null ? again.value : sizeOf(again.soFar),
+      words: 'that may be called again',
+    },
+    { value: sizeOf(totalOf(stated, 'outside_commitment')), words: 'called outside it' },
   ];
   const facts = { commitment: own, contributed, unfunded };
   if (holdUnfunded(facts, beside, draft) === false && open.before === null)
@@ -102,6 +111,55 @@ export function readStanding(
       ['remaining_commitment'],
       'The commitment less what was called is another figure.',
     );
+}
+
+/** Of several of one kind the best that are not the whole fund's. */
+const notWhole = (able: readonly Stated[], all: readonly Stated[]): Candidate[] =>
+  ranked(able, all).filter(({ rank }) => rank < WHOLE);
+
+/**
+ * What may be called again. A call may give it for the account; a payment gives its own part, in
+ * a line of its own, by marking the lines it is in, or by its effect on the commitment. What a
+ * payment's paper gives of all payments so far is not that part.
+ */
+function againIn(stated: readonly Stated[], payment: boolean): Again {
+  const named = stated.filter(of('recallable'));
+  const own = choose(notWhole(payment ? named.filter(isCurrent) : named, stated));
+  const soFar = payment
+    ? (choose(
+        notWhole(
+          named.filter((one) => !isCurrent(one)),
+          stated,
+        ),
+      )?.fact ?? null)
+    : null;
+  const answer = (figure: ReadFigure, facts: Fact[]): Again => {
+    const sizes = facts.map(sizeOf);
+    const value = sizes.reduce<DecimalValue | null>(
+      (sum, size) => (sum === null || size === null ? null : sum.plus(size)),
+      facts.length === 0 ? null : ZERO,
+    );
+    return { figure, value, facts, soFar };
+  };
+  if (own !== null) return answer(own.figure, [own.fact]);
+  if (!payment) return answer(gap(), []);
+  const marked = notWhole(
+    stated.filter((one) => isCurrent(one) && one.fact.label.recall === 'with'),
+    stated,
+  );
+  const lines = marked.filter(({ rank }) => rank === bestRank(marked)).map(({ fact }) => fact);
+  if (lines.length > 0)
+    return answer(
+      whole(lines, (fact) => sizeOf(fact) ?? undefined, 'part that may be called again'),
+      lines,
+    );
+  const effect = totalOf(stated, 'impact');
+  if (effect !== null && sizeOf(effect)?.isZero() === false)
+    return answer(figureOf({ fact: effect, adds: sizeOf(effect) ?? undefined }, 'money'), []);
+  if (soFar === null) return answer(gap(), []);
+  const why =
+    'The paper gives what may be called again of all payments so far, and not of this one.';
+  return answer(gap(why, soFar.found), []);
 }
 
 function stagesOf(able: readonly Stated[], all: readonly Stated[]): Stages {
@@ -113,20 +171,6 @@ function stagesOf(able: readonly Stated[], all: readonly Stated[]): Stages {
       ).filter(({ rank }) => rank < WHOLE),
     );
   return { before: at('before'), after: at('after'), bare: at(null) };
-}
-
-/** What a payment adds to the commitment that is left is the part of it that may be called again. */
-function givenBack(stated: readonly Stated[]): ReadFigure {
-  const effect = totalOf(stated, 'impact');
-  if (effect !== null && sizeOf(effect)?.isZero() === false)
-    return figureOf({ fact: effect, adds: sizeOf(effect) ?? undefined }, 'money');
-  const toDate = stated.find((one) => of('recallable')(one) && isToDate(one));
-  return toDate === undefined
-    ? gap()
-    : gap(
-        'The paper gives what may be called again of all payments so far, and not of this one.',
-        toDate.fact.found,
-      );
 }
 
 /** An effect is given for each part and for all of them, and only the total is the whole of it. */
@@ -147,7 +191,7 @@ function totalOf(
  */
 function movedBy(
   stated: readonly Stated[],
-  { amount, again, against }: { amount: Fact | null; again: Fact | null; against: Half | null },
+  { amount, again, against }: { amount: Fact | null; again: Again; against: Half | null },
   payment: boolean,
 ): Known['moved'] {
   const impact =
@@ -155,11 +199,11 @@ function movedBy(
   const effect = sizeOf(impact);
   if (impact !== null && effect !== null)
     return { value: effect, facts: [impact], words: payment ? 'given back' : 'taken off it' };
-  const back = sizeOf(again) ?? ZERO;
-  if (again !== null && sizeOf(again) === null) return null;
+  if (again.facts.length > 0 && again.value === null) return null;
+  const back = again.value ?? ZERO;
   if (payment) {
     const taken = against?.value ?? ZERO;
-    const facts = [...(again === null ? [] : [again]), ...(against?.facts ?? [])];
+    const facts = [...again.facts, ...(against?.facts ?? [])];
     const words = taken.isZero() ? 'that may be called again' : 'called, less what comes back';
     return {
       value: back.minus(taken),

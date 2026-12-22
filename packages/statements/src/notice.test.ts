@@ -328,6 +328,97 @@ describe('a distribution', () => {
     });
   });
 
+  it('reads our share of each part, named with what it is about, past a number that is no figure', async () => {
+    expect(await told(NOTICES.namedDistribution())).toEqual({
+      kind: 'distribution in USD: Distribution Notice',
+      names: [
+        'fund = Trial Harbor Capital Partners II, L.P., p1 "Trial Harbor Capital Partners II, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Limited Partner Sample Beach Co-Invest I, L.P."',
+        'company = Sample Tide Energy, p1 "Return of capital: sale of Sample Tide Energy"',
+      ],
+      figures: [
+        'notice_date = 2026-06-22 DATE, p1 "Notice date 22 June 2026"',
+        'due_date = 2026-06-30 DATE, p1 "Payment date 30 June 2026"',
+        'amount = 1050000 USD, p1 "Net distribution 26,250,000 1,050,000"',
+        'return_of_capital = 720000 USD, p1 "Return of capital: sale of Sample Tide Energy 18,000,000 720,000"',
+        'realized_gain = 380000 USD, p1 "Long-term capital gain: sale of Sample Tide Energy 9,500,000 380,000"',
+        'income = 20000 USD, p1 "Interest income 500,000 20,000"',
+        'withheld = 10000 USD, p1 "Less: withholding tax (250,000) (10,000)"',
+        'carried_interest = 60000 USD, p1 "Less: carried interest to the General Partner (1,500,000) (60,000)"',
+        'total_commitment = 20000000 USD, p1 "Commitment 20,000,000"',
+        'cumulative_distributed = 3050000 USD, p1 "Distributed to date 3,050,000"',
+        'remaining_commitment = 6720000 USD, p1 "Unfunded commitment 6,720,000"',
+        'recallable = 720000 USD, p1 "Return of capital: sale of Sample Tide Energy 18,000,000 720,000"',
+      ],
+      missing: 'other',
+      checks: [
+        'yes Parts of the payment: 720,000 of capital returned + 380,000 of gain + 20,000 of income - 10,000 of tax withheld - 60,000 of carried interest = 1,050,000, as the amount says.',
+        'yes Commitment less contributions: 20,000,000 committed - 14,000,000 paid in + 720,000 that may be called again = 6,720,000, as the unfunded commitment says.',
+        'yes Due date after notice date: The money is due 8 days after the date of the notice.',
+      ],
+      notes: [],
+    });
+  });
+
+  it('tells its own recallable part from what all payments so far may give back', async () => {
+    const standing = (p: Page): void => {
+      p.row('Commitment status after this distribution');
+      p.row('Commitment', '20,000,000');
+      p.row('Contributed to date', '14,000,000');
+      p.row('Recallable distributions added back', '920,000');
+      p.row('Unfunded commitment', '6,920,000');
+    };
+    const paid = page((p) => {
+      p.text('Distribution Notice');
+      p.row('Return of capital (recallable)', '500,000');
+      p.row('Return of capital (non-recallable)', '220,000');
+      p.row('Total distribution', '$720,000');
+      p.skip(10);
+      standing(p);
+    });
+    const plain = page((p) => {
+      p.text('Distribution Notice');
+      p.row('Return of capital', '720,000');
+      p.row('Total distribution', '$720,000');
+      p.skip(10);
+      standing(p);
+    });
+    const [marked, unmarked] = [await told([paid]), await told([plain])];
+    const again = ({ figures }: Told): string[] =>
+      figures.filter((one) => /^(?:recallable|return|remaining)/.test(one));
+    expect(again(marked)).toEqual([
+      'return_of_capital: none. The paper gives the amount of capital returned in parts and no total: Return of capital (recallable) 500,000 and Return of capital (non-recallable) 220,000, together 720,000.',
+      'remaining_commitment = 6920000 USD, p1 "Unfunded commitment 6,920,000"',
+      'recallable = 500000 USD, p1 "Return of capital (recallable) 500,000"',
+    ]);
+    expect(again(unmarked)).toEqual([
+      'return_of_capital = 720000 USD, p1 "Return of capital 720,000"',
+      'remaining_commitment = 6920000 USD, p1 "Unfunded commitment 6,920,000"',
+      'recallable: none, p1 "Recallable distributions added back 920,000". The paper gives what may be called again of all payments so far, and not of this one.',
+    ]);
+    expect(marked.checks).toContain(
+      'yes Commitment less contributions: 20,000,000 committed - 14,000,000 paid in + 920,000 that may be called again = 6,920,000, as the unfunded commitment says.',
+    );
+  });
+
+  it.each([
+    ['Realized gain on sale of Sample Tide Energy', 'company = Sample Tide Energy'],
+    ['Return of capital - Sample Tide Energy', 'company ?= Sample Tide Energy'],
+    ['Return of capital - Cash', null],
+    ['Withholding tax: State of Example', null],
+  ])('knows the company from "%s"', async (words, expected) => {
+    const { names } = await told([
+      page((p) => {
+        p.text('Distribution Notice');
+        p.row('Interest income', '50,000');
+        p.row(words, '500,000');
+        p.row('Total distribution', '550,000');
+      }),
+    ]);
+    const company = names.find((name) => name.startsWith('company')) ?? null;
+    expect(company?.split(',')[0] ?? null).toBe(expected);
+  });
+
   it('says that a letter gives what may be called again of all payments and not of this one', async () => {
     const letter = page((p) => {
       p.text('Example Growth Partners III, L.P.');

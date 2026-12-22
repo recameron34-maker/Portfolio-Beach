@@ -248,6 +248,22 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('knows a heading that stands beside the figure above it and over those below', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([left(72), left(200)], ['Commitment percentage', '4.00%']);
+        p.row('Component', 'Total Fund', 'Your share');
+        p.row('Contributions', '18,000,000', '720,000');
+        p.row('Distributions', '9,500,000', '380,000');
+      },
+      { stops: [left(72), right(410), right(500)] },
+    );
+    expect(read.slice(1)).toEqual([
+      'contributions: 18000000 [fund] | 720000 [ours]',
+      'distributions: 9500000 [fund] | 380000 [ours]',
+    ]);
+  });
+
   it('lays our account and the whole fund over their periods', async () => {
     const read = await rows(
       (p) => {

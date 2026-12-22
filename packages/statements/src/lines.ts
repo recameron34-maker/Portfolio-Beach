@@ -115,6 +115,11 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
   let lead: ReturnType<typeof loneLead> = null;
   for (const cell of cells) {
     const own = amountOf(cell.text, manner.mark);
+    if (own !== null && tellsApart(pieces[pieces.length - 1], cell.text, label)) {
+      pieces.push({ ...cell, amount: null });
+      lead = null;
+      continue;
+    }
     if (own !== null && !isWholeDate(cell.text, manner)) {
       pieces.push({ ...cell, amount: withLead(own, lead) });
       lead = null;
@@ -179,6 +184,14 @@ const FOOTNOTE = /^[([]\d{1,2}[)\]]$/;
 const COUNTED = /\b(?:call|drawdown|distribution|notice|closing|instal{1,2}ment|no\.?|number)$/i;
 const isNumberOf = (label: string, figure: string): boolean =>
   /^\d{1,3}$/.test(figure) && COUNTED.test(label);
+
+/** "Distribution number | 4", "Investor ID | 10023": the label itself says that it is no amount. */
+const NUMBERED = /(?:\b(?:number|no\.?|id)|#):?$/i;
+function tellsApart(before: Bare | undefined, figure: string, label: LabelReader): boolean {
+  if (before?.amount !== null || !/^\d+$/.test(figure)) return false;
+  if (!NUMBERED.test(before.text)) return false;
+  return figure.length <= 3 || label(before.text).name === null;
+}
 
 /**
  * A cell of words, with the figures that end it taken off: "Net asset value: $1,234". A plain whole

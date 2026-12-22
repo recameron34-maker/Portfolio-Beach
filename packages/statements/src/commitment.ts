@@ -182,7 +182,8 @@ function checkUnfunded(
     .find((fact) => fact.name.concept === 'recallable' && isPlain(fact) && fact.value !== null);
   const key = lines.find(({ concept }) => concept === 'unfunded')?.key;
   if (commitment === undefined || contributed === undefined || unfunded === undefined) return;
-  const beside = [{ fact: again, words: 'that may be called again' }];
+  const value = again === undefined ? null : (wholeUnits(again)?.abs() ?? null);
+  const beside = [{ value, words: 'that may be called again' }];
   const agrees = holdUnfunded({ commitment, contributed, unfunded }, beside, draft);
   if (agrees === false && key !== undefined)
     doubt(draft, [key], 'The commitment less the contributions is another figure.');
@@ -190,7 +191,7 @@ function checkUnfunded(
 
 /** What can stand between what is committed less what was paid in, and what can still be called. */
 export interface Beside {
-  fact: Fact | null | undefined;
+  value: DecimalValue | null;
   /** "that may be called again". */
   words: string;
 }
@@ -210,10 +211,9 @@ export function holdUnfunded(
   if (!all || !paid || !open) return null;
   const { show, unit } = shownFor(facts);
   const left = all.minus(paid.abs());
-  const parts = beside.flatMap(({ fact, words }) => {
-    const value = fact ? wholeUnits(fact)?.abs() : null;
-    return value && !value.isZero() ? [{ value, words }] : [];
-  });
+  const parts = beside.flatMap(({ value, words }) =>
+    value === null || value.isZero() ? [] : [{ value, words }],
+  );
   const sumOf = (some: typeof parts): DecimalValue =>
     some.reduce((sum, { value }) => sum.plus(value), left);
   // The plainest sum that comes out: without them, with one of them, or with all.

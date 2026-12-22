@@ -197,10 +197,31 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
         close();
         open = { first: index, last: index, columns: grow([], figures) ?? figures };
       }
-    } else if (open !== null && isHeadingLine(line, regionOf(open.columns), label)) close();
+    } else if (
+      open !== null &&
+      (isHeadingLine(line, regionOf(open.columns), label) ||
+        opensColumns(stream, index, open.columns, label))
+    )
+      close();
   });
   close();
   return tables;
+}
+
+/** Whether a line of words is the heading of columns that begin below it, beside those of the table so far. */
+function opensColumns(
+  stream: readonly ReadLine[],
+  index: number,
+  columns: readonly Place[],
+  label: LabelReader,
+): boolean {
+  const below = stream.slice(index + 1, index + 1 + HEADING_LINES);
+  const next = below.find((line) => line.figures || line.prose);
+  if (next === undefined || next.prose) return false;
+  const fresh = next.pieces.filter(
+    (piece) => piece.amount !== null && columns.every((column) => overlap(column, piece) <= 0),
+  );
+  return fresh.length > 0 && isHeadingLine(at(stream, index), regionOf(fresh), label);
 }
 
 /** The columns with a line's figures taken in, or null when the line does not stand in them. */
@@ -441,6 +462,7 @@ function rowsOf(
       continue;
     }
     const groups = groupsOf(line, label);
+    const recall = recallOn(line, heads);
     for (const { words: all, figures } of groups) {
       // In a list the day of an investment stands in a column of its own, and dates no figure.
       const undated = across ? all.filter((piece) => !isDate(piece)) : all;
@@ -462,7 +484,7 @@ function rowsOf(
         section = { ...section, name: null, indented: false };
       }
       rows.push({
-        label: named.label,
+        label: recall === null ? named.label : { ...named.label, recall },
         who: across ? whoOf(words, heads) : null,
         parts: named.parts,
         figures: figures.map((piece) => figureOf(piece, stretch.columns, headings)),
@@ -530,6 +552,15 @@ function groupsOf(line: ReadLine, label: LabelReader): { words: Piece[]; figures
     }
   }
   return groups;
+}
+
+/** "Yes" or "No" under the heading "Recallable" says it of the line it stands on. */
+function recallOn({ pieces }: ReadLine, heads: readonly Piece[]): Label['recall'] {
+  const over = heads.find(({ text }) => /^(?:recallable|subject to recall)\??$/i.test(text));
+  if (over === undefined) return null;
+  const answer = pieces.find((piece) => piece.amount === null && overlap(piece, over) > 0);
+  if (/^y(?:es)?$/i.test(answer?.text ?? '')) return 'with';
+  return /^no?$/i.test(answer?.text ?? '') ? 'without' : null;
 }
 
 /** Words between two figures of one row. A number behind "Account number" is not of the row before it. */

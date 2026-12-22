@@ -9,6 +9,7 @@ import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
+import type { Concept } from './vocabulary.js';
 import { plainWords } from './words.js';
 
 /*
@@ -413,23 +414,61 @@ const ROWS = {
 const IN_WORDS =
   /\b(?:investments? in(?:to)?|acquisition of|sale of|exit (?:of|from)|disposition of|disposal of|recapitali[sz]ation of|refinancing of|proceeds (?:of|from)|dividend from) (?=[A-Z])/g;
 
+/** Parts of a notice that are about a company, where fees and taxes are about something else. */
+const OF_A_COMPANY: ReadonlySet<Concept> = new Set<Concept>([
+  'investments',
+  'return_of_capital',
+  'realized_gain',
+  'income',
+]);
+const DEAL =
+  /^(?:(?:the )?(?:partial |full )?(?:sale|exit|purchase|acquisition|realization|disposal|recapitalization) (?:of|from) |(?:new |follow[- ]on )?(?:investments? )?in(?:to)? )/i;
+
+/** The company a line of a notice is about, and whether the line says that it was bought or sold. */
+function companyOn(
+  text: string,
+  leads: RegExp,
+  sheet: Sheet,
+): { name: string; deal: boolean } | null {
+  const lead = leads.exec(text)?.[0];
+  const { about, name: part } = sheet.label(text);
+  const deal = about === null ? null : (DEAL.exec(about)?.[0] ?? null);
+  const words =
+    lead !== undefined
+      ? text.slice(lead.length)
+      : about !== null && part !== null && OF_A_COMPANY.has(part.concept)
+        ? about.slice(deal?.length ?? 0)
+        : null;
+  const name = words === null ? null : nameIn(words, sheet);
+  if (name === null || !/^[\p{Lu}\d]/u.test(name)) return null;
+  if (lead !== undefined || deal !== null) return { name, deal: true };
+  // "Return of capital - Cash" and "Income: Dividends" name nobody.
+  return /^\p{Lu}\S* (?:\S+ )*\p{Lu}\S*$/u.test(name) ? { name, deal: false } : null;
+}
+
 /** The one company a notice calls for or pays out from. */
 function movedBy(lines: readonly ReadLine[], { sheet, kind }: NamesInput): ReadFigure | null {
   const leads = kind === 'distribution' ? ROWS.distribution : ROWS.capital_call;
-  const inRows = lines.flatMap(({ line, pieces, prose }): NameFound[] =>
+  const all = lines.flatMap(({ line, pieces, prose }) =>
     prose
       ? []
-      : pieces.flatMap(({ text }): NameFound[] => {
-          const lead = leads.exec(text)?.[0];
-          const name = lead === undefined ? null : nameIn(text.slice(lead.length), sheet);
-          if (name === null || !/^[\p{Lu}\d]/u.test(name)) return [];
-          return [{ role: 'company', name, found: { page: line.page, quote: shortened(text) } }];
+      : pieces.flatMap(({ text }) => {
+          const found = companyOn(text, leads, sheet);
+          if (found === null) return [];
+          return [{ ...found, found: { page: line.page, quote: shortened(text) } }];
         }),
   );
+  const deals = all.filter(({ deal }) => deal);
+  const inRows = deals.length > 0 ? deals : all;
   const [row] = inRows;
   if (row !== undefined) {
     const names = [...new Set(inRows.map(({ name }) => name))];
-    if (names.length === 1) return named(row.name, row.found, null);
+    if (names.length === 1)
+      return named(
+        row.name,
+        row.found,
+        row.deal ? null : 'A line of the notice names it, and does not say that it is the company.',
+      );
     return gap(
       ended(`The paper names ${String(names.length)} companies: ${listed(names)}`),
       row.found,

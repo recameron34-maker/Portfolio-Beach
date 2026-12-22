@@ -251,6 +251,37 @@ export const NOTICES = {
     }),
   ],
 
+  /** The number of the notice alone in the column of the names, and each part said with its company. */
+  namedDistribution: (): PaperPage[] => [
+    page((p) => {
+      p.text('Distribution Notice', { size: 14, leading: 20 });
+      p.text('Trial Harbor Capital Partners II, L.P.');
+      p.stops([left(72), left(200)]);
+      p.row('Notice date', '22 June 2026');
+      p.row('Payment date', '30 June 2026');
+      p.row('Limited Partner', 'Sample Beach Co-Invest I, L.P.');
+      p.row('Distribution number', '4');
+      p.row('Currency', 'US dollars');
+      p.stops([left(76), right(400), right(480), right(540)]);
+      p.row('Component', 'Total Fund', 'Your share', 'Recallable');
+      p.row('Return of capital: sale of Sample Tide Energy', '18,000,000', '720,000', 'Yes');
+      p.row('Long-term capital gain: sale of Sample Tide Energy', '9,500,000', '380,000', 'No');
+      p.row('Interest income', '500,000', '20,000', 'No');
+      p.row('Gross distribution', '28,000,000', '1,120,000');
+      p.row('Less: carried interest to the General Partner', '(1,500,000)', '(60,000)');
+      p.row('Less: withholding tax', '(250,000)', '(10,000)');
+      p.row('Net distribution', '26,250,000', '1,050,000');
+      p.skip(8);
+      p.stops([left(76), right(540)]);
+      p.row('Commitment status after this distribution', 'Your share');
+      p.row('Commitment', '20,000,000');
+      p.row('Contributed to date', '14,000,000');
+      p.row('Recallable distributions added back', '720,000');
+      p.row('Unfunded commitment', '6,720,000');
+      p.row('Distributed to date', '3,050,000');
+    }),
+  ],
+
   /** Tax and a fee kept back between the gross amount and what is paid. */
   taxedDistribution: (): PaperPage[] => [
     page((p) => {
