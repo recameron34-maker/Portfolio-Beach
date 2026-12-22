@@ -1,0 +1,97 @@
+import { vi } from 'vitest';
+import type { Principal, Taxonomy } from '@pb/contracts';
+import { standInBook } from '../pages/book/test-api.js';
+import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
+import { taxonomyFixture } from './fixtures-pipeline.js';
+import { rolePrincipal } from './fixtures-valuations.js';
+
+/** The lists of the taxonomy fixture, and those only the forms of the book choose from. */
+export function bookTaxonomy(): Taxonomy {
+  const list = (domain: string, labels: readonly string[]): Taxonomy['domains'][number] => ({
+    domain,
+    terms: labels.map((label, at) => ({
+      code: `${domain}.${label.toLowerCase().replace(/[^a-z]+/g, '_')}`,
+      label,
+      parentCode: null,
+      active: true,
+      sortOrder: at + 1,
+    })),
+  });
+  return {
+    domains: [
+      ...taxonomyFixture().domains,
+      list('vehicle_type', ['Co-invest fund', 'CV fund', 'Primary program (fund of funds)']),
+      list('sponsor_tier', ['Core relationship', 'Active', 'Watch', 'New']),
+      list('strategy', ['Buyout', 'Growth', 'Secondaries']),
+      list('flow_type', [
+        'Contribution',
+        'Distribution',
+        'Fee',
+        'Expense',
+        'Recallable distribution',
+      ]),
+      list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
+      list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
+    ],
+  };
+}
+
+export interface BookApi extends StandInBook {
+  /** Who is signed in from now on. */
+  signIn: (roles: Principal['roles']) => void;
+  /** Answers the next request to an address in its own way, once: a refusal, a slow answer, a failure. */
+  once: (path: RegExp, answer: () => StandInAnswer | Promise<StandInAnswer>) => void;
+}
+
+/**
+ * Puts the stand-in for the book's API behind fetch, with who is signed in and the lists beside
+ * it. Any other address answers 404, or as `others` says. Restore with vi.restoreAllMocks().
+ */
+export function mockBookApi({
+  roles = ['operations'],
+  empty = false,
+  others = {},
+}: {
+  roles?: Principal['roles'];
+  empty?: boolean;
+  others?: Record<string, unknown>;
+} = {}): BookApi {
+  let signedIn = roles;
+  const book = standInBook({ empty, roles: () => signedIn });
+  const special: { path: RegExp; answer: () => StandInAnswer | Promise<StandInAnswer> }[] = [];
+  const answerTo = (method: string, url: string, body: unknown): StandInAnswer | null => {
+    const { pathname } = new URL(url, 'http://test.local');
+    if (pathname === '/api/v1/auth/me') return { status: 200, body: rolePrincipal(signedIn) };
+    if (pathname === '/api/v1/taxonomy') return { status: 200, body: bookTaxonomy() };
+    if (pathname in others) return { status: 200, body: others[pathname] };
+    return book.answer(method, url, body);
+  };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const at = special.findIndex((one) => one.path.test(url));
+    const own = at < 0 ? undefined : special.splice(at, 1)[0];
+    const sent: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    const answer = (await own?.answer()) ??
+      answerTo((init?.method ?? 'GET').toUpperCase(), url, sent) ?? {
+        status: 404,
+        body: { type: 'about:blank', title: 'Not found', status: 404, request_id: 'test' },
+      };
+    return new Response(JSON.stringify(answer.body), {
+      status: answer.status,
+      headers: {
+        'content-type': answer.status >= 400 ? 'application/problem+json' : 'application/json',
+      },
+    });
+  });
+  return {
+    ...book,
+    signIn: (next) => {
+      signedIn = next;
+    },
+    once: (path, answer) => special.push({ path, answer }),
+  };
+}
+
+/** A file as the person's own computer holds it. The stand-in reads it by its name. */
+export const fileNamed = (name: string, content = `the content of ${name}`): File =>
+  new File([content], name);

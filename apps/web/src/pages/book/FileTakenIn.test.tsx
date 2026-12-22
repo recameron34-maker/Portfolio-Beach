@@ -1,0 +1,223 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { BookFile } from '@pb/contracts';
+import { setCredential } from '../../app/session.js';
+import { mockBookApi } from '../../test/book-api.js';
+import type { BookApi } from '../../test/book-api.js';
+import { sentPosts } from '../../test/fixtures-valuations.js';
+import { renderWithQuery } from '../../test/render.js';
+import { arriveWith } from './arrival.js';
+import { FileTakenInPage } from './FileTakenIn.js';
+import { STAND_IN_FILES } from './test-api.js';
+
+const at = vi.hoisted(() => ({ id: '' }));
+vi.mock('@tanstack/react-router', async () => {
+  const { routerMock } = await import('../../test/router-mock.js');
+  return { ...routerMock(), useParams: () => ({ id: at.id }) };
+});
+
+let api: BookApi;
+
+type Roles = Parameters<BookApi['signIn']>[0];
+
+/** Operations takes a file in and leaves its rows waiting; then someone opens its page. */
+async function open(
+  name: string,
+  { as = ['operations'], first }: { as?: Roles; first?: (file: BookFile) => void } = {},
+): Promise<BookFile> {
+  api.signIn(['operations']);
+  const body = { fileName: name, contentBase64: 'AAAA' };
+  const file = api.answer('POST', '/api/v1/book/files', body)?.body as BookFile;
+  first?.(file);
+  api.signIn(as);
+  at.id = file.id;
+  renderWithQuery(<FileTakenInPage />);
+  await screen.findByTestId('rows');
+  return file;
+}
+const approveAll = (file: BookFile): void => {
+  api.answer('POST', `/api/v1/book/files/${file.id}/commands`, { command: 'approve' });
+};
+const commands = (): unknown[] =>
+  sentPosts()
+    .filter(([path]) => path.endsWith('/commands'))
+    .map(([, body]) => body);
+const buttons = (): string[] =>
+  within(screen.getByTestId('file-commands'))
+    .getAllByRole('button')
+    .map((button) => button.textContent ?? '');
+
+beforeEach(() => {
+  setCredential('ops.one');
+  api = mockBookApi();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.sessionStorage.clear();
+});
+
+describe('A file taken in', () => {
+  it('says what became of its rows, and offers what this person can do with those that wait', async () => {
+    await open(STAND_IN_FILES.holdings);
+    expect(
+      screen.getByText(/^Holdings schedule, 42 rows: 41 waiting, 1 to settle\. Taken in /),
+    ).toBeInTheDocument();
+    expect(buttons()).toEqual(['Add 41 rows', 'Turn down 42 rows']);
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
+    expect(commands()).toEqual([{ command: 'approve' }]);
+    expect(buttons()).toEqual(['Turn down 1 row']);
+    expect(screen.getByTestId('left-to-settle')).toHaveTextContent(
+      '1 row is left to settle. Add the file again, answer what it asks, and it is added.',
+    );
+  });
+
+  it('opens with what was just done, and reads it out', async () => {
+    const body = { fileName: STAND_IN_FILES.holdings, contentBase64: 'AAAA' };
+    const file = api.answer('POST', '/api/v1/book/files', body)?.body as BookFile;
+    approveAll(file);
+    at.id = file.id;
+    arriveWith({ fileId: file.id, tone: 'good', words: '41 rows added to the book.' });
+    renderWithQuery(<FileTakenInPage />);
+    const status = await screen.findByText('41 rows added to the book.');
+    expect(status.closest('[role="status"]')).toHaveFocus();
+    // Said once: a later visit does not repeat it.
+    cleanup();
+    renderWithQuery(<FileTakenInPage />);
+    await screen.findByTestId('rows');
+    expect(screen.queryByText('41 rows added to the book.')).toBeNull();
+  });
+
+  it('turns rows down only with a reason', async () => {
+    const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
+    const flagged = file.rows.filter((row) => row.status === 'flagged').map((row) => row.id);
+    expect(flagged).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Turn down 1 row' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Turn down 1 row' });
+    await userEvent.click(confirm);
+    expect(commands()).toEqual([]);
+    await userEvent.type(within(dialog).getByRole('textbox'), 'The fund was named by mistake');
+    await userEvent.click(confirm);
+    expect(await screen.findByText('1 row turned down.')).toBeInTheDocument();
+    expect(commands()).toEqual([
+      { command: 'reject', rowIds: flagged, reason: 'The fund was named by mistake' },
+    ]);
+    // Nothing is left to do: the buttons go, and what was done has the focus.
+    await waitFor(() => expect(screen.queryByTestId('file-commands')).toBeNull());
+    expect(screen.getByText('1 row turned down.').closest('[role="status"]')).toHaveFocus();
+  });
+
+  it('leaves a change of a locked value for an approver and says which role that is', async () => {
+    await open(STAND_IN_FILES.values);
+    expect(buttons()).toEqual(['Add 2 rows', 'Turn down 3 rows']);
+    expect(screen.getByTestId('for-approver')).toHaveTextContent(
+      '1 row changes a value that is locked. It is added by the approver role, with a reason.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add 2 rows' }));
+    await screen.findByText('2 rows added to the book.');
+    expect(commands()).toEqual([{ command: 'approve' }]);
+    expect(screen.getByTestId('for-approver')).toBeInTheDocument();
+  });
+
+  it('asks for the reason when the refusal is the first to say that a value is locked', async () => {
+    const file = await open(STAND_IN_FILES.holdings, { as: ['approver', 'deal_team'] });
+    api.once(/\/commands$/, () => ({
+      status: 422,
+      body: {
+        type: 'about:blank',
+        title: 'Not accepted',
+        status: 422,
+        detail: 'Row 5 of Holdings changes a value that is locked.',
+        request_id: 'test',
+        errors: [{ path: 'reason', message: 'Say why the locked value changes.' }],
+      },
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('A value that is locked would change.');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
+    expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
+    expect(commands()).toEqual([
+      { command: 'approve' },
+      { command: 'approve', reason: 'The audited statement arrived' },
+    ]);
+    expect(file.rows).toHaveLength(42);
+  });
+
+  it('says so when nothing was added, since what waits is for someone else', async () => {
+    const file = await open(STAND_IN_FILES.holdings);
+    api.once(/\/commands$/, () => ({ status: 200, body: file }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    expect(
+      await screen.findByText('Nothing was added: what still waits here is added by someone else.'),
+    ).toBeInTheDocument();
+  });
+
+  it('asks an approver for the reason a locked value changes', async () => {
+    await open(STAND_IN_FILES.values, { as: ['approver', 'deal_team'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Add 3 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('1 row changes a value that is locked.');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 3 rows' }));
+    expect(await screen.findByText('3 rows added to the book.')).toBeInTheDocument();
+    expect(commands()).toEqual([{ command: 'approve', reason: 'The audited statement arrived' }]);
+  });
+
+  it('adds one row from its panel, and says a refusal beside its button', async () => {
+    const file = await open(STAND_IN_FILES.holdings);
+    const [first] = file.rows;
+    if (first === undefined) throw new Error('the file has rows');
+    await userEvent.click(screen.getByRole('button', { name: first.title }));
+    const panel = await screen.findByRole('dialog');
+    api.once(/\/commands$/, () => ({
+      status: 409,
+      body: {
+        type: 'about:blank',
+        title: 'Conflict',
+        status: 409,
+        detail: 'This row no longer matches the record.',
+        request_id: 'test',
+      },
+    }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
+    expect(
+      await within(panel).findByText(/This row no longer matches the record\./),
+    ).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
+    expect(await screen.findByText('1 row added to the book.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(commands().at(-1)).toEqual({ command: 'approve', rowIds: [first.id] });
+  });
+
+  it('shows what was left out, for the person who looks second', async () => {
+    await open(STAND_IN_FILES.tracker, { as: ['deal_team'] });
+    expect(screen.getByTestId('left-out')).toHaveTextContent('This sheet holds a chart');
+    expect(screen.queryByRole('button', { name: /Read row/ })).toBeNull();
+  });
+
+  it('names a record that came from a form as one', async () => {
+    const entered = api.answer('POST', '/api/v1/book/entries', {
+      kind: 'sponsor',
+      values: { sponsor: 'Sample Harbor Capital' },
+    })?.body as BookFile;
+    at.id = entered.id;
+    renderWithQuery(<FileTakenInPage />);
+    expect(await screen.findByText(/^Sponsor entered in a form /)).toBeInTheDocument();
+  });
+
+  it('says so when the file cannot be opened by this person, or is not there', async () => {
+    at.id = '00000000-0000-4000-8000-0000000000ff';
+    renderWithQuery(<FileTakenInPage />);
+    expect(await screen.findByTestId('no-file')).toHaveTextContent('There is no file here');
+    expect(screen.getByRole('link', { name: 'Go to Add files' })).toBeInTheDocument();
+    cleanup();
+    api.signIn(['investor_relations']);
+    renderWithQuery(<FileTakenInPage />);
+    expect(await screen.findByText('You cannot open this file')).toBeInTheDocument();
+  });
+});

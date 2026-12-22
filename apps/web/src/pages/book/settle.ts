@@ -1,0 +1,107 @@
+import type { BookChoices, BookReading } from '@pb/contracts';
+import { bookField } from '@pb/validation';
+import { saidAnswer } from './answers.js';
+import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems } from './book.js';
+import type { NameItem, SettleItem } from './book.js';
+import { saidColumn, saidKind, saidName } from './choices.js';
+
+/*
+ * What a file still asks (decision 0041, D7). An answered question keeps its place in the list, so
+ * nothing moves under the hand of the person who answers the next one.
+ */
+
+export interface QuestionNow {
+  item: SettleItem;
+  answered: boolean;
+  /** Why the answer given does not settle it, in the words of the reading. */
+  notTaken?: string;
+}
+
+function isSaid(item: SettleItem, choices: BookChoices): boolean {
+  switch (item.is) {
+    case 'kind':
+      return saidKind(choices, item.sheet) !== null || isSheetLeftOut(choices, item.sheet);
+    case 'name':
+      return saidName(choices, item.party, item.name) !== undefined;
+    case 'need':
+      return (
+        saidAnswer(choices, item.sheet, item.field) !== null ||
+        saidColumn(choices, item.sheet, item.field) !== null
+      );
+  }
+}
+
+/** What the reading says of a name that is asked about still. */
+function saidOfName(reading: BookReading, { party, name }: NameItem): string | undefined {
+  for (const { kind, values, findings } of reading.rows) {
+    const about = findings.find(
+      ({ severity, field }) =>
+        severity === 'error' &&
+        field !== null &&
+        values[field] === name &&
+        bookField(kind, field)?.party === party,
+    );
+    if (about !== undefined) return about.message;
+  }
+  return undefined;
+}
+
+/**
+ * The questions a file has asked that still stand, and those answered. One that another answer made
+ * needless is gone. `settled` is whether the reading holds every answer: until it does, an answer
+ * counts, and once it does, a question asked again was not answered by it.
+ */
+export function questionsNow(
+  asked: readonly SettleItem[],
+  choices: BookChoices,
+  reading: BookReading,
+  settled: boolean,
+): QuestionNow[] {
+  const open = new Set(askedBy(reading).map((item) => item.key));
+  const read = new Set(reading.sheets.filter((sheet) => sheet.use).map((sheet) => sheet.name));
+  return asked.flatMap((item): QuestionNow[] => {
+    const said = isSaid(item, choices);
+    if (item.is === 'need' && !read.has(item.sheet)) return [];
+    if (!open.has(item.key) && !said) return [];
+    // A sheet left out is settled, whatever the reader still makes of it.
+    const leftOut = item.is === 'kind' && isSheetLeftOut(choices, item.sheet);
+    const again = said && settled && open.has(item.key);
+    const notTaken = again && item.is === 'name' ? saidOfName(reading, item) : undefined;
+    return [
+      {
+        item,
+        answered: leftOut || (said && !again),
+        ...(notTaken === undefined ? {} : { notTaken }),
+      },
+    ];
+  });
+}
+
+/** Rows that cannot be added for a reason of their own: a cell, or a link only they have. */
+export const rowsWithProblems = (reading: BookReading): number =>
+  reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
+
+export interface ProblemReason {
+  rows: number;
+  /** What is said of the first row it holds. */
+  words: string;
+}
+
+/**
+ * Why rows cannot be added, the reason that holds most of them first. The same thing on two
+ * hundred rows is one reason: it is most often one column or one word, corrected in one place.
+ */
+export function problemReasons(reading: BookReading): ProblemReason[] {
+  const reasons = new Map<string, { words: string; rows: Set<number> }>();
+  reading.rows.forEach((row, at) => {
+    for (const finding of ownProblems(row, reading.sheets)) {
+      const key = `${finding.code}|${finding.field ?? ''}`;
+      const known = reasons.get(key) ?? { words: finding.message, rows: new Set<number>() };
+      known.rows.add(at);
+      reasons.set(key, known);
+    }
+  });
+  return [...reasons.values()]
+    .map(({ words, rows }) => ({ words, rows: rows.size }))
+    .sort((a, b) => b.rows - a.rows);
+}

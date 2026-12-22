@@ -27,6 +27,7 @@ import {
   TableWrap,
   TabNav,
 } from '../../components/ui.js';
+import { bytesOf } from '../../lib/file-bytes.js';
 import { MISSING, plural } from '../../lib/format.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
 import {
@@ -62,19 +63,6 @@ function readText(file: File): Promise<string> {
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
     reader.onerror = () => reject(new Error('The file could not be read.'));
     reader.readAsText(file);
-  });
-}
-
-/** The bytes of a chosen workbook, read in the browser; the API receives them as base64. */
-function readBytes(file: File): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      resolve(
-        reader.result instanceof ArrayBuffer ? new Uint8Array(reader.result) : new Uint8Array(),
-      );
-    reader.onerror = () => reject(new Error('The file could not be read.'));
-    reader.readAsArrayBuffer(file);
   });
 }
 
@@ -288,7 +276,7 @@ function UploadCard({ onStaged }: { onStaged: (result: IntakeImportResult) => vo
       return;
     }
     try {
-      const bytes = await readBytes(file);
+      const bytes = await bytesOf(file);
       if (bytes.length === 0) {
         setBookMessage({ tone: 'bad', text: EMPTY_FILE_PROBLEM });
         return;
