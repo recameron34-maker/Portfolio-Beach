@@ -379,6 +379,26 @@ describe('What was read', () => {
     });
   });
 
+  it('says what the file is read with until what was typed over it can be read', async () => {
+    await open(STAND_IN_FILES.holdings);
+    const how = within(card('how-read'));
+    await userEvent.click(how.getByText('Holdings', { selector: '.pb-book-sheet-name' }));
+    const headings = how.getByLabelText('Headings are in row');
+    await userEvent.clear(headings);
+    await userEvent.type(headings, 'four{Enter}');
+    expect(headings).toHaveAccessibleDescription(
+      'Type a row number, such as 4. Until then row 4 is used.',
+    );
+    // A day no quarter ends on.
+    const asOf = how.getByLabelText('As of');
+    fireEvent.change(asOf, { target: { value: '0026-09-30' } });
+    fireEvent.blur(asOf);
+    expect(asOf).toHaveAccessibleDescription(
+      /Check the year of this date\. Until then Sep 30, 2026 is used\./,
+    );
+    expect(sentPosts().filter(([path]) => path.endsWith('/book/readings'))).toHaveLength(1);
+  });
+
   it('offers a column where its cells do not fit what it is read as', async () => {
     await open(STAND_IN_FILES.holdings);
     const how = within(card('how-read'));
@@ -709,6 +729,19 @@ describe('What was read of a PDF', () => {
     // The commitment is no longer missing, so it is not offered to be added.
     expect(within(asked).queryByRole('button', { name: 'Add fund commitment' })).toBeNull();
     expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+  });
+
+  it('says so when the investments a paper can be about could not be loaded, and asks again', async () => {
+    api.fail(/records\/holding/, 'Something went wrong');
+    await open(STAND_IN_FILES.doubtful);
+    const asked = card('to-settle');
+    // Only the commitment to add would be left: a second one, when an investment is meant.
+    expect(
+      await within(asked).findByText(/^The investments on record could not load/),
+    ).toBeVisible();
+    await userEvent.click(within(asked).getByRole('button', { name: 'Try again' }));
+    await within(asked).findByRole('group', { name: 'It is about the investment' });
+    expect(asked).not.toHaveTextContent('could not load');
   });
 
   it('adds the commitment a paper lacks from here, and reads the paper again', async () => {
