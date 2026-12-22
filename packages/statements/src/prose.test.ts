@@ -1,3 +1,4 @@
+import type { PdfDocument } from '@pb/pdf';
 import { describe, expect, it } from 'vitest';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import { paperOfPdf } from './paper.js';
@@ -5,19 +6,20 @@ import { dueInProse, proseFacts } from './prose.js';
 import { page, pdfOf, wrapped } from './test/papers.js';
 import { CALL_WORDS, PAYMENT_WORDS } from './vocabulary.js';
 
-/** A letter of some lines, and what its sentences say. */
+/** A letter of some lines, and what its sentences say. "~" is the hyphen a browser parts a word with. */
 async function letter(
   kind: boolean | { payment: boolean; investor: string },
   ...lines: string[]
 ): Promise<{ says: string[]; due: string[] }> {
   const { payment, investor } =
     typeof kind === 'boolean' ? { payment: kind, investor: null } : kind;
+  const pdf = await pdfOf(
+    page((p) => {
+      for (const line of lines) p.text(line);
+    }),
+  );
   const paper = paperOfPdf(
-    await pdfOf(
-      page((p) => {
-        for (const line of lines) p.text(line);
-      }),
-    ),
+    JSON.parse(JSON.stringify(pdf).replaceAll('~', '\u2010')) as PdfDocument,
   );
   const manner = mannerOf(paper);
   const label = labelReader(payment ? PAYMENT_WORDS : CALL_WORDS, manner.order);
@@ -491,6 +493,41 @@ describe('what a letter says in sentences', () => {
     expect((await letter(false, ...lines)).says).toEqual([
       'unfunded 9500000 ours after "After it you will have $9,500,000 of your commitment left to fund"',
     ]);
+  });
+
+  it('puts a word together again that the end of a line parts, and quotes it as it is printed', async () => {
+    const said = async (...lines: string[]): Promise<string[]> =>
+      (await letter(false, ...lines)).says;
+    for (const hyphen of ['-', '~']) {
+      const printed = hyphen.replace('~', '\u2010');
+      const lines = [
+        `Of this, $1,000,000 is called from your re${hyphen}`,
+        'maining commitment of $10,500,000.',
+      ];
+      expect(await said(...lines)).toEqual([
+        `amount 1000000 ours "Of this, $1,000,000 is called from your re${printed} maining commitment"`,
+        `unfunded 10500000 ours "from your re${printed} maining commitment of $10,500,000"`,
+      ]);
+    }
+    // What is written with a hyphen keeps it.
+    expect(
+      await said(
+        'Your contribution is $1,000,000, of which $400,000 is for a follow-',
+        'on investment.',
+      ),
+    ).toEqual([
+      'amount 1000000 ours "Your contribution is $1,000,000"',
+      'investments 400000 ours "of which $400,000 is for a follow- on investment"',
+    ]);
+    const investor = 'Sample Beach Co-Invest I, L.P.';
+    const named = await letter(
+      { payment: false, investor },
+      'The Fund is calling $40,000,000. The contribution of Sample Beach Co-',
+      'Invest I, L.P. is $1,000,000.',
+    );
+    expect(named.says).toContain(
+      'amount 1000000 ours "The contribution of Sample Beach Co- Invest I, L.P. is $1,000,000"',
+    );
   });
 
   it('does not take the line that names the reader into the sentence under it', async () => {

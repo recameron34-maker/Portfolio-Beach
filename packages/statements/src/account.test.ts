@@ -472,6 +472,47 @@ describe('a capital account statement', () => {
     });
   });
 
+  it('reads labels, headings and names with a word parted at the end of a line', async () => {
+    const statement = page((p) => {
+      p.text('Trial Pine Capital Fund II, L.P.');
+      p.text('Capital Account Statement');
+      p.text('For the quarter ended September 30, 2026');
+      p.stops([left(72), left(140)]);
+      p.row('Investor:', 'Sample Beach Co-');
+      p.row('', 'Invest I, L.P.');
+      p.stops([left(72), right(330), right(430)]);
+      p.row('', '', 'Incep-');
+      p.row('(in USD)', 'Quarter', 'tion to date');
+      p.row('Opening capital balance', '10,000,000', '-');
+      p.row('Contri-', '', '');
+      p.row('butions', '500,000', '16,000,000');
+      p.row('Manage-', '', '');
+      p.row('ment fees', '(50,000)', '(900,000)');
+      p.row('Unrealized appre-', '', '');
+      p.row('ciation on investments', '350,000', '(4,300,000)');
+      p.row('Ending capital balance', '10,800,000', '10,800,000');
+      p.row('Total commit-', '', '');
+      p.row('ment', '25,000,000', '25,000,000');
+      p.row('Unfunded commit-', '', '');
+      p.row('ment', '9,000,000', '9,000,000');
+    });
+    const { names, figures } = await told([statement]);
+    expect(names).toContain(
+      'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co"',
+    );
+    expect(figures.filter((one) => one.includes(' = '))).toEqual([
+      'period_end = 2026-09-30 DATE, p1 "For the quarter ended September 30, 2026"',
+      'total_commitment = 25000000 USD, p1 "Total commit- ment 25,000,000"',
+      'contributions_to_date = 16000000 USD, p1 "Contri- butions 500,000 16,000,000"',
+      'unfunded_commitment = 9000000 USD, p1 "Unfunded commit- ment 9,000,000"',
+      'beginning_capital_balance = 10000000 USD, p1 "Opening capital balance 10,000,000"',
+      'contributions_in_period = 500000 USD, p1 "Contri- butions 500,000"',
+      'ending_capital_balance = 10800000 USD, p1 "Ending capital balance 10,800,000"',
+      'management_fees = 50000 USD, p1 "Manage- ment fees (50,000)"',
+      'unrealized_gain = 350000 USD, p1 "Unrealized appre- ciation on investments 350,000"',
+    ]);
+  });
+
   it('reads two tables side by side', async () => {
     expect(await told(STATEMENTS.sideBySide())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',

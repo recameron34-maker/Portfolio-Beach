@@ -121,7 +121,7 @@ function isSentence(lines: readonly ReadLine[]): boolean {
 
 /** The end of a line whose sentence goes on in the next one. */
 const OPEN =
-  /(?:[,&-]| (?:or|and|of|for|to|in|the|an?|by|at|on|from|with|is|are|be|will|that|which|your|our|its|this|than))$/i;
+  /(?:[,&\u2010\u00ad-]| (?:or|and|of|for|to|in|the|an?|by|at|on|from|with|is|are|be|will|that|which|your|our|its|this|than))$/i;
 /** "on or before 20" over "September 2026": a day whose month stands on the next line. */
 const DAY_ALONE = /\b\d{1,2}(?:st|nd|rd|th)?$/;
 const MONTH_FIRST =

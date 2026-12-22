@@ -5,7 +5,7 @@ import type { Label, When } from './labels.js';
 import { moneyNote, withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
-import { plainWords, withPlainQuotes } from './words.js';
+import { plainWords, together, withPlainQuotes } from './words.js';
 
 /*
  * What stands over the columns. A heading may take two lines ("Inception" over "to date"), or
@@ -456,7 +456,7 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
   // "Partner: Sample Beach Co-Invest I" is a field of the paper, whatever stands under it.
   if (/: ?\S/.test(upper.text)) return null;
   const first = readHeading(upper.text, label);
-  const joined = readHeading(`${upper.text} ${lower.text}`, label);
+  const joined = readHeading(together([upper.text, lower.text]), label);
   const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
   if (above === undefined || under === undefined || both === undefined) return null;
   if (under.includes('year')) return first.open === null ? null : joined;
@@ -479,7 +479,7 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
 /** The name that whose it is and what it is make together, or null when they make none. */
 function wholeName(upper: Placed, lower: Block, label: LabelReader): Heading | null {
   if (lower.heading.name === null || scopeOf(upper.text) === null) return null;
-  const joined = readHeading(`${upper.text} ${lower.text}`, label);
+  const joined = readHeading(together([upper.text, lower.text]), label);
   return joined.name === null ? null : joined;
 }
 
@@ -521,9 +521,9 @@ export function headingsOver(
     const span = spans[index] ?? null;
     const time =
       year !== null && over !== null && over.open !== null
-        ? readHeading(`${over.text} ${year.text}`, label)
+        ? readHeading(together([over.text, year.text]), label)
         : span !== null && over !== null
-          ? readHeading(`${span.text} ${over.text}`, label)
+          ? readHeading(together([span.text, over.text]), label)
           : over;
     heading.when = time?.when ?? null;
     heading.call = of('call')?.call ?? null;

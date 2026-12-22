@@ -138,6 +138,7 @@ function linesOfPage(page: PdfPage, groups: readonly (readonly PdfRun[])[]): Pap
     const cells = cellsOf(
       line.flatMap((word) => withoutTouch(word, edges)),
       edges,
+      [words[index - 1], words[index + 1]].some((other) => isSetWith(line, other)),
     );
     if (first === undefined || cells.length === 0) return [];
     const said = cells.map((cell) => cell.text).join(' ');
@@ -510,12 +511,63 @@ function columnEnds(lines: readonly (readonly Word[])[]): ReadonlySet<number> {
   );
 }
 
-function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[] {
+/** Small words that hold a sentence together: no heading and no label stands on one alone. */
+const JOINING: ReadonlySet<string> = new Set(
+  (
+    'a an and are as at be been by for from has have in is it its not of on or our that the ' +
+    'their this to was we were which will with you your'
+  ).split(' '),
+);
+/** The gaps of one line may differ by this many font sizes and be the same: letters are set closer in pairs. */
+const EVEN = 0.1;
+
+/**
+ * A letter set to both margins spreads the words of a line, each as far as the next, and in a narrow
+ * column that is wider than what parts two cells. The words that go on in a line so spread: it has
+ * a small word in it, or stands with a line that has one.
+ */
+function spreadWords(words: readonly Word[], isInText: boolean): ReadonlySet<Word> {
+  const gaps = words.map((word, at) => (word.left - (words[at - 1]?.reach ?? 0)) / word.size);
+  const spread = new Set<Word>();
+  let from = 0;
+  words.forEach((_, at) => {
+    const next = gaps[at + 1];
+    if (at > from && next !== undefined && Math.abs(next - (gaps[at] ?? 0)) <= EVEN) return;
+    const even = words.slice(from, at + 1);
+    const isText = isRunning(even) || (isInText && even.length === words.length);
+    if (even.length > 2 && isText) for (const word of even.slice(1)) spread.add(word);
+    if (at > from) from = at;
+  });
+  return spread;
+}
+
+const isRunning = (words: readonly Word[]): boolean => words.some(({ text }) => JOINING.has(text));
+
+/** Whether a line stands right over or under a line of text and fills the same width. */
+function isSetWith(line: readonly Word[], other: readonly Word[] = []): boolean {
+  const [first, last] = [line[0], line.at(-1)];
+  const [start, end] = [other[0], other.at(-1)];
+  if (first === undefined || last === undefined || start === undefined || end === undefined)
+    return false;
+  return (
+    isRunning(other) &&
+    Math.abs(first.left - start.left) <= 1 &&
+    Math.abs(last.right - end.right) <= 1 &&
+    Math.abs(first.up - start.up) <= first.size * LINE_PITCH
+  );
+}
+
+function cellsOf(
+  words: readonly Word[],
+  edges: ReadonlySet<number>,
+  isInText: boolean,
+): PaperCell[] {
   const cells: PaperCell[] = [];
   let open = false;
   let end = 0;
   const touching = closeHeadings(words, edges);
-  for (const word of words) {
+  const spread = spreadWords(words, isInText);
+  words.forEach((word, at) => {
     const gap = word.left - end;
     const edge = touching.has(word);
     end = word.reach;
@@ -528,10 +580,10 @@ function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[
         !open ||
         index > 0 ||
         word.apart ||
-        gap > word.size * CELL_GAP ||
+        (gap > word.size * CELL_GAP && !spread.has(word)) ||
         edge ||
         typed ||
-        beginsColumn(last, piece.text);
+        beginsColumn(last, piece.text, words[at + 1]?.text ?? '');
       if (apart || last === undefined) cells.push({ ...piece });
       else {
         last.text += ` ${piece.text}`;
@@ -540,13 +592,22 @@ function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[
       open = true;
     });
     if (!word.text.endsWith(pieces[pieces.length - 1]?.text ?? ' ')) open = false;
-  }
+  });
   return cells;
 }
 
+/** "$1,000,000 (2.5% of $40,000,000)": what goes on in words is said of the amount before it. */
+const isAside = (word: string, next: string): boolean =>
+  /^\([^)]*$/.test(word) && /^\p{Ll}/u.test(next);
+
 /** Two amounts with only a space between them are two columns set close, never one figure. */
-function beginsColumn(last: PaperCell | undefined, next: string): boolean {
-  return last !== undefined && isStrongAmount(last.text) && opensAmount(next, last.text);
+function beginsColumn(last: PaperCell | undefined, text: string, next: string): boolean {
+  return (
+    last !== undefined &&
+    isStrongAmount(last.text) &&
+    opensAmount(text, last.text) &&
+    !isAside(text, next)
+  );
 }
 
 /** A sheet's columns stand this far apart, and a cell fills its column but for a gap. */
