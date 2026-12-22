@@ -33,6 +33,7 @@ import {
   companyBridgeSteps,
   formatSignedMoneyM,
   formatSignedTurns,
+  gainReason,
   REASON_TEXT,
 } from '../analytics/value-creation.js';
 import { toNumber } from './data.js';
@@ -78,7 +79,7 @@ function BridgeTiles({ bridge }: { bridge: ValueCreationBridge }): ReactNode {
  */
 function OursLine({ p }: { p: ValueCreationPosition }): ReactNode {
   const g = p.gainByDriver;
-  const reason = p.gainNotCalculable === null ? null : REASON_TEXT[p.gainNotCalculable];
+  const reason = gainReason(p);
   return (
     <p className="pb-deal-narrative" data-testid="deal-value-creation-ours">
       {g !== null

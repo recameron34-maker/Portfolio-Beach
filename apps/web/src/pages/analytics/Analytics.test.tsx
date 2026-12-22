@@ -10,6 +10,7 @@ import {
   ID,
   investmentFixture,
   investmentPageFixture,
+  coverageFixture,
   openPooledFixture,
   performanceFixture,
 } from '../../test/fixtures.js';
@@ -202,6 +203,25 @@ describe('analytics tabs', () => {
     expect(
       screen.queryByRole('group', { name: 'NAV by vehicle and deal type' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('performance: says which positions have no payments in the flows by year', async () => {
+    const summary = analyticsFixture();
+    const coverage = coverageFixture({ withoutDates: 30, withoutPayments: 3 });
+    mockApi({
+      [ANALYTICS]: ok({ ...summary, totals: openPooledFixture({ count: 40, coverage }) }),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByTestId('flows-left-out')).toHaveTextContent(
+      'Only dated payments are in these figures. What was paid into 30 positions is known only as a total, without dates, and 3 positions have payments missing from the record.',
+    );
+    // With every payment on record there is nothing to say.
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [ANALYTICS]: ok(summary) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByTestId('performance-contributions')).toBeInTheDocument();
+    expect(screen.queryByTestId('flows-left-out')).not.toBeInTheDocument();
   });
 
   it('performance: totals, the NAV series, flows by year and the largest positions', async () => {

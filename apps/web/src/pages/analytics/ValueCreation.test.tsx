@@ -9,6 +9,7 @@ import { MISSING } from '../../lib/format.js';
 import { EntryMetricsTab } from './EntryMetricsTab.js';
 import { ValueCreationTab } from './ValueCreationTab.js';
 import {
+  dune,
   investmentValueCreationFixture,
   kelp,
   saltmarsh,
@@ -27,10 +28,12 @@ import {
   DEFAULT_SORT,
   formatSignedMoneyM,
   formatSignedTurns,
+  gainReason,
   growthPoints,
   leftOutText,
   moicBars,
   nextSort,
+  openBandNotes,
   portfolioBridgeSteps,
   sortPositions,
 } from './value-creation.js';
@@ -249,6 +252,47 @@ describe('value creation fixtures and helpers', () => {
       key: 'companyName',
       direction: 'ascending',
     });
+  });
+
+  it('says why a gain is not calculable: the value, the payments or what was received', () => {
+    const none = { gain: null, gainByDriver: null, gainNotCalculable: 'no_gain' } as const;
+    const reasons = [
+      saltmarsh({ ...none, nav: null }),
+      saltmarsh({ ...none, payments: 'missing', invested: null, distributions: null }),
+      saltmarsh({ ...none, payments: 'stated', distributions: null }),
+      saltmarsh({ ...none, invested: null, distributions: null }),
+      dune(),
+      saltmarsh(),
+    ].map(gainReason);
+    expect(reasons).toEqual([
+      'No Locked valuation',
+      'Payments missing from the record',
+      'What was received is not on record',
+      'Nothing paid in',
+      'EBITDA is at or below zero at entry or in the current quarter',
+      null,
+    ]);
+  });
+
+  it('says which positions leave a band without a MOIC or an IRR', () => {
+    expect(openBandNotes([saltmarsh(), kelp(), dune()])).toEqual([]);
+    expect(
+      openBandNotes([
+        saltmarsh({ nav: null }),
+        kelp({ payments: 'missing', invested: null }),
+        kelp({ payments: 'missing', invested: null }),
+        saltmarsh({ payments: 'stated' }),
+        dune(),
+      ]),
+    ).toEqual([
+      '1 position has no Locked valuation and 2 have payments missing from the record: a band that holds one has no MOIC and no IRR.',
+      '1 position has what was paid in only as a total, without dates: a band that holds one has no IRR.',
+    ]);
+    expect(
+      openBandNotes([saltmarsh({ payments: 'stated' }), kelp({ payments: 'stated' })]),
+    ).toEqual([
+      '2 positions have what was paid in only as a total, without dates: a band that holds one has no IRR.',
+    ]);
   });
 
   it('says which deal types are left out, in the response own words', () => {
@@ -693,6 +737,45 @@ describe('Analytics: Value creation tab', () => {
     );
     // No current multiple or leverage either: placeholders, each in its own cell.
     expect(within(negative).getAllByText(MISSING)).toHaveLength(2);
+  });
+
+  it('says why a position has no gain, no MOIC and no IRR where its payments are missing or undated', async () => {
+    mockApi({
+      [VIEW]: ok(
+        valueCreationFixture({
+          positions: [
+            saltmarsh({
+              payments: 'missing',
+              invested: null,
+              distributions: null,
+              stake: null,
+              gain: null,
+              gainByDriver: null,
+              gainNotCalculable: 'no_gain',
+              grossMoic: null,
+              grossIrr: null,
+              irrFlag: 'payments_missing',
+              valuationGrowth: null,
+              valuationGrowthGap: null,
+            }),
+            kelp({ payments: 'stated', grossIrr: null, irrFlag: 'undated_flows' }),
+          ],
+        }),
+      ),
+    });
+    renderWithQuery(<ValueCreationTab />);
+    const table = await screen.findByRole('table', { name: 'Value creation by position' });
+    const missing = rowOf(table, 'Saltmarsh Holdings');
+    expect(missing).toHaveTextContent(`${MISSING} Payments missing from the record`);
+    const [moic, irr] = within(missing).getAllByRole('cell').slice(-2);
+    expect(moic).toHaveAttribute('title', 'Payments missing from the record');
+    expect(irr).toHaveAttribute('title', 'Not calculable: payments are missing from the record');
+    const stated = within(rowOf(table, 'Kelp Forest Foods')).getAllByRole('cell').slice(-2);
+    expect(stated[0]).toHaveTextContent('1.05x');
+    expect(stated[1]).toHaveAttribute(
+      'title',
+      'Not calculable: what was paid in is known only as a total, without dates',
+    );
   });
 
   it('groups the columns under a header row of their own, with the short words on screen and each whole name heard', async () => {
@@ -1147,6 +1230,21 @@ describe('Analytics: Entry metrics tab', () => {
     expect(rowOf(table, 'Not calculable')).toHaveTextContent(
       `Not calculable1$5.0M$6.0M$0.0M1.20x6.3%${MISSING}`,
     );
+  });
+
+  it('says under the bands which positions leave one without a MOIC or an IRR', async () => {
+    mockApi({
+      [VIEW]: ok(
+        valueCreationFixture({
+          positions: [saltmarsh({ nav: null, grossMoic: null, irrFlag: 'no_valuation' }), kelp()],
+        }),
+      ),
+    });
+    renderWithQuery(<EntryMetricsTab />);
+    for (const testId of ['entry-multiple', 'entry-leverage'])
+      expect(within(await screen.findByTestId(testId)).getByTestId('band-notes')).toHaveTextContent(
+        '1 position has no Locked valuation: a band that holds one has no MOIC and no IRR.',
+      );
   });
 
   it('shows performance by entry net leverage band the same way', async () => {

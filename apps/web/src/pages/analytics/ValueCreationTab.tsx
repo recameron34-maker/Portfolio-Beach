@@ -15,6 +15,7 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   StatTile,
   TableWrap,
@@ -31,8 +32,10 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { irrFlagHint } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { noMoicReason } from '../../lib/value-words.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { csvRowCount, downloadText, exportResult } from '../monitoring/monitoring.js';
 import { fetchValueCreationExport, valueCreationQuery } from './value-creation-queries.js';
@@ -46,6 +49,7 @@ import {
   DEFAULT_SORT,
   exportFileName,
   formatSignedMoneyM,
+  gainReason,
   GROWTH_MEASURES,
   growthMeasure,
   growthPoints,
@@ -54,7 +58,6 @@ import {
   nextSort,
   portfolioBridgeSteps,
   positionsText,
-  REASON_TEXT,
   sortPositions,
 } from './value-creation.js';
 import type { GrowthMeasure, SortKey, SortState } from './value-creation.js';
@@ -122,8 +125,7 @@ function NotCalculableNote({
       <ul className="pb-list">
         {left.map((p) => (
           <li key={p.id}>
-            {p.companyName} ({p.investmentNumber}):{' '}
-            {p.gainNotCalculable === null ? null : REASON_TEXT[p.gainNotCalculable]}
+            {p.companyName} ({p.investmentNumber}): {gainReason(p)}
           </li>
         ))}
       </ul>
@@ -510,7 +512,7 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
         // The four parts share one cell: the placeholder, and beside it the reason in words.
         <td colSpan={4} className="is-missing pb-analytics-reason is-group-start">
           {MISSING}
-          {p.gainNotCalculable === null ? null : ` ${REASON_TEXT[p.gainNotCalculable]}`}
+          {p.gainNotCalculable === null ? null : ` ${gainReason(p) ?? ''}`}
         </td>
       ) : (
         <>
@@ -520,8 +522,11 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
           <NumCell>{formatSignedMoneyM(g.other)}</NumCell>
         </>
       )}
-      <NumCell>{formatMoic(p.grossMoic)}</NumCell>
-      <NumCell>{irrDisplay(p)}</NumCell>
+      <ReasonCell
+        text={formatMoic(p.grossMoic)}
+        why={noMoicReason(p) ?? (p.nav === null ? 'No Locked valuation' : undefined)}
+      />
+      <ReasonCell text={irrDisplay(p)} why={irrFlagHint(p.irrFlag)} />
     </tr>
   );
 }

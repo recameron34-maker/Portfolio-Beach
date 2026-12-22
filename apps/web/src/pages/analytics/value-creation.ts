@@ -13,9 +13,11 @@ import {
   formatMoneyM,
   formatMultiple,
   formatPct,
+  joinList,
   plural,
   withSign,
 } from '../../lib/format.js';
+import { noMoicReason } from '../../lib/value-words.js';
 
 /*
  * View helpers of the value creation and entry metric tabs and of the deal's value creation card.
@@ -35,6 +37,51 @@ export const REASON_TEXT: Record<ValueCreationReason, string> = {
     'The company equity value at entry is not positive, so our stake has no size',
   no_gain: 'Our gain is not calculable: no Locked valuation, or nothing invested',
 };
+
+/**
+ * Why a position's gain is not split by driver, in words; null when it is. A gain that is not
+ * calculable is named for what is missing: the valuation, the payments or what was received.
+ */
+export function gainReason(
+  p: Pick<
+    ValueCreationPosition,
+    'gainNotCalculable' | 'nav' | 'payments' | 'invested' | 'distributions' | 'grossMoic'
+  >,
+): string | null {
+  if (p.gainNotCalculable === null) return null;
+  if (p.gainNotCalculable !== 'no_gain') return REASON_TEXT[p.gainNotCalculable];
+  const payments = noMoicReason({ ...p, grossMoic: null });
+  if (payments !== null) return payments;
+  if (p.nav === null) return 'No Locked valuation';
+  return p.invested === null ? 'Nothing paid in' : REASON_TEXT.no_gain;
+}
+
+/**
+ * Which positions leave the band that holds them without a MOIC or an IRR, one sentence each: a
+ * band is pooled whole or not at all, so one position with a figure missing leaves it open.
+ */
+export function openBandNotes(
+  positions: readonly Pick<ValueCreationPosition, 'nav' | 'payments'>[],
+): string[] {
+  const has = (n: number, what: string): string => `${n === 1 ? 'has' : 'have'} ${what}`;
+  const missing = positions.filter((p) => p.payments === 'missing').length;
+  const unvalued = positions.filter((p) => p.nav === null && p.payments !== 'missing').length;
+  const undated = positions.filter((p) => p.payments === 'stated').length;
+  const open = [
+    ...(unvalued === 0 ? [] : [{ n: unvalued, what: 'no Locked valuation' }]),
+    ...(missing === 0 ? [] : [{ n: missing, what: 'payments missing from the record' }]),
+  ].map(({ n, what }, i) => `${i === 0 ? plural(n, 'position') : n} ${has(n, what)}`);
+  return [
+    ...(open.length === 0
+      ? []
+      : [`${joinList(open)}: a band that holds one has no MOIC and no IRR.`]),
+    ...(undated === 0
+      ? []
+      : [
+          `${plural(undated, 'position')} ${has(undated, 'what was paid in only as a total, without dates')}: a band that holds one has no IRR.`,
+        ]),
+  ];
+}
 
 /** What the page calls `other`, the part of our gain the company's change at our stake does not explain. */
 export const MARK_AND_TIMING = 'Mark and timing';

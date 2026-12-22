@@ -27,9 +27,9 @@ import { investmentsQuery } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
 import { Badge, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
-import { POSITION_DEAL_TYPES } from '../lib/labels.js';
+import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
-import { navBasis } from '../lib/value-words.js';
+import { irrBasis, navBasis, noMoicReason, paymentsBasis } from '../lib/value-words.js';
 import {
   formatDate,
   formatMoic,
@@ -105,13 +105,23 @@ const decimalColumn: Pick<
   filterValueGetter: decimalFilterValue,
 };
 
+/** What the pointer is told over a figure: what it rests on, or why it is missing. */
+const said = (
+  row: InvestmentSummary | undefined,
+  words: (row: InvestmentSummary) => string | null,
+): string | null => (row === undefined ? null : words(row));
+
+const amountsBasis = (row: InvestmentSummary): string | null =>
+  paymentsBasis(row, [row.invested, row.distributions]);
+
 /**
  * Identity first and pinned, then the figures, then the state, then the details: every column the
  * grid has always had, in the order a row is read. Long names clip with their whole text in a
  * tooltip. On a phone only the number stays pinned and the company is narrower, so the first
  * figure column fits whole beside it.
  */
-const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
+// eslint-disable-next-line react-refresh/only-export-components -- its own test reads the columns
+export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
   { field: 'investmentNumber', headerName: 'Inv #', width: 88, pinned: 'left' },
   // A pinned column keeps its width (the grid flexes only the unpinned ones).
   {
@@ -132,6 +142,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 104,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
+    tooltipValueGetter: (p) => said(p.data, amountsBasis),
   },
   {
     field: 'distributions',
@@ -139,6 +150,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
+    tooltipValueGetter: (p) => said(p.data, amountsBasis),
   },
   {
     field: 'nav',
@@ -147,7 +159,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
     // Which Locked valuation the figure rests on, and the cash since (docs/08 section 2).
-    tooltipValueGetter: (p) => (p.data === undefined ? null : navBasis(p.data)),
+    tooltipValueGetter: (p) => said(p.data, navBasis),
   },
   {
     field: 'grossMoic',
@@ -155,6 +167,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoic(p.value as string | null),
+    tooltipValueGetter: (p) => said(p.data, noMoicReason),
   },
   {
     field: 'grossIrr',
@@ -165,6 +178,8 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
       'pb-cell-nm': (p) => p.data?.irrFlag === 'short_period' || p.data?.irrFlag === 'multiple_irr',
     },
     valueFormatter: (p) => (p.data === undefined ? MISSING : irrDisplay(p.data)),
+    tooltipValueGetter: (p) =>
+      said(p.data, (row) => irrFlagHint(row.irrFlag) ?? irrBasis(row.reported)),
   },
   {
     field: 'isActive',

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { AnalyticsSummary } from '@pb/contracts';
+import type { AnalyticsSummary, PooledMetrics } from '@pb/contracts';
 import { analyticsQuery } from '../../app/queries.js';
 import { HorizontalBars, LineChart, SharedScale } from '../../components/charts/index.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
@@ -31,7 +31,29 @@ import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
+/** Whose payments the flows by year do not hold: they are totals without dates, or missing. */
+function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
+  if (coverage === null) return null;
+  const { withoutDates, withoutPayments } = coverage;
+  const parts = [
+    ...(withoutDates === 0
+      ? []
+      : [
+          `what was paid into ${plural(withoutDates, 'position')} is known only as a total, without dates`,
+        ]),
+    ...(withoutPayments === 0
+      ? []
+      : [
+          `${plural(withoutPayments, 'position')} ${withoutPayments === 1 ? 'has' : 'have'} payments missing from the record`,
+        ]),
+  ];
+  if (parts.length === 0) return null;
+  const said = parts.join(', and ');
+  return `Only dated payments are in these figures. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+}
+
 function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
+  const leftOut = flowsLeftOut(summary.totals.coverage);
   const years = summary.flowsByYear;
   const last = years[years.length - 1];
   if (last === undefined) {
@@ -40,7 +62,7 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
         <SectionHeader>Cash flows</SectionHeader>
         <EmptyState
           title="No cash flows"
-          detail="Approved investment-level cash flows appear here by calendar year."
+          detail={`Approved investment-level cash flows appear here by calendar year.${leftOut === null ? '' : ` ${leftOut}`}`}
         />
       </Card>
     );
@@ -112,6 +134,11 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           </tbody>
         </table>
       </TableWrap>
+      {leftOut === null ? null : (
+        <p className="pb-meta pb-analytics-note" data-testid="flows-left-out">
+          {leftOut}
+        </p>
+      )}
     </Card>
   );
 }
