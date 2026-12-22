@@ -202,8 +202,10 @@ test('the deal team writes a call down, does what comes next, and takes it back 
   const steps = page.getByTestId('home-next-steps');
   await expect(steps).toContainText('Ask for the new covenant');
   await expectNoSeriousViolations(page);
-  await steps.getByRole('button', { name: 'Done, Ask for the new covenant' }).click();
-  await expect(steps).toContainText('Nothing else is waiting for you');
+  const done = steps.getByRole('button', { name: 'Done, Ask for the new covenant' });
+  await done.click();
+  await expect(page.getByTestId('home-next-steps-status')).toContainText('is done');
+  await expect(done).toHaveCount(0);
 
   // It stands with the sponsor too, is put right there, and leaves every list when it is taken back.
   await page.goto(`/sponsors/${sponsor.id}`);

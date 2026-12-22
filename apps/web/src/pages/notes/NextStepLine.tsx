@@ -56,12 +56,10 @@ export function NextStepLine({
     command.mutate(
       { id: step.id, command: name },
       {
-        onSuccess: () => {
-          onSaid('good', `"${step.title}" ${SAID[name]}`);
-          // The button that was pressed goes, and the step it was about stays.
-          line.current?.focus();
-        },
+        onSuccess: () => onSaid('good', `"${step.title}" ${SAID[name]}`),
         onError: (error) => onSaid('bad', `"${step.title}" was not changed. ${whyNot(error)}`),
+        // The button that was pressed goes, or was out of use; the step it is about stays.
+        onSettled: () => line.current?.focus(),
       },
     );
   const offered: readonly Command[] = isOpen ? ['complete', 'cancel'] : ['reopen'];

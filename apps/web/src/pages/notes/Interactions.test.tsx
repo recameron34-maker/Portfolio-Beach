@@ -379,5 +379,7 @@ describe('the next step of a note', () => {
         '"Call again" was not changed. Somebody settled it first: it stands here as it is now.',
       ),
     );
+    // The button that was pressed was out of use meanwhile, which takes the focus from it.
+    expect(document.activeElement).toHaveTextContent(/^Next: Call again/);
   });
 });
