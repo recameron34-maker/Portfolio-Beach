@@ -96,17 +96,19 @@ describe('Add files', () => {
       'The file is empty. Save it again where it was made, and add that copy.',
     );
     // A PDF has its place among them: it is read, or it says what it needs.
-    expect(screen.getByText(/^Excel, CSV and PDF, up to 20 MB each\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Excel, CSV, PDF, Word and PowerPoint, up to 20 MB each\./),
+    ).toBeInTheDocument();
     await waitFor(async () =>
       expect(await line(STAND_IN_FILES.statement)).toHaveTextContent('Ready'),
     );
     expect(await line(STAND_IN_FILES.statement)).toHaveTextContent(
       'Capital account statement: 1 new.',
     );
-    await waitFor(async () =>
-      expect(await line(STAND_IN_FILES.letter)).toHaveTextContent('1 thing to settle'),
-    );
-    expect(await line(STAND_IN_FILES.letter)).toHaveTextContent('Nothing on this paper says');
+    // One without a figure is no file to add: it stands among those to keep (KeepFiles.test.tsx).
+    const papers = await screen.findByTestId('files-to-keep');
+    expect(within(papers).getByText(STAND_IN_FILES.letter)).toBeInTheDocument();
+    expect(within(await waiting()).queryByText(STAND_IN_FILES.letter)).toBeNull();
   });
 
   it('opens a file that was read, and lets one go', async () => {
@@ -138,7 +140,8 @@ describe('Add files', () => {
     mockBookApi();
     renderWithQuery(<AddFilesPage />);
     await screen.findByRole('button', { name: 'Choose files' });
-    const note = /^A file waits here until you add or remove it\. Closing this tab lets it go/;
+    const note =
+      /^A file waits here until you add, keep or remove it\. Closing this tab lets it go/;
     act(() => holdFiles([fileNamed(STAND_IN_FILES.flows)]));
     const flows = await line(STAND_IN_FILES.flows);
     await waitFor(() => expect(flows).toHaveTextContent('1 thing to settle'));

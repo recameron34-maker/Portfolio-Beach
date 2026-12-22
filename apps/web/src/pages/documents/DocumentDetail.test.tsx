@@ -325,7 +325,7 @@ describe('a document', () => {
         folder: 'uploads',
         pageCount: null,
         classificationConfidence: null,
-        classifierEvidence: { keywords: [], candidates: [{ reason: 'only a PDF is read' }] },
+        classifierEvidence: { keywords: [], candidates: [] },
       });
       mockApi(routes(['deal_team'], doc));
       renderWithQuery(<DocumentDetailPage />);
@@ -334,7 +334,7 @@ describe('a document', () => {
       );
       expect(value('Folder')).toHaveTextContent('Added by hand');
       expect(screen.getByTestId('document-classify')).toHaveTextContent(
-        'Only a PDF is read, so nothing has said what this file is.',
+        'Nothing in this file has said for certain what it is.',
       );
       expect(screen.queryByRole('button', { name: 'Open the file' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();

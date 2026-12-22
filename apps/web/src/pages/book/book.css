@@ -78,6 +78,116 @@
   }
 }
 
+/* ---- Files without figures ---- */
+
+/* A line for each: the file, what it is kept as, and the button that keeps it. A field is as wide
+   as its column; the file's name takes what they leave, and breaks where it is one long word. */
+.pb-keep th[scope='row'] {
+  font-weight: 400;
+}
+.pb-keep :is(th, td) {
+  vertical-align: top;
+}
+.pb-keep-file {
+  min-width: 220px;
+}
+.pb-keep-file > * {
+  display: block;
+}
+/* The words of the button stand under the file's name; its padding is the reach around them. */
+.pb-keep-file > .pb-btn-quiet {
+  margin: var(--pb-space-1) 0 0 calc(-1 * var(--pb-space-2));
+}
+.pb-keep-refusal {
+  color: var(--pb-bad-ink);
+}
+.pb-keep td[data-label] {
+  width: 23%;
+  min-width: 190px;
+}
+.pb-keep td[data-label]:nth-child(4) {
+  width: 160px;
+  min-width: 160px;
+}
+.pb-keep :is(.fui-Dropdown, .fui-Combobox, .fui-Input),
+.pb-keep-all :is(.fui-Dropdown, .fui-Combobox),
+.pb-keep-form :is(.fui-Dropdown, .fui-Combobox, .fui-Input) {
+  width: 100%;
+  min-width: 0;
+}
+.pb-keep-do {
+  white-space: nowrap;
+  text-align: right;
+}
+.pb-keep-do > :not(:last-child) {
+  margin-right: var(--pb-space-2);
+}
+.pb-keep-all,
+.pb-keep-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 320px));
+  align-items: start;
+  gap: var(--pb-space-3) var(--pb-space-4);
+  margin: 0 0 var(--pb-space-4);
+}
+.pb-keep-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+  margin: var(--pb-space-4) 0 0;
+}
+.pb-keep-done {
+  margin: var(--pb-space-4) 0 0;
+}
+.pb-keep-done:focus {
+  outline: none;
+}
+/* On a phone every file is a block of its own, each field under the name of its column. */
+@media (max-width: 760px) {
+  .pb-keep,
+  .pb-keep :is(tbody, tr, th, td) {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+  .pb-keep td[data-label],
+  .pb-keep td[data-label]:nth-child(4) {
+    width: auto;
+    min-width: 0;
+  }
+  .pb-keep > thead,
+  .pb-keep-nothing {
+    display: none;
+  }
+  .pb-keep tr {
+    padding: var(--pb-space-3) 0;
+    border-bottom: 1px solid var(--pb-hairline);
+  }
+  .pb-keep :is(th[scope='row'], td) {
+    padding: var(--pb-space-1) 0;
+    border: 0;
+  }
+  .pb-keep td[data-label]:empty {
+    display: none;
+  }
+  .pb-keep td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--pb-text-sm);
+    line-height: var(--pb-text-sm-lh);
+    color: var(--pb-muted-strong);
+  }
+  .pb-keep-do {
+    text-align: left;
+  }
+}
+
+/* What holds for both lists stands at the end of the last, and not on the rule of the next. */
+.pb-book-waits {
+  margin: calc(var(--pb-space-2) - var(--pb-space-5)) 0 var(--pb-space-6);
+}
+
 /* ---- What was read, and a file taken in ---- */
 
 /* A file's name can be one long word: it breaks rather than push the page wide. */

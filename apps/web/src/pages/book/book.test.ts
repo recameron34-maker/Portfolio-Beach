@@ -174,6 +174,11 @@ describe('the sentence over a file', () => {
       'Say what its rows are, and they are read.',
     );
     expect(readingSentence({ ...nothing('too_many_rows', many), sheets: unknown })).toBe(many);
+    // Rows that are read and are not for this reader are no fault of the file.
+    const kept = '1 row of this file is not shown to you. Someone who may see it reviews it.';
+    const walled = nothing('rows_not_shown', kept);
+    const note = walled.findings.map((finding) => ({ ...finding, severity: 'note' as const }));
+    expect(readingSentence({ ...walled, findings: note })).toBe(kept);
   });
 
   it('says what a PDF is as a document, and names its rows only where it has several', () => {

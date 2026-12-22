@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
-import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
-import definitions from '../../../../../config/definitions.json';
+import type {
+  BookChoices,
+  BookFile,
+  BookKeepAs,
+  BookReading,
+  DocumentAddResult,
+} from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { getCredential } from '../../app/session.js';
 import { bytesOf } from '../../lib/file-bytes.js';
+import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
 import { withSubjects } from './about-paper.js';
 import { ASKED_AT_ONCE, readBook } from './api.js';
@@ -43,14 +49,26 @@ export const TAKING_WORDS: Readonly<Record<Taking, string>> = {
   review: 'It is being sent for review.',
 };
 
+/** What a document can be kept with: a deal, an investment or a sponsor's fund. */
+export type Home = NonNullable<BookKeepAs['about']>;
+
+/** What a person says a file is, to keep it as a document. What is left out is as it was told. */
+export interface SaidAs {
+  docType?: string;
+  /** Null when it is about none of the records; said of several at once, when nothing was. */
+  home?: Home | null;
+  periodEnd?: string;
+}
+
 export interface HeldFile {
   key: string;
   name: string;
   /**
    * opening: its bytes are being read. held: the API reads it. same: a second copy of a file
-   * already held. refused: not sent, and `problem` says why. taken: taken in.
+   * already held. refused: not sent, and `problem` says why. taken: taken in. kept: it has no
+   * figures and is kept as a document.
    */
-  status: 'opening' | 'held' | 'same' | 'refused' | 'taken';
+  status: 'opening' | 'held' | 'same' | 'refused' | 'taken' | 'kept';
   problem: string | null;
   choices: BookChoices;
   /** Everything the file has asked, in the order it did, so an answered question keeps its place. */
@@ -63,6 +81,18 @@ export interface HeldFile {
   notTaken: string | null;
   /** Set on a file still held as well, when it was taken in with rows left to settle. */
   taken: TakenIn | null;
+  /** What the person said of this file, to keep it as a document (decision 0041, D24). */
+  saidAs: SaidAs;
+  /** What was said once for all the files that were waiting to be kept, this one among them. */
+  saidForAll: SaidAs;
+  /** A workbook or a text file the person keeps as it is: its rows could still be read. */
+  asDocument: boolean;
+  /** It is being kept, which goes on when the person leaves the page. */
+  isKeeping: boolean;
+  /** Why it was not kept when that was last tried. */
+  notKept: string | null;
+  /** The document it is now, as the API answered. */
+  kept: DocumentAddResult | null;
 }
 
 interface Entry extends HeldFile {
@@ -99,20 +129,12 @@ const change = (key: string, to: Partial<HeldFile>): void =>
 /** One person has the whole private portal, whichever of their seats they are in. */
 const personHere = (): string | null => (privateMode ? 'this page' : getCredential());
 
-/** The documents' own limit, by either name it goes by in the settings. */
-const LIMITS: { maxFileBytes?: number; maxPdfBytes: number } = definitions.documents;
-
-/** The largest file the API takes. The page refuses a larger one before it is sent. */
-export const LARGEST_FILE_BYTES: number = LIMITS.maxFileBytes ?? LIMITS.maxPdfBytes;
-
-/** A size as "20 MB", rounded up to a tenth: a file over the limit never reads as the limit itself. */
-export const sizeWords = (bytes: number): string =>
-  `${Math.ceil((bytes / 1024 ** 2) * 10) / 10} MB`;
-
 /** How a file that is too large is made smaller, by what sort of file it is. */
 function howToCut(name: string): string {
   if (isPaper({ fileName: name }))
     return 'Print the pages you need to a PDF of their own, and add that.';
+  if (/\.(?:doc|dot|ppt|pps|pot)[xm]?$/i.test(name))
+    return 'Save the part you need as a file of its own, and add that.';
   return /\.(?:csv|tsv|txt)$/i.test(name)
     ? 'Split it into smaller files, and add those.'
     : 'Save the sheets you need as a workbook of their own, and add that.';
@@ -154,6 +176,12 @@ async function hold(file: File): Promise<void> {
     taking: null,
     notTaken: null,
     taken: null,
+    saidAs: {},
+    saidForAll: {},
+    asDocument: false,
+    isKeeping: false,
+    notKept: null,
+    kept: null,
   };
   const problem = sizeProblem(file);
   if (problem !== null) {
@@ -233,15 +261,64 @@ export function markTaken(key: string, { id, rows }: Pick<BookFile, 'id' | 'rows
   change(key, { status: 'taken', taking: null, taken, reading: null, asked: [] });
 }
 
-/** What the API is sent for a held file, or null once its content has been let go. */
+/* A file without figures is kept as a document (keep-as.ts). That outlasts the page as well. */
+
+/** Keeps what the person says a file is. */
+export function sayAs(key: string, said: SaidAs): void {
+  const entry = entries.find((one) => one.key === key);
+  if (entry !== undefined) change(key, { saidAs: { ...entry.saidAs, ...said }, notKept: null });
+}
+
+/** Keeps what is said once for several files. What was said of one of them itself stands. */
+export function sayForAll(keys: readonly string[], said: SaidAs): void {
+  publish(
+    entries.map((entry) =>
+      keys.includes(entry.key)
+        ? { ...entry, saidForAll: { ...entry.saidForAll, ...said }, notKept: null }
+        : entry,
+    ),
+  );
+}
+
+/** Puts a workbook or a text file among the files to keep, or back among those to add. */
+export function treatAsDocument(key: string, asDocument: boolean): void {
+  change(key, { asDocument, notKept: null });
+}
+
+/** From now until each is answered, they are not kept a second time and not removed. */
+export function startKeeping(keys: readonly string[]): void {
+  publish(
+    entries.map((entry) =>
+      keys.includes(entry.key) ? { ...entry, isKeeping: true, notKept: null } : entry,
+    ),
+  );
+}
+
+export function failKeeping(key: string, why: string): void {
+  change(key, { isKeeping: false, notKept: why });
+}
+
+/** The file is a document now. Its line stays with a link to it, and its content is let go. */
+export function markKept(key: string, kept: DocumentAddResult): void {
+  contents.delete(key);
+  change(key, { status: 'kept', isKeeping: false, kept, reading: null, asked: [] });
+}
+
+/** A held file as the API takes one, or null once its content has been let go. */
+export function contentOf(
+  file: Pick<HeldFile, 'key' | 'name'>,
+): { fileName: string; contentBase64: string } | null {
+  const contentBase64 = contents.get(file.key);
+  return contentBase64 === undefined ? null : { fileName: nameToSend(file.name), contentBase64 };
+}
+
+/** What the API is sent to read a held file, or null once its content has been let go. */
 export function bodyOf(
   file: Pick<HeldFile, 'key' | 'name'>,
   choices: BookChoices,
 ): { fileName: string; contentBase64: string; choices: BookChoices } | null {
-  const contentBase64 = contents.get(file.key);
-  return contentBase64 === undefined
-    ? null
-    : { fileName: nameToSend(file.name), contentBase64, choices };
+  const content = contentOf(file);
+  return content === null ? null : { ...content, choices };
 }
 
 /** Keeps the newest reading of a file, and adds what it asks to what was asked before. */
@@ -281,8 +358,8 @@ function readingQuery(file: HeldFile, choices: BookChoices) {
       keepReading(file.key, request, reading);
       return reading;
     },
-    // While it is taken in, the page keeps what the person pressed Add under.
-    enabled: file.status === 'held' && file.taking === null,
+    // While it is taken in or kept, the page keeps what the person pressed the button under.
+    enabled: file.status === 'held' && file.taking === null && !file.isKeeping,
     staleTime: Infinity,
     // The last reading is kept with the file; the ones before it are large and not looked at again.
     gcTime: 30_000,

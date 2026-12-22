@@ -7,6 +7,7 @@ import { normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { labelOf } from '../../lib/format.js';
+import { NEVER_TYPED } from '../../lib/never-typed.js';
 import { offered } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { LONG_TEXTS, tidied } from './form-values.js';
@@ -36,14 +37,6 @@ const CURRENCIES: readonly Suggestion[] = (() => {
 
 /** As many as a person reads down; typing another letter finds the rest. */
 const MOST_SUGGESTED = 50;
-
-/**
- * A mark nobody types, put before the text Fluent compares with what is typed. Without it the
- * first name that starts with what was typed counts as chosen, and going on to the next field
- * takes it: a new "Example Growth" would become "Example Growth Partners III" by itself. With it
- * a suggestion is taken only when the person moves to it or presses it.
- */
-const NEVER_TYPED = '\u200b';
 
 /** A text field that suggests what is on record. What is typed stands: a new one is allowed. */
 function SuggestInput({

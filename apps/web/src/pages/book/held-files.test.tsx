@@ -5,6 +5,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '../../api/client.js';
 import { clearCredential, setCredential } from '../../app/session.js';
+import { LARGEST_FILE_BYTES } from '../../lib/file-size.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
@@ -15,7 +16,6 @@ import {
   failTaking,
   forgetHeldFiles,
   holdFiles,
-  LARGEST_FILE_BYTES,
   letGo,
   markTaken,
   say,

@@ -5,8 +5,10 @@ import type { ButtonProps } from '@fluentui/react-components';
 import { DOCUMENT_FILES } from '@pb/contracts';
 import type { DocumentAddResult, DocumentFacts } from '@pb/contracts';
 import { describeActionError, useAddDocument } from '../../app/mutations.js';
-import { LARGEST_FILE_BYTES, sizeWords } from '../book/held-files.js';
+import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 import { EMPTY_FILE_PROBLEM } from '../intake/intake.js';
+import { FILES_TAKEN } from './documents.js';
+import './documents.css';
 
 const ACCEPT = Object.keys(DOCUMENT_FILES)
   .map((ending) => `.${ending}`)
@@ -19,14 +21,15 @@ export interface FileSaid {
 }
 
 /**
- * The button that takes one file in as a document, wherever one is asked for: the file window,
- * the limits, the sending. The page says what came of it.
+ * The button that takes one file in as a document, wherever one is asked for: what may be added,
+ * the file window, the sending. The page says what came of it.
  */
 export function AddFile({
   label,
   facts,
   disabled = false,
   appearance = 'secondary',
+  saysWhatItTakes = true,
   onAdded,
   onSaid,
 }: {
@@ -35,6 +38,8 @@ export function AddFile({
   facts?: DocumentFacts | undefined;
   disabled?: boolean;
   appearance?: NonNullable<ButtonProps['appearance']>;
+  /** False where the page says what it takes, and how large, in another place. */
+  saysWhatItTakes?: boolean;
   onAdded: (result: DocumentAddResult) => void;
   onSaid: (said: FileSaid) => void;
 }): ReactNode {
@@ -57,7 +62,7 @@ export function AddFile({
       { onSuccess: onAdded, onError: (error) => refuse(describeActionError(error)) },
     );
   };
-  return (
+  const button = (
     <>
       <Button
         size="small"
@@ -70,5 +75,13 @@ export function AddFile({
       </Button>
       <input ref={input} type="file" hidden accept={ACCEPT} onChange={take} />
     </>
+  );
+  return saysWhatItTakes ? (
+    <span className="pb-document-add">
+      {button}
+      <span className="pb-meta">{FILES_TAKEN}</span>
+    </span>
+  ) : (
+    button
   );
 }

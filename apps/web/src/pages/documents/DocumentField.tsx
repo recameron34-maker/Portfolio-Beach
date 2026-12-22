@@ -7,6 +7,7 @@ import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { documentsOfQuery, documentsQuery, meQuery } from '../../app/queries.js';
 import { formatDate } from '../../lib/format.js';
+import { NEVER_TYPED } from '../../lib/never-typed.js';
 import { AddFile } from './AddFile.js';
 import type { FileSaid } from './AddFile.js';
 import { addedLine, docTypeLabel, mayAdd } from './documents.js';
@@ -20,12 +21,6 @@ export interface ChosenDocument {
 
 /** How long typing rests before the words are searched, so half of a word asks for nothing. */
 const REST_MS = 250;
-
-/**
- * A mark nobody types, before the text Fluent compares with what is typed: without it the first
- * title that starts so counts as chosen when the person goes on to the next field.
- */
-const NEVER_TYPED = '\u200b';
 
 function useRested(words: string): string {
   const [rested, setRested] = useState(words);

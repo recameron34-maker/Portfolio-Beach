@@ -33,6 +33,17 @@ export function bookTaxonomy(): Taxonomy {
       ]),
       list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
       list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
+      list('doc_type', [
+        'Quarterly letter',
+        'Quarterly financials',
+        'Capital call',
+        'Capital account statement',
+        'Investment memo',
+        'Management presentation',
+        'Side letter',
+        'Closing set',
+        'Other',
+      ]),
     ],
   };
 }

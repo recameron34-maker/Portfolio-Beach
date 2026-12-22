@@ -253,13 +253,17 @@ function whatPapersAre(sheets: readonly BookSheet[]): string {
   );
 }
 
-/** Why a file gave no row at all, when the reading says so: the page's own sentence then. */
+/**
+ * Why a file gave no row at all, when the reading says so: the page's own sentence then. Rows that
+ * are read and kept from this reader are such a reason too, and no fault of the file.
+ */
 export const whyNoRows = (
   reading: Pick<BookReading, 'rows' | 'findings'>,
 ): BookFinding | undefined =>
   reading.rows.length > 0
     ? undefined
-    : reading.findings.find((finding) => finding.severity === 'error');
+    : (reading.findings.find((finding) => finding.severity === 'error') ??
+      reading.findings.find((finding) => finding.code === 'rows_not_shown'));
 
 /** "Holdings schedule, 42 rows", or "Capital account statement": what a file is and what it holds. */
 export function whatAndHowMany(

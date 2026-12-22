@@ -19,7 +19,7 @@ import type { DocumentHome } from '../../app/queries.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 import { AddFile } from './AddFile.js';
 import type { FileSaid } from './AddFile.js';
-import { addedLine, docTypeLabel, docTypeOptions } from './documents.js';
+import { addedLine, docTypeLabel, docTypeOptions, FILES_TAKEN } from './documents.js';
 
 /**
  * Adds a file to the documents of one position or one deal, with what it is and the date it is
@@ -72,6 +72,7 @@ export function AddDocument({
               <Field label="The quarter or date it is about" hint="Optional.">
                 <Input type="date" value={periodEnd} onChange={(_e, d) => setPeriodEnd(d.value)} />
               </Field>
+              <p className="pb-meta">{FILES_TAKEN}</p>
               {said === null ? null : (
                 <p
                   className={said.tone === 'error' ? 'pb-notice pb-notice-bad' : 'pb-meta'}
@@ -89,6 +90,7 @@ export function AddDocument({
                 label="Choose the file"
                 appearance="primary"
                 disabled={docType === ''}
+                saysWhatItTakes={false}
                 facts={{
                   docType,
                   ...home,

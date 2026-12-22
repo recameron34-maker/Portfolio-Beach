@@ -26,7 +26,8 @@ let api: BookApi;
 async function open(name: string): Promise<void> {
   act(() => holdFiles([fileNamed(name)]));
   renderWithQuery(<ReadingPage />);
-  await screen.findByTestId('add-bar');
+  // A paper without figures has nothing to add, and is offered to be kept instead.
+  await screen.findByTestId(/^(?:add-bar|keep-as-document)$/);
 }
 const bar = (): HTMLElement => screen.getByTestId('add-bar');
 const card = (id: string): HTMLElement => screen.getByTestId(id);
@@ -638,10 +639,29 @@ describe('What was read', () => {
     );
   });
 
-  it('does not call a file without a row on record', async () => {
+  it('has nothing to add of a file without a row, and offers to keep it as a document', async () => {
     await open(STAND_IN_FILES.charts);
-    expect(bar()).toHaveTextContent('There is nothing in it to add.');
-    expect(within(bar()).queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('add-bar')).toBeNull();
+    const offer = card('keep-as-document');
+    const button = within(offer).getByRole('button', { name: 'Keep as a document' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(within(offer).getByRole('combobox', { name: 'What it is' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Closing set' }));
+    await userEvent.click(button);
+    expect(await screen.findByTestId('file-gone')).toHaveTextContent(
+      'This file is kept as a document',
+    );
+    expect(sentPosts().at(-1)).toEqual([
+      '/api/v1/documents',
+      expect.objectContaining({
+        fileName: STAND_IN_FILES.charts,
+        filedAs: { docType: 'doc_type.closing_set' },
+      }),
+    ]);
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/documents\//),
+    );
   });
 
   it('says so when the file is no longer on the page, and leads back', async () => {
@@ -917,7 +937,11 @@ describe('What was read of a PDF', () => {
     await open(STAND_IN_FILES.letter);
     const asked = card('to-settle');
     expect(asked).toHaveTextContent('What is letter? Nothing on this paper says');
-    expect(bar()).toHaveTextContent('Settle what is below first.');
+    // Until it is said to hold figures it is a paper to keep, and nothing has to be settled first.
+    expect(screen.queryByTestId('add-bar')).toBeNull();
+    expect(
+      within(card('keep-as-document')).getByRole('button', { name: 'Keep as a document' }),
+    ).toBeInTheDocument();
     // Said with the question, and not over the page as well.
     expect(screen.getAllByText(/Nothing on this paper says/)).toHaveLength(1);
     expect(
@@ -934,6 +958,7 @@ describe('What was read of a PDF', () => {
     ]);
     await userEvent.click(screen.getByRole('option', { name: 'Capital account statement' }));
     await waitFor(() => expect(asked).toHaveTextContent('Closing balance'), { timeout: 3000 });
+    expect(bar()).toHaveTextContent('Settle what is below first.');
     expect(asked).toHaveTextContent('Closing balance. It was not found on the paper.');
     // Nothing was read of it: no table of headings over nothing.
     expect(card('rows')).toHaveTextContent('Nothing on the paper for');

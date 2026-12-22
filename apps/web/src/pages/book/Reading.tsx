@@ -17,6 +17,7 @@ import {
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
+import { addedLine } from '../documents/documents.js';
 import { bookFileQuery, useBookWrite, whyNotDone } from './api.js';
 import { arriveWith } from './arrival.js';
 import {
@@ -54,6 +55,8 @@ import {
 import type { HeldFile, ReadingNow } from './held-files.js';
 import { HowReadSection } from './HowRead.js';
 import { useIsHere } from './is-here.js';
+import { isPaperAlone } from './keep-as.js';
+import { KeepCard } from './KeepFiles.js';
 import { KeepPlace } from './KeepPlace.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
@@ -420,7 +423,10 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
     <>
       {header}
       {failed}
-      <AddBar file={file} now={{ reading, settled, problem, before }} roles={roles} />
+      {/* A paper has nothing to add until somebody says which figures it holds: it can be kept. */}
+      {isPaperAlone(file) ? null : (
+        <AddBar file={file} now={{ reading, settled, problem, before }} roles={roles} />
+      )}
       <RecordResult log={added} />
       <KeepPlace>
         <TakenBefore file={file} reading={reading} before={before} roles={roles} />
@@ -436,6 +442,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
           }}
           onSaid={added.record}
         />
+        <KeepCard file={file} />
         <OpensSection opens={reading.opens} />
         {reading.rows.length === 0 ? null : (
           <RowsSection
@@ -489,6 +496,24 @@ function Reading(): ReactNode {
             See what became of it
           </Link>
         </p>
+      </>
+    );
+  if (file?.status === 'kept' && file.kept !== null)
+    return (
+      <>
+        <PageHeader crumbs={CRUMBS} title={<span className="pb-book-title">{file.name}</span>} />
+        <EmptyLine
+          title="This file is kept as a document"
+          detail={addedLine(file.kept)}
+          testId="file-gone"
+        />
+        {file.kept.document === null ? null : (
+          <p>
+            <Link to="/documents/$id" params={{ id: file.kept.document.id }}>
+              Open it
+            </Link>
+          </p>
+        )}
       </>
     );
   if (file?.status !== 'held')

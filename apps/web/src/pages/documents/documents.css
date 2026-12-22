@@ -166,6 +166,13 @@
   width: 100%;
 }
 
+.pb-document-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+}
+
 .pb-document-option {
   display: flex;
   flex-direction: column;

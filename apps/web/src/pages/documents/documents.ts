@@ -23,6 +23,7 @@ import { isStatementHoldReason, STATEMENT_HOLD_REASONS } from '@pb/validation';
 import { formatDate, formatPct, labelOf, MISSING } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { previewMode, privateMode } from '../../app/env.js';
+import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 
 /*
  * Pure helpers of the documents pages (docs/04 M3, docs/18 section 6, decision 0012): words,
@@ -184,6 +185,9 @@ const FILE_KINDS: Record<DocumentFileEnding, string> = {
 
 type FileFacts = Pick<DocumentSummary, 'fileName' | 'pageCount'>;
 
+/** The files a person may add as a document, and how large each may be, said before one is sent. */
+export const FILES_TAKEN = `A PDF, an Excel, Word or PowerPoint file, or a CSV file, up to ${sizeWords(LARGEST_FILE_BYTES)}.`;
+
 /** The browser's own reader shows it. */
 export const isPdf = (doc: Pick<DocumentSummary, 'fileName'>): boolean =>
   documentFileEnding(doc.fileName) === 'pdf';
@@ -212,9 +216,10 @@ export function whyAskedLine(doc: FileFacts): string {
     return privateMode
       ? 'Its text does not say for certain what it is.'
       : 'The classifier was not sure.';
+  // Of any other file its name was looked at, and the words a Word or PowerPoint file opens with.
   return isPdf(doc)
     ? 'This PDF could not be read, so nothing has said what it is.'
-    : 'Only a PDF is read, so nothing has said what this file is.';
+    : 'Nothing in this file has said for certain what it is.';
 }
 
 /** "97%" from a classifier's or an extractor's decimal confidence; the missing placeholder when there is none. */

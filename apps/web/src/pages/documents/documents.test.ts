@@ -130,8 +130,8 @@ describe('documents helpers', () => {
     expect(whyAskedLine({ fileName: 'locked.pdf', pageCount: null })).toContain(
       'could not be read',
     );
-    expect(whyAskedLine({ fileName: 'letter.docx', pageCount: null })).toContain(
-      'Only a PDF is read',
+    expect(whyAskedLine({ fileName: 'letter.docx', pageCount: null })).toBe(
+      'Nothing in this file has said for certain what it is.',
     );
   });
 
