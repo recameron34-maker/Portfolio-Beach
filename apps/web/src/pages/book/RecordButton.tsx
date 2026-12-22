@@ -11,7 +11,7 @@ import type { ActionLog } from '../../lib/workflow.js';
 import { oneRecordQuery } from './api.js';
 import { lowerFirst } from './book.js';
 import { useMay } from './may.js';
-import type { Facts, Typed } from './record-entry.js';
+import type { Asks, Facts, Typed } from './record-entry.js';
 import { RecordPanel } from './RecordPanel.js';
 
 /**
@@ -22,6 +22,7 @@ import { RecordPanel } from './RecordPanel.js';
 export function RecordButton({
   kind,
   fixed,
+  asks,
   begin,
   beginAt,
   about,
@@ -34,6 +35,8 @@ export function RecordButton({
   kind: BookKind;
   /** What the page has settled for the record, by field: the form does not ask for it. */
   fixed?: Facts | undefined;
+  /** What the page has to be told besides what the kind needs, by field, with its words for it. */
+  asks?: Asks | undefined;
   /** What the page expects the record to hold: the form starts with it, and it can be changed. */
   begin?: Typed | undefined;
   /** The field that is asked for, by key: the form begins there. */
@@ -67,6 +70,7 @@ export function RecordButton({
           kind={kind}
           title={title}
           fixed={fixed}
+          asks={asks}
           begin={begin}
           beginAt={beginAt}
           about={about}

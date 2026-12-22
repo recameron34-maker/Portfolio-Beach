@@ -35,7 +35,7 @@ export const FULL = 'participation.full';
 export const CAPPED = 'participation.capped';
 export const CAP_ON_ALL = 'cap_basis.total';
 export const ON_ELECTION = 'dividend_form.election';
-const ON_STATED_AMOUNT = 'preference_base.stated_amount';
+export const ON_STATED_AMOUNT = 'preference_base.stated_amount';
 const NOT_COMPOUNDED = 'compounding.none';
 
 export const isNote = ({ securityType }: Pick<SecurityHolding, 'securityType'>): boolean =>
@@ -119,7 +119,7 @@ export function fieldOfTerm(
 ): string | undefined {
   // What a note is repaid in a sale is its preference: how many times, and of what.
   if (term === 'saleRepaymentMultiple')
-    return (terms?.preferenceMultiple ?? null) === null ? 'preferenceMultiple' : 'preferenceBase';
+    return isSomething(terms?.preferenceMultiple) ? 'preferenceBase' : 'preferenceMultiple';
   return FIELD_OF.get(term);
 }
 
@@ -135,6 +135,11 @@ function isAsked(key: string, securityType: string, terms: SecurityTerms): boole
     // No rule reads what common was first sold for: what ours cost is its own figure.
     case 'issuePrice':
       return securityType !== SECURITY_TYPE.common;
+    // Nought of anything is nought, and a note repaid once is repaid that of either.
+    case 'preferenceBase':
+      return NOTE_TYPES.includes(securityType)
+        ? isSomething(terms.preferenceMultiple) && terms.saleRepaymentMultiple === null
+        : !isNothing(terms.preferenceMultiple);
     case 'statedAmount':
       return terms.preferenceBase === ON_STATED_AMOUNT;
     case 'accruedInPreference':

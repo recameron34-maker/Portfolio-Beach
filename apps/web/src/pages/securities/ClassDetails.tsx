@@ -12,7 +12,13 @@ import { ClassHistory } from './ClassHistory.js';
 import { SourceLine } from './SourceLine.js';
 import { gapWords, termGroups } from './terms.js';
 import type { TermRow } from './terms.js';
-import { movementWords, notYetWords, unsaidWords, worthWords } from './words.js';
+import {
+  changedOnWords,
+  movementWords,
+  notYetWords,
+  unsaidWords,
+  worthWords,
+} from './words.js';
 
 type OnSaid = (tone: 'good' | 'bad', words: string) => void;
 
@@ -202,10 +208,11 @@ export function ClassDetails({
               securityClass: cls.shortName,
               securityType: cls.securityType,
             }}
+            asks={{ termsFrom: changedOnWords(cls) }}
             beginAt="termsFrom"
             about="For terms that changed on a later date. Give that date and only what changed: what you leave out stays as it was."
             label="Add new terms"
-            title={`New terms of ${cls.shortName}`}
+            title={`Add new terms of ${cls.shortName}`}
             onSaid={log.record}
           />
         </div>

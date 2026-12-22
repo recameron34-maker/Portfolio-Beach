@@ -178,8 +178,8 @@ const ABOVE_ZERO = [
   'conversionPrice',
   'conversionRatio',
 ] as const satisfies readonly SecurityTermField[];
-/** From here on a preference is no multiple any more: it is the amount of a share. */
-const PREFERENCE_MAX = 10;
+/** Above this a figure is no multiple of the issue price any more: it is the amount of a share. */
+const MULTIPLE_MAX = 10;
 
 /** Figures that cannot be what they stand for: nought, less than nought, or written in another unit. */
 function size(r: Reading): void {
@@ -202,7 +202,7 @@ function size(r: Reading): void {
       'preferenceMultiple',
       'A liquidation preference cannot be negative. Write 0 when the class has none.',
     );
-  else if (times !== null && D(times).gt(PREFERENCE_MAX))
+  else if (times !== null && D(times).gt(MULTIPLE_MAX))
     r.say(
       'error',
       'preference_scale',
@@ -215,6 +215,14 @@ function size(r: Reading): void {
       'preference_scale',
       'preferenceMultiple',
       `The liquidation preference reads as ${D(times).toFixed()}x, the same number as the issue price. If ${fmtPerShare(price)} a share is meant, that is 1x.`,
+    );
+  const cap = r.terms.participationCap ?? null;
+  if (cap !== null && D(cap).gt(MULTIPLE_MAX))
+    r.say(
+      'warning',
+      'cap_scale',
+      'participationCap',
+      `The participation cap reads as ${D(cap).toFixed()}x the issue price. If ${fmtPerShare(cap)} a share is meant, ${price === null || D(price).lte(0) ? 'divide it by the issue price' : `that is ${short(D(cap).div(price))}x`}.`,
     );
   const rate = r.terms.dividendRate ?? null;
   if (rate !== null && D(rate).isNegative())
@@ -369,13 +377,7 @@ function missing(r: Reading): void {
       'preferenceMultiple',
       'This class is preferred, and no liquidation preference is given. Give it, or 0 when it has none: until then nobody can say what each class receives in a sale.',
     );
-  if (NOTE_TYPES.includes(r.type) && times === null)
-    r.say(
-      'warning',
-      'no_preference',
-      'preferenceMultiple',
-      'This is a note, and nothing says what it is repaid in a sale. Give 1 when that is its face amount and its interest once: until then nobody can say what each class receives.',
-    );
+  if (NOTE_TYPES.includes(r.type)) noteRepaid(r, times);
   const rate = r.effective('dividendRate');
   if (CLAIM_TYPES.includes(r.type) && rate !== null && D(rate).gt(0) && absent('dividendForm'))
     r.say(
@@ -406,18 +408,35 @@ function missing(r: Reading): void {
       'conversionRatio',
       'The class converts, and neither a conversion price nor a ratio is given. Until then what it converts into is not worked out.',
     );
-  if (
-    NOTE_TYPES.includes(r.type) &&
-    r.effective('preferenceBase') === ON_ISSUE_PRICE &&
-    times !== null &&
-    !D(times).eq(1)
-  )
-    r.say(
+}
+
+/**
+ * What a note is owed is its face amount and its interest, so a sale repays it a multiple of both
+ * (docs/08 rule 15.7). A multiple of the face amount alone is the same when it is one, or when there
+ * is no interest; else it is asked about.
+ */
+function noteRepaid(r: Reading, times: Text): void {
+  if (times === null || D(times).isZero())
+    return r.say(
       'warning',
-      'note_on_its_face',
-      'preferenceBase',
-      `A note is owed its face amount and its interest. If the ${D(times).toFixed()}x is on both, choose ${r.choice(ON_BOTH)}: as it stands nobody can say what the note is repaid in a sale.`,
+      'no_preference',
+      'preferenceMultiple',
+      `This is a note, and ${times === null ? 'nothing says what it is repaid in a sale' : 'a liquidation preference of 0 says that it is repaid nothing in a sale'}. Give 1 when that is its face amount and its interest once: until then nobody can say what each class receives.`,
     );
+  const [base, rate] = [r.effective('preferenceBase'), r.effective('dividendRate')];
+  const about = (message: string): void =>
+    r.say('warning', 'note_on_its_face', 'preferenceBase', message);
+  if (base === ON_STATED_AMOUNT)
+    return about(
+      'A note is repaid its face amount and its interest, and this one is repaid a stated amount. It is kept as it is given, and a sale of the company is not worked out with it.',
+    );
+  if (base === ON_BOTH || D(times).eq(1) || (rate !== null && D(rate).isZero())) return;
+  const owed = `A note is owed its face amount and its interest, and this one is repaid ${D(times).toFixed()}x`;
+  about(
+    base === null
+      ? `${owed}. Say what that is on: ${r.choice(ON_BOTH)}, or ${r.choice(ON_ISSUE_PRICE)} when its interest is paid on top. Until then nobody can say what each class receives in a sale.`
+      : `${owed} its face amount. If that is on both, choose ${r.choice(ON_BOTH)}. With the interest on top a sale of the company is not worked out.`,
+  );
 }
 
 /** A term that counts for another type of class is kept and counts for nothing: most often the type is the slip. */
@@ -429,6 +448,8 @@ function ofAnotherType(r: Reading): void {
     const says = value !== null && !SAYS_NONE.has(value) && !/^0(?:\.0+)?$/.test(value);
     // One for one is what an option over a class is counted as.
     if (field === 'conversionRatio' && TYPES_OVER_A_CLASS.includes(r.type)) return false;
+    // What a note is repaid instead of its face amount has its own words.
+    if (field === 'statedAmount' && NOTE_TYPES.includes(r.type)) return false;
     if (!says || TRUE_OF_ANY.has(field)) return false;
     return bookField('security', field)?.forTypes?.includes(r.type) === false;
   });

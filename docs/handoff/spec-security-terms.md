@@ -213,7 +213,7 @@ Every new table has row-level security enabled and forced, a classification for 
   - `effective_from date not null`: the date these terms took effect.
   - `name_in_documents text not null` (1 to 160 characters).
   - `currency char(3) not null default 'USD' check (currency = 'USD')`.
-  - `votes_per_share numeric(12,6) check (>= 0)`: zero is non-voting.
+  - `votes_per_share numeric(24,8) check (>= 0)`: zero is non-voting. A count like the others: a class issued to carry votes may have a million a share.
   - `votes_as_converted boolean`: when true, votes per share is the conversion ratio in effect (15.3) and `votes_per_share` is null; shown as "Votes as converted (2 a share)".
   - `par_value numeric(24,10) check (>= 0)`.
   - `original_issue_price numeric(24,10) check (> 0)`: for a loan note, the price of one unit of face amount, normally 1.

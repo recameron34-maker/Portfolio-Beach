@@ -21,6 +21,11 @@ export type Typed = Readonly<Record<string, string>>;
  * for it nor sends it.
  */
 export type Facts = Readonly<Record<string, string | null>>;
+/**
+ * What the page a form opens from has to be told, by field, in the words that stand under it there:
+ * the form cannot be sent without it, though the kind can do without it elsewhere.
+ */
+export type Asks = Readonly<Record<string, string>>;
 /** What the person said of a name that is close to one on record, by its nameKey: that record, or null for a new one. */
 export type SaidNames = Readonly<Record<string, string | null>>;
 
@@ -55,19 +60,22 @@ const lacks = (record: BookRecord | null, key: string): boolean =>
   record !== null && (record.values[key] ?? null) === null;
 
 /**
- * What a form cannot be sent without: the required fields, and the last one left of a group. What
- * the record itself lacks is no fault of a change to something else.
+ * What a form cannot be sent without: the required fields, the last one left of a group, and what
+ * its page asks for. What the record itself lacks is no fault of a change to something else.
  */
 export function fieldsNeeded(
   kind: BookKind,
   fixed: Facts,
   record: BookRecord | null,
+  asks: Asks = {},
 ): ReadonlySet<string> {
   const shown = fieldsShown(kind, fixed, record);
   const alone = groupsOpen(kind, fixed, record, shown).filter((group) => group.length === 1);
   return new Set(
     [
-      ...shown.filter((field) => field.required === true).map((field) => field.key),
+      ...shown
+        .filter((field) => field.required === true || field.key in asks)
+        .map((field) => field.key),
       ...alone.flat(),
     ].filter((key) => !lacks(record, key)),
   );
@@ -134,6 +142,7 @@ export interface FormNow {
   /** The record it changes, or null for a new one. */
   record: BookRecord | null;
   fixed: Facts;
+  asks?: Asks | undefined;
   /** Only the fields that somebody typed in. */
   typed: Typed;
 }
@@ -147,11 +156,11 @@ export interface ReadForm {
 
 const NEEDED = 'This is needed.';
 
-export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadForm {
+export function readForm({ kind, record: opened, fixed, asks, typed }: FormNow): ReadForm {
   const record = standingAt(kind, opened, typed);
   const start = startOf(kind, record);
   const shown = fieldsShown(kind, fixed, record);
-  const needed = fieldsNeeded(kind, fixed, record);
+  const needed = fieldsNeeded(kind, fixed, record, asks);
   const values: Record<string, string | null> = Object.fromEntries(
     Object.entries(fixed).filter(([, value]) => value !== null),
   );

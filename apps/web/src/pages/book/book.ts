@@ -382,7 +382,7 @@ export function amountText(value: string, currency: string | null, cents = false
 }
 
 /** A field as far as its values are worded by it. */
-type Worded = Pick<BookField, 'type' | 'counts' | 'places'>;
+type Worded = Pick<BookField, 'type' | 'counts'>;
 
 const isAmount = (field: Worded | undefined): boolean =>
   field?.type === 'amount' || field?.type === 'signed';

@@ -245,20 +245,27 @@ describe('what the words of a record settle', () => {
     ).toBe(true);
   });
 
-  it('the preference of a note is what it is repaid in a sale, unless it is on its face amount alone', () => {
-    const note = 'security_type.shareholder_loan_note';
-    expect(read(note, { preferenceMultiple: '1' }).terms.saleRepaymentMultiple).toBe('1');
-    expect(
-      read(note, {
-        preferenceMultiple: '1.5',
-        preferenceBase: 'preference_base.issue_price_and_accrued',
-      }).terms.saleRepaymentMultiple,
-    ).toBe('1.5');
-    // 1.5 times the face amount and the interest once is not 1.5 times both: asked for.
-    expect(
-      read(note, { preferenceMultiple: '1.5', preferenceBase: 'preference_base.issue_price' }).terms
-        .saleRepaymentMultiple,
-    ).toBeNull();
+  it('the preference of a note is what it is repaid in a sale, where it says so of its interest too', () => {
+    const repaid = (terms: Stated) =>
+      read('security_type.shareholder_loan_note', { dividendRate: '0.10', ...terms }).terms
+        .saleRepaymentMultiple;
+    const onFace = { preferenceBase: 'preference_base.issue_price' };
+    const onBoth = { preferenceBase: 'preference_base.issue_price_and_accrued' };
+    expect(repaid({ preferenceMultiple: '1.5', ...onBoth })).toBe('1.5');
+    // Once is once of both, whatever it is said to be on.
+    expect(repaid({ preferenceMultiple: '1' })).toBe('1');
+    expect(repaid({ preferenceMultiple: '1.000000', ...onFace })).toBe('1.000000');
+    // 1.5 times the face amount and the interest once is not 1.5 times both, and nobody said which.
+    expect(repaid({ preferenceMultiple: '1.5' })).toBeNull();
+    expect(repaid({ preferenceMultiple: '1.5', ...onFace })).toBeNull();
+    // With no interest there is nothing else it could be on.
+    expect(repaid({ preferenceMultiple: '1.5', dividendRate: '0' })).toBe('1.5');
+    expect(repaid({ preferenceMultiple: '1.5', dividendRate: '0', ...onFace })).toBe('1.5');
+    // A note repaid nothing is none: what it is repaid is not said.
+    expect(repaid({ preferenceMultiple: '0', ...onBoth })).toBeNull();
+    // An amount of its own is another thing than its face amount.
+    const stated = { preferenceBase: 'preference_base.stated_amount' };
+    expect(repaid({ preferenceMultiple: '1', dividendRate: '0', ...stated })).toBeNull();
   });
 
   it('a convertible note converts in a sale at its price, or at what its ratio makes of its face amount', () => {
@@ -398,6 +405,20 @@ describe('the counts of a company, put together class by class', () => {
     expect(at(records, '60000000').ourPayout!.toFixed()).toBe('20000000');
   });
 
+  it('a preference of nought is nought of anything: nobody is asked what it is on', () => {
+    const none = { ...SERIES_B, preferenceMultiple: '0', preferenceBase: null };
+    const answer = at(
+      company({
+        versions: [version(COMMON, DAY), version(PREFERRED, DAY, none)],
+        counts,
+        held,
+        all,
+      }),
+      '60000000',
+    );
+    expect(answer.reason).toBeNull();
+  });
+
   it('a right that changes who is paid what stops the answer, said or not said, and can be left out', () => {
     for (const affects of [true, null]) {
       const records = company({ versions, counts, held, all, rights: [[PREFERRED, affects]] });
@@ -448,6 +469,59 @@ describe('notes, counted by the note', () => {
     // Common is not touched: 5.6m over a million shares.
     const common = stack.inUnits(answer.classes.find((row) => row.classId === COMMON)!);
     expect(common.perUnit.toFixed()).toBe('5.6');
+  });
+
+  it('repaid 1.5 times: of what is asked for, unless the record says it or there is no interest', () => {
+    const asked = (loan: Stated) => {
+      const stack = stackOn(records({ ...LOAN, preferenceMultiple: '1.5', ...loan }), '2024-12-31');
+      const answer = waterfallOnDate({ ...stack.input, value: '10000000' });
+      const note = answer.classes.find((row) => row.classId === NOTE);
+      return {
+        reason: answer.reason,
+        terms: stack.lacking(answer.missing).flatMap((row) => row.terms),
+        payout: note?.payout.toFixed() ?? null,
+      };
+    };
+    const onFace = { preferenceBase: 'preference_base.issue_price' };
+    expect(asked({})).toEqual({
+      reason: 'term_missing',
+      terms: ['saleRepaymentMultiple'],
+      payout: null,
+    });
+    // 1.5 times 4m and the 400,000 of interest.
+    const onBoth = { preferenceBase: 'preference_base.issue_price_and_accrued' };
+    expect(asked(onBoth)).toMatchObject({ reason: null, payout: '6600000' });
+    expect(asked({ dividendRate: '0' })).toMatchObject({ reason: null, payout: '6000000' });
+    // On its face amount with interest on top, and on an amount of its own: said, and no rule repays it.
+    const noRule = { reason: 'instrument_not_modeled', terms: [], payout: null };
+    expect(asked(onFace)).toEqual(noRule);
+    expect(
+      asked({
+        preferenceMultiple: '1',
+        preferenceBase: 'preference_base.stated_amount',
+        preferenceStatedAmount: '1100',
+      }),
+    ).toEqual(noRule);
+    // What such a note lacks beside it is asked for, and not what it is repaid.
+    expect(asked({ ...onFace, originalIssuePrice: null })).toEqual({
+      reason: 'term_missing',
+      terms: ['originalIssuePrice'],
+      payout: null,
+    });
+    expect(asked({ ...onFace, dividendRate: null })).toEqual({
+      reason: 'term_missing',
+      terms: ['dividendRate'],
+      payout: null,
+    });
+  });
+
+  it('repaid nothing is no note: what it is repaid is asked for', () => {
+    const stack = stackOn(records({ ...LOAN, preferenceMultiple: '0' }), '2024-12-31');
+    const answer = waterfallOnDate({ ...stack.input, value: '10000000' });
+    expect(answer.reason).toBe('term_missing');
+    expect(stack.lacking(answer.missing)).toEqual([
+      { record: 'class', key: NOTE, terms: ['saleRepaymentMultiple'] },
+    ]);
   });
 
   it('with no face amount nothing is worked out, and that is what is asked for', () => {

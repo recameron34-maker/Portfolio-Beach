@@ -23,7 +23,7 @@ import {
   standingAt,
   startOf,
 } from './record-entry.js';
-import type { Facts, Refusal, SaidNames, Typed } from './record-entry.js';
+import type { Asks, Facts, Refusal, SaidNames, Typed } from './record-entry.js';
 import { RecordForm } from './RecordForm.js';
 import { PanelRefusal, SidePanel } from './SidePanel.js';
 
@@ -106,6 +106,7 @@ export function RecordPanel({
   title: name,
   record: opened = null,
   fixed = NO_FACTS,
+  asks,
   begin = NOTHING_TYPED,
   beginAt,
   about,
@@ -119,6 +120,8 @@ export function RecordPanel({
   record?: BookRecord | null | undefined;
   /** What the page it opens from has settled for a new record: not asked, and sent with the rest. */
   fixed?: Facts | undefined;
+  /** What that page has to be told besides what the kind needs, with its words for it. */
+  asks?: Asks | undefined;
   /** What a new record most likely holds: it stands in the form, to be left or changed. */
   begin?: Typed | undefined;
   /** The field it is opened for, by key. */
@@ -153,7 +156,7 @@ export function RecordPanel({
   const title = record === null ? (name ?? `Add ${what}`) : record.title;
   const standing = standingAt(kind, record, typed);
   const start = startOf(kind, standing);
-  const read = readForm({ kind, record, fixed, typed });
+  const read = readForm({ kind, record, fixed, asks, typed });
   const problems = tries === 0 ? {} : read.problems;
   // What was refused stands only as long as the field holds what was sent.
   const refusals = Object.fromEntries(
@@ -293,6 +296,7 @@ export function RecordPanel({
         kind={kind}
         record={standing}
         fixed={fixed}
+        asks={asks}
         typed={typed}
         start={start}
         problems={problems}

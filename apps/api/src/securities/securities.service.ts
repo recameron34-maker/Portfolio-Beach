@@ -394,7 +394,8 @@ export class SecuritiesService {
     return answer;
   }
 
-  private holdingsOf(
+  /** What a position holds on a day, from its records alone. */
+  holdingsOf(
     investmentId: string,
     asOf: string,
     records: PositionSecurityRecords,
@@ -858,7 +859,8 @@ export class SecuritiesService {
     return answer;
   }
 
-  private structureOf(
+  /** What a company has outstanding and what a sale of it pays, from the position's records alone. */
+  structureOf(
     investmentId: string,
     asOf: string,
     records: PositionSecurityRecords,

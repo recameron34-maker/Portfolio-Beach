@@ -428,11 +428,16 @@ describe('Securities tab', () => {
       await userEvent.click(within(first!).getByRole('button', { name: 'Add new terms' }));
       const form = await screen.findByRole(
         'form',
-        { name: 'New terms of Series B Preferred' },
+        { name: 'Add new terms of Series B Preferred' },
         TIMEOUT,
       );
       expect(within(form).queryByRole('textbox', { name: /^Class/ })).not.toBeInTheDocument();
-      expect(within(form).getByLabelText('Terms from')).toBeInTheDocument();
+      // Without a date they would change the terms on record in place of following them.
+      const from = within(form).getByLabelText(/^Terms from/);
+      expect(from).toBeRequired();
+      expect(from).toHaveAccessibleDescription(
+        'The day they changed. Those shown here are from Mar 31, 2022.',
+      );
       // The parts a preferred class has something in stand open.
       expect(within(form).getByText('In a sale').closest('details')).toHaveAttribute('open');
       expect(within(form).getByText('Conversion or exercise').closest('details')).toHaveAttribute(

@@ -108,9 +108,6 @@ describe('the other types', () => {
     expect(problemOf(shares, '-5')).toContain('Type the number in digits');
     expect(problemOf(shares, '0.123456789')).toBe('This goes to 8 decimals at most.');
     expect(problemOf(shares, '99999999999999999999')).toBe('This number is too large.');
-    expect(problemOf({ ...shares, places: 6 }, '0.1234567')).toBe(
-      'This goes to 6 decimals at most.',
-    );
     expect(problemOf({ ...shares, counts: 'price' }, '1,23')).toContain('what one share costs');
     for (const typed of ['2:0', '2:1:1', 'two', ':'])
       expect(problemOf({ ...shares, counts: 'ratio' }, typed)).toBe('Type a ratio, such as 2:1.');

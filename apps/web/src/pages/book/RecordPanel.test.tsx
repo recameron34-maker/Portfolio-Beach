@@ -666,11 +666,40 @@ describe('a form with many fields', () => {
     expect(openParts()).toEqual(ALWAYS);
   });
 
+  it('says what the chosen value of a list means, and what it was once it is changed', async () => {
+    await open({ kind: 'security' });
+    await choose('Type', 'Warrant');
+    expect(input('Type')).toHaveAccessibleDescription(
+      'A right to buy shares of a class at a fixed price until an expiry date.',
+    );
+    await choose('Type', 'Common');
+    expect(input('Type')).toHaveAccessibleDescription(/^Ordinary shares with no preference/);
+  });
+
   it('opens the parts of the type that the page has settled, and does not ask for it', async () => {
     const fixed = { securityClass: 'Series B Preferred', securityType: 'security_type.preferred' };
     await open({ kind: 'security', fixed });
     expect(screen.queryByLabelText('Type')).toBeNull();
     expect(openParts()).toEqual(PARTS);
+  });
+
+  it('needs what the page has to be told, and says under it what the page says of it', async () => {
+    const fixed = {
+      investmentNumber: 'INV-0012',
+      securityClass: 'Series B Preferred',
+      securityType: 'security_type.preferred',
+    };
+    const asks = { termsFrom: 'The day the terms changed.' };
+    await open({ kind: 'security', title: 'Add new terms', fixed, asks });
+    expect(input('Terms from')).toBeRequired();
+    expect(under('Terms from')).toBe('Terms from*The day the terms changed.');
+    fireEvent.change(input('Dividend or interest rate'), { target: { value: '9' } });
+    await press('Add new terms');
+    expect(entries()).toEqual([]);
+    expect(under('Terms from')).toContain('This is needed.');
+    fireEvent.change(input('Terms from'), { target: { value: '2025-06-30' } });
+    await press('Add new terms');
+    await waitFor(() => expect(entries()).toHaveLength(1));
   });
 
   it('keeps a part as the person left it, and one that holds something open', async () => {

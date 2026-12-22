@@ -424,7 +424,7 @@ create table mon.security_class_version (
   effective_from date not null,
   name_in_documents text not null check (char_length(btrim(name_in_documents)) between 1 and 300),
   currency char(3) not null default 'USD' check (currency = 'USD'),
-  votes_per_share numeric(12,6) check (votes_per_share >= 0),
+  votes_per_share numeric(24,8) check (votes_per_share >= 0),
   votes_as_converted boolean,
   par_value numeric(24,10) check (par_value >= 0),
   original_issue_price numeric(24,10) check (original_issue_price > 0),

@@ -295,6 +295,31 @@ describe('figures in another unit', () => {
   });
 });
 
+describe('a cap on participation', () => {
+  it('that reads as an amount a share is asked about, with the multiple it would be', () => {
+    const capped = {
+      ...ONE_TO_ONE,
+      issuePrice: '10',
+      participation: 'participation.capped',
+      capCounts: 'cap_basis.total',
+      dividendRate: '0',
+      convertible: 'false',
+    };
+    expect(told('preferred', { ...capped, participationCap: '3' })).toEqual([]);
+    const amount = read('preferred', { ...capped, participationCap: '30' }).told;
+    expect(amount.map(({ severity, code, field }) => `${severity} ${code} ${field}`)).toEqual([
+      'warning cap_scale participationCap',
+    ]);
+    expect(amount[0]?.message).toBe(
+      'The participation cap reads as 30x the issue price. If $30.00 a share is meant, that is 3x.',
+    );
+    const { issuePrice: _price, ...unpriced } = capped;
+    expect(read('preferred', { ...unpriced, participationCap: '30' }).told[0]?.message).toBe(
+      'The participation cap reads as 30x the issue price. If $30.00 a share is meant, divide it by the issue price.',
+    );
+  });
+});
+
 describe('a note', () => {
   it('counted in dollars has an issue price of one, and says so', () => {
     const note = { preferenceMultiple: '1' };
@@ -312,11 +337,57 @@ describe('a note', () => {
     expect(read('shareholder_loan_note', note).terms.issuePrice).toBeUndefined();
   });
 
-  it('that is repaid more than once is asked on what', () => {
-    const twice = { preferenceMultiple: '1.5', preferenceBase: 'preference_base.issue_price' };
-    expect(told('shareholder_loan_note', twice)).toEqual([
-      'warning note_on_its_face preferenceBase',
+  it('that is repaid more than once is asked on what, as long as it bears interest', () => {
+    const more = {
+      preferenceMultiple: '1.5',
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.pik_accrete',
+    };
+    const onFace = { preferenceBase: 'preference_base.issue_price' };
+    const onBoth = { preferenceBase: 'preference_base.issue_price_and_accrued' };
+    const asked = ['warning note_on_its_face preferenceBase'];
+    const unsaid = read('shareholder_loan_note', more).told;
+    expect(unsaid.map(({ message }) => message)).toEqual([
+      'A note is owed its face amount and its interest, and this one is repaid 1.5x. Say what that is on: "Issue price and accrued dividends", or "Issue price" when its interest is paid on top. Until then nobody can say what each class receives in a sale.',
     ]);
+    const { told: said } = read('shareholder_loan_note', { ...more, ...onFace });
+    expect(said.map(({ message }) => message)).toEqual([
+      'A note is owed its face amount and its interest, and this one is repaid 1.5x its face amount. If that is on both, choose "Issue price and accrued dividends". With the interest on top a sale of the company is not worked out.',
+    ]);
+    expect(told('shareholder_loan_note', { ...more, ...onFace })).toEqual(asked);
+    expect(told('shareholder_loan_note', { preferenceMultiple: '1.5' })).toEqual(asked);
+    // On both, once, or with no interest at all there is nothing to ask.
+    expect(told('shareholder_loan_note', { ...more, ...onBoth })).toEqual([]);
+    expect(told('shareholder_loan_note', { ...more, ...onFace, preferenceMultiple: '1' })).toEqual(
+      [],
+    );
+    const { dividendForm: _form, ...none } = { ...more, dividendRate: '0' };
+    expect(told('shareholder_loan_note', none)).toEqual([]);
+    expect(told('shareholder_loan_note', { ...none, ...onFace })).toEqual([]);
+  });
+
+  it('that is repaid an amount of its own, or nothing, is told what that means', () => {
+    const stated = {
+      preferenceMultiple: '1',
+      preferenceBase: 'preference_base.stated_amount',
+      statedAmount: '1100',
+    };
+    expect(read('shareholder_loan_note', stated).told).toEqual([
+      {
+        severity: 'warning',
+        code: 'note_on_its_face',
+        field: 'preferenceBase',
+        message:
+          'A note is repaid its face amount and its interest, and this one is repaid a stated amount. It is kept as it is given, and a sale of the company is not worked out with it.',
+      },
+    ]);
+    const nothing = read('shareholder_loan_note', { preferenceMultiple: '0' }).told;
+    expect(nothing.map(({ code, field }) => [code, field])).toEqual([
+      ['no_preference', 'preferenceMultiple'],
+    ]);
+    expect(nothing[0]?.message).toBe(
+      'This is a note, and a liquidation preference of 0 says that it is repaid nothing in a sale. Give 1 when that is its face amount and its interest once: until then nobody can say what each class receives.',
+    );
   });
 });
 

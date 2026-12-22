@@ -154,6 +154,21 @@ describe('a new record in a form', () => {
     });
   });
 
+  it('needs what the page it opens from has to be told, besides what the kind needs', () => {
+    const terms = {
+      kind: 'security',
+      record: null,
+      fixed: { securityClass: 'Series B Preferred', securityType: 'security_type.preferred' },
+      asks: { termsFrom: 'The day the terms changed.' },
+    } as const;
+    const typed = { investmentNumber: 'INV-0012', dividendRate: '9' };
+    expect(readForm({ ...terms, typed }).problems).toEqual({ termsFrom: 'This is needed.' });
+    expect(readForm({ ...terms, typed: { ...typed, termsFrom: '2025-06-30' } }).problems).toEqual(
+      {},
+    );
+    expect(readForm({ ...terms, asks: undefined, typed }).problems).toEqual({});
+  });
+
   it('asks a record that is new for the day it began, and one on record for nothing of the kind', () => {
     expect([...fieldsNeeded('deal', NONE, null)]).toEqual(['name', 'sponsor', 'receivedDate']);
     expect([...fieldsNeeded('client_commitment', NONE, null)]).toContain('commitmentDate');

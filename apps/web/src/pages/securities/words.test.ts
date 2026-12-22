@@ -271,6 +271,50 @@ describe('what we hold, in one look', () => {
     );
   });
 
+  it('says what a note is repaid as its document has it, also where no rule works it out', () => {
+    const note = classOf({
+      n: 4,
+      shortName: 'Shareholder Loan Note',
+      securityType: SECURITY_TYPE.loanNote,
+      held: '5000',
+      cost: boughtAt('5000', '5000000', '1000'),
+      terms: {
+        originalIssuePrice: '1000.0000000000',
+        seniorityRank: 1,
+        dividendRate: '0.10000000',
+        dividendForm: 'dividend_form.pik_accrete',
+      },
+    });
+    const inSale = (terms: Partial<NonNullable<typeof note.terms>>): string[] =>
+      lead({ ...note, terms: { ...note.terms!, ...terms } }).slice(1);
+    const gapAfter = ['It earns 10.00% a year, added to what is owed (PIK).', expect.any(String)];
+    expect(inSale({})).toEqual([
+      'In a sale it is repaid first.',
+      gapAfter[0],
+      'Not on record: what it is repaid in a sale.',
+    ]);
+    // Nought says nothing of a note: it is asked for like a preference nobody gave.
+    expect(inSale({ preferenceMultiple: '0.000000' })).toEqual(inSale({}));
+    expect(inSale({ preferenceMultiple: '1.500000' })).toEqual([
+      'In a sale it is repaid first, 1.5x.',
+      gapAfter[0],
+      'Not on record: what the preference is on.',
+    ]);
+    const more = { preferenceMultiple: '1.500000' };
+    expect(inSale({ ...more, preferenceBase: 'preference_base.issue_price' })[0]).toBe(
+      'In a sale it is repaid first, 1.5x of its face amount, with unpaid interest on top.',
+    );
+    const onAmount = { ...more, preferenceBase: 'preference_base.stated_amount' };
+    expect(inSale({ ...onAmount, preferenceStatedAmount: '1100.0000000000' })[0]).toBe(
+      'In a sale it is repaid first, 1.5x of the stated amount of $1,100.00 a note.',
+    );
+    expect(inSale(onAmount)).toEqual([
+      'In a sale it is repaid first, 1.5x of its stated amount.',
+      gapAfter[0],
+      'Not on record: the stated amount.',
+    ]);
+  });
+
   it('says what a warrant buys, at what price and until when', () => {
     const warrant = classOf({
       n: 5,
@@ -446,6 +490,20 @@ describe('a row of the table of classes', () => {
       costPerShare: { text: '100.00%', sub: 'of face value' },
       preference: { text: '1.0x', sub: 'of the face amount' },
       conversion: { text: '$12.50', sub: 'a share' },
+    });
+    const on = (terms: Partial<NonNullable<typeof note.terms>>) =>
+      classRow({ ...note, terms: { ...note.terms!, ...terms } }, answer).preference;
+    const bears = { dividendRate: '0.08000000' };
+    expect(on(bears)).toEqual({ text: '1.0x', sub: 'of the face amount and interest' });
+    const unsettled = { ...bears, preferenceMultiple: '1.500000', saleRepaymentMultiple: null };
+    expect(on(unsettled)).toEqual({ text: '1.5x' });
+    expect(on({ ...unsettled, preferenceBase: 'preference_base.issue_price' })).toEqual({
+      text: '1.5x',
+      sub: 'of the face amount',
+    });
+    expect(on({ ...unsettled, preferenceBase: 'preference_base.stated_amount' })).toEqual({
+      text: '1.5x',
+      sub: 'of the stated amount',
     });
     const warrant = classOf({
       n: 5,
