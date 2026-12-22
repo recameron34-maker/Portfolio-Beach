@@ -1229,6 +1229,84 @@ def test_a_payment_in_a_stated_total_is_counted_once(
 
 @settings(max_examples=80, deadline=None)
 @given(
+    st.one_of(st.just(Decimal(0)), cents(5_000_000, 30_000_000)),
+    st.dictionaries(
+        st.integers(1, payments.DAYS_AHEAD),
+        st.tuples(st.booleans(), cents(1_000_000, 3_000_000)),
+        min_size=1,
+        max_size=3,
+    ),
+    cents(20_000_000, 60_000_000),
+    st.sampled_from(["2023-06-30", MARKED_ON]),
+)
+def test_every_day_after_a_statement_reads_as_the_last_payment_it_counted_leaves_it(
+    paid: Decimal, ahead: dict[int, tuple[bool, Decimal]], mark: Decimal, marked_on: str
+) -> None:
+    """None of the payments it counted is one of its own before the last of them is made."""
+    # A value with no payment before it, by its day or in what is stated, is another matter.
+    assume(paid > 0 or (marked_on == MARKED_ON and any(call for call, _ in ahead.values())))
+    flows = [{"date": "2020-01-15", "kind": "contribution", "amount": str(-paid)}]
+    for days, (call, size) in ahead.items():
+        kind, amount = ("contribution", -size) if call else ("distribution", size)
+        flows.append({"date": shifted(MARKED_ON, days), "kind": kind, "amount": str(amount)})
+    calls = paid + sum(size for call, size in ahead.values() if call)
+    back = sum(size for call, size in ahead.values() if not call)
+    inp = {
+        "isActive": True,
+        "flows": flows,
+        "marks": [{"periodEnd": marked_on, "state": "Locked", "fairValue": str(mark)}],
+        "statements": [said(MARKED_ON, calls, back)],
+    }
+
+    def on(days: int) -> dict[str, Any]:
+        return on_date.position_on_date({**inp, "asOf": shifted(MARKED_ON, days)})
+
+    made = on(max(ahead))
+    assert (made["payments"], made["paidIn"], made["received"]) == ("dated", calls, back)
+    for days in {0, *(n - 1 for n in ahead), *(n for n in ahead if n < max(ahead))}:
+        before = on(days)
+        assert before["payments"] == "stated"
+        for key in ("paidIn", "received", "nav"):
+            assert before[key] == made[key]
+
+
+def test_first_calls_are_in_the_total_they_come_to_whatever_came_back_between_them() -> None:
+    flows = [
+        {"date": "2023-10-13", "kind": "contribution", "amount": "-20000000"},
+        {"date": "2023-10-21", "kind": "distribution", "amount": "4500000"},
+        {"date": "2023-10-25", "kind": "contribution", "amount": "-2700000"},
+    ]
+    for back, paid_in, nav in ((0, 22_700_000, 22_740_000), (100_000, 45_400_000, 45_440_000)):
+        # Money back by the statement's day came of another call, and these are calls since.
+        stated = said(MARKED_ON, 22_700_000, back)
+        account = read(flows, Decimal(27_240_000), statements=[stated])
+        assert (account["payments"], account["paidIn"], account["nav"]) == ("stated", paid_in, nav)
+
+
+def test_a_total_is_open_beside_a_value_that_counts_a_payment_it_does_not() -> None:
+    """The value is of a statement that counted it ahead, and the total is of somebody else."""
+    start = {"date": "2020-01-15", "kind": "contribution", "amount": "-9000000"}
+    coupon = {"date": "2022-09-30", "kind": "interest", "amount": "500000"}
+    draw = {"date": "2023-10-20", "kind": "contribution", "amount": "-1000000"}
+    receipt = {**draw, "kind": "distribution", "amount": "1000000"}
+    by_statement = {"shownBy": "statement", "date": MARKED_ON}
+    schedule = {"source": "schedule"}
+    since = said("2023-10-05", 9_000_000, 0)
+    for flows, statements, gap in (
+        # A loan, whose schedule gives no more than what is left at cost.
+        ([start, coupon, draw], [said(MARKED_ON, None, None, cost=10_000_000)], by_statement),
+        ([start, draw], [said(MARKED_ON, 10_000_000, 0, **schedule), since], by_statement),
+        ([start, receipt], [said(MARKED_ON, 9_000_000, 1_000_000, **schedule), since], None),
+    ):
+        before = read(flows, Decimal(14_000_000), "2023-10-12", statements=statements)
+        assert (before["missing"], before["received"]) == (gap, None)
+        assert before["paidIn"] == (9_000_000 if gap is None else None)
+        assert before["nav"] == 14_000_000
+        assert read(flows, Decimal(14_000_000), statements=statements)["missing"] is None
+
+
+@settings(max_examples=80, deadline=None)
+@given(
     cents(5_000_000, 30_000_000),
     cents(1_000_000, 5_000_000),
     cents(10_000_000, 60_000_000),

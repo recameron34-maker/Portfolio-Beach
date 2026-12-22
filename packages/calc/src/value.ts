@@ -7,6 +7,7 @@ import { D, ZERO, travels } from './decimal.js';
 import type {
   AddedAfter,
   MoreTold,
+  Moved,
   PaymentRecord,
   PaymentsBasis,
   PaymentsOnDate,
@@ -14,12 +15,14 @@ import type {
   StatementInForce,
 } from './payments.js';
 import {
+  heldByTotals,
   heldByValueOf,
+  later,
   leastKnown,
   moreLeftAtCost,
   movedSince,
   moreToldNext,
-  onRecordAfter,
+  onRecordBetween,
   paymentsOnDate,
 } from './payments.js';
 import type { MarkRow } from './periods.js';
@@ -72,8 +75,6 @@ const FIRST_PAYMENT_DAYS = 30;
 /** And how many times the smaller of the two the larger one may be. */
 const FIRST_PAYMENT_RATIO = 2;
 
-const later = (a: IsoDate, b: IsoDate): IsoDate => (a > b ? a : b);
-
 /**
  * The day of the first payment a mark above zero was given for, or its own date. That payment
  * followed it: a deal valued at its closing and paid days later, a statement that counts a call
@@ -118,6 +119,16 @@ function heldByMark(
   return { paidIn: later(held.paidIn, first), received: later(held.received, first) };
 }
 
+/** What a mark gives on the as-of date of a record. */
+interface ValueFrom {
+  value: Decimal;
+  reported: ReportedValue;
+  /** An IRR can end in the mark, on the day it is counted from. */
+  endsAnIrr: boolean;
+  /** The payments made after the date that the mark holds and the totals do not. */
+  ahead: Moved;
+}
+
 /**
  * The value a mark gives on the as-of date of a record, from payments already worked out on it;
  * and whether an IRR can end in the mark. While the payments are dated it can, on the day it is
@@ -129,7 +140,7 @@ function valueFrom(
   mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
   payments: PaymentsOnDate,
   record: PaymentRecord,
-): { value: Decimal; reported: ReportedValue; endsAnIrr: boolean } {
+): ValueFrom {
   const amount = D(mark.fairValue);
   const { periodEnd } = mark;
   const held = heldByMark(mark, record, payments);
@@ -137,9 +148,12 @@ function valueFrom(
   const left = amount.plus(since.paidIn).minus(since.received);
   const usedUp = left.lt(ZERO);
   const day = later(held.paidIn, held.received);
-  const before = onRecordAfter({ flows: record.flows, asOf: day }, held);
+  const before = onRecordBetween(record.flows, held, day);
   const endsAnIrr =
-    payments.basis === 'dated' && before.paidIn.isZero() && before.received.isZero();
+    payments.basis === 'dated' &&
+    day <= record.asOf &&
+    before.paidIn.isZero() &&
+    before.received.isZero();
   return {
     value: usedUp ? ZERO : left,
     reported: {
@@ -151,6 +165,7 @@ function valueFrom(
       usedUp,
     },
     endsAnIrr,
+    ahead: onRecordBetween(record.flows, heldByTotals(payments, record.asOf), held),
   };
 }
 
@@ -281,11 +296,18 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   // before. A later mark may hold what only the next statement knows of.
   const isAnswered = statement !== null && (mark === null || mark.periodEnd <= statement.asOf);
   const next = isAnswered ? null : moreToldNext(record, payments);
-  const missing = missingPayments(input, payments, next);
+  // A value that holds a call made after the date is no value of the payments by then.
+  const isAhead = held?.ahead.paidIn.isZero() === false;
+  const missing =
+    missingPayments(input, payments, next) ??
+    (isAhead ? { shownBy: 'statement' as const, date: held.reported.date } : null);
   const known = missing === null ? payments : null;
   // While somebody says that more came back than is known, what was received is open, and with it
-  // the part of it that may be called again.
-  const isOpen = payments.moreReceived !== null || next?.received === true;
+  // the part of it that may be called again. So it is beside a value that is net of more.
+  const isOpen =
+    payments.moreReceived !== null ||
+    next?.received === true ||
+    held?.ahead.received.isZero() === false;
   const noIrr = isOpen || (held !== null && !held.reported.usedUp && !held.endsAnIrr);
   const basis = known !== null && noIrr ? 'stated' : (known?.basis ?? 'missing');
   return {

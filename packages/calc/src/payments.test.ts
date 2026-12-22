@@ -1145,11 +1145,12 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
         fc.integer({ min: 1, max: 30 }),
         fc.boolean(),
         fc.boolean(),
-        (paid, back, ofCapital, call, mark, days, givesBack, inForce) => {
+        fc.constantFrom('distribution', 'principal', 'interest'),
+        (paid, back, ofCapital, call, mark, days, givesBack, inForce, kind) => {
           const day = addDays(STATED, days);
           const flows = [
             flow(START, 'contribution', paid),
-            flow('2022-06-30', 'distribution', back),
+            flow('2022-06-30', kind, back),
             flow(day, 'contribution', call),
           ];
           const returned = D(back).times(ofCapital).div(100);
@@ -1237,6 +1238,179 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
       flow('2023-10-06', 'contribution', '500.00'),
     ];
     expect(at({ flows: twoParts, marks: [locked('200.00')] }).nav!.toString()).toBe('700');
+  });
+});
+
+describe('a day before a payment the statement had counted (docs/08 section 18)', () => {
+  /** What is shown but for the IRR, which needs every payment to be on record by the day. */
+  const shown = (p: PositionOnDate): unknown => ({
+    ...pooledFigures(pooledOnDate([p])),
+    since: [p.reported!.paidInSince, p.reported!.receivedSince].map(String),
+    grossIrr: null,
+    irrFlag: null,
+  });
+  const million = (n: number): string => (n * M).toFixed(2);
+
+  it('shows from the date of the statement what it shows once the last of them is made', () => {
+    const ahead = fc.uniqueArray(
+      fc.tuple(fc.integer({ min: 1, max: 30 }), fc.boolean(), cents(M, 3 * M)),
+      { selector: ([day]) => day, minLength: 1, maxLength: 3 },
+    );
+    fc.assert(
+      fc.property(
+        fc.oneof(cents(5 * M, 30 * M), fc.constant('0.00')),
+        fc.oneof(cents(M, 4 * M), fc.constant('0.00')),
+        ahead,
+        cents(20 * M, 60 * M),
+        fc.boolean(),
+        fc.constantFrom('schedule', 'capital_account'),
+        (paid, back, counted, mark, isOlder, source) => {
+          const isFirst = D(paid).isZero();
+          fc.pre(!isFirst || (counted.some(([, call]) => call) && D(back).isZero() && !isOlder));
+          const flows = [
+            flow(START, 'contribution', paid),
+            flow('2022-06-30', 'distribution', back),
+            ...counted.map(([day, call, size]) =>
+              flow(addDays(STATED, day), call ? 'contribution' : 'distribution', size),
+            ),
+          ];
+          const totals = says(
+            sum(flows, 'contribution').toFixed(2),
+            sum(flows, 'distribution').toFixed(2),
+            { source },
+          );
+          const position = {
+            flows,
+            marks: [locked(mark, isOlder ? '2023-06-30' : STATED)],
+            statements: [totals],
+          };
+          const last = Math.max(...counted.map(([day]) => day));
+          const made = at({ ...position, asOf: addDays(STATED, last) });
+          expect(made.payments).toBe('dated');
+          const figures = shown(made);
+          for (let day = 0; day < last; day += 1) {
+            const before = at({ ...position, asOf: addDays(STATED, day) });
+            expect(before.payments).toBe('stated');
+            expect(shown(before)).toEqual(figures);
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('adds none of them to the totals, to the value or to what was called', () => {
+    // 10,600,000.00 as stated counts 1,200,000.00 of 5 October and 2,500,000.00 of the 17th.
+    const position = {
+      flows: [
+        flow('2023-02-19', 'contribution', million(6.9)),
+        flow('2023-10-05', 'contribution', million(1.2)),
+        flow('2023-10-17', 'contribution', million(2.5)),
+      ],
+      marks: [locked(million(13.25))],
+      statements: [says(million(10.6), '0.00', { unfunded: million(9.4) })],
+    };
+    for (const asOf of ['2023-10-04', '2023-10-05', '2023-10-16', '2023-10-17']) {
+      expect(shown(at({ ...position, asOf }))).toMatchObject({
+        invested: '10600000',
+        nav: '13250000',
+        grossMoic: '1.25',
+      });
+      const account = commitmentAccount({
+        ...position,
+        flows: position.flows.map((f) => ({ ...f, character: null })),
+        commitment: million(20),
+        exitDate: null,
+        asOf,
+      });
+      expect(account.unfunded).toBe('9400000');
+    }
+  });
+
+  it('holds first calls to be in the total they come to, whatever came back between them', () => {
+    const position = {
+      flows: [
+        flow('2023-10-13', 'contribution', million(20)),
+        flow('2023-10-21', 'distribution', million(4.5)),
+        flow('2023-10-25', 'contribution', million(2.7)),
+      ],
+      marks: [locked(million(27.24))],
+      statements: [says(million(22.7), '0.00')],
+    };
+    const worth = { invested: '22700000', grossMoic: '1.2' };
+    for (const asOf of [STATED, '2023-10-13', '2023-10-20'])
+      expect(shown(at({ ...position, asOf }))).toMatchObject({ ...worth, nav: '27240000' });
+    for (const asOf of ['2023-10-21', '2023-10-25', AS_OF])
+      expect(shown(at({ ...position, asOf }))).toMatchObject({ ...worth, nav: '22740000' });
+  });
+
+  it('brings a value to the payments the totals hold, also where nobody had stated any by its day', () => {
+    const june = [locked(million(12), '2023-06-30')];
+    const start = flow(START, 'contribution', million(9));
+    // The call of 10 October is in the 10,000,000.00: 13 / 10 and never 12 / 10.
+    const called = {
+      flows: [start, flow('2023-10-10', 'contribution', million(1))],
+      marks: june,
+      statements: [says(million(10), '0.00')],
+    };
+    // And so is what came back that day: (1 + 11) / 9 and never (1 + 12) / 9.
+    const returned = {
+      flows: [start, flow('2023-10-10', 'distribution', million(1))],
+      marks: june,
+      statements: [says(million(9), million(1))],
+    };
+    for (const asOf of [STATED, '2023-10-09', '2023-10-10']) {
+      expect(shown(at({ ...called, asOf }))).toMatchObject({ nav: '13000000', grossMoic: '1.3' });
+      expect(shown(at({ ...returned, asOf }))).toMatchObject({
+        nav: '11000000',
+        grossMoic: '1.3333333333',
+      });
+    }
+    expect(shown(at({ ...called, asOf: '2023-09-29' }))).toMatchObject({ nav: '12000000' });
+  });
+
+  it('leaves a total open that does not count such a payment while the value does', () => {
+    const start = flow(START, 'contribution', million(9));
+    const schedule = { source: 'schedule' };
+    // A schedule at cost counts a draw of ten days later; interest was received on the loan.
+    const loan = {
+      flows: [
+        start,
+        flow('2022-09-30', 'interest', million(0.5)),
+        flow('2023-10-10', 'contribution', million(1)),
+      ],
+      marks: [locked(million(10.1))],
+      statements: [says(null, null, { ...schedule, cost: million(10) })],
+    };
+    for (const asOf of [STATED, '2023-10-09'])
+      expect(at({ ...loan, asOf })).toMatchObject({
+        payments: 'missing',
+        missing: { shownBy: 'statement', date: STATED },
+        nav: D(million(10.1)),
+      });
+    expect(shown(at({ ...loan, asOf: '2023-10-10' }))).toMatchObject({ grossMoic: '1.06' });
+    // Somebody states the totals between the two, without the call the value counts.
+    const between = { asOf: '2023-10-05' };
+    const apart = at({
+      flows: [start, flow('2023-10-20', 'contribution', million(1))],
+      marks: [locked(million(14))],
+      statements: [says(million(10), '0.00', schedule), says(million(9), '0.00', between)],
+      asOf: '2023-10-12',
+    });
+    expect(apart).toMatchObject({
+      payments: 'missing',
+      missing: { shownBy: 'statement', date: STATED },
+      nav: D(million(14)),
+    });
+    // The same with money received: the value is net of it, and what was received is not known.
+    const net = at({
+      flows: [start, flow('2023-10-20', 'distribution', million(1))],
+      marks: [locked(million(14))],
+      statements: [says(million(9), million(1), schedule), says(million(9), '0.00', between)],
+      asOf: '2023-10-12',
+    });
+    expect(net).toMatchObject({ payments: 'stated', totals: { distributions: null } });
+    expect(shown(net)).toMatchObject({ invested: '9000000', grossMoic: null, nav: '14000000' });
   });
 });
 

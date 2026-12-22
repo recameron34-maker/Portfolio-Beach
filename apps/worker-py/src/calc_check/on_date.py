@@ -68,38 +68,46 @@ def _bought(mark: Row, known: list[Row]) -> date:
     return first if large <= OF_ONE_SIZE * small else own
 
 
-def _holds_to(mark: Row, known: list[Row], statements: list[Row], paid: Row) -> tuple[date, date]:
+def _holds_to(
+    mark: Row, flows: list[Row], statements: list[Row], paid: Row, as_of: str
+) -> tuple[date, date]:
     """The last days whose payments in, and whose payments out, the account of a mark holds."""
     own = _day(mark["periodEnd"])
     if Fraction(mark["fairValue"]) <= 0:
         return own, own
     # The value on a statement that had already counted a payment made days later holds it too,
     # whatever is stated after it.
-    in_to, back_to = payments.held_by_a_value(statements, known, mark["periodEnd"])
+    in_to, back_to = payments.held_by_a_value(statements, flows, mark["periodEnd"])
     if paid["basis"] == "stated":
         return in_to, back_to
-    bought = _bought(mark, known)
+    bought = _bought(mark, _paid_by(flows, as_of))
     return max(in_to, bought), max(back_to, bought)
 
 
 def value_on_date(
     mark: Row, flows: list[Row], as_of: str, statements: list[Row] | None = None
-) -> tuple[Fraction, Row, bool]:
+) -> tuple[Fraction, Row, bool, tuple[Fraction, Fraction]]:
     """What a mark is worth on a later day, the account it was worked out on, and whether a rate
     can end in it: not while the totals have no dates, nor where money moved before the day the
-    account opens on that the mark does not hold, for no day has both then."""
+    account opens on that the mark does not hold, for no day has both then. And what it holds of
+    payments in, and of payments out, that are made later and that the totals do not hold."""
     opening, own = Fraction(mark["fairValue"]), str(mark["periodEnd"])
-    known = _paid_by(_that_moved(flows), as_of)
+    ours = _that_moved(flows)
     said = statements or []
-    paid = payments.totals(_that_moved(flows), said, as_of)
-    held = _holds_to(mark, known, said, paid)
+    paid = payments.totals(ours, said, as_of)
+    held = _holds_to(mark, ours, said, paid, as_of)
     opens = max(held)
     outside = [
-        payments.account(known, opens, after=held[0]).paid_in,
-        payments.account(known, opens, after=held[1]).received,
+        payments.account(ours, opens, after=held[0]).paid_in,
+        payments.account(ours, opens, after=held[1]).received,
     ]
-    on_one_day = paid["basis"] == "dated" and not any(outside)
-    paid_in, received = payments.moved(known, said, paid, own, held, as_of)
+    on_one_day = paid["basis"] == "dated" and opens <= _day(as_of) and not any(outside)
+    in_by, back_by = payments.counted_by(paid, _day(as_of))
+    early = (
+        payments.account(ours, held[0], after=in_by).paid_in,
+        payments.account(ours, held[1], after=back_by).received,
+    )
+    paid_in, received = payments.moved(ours, said, paid, own, held, as_of)
     balance = opening + paid_in - received
     return (
         max(balance, Fraction(0)),
@@ -112,6 +120,7 @@ def value_on_date(
             "usedUp": balance < 0,
         },
         on_one_day,
+        early,
     )
 
 
@@ -171,7 +180,9 @@ def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
         and Fraction(m["fairValue"]) > 0
     ]
     earliest = min(worth, key=lambda m: _day(m["periodEnd"]), default=None)
-    if earliest is not None and unpaid(_holds_to(earliest, flows, statements, known)[0]):
+    if earliest is not None and unpaid(
+        _holds_to(earliest, everything, statements, known, inp["asOf"])[0]
+    ):
         return shown("mark", earliest["periodEnd"])
     return shown("statement", known["moreBack"]) or at_cost
 
@@ -187,12 +198,15 @@ def position_on_date(inp: Row) -> Row:
     nav: Fraction | None = Fraction(0)
     reported: Row | None = None
     has_an_end = True
+    called_early = returned_early = Fraction(0)
     if inp["isActive"]:
         mark = latest_locked(inp["marks"], inp["asOf"])
         if mark is None:
             nav = None
         else:
-            nav, reported, on_one_day = value_on_date(mark, everything, inp["asOf"], statements)
+            nav, reported, on_one_day, (called_early, returned_early) = value_on_date(
+                mark, everything, inp["asOf"], statements
+            )
             # Money that used the value up is the whole of the return.
             has_an_end = on_one_day or reported["usedUp"]
     runs_over = signed
@@ -203,8 +217,12 @@ def position_on_date(inp: Row) -> Row:
     known = payments.totals(everything, statements, inp["asOf"])
     told = _told_next(inp, known)
     gap = _gap(inp, known, told)
+    if gap is None and called_early and reported is not None:
+        # The value counts a call that nothing else does yet: no ratio of the two is right.
+        gap = {"shownBy": "statement", "date": reported["date"]}
     # Somebody else says that more came back: how much did, nobody can say then.
     more_back = known["moreBack"] is not None or (told is not None and told["received"])
+    more_back = more_back or returned_early > 0
     told_all = gap is None and not more_back
     whole = told_all and known["basis"] == "dated" and has_an_end
     paid_on = [f["date"] for f in flows if f["kind"] in PAID_IN]
