@@ -342,7 +342,9 @@ function draftOf(input: RowInput): DraftRow {
     writes: [],
     opens: new Set(),
     needs: new Set(),
+    mentions: new Set(),
     about: new Map(),
+    aboutNew: new Map(),
   };
 }
 

@@ -1,6 +1,6 @@
 import { normalizeName } from '@pb/validation';
 import { listNames, showLink } from './links.js';
-import { NAMING, factNow, finding, holderName } from './model.js';
+import { NAMING, factNow, finding, holderName, mention } from './model.js';
 import type { DraftRow, Holder, Party, Position, Text } from './model.js';
 import type { Plan } from './plan.js';
 import { PositionLinks } from './positions.js';
@@ -112,6 +112,7 @@ function fundAccount(plan: Plan, row: DraftRow, fund: Party, vehicle: Party | nu
     }
     if (through.length > 0) {
       const one = through.length === 1;
+      mention(row, ...through);
       finding(
         row,
         'error',

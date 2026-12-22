@@ -13,6 +13,7 @@ import {
   finding,
   holderName,
   isHolder,
+  mention,
   pointedAt,
   positionOf,
   statedBeginning,
@@ -132,6 +133,7 @@ function linkListedFund(
   if (fund === null || vehicle === null) return;
   const other = held[0];
   if (other !== undefined) {
+    mention(row, other);
     finding(
       row,
       'error',
@@ -365,7 +367,7 @@ function sponsorAndFund(plan: Plan, stating: Stating, position: Position): void 
     if (through === null || of === sponsor) stating.fact(position, 'sponsor', to(sponsor));
     else if (of === notStated) fundSponsor(plan, row, through, sponsor, false);
     else {
-      if (of !== null) row.about.set(of.id, 'sponsor');
+      if (of !== null) mention(row, of);
       finding(
         row,
         'error',

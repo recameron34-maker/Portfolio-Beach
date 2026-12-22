@@ -29,7 +29,7 @@ import { plural } from '../common/format.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
-import type { PlannedRow, Text } from './model.js';
+import type { PlannedRow, Text, Walled } from './model.js';
 
 /*
  * A row of the book in the staging tables: what it says, what it is linked to and what it would
@@ -137,6 +137,10 @@ const targetOf = ({ kind, subject }: PlannedRow): string =>
 const recordAbout = ({ kind, figure, subject }: PlannedRow): Text =>
   FIGURE_KINDS.has(kind) ? figure : subject?.onRecord === true ? subject.id : null;
 
+/** The records whose walls are a row's, as its policy reads them (pb.intake_row_visible). */
+export const aboutOf = (records: Iterable<readonly [string, Walled]>): StagedPayload['about'] =>
+  [...records].map(([id, entity]) => ({ entity, id }));
+
 /** The staged rows as stg.intake_row keeps them, each with the id it is given here. */
 export function stagedRows(
   fileId: string,
@@ -168,7 +172,7 @@ export function stagedRows(
               ),
             ],
       read: [...row.read],
-      about: [...row.about].map(([id, entity]) => ({ entity, id })),
+      about: aboutOf(row.about),
     };
     return {
       id: randomUUID(),
@@ -269,8 +273,11 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       .from(schema.intakeFile)
       .where(eq(schema.intakeFile.id, fileId))
   )[0];
-  const reading = readingShape.parse(stored?.reading ?? { sheets: [], findings: [] });
   const rows = await loadStagedRows(tx, fileId);
+  const hidden = header.total - rows.length;
+  const kept = readingShape.parse(stored?.reading ?? { sheets: [], findings: [] });
+  // A wall may have gone up after the file was read: its cells are then not for this reader.
+  const reading = hidden > 0 ? withoutCells(kept) : kept;
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
   return {
     header,
@@ -298,7 +305,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       })),
       sheets: reading.sheets,
       counts: countEffects(rows.map((r) => r.payload.effect)),
-      findings: [...reading.findings, ...rowsNotShown(header.total - rows.length)],
+      findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
     },
   };
@@ -321,28 +328,29 @@ export const intakeFindingsOf = (findings: readonly BookFinding[]): IntakeFindin
         ],
   );
 
-/**
- * What of the reading everyone who opens the file may see. The sheets carry cells and totals as
- * the file writes them, so once a row is about a record behind a wall they are kept without them.
- */
-export const readingToKeep = (
+/** What a reading says of its sheets without one cell of them: they carry cells and totals as the file writes them. */
+const withoutCells = <T extends StoredReading>(reading: T): T => ({
+  ...reading,
+  findings: reading.findings.filter((f) => f.cell === null),
+  sheets: reading.sheets.map((sheet) => ({
+    ...sheet,
+    columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
+    skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
+    totals: [],
+    findings: sheet.findings.filter((f) => f.cell === null),
+  })),
+});
+
+/** What is kept of a reading: once a row is about a record behind a wall, nothing a cell holds. */
+export function readingToKeep(
   fileHash: string,
   sheets: readonly BookSheet[],
   findings: readonly BookFinding[],
   walled: boolean,
-): StoredReading => ({
-  fileHash,
-  findings: walled ? findings.filter((f) => f.cell === null) : [...findings],
-  sheets: walled
-    ? sheets.map((sheet) => ({
-        ...sheet,
-        columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
-        skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
-        totals: [],
-        findings: sheet.findings.filter((f) => f.cell === null),
-      }))
-    : [...sheets],
-});
+): StoredReading {
+  const reading = { fileHash, sheets: [...sheets], findings: [...findings] };
+  return walled ? withoutCells(reading) : reading;
+}
 
 /** "Holding form": what a form's file is called. */
 export const formName = (kind: BookKind): string => `${BOOK_KIND_SPECS[kind].label} form`;

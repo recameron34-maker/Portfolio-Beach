@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BookNameChoice } from '@pb/contracts';
 import { compareText } from '../common/order.js';
-import { entityName, finding, holderName } from './model.js';
+import { entityName, finding, holderName, mention } from './model.js';
 import type { Commitment, DraftRow, Holder, Party, Position, Text } from './model.js';
 import { listNames, newParty, showLink } from './links.js';
 import type { PartyLinks } from './links.js';
@@ -137,11 +137,13 @@ export class PositionLinks {
   }
 
   private numberTaken(row: DraftRow, held: Position, number: string, not: string): void {
+    const mayName = this.named(held);
+    if (mayName) mention(row, held);
     finding(
       row,
       'error',
       'number_of_another',
-      this.named(held)
+      mayName
         ? `Investment number ${number} is ${entityName(PositionLinks.holderOf(held))}, not ${not}. Correct the number or the name.`
         : `Investment number ${number} cannot be used here. Check it, or leave it out.`,
       'investmentNumber',
@@ -248,6 +250,7 @@ export class PositionLinks {
       row.values.investmentNumber = only.number;
       return this.use(row, only, mayOpen);
     }
+    mention(row, ...named);
     finding(
       row,
       'error',
@@ -291,7 +294,7 @@ export class PositionLinks {
     const vehicles = [...new Set(held.map((p) => p.vehicle))];
     const only = vehicles.length === 1 ? vehicles[0] : undefined;
     if (only !== undefined) return this.impliedVehicle(row, only, company.name);
-    if (vehicles.length > 1) this.whichVehicle(row, company.name, vehicles);
+    if (vehicles.length > 1) this.whichVehicle(row, company.name, held);
     else if (!mayOpen)
       finding(
         row,
@@ -317,7 +320,9 @@ export class PositionLinks {
     return vehicle;
   }
 
-  private whichVehicle(row: DraftRow, held: string, vehicles: readonly Party[]): void {
+  private whichVehicle(row: DraftRow, name: string, held: readonly Holder[]): void {
+    mention(row, ...held);
+    const vehicles = new Set(held.map(({ vehicle }) => vehicle.name));
     row.links.push({
       party: 'vehicle',
       name: '',
@@ -330,7 +335,7 @@ export class PositionLinks {
       row,
       'error',
       'which_vehicle',
-      `${held} is held by ${inOrder(vehicles.map((v) => v.name))}. Say which vehicle this is for.`,
+      `${name} is held by ${inOrder([...vehicles])}. Say which vehicle this is for.`,
       'vehicle',
     );
   }
@@ -381,14 +386,15 @@ export class PositionLinks {
     }
     const held = this.pair(company, vehicle);
     if (!mayOpen) {
-      const known = held.filter(this.named).flatMap((p) => p.number ?? []);
+      const known = held.filter((p) => this.named(p) && p.number !== null);
+      mention(row, ...known);
       finding(
         row,
         'error',
         'no_investment',
         known.length === 0
           ? `Investment number ${number} is not on record, and ${company.name} is not held by ${vehicle.name}. Add it as a holding first, or put the holding in the same file.`
-          : `Investment number ${number} is not on record. ${company.name} in ${vehicle.name} is ${listNames(known)}: use that number, or leave it out.`,
+          : `Investment number ${number} is not on record. ${company.name} in ${vehicle.name} is ${listNames(known.map((p) => p.number ?? ''))}: use that number, or leave it out.`,
         'investmentNumber',
       );
       return null;
@@ -425,21 +431,24 @@ export class PositionLinks {
       if (!chosen.onRecord) chosen.facts.investmentNumber = chosen.number = number;
       return this.use(row, chosen, true);
     }
+    const offered = free.filter(this.named);
+    mention(row, ...offered);
     row.links.push({
       party: 'investment',
       name: number,
       state: 'near',
       recordId: null,
       recordName: null,
-      candidates: free
-        .filter(this.named)
-        .map((p) => ({ id: p.id, name: `${p.number ?? ''} ${entityName(p)}`.trim() })),
+      candidates: offered.map((p) => ({
+        id: p.id,
+        name: `${p.number ?? ''} ${entityName(p)}`.trim(),
+      })),
     });
     finding(
       row,
       'error',
       'near_number',
-      `Investment number ${number} is not on record, and ${company.name} in ${vehicle.name} is there as ${listNames(free.filter(this.named).map((p) => p.number ?? ''))}. Say whether it is that investment or a second one.`,
+      `Investment number ${number} is not on record, and ${company.name} in ${vehicle.name} is there as ${listNames(offered.map((p) => p.number ?? ''))}. Say whether it is that investment or a second one.`,
       'investmentNumber',
     );
     return null;
@@ -455,17 +464,13 @@ export class PositionLinks {
     const all = this.byFund.get(fund.id) ?? [];
     let vehicle = named.vehicle;
     if (vehicle === null) {
-      const vehicles = [
-        ...new Set(
-          all
-            .filter(this.namedAccount)
-            .filter((c) => client === null || c.client === client)
-            .map((c) => c.vehicle),
-        ),
-      ];
+      const held = all.filter(
+        (c) => this.namedAccount(c) && (client === null || c.client === client),
+      );
+      const vehicles = [...new Set(held.map((c) => c.vehicle))];
       const only = vehicles.length === 1 ? vehicles[0] : undefined;
       if (only === undefined) {
-        if (vehicles.length > 1) this.whichVehicle(row, fund.name, vehicles);
+        if (vehicles.length > 1) this.whichVehicle(row, fund.name, held);
         else this.noAccount(row, fund.name);
         return null;
       }
@@ -492,7 +497,8 @@ export class PositionLinks {
       );
       return this.useAccount(row, only, false);
     }
-    if (here.length > 1)
+    if (here.length > 1) {
+      mention(row, ...here);
       finding(
         row,
         'error',
@@ -500,7 +506,7 @@ export class PositionLinks {
         `${vehicle.name} holds ${fund.name} for ${inOrder(here.map((c) => c.client?.name ?? 'the vehicle itself'))}. Say which client this is for.`,
         Object.hasOwn(row.values, 'client') ? 'client' : null,
       );
-    else this.noAccount(row, `${fund.name} by ${vehicle.name}`);
+    } else this.noAccount(row, `${fund.name} by ${vehicle.name}`);
     return null;
   }
 

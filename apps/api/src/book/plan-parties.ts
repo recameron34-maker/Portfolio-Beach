@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { bookField, normalizeName } from '@pb/validation';
-import { finding } from './model.js';
+import { finding, mention } from './model.js';
 import type {
   ClientCommitment,
   Contact,
@@ -129,11 +129,13 @@ function otherNames(plan: Plan, row: DraftRow, company: Party): void {
     if (owners.includes(company)) continue;
     const other = owners[0];
     if (other !== undefined) {
+      const mayName = plan.parties.mayName(other);
+      if (mayName) mention(row, other);
       finding(
         row,
         'error',
         'name_taken',
-        `"${name}" is the name of ${plan.parties.mayName(other) ? other.name : 'another company'}, so it cannot be another name of ${company.name}.`,
+        `"${name}" is the name of ${mayName ? other.name : 'another company'}, so it cannot be another name of ${company.name}.`,
         'alsoKnownAs',
       );
       continue;
@@ -159,7 +161,8 @@ export function fundSponsor(
   if (!fund.onRecord) {
     fund.sponsor ??= sponsor;
     plan.fact(row, fund, 'sponsor', { after: fund.sponsor.name, points: fund.sponsor, firm: true });
-    if (fund.sponsor !== sponsor)
+    if (fund.sponsor !== sponsor) {
+      mention(row, fund.sponsor);
       finding(
         row,
         'error',
@@ -167,12 +170,12 @@ export function fundSponsor(
         `${fund.name} is a fund of ${fund.sponsor.name} in another row of the file, and of ${sponsor.name} here. Correct one of the two.`,
         'sponsor',
       );
+    }
     return;
   }
   const held = fund.sponsor;
   if (held === null || held === sponsor) return;
-  // The sponsor on record is named to the reader below, so the row is about it too (SEC-5.3).
-  row.about.set(held.id, 'sponsor');
+  mention(row, held);
   if (!mayMove && held !== plan.parties.sponsorNotStated()) {
     finding(
       row,
@@ -286,11 +289,13 @@ function linkContact(plan: Plan, row: DraftRow): void {
     return;
   }
   if (found !== undefined && found.sponsor !== sponsor) {
+    const mayName = plan.parties.mayName(found.sponsor);
+    if (mayName) mention(row, found.sponsor);
     finding(
       row,
       'error',
       'contact_of_another',
-      plan.parties.mayName(found.sponsor)
+      mayName
         ? `The person with this email address is on record at ${found.sponsor.name}. A person who moves is added with a new address.`
         : 'This email address cannot be used here.',
       'email',
@@ -299,6 +304,7 @@ function linkContact(plan: Plan, row: DraftRow): void {
   }
   const again = plan.newPairs.get(email);
   if (again?.kind === 'contact' && again.sponsor !== sponsor) {
+    mention(row, again.sponsor);
     finding(
       row,
       'error',
@@ -338,6 +344,7 @@ function linkDeal(plan: Plan, row: DraftRow): void {
     (d) => d.sponsor === sponsor && normalizeName(d.facts.name ?? '') === normalizeName(name),
   );
   if (row.recordId === null && byName.length > 1) {
+    mention(row, ...byName);
     finding(
       row,
       'error',

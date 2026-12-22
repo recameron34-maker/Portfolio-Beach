@@ -10,6 +10,7 @@ import { finding, hasError, holderName, isHolder, rowWords } from './model.js';
 import type { DraftRow, FlowOnRecord, FlowWrite, Facts, Holder, NAMING, Text } from './model.js';
 import { beforeItBegan } from './plan-positions.js';
 import type { KindPlanner, Plan } from './plan.js';
+import { isWalled } from './record.js';
 
 /*
  * The rows of a ledger (decision 0041, D6 and D7). A flow is known by its position, its date, its
@@ -123,14 +124,16 @@ function typeFromSign(plan: Plan, row: DraftRow, amount: string, { signs, bySign
   // Kept on the row, so whoever approves it reads the type it was compared with.
   row.values.flowType = read.type;
   const what = `No type is given: read as a ${plan.term('flow_type', read.type)}`;
-  if (read.turnedBy === null) bySign.add(row);
+  const by = read.turnedBy;
+  if (by === null) bySign.add(row);
   finding(
     row,
     'note',
     'type_from_sign',
-    read.turnedBy === null
+    by === null
       ? `${what}, because the amount is ${D(amount).isNegative() ? 'negative' : 'positive'}.`
-      : `${what}. This sheet writes what is paid in as positive: its first amount for ${holderName(read.turnedBy)}, on the day of the ${read.turnedBy.kind}, is positive.`,
+      : // Said on every row of the sheet, so what stands behind a wall is not named in it.
+        `${what}. This sheet writes what is paid in as positive: its first amount for ${isWalled(plan.input.record, by) ? `one ${by.kind}` : holderName(by)}, on the day of the ${by.kind}, is positive.`,
     'flowType',
   );
 }

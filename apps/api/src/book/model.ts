@@ -292,8 +292,20 @@ export interface DraftRow {
   readonly opens: Set<Entity>;
   /** New records the row needs and cannot open itself: another row of the file does. */
   readonly needs: Set<Entity>;
-  /** The records behind information walls the row is about (stg.intake_row payload.about). */
-  readonly about: Map<string, 'investment' | 'sponsor' | 'opportunity'>;
+  /** Other records its questions and notes name: whoever reads the row reads their names. */
+  readonly mentions: Set<Entity>;
+  /** The records that may stand behind a wall and that the row is about (stg.intake_row payload.about). */
+  readonly about: Map<string, Walled>;
+  /** Those that are not on record yet: the row is about them once it is taken in. */
+  readonly aboutNew: Map<string, Walled>;
+}
+
+/** What a wall is put around (core.walled_record). */
+export type Walled = 'investment' | 'sponsor' | 'opportunity';
+
+/** Said beside a question that names records: the row is about them too, so their walls are the row's (SEC-5.3). */
+export function mention(row: DraftRow, ...records: Entity[]): void {
+  for (const record of records) row.mentions.add(record);
 }
 
 /** A row compared with the record: what taking it in would do. */

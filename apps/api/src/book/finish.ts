@@ -15,7 +15,16 @@ import {
   positionOf,
   rowWords,
 } from './model.js';
-import type { DraftRow, Entity, Holder, Party, PlannedRow, Position, Text } from './model.js';
+import type {
+  DraftRow,
+  Entity,
+  Holder,
+  Party,
+  PlannedRow,
+  Position,
+  Text,
+  Walled,
+} from './model.js';
 import type { Plan } from './plan.js';
 import { readsAll } from './record.js';
 import { titleOf } from './titles.js';
@@ -398,28 +407,41 @@ function currencyTaken(plan: Plan, rows: readonly DraftRow[]): BookFinding[] {
   ];
 }
 
-/** The records behind walls a row is about: whoever may not read one of them is never shown the row. */
+/**
+ * The records behind walls a row is about: whoever may not read one of them is never shown the
+ * row. One that the file opens has no wall yet: the row keeps it once it is taken in (write.ts),
+ * for a wall that is put up later.
+ */
 function gatherWalls(plan: Plan, row: DraftRow): void {
+  const keep = (record: { id: string; onRecord: boolean }, what: Walled): void => {
+    (record.onRecord ? row.about : row.aboutNew).set(record.id, what);
+  };
   const sponsor = (party: Party | null): void => {
-    if (party?.onRecord === true) row.about.set(party.id, 'sponsor');
+    if (party !== null) keep(party, 'sponsor');
   };
   const position = (at: Position | null): void => {
     if (at === null) return;
-    if (at.onRecord) row.about.set(at.id, 'investment');
+    keep(at, 'investment');
     sponsor(at.sponsor);
   };
   const about = (entity: Entity): void => {
-    if (isHolder(entity)) position(positionOf(entity));
-    else if (entity.kind === 'sponsor') sponsor(entity);
+    if (entity.kind === 'investment') position(entity);
+    else if (entity.kind === 'commitment') {
+      // A new pooled commitment gets the position that carries its value in the same step.
+      position(entity.onRecord ? entity.position : plan.positions.positionFor(entity));
+      sponsor(entity.fund.sponsor);
+    } else if (entity.kind === 'sponsor') sponsor(entity);
     else if (entity.kind === 'company') plan.parties.behindWalls(entity).forEach(position);
     else if (entity.kind === 'fund' || entity.kind === 'contact') sponsor(entity.sponsor);
     else if (entity.kind === 'deal') {
       sponsor(entity.sponsor);
-      if (entity.onRecord) row.about.set(entity.id, 'opportunity');
+      keep(entity, 'opportunity');
     }
   };
   row.holders.forEach(about);
   if (row.subject !== null) about(row.subject);
+  for (const party of row.named.values()) about(party);
+  row.mentions.forEach(about);
   for (const write of row.writes) {
     if (write.what === 'fact') {
       about(write.entity);
