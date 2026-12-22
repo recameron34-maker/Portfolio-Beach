@@ -28,6 +28,8 @@ export type FitMissing =
   | 'no_track_record'
   /** No share to measure: nothing recorded on the deal, or no NAV held to take a share of. */
   | 'no_exposure_figure'
+  /** Part of held NAV has no sector (or geography) on record, and it could change the score. */
+  | 'unplaced_exposure'
   /** The deal has no target commitment, or it is in another currency than the positions. */
   | 'no_target_commitment'
   /** No held position of the deal's type to compare its size with. */
@@ -50,8 +52,11 @@ export interface FitInputs {
   commitment: FundCommitment;
   /** Shares of held NAV already in the deal's sector, with its sponsor, in its geography. */
   sectorShare: DecimalInput | null;
+  /** The share with no sector on record, which may be in the deal's own too. */
+  sectorUnplaced: DecimalInput;
   sponsorShare: DecimalInput | null;
   geographyShare: DecimalInput | null;
+  geographyUnplaced: DecimalInput;
   targetCommitment: DecimalInput | null;
   /** Median invested capital of the held positions of the deal's type. */
   medianPosition: DecimalInput | null;
@@ -145,11 +150,21 @@ const unscored = (key: FitMeasureKey, missing: FitMissing): FitMeasure => ({
   missing,
 });
 
-/** Room left under a cap: 100 with nothing held, 0 at the cap or over it. */
-function room(key: FitMeasureKey, share: DecimalInput | null, cap: Decimal): FitMeasure {
-  return share === null
-    ? unscored(key, 'no_exposure_figure')
-    : scored(key, linearScore(share, cap, ZERO));
+/**
+ * Room left under a cap: 100 with nothing held, 0 at the cap or over it. What is unplaced may be
+ * held there as well, so a score stands only where all of it would not change it.
+ */
+function room(
+  key: FitMeasureKey,
+  share: DecimalInput | null,
+  cap: Decimal,
+  unplaced: DecimalInput = ZERO,
+): FitMeasure {
+  if (share === null) return unscored(key, 'no_exposure_figure');
+  const score = linearScore(share, cap, ZERO);
+  return linearScore(D(share).plus(D(unplaced)), cap, ZERO).eq(score)
+    ? scored(key, score)
+    : unscored(key, 'unplaced_exposure');
 }
 
 /** The seven measures of one opportunity, in the order of FIT_MEASURES. */
@@ -195,9 +210,9 @@ export function dealFit(inputs: FitInputs, thresholds: FitThresholds): FitMeasur
       ? unscored('track_record', 'no_track_record')
       : scored('track_record', linearScore(inputs.sponsorMoic, zeroAtMoic, fullAtMoic)),
     scored('fund_relationship', commitmentScores[inputs.commitment]),
-    room('sector_room', inputs.sectorShare, caps.sector),
+    room('sector_room', inputs.sectorShare, caps.sector, inputs.sectorUnplaced),
     room('sponsor_room', inputs.sponsorShare, caps.sponsor),
-    room('geography_room', inputs.geographyShare, caps.geography),
+    room('geography_room', inputs.geographyShare, caps.geography, inputs.geographyUnplaced),
     size,
   ];
 }

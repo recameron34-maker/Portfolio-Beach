@@ -654,6 +654,7 @@ export const fitMissing = z.enum([
   'tier_not_scored',
   'no_track_record',
   'no_exposure_figure',
+  'unplaced_exposure',
   'no_target_commitment',
   'no_comparable_position',
 ]);
@@ -703,16 +704,19 @@ export const opportunityFit = z.object({
     sponsorMoic: s.decimalString.nullable(),
     /**
      * What those positions leave open and what the rest come to (docs/08 section 18); null when
-     * each has all of it. This and the two counts below take their defaults on parse, so answers
-     * recorded before the fields existed still read.
+     * each has all of it. This, the two shares not on record and the two counts below take their
+     * defaults on parse, so answers recorded before the fields existed still read.
      */
     sponsorCoverage: s.poolCoverage.nullable().default(null),
     commitment: fundCommitmentKind,
     sector: z.string().nullable(),
     sectorShare: s.decimalString.nullable(),
+    /** The share in positions with no sector on record, which may be in the deal's as well. */
+    sectorUnplaced: s.decimalString.default('0'),
     sponsorShare: s.decimalString.nullable(),
     geography: z.string().nullable(),
     geographyShare: s.decimalString.nullable(),
+    geographyUnplaced: s.decimalString.default('0'),
     /** Held positions with no Locked valuation: in none of the three shares. */
     withoutValue: z.number().int().default(0),
     /** As recorded on the deal, in its own currency. */

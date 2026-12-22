@@ -707,7 +707,11 @@ describe('a sum by group', () => {
 describe("a deal's fit with the portfolio", () => {
   let sponsors: Map<string, string>;
   /** The fit of a new co-investment deal with a manager, as one person reads it. */
-  const fitWith = async (sponsor: string, who: string) => {
+  const fitWith = async (
+    sponsor: string,
+    who: string,
+    more: { sector?: string; geography?: string } = {},
+  ) => {
     const { id } = (
       await h
         .http()
@@ -721,10 +725,11 @@ describe("a deal's fit with the portfolio", () => {
           dealType: 'deal_type.co_invest_equity',
           receivedDate: '2025-06-02',
           targetCommitment: '7000000.00',
+          ...more,
         })
         .expect(201)
     ).body as { id: string };
-    return opportunityFit.parse(await get(`/opportunities/${id}/fit`, AS_OF, who)).inputs;
+    return opportunityFit.parse(await get(`/opportunities/${id}/fit`, AS_OF, who));
   };
   beforeAll(async () => {
     const { items } = investmentPage.parse(await get('/investments?limit=200'));
@@ -732,7 +737,8 @@ describe("a deal's fit with the portfolio", () => {
   });
 
   it('says which positions with the manager leave its multiple open, and what the others come to', async () => {
-    const { sponsorPositions, sponsorMoic, sponsorCoverage } = await fitWith(GROWTH, INSIDE);
+    const { inputs } = await fitWith(GROWTH, INSIDE);
+    const { sponsorPositions, sponsorMoic, sponsorCoverage } = inputs;
     expect({ sponsorPositions, sponsorMoic }).toEqual({ sponsorPositions: 8, sponsorMoic: null });
     // One has no value and one a value nobody gives the cost of: the manager's own page says so.
     const { items } = investmentPage.parse(await get('/investments?limit=200', AS_OF, INSIDE));
@@ -754,19 +760,38 @@ describe("a deal's fit with the portfolio", () => {
   it('counts the held positions that are in no share of NAV, and those that are in no median', async () => {
     // Paid into the held co-investments: 10.0, 8.0, 6.5, 4.0 and 7.0, so 7.0 in the middle, and
     // nobody says what went into the other two; one of the five has no value.
-    expect(await fitWith(CAPITAL, INSIDE)).toMatchObject({
+    expect((await fitWith(CAPITAL, INSIDE)).inputs).toMatchObject({
       medianPosition: '7000000',
       comparablePositions: 5,
       comparableMissing: 2,
       withoutValue: 1,
     });
     // Outside its wall the value alone is not counted.
-    expect(await fitWith(CAPITAL, OUTSIDE)).toMatchObject({
+    expect((await fitWith(CAPITAL, OUTSIDE)).inputs).toMatchObject({
       medianPosition: '7000000',
       comparablePositions: 5,
       comparableMissing: 1,
       withoutValue: 1,
     });
+  });
+
+  it('scores no room in a sector or a geography that positions with none on record may fill', async () => {
+    const { inputs, measures } = await fitWith(CAPITAL, INSIDE, {
+      sector: 'sector.healthcare',
+      geography: 'geography.north_america',
+    });
+    expect(inputs).toMatchObject({
+      sectorShare: '0',
+      sectorUnplaced: '0.3427471117',
+      geographyShare: '0.1848523748',
+      geographyUnplaced: '0.3427471117',
+    });
+    for (const key of ['sector_room', 'geography_room'])
+      expect(measures.find((m) => m.key === key)).toEqual({
+        key,
+        score: null,
+        missing: 'unplaced_exposure',
+      });
   });
 });
 

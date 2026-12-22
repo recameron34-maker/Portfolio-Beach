@@ -547,6 +547,12 @@ function run(seed: number, perKind: number): Case[] {
       : D(String(int(0, Math.round(cap * 14_000))))
           .div(10_000)
           .toString();
+  const unplacedShare = (): string =>
+    unplaced() < 0.6
+      ? '0'
+      : D(String(Math.floor(unplaced() * 4_000)))
+          .div(10_000)
+          .toString();
   for (let i = 0; i < perKind; i++) {
     const positions = Array.from({ length: int(0, 7) }, () => amount(250_000, 60_000_000));
     const typical = median(positions);
@@ -560,8 +566,10 @@ function run(seed: number, perKind: number): Case[] {
               .toString(),
       commitment: pick(['fund', 'otherFund', 'none'] as const),
       sectorShare: share(0.25),
+      sectorUnplaced: unplacedShare(),
       sponsorShare: share(0.2),
       geographyShare: share(0.7),
+      geographyUnplaced: unplacedShare(),
       targetCommitment: rnd() < 0.12 ? null : amount(0, 150_000_000),
       medianPosition: typical === null ? null : typical.toString(),
     };
