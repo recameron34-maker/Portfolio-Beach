@@ -91,11 +91,13 @@ const LISTS: ListPage[] = [
       'Sponsor fund': 'Example Growth Partners III',
       Vehicle: 'Sample Beach Co-Invest I',
       Commitment: '10,000,000',
+      'Commitment date': '2025-02-03',
     },
     sent: {
       fund: 'Example Growth Partners III',
       vehicle: 'Sample Beach Co-Invest I',
       committed: '10000000',
+      commitmentDate: '2025-02-03',
     },
     said: /^Fund commitment added: Example Growth Partners III for Sample Beach Co-Invest I\./,
   },

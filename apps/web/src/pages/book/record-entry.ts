@@ -28,11 +28,28 @@ export type SaidNames = Readonly<Record<string, string | null>>;
 export const fieldsShown = (kind: BookKind, fixed: Facts, record: BookRecord | null): BookField[] =>
   fieldsUsed(kind, record === null ? [] : [record]).filter((field) => !(field.key in fixed));
 
+/**
+ * What a new record needs besides, which its fields do not say: the day it began, or for a fund
+ * commitment the day of its figures in that place. One on record has it.
+ */
+const BEGINNING: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
+  client_commitment: ['commitmentDate'],
+  commitment: ['commitmentDate', 'asOf'],
+  deal: ['receivedDate'],
+};
+
 /** The groups of which the form is still to be given one, by the fields it shows. */
-const groupsOpen = (kind: BookKind, fixed: Facts, shown: readonly BookField[]): string[][] =>
-  (BOOK_KIND_SPECS[kind].oneOf ?? [])
+function groupsOpen(
+  kind: BookKind,
+  fixed: Facts,
+  record: BookRecord | null,
+  shown: readonly BookField[],
+): string[][] {
+  const began = record === null ? BEGINNING[kind] : undefined;
+  return [...(BOOK_KIND_SPECS[kind].oneOf ?? []), ...(began === undefined ? [] : [began])]
     .filter((group) => !group.some((key) => key in fixed))
     .map((group) => group.filter((key) => shown.some((field) => field.key === key)));
+}
 
 const lacks = (record: BookRecord | null, key: string): boolean =>
   record !== null && (record.values[key] ?? null) === null;
@@ -47,7 +64,7 @@ export function fieldsNeeded(
   record: BookRecord | null,
 ): ReadonlySet<string> {
   const shown = fieldsShown(kind, fixed, record);
-  const alone = groupsOpen(kind, fixed, shown).filter((group) => group.length === 1);
+  const alone = groupsOpen(kind, fixed, record, shown).filter((group) => group.length === 1);
   return new Set(
     [
       ...shown.filter((field) => field.required === true).map((field) => field.key),
@@ -156,7 +173,7 @@ export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadF
     if (record === null ? read.value !== null : !isSame(field, read.value, before))
       values[key] = read.value;
   }
-  for (const group of groupsOpen(kind, fixed, shown)) {
+  for (const group of groupsOpen(kind, fixed, opened, shown)) {
     const [first] = group;
     if (first === undefined || group.length === 1 || group.some((key) => given.has(key))) continue;
     if (group.every((key) => lacks(opened, key))) continue;
@@ -184,7 +201,7 @@ const atLeastOne = (kind: BookKind, group: readonly string[]): string =>
 
 /** The groups a form still has to be given one of, in words. A field that is needed is marked instead. */
 export const groupsAsked = (kind: BookKind, fixed: Facts): string[] =>
-  groupsOpen(kind, fixed, fieldsShown(kind, fixed, null))
+  groupsOpen(kind, fixed, null, fieldsShown(kind, fixed, null))
     .filter((group) => group.length > 1)
     .map((group) => atLeastOne(kind, group));
 
@@ -292,9 +309,9 @@ export function enteredWords(
   if (row.effect === 'unchanged')
     return found.length === 0
       ? `Nothing changed: ${row.title} is on record as you entered it.`
-      : [`Nothing changed on ${row.title}.`, ...found].join(' ');
+      : [sentence(`Nothing changed on ${row.title}`), ...found].join(' ');
   const { label } = BOOK_KIND_SPECS[kind];
-  const said = [`${label} ${row.effect === 'new' ? 'added' : 'changed'}: ${row.title}.`];
+  const said = [sentence(`${label} ${row.effect === 'new' ? 'added' : 'changed'}: ${row.title}`)];
   if (row.effect === 'changed') {
     said.push(
       ...row.changes.slice(0, MOST_CHANGES).map((change) => `${changeWords(change, row)}.`),

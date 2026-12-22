@@ -179,6 +179,35 @@ describe('What was read', () => {
     ]);
   });
 
+  it('gives the rows that lack a fact the one the others have, in one press', async () => {
+    readAs(STAND_IN_FILES.tracker, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row, at) =>
+        row.sheet === 'Commitments' && at < 3
+          ? { ...row, values: { ...row.values, asOf: '2026-09-30' } }
+          : row,
+      ),
+    }));
+    await open(STAND_IN_FILES.tracker);
+    const asked = card('to-settle');
+    const same = within(asked).getByRole('button', { name: 'The same: Sep 30, 2026' });
+    // Of the currency no row says anything, so there is nothing to take over.
+    expect(within(asked).getAllByRole('button', { name: /^The same: / })).toHaveLength(1);
+    await userEvent.click(same);
+    expect(same).toHaveAttribute('aria-pressed', 'true');
+    expect(within(asked).getByLabelText('As of')).toHaveValue('2026-09-30');
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          { sheet: 'Commitments', use: true, fixed: { asOf: '2026-09-30' } },
+        ]),
+      { timeout: 3000 },
+    );
+    // Another answer can still be typed, and the button stays where it was.
+    fireEvent.change(within(asked).getByLabelText('As of'), { target: { value: '2026-06-30' } });
+    expect(same).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('offers the values of a list for a word the list does not have', async () => {
     await open(STAND_IN_FILES.words);
     const asked = card('to-settle');
@@ -221,6 +250,8 @@ describe('What was read', () => {
     );
     await userEvent.click(screen.getByRole('option', { name: 'Contribution' }));
     await waitFor(() => expect(asked).toHaveTextContent('All settled'), { timeout: 3000 });
+    // Nothing waits for it any more, so that is no longer said.
+    expect(asked).not.toHaveTextContent('until you choose');
     // It says what was chosen, and can be chosen again.
     expect(within(asked).getByRole('combobox', { name: 'Type "Wire"' })).toHaveTextContent(
       'Contribution',
@@ -502,7 +533,8 @@ describe('What was read of a PDF', () => {
     await open(STAND_IN_FILES.doubtful);
     const asked = card('to-settle');
     expect(asked).toHaveTextContent('The lines between the two balances do not add up.');
-    expect(card('rows')).toHaveTextContent('Waits for an answer, asked under To settle.');
+    // What it says of itself is one question, what it is about another.
+    expect(asked).toHaveTextContent('2 left');
     await userEvent.click(within(asked).getByRole('button', { name: 'Take them as printed' }));
     await waitFor(
       () => expect(card('rows')).toHaveTextContent('Taken as printed at your word: beginning'),
@@ -511,18 +543,86 @@ describe('What was read of a PDF', () => {
     expect(lastReading().choices?.sheets).toEqual([
       { sheet: 'statement-to-check', use: true, fixed: { asPrinted: 'yes' } },
     ]);
-    expect(card('rows')).not.toHaveTextContent('asked under To settle');
-    expect(asked).toHaveTextContent('It cannot be added as it is: No commitment to');
-    // Nothing in the paper is wrong: a commitment is missing, and the page says where to add it.
-    expect(asked).toHaveTextContent('This file waits here while you add it under Records');
-    expect(within(asked).getByRole('link', { name: 'Records' })).toHaveAttribute(
-      'href',
-      '/data/records',
+    // Nothing in the paper is wrong: a commitment is missing, and is added from here.
+    expect(asked).toHaveTextContent(
+      'No commitment to Trial Harbor Equity II by a vehicle is on record.',
     );
-    expect(asked).not.toHaveTextContent('Correct it in the file');
+    expect(asked).not.toHaveTextContent('cannot be added');
+    expect(card('rows')).toHaveTextContent(
+      'Waits for the investment or commitment it is about, asked under To settle.',
+    );
   });
 
-  it('gives each reason of one paper without counting rows, and leads to the record it lacks', async () => {
+  it('takes a paper for one about an investment, when the person says which', async () => {
+    await open(STAND_IN_FILES.doubtful);
+    const asked = card('to-settle');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Take them as printed' }));
+    const about = await within(asked).findByRole('group', { name: 'It is about the investment' });
+    // It names no vehicle, so each investment says whose it is. The one held through the fund of
+    // the paper comes first.
+    const [first] = within(about).getAllByRole('button');
+    if (first === undefined) throw new Error('the book has investments');
+    expect(first).toHaveAccessibleName(/^.+ in .+$/);
+    await userEvent.click(first);
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          {
+            sheet: 'statement-to-check',
+            use: true,
+            fixed: { asPrinted: 'yes', investmentNumber: 'INV-0003' },
+          },
+        ]),
+      { timeout: 3000 },
+    );
+    await settled();
+    expect(asked).toHaveTextContent('All settled');
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    // The commitment is no longer missing, so it is not offered to be added.
+    expect(within(asked).queryByRole('button', { name: 'Add fund commitment' })).toBeNull();
+    expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+  });
+
+  it('adds the commitment a paper lacks from here, and reads the paper again', async () => {
+    readAs(STAND_IN_FILES.statement, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row) => ({
+        ...row,
+        effect: 'problem',
+        findings: [
+          { ...wrong('no_commitment', 'No commitment to this fund is on record.'), field: 'fund' },
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.statement);
+    const asked = card('to-settle');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Add fund commitment' }));
+    const form = await screen.findByRole('dialog', { name: 'Add fund commitment' });
+    // What the paper names stands in the form already, and can be changed there.
+    expect(within(form).getByRole('combobox', { name: 'Vehicle' })).toHaveValue(
+      'Trial Primary Program 2021',
+    );
+    expect(within(form).getByRole('combobox', { name: 'Sponsor fund' })).toHaveValue(
+      'Sample Ridge Capital IV',
+    );
+    // Nothing was typed yet, so it closes without a question.
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(within(asked).getByRole('button', { name: 'Add fund commitment' }));
+    const again = await screen.findByRole('dialog', { name: 'Add fund commitment' });
+    fireEvent.change(within(again).getByLabelText(/^Commitment(?! date)/), {
+      target: { value: '30,000,000' },
+    });
+    fireEvent.change(within(again).getByLabelText('Commitment date'), {
+      target: { value: '2024-01-15' },
+    });
+    await userEvent.click(within(again).getByRole('button', { name: 'Add fund commitment' }));
+    await waitFor(() => expect(screen.queryByTestId('to-settle')).toBeNull(), { timeout: 3000 });
+    expect(screen.getByTestId('record-status')).toHaveTextContent('Sample Ridge Capital IV');
+    expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+  });
+
+  it('says what else is wrong with a paper beside the record it lacks, without counting rows', async () => {
     readAs(STAND_IN_FILES.statement, (reading) => ({
       ...reading,
       rows: reading.rows.map((row) => ({
@@ -536,11 +636,89 @@ describe('What was read of a PDF', () => {
     }));
     await open(STAND_IN_FILES.statement);
     const asked = card('to-settle');
-    expect(asked).toHaveTextContent('It cannot be added as it is.');
+    expect(asked).toHaveTextContent('2 left');
     expect(asked).toHaveTextContent('No commitment to this fund is on record.');
-    expect(asked).not.toHaveTextContent('1 row');
     expect(asked).toHaveTextContent(
-      'This file waits here while you add what is missing under Records, and is read again when you come back.',
+      'It cannot be added as it is: The date it is at cannot be read.Enter its figures under Records, or ask the sender for a corrected paper.',
+    );
+    expect(asked).not.toHaveTextContent('1 row');
+  });
+
+  it('offers what is known of a fact the paper does not state, by its name alone', async () => {
+    readAs(STAND_IN_FILES.doubtful, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        needs: [
+          { field: 'vehicle', label: 'Vehicle', reason: 'The paper does not state it.' },
+          ...sheet.needs,
+        ],
+      })),
+      rows: reading.rows.map((row) => ({
+        ...row,
+        values: { ...row.values, vehicle: 'Sample Beach Co-Invest I' },
+      })),
+    }));
+    await open(STAND_IN_FILES.doubtful);
+    const known = within(card('to-settle')).getByRole('button', {
+      name: 'Sample Beach Co-Invest I',
+    });
+    await userEvent.click(known);
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          {
+            sheet: 'statement-to-check',
+            use: true,
+            fixed: { vehicle: 'Sample Beach Co-Invest I' },
+          },
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
+  it('asks whether the manager a report names is the sponsor the fund is on record with', async () => {
+    api.add('sponsor', { sponsor: 'Trial Growth Capital' });
+    api.add('fund', { fund: 'Example Growth Partners III', sponsor: 'Trial Growth Capital' });
+    readAs(STAND_IN_FILES.report, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row) => ({
+        ...row,
+        effect: 'problem',
+        links: row.links.map((link) =>
+          link.party === 'sponsor'
+            ? {
+                ...link,
+                name: 'Trial Growth Management LLC',
+                state: 'new',
+                recordId: null,
+                recordName: null,
+              }
+            : link,
+        ),
+        values: { ...row.values, sponsor: 'Trial Growth Management LLC' },
+        findings: [
+          {
+            ...wrong('fund_of_another', 'It is on record as a fund of Trial Growth Capital.'),
+            field: 'sponsor',
+          },
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.report);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('1 left');
+    expect(asked).toHaveTextContent(
+      'Is Trial Growth Management LLC the same as Trial Growth Capital?Sponsor, in 4 rows',
+    );
+    expect(asked).not.toHaveTextContent('cannot be added');
+    await userEvent.click(within(asked).getByRole('button', { name: 'The same' }));
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.names).toEqual([
+          { party: 'sponsor', name: 'Trial Growth Management LLC', recordId: expect.any(String) },
+        ]),
+      { timeout: 3000 },
     );
   });
 

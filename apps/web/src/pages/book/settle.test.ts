@@ -52,6 +52,18 @@ describe('what a file still asks', () => {
     expect(now(choices, first)[1]).toBe('need|Commitments|currency');
   });
 
+  it('knows what the other rows give for a fact that some lack, when that is one thing', () => {
+    const asOf = (...given: string[]) => {
+      const rows = first.rows
+        .filter((row) => row.sheet === 'Commitments')
+        .map((row, at) => ({ ...row, values: { ...row.values, asOf: given[at] ?? null } }));
+      return askedBy({ ...first, rows }).find((item) => item.key === 'need|Commitments|asOf');
+    };
+    expect(asOf('2026-09-30', '2026-09-30')).toHaveProperty('same', '2026-09-30');
+    expect(asOf('2026-09-30', '2026-06-30')).not.toHaveProperty('same');
+    expect(asOf()).not.toHaveProperty('same');
+  });
+
   it('takes a column as the answer to what a sheet lacks', () => {
     const choices = sayColumn({}, sheet('Commitments'), 'J', 'asOf');
     expect(now(choices, first, false)[0]).toBe('need|Commitments|asOf, settled');

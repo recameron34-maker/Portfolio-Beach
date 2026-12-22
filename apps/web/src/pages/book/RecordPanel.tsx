@@ -103,6 +103,7 @@ export function RecordPanel({
   kind,
   record: opened = null,
   fixed = NO_FACTS,
+  begin = NOTHING_TYPED,
   about,
   onSaid,
   onClosed,
@@ -112,6 +113,8 @@ export function RecordPanel({
   record?: BookRecord | null | undefined;
   /** What the page it opens from has settled for a new record: not asked, and sent with the rest. */
   fixed?: Facts | undefined;
+  /** What a new record most likely holds: it stands in the form, to be left or changed. */
+  begin?: Typed | undefined;
   /** What a new record is for, in the place of what the kind says of itself. */
   about?: ReactNode;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
@@ -122,7 +125,7 @@ export function RecordPanel({
   const enter = useEnterRecord();
   const queryClient = useQueryClient();
   const [record, setRecord] = useState(opened);
-  const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
+  const [typed, setTyped] = useState<Typed>(begin);
   const [said, setSaid] = useState<SaidNames>({});
   const [reason, setReason] = useState('');
   /** Why a reason is needed, once the API has said so. */
@@ -165,7 +168,7 @@ export function RecordPanel({
   }, [tries, refused, formId, reasonId]);
 
   const mayClose = (): boolean => {
-    if (enter.isPending || !isTouched(start, typed)) return true;
+    if (enter.isPending || !isTouched({ ...start, ...begin }, typed)) return true;
     if (!leaving) cameFrom.current = document.activeElement;
     setLeaving(true);
     return false;

@@ -7,9 +7,11 @@ import { privateMode } from '../../app/env.js';
 import { getCredential } from '../../app/session.js';
 import { bytesOf } from '../../lib/file-bytes.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
+import { withSubjects } from './about-paper.js';
 import { readBook } from './api.js';
 import { askedBy, isPaper, sentence, withMisreadColumns } from './book.js';
 import type { SettleItem } from './book.js';
+import { withOtherNames } from './other-names.js';
 
 /*
  * The files added on the page, held until they are taken in or removed. They live in the memory
@@ -228,7 +230,8 @@ function readingQuery(file: HeldFile, choices: BookChoices) {
       const body = bodyOf(file, choices);
       if (body === null) throw new Error('This file is no longer on the page.');
       const request = ++requests;
-      const reading = withMisreadColumns(await readBook(body));
+      const read = withSubjects(withMisreadColumns(await readBook(body)));
+      const reading = await withOtherNames(read);
       keepReading(file.key, request, reading);
       return reading;
     },

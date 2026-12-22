@@ -542,10 +542,16 @@ export const isUnplaced = ({ code }: Pick<BookFinding, 'code'>): boolean => code
 export const addsUp = (paper: boolean, field: string | null): boolean =>
   paper && field?.endsWith('InPeriod') === true;
 
+/** Where a fact of a sheet came from, within a sentence. The reader of papers says "you". */
+export const factFrom = ({ from }: BookSheet['fixed'][number]): string =>
+  from === 'you' ? 'your answer' : from;
+
 /** Where a value that has no cell of its own came from: "The title in A2". */
 export function fixedFrom(sheet: BookSheet | undefined, field: string): string | null {
-  const from = sheet?.fixed.find((fact) => fact.field === field)?.from;
-  return from === undefined ? null : from.charAt(0).toUpperCase() + from.slice(1);
+  const fact = sheet?.fixed.find((one) => one.field === field);
+  if (fact === undefined) return null;
+  const from = factFrom(fact);
+  return from.charAt(0).toUpperCase() + from.slice(1);
 }
 
 /** What the reader says of a column: findings on the cell of its heading ("H4"), not on a figure under it. */
@@ -620,10 +626,26 @@ export interface NeedItem {
   reason: string;
   /** Set when the question is what this column holds, and not what the sheet does not say. */
   column?: string;
+  /** What the rows that do give it say, when that is one thing: the others may share it. */
+  same?: string;
 }
 
 /** What a sheet needs of the person: what the reading asks, and what these pages ask of a column. */
-type SheetNeed = BookSheet['needs'][number] & Pick<NeedItem, 'column'>;
+export type SheetNeed = BookSheet['needs'][number] & Pick<NeedItem, 'column'>;
+
+/** Adds what the page itself asks of a sheet to what its reading asks. */
+export function withNeeds(
+  reading: BookReading,
+  asks: (sheet: BookSheet) => SheetNeed[],
+): BookReading {
+  return {
+    ...reading,
+    sheets: reading.sheets.map((sheet) => {
+      const more = asks(sheet);
+      return more.length === 0 ? sheet : { ...sheet, needs: [...sheet.needs, ...more] };
+    }),
+  };
+}
 
 /** A cell the reading names, by its column: "F12". The page of a paper is no cell. */
 const letterOf = (cell: string | null): string | undefined => /^([A-Z]+)\d+$/.exec(cell ?? '')?.[1];
@@ -662,13 +684,7 @@ export function withMisreadColumns(reading: BookReading): BookReading {
       const reason = `Column ${letter}${named} is read as ${lowerFirst(label)}, and ${count(misfit.cells.size)} of its cells do not fit: ${sentence(misfit.first)}`;
       return [{ field, label, column: letter, reason }];
     });
-  return {
-    ...reading,
-    sheets: reading.sheets.map((sheet) => {
-      const more = asks(sheet);
-      return more.length === 0 ? sheet : { ...sheet, needs: [...sheet.needs, ...more] };
-    }),
-  };
+  return withNeeds(reading, asks);
 }
 
 export interface NameItem {
@@ -694,6 +710,18 @@ export type SettleItem = KindItem | NeedItem | NameItem;
 export const isUnknown = (sheet: Pick<BookSheet, 'use' | 'confidence'>): boolean =>
   !sheet.use && sheet.confidence === 'unsure';
 
+/** What every row of a sheet that gives a field says for it, or null when they differ or none does. */
+function sharedValue(rows: readonly BookRow[], sheet: string, field: string): string | null {
+  let shared: string | null = null;
+  for (const row of rows) {
+    const value = row.sheet === sheet ? (row.values[field] ?? null) : null;
+    if (value === null || value === shared) continue;
+    if (shared !== null) return null;
+    shared = value;
+  }
+  return shared;
+}
+
 const needKey = (sheet: string, { field, column }: SheetNeed): string =>
   column === undefined ? `need|${sheet}|${field}` : `column|${sheet}|${column}`;
 export const nameKey = (party: BookParty, name: string): string => `name|${party}|${name}`;
@@ -717,8 +745,16 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
   for (const sheet of reading.sheets)
     if (isUnknown(sheet)) items.push({ is: 'kind', key: `kind|${sheet.name}`, sheet: sheet.name });
     else if (sheet.use)
-      for (const need of sheet.needs)
-        items.push({ is: 'need', key: needKey(sheet.name, need), sheet: sheet.name, ...need });
+      for (const need of sheet.needs) {
+        const same = sharedValue(reading.rows, sheet.name, need.field);
+        items.push({
+          is: 'need',
+          key: needKey(sheet.name, need),
+          sheet: sheet.name,
+          ...need,
+          ...(same === null ? {} : { same }),
+        });
+      }
   for (const row of reading.rows) {
     for (const { state, party, name, candidates } of row.links)
       if (state === 'near') ask({ party, name, candidates });
@@ -742,13 +778,23 @@ const isAboutNearName = (finding: BookFinding, row: BookRow): boolean => {
   return near.some((link) => link.party === party);
 };
 
-/** Whether a finding is what a question asks: its field, or a group a row must give one of. */
+/** What is missing when a row cannot be placed, by the code of what is said of it. */
+export const RECORD_LACKED = { no_commitment: 'commitment', no_investment: 'holding' } as const;
+
+/** The field that names an investment alone, whatever else a row says. */
+export const INVESTMENT_NUMBER = 'investmentNumber';
+
+/**
+ * Whether a finding is what a question asks: its field, a group a row must give one of, or the
+ * investment a row is about when what it names is not on record.
+ */
 export const isAskedBy = (
   finding: BookFinding,
   need: Pick<BookSheet['needs'][number], 'field'>,
   kind: BookKind,
 ): boolean =>
   need.field === finding.field ||
+  (need.field === INVESTMENT_NUMBER && Object.hasOwn(RECORD_LACKED, finding.code)) ||
   (finding.code === 'missing' &&
     finding.field === null &&
     (BOOK_KIND_SPECS[kind].oneOf ?? []).some((group) => group.includes(need.field)));

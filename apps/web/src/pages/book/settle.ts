@@ -1,7 +1,7 @@
 import type { BookChoices, BookReading } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { saidAnswer } from './answers.js';
-import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems } from './book.js';
+import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems, RECORD_LACKED } from './book.js';
 import type { NameItem, SettleItem } from './book.js';
 import { isColumnSaid, saidColumn, saidKind, saidName } from './choices.js';
 
@@ -92,14 +92,12 @@ export interface ProblemReason {
   help: Help;
 }
 
-/** The codes no correction in the file helps against. */
-const HELP: Readonly<Record<string, Help>> = {
-  no_investment: 'record',
-  no_commitment: 'record',
-  // The book holds one currency for now, and does not take in every kind of record yet.
-  currency: 'nothing',
-  kind: 'nothing',
-};
+/** The book holds one currency for now, and does not take in every kind of record yet. */
+const NOT_TAKEN_YET: ReadonlySet<string> = new Set(['currency', 'kind']);
+
+/** What helps, by the code of what is wrong. */
+const helpOf = (code: string): Help =>
+  Object.hasOwn(RECORD_LACKED, code) ? 'record' : NOT_TAKEN_YET.has(code) ? 'nothing' : 'file';
 
 /**
  * Why rows cannot be added, the reason that holds most of them first. The same thing on two
@@ -116,6 +114,6 @@ export function problemReasons(reading: BookReading): ProblemReason[] {
     }
   });
   return [...reasons.values()]
-    .map(({ code, words, rows }) => ({ words, rows: rows.size, help: HELP[code] ?? 'file' }))
+    .map(({ code, words, rows }) => ({ words, rows: rows.size, help: helpOf(code) }))
     .sort((a, b) => b.rows - a.rows);
 }

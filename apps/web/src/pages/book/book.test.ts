@@ -17,6 +17,7 @@ import {
   countsWords,
   fileWord,
   findingsInOrder,
+  fixedFrom,
   hasOwnProblem,
   matchesText,
   neededWords,
@@ -315,6 +316,20 @@ describe('values as a person reads them', () => {
     // Given once for the whole sheet: it has no cell of its own.
     expect(cellOf(sheet(), row(), 'asOf')).toBeNull();
     expect(cellOf(undefined, row(), 'cost')).toBeNull();
+  });
+});
+
+describe('where a fact of a sheet came from', () => {
+  const from = (...facts: BookSheet['fixed']): (string | null)[] =>
+    ['asOf', 'currency', 'vehicle'].map((field) => fixedFrom(sheet({ fixed: facts }), field));
+
+  it('is said in the words of the reader, and an answer as an answer', () => {
+    expect(
+      from(
+        { field: 'asOf', value: '2026-09-30', from: 'the title in A2' },
+        { field: 'currency', value: 'USD', from: 'you' },
+      ),
+    ).toEqual(['The title in A2', 'Your answer', null]);
   });
 });
 

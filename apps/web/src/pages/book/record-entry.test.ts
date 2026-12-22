@@ -153,6 +153,36 @@ describe('a new record in a form', () => {
     });
   });
 
+  it('asks a record that is new for the day it began, and one on record for nothing of the kind', () => {
+    expect([...fieldsNeeded('deal', NONE, null)]).toEqual(['name', 'sponsor', 'receivedDate']);
+    expect([...fieldsNeeded('client_commitment', NONE, null)]).toContain('commitmentDate');
+    const either = 'Give at least one of Commitment date or As of.';
+    expect(groupsAsked('commitment', NONE)).toEqual([either]);
+    const typed = {
+      vehicle: 'Sample Beach Co-Invest I',
+      fund: 'Example Growth Partners III',
+      committed: '20,000,000',
+    };
+    const commitment = { kind: 'commitment', fixed: NONE } as const;
+    expect(readForm({ ...commitment, record: null, typed }).problems).toEqual({
+      commitmentDate: either,
+    });
+    expect(
+      readForm({ ...commitment, record: null, typed: { ...typed, asOf: '2026-09-30' } }).problems,
+    ).toEqual({});
+    const undated: BookRecord = {
+      ...fund,
+      values: {
+        vehicle: 'Sample Beach Co-Invest I',
+        fund: 'Example Growth Partners III',
+        committed: '20000000.00',
+      },
+    };
+    expect(
+      readForm({ ...commitment, record: undated, typed: { committed: '22,000,000' } }),
+    ).toEqual({ values: { committed: '22000000' }, problems: {} });
+  });
+
   it('keeps the column a flow is recorded in when that flow is changed', () => {
     const flow: BookRecord = {
       ...fund,
@@ -405,6 +435,11 @@ describe('what a form did', () => {
   it('names what was added, and says what was filled in for it', () => {
     expect(enteredWords('fund', row('fund', {}), { fund: 'x' }, false)).toBe(
       'Sponsor fund added: Example Growth Partners III.',
+    );
+    // A name that ends in a period of its own gets no second one.
+    const own = row('fund', { title: 'Sample Quarry Credit Fund II, L.P.' });
+    expect(enteredWords('fund', own, { fund: 'x' }, false)).toBe(
+      'Sponsor fund added: Sample Quarry Credit Fund II, L.P.',
     );
     const assumed = row('vehicle', {
       findings: [

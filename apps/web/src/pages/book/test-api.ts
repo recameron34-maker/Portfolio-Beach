@@ -976,6 +976,14 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     return out;
   };
 
+  /** The investment a figure names by its number, which says alone which one that is. */
+  const investmentOf = (kind: BookKind, values: BookValues): BookRecord | undefined => {
+    const number = values.investmentNumber ?? null;
+    return number === null || kind === 'holding'
+      ? undefined
+      : of('holding').find((one) => one.values.investmentNumber === number);
+  };
+
   const isSame = (field: BookField, a: string | null, b: string | null): boolean =>
     a === null || b === null ? a === b : FIGURES.has(field.type) ? D(a).eq(D(b)) : a === b;
 
@@ -1007,7 +1015,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           cell: null,
         });
     const before = onRecord(row.kind, values);
-    if (row.kind === 'statement' && onRecord('commitment', values) === undefined)
+    if (
+      row.kind === 'statement' &&
+      investmentOf(row.kind, values) === undefined &&
+      onRecord('commitment', values) === undefined
+    )
       all.push({
         code: 'no_commitment',
         severity: 'error',
@@ -1481,12 +1493,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     };
     const values: BookValues = { ...before, ...body.values };
     const lacks = (key: string): boolean => (values[key] ?? null) === null;
-    // A number names an investment alone: the record of a figure says which one that is.
-    const number = values.investmentNumber ?? null;
-    const numbered =
-      number === null || body.kind === 'holding'
-        ? undefined
-        : of('holding').find((one) => one.values.investmentNumber === number);
+    const numbered = investmentOf(body.kind, values);
     for (const key of ['company', 'vehicle'])
       if (numbered !== undefined && lacks(key)) values[key] = numbered.values[key] ?? null;
     const errors = spec.fields

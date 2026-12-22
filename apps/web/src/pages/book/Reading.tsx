@@ -47,6 +47,7 @@ import { KeepPlace } from './KeepPlace.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
+import { RecordResult } from './RecordButton.js';
 import { EFFECT_VIEWS, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
@@ -274,6 +275,8 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
   const { reading, settled, problem, again } = useReading(file);
   const [view, setView] = useState('all');
   const showRows = useShowRows();
+  /** What came of a record that was added here, for a paper that lacked it. */
+  const added = useActionLog();
   useFileDrop(null);
   const paper = isPaper({ fileName: file.name });
   // What a paper could not be told for is said with the question, right below, and not here too.
@@ -332,6 +335,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
       {header}
       {failed}
       <AddBar file={file} reading={reading} settled={settled && problem === null} roles={roles} />
+      <RecordResult log={added} />
       <KeepPlace>
         {file.taken !== null ? (
           <Notice testId="taken-before">
@@ -360,6 +364,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
             setView('problem');
             showRows();
           }}
+          onSaid={added.record}
         />
         <OpensSection opens={reading.opens} />
         {reading.rows.length === 0 ? null : (

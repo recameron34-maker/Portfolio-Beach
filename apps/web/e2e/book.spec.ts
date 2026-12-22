@@ -161,13 +161,19 @@ for (const width of [1280, 360]) {
       await expect(waiting.getByText('Reading', { exact: true })).toHaveCount(0);
       await look(page, 'papers read');
 
-      await open(FILES.doubtful);
-      await expect(page.getByTestId('to-settle')).toContainText('do not add up');
-      await look(page, 'a statement that does not add up');
-      await back();
       await open(FILES.letter);
       await expect(page.getByTestId('to-settle')).toContainText('This paper is');
       await look(page, 'a paper that does not say what it is');
+      await back();
+      await open(FILES.doubtful);
+      await expect(page.getByTestId('to-settle')).toContainText('do not add up');
+      await look(page, 'a statement that does not add up');
+      await page.getByRole('button', { name: 'Add fund commitment' }).click();
+      const lacked = page.getByRole('dialog');
+      await expect(lacked.getByRole('combobox', { name: 'Sponsor fund' })).not.toHaveValue('');
+      await look(page, 'the commitment a paper lacks, in its form');
+      await page.keyboard.press('Escape');
+      await expect(lacked).toHaveCount(0);
       await back();
       await open(FILES.report);
       await page
