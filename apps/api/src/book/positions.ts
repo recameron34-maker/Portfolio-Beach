@@ -70,8 +70,7 @@ export class PositionLinks {
       (position.sponsor === null || this.parties.mayName(position.sponsor)));
 
   private readonly namedAccount = ({ fund, position }: Commitment): boolean =>
-    (position === null || this.named(position)) &&
-    (fund.sponsor === null || this.parties.mayName(fund.sponsor));
+    (position === null || this.named(position)) && this.parties.mayName(fund);
 
   /** Every position that holds a company, as far as the reader may know of them. */
   holding(company: Party): readonly Position[] {

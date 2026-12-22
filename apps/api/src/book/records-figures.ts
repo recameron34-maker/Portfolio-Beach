@@ -20,7 +20,8 @@ const cn = schema.capitalNotice;
 
 /**
  * Every investment and every fund account by its id, as a file names it. The position that
- * carries the value of a commitment is named as the commitment it belongs to.
+ * carries the value of a commitment is named as the commitment it belongs to. The sponsor is
+ * joined for its wall: what is held with a sponsor is shown only with it, as on every page.
  */
 const PLACE = sql`(
   select i.id, i.investment_number as number, case when k.id is null then c.name end as company,
@@ -28,6 +29,7 @@ const PLACE = sql`(
     from core.investment i
     join core.portfolio_company c on c.id = i.portfolio_company_id
     join core.vehicle v on v.id = i.vehicle_id
+    join core.sponsor s on s.id = i.sponsor_id
     left join core.sponsor_fund f on f.id = i.sponsor_fund_id
     left join core.commitment k on k.position_id = i.id
     left join core.client cl on cl.id = k.client_id
@@ -36,6 +38,7 @@ const PLACE = sql`(
     from core.commitment k
     join core.vehicle v on v.id = k.vehicle_id
     join core.sponsor_fund f on f.id = k.sponsor_fund_id
+    join core.sponsor s on s.id = f.sponsor_id
     left join core.investment i on i.id = k.position_id
     left join core.client cl on cl.id = k.client_id
 ) as place`;

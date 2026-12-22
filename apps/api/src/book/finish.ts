@@ -412,7 +412,7 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
     if (isHolder(entity)) position(positionOf(entity));
     else if (entity.kind === 'sponsor') sponsor(entity);
     else if (entity.kind === 'company') plan.parties.behindWalls(entity).forEach(position);
-    else if (entity.kind === 'contact') sponsor(entity.sponsor);
+    else if (entity.kind === 'fund' || entity.kind === 'contact') sponsor(entity.sponsor);
     else if (entity.kind === 'deal') {
       sponsor(entity.sponsor);
       if (entity.onRecord) row.about.set(entity.id, 'opportunity');

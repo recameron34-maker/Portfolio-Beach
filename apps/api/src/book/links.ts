@@ -42,8 +42,6 @@ export class PartyLinks {
   private readonly firstUse = new Map<Party, DraftRow>();
   /** What a near name was answered with, so every row that uses it is told once each and searched for once. */
   private readonly nearNames = new Map<string, NearName<Party>[]>();
-  /** Companies whose every position is past the reader's walls: never named to them. */
-  private readonly hiddenCompanies = new Set<string>();
   /** The positions of a company that is held behind walls alone: a row that names it is about them. */
   private readonly walledCompanies = new Map<Party, Position[]>();
   private notStated: Party | null = null;
@@ -77,17 +75,13 @@ export class PartyLinks {
     for (const { party, name } of record.otherNames)
       if (!party.standsForFund) this.names[party.kind].add(party, name);
     for (const choice of choices) this.choices.set(choiceKey(choice.party, choice.name), choice);
-    const seen = new Set<string>();
     const open = new Set<Party>();
     for (const position of record.positions) {
       const { company, sponsor } = position;
-      if (sees.investments.has(position.id)) seen.add(company.id);
-      else this.hiddenCompanies.add(company.id);
       if (record.walled.has(position.id) || (sponsor !== null && record.walled.has(sponsor.id)))
         this.walledCompanies.set(company, [...(this.walledCompanies.get(company) ?? []), position]);
       else open.add(company);
     }
-    for (const id of seen) this.hiddenCompanies.delete(id);
     for (const company of open) this.walledCompanies.delete(company);
   }
 
@@ -106,12 +100,12 @@ export class PartyLinks {
     return this.byId.get(id);
   }
 
-  /** Whether this record may be named to the reader. */
+  /** Whether this record may be named to the reader: a fund only with its sponsor, whose name it carries. */
   mayName(party: Party): boolean {
     if (!party.onRecord) return true;
     if (party.kind === 'sponsor') return this.sees.sponsors.has(party.id);
-    if (party.kind === 'company') return !this.hiddenCompanies.has(party.id);
-    return true;
+    if (party.kind === 'company') return !this.sees.hiddenCompanies.has(party.id);
+    return party.sponsor === null || this.mayName(party.sponsor);
   }
 
   /** The records that go by exactly this name. */

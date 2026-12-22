@@ -1,9 +1,9 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
 import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { NOT_STATED } from './model.js';
-import { plain } from './record.js';
+import { companiesPastWalls, plain } from './record.js';
 import type { RecordRow, RecordsOf } from './records.js';
 
 /* The lists of the records that say who and what there is (records.ts). */
@@ -87,7 +87,7 @@ export const PARTY_RECORDS = {
         currency: f.currency,
       })
       .from(f)
-      .leftJoin(s, eq(s.id, f.sponsorId))
+      .innerJoin(s, eq(s.id, f.sponsorId))
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);
@@ -100,6 +100,7 @@ export const PARTY_RECORDS = {
       string | null
     >`(select string_agg(a.alias, '; ' order by a.alias) from core.company_alias a where a.portfolio_company_id = ${sql.raw('"core"."portfolio_company"."id"')})`;
     const list = ask({ sort: sql`lower(${c.name})`, id: c.id, names: [c.name, alsoKnownAs] });
+    const hidden = [...(await companiesPastWalls(tx))];
     const rows = await tx
       .select({
         id: c.id,
@@ -112,7 +113,13 @@ export const PARTY_RECORDS = {
         alsoKnownAs,
       })
       .from(c)
-      .where(and(list.where, sql`${c.description} is distinct from ${FUND_STAND_IN_DESCRIPTION}`))
+      .where(
+        and(
+          list.where,
+          sql`${c.description} is distinct from ${FUND_STAND_IN_DESCRIPTION}`,
+          hidden.length === 0 ? undefined : notInArray(c.id, hidden),
+        ),
+      )
       .orderBy(...list.orderBy)
       .limit(list.limit);
     return rows.map((row) => rowOf(row, (g) => g));
@@ -177,7 +184,7 @@ export const PARTY_RECORDS = {
       .from(h)
       .innerJoin(f, eq(f.id, h.sponsorFundId))
       .innerJoin(c, eq(c.id, h.portfolioCompanyId))
-      .leftJoin(s, eq(s.id, f.sponsorId))
+      .innerJoin(s, eq(s.id, f.sponsorId))
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);

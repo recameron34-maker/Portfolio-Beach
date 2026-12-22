@@ -17,7 +17,7 @@ import { titleOf } from './titles.js';
 /*
  * What is on record of a kind, as its form shows it (decision 0041, D6): the values by the same
  * field keys a file and a form use, so what is read here can be sent back changed. Read as the
- * person who asks: a record past a wall is not in the list, and a name past one is a gap.
+ * person who asks: a record past a wall, its own or its sponsor's, is not in the list.
  */
 
 export interface RecordPage {

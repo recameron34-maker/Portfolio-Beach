@@ -174,7 +174,7 @@ export const POSITION_RECORDS = {
       .from(i)
       .innerJoin(c, eq(c.id, i.portfolioCompanyId))
       .innerJoin(v, eq(v.id, i.vehicleId))
-      .leftJoin(s, eq(s.id, i.sponsorId))
+      .innerJoin(s, eq(s.id, i.sponsorId))
       .leftJoin(f, eq(f.id, i.sponsorFundId))
       .where(
         and(
@@ -219,7 +219,7 @@ export const POSITION_RECORDS = {
       .from(cm)
       .innerJoin(v, eq(v.id, cm.vehicleId))
       .innerJoin(f, eq(f.id, cm.sponsorFundId))
-      .leftJoin(s, eq(s.id, f.sponsorId))
+      .innerJoin(s, eq(s.id, f.sponsorId))
       .leftJoin(cl, eq(cl.id, cm.clientId))
       .where(list.where)
       .orderBy(...list.orderBy)
