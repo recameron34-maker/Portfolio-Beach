@@ -350,6 +350,23 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it('leaves a column that stands under one heading alone to it, wherever the others end', () => {
+    const figures = [270, 340, 430, 500, 580].map((right) => ({ left: right - 30, right }));
+    const spans = [
+      at('Three Months Ended September 30,', 280),
+      at('Twelve Months Ended September 30,', 440),
+    ];
+    const years = ['2026', '2025', '2026', '2025'].map((year, index) =>
+      at(year, (figures[index]?.right ?? 0) - 10),
+    );
+    expect(over([spans, [...years, at('Budget 2027', 552)]], figures).slice(0, 4)).toEqual([
+      'quarter, from 2026-07-01, 2026-09-30',
+      'quarter, from 2025-07-01, 2025-09-30',
+      'ltm, from 2025-10-01, 2026-09-30',
+      'ltm, from 2024-10-01, 2025-09-30',
+    ]);
+  });
+
   it('lays the returns before costs and after them on their columns', () => {
     const lines = [
       [at('Gross returns', 320), at('Net to limited partners', 520)],

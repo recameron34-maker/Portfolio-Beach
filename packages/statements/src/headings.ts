@@ -952,7 +952,8 @@ const WITHOUT = 0.25;
 /**
  * Headings that stand once over a group of columns: every way of parting the columns into
  * neighbouring groups is tried, and the one whose headings stand nearest the middle of their
- * groups (or start where the groups start, as in a sheet) is taken. A column may be left without.
+ * groups (or start where the groups start, as in a sheet) is taken. A column may be left without,
+ * and one that stands under a single heading is not given to another for a better middle.
  */
 function shareOut(
   blocks: readonly Block[],
@@ -962,6 +963,11 @@ function shareOut(
   if (blocks.length > columns.length || columns.length > MOST) return null;
   // Figures set to the right leave their cells half empty: a cell starts where the one before ends.
   const cells = columns.map((column, index) => columns[index - 1]?.right ?? column.right - pitch);
+  const lone = columns.map((column) => {
+    const [only, ...others] = blocks.filter((block) => overlap(block, column) > 0);
+    const covers = only !== undefined && only.left <= column.left && only.right >= column.right;
+    return covers && others.length === 0 ? only : null;
+  });
   let best: { cost: number; owners: (Block | null)[] } | null = null;
   const owners: (Block | null)[] = columns.map(() => null);
   const place = (block: number, from: number, cost: number): void => {
@@ -975,7 +981,9 @@ function shareOut(
     }
     for (let first = from; first < columns.length; first += 1) {
       const skipped = (first - from) * pitch * WITHOUT;
+      let taken = 0;
       for (let last = first; last < columns.length; last += 1) {
+        if ((lone[last] ?? heading) !== heading) taken += pitch;
         const [start, end, cell] = [columns[first], columns[last], cells[first]];
         if (start === undefined || end === undefined || cell === undefined) continue;
         const level = Math.abs(heading.left - start.left) <= 1;
@@ -986,7 +994,7 @@ function shareOut(
         const off = level ? 0 : Math.min(figures ?? pitch, boxes ?? pitch) + 1;
         if (off > pitch) continue;
         owners.fill(heading, first, last + 1);
-        place(block + 1, last + 1, cost + skipped + off);
+        place(block + 1, last + 1, cost + skipped + taken + off);
         owners.fill(null, first, last + 1);
       }
     }
