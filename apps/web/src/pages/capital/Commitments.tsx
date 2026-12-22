@@ -333,8 +333,9 @@ export function CommitmentsPage(): ReactNode {
           </p>
         )}
         <p className="pb-meta" data-testid="commitments-note">
-          Totals add the commitments whose figures are known; one with no recorded cash flow shows{' '}
-          {MISSING}. {COMMITMENT_RETURNS} Figures use calculation rules version {list.calcVersion}.
+          Totals add the commitments whose figures are known; one with no cash flow and no statement
+          on record shows {MISSING}. {COMMITMENT_RETURNS} Figures use calculation rules version{' '}
+          {list.calcVersion}.
         </p>
       </Card>
     </>

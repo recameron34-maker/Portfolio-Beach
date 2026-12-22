@@ -267,7 +267,7 @@ describe('commitments and unfunded', () => {
     expect(within(total).getByText('$120.0M')).toBeInTheDocument();
     expect(within(total).getByText('$6.1M')).toBeInTheDocument();
     expect(screen.getByTestId('commitments-note')).toHaveTextContent(
-      "Totals add the commitments whose figures are known; one with no recorded cash flow shows -. TVPI and IRR are our own account in each fund, after its manager's fees and carry. Figures use calculation rules version 0.1.0.",
+      "Totals add the commitments whose figures are known; one with no cash flow and no statement on record shows -. TVPI and IRR are our own account in each fund, after its manager's fees and carry. Figures use calculation rules version 0.1.0.",
     );
   });
 
