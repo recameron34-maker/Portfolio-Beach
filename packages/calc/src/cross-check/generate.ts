@@ -2235,7 +2235,8 @@ function run(seed: number, perKind: number): Case[] {
     /**
      * What one source states quarter after quarter, beside a record that holds some of it. Chance
      * alone hardly ever makes a statement that counted a payment of the weeks after it, or two of
-     * them, or the first ones of all; one that counts fees as paid in; two of them around a mark;
+     * them, or the first ones of all, or one too small for the record to be short without it; one
+     * that counts fees as paid in; two of them around a mark;
      * one that is silent on what was paid in and gives what is left at cost of it; or a next one, of
      * either source, that comes before the next value and may know of more received, or of less.
      */
@@ -2245,10 +2246,14 @@ function run(seed: number, perKind: number): Case[] {
       // A schedule of holdings may never say what was paid in, only what is left of it at cost.
       const onlyAtCost = rnd() < 0.3;
       const isNew = rnd() < 0.2;
+      const isLarge = rnd() < 0.4;
       const side = (kind: 'contribution' | 'distribution' | 'interest') => {
-        const before = isNew ? '0' : amount(5_000_000, 20_000_000);
+        const held = isLarge ? amount(50_000_000, 90_000_000) : amount(5_000_000, 20_000_000);
+        const before = isNew ? '0' : held;
         const parts = isNew ? 2 : pick([1, 1, 2]);
-        const after = Array.from({ length: parts }, () => amount(1_000_000, 4_000_000));
+        const after = Array.from({ length: parts }, () =>
+          isLarge ? amount(100_000, 2_500_000) : amount(1_000_000, 4_000_000),
+        );
         const on = (share: number, days: number, size: string): TypedCashFlow[] =>
           rnd() < share ? [flowOf(addDays(quarterEnd, days), kind, size)] : [];
         const flows = [
@@ -2256,8 +2261,10 @@ function run(seed: number, perKind: number): Case[] {
           ...after.flatMap((size) => on(whole ? 1 : 0.8, int(1, 32), size)),
           ...on(whole ? 0 : 0.3, int(1, 80), amount(1_000, 900_000)),
         ];
-        // Money that comes back from a new position is hardly ever counted ahead.
-        const total = (rnd() < (isNew && kind !== 'contribution' ? 0.2 : 0.8) ? after : [])
+        // Money that comes back from a new position is hardly ever counted ahead, and a large one
+        // often counts what goes in ahead and not what comes back, or the other way round.
+        const counted = isNew && kind !== 'contribution' ? 0.2 : isLarge ? 0.5 : 0.8;
+        const total = (rnd() < counted ? after : [])
           .reduce((sum, size) => sum.plus(size), D(before))
           .plus(!whole && rnd() < 0.3 ? amount(1_000_000, 9_000_000) : '0');
         return { flows, before: D(before), total };
