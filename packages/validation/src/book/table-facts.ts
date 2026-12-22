@@ -13,7 +13,7 @@ import { answerTo } from './questions.js';
 import type { Recognition } from './recognize.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
-import { titlesOf } from './sheet-facts.js';
+import { tabAndFile, titlesOf } from './sheet-facts.js';
 import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
@@ -231,13 +231,21 @@ class Taker {
     );
   }
 
-  /** The names that could be of something else than what is taken: "Trial Cedar" is not beside "Trial Cedar Holdings". */
+  /**
+   * The names that could be of something else than what is taken, each once: "Trial Cedar" is not
+   * beside "Trial Cedar Holdings".
+   */
   private unlikeTaken(): Fact[] {
     const { kind } = this.input;
     const taken = [...this.out.taken].flatMap(([key, { value }]) =>
       bookField(kind, key)?.party === undefined ? [] : [firstWord(value)],
     );
-    return this.free().filter(({ value }) => !taken.includes(firstWord(value)));
+    const names = new Map<string, Fact>();
+    for (const fact of this.free()) {
+      const name = normalizeName(fact.value);
+      if (!taken.includes(firstWord(fact.value)) && !names.has(name)) names.set(name, fact);
+    }
+    return [...names.values()];
   }
 
   /** The names in the titles, the tab and the file that say what every row is of. */
@@ -276,8 +284,7 @@ class Taker {
     const words = wordsOfList(file, domain);
     const named: Fact[] = [
       ...titlesOf(table).map((value) => ({ value, from: 'the title over the table' })),
-      { value: table.grid.name, from: 'the name of the sheet' },
-      { value: file.fileName.replace(/\.[a-z]{2,5}$/i, ''), from: 'the name of the file' },
+      ...tabAndFile(table, file.fileName).map(({ text, from }) => ({ value: text, from })),
     ];
     for (const { value, from } of named) {
       const term = termIn(value, words);

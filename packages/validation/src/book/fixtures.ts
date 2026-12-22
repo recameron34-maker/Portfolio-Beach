@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
 import { readBookFile } from './read-file.js';
 import type { BookCell, BookFileReading, BookGrid, BookLists } from './reading.js';
@@ -71,6 +72,30 @@ export function gridOf(name: string, rows: readonly (readonly (string | BookCell
 
 /** A date as a workbook holds one. */
 export const dateCell = (text: string): BookCell => ({ text, kind: 'date', percent: false });
+/** A number in a cell that shows percentages, given as it is shown: "12.5%" holds 0.125. */
+export const shareCell = (text: string): BookCell => ({
+  text: D(text.slice(0, -1)).div(100).toFixed(),
+  kind: 'number',
+  percent: true,
+});
+/**
+ * A sheet drawn as lines, with a bar between two cells. A day written 2021-03-15 is a date and
+ * 12.5% a share, both as a workbook holds them, and \\n is a line break inside a cell.
+ */
+export const drawnSheet = (name: string, lines: string): BookGrid =>
+  gridOf(
+    name,
+    lines
+      .split('\n')
+      .slice(1, -1)
+      .map((line) =>
+        line.split('|').map((part) => {
+          const text = part.trim().replaceAll('\\n', '\n');
+          if (/^\d{4}-\d\d-\d\d$/.test(text)) return dateCell(text);
+          return /^-?\d+(?:\.\d+)?%$/.test(text) ? shareCell(text) : text;
+        }),
+      ),
+  );
 
 /** What the reader makes of some sheets, in a book kept in dollars. */
 export const readSheets = (
@@ -124,6 +149,7 @@ export const codesOf = ({ sheets, rows }: BookFileReading): string[] => [
 /**
  * All that a reading says, line by line: each sheet with its columns, what was taken from around
  * the table, what is asked, set aside, added up and said, then its rows with what is said of them.
+ * A line break inside a cell is written as \n.
  */
 export function linesOf(reading: BookFileReading): string[] {
   const { sheets, rows, findings } = reading;
@@ -151,7 +177,9 @@ export function linesOf(reading: BookFileReading): string[] {
         ]),
     ];
   };
-  return [...sheets.flatMap(ofSheet), ...saidLines({ findings })];
+  return [...sheets.flatMap(ofSheet), ...saidLines({ findings })].map((line) =>
+    line.replace(/\n/g, '\\n'),
+  );
 }
 /** A block of lines in a test, without the indent it has there. */
 export function block(text: string): string[] {

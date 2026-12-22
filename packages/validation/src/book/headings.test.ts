@@ -224,6 +224,16 @@ describe('fieldOfHeading', () => {
       'it is of an earlier date',
     );
     expect(fieldOfHeading('deal', readHeading('Stage'))?.reason).toMatch(/step by step/);
+    // A heading that says nothing but that is told by it.
+    for (const text of ['Change', 'Variance', 'QoQ', 'Change vs. prior quarter', '\u0394 QoQ'])
+      expect(fieldOfHeading('mark', readHeading(text))?.reason, text).toBe(
+        'it is a change, worked out from other figures',
+      );
+    for (const text of ['Prior', 'Prior quarter', 'Last quarter', 'Previous'])
+      expect(fieldOfHeading('mark', readHeading(text))?.reason, text).toBe(
+        'it is of an earlier date',
+      );
+    expect(fieldOfHeading('mark', readHeading('Change of control'))).toBeNull();
   });
 });
 

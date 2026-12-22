@@ -90,7 +90,9 @@ const SAME_WORD: Readonly<Record<string, string>> = {
 };
 
 /** Words that carry nothing between two others. One that stands alone is kept: "From", "To". */
-const FILLER = new Set('of the a an and to in for per by on at with or from is'.split(' '));
+const FILLER = new Set(
+  'of the a an and to in for per by on at with or from is vs versus'.split(' '),
+);
 
 /** A word without its plural and with one spelling for -ise and -ize. */
 function stem(word: string): string {
@@ -223,7 +225,7 @@ export function piecesOf(source: string): { word: string; inside: boolean }[] {
 const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['earlier', /\b(?:prior|previous|prev|last) (?:quarter|qtr|period|year|month)(?: end)?\b/g],
   ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
-  ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|\u0394|\u2206/g],
+  ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
   ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
   [
     'forecast',
@@ -337,6 +339,7 @@ export function readHeading(source: string): Heading {
     rest = without;
   }
   let core = rest.trim() === '' ? [] : wordsOf(rest);
+  if (flags.size > 0 && core.every((word) => FILLER.has(word))) core = [];
   // "Fair value as of" once its date is taken out.
   if (period !== null && core.length > 1) core = core.filter((word) => word !== 'asof');
   return {
@@ -904,13 +907,18 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
       .slice(0, 1);
   // Of a heading two rows deep, the reading that names a field for certain goes first.
   const found = known.find(([first]) => first?.strength === 'strong') ?? known[0] ?? near();
+  // "Prior quarter" or "Change" alone is of the figure in the columns beside it.
+  if (found.length === 0 && heading.core === '' && heading.period === null) {
+    const says = (['change', 'earlier'] as const).find((flag) => heading.flags.has(flag));
+    return says === undefined ? [] : [leftOut(FLAG_REASONS[says])];
+  }
   for (const flag of heading.flags) {
     // A known figure of another date, or a forecast of one, is not the figure on record.
-    if (flag !== 'local' && found.length > 0)
-      return [{ field: null, strength: 'strong', reason: FLAG_REASONS[flag] }];
+    if (flag !== 'local' && found.length > 0) return [leftOut(FLAG_REASONS[flag])];
   }
   return found;
 }
+const leftOut = (reason: string): HeadingMatch => ({ field: null, strength: 'strong', reason });
 
 let everyWord: ReadonlyMap<string, 'certain' | 'loose'> | undefined;
 

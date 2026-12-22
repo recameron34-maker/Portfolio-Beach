@@ -191,11 +191,19 @@ function readAround(
       } else lines.push({ text: cell.text, from, cell: at, where });
     }
   }
-  const sheet = table.grid.name;
-  lines.push({ text: sheet, from: 'the name of the sheet', cell: null, where: 'sheet' });
-  const file = fileName.replace(/\.[a-z]{2,5}$/i, '');
-  lines.push({ text: file, from: 'the name of the file', cell: null, where: 'file' });
+  for (const named of tabAndFile(table, fileName)) lines.push({ ...named, cell: null });
   return { pairs, lines };
+}
+
+/** What a tab and a file are called. The one sheet of a text file has no name but the file's. */
+export function tabAndFile(
+  { grid }: GridTable,
+  fileName: string,
+): { text: string; from: string; where: 'sheet' | 'file' }[] {
+  const text = fileName.replace(/\.[a-z]{2,5}$/i, '');
+  const file = { text, from: 'the name of the file', where: 'file' } as const;
+  if (grid.name === text) return [file];
+  return [{ text: grid.name, from: 'the name of the sheet', where: 'sheet' }, file];
 }
 
 /** The lines of text over a table, for telling what it holds. */

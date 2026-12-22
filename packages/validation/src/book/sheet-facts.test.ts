@@ -212,5 +212,12 @@ describe('names', () => {
     expect(around([], { sheet: 'Sheet1 (2)' }).names.map(({ value: name }) => name)).not.toContain(
       'Sheet1 (2)',
     );
+    // The one sheet of a text file has no name but the file's.
+    const text = around([], {
+      sheet: 'Sample Beach I Q3 2026',
+      file: 'Sample Beach I Q3 2026.csv',
+    });
+    expect(text.names.map(value)).toEqual([['Sample Beach I', 'the name of the file']]);
+    expect(text.days.map(value)).toEqual([['2026-09-30', 'the name of the file']]);
   });
 });
