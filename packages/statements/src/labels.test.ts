@@ -28,6 +28,7 @@ const brief = (label: Label): string => {
     label.start === null ? null : `from ${label.start}`,
     label.asOf,
     label.note?.scale ?? null,
+    label.aside === null ? null : `and "${label.aside}"`,
   ];
   return parts.filter((part) => part !== null).join(', ');
 };
@@ -158,6 +159,18 @@ describe('readLabel on a statement', () => {
     ['Capital contributions received from the partner during the period', 'contributions, period'],
     ['Unrealized value', 'nothing known'],
     ['Remaining balance', 'nothing known'],
+    // what a bracket adds that names nothing
+    ['Distributions (including recallable distributions of $0)', 'distributions, with recallable'],
+    ['Distributions (including recallable of USD 250,000)', 'distributions, with recallable'],
+    ['Contributions (see note 2)', 'contributions'],
+    ['Management fees (Note 4)', 'management_fees'],
+    ['Management fees (July to December)', 'management_fees, and "July to December"'],
+    ['Capital commitment (as amended)', 'commitment, and "as amended"'],
+    ['Distributions (net of withholding tax)', 'distributions'],
+    ['Drawn down', 'contributions'],
+    ['Total drawn down', 'contributions, total'],
+    ['Amount drawn', 'contributions'],
+    ['Capital drawn to date', 'contributions, to_date'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text)).toBe(expected);
   });
@@ -167,6 +180,11 @@ describe('readLabel on a statement', () => {
     'Paid-in Capital to Committed Capital (PiCC)',
     'Total fair value of the current portfolio',
     'Contributions to escrow',
+    'Contributions (% of commitment)',
+    'Contributions (value per unit)',
+    'Contributions (unrealized gain)',
+    'Contributions (rebalancing)',
+    'Total (see below)',
     'Commitment fee income received from borrowers',
     'Net asset value per unit',
     'Non-recallable',
@@ -211,6 +229,9 @@ describe('readLabel on a company report', () => {
     ['Reported Value', 'fund_fair_value'],
     ['Total Invested (A)', 'fund_cost, total'],
     ['EBITDA margin (%)', 'ebitda_margin'],
+    ['EBITDA (pre-IFRS 16)', 'ebitda, and "pre-IFRS 16"'],
+    ['Net debt (excluding leases)', 'net_debt, and "excluding leases"'],
+    ['Net debt (x EBITDA)', 'nothing known'],
     ['Adj. EBITDA as % of sales', 'adjusted_ebitda_margin'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text, COMPANY_WORDS)).toBe(expected);

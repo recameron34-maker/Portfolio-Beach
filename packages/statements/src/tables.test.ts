@@ -229,6 +229,63 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('keeps whose account it is under the headings inside a table', async () => {
+    const read = await rows((p) => {
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.row('Beginning balance', '1,000');
+      p.text('Cash flows');
+      p.row('Contributions', '200');
+      p.row('Distributions', '(50)');
+      p.text('Investor: Sample Beach Co-Invest II, L.P.');
+      p.row('Beginning balance', '4,000');
+      p.text('Cash flows');
+      p.row('Contributions', '700');
+      p.text('Total of all investors');
+      p.row('Contributions', '900');
+    });
+    expect(read).toEqual([
+      '{account Sample Beach Co-Invest I, L.P.} balance, opening: 1000',
+      '{account Sample Beach Co-Invest I, L.P.} contributions: 200',
+      '{account Sample Beach Co-Invest I, L.P.} distributions: -50',
+      '{account Sample Beach Co-Invest II, L.P.} balance, opening: 4000',
+      '{account Sample Beach Co-Invest II, L.P.} contributions: 700',
+      '{partners, total} contributions: 900',
+    ]);
+  });
+
+  it('takes no date of the paper for the time of the account beside it', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('Investor:', 'Sample Beach Co-Invest I, L.P.', 'Statement date:', 'August 14, 2026');
+        p.row('Investor no.:', '000417', 'Currency:', 'USD');
+        p.rowAt([left(54), right(540)], ['Contributions', '1,750,000']);
+      },
+      { stops: [left(54), left(130), left(330), left(430)] },
+    );
+    expect(read).toEqual(['{account Sample Beach Co-Invest I, L.P.} contributions: 1750000']);
+  });
+
+  it('takes the words a label goes on with for part of it, known or not', async () => {
+    const read = await rows((p) => {
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.row('Beginning balance', '1,000');
+      p.row('Distributions (including recallable distributions', '(800)');
+      p.text('of $0)');
+      p.row('Net asset value', '102');
+      p.text('per unit');
+      p.row('Contributions', '300');
+      p.text('to escrow');
+      p.row('Ending balance', '1,250');
+    });
+    expect(read).toEqual([
+      '{account Sample Beach Co-Invest I, L.P.} balance, opening: 1000',
+      '{account Sample Beach Co-Invest I, L.P.} distributions: -800',
+      '{account Sample Beach Co-Invest I, L.P.} "Net asset value per unit": 102',
+      '{account Sample Beach Co-Invest I, L.P.} "Contributions to escrow": 300',
+      '{account Sample Beach Co-Invest I, L.P.} balance, closing: 1250',
+    ]);
+  });
+
   it('takes a column of yes and no for no column of the figures further down', async () => {
     const read = await rows((p) => {
       const stops = [left(72), right(340), right(440), right(520)];

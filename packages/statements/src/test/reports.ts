@@ -381,6 +381,82 @@ export const REPORTS = {
     ];
   },
 
+  /** Text in two columns with the figures in the first of them, and countries beside the companies. */
+  fundInColumns: (): PaperPage[] => {
+    const said = [
+      'The second quarter of 2026 was a steady one for the portfolio.',
+      'Revenue of the companies grew by 6% on average and',
+      'EBITDA by 9%, helped by lower input costs. We signed the',
+      'sale of one company and made one new investment.',
+    ];
+    const expected = [
+      'We expect to call about EUR 40 million in the second half of',
+      'the year, most of it for one platform now in due diligence.',
+      'Leverage in the portfolio stands at 4.1 times EBITDA.',
+    ];
+    const key: readonly (readonly string[])[] = [
+      ['Commitments', '750.0', '750.0'],
+      ['Drawn down', '512.3', '498.8'],
+      ['Undrawn commitments', '237.7', '251.2'],
+      ['Distributed', '148.9', '121.4'],
+      ['Net asset value', '566.4', '561.0'],
+      ['Gross IRR', '22.4%', '22.9%'],
+      ['Net IRR', '15.1%', '15.4%'],
+      ['TVPI', '1.40x', '1.37x'],
+      ['DPI', '0.29x', '0.24x'],
+    ];
+    const held: readonly (readonly string[])[] = [
+      ['Trial Cedar Holdings B.V.', 'Netherlands', '2021', '61.2', '-', '94.8', '1.5x'],
+      ['Example Fern Clinics', 'Spain', '2022', '55.4', '12.1', '71.9', '1.5x'],
+      ['Trial Harbor Software', 'Ireland', '2023', '66.1', '-', '97.2', '1.5x'],
+    ];
+    const size = { size: 8, leading: 11 };
+    return [
+      page(
+        (p) => {
+          p.middle('Trial Meridian Partners III SCSp', { size: 14, leading: 24 });
+          p.text('Quarterly report to investors, second quarter 2026', { leading: 16 });
+          p.text('All amounts in EUR million unless stated otherwise', { leading: 30 });
+          const top = 842 - 60 - 24 - 16 - 30;
+          expected.forEach((line, index) => {
+            p.put(314, top - index * 12, line, size);
+          });
+          for (const line of said) p.text(line, size);
+          p.skip(8);
+          const stops = [left(60), right(218), right(281)];
+          p.rowAt([right(281)], ['31 March'], size);
+          p.rowAt(stops, ['Key figures', '30 June 2026', '2026'], size);
+          for (const row of key) p.rowAt(stops, row, { size: 8, leading: 16 });
+        },
+        { width: 595, height: 842, margin: 60 },
+      ),
+      page(
+        (p) => {
+          p.text('Schedule of investments at 30 June 2026', { leading: 24 });
+          const stops = [left(60), left(190), ...[283, 344, 405, 463, 520].map(right)];
+          p.rowAt(stops, ['', '', '', 'Invested', 'Realised', '', 'Gross'], size);
+          p.rowAt(
+            stops,
+            ['Company', 'Country', 'Year', 'capital', 'proceeds', 'Fair value', 'multiple'],
+            size,
+          );
+          p.text('Unrealised', size);
+          for (const row of held) p.rowAt(stops, row, { size: 8, leading: 16 });
+          p.rowAt(stops, ['Total unrealised', '', '', '182.7', '12.1', '263.9', '1.5x'], size);
+          p.text('Realised', size);
+          p.rowAt(
+            stops,
+            ['Example Quartz Payments', 'Austria', '2021', '52.4', '136.8', '-', '2.6x'],
+            size,
+          );
+          p.rowAt(stops, ['Total realised', '', '', '52.4', '136.8', '-', '2.6x'], size);
+          p.rowAt(stops, ['Total', '', '', '235.1', '148.9', '263.9', '1.8x'], size);
+        },
+        { width: 595, height: 842, margin: 60 },
+      ),
+    ];
+  },
+
   /** Pictures of pages and not a letter that can be read. */
   scan: (): PaperPage[] => [page(() => undefined), page(() => undefined)],
 

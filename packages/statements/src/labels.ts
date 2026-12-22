@@ -1,4 +1,5 @@
 import type { IsoDate } from '@pb/calc';
+import { CURRENCY_CODES } from './amounts.js';
 import { datesIn, periodIn, placesOf, withoutDates } from './dates.js';
 import type { DayOrder } from './dates.js';
 import { moneyNote } from './scale.js';
@@ -48,6 +49,8 @@ export interface Label extends Said {
   note: MoneyNote | null;
   /** What the part of a notice is said to be about: "sale of Sample Tide Energy". */
   about: string | null;
+  /** What stands in brackets behind the name and is not known here: "pre-IFRS 16". */
+  aside: string | null;
 }
 
 const SILENT: Said = {
@@ -318,6 +321,9 @@ say({}, [
   'stated',
   'basis',
   'net of fees',
+  'net of withholding tax',
+  'net of withholding',
+  'net of tax',
   'to',
   'from',
   'through',
@@ -611,17 +617,44 @@ function partIn(text: string, vocabulary: Vocabulary): (Named & { about: string 
   return null;
 }
 
+/**
+ * "EBITDA (pre-IFRS 16)": a known name with something in brackets behind it that the list does not
+ * know. The name holds, and what the brackets say of it is for a person to weigh. Where they name
+ * another figure, or a rate, the whole is something else: "Contributions (management fees)".
+ */
+function asideIn(text: string, vocabulary: Vocabulary): (Named & { aside: string }) | null {
+  const at = text.indexOf('(');
+  const [before, inside] = [text.slice(0, at), text.slice(at + 1).replace(/\)\s*$/, '')];
+  if (at < 1 || /[()%]|\bper\b/i.test(inside)) return null;
+  const words = plainWords(inside);
+  const others = words.some((_word, from) =>
+    words
+      .slice(from)
+      .some((_next, more) => vocabulary.has(words.slice(from, from + more + 1).join(' '))),
+  );
+  const found = nameIn(plainWords(before), vocabulary);
+  if (words.length === 0 || others || found === null || found.name.bare) return null;
+  return { ...found, aside: inside.trim() };
+}
+
+/** "(including recallable distributions of $0)": an amount in a label is no word of its name. */
+const withoutAmounts = (text: string): string =>
+  text.replace(/(\b[A-Z]{3}|[$\u20ac\u00a3]) ?\d[\d.,]*/g, (amount, sign: string) =>
+    sign.length === 1 || CURRENCY_CODES.has(sign) ? ' ' : amount,
+  );
+
 /** A label taken apart: its name, and what its other words say about it. */
 export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
   const note = moneyNote(text);
   const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
-  const undated = withoutDates(plain, placesOf(dates, period));
+  const undated = withoutAmounts(withoutDates(plain, placesOf(dates, period)));
   const words = plainWords(undated);
   const known = nameIn(words, vocabulary);
   const part = known === null ? partIn(undated, vocabulary) : null;
-  const found = known ?? part;
+  const aside = known === null && part === null ? asideIn(undated, vocabulary) : null;
+  const found = known ?? part ?? aside;
   const effect = found?.effect ?? saidOnly(words) ?? {};
   return {
     ...SILENT,
@@ -632,6 +665,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     start: period?.start ?? null,
     note,
     about: part?.about ?? null,
+    aside: aside?.aside ?? null,
   };
 }
 

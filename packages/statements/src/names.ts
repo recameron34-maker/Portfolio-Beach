@@ -223,7 +223,8 @@ const FIELD_WORDS = new Set(
     'due issue issued payment settlement effective closing commitment amount status reference ' +
     'account code tax fund investor partner company name legal entity general limited vintage ' +
     'year quarter term purpose description address contact details information summary overview ' +
-    'percent ownership interest inception final initial strategy sector industry location'
+    'percent ownership interest inception final initial strategy sector industry location ' +
+    'country region geography currency domicile stage security instrument cost value fair invested'
   ).split(' '),
 );
 const ADDRESS =

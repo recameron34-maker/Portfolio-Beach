@@ -609,6 +609,69 @@ export const STATEMENTS = {
     }),
   ],
 
+  /** As a reporting system prints it: the investor beside the day it was made, six columns, labels over two lines. */
+  systemPrinted: (): PaperPage[] => [
+    page(
+      (p) => {
+        p.middle('Sample Harbor Opportunities Fund IV, L.P.', { size: 14, leading: 24 });
+        p.text('Capital Account Statement', { size: 12, leading: 18 });
+        p.text('For the period ended June 30, 2026', { leading: 22 });
+        p.stops([left(130), left(208), left(424), left(524)]);
+        p.row('Investor:', 'Sample Beach Co-Invest I, L.P.', 'Statement date:', 'August 14, 2026');
+        p.row('Investor no.:', '000417', 'Reporting currency:', 'USD');
+        p.skip(10);
+        p.rowAt([center(357), center(615)], ['Your Account', 'Total Partnership']);
+        p.stops([left(53), ...[307, 394, 480, 566, 653, 739].map(right)]);
+        const times = ['Quarter to Date', 'Year to Date', 'Inception to Date'];
+        p.row('Capital account activity', ...times, ...times);
+        p.row(
+          'Opening net asset value',
+          ...['$ 18,250,000', '$ 16,900,000', '-', '$ 365,000,000', '$ 338,000,000', '-'],
+        );
+        p.row(
+          'Contributions',
+          ...['1,750,000', '3,000,000', '19,500,000', '35,000,000', '60,000,000', '390,000,000'],
+        );
+        p.row(
+          'Distributions (including recallable distributions',
+          ...['(800,000)', '(1,250,000)', '(4,300,000)'],
+          ...['(16,000,000)', '(25,000,000)', '(86,000,000)'],
+        );
+        p.text('of $0)', { x: 53 });
+        p.row(
+          'Net investment income / (loss)',
+          ...['(87,500)', '(170,000)', '(1,290,000)', '(1,750,000)', '(3,400,000)', '(25,800,000)'],
+        );
+        p.row(
+          'Net realized gain / (loss) on investments',
+          ...['310,000', '420,000', '1,640,000', '6,200,000', '8,400,000', '32,800,000'],
+        );
+        p.row(
+          'Net change in unrealized gain / (loss) on',
+          ...['627,500', '1,150,000', '4,500,000', '12,550,000', '23,000,000', '90,000,000'],
+        );
+        p.text('investments', { x: 53 });
+        p.row(
+          'Closing net asset value',
+          ...['$ 20,050,000', '$ 20,050,000', '$ 20,050,000'],
+          ...['$ 401,000,000', '$ 401,000,000', '$ 401,000,000'],
+        );
+        p.skip(10);
+        p.stops([left(53), right(324), right(425)]);
+        p.row('Commitment', 'Your Account', 'Total Partnership');
+        p.row('Total commitment', '25,000,000', '500,000,000');
+        p.row('Contributions subject to commitment', '(19,500,000)', '(390,000,000)');
+        p.row('Unfunded commitment', '5,500,000', '110,000,000');
+        p.skip(10);
+        p.stops([left(53), ...[288, 353, 418, 482].map(right)]);
+        p.row('Performance since inception', 'Net IRR', 'TVPI', 'DPI', 'RVPI');
+        p.row('Your account', '14.8%', '1.25x', '0.22x', '1.03x');
+        p.row('Partnership (gross)', '21.9%', '1.42x', 'n/a', 'n/a');
+      },
+      { width: 792, height: 612, size: 8, margin: 53, leading: 14 },
+    ),
+  ],
+
   /** Two accounts of ours in one file, a page for each. */
   twoInOneFile: (): PaperPage[] =>
     (

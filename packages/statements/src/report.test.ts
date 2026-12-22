@@ -235,6 +235,36 @@ describe('a quarterly report on a fund', () => {
     });
   });
 
+  it('reads figures in one column of a page of text, with dates over two lines', async () => {
+    expect(await told(REPORTS.fundInColumns())).toEqual({
+      kind: 'fund_report in EUR: Quarterly report to investors, second quarter 2026 | Commitments | Drawn down | Undrawn commitments',
+      names: ['fund = Trial Meridian Partners III SCSp, p1 "Trial Meridian Partners III SCSp"'],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "30 June 2026"',
+        'net_asset_value = 566.4 (566400000), p1 "Net asset value 566.4"',
+        'total_commitments = 750.0 (750000000), p1 "Commitments 750.0"',
+        'called_to_date = 512.3 (512300000), p1 "Drawn down 512.3"',
+        'distributed_to_date = 148.9 (148900000), p1 "Distributed 148.9"',
+        'unfunded = 237.7 (237700000), p1 "Undrawn commitments 237.7"',
+        'net_irr = 0.151 PCT, p1 "Net IRR 15.1%"',
+        'gross_irr = 0.224 PCT, p1 "Gross IRR 22.4%"',
+        'tvpi = 1.40, p1 "TVPI 1.40x"',
+        'dpi = 0.29, p1 "DPI 0.29x"',
+        'Trial Cedar Holdings B.V.: cost = 61.2 (61200000), p2 "Trial Cedar Holdings B.V. Netherlands 2021 61.2"; value = 94.8 (94800000), p2 "Trial Cedar Holdings B.V. Netherlands 2021 61.2 - 94.8"',
+        'Example Fern Clinics: cost = 55.4 (55400000), p2 "Example Fern Clinics Spain 2022 55.4"; value = 71.9 (71900000), p2 "Example Fern Clinics Spain 2022 55.4 12.1 71.9"',
+        'Trial Harbor Software: cost = 66.1 (66100000), p2 "Trial Harbor Software Ireland 2023 66.1"; value = 97.2 (97200000), p2 "Trial Harbor Software Ireland 2023 66.1 - 97.2"',
+        'Example Quartz Payments: cost = 52.4 (52400000), p2 "Example Quartz Payments Austria 2021 52.4"; value: none, p2 "Example Quartz Payments Austria 2021 52.4 136.8 -". The paper prints a dash here.',
+      ],
+      missing: 'rvpi',
+      checks: [
+        'yes Commitment less contributions: 750.0 committed - 512.3 paid in = 237.7, as the unfunded commitment says (in millions).',
+        'yes Multiples from the amounts: 0.29 distributed for each 1 called, and the paper says DPI 0.29; 1.40 distributed and left for each 1 called, and the paper says TVPI 1.40.',
+        'yes Schedule of investments: The 4 rows add up to the totals it prints: 235.1 of cost and 263.9 of value (in millions).',
+      ],
+      notes: ['The paper is in EUR: its amounts are in that currency and not converted.'],
+    });
+  });
+
   it('reads this fund out of a table of all the manager has', async () => {
     expect(await told(REPORTS.fundFamily())).toEqual({
       kind: 'fund_report in USD: Q2 2026 Fund Performance Report | Commitments | Contributed | Distributed',
@@ -317,6 +347,22 @@ describe('what a report is held against', () => {
     ]);
     expect(checks).toEqual([
       'NO EBITDA margin: 9,000 of EBITDA over 50,000 of revenue (in thousands) is 18.0%, and the paper says 20.0%.',
+    ]);
+  });
+
+  it('takes a figure without a remark before one with it, and says what the remark is', async () => {
+    const { figures } = await told(
+      company([
+        ['EBITDA (pre-IFRS 16)', '9,000', '8,000'],
+        ['Net debt (excluding leases)', '11,000', '9,000'],
+        ['Net debt', '12,000', '10,000'],
+      ]),
+    );
+    const WHY = 'Its label says more than is known here: "pre-IFRS 16".';
+    expect(figures.slice(1)).toEqual([
+      `ebitda_ltm ?= 9000 USD_K, p1 "EBITDA (pre-IFRS 16) 9,000". ${WHY}`,
+      `ebitda_ltm_prior_year ?= 8000 USD_K, p1 "EBITDA (pre-IFRS 16) 9,000 8,000". ${WHY}`,
+      'net_debt = 12000 USD_K, p1 "Net debt 12,000"',
     ]);
   });
 

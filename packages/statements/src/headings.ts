@@ -23,8 +23,8 @@ export interface Heading {
   prior: 'period' | 'year' | null;
   asOf: IsoDate | null;
   start: IsoDate | null;
-  /** "Three months ended June 30,": a day whose year stands on the next line. */
-  open: boolean;
+  /** "June 30," of "Three months ended June 30,": a time whose year stands on the next line, or nowhere. */
+  open: string | null;
   /** A year alone over a column. */
   year: number | null;
   scope: Scope | null;
@@ -50,7 +50,7 @@ export const NO_HEADING: Heading = {
   prior: null,
   asOf: null,
   start: null,
-  open: false,
+  open: null,
   year: null,
   scope: null,
   owner: null,
@@ -70,8 +70,14 @@ export interface Place {
 export type Placed = Place & { text: string };
 
 const YEAR = /^(?:19|20)\d{2}$/;
-/** A month and a day at the end of a heading, with no year behind them. */
-const OPEN_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},?$/i;
+/** A day, a month, a quarter or a half at the end of a heading, with no year behind it. */
+const OPEN_DATES: readonly RegExp[] = [
+  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,?$/i,
+  /\b\d{1,2}(?:st|nd|rd|th)?[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?$/i,
+  /\b(?:q[1-4]|[1-4]q|h[12]|fy|(?:first|second|third|fourth|1st|2nd|3rd|4th) quarter),?$/i,
+  /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)$/i,
+  /\b(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?$/i,
+];
 
 /** Words a phrase about whose figures these are is made of. A name ("Sample Partners LP") has others. */
 const WHOSE_WORDS = new Set(
@@ -100,7 +106,11 @@ export function ownerIn(text: string): string | null {
 export function scopeOf(text: string): Scope | null {
   const owner = ownerIn(text);
   if (owner !== null) return /\b(?:gp|general partner)\b/i.test(owner) ? 'gp' : 'ours';
-  const small = text.toLowerCase().replace(/\u2019/g, "'");
+  // "Partnership (gross)" is the partnership's: which of its returns are meant is said apart.
+  const small = text
+    .toLowerCase()
+    .replace(/\u2019/g, "'")
+    .replace(/[ ,(-]{1,3}(?:net|gross)\)?$/, '');
   const words = small.match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.some((word) => !WHOSE_WORDS.has(word))) return null;
   if (/\b(?:you|your|our)\b/.test(small)) return 'ours';
@@ -127,7 +137,7 @@ const FEE_WORDS = new Set(
   (
     'net gross return returns performance result results to the limited partner partners lp lps ' +
     'investor investors of fee fees and carry carried interest expense expenses level fund since ' +
-    'inception basis'
+    'partnership vehicle your our account inception basis'
   ).split(' '),
 );
 
@@ -225,8 +235,8 @@ const DATED =
 
 function readWords(text: string, label: LabelReader): Heading {
   if (YEAR.test(text.trim())) return { ...NO_HEADING, text, year: Number(text) };
-  const open = OPEN_DATE.test(text);
-  const read = label(open ? text.replace(OPEN_DATE, '') : text);
+  const open = OPEN_DATES.flatMap((date) => date.exec(text)?.[0] ?? [])[0] ?? null;
+  const read = label(open === null ? text : text.slice(0, -open.length));
   // "Partners' capital" names a figure, and the partners in it do not say whose column it is;
   // "Your share" over a column says whose, and names no figure.
   const whose = scopeOf(text);
@@ -252,7 +262,10 @@ function readWords(text: string, label: LabelReader): Heading {
 /** The kinds of thing a heading says. Each is laid on the columns apart from the others. */
 const KINDS = {
   time: (heading: Heading): boolean =>
-    heading.when !== null || heading.prior !== null || heading.asOf !== null || heading.open,
+    heading.when !== null ||
+    heading.prior !== null ||
+    heading.asOf !== null ||
+    heading.open !== null,
   year: (heading: Heading): boolean => heading.year !== null,
   scope: (heading: Heading): boolean => heading.scope !== null,
   name: (heading: Heading): boolean => heading.name !== null,
@@ -317,7 +330,7 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
   const joined = readHeading(`${upper.text} ${lower.text}`, label);
   const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
   if (above === undefined || under === undefined || both === undefined) return null;
-  if (under.includes('year')) return first.open ? joined : null;
+  if (under.includes('year')) return first.open === null ? null : joined;
   if (above.length === 0 && under.length === 0) return joined;
   // One of the two says nothing alone: "Remaining" over "commitment", "As of" over a date.
   if (above.length === 0 || under.length === 0) {
@@ -358,11 +371,14 @@ export function headingsOver(
     const year = of('year');
     const over = of('time');
     const time =
-      year !== null && over?.open === true ? readHeading(`${over.text} ${year.text}`, label) : over;
+      year !== null && over !== null && over.open !== null
+        ? readHeading(`${over.text} ${year.text}`, label)
+        : over;
     heading.when = time?.when ?? null;
     heading.prior = time?.prior ?? null;
     heading.asOf = time?.asOf ?? null;
     heading.start = time?.start ?? null;
+    heading.open = time?.open ?? null;
     heading.year = time?.asOf === null || time === null ? (year?.year ?? null) : null;
     heading.scope = of('scope')?.scope ?? null;
     heading.owner = of('scope')?.owner ?? null;
@@ -396,7 +412,11 @@ function layOn(blocks: readonly Block[], { columns, all, fields, kind }: Over): 
   if (blocks.length === 0) return columns.map(() => null);
   const pitch = pitchOf(columns);
   const over = columns.map((column) => directlyOver(blocks, column, pitch));
-  if (OWN_COLUMN.has(kind) || over.every((block) => block !== null)) return over;
+  // "2026" over "Q1" and "Q2" is the year of both.
+  const shared =
+    kind === 'year' &&
+    all.some(({ top, heading }) => heading.open !== null && blocks.some((one) => one.bottom < top));
+  if ((OWN_COLUMN.has(kind) && !shared) || over.every((block) => block !== null)) return over;
   // A heading higher up that stands over others of its kind is a title of theirs, not one more,
   // and what is said in a field's name ("Contributions to date") or under it is said of that field.
   const rows = blocks.filter(

@@ -611,6 +611,44 @@ describe('a statement that leaves something open', () => {
     });
   });
 
+  it('reads six columns under the investor and a date, with labels over two lines', async () => {
+    expect(await told(STATEMENTS.systemPrinted())).toEqual({
+      kind: 'capital_account in USD: Capital Account Statement',
+      names: [
+        'fund = Sample Harbor Opportunities Fund IV, L.P., p1 "Sample Harbor Opportunities Fund IV, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co-Invest I, L.P."',
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "For the period ended June 30, 2026"',
+        'total_commitment = 25000000 USD, p1 "Total commitment 25,000,000"',
+        'contributions_to_date = 19500000 USD, p1 "Contributions 1,750,000 3,000,000 19,500,000"',
+        'distributions_to_date = 4300000 USD, p1 "Distributions (including recallable distributions (800,000) (1,250,000) (4,300,000)"',
+        'unfunded_commitment = 5500000 USD, p1 "Unfunded commitment 5,500,000"',
+        'beginning_capital_balance = 18250000 USD, p1 "Opening net asset value $ 18,250,000"',
+        'contributions_in_period = 1750000 USD, p1 "Contributions 1,750,000"',
+        'distributions_in_period = 800000 USD, p1 "Distributions (including recallable distributions (800,000)"',
+        'net_gain_loss: none. The paper gives the gain in parts and no total: Net investment income / (loss) -87,500, Net realized gain / (loss) on investments 310,000 and Net change in unrealized gain / (loss) on investments 627,500, together 850,000.',
+        'ending_capital_balance = 20050000 USD, p1 "Closing net asset value $ 20,050,000"',
+        `investment_income ?= -87500 USD, p1 "Net investment income / (loss) (87,500)". ${AFTER_COSTS}`,
+        'realized_gain = 310000 USD, p1 "Net realized gain / (loss) on investments 310,000"',
+        'unrealized_gain = 627500 USD, p1 "Net change in unrealized gain / (loss) on 627,500"',
+        'net_irr = 0.148 PCT, p1 "Your account 14.8%"',
+        'tvpi = 1.25, p1 "Your account 14.8% 1.25x"',
+        'dpi = 0.22, p1 "Your account 14.8% 1.25x 0.22x"',
+        'rvpi = 1.03, p1 "Your account 14.8% 1.25x 0.22x 1.03x"',
+      ],
+      missing:
+        'investor_share_pct period_start fees_in_period management_fees partnership_expenses carried_interest recallable_to_date',
+      checks: [
+        'yes Opening to closing balance: 18,250,000 at the start + 1,750,000 contributed - 800,000 distributed + 850,000 of gains, income and costs = 20,050,000, as the paper says.',
+        'yes One closing balance in every column: The 3 columns that end on this day all close on 20,050,000.',
+        'yes Commitment less contributions: 25,000,000 committed - 19,500,000 paid in = 5,500,000, as the unfunded commitment says.',
+        'yes DPI and RVPI make TVPI: 0.22 + 1.03 = 1.25, as the paper says.',
+      ],
+      notes: [],
+    });
+  });
+
   it('does not take the whole vehicle for our own account', async () => {
     expect(await told(STATEMENTS.wholeVehicle())).toEqual({
       kind: 'capital_account in USD: STATEMENT OF CHANGES IN PARTNERS\u2019 CAPITAL',

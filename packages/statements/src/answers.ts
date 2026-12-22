@@ -40,7 +40,9 @@ export function choose(
   candidates: readonly Candidate[],
   kind: FigureKind = 'money',
 ): Answer | null {
-  const printed = candidates.filter(({ fact }) => fact.value !== null);
+  // "EBITDA" is meant before "EBITDA (pre-IFRS 16)" wherever a paper has both.
+  const plain = candidates.filter(({ fact }) => fact.value !== null && fact.label.aside === null);
+  const printed = plain.length > 0 ? plain : candidates.filter(({ fact }) => fact.value !== null);
   const [first, ...others] = (printed.length > 0 ? printed : candidates).toSorted(
     (a, b) => a.rank - b.rank || (a.order ?? 0) - (b.order ?? 0) || a.fact.at - b.fact.at,
   );
@@ -87,9 +89,11 @@ export function figureOf(
   const value =
     adds === undefined ? fact.value : signed(fact.value, adds.isNegative() && !adds.isZero());
   const money = kind === 'money';
+  const { aside } = fact.label;
   const doubts = [
     conflict,
     doubt ?? null,
+    aside === null ? null : `Its label says more than is known here: "${aside}".`,
     money && fact.scale === null ? SCALE_UNKNOWN : null,
     money && fact.currency === null ? CURRENCY_UNKNOWN : null,
   ].filter((one) => one !== null);

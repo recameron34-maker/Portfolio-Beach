@@ -1,7 +1,7 @@
 import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
-import { dayBefore } from './dates.js';
+import { dayBefore, periodIn } from './dates.js';
 import { feesOf, kindsOf, scopeOf } from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
@@ -121,7 +121,8 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
         const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
         if (named === null || (timed && isSilent(figure.heading))) return [];
         const { name, under, part, account, across: beside } = named;
-        const { amount, heading, column } = figure;
+        const { amount, column } = figure;
+        const heading = withYear(figure.heading, clock);
         const day = isDay(row.label);
         const single = part || (day ? !periods : isPayment(row.label, name.concept, clock));
         const time = timeOf(row, heading, name.concept, clock, { listed: day && periods, single });
@@ -303,9 +304,20 @@ function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
   return year === own ? null : year < own ? 'year' : 'later';
 }
 
+/** "June 30" or "Q1" over a column, and no year anywhere: the last one that is not after the paper's own time. */
+function withYear(heading: Heading, { end }: Clock): Heading {
+  if (heading.open === null || heading.asOf !== null || end === null) return heading;
+  const { year } = parseIso(end);
+  for (const one of [year, year - 1]) {
+    const time = periodIn(`${heading.open} ${String(one)}`, null);
+    if (time !== null && time.end <= end) return { ...heading, asOf: time.end, start: time.start };
+  }
+  return heading;
+}
+
 /** Whether a column holds what is or was, at the paper's own time: no plan, no change and no earlier year. */
-export const isOfNow = (heading: Heading, { end }: Clock): boolean =>
-  heading.basis === null && priorOf(heading, end) === null;
+export const isOfNow = (heading: Heading, clock: Clock): boolean =>
+  heading.basis === null && priorOf(withYear(heading, clock), clock.end) === null;
 
 function timeOf(
   row: Row,

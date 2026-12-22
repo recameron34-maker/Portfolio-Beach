@@ -94,6 +94,32 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it.each([
+    [['30 June', '31 March'], '2026-06-30', '2026-03-31'],
+    [['30th June,', '31st March,'], '2026-06-30', '2026-03-31'],
+    [['June 30', 'March 31'], '2026-06-30', '2026-03-31'],
+    [['Q2', 'Q1'], 'from 2026-04-01, 2026-06-30', 'from 2026-01-01, 2026-03-31'],
+    [['2Q', '1Q'], 'from 2026-04-01, 2026-06-30', 'from 2026-01-01, 2026-03-31'],
+    [
+      ['Second quarter', 'First quarter'],
+      'from 2026-04-01, 2026-06-30',
+      'from 2026-01-01, 2026-03-31',
+    ],
+    [['June', 'March'], 'from 2026-06-01, 2026-06-30', 'from 2026-03-01, 2026-03-31'],
+    [['30-Jun', '31-Mar'], '2026-06-30', '2026-03-31'],
+  ])('reads %j over their years', ([now = '', before = ''], first, second) => {
+    const lines = [
+      [at(now, 270), at(before, 370)],
+      [at('2026', 270), at('2026', 370)],
+    ];
+    expect(over(lines, columns(300, 400))).toEqual([first, second]);
+  });
+
+  it('reads a date over two lines beside one on a line of its own', () => {
+    const lines = [[at('31 March', 370)], [at('30 June 2026', 270), at('2026', 370)]];
+    expect(over(lines, columns(300, 400))).toEqual(['2026-06-30', '2026-03-31']);
+  });
+
   it('reads whose, when and in what unit from three lines', () => {
     const two = columns(400, 500);
     const lines = [
@@ -221,6 +247,10 @@ describe('scopeOf', () => {
     ['Total Fund (incl. GP Allocation)', 'fund'],
     ['Partnership', 'fund'],
     ['All partners', 'fund'],
+    ['Partnership (gross)', 'fund'],
+    ['Your account (net)', 'ours'],
+    ['Gross', null],
+    ['Net to LPs', null],
     ['Quarter to date', null],
     ['Sample Beach Co-Invest I', null],
     ["Sample Beach Co-Invest I, L.P.'s Allocation of Total Fund", 'ours'],
@@ -307,6 +337,8 @@ describe('feesOf', () => {
     ['Net to LPs', 'net'],
     ['Gross performance (fund level)', 'gross'],
     ['Net of fees and carried interest', 'net'],
+    ['Partnership (gross)', 'gross'],
+    ['Your account (net)', 'net'],
     ['Net debt', null],
     ['Gross and net', null],
     ['Performance', null],

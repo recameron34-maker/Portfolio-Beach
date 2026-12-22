@@ -430,14 +430,22 @@ function accountOn([first, second]: readonly Piece[]): string | null {
   );
 }
 
-const looseOf = (line: ReadLine, index: number, pieces: readonly Piece[]): Loose => ({
-  index,
-  at: line.at,
-  text: textOf(pieces),
-  from: pieces[0]?.from ?? 0,
-  left: pieces[0]?.left ?? 0,
-  account: accountOn(pieces),
-});
+function looseOf(line: ReadLine, index: number, pieces: readonly Piece[]): Loose {
+  const account = accountOn(pieces);
+  // "Investor: | X | Statement date: | August 14, 2026": the next field is about the paper.
+  const next =
+    account === null
+      ? -1
+      : pieces.findIndex(({ text }, place) => place > 0 && ASKS_A_DATE.test(text));
+  return {
+    index,
+    at: line.at,
+    text: textOf(next === -1 ? pieces : pieces.slice(0, next)),
+    from: pieces[0]?.from ?? 0,
+    left: pieces[0]?.left ?? 0,
+    account,
+  };
+}
 
 /** "Commitment date: March 1, 2021" answers its own label and says nothing about the rows below. */
 function answers(pieces: readonly Piece[]): boolean {
@@ -507,7 +515,7 @@ function rowsOf(
   let spent = -1;
   for (let index = stretch.first; index <= stretch.last; index += 1) {
     const line = at(stream, index);
-    if (index === spent) continue;
+    if (index <= spent) continue;
     if (!line.figures) {
       if (!answers(line.pieces)) waiting.push(looseOf(line, index, line.pieces));
       continue;
@@ -524,11 +532,15 @@ function rowsOf(
         groups.length === 1 && !listed ? linesAround(stream, index, waiting) : NOTHING_AROUND;
       const named = nameRow({ at: line.at, words }, around, label);
       waiting = waiting.slice(0, waiting.length - named.above);
-      if (named.below) spent = index + 1;
+      spent = index + named.below;
       const start = words[0]?.left ?? line.pieces[0]?.left ?? 0;
       if (waiting.length > 0) {
         edge = waiting[waiting.length - 1]?.left ?? 0;
-        section = { ...sectionOf(waiting, label), indented: start > edge + 2 };
+        const next = sectionOf(waiting, label);
+        // "Cash flows" further down the account of an investor is still about that investor.
+        const others = next.total || (next.scope !== null && next.scope !== 'ours');
+        const account = next.account ?? (others ? null : section.account);
+        section = { ...next, account, indented: start > edge + 2 };
         waiting = [];
       } else if (section.indented && start <= edge + 2) {
         // A row that stands as far out as the section's own words is no longer under them.
@@ -555,12 +567,12 @@ function saysWhen(line: ReadLine | undefined, label: LabelReader): boolean {
   return words !== '' && read.name === null && (read.asOf !== null || readPhrase(words) !== null);
 }
 
-/** The lines of words that touch a row: up to two above it, and the one below. */
+/** The lines of words that touch a row: up to two above it, and up to two below. */
 interface Around {
   above: Loose[];
-  below: Loose | null;
+  below: Loose[];
 }
-const NOTHING_AROUND: Around = { above: [], below: null };
+const NOTHING_AROUND: Around = { above: [], below: [] };
 
 function linesAround(
   stream: readonly ReadLine[],
@@ -573,9 +585,13 @@ function linesAround(
     if (line?.index !== index - back) break;
     above.unshift(line);
   }
-  const next = stream[index + 1];
-  const words = next !== undefined && !next.figures && !next.prose;
-  return { above, below: words ? looseOf(next, index + 1, next.pieces) : null };
+  const below: Loose[] = [];
+  for (let on = 1; on <= 2; on += 1) {
+    const next = stream[index + on];
+    if (next === undefined || next.figures || next.prose) break;
+    below.push(looseOf(next, index + on, next.pieces));
+  }
+  return { above, below };
 }
 
 function figureOf(piece: Piece, columns: readonly Place[], headings: readonly Heading[]): Figure {
@@ -626,14 +642,19 @@ const goesOn = (text: string): boolean =>
   /^(?:[a-z(&/]|And\b|Or\b|Of\b|From\b|In\b|To\b)/.test(text);
 /** Whether words ask for the next line. */
 const unfinished = (text: string): boolean =>
-  /(?:[,/&(-]|\b(?:and|or|of|in|from|to|for|the))$/i.test(text);
+  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the))$/i.test(text);
+/** Whether small words under a label belong to it, and do not start a list of its parts: "of which:". */
+const addsTo = (rest: string, text: string): boolean =>
+  /^\p{Lu}/u.test(text) &&
+  /^\p{Ll}/u.test(rest) &&
+  !/^(?:of which|thereof|including)\b|:$/.test(rest);
 
 interface Named {
   label: Label;
   parts: LabelPart[];
-  /** How many of the lines above are part of the label, and whether the line below is. */
+  /** How many of the lines above are part of the label, and how many of those below. */
   above: number;
-  below: boolean;
+  below: number;
 }
 
 /** The label of a row whose words may have started above or go on below. */
@@ -644,21 +665,26 @@ function nameRow(
 ): Named {
   const { label: own, from } = ownLabel(line.words, label);
   const here: LabelPart[] = own.text === '' ? [] : [{ at: line.at, text: own.text, from }];
-  const alone: Named = { label: own, parts: here, above: 0, below: false };
-  const withLines = (above: number, below: boolean): Named => {
+  const alone: Named = { label: own, parts: here, above: 0, below: 0 };
+  const withLines = (above: number, below: number): Named => {
     const parts = [
       ...around.above.slice(around.above.length - above),
       ...here,
-      ...(below && around.below !== null ? [around.below] : []),
+      ...around.below.slice(0, below),
     ].map(({ at: place, text, from: start }) => ({ at: place, text, from: start }));
     return { label: label(textOf(parts)), parts, above, below };
   };
-  const on = around.below;
-  const down = on !== null && (goesOn(on.text) || unfinished(own.text));
+  // How many of the lines below go on with the words, and those tried from the most to one.
+  const texts = [own.text, ...around.below.map(({ text }) => text)];
+  const stop = around.below.findIndex(
+    ({ text }, index) => !goesOn(text) && !unfinished(texts[index] ?? ''),
+  );
+  const deep = stop === -1 ? around.below.length : stop;
+  const depths = Array.from({ length: deep }, (_one, index) => deep - index);
   const tries = [
-    ...(down ? [withLines(0, true)] : []),
-    ...around.above.map((_line, index) => withLines(index + 1, false)),
-    ...(down ? around.above.map((_line, index) => withLines(index + 1, true)) : []),
+    ...depths.map((below) => withLines(0, below)),
+    ...around.above.map((_line, index) => withLines(index + 1, 0)),
+    ...depths.flatMap((below) => around.above.map((_line, index) => withLines(index + 1, below))),
   ].filter((one) => one.label.name !== null);
   if (own.name === null || goesOn(own.text)) {
     // "appreciation (depreciation)" over "on investments" goes on from a line above it too.
@@ -667,6 +693,8 @@ function nameRow(
   }
   const downward = tries.find((one) => one.above === 0);
   if (downward !== undefined) return downward;
+  // "Net asset value" over "per unit" is no net asset value.
+  if (deep > 0 && addsTo(texts[1] ?? '', own.text)) return withLines(0, deep);
   // "Unfunded" over "Commitment": the line above changes what the label names.
   const over = tries.find((one) => one.above === 1);
   const upper = around.above[around.above.length - 1];
