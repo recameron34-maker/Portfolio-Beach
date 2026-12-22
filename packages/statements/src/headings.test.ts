@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headingsOver, readHeading, scopeOf } from './headings.js';
+import { feesOf, headingsOver, readHeading, scopeOf } from './headings.js';
 import type { Heading, Place, Placed } from './headings.js';
 import { labelReader } from './lines.js';
 import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
@@ -28,6 +28,7 @@ const brief = (heading: Heading): string =>
     heading.percent ? '%' : null,
     heading.total ? 'total' : null,
     heading.basis,
+    heading.fees,
   ]
     .filter((part) => part !== null && part !== undefined)
     .join(', ');
@@ -140,6 +141,19 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it('lays the returns before costs and after them on their columns', () => {
+    const lines = [
+      [at('Gross returns', 320), at('Net to limited partners', 520)],
+      [at('IRR', 270), at('TVPI', 370), at('IRR', 470), at('TVPI', 570)],
+    ];
+    expect(over(lines, columns(300, 400, 500, 600))).toEqual([
+      'irr, gross',
+      'tvpi, gross',
+      'irr, net',
+      'tvpi, net',
+    ]);
+  });
+
   it('does not lay a heading on a column that has words of its own beside it', () => {
     const lines = [[at('Year to date', 270), at('Balance sheet', 370)]];
     expect(over(lines, columns(300, 400))).toEqual(['year', '']);
@@ -238,5 +252,20 @@ describe('readHeading', () => {
   it('leaves a change that is a figure of the statement alone', () => {
     expect(brief(readHeading('Change in unrealized gain', label))).toBe('unrealized');
     expect(brief(readHeading('Net change in capital', label))).toContain('net_change');
+  });
+});
+
+describe('feesOf', () => {
+  it.each([
+    ['Net', 'net'],
+    ['Gross', 'gross'],
+    ['Net to LPs', 'net'],
+    ['Gross performance (fund level)', 'gross'],
+    ['Net of fees and carried interest', 'net'],
+    ['Net debt', null],
+    ['Gross and net', null],
+    ['Performance', null],
+  ])('reads %s', (text, expected) => {
+    expect(feesOf(text)).toBe(expected);
   });
 });

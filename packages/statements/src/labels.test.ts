@@ -210,11 +210,13 @@ describe('readLabel on a company report', () => {
     ['Cash on Hand', 'cash'],
     ['Reported Value', 'fund_fair_value'],
     ['Total Invested (A)', 'fund_cost, total'],
+    ['EBITDA margin (%)', 'ebitda_margin'],
+    ['Adj. EBITDA as % of sales', 'adjusted_ebitda_margin'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text, COMPANY_WORDS)).toBe(expected);
   });
 
-  it.each(['EBITDA margin', 'EV / EBITDA', 'Net debt / EBITDA', 'Revenue growth', 'Cost of sales'])(
+  it.each(['Gross margin', 'EV / EBITDA', 'Net debt / EBITDA', 'Revenue growth', 'Cost of sales'])(
     'does not take "%s" for one of its parts',
     (text) => {
       expect(readLabel(text, COMPANY_WORDS, null).name).toBeNull();

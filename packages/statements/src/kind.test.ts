@@ -38,6 +38,7 @@ describe('the kind of a paper from its title', () => {
       "Statement of Partners' Capital",
       "Statement of Partner's Capital Account",
       'Statement of Capital Account',
+      'Statement of Investor Accounts',
       'Investor Statement',
       'Statement of Account',
       'PCAP - June 30, 2026',

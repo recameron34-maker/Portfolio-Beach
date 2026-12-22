@@ -42,8 +42,8 @@ export function tell(reading: PaperReading): Told {
     figures: [
       ...entries.filter((entry) => !plain(entry)).map(([key, one]) => figure(key, one)),
       ...holdings.map(
-        ({ company, cost, value }) =>
-          `${company}: ${figure('cost', cost)}; ${figure('value', value)}`,
+        ({ company, security, cost, value }) =>
+          `${company}${security === null ? '' : ` [${security}]`}: ${figure('cost', cost)}; ${figure('value', value)}`,
       ),
     ],
     missing: entries

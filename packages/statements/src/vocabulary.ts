@@ -880,6 +880,24 @@ const COMPANY = {
     'covenant ebitda',
     'credit agreement ebitda',
   ],
+  /** Earnings over sales: it proves the two figures it is made of. */
+  ebitda_margin: [
+    'ebitda margin',
+    'reported ebitda margin',
+    'ebitda percent of revenue',
+    'ebitda percent of sales',
+    'ebitda margin percent',
+  ],
+  adjusted_ebitda_margin: [
+    'adjusted ebitda margin',
+    'pro forma ebitda margin',
+    'pro forma adjusted ebitda margin',
+    'normalized ebitda margin',
+    'underlying ebitda margin',
+    'adjusted ebitda percent of revenue',
+    'adjusted ebitda percent of sales',
+    'adjusted ebitda margin percent',
+  ],
   enterprise_value: [
     'enterprise value',
     'ev',

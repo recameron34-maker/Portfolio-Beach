@@ -205,6 +205,30 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('names a row of a list without the day and the trade in columns beside it', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page(
+          (p) => {
+            p.row('Trade', 'Company', 'Invested on', 'Commitment', 'Contributions');
+            p.row('Healthcare', 'Example Fern Clinics', '2-Feb-24', '1,000', '900');
+            p.row('Energy', 'Sample Tide Energy', '30-Sep-24', '2,000', '1,500');
+            p.row('', 'Total', '', '3,000', '2,400');
+          },
+          { stops: [left(72), left(150), left(290), right(450), right(540)] },
+        ),
+      ),
+    );
+    const manner = mannerOf(paper);
+    const label = labelReader(ACCOUNT_WORDS, manner.order);
+    const [table] = tablesOf(readLines(paper, manner, label), label);
+    expect(table?.rows.map(({ who, label: own }) => [who, own.text, own.asOf])).toEqual([
+      ['Example Fern Clinics', 'Healthcare Example Fern Clinics', null],
+      ['Sample Tide Energy', 'Energy Sample Tide Energy', null],
+      ['Total', 'Total', null],
+    ]);
+  });
+
   it('starts a new table where new headings stand', async () => {
     const read = await rows(
       (p) => {

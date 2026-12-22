@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
@@ -6,7 +6,7 @@ import { meets, nameOn } from './balances.js';
 import { commitmentLines, readCommitment } from './commitment.js';
 import { doubt, draftOf, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
-import { wholeUnits } from './facts.js';
+import { roomFor, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { holdToAmounts, readReturns } from './returns.js';
@@ -15,6 +15,7 @@ import type { Sheet } from './sheet.js';
 import { stripsOf } from './strips.js';
 import type { Strip } from './strips.js';
 import type { Concept } from './vocabulary.js';
+import { plainWords } from './words.js';
 
 /*
  * A quarterly report, on one company or on a whole fund. A company's sales and earnings are asked
@@ -59,8 +60,12 @@ export function readCompany(sheet: Sheet): Draft {
   const all = sheet.facts.filter(
     ({ basis, account, single }) => basis === null && account === null && !single,
   );
-  for (const flow of FLOWS) readFlow(flow, all, draft);
-  const now = all.filter(({ prior, moment }) => prior === null && moment !== 'opening');
+  const flows = new Map<string, Fact>();
+  for (const flow of FLOWS) readFlow(flow, all, { draft, flows });
+  checkMargin(flows, all, draft);
+  const now = bridged(
+    all.filter(({ prior, moment }) => prior === null && moment !== 'opening').map(withoutLess),
+  );
   const chosen = new Map<string, Fact>();
   for (const [key, concept] of STANDING) {
     const answer = choose(standing(now, concept, 'plain'));
@@ -76,9 +81,55 @@ export function readCompany(sheet: Sheet): Draft {
   );
   if (people !== null) draft.figures.headcount = people.figure;
   checkDebt(chosen, draft);
-  checkValue(chosen, all, draft);
+  checkValue(chosen, now, draft);
   return draft;
 }
+
+const TAKEN_OFF: ReadonlySet<Concept> = new Set<Concept>([
+  'net_debt',
+  'gross_debt',
+  'cash',
+  'minority',
+  'fund_cost',
+]);
+const turned = (fact: Fact): Fact =>
+  fact.value === null
+    ? fact
+    : { ...fact, value: fact.value.startsWith('-') ? fact.value.slice(1) : `-${fact.value}` };
+
+/** "Less: net debt (91.5)" is a net debt of 91.5: the brackets say again that it is taken off. */
+const withoutLess = (fact: Fact): Fact =>
+  fact.label.sign === '-' &&
+  TAKEN_OFF.has(fact.name.concept) &&
+  fact.value?.startsWith('-') === true
+    ? turned(fact)
+    : fact;
+
+/**
+ * A bridge from the value of a company to its equity may print its net debt in brackets and leave
+ * out the word. The figure is a debt when only that makes the sum, and cash in hand when only that does.
+ */
+function bridged(now: readonly Fact[]): Fact[] {
+  const of = (concept: Concept, table: number): Fact | undefined =>
+    now.find((fact) => fact.name.concept === concept && fact.table === table);
+  return now.map((fact) => {
+    if (fact.name.concept !== 'net_debt') return fact;
+    const [value, equity] = [of('enterprise_value', fact.table), of('total_equity', fact.table)];
+    const others = of('minority', fact.table);
+    if (value === undefined || equity === undefined) return fact;
+    const makes = (debt: Fact): boolean => {
+      const [whole, owed, left] = [value, debt, equity].map(wholeOf);
+      if (!whole || !owed || !left) return false;
+      const rest = others === undefined ? null : wholeOf(others);
+      return meets(whole.minus(owed).minus(rest ?? '0'), left, [value, debt, equity]);
+    };
+    return !makes(fact) && makes(turned(fact)) ? turned(fact) : fact;
+  });
+}
+
+/** An amount in whole units, or as printed where the paper names no scale: enough to hold sums against each other. */
+const wholeOf = (fact: Fact): DecimalValue | null =>
+  wholeUnits(fact.scale === null ? { ...fact, scale: 'ones' } : fact);
 
 /** What stands at a day is right under any heading of the paper's own time, the day itself before others. */
 const standing = (now: readonly Fact[], concept: Concept, kind: Fact['kind']): Candidate[] =>
@@ -91,15 +142,17 @@ const isTwelve = ({ span, months }: Fact): boolean => span === 'ltm' || months =
 function readFlow(
   { key, before, concepts, words }: Flow,
   all: readonly Fact[],
-  draft: Draft,
+  { draft, flows }: { draft: Draft; flows: Map<string, Fact> },
 ): void {
   const named = all.filter(({ name, kind }) => concepts.includes(name.concept) && kind === 'plain');
   const pick = (facts: readonly Fact[]): Answer | null =>
     choose(facts.map((fact) => ({ fact, rank: 0 })));
   const now = named.filter(({ prior }) => prior === null);
   const twelve = pick(now.filter(isTwelve));
-  if (twelve !== null) draft.figures[key] = twelve.figure;
-  else draft.figures[key] = shorter(now, words) ?? gap();
+  if (twelve !== null) {
+    draft.figures[key] = twelve.figure;
+    flows.set(key, twelve.fact);
+  } else draft.figures[key] = shorter(now, words) ?? gap();
   if (before === null) return;
   const earlier = pick(named.filter((fact) => fact.prior === 'year' && isTwelve(fact)));
   if (earlier !== null) draft.figures[before] = earlier.figure;
@@ -129,6 +182,44 @@ function shorter(now: readonly Fact[], words: string): Draft['figures'][string] 
   );
   return answer?.figure ?? null;
 }
+
+/** The margin the paper prints in the same column has to be what the two figures make. */
+function checkMargin(flows: ReadonlyMap<string, Fact>, all: readonly Fact[], draft: Draft): void {
+  const [sales, earned] = [flows.get('revenue_ltm'), flows.get('ebitda_ltm')];
+  const named = earned?.name.concept === 'ebitda' ? 'ebitda_margin' : 'adjusted_ebitda_margin';
+  const margin = all.find(
+    ({ name, value, kind, table, column }) =>
+      name.concept === named &&
+      value !== null &&
+      kind === 'percent' &&
+      table === earned?.table &&
+      column === earned.column,
+  );
+  if (sales === undefined || earned === undefined || !margin?.value) return;
+  const [whole, part] = [wholeOf(sales), wholeOf(earned)];
+  if (whole === null || part === null || whole.isZero()) return;
+  const made = part.div(whole);
+  const half = D('0.5').div(D('10').pow(margin.places + 2));
+  const room = half.plus(made.abs().mul(roomIn(earned, part).plus(roomIn(sales, whole))));
+  const agrees = made.minus(D(margin.value)).abs().lte(room);
+  const { show, unit } = shownFor([sales, earned]);
+  const percent = (value: DecimalValue): string => `${value.mul('100').toFixed(margin.places)}%`;
+  draft.checks.push({
+    name: 'EBITDA margin',
+    agrees,
+    says: `${show(part)} of EBITDA over ${show(whole)} of revenue${unit} is ${percent(made)}, ${agrees ? 'as the paper says' : `and the paper says ${percent(D(margin.value))}`}.`,
+  });
+  if (!agrees)
+    doubt(
+      draft,
+      ['revenue_ltm', 'ebitda_ltm'],
+      'The margin the paper prints is not what its revenue and EBITDA make.',
+    );
+}
+
+/** Half of the last printed place of a figure, as a share of it. */
+const roomIn = (fact: Fact, whole: DecimalValue): DecimalValue =>
+  whole.isZero() ? ZERO : roomFor([fact]).div(whole.abs());
 
 /** Debt less cash is net debt. */
 function checkDebt(chosen: ReadonlyMap<string, Fact>, draft: Draft): void {
@@ -202,10 +293,10 @@ const FUND_LINES = commitmentLines({
   unfunded: 'unfunded',
 });
 
-export function readFund(sheet: Sheet): Draft {
+export function readFund(sheet: Sheet, fund: string | null): Draft {
   const draft = draftOf('fund_report');
   draft.figures.period_end = sheet.period.figures.period_end;
-  const strips = stripsOf(sheet);
+  const strips = ofThisFund(stripsOf(sheet), fund);
   readNetAssets(strips, draft);
   readCommitment(strips, FUND_LINES, draft, true);
   readReturns(strips, draft, true);
@@ -215,6 +306,32 @@ export function readFund(sheet: Sheet): Draft {
   );
   return draft;
 }
+
+/**
+ * The strips that can be the fund's own. A table with a row or a column for each of several names
+ * lists the fund's companies, or the manager's other funds, and its total is of those: only the
+ * strip named after this fund is this fund's.
+ */
+function ofThisFund(strips: readonly Strip[], fund: string | null): Strip[] {
+  const lists = new Set(strips.flatMap(({ table, account }) => (account === null ? [] : [table])));
+  const words = fund === null ? [] : plainWords(fund);
+  const numbers = words.filter((word) => NUMERAL.test(word));
+  const isOwn = ({ account }: Strip): boolean => {
+    const own = account === null ? [] : plainWords(account);
+    return (
+      own.length > 0 &&
+      own.every((word) => words.includes(word)) &&
+      numbers.every((number) => own.includes(number))
+    );
+  };
+  return strips.flatMap((strip): Strip[] => {
+    if (!lists.has(strip.table)) return [strip];
+    const own = strips.filter((other) => other.table === strip.table && isOwn(other));
+    const [only] = own;
+    return own.length === 1 && only === strip ? [{ ...strip, account: null, owner: 'whole' }] : [];
+  });
+}
+const NUMERAL = /^(?:[ivx]{1,5}|\d{1,3})$/;
 
 /** What the fund is worth at the end of the period: all partners' before the limited partners' alone. */
 function readNetAssets(strips: readonly Strip[], draft: Draft): void {

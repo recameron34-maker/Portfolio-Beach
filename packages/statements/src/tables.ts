@@ -1,14 +1,16 @@
 import type { IsoDate } from '@pb/calc';
 import type { Amount } from './amounts.js';
 import { saysWhere } from './bank.js';
-import { headingsOver, kindsOf, overlap, readHeading, scopeOf } from './headings.js';
-import type { Heading, Place, Scope } from './headings.js';
+import { datesIn, withoutDates } from './dates.js';
+import { feesOf, headingsOver, kindsOf, overlap, readHeading, scopeOf } from './headings.js';
+import type { Fees, Heading, Place, Scope } from './headings.js';
 import { carriesFigures } from './lines.js';
 import type { LabelReader, Piece, ReadLine } from './lines.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
+import { plainWords } from './words.js';
 
 /*
  * The tables of a paper, from nothing but where things stand. Figures that stand over one another
@@ -47,6 +49,7 @@ export interface Section {
   asOf: IsoDate | null;
   start: IsoDate | null;
   scope: Scope | null;
+  fees: Fees | null;
   total: boolean;
   note: MoneyNote | null;
   /** "Account Sample Beach Co-Invest I": whose rows these are, by name. */
@@ -57,6 +60,8 @@ export interface Section {
 
 export interface Row {
   label: Label;
+  /** Whom a row of a list is about, where its fields stand across: its words without those of the other columns. */
+  who: string | null;
   parts: LabelPart[];
   figures: Figure[];
   section: Section;
@@ -298,10 +303,13 @@ function tableOf(
     if (!line.prose && beside.length > 0 && !answers(beside))
       words.push(looseOf(line, index, beside));
   }
+  const heads = over
+    .map((index) => at(stream, index).pieces.filter((piece) => !standsOver(piece, region)))
+    .findLast((pieces) => pieces.length > 0);
   return {
     page: at(stream, stretch.first).line.page,
     headings,
-    rows: rowsOf(stream, stretch, headings, words, label),
+    rows: rowsOf(stream, stretch, { headings, heads: heads ?? [] }, words, label),
   };
 }
 
@@ -375,19 +383,51 @@ export const NO_SECTION: Section = {
   asOf: null,
   start: null,
   scope: null,
+  fees: null,
   total: false,
   note: null,
   account: null,
   indented: false,
 };
 
+/** The heading of the column that says whom a row is about, among those of a date, a place or a kind. */
+const NAMING =
+  /\b(?:company|companies|investments?|investee|issuer|borrower|investors?|partners?|members?|name|funds?|partnership|entity|vehicle|account|security|securities|description)\b/i;
+const NOT_NAMING =
+  /\b(?:date|type|no|number|id|class|location|country|region|sector|industry|currency|stage|status|vintage|geography)\b/i;
+
+/** A date and nothing else: the day of an investment, in a column of its own. */
+function isDate({ text }: Piece): boolean {
+  const dates = datesIn(text, null);
+  return dates.length > 0 && plainWords(withoutDates(text, dates)).length === 0;
+}
+
+/** Whom a row is about: its words under the heading of names, or the first of them. */
+function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null {
+  const naming = heads.find(({ text }) => NAMING.test(text) && !NOT_NAMING.test(text)) ?? heads[0];
+  const near = (piece: Piece): Piece | undefined =>
+    heads.toSorted((a, b) => overlap(b, piece) - overlap(a, piece))[0];
+  const own =
+    naming === undefined || heads.length < 2
+      ? words.slice(0, 1)
+      : words.filter((piece) => near(piece) === naming);
+  return own.length === 0 ? null : textOf(own);
+}
+
+interface Over {
+  headings: readonly Heading[];
+  /** The headings of the columns of words, left of the figures. */
+  heads: readonly Piece[];
+}
+
 function rowsOf(
   stream: readonly ReadLine[],
   stretch: Stretch,
-  headings: readonly Heading[],
+  { headings, heads }: Over,
   before: readonly Loose[],
   label: LabelReader,
 ): Row[] {
+  const across = headings.filter(({ name }) => name !== null).length > 1;
   const rows: Row[] = [];
   let waiting: Loose[] = [...before];
   let section = NO_SECTION;
@@ -401,7 +441,10 @@ function rowsOf(
       continue;
     }
     const groups = groupsOf(line, label);
-    for (const { words, figures } of groups) {
+    for (const { words: all, figures } of groups) {
+      // In a list the day of an investment stands in a column of its own, and dates no figure.
+      const undated = across ? all.filter((piece) => !isDate(piece)) : all;
+      const words = undated.length === 0 ? all : undated;
       // "Net asset value" over "Beginning of period" and "End of period" is the name of both.
       const listed = saysWhen(line, label) && saysWhen(stream[index + 1], label);
       const around =
@@ -420,6 +463,7 @@ function rowsOf(
       }
       rows.push({
         label: named.label,
+        who: across ? whoOf(words, heads) : null,
         parts: named.parts,
         figures: figures.map((piece) => figureOf(piece, stretch.columns, headings)),
         section,
@@ -586,6 +630,7 @@ function sectionOf(waiting: readonly Loose[], label: LabelReader): Section {
     section.asOf = read.asOf ?? section.asOf;
     section.start = read.asOf === null ? section.start : read.start;
     section.scope = whose ?? section.scope;
+    section.fees = feesOf(text) ?? section.fees;
     section.total = read.total || section.total;
     section.note = read.note ?? section.note;
     if (account !== null && read.name === null && whose === null) section.account = account;

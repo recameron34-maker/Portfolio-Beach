@@ -2,8 +2,8 @@ import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
 import { dayBefore } from './dates.js';
-import { scopeOf } from './headings.js';
-import type { Basis, Heading, Scope } from './headings.js';
+import { feesOf, scopeOf } from './headings.js';
+import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import type { Manner, ReadLine } from './lines.js';
@@ -48,6 +48,8 @@ export interface Fact {
   prior: 'period' | 'year' | 'later' | null;
   basis: Basis | null;
   scope: Scope | null;
+  /** A return before the fund's costs or after them, when its name leaves that to the words around it. */
+  fees: Fees | null;
   /** The investor or vehicle its row or its group is named after. */
   account: string | null;
   total: boolean;
@@ -137,6 +139,7 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
             ...time,
             basis: heading.basis,
             scope: row.label.scope ?? scopeOf(row.label.text) ?? heading.scope ?? row.section.scope,
+            fees: feesOf(row.label.text) ?? heading.fees ?? row.section.fees,
             account,
             total: row.label.total || heading.total,
             single,
@@ -189,8 +192,13 @@ function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
   if (over !== null) {
     const words = label.text;
     const plain =
-      own !== null || isDay(label) || words === '' || saysOnly(words) || scopeOf(words) !== null;
-    const account = plain ? section.account : words;
+      own !== null ||
+      isDay(label) ||
+      words === '' ||
+      saysOnly(words) ||
+      scopeOf(words) !== null ||
+      feesOf(words) !== null;
+    const account = plain ? section.account : (row.who ?? words);
     const part = own !== null && !each && !label.total;
     return { name: over, under: null, across: true, part, account };
   }
@@ -289,6 +297,10 @@ function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
   const own = parseIso(end).year;
   return year === own ? null : year < own ? 'year' : 'later';
 }
+
+/** Whether a column holds what is or was, at the paper's own time: no plan, no change and no earlier year. */
+export const isOfNow = (heading: Heading, { end }: Clock): boolean =>
+  heading.basis === null && priorOf(heading, end) === null;
 
 function timeOf(
   row: Row,

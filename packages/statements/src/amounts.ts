@@ -82,6 +82,9 @@ export const CURRENCY_CODES: ReadonlySet<string> = new Set(
 
 /** The currency written at a place in a text, and where its sign ends. */
 export function currencyAt(text: string, at: number): { code: string; end: number } | null {
+  // Every sign and every code starts with a capital or a sign of its own.
+  const first = text[at] ?? ' ';
+  if (first === ' ' || isDigit(first) || (first >= 'a' && first <= 'z')) return null;
   if (!isLetter(text[at - 1])) {
     const word = text.slice(at, at + 3).toUpperCase();
     if (text.slice(at, at + 3) === word && !isLetter(text[at + 3]) && text[at + 3] !== '$') {

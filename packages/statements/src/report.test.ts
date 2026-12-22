@@ -1,0 +1,295 @@
+import { describe, expect, it } from 'vitest';
+import { paperOfPdf } from './paper.js';
+import { readPaper } from './read.js';
+import type { PaperReading } from './reading.js';
+import { left, page, pdfOf, right } from './test/papers.js';
+import type { PaperPage } from './test/papers.js';
+import { REPORTS } from './test/reports.js';
+import { tell } from './test/telling.js';
+import type { Told } from './test/telling.js';
+
+const read = async (pages: readonly PaperPage[]): Promise<PaperReading> =>
+  readPaper(paperOfPdf(await pdfOf(...pages)));
+const told = async (pages: readonly PaperPage[]): Promise<Told> => tell(await read(pages));
+
+const HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
+const DEBT = 'Debt less cash is another figure than the net debt.';
+
+describe('a quarterly report on a company', () => {
+  it('reads twelve months beside the quarter, and what stands in a list of its own', async () => {
+    expect(await told(REPORTS.company())).toEqual({
+      kind: 'company_report in USD: Quarterly Report to Investors | Revenue | Adjusted EBITDA | Capital expenditures',
+      names: [
+        'fund = Example Growth Partners III, L.P., p1 "Fund: Example Growth Partners III, L.P."',
+        `company ?= Trial Cedar Holdings, Inc., p1 "Trial Cedar Holdings, Inc.". ${HEAD}`,
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "Quarter ended June 30, 2026"',
+        'revenue_ltm = 187.4 USD_M, p1 "Revenue 48.2 42.6 187.4"',
+        'ebitda_ltm = 36.8 USD_M, p1 "Adjusted EBITDA 9.6 8.1 36.8"',
+        'revenue_ltm_prior_year = 165.3 USD_M, p1 "Revenue 48.2 42.6 187.4 165.3"',
+        'ebitda_ltm_prior_year = 31.2 USD_M, p1 "Adjusted EBITDA 9.6 8.1 36.8 31.2"',
+        'enterprise_value = 405.0 USD_M, p2 "Enterprise value 405.0"',
+        'net_debt = 91.5 USD_M, p1 "Net debt 91.5"',
+        'cash = 12.5 USD_M, p1 "Cash and cash equivalents 12.5"',
+        'total_equity = 313.5 USD_M, p2 "Total equity value 313.5"',
+        'gross_debt = 104.0 USD_M, p1 "Total debt 104.0"',
+        'capex_ltm = 5.2 USD_M, p1 "Capital expenditures 1.4 1.1 5.2"',
+        'sponsor_ownership_pct = 0.625 PCT, p2 "Fund ownership (fully diluted) 62.5%"',
+        'fund_fair_value = 195.9 USD_M, p2 "Fair value of investment 195.9"',
+        'fund_cost = 120.0 USD_M, p2 "Cost of investment 120.0"',
+        'headcount = 1240 COUNT, p2 "Employees 1,240"',
+      ],
+      missing: '',
+      checks: [
+        'yes EBITDA margin: 36.8 of EBITDA over 187.4 of revenue (in millions) is 19.6%, as the paper says.',
+        'yes Debt less cash: 104.0 of debt - 12.5 of cash = 91.5, as the net debt says (in millions).',
+        'yes Enterprise value less net debt: 405.0 of enterprise value - 91.5 of net debt = 313.5, as the total equity says (in millions).',
+      ],
+      notes: [],
+    });
+  });
+
+  it('leaves twelve months a gap when the paper has the quarter only', async () => {
+    expect(await told(REPORTS.companyQuarter())).toEqual({
+      kind: 'company_report in USD: Q2 2026 Operating Review | Net sales | EBITDA | Capital expenditures',
+      names: [`company ?= Sample Juniper Foods LLC, p1 "Sample Juniper Foods LLC". ${HEAD}`],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "Balance sheet items as of June 30, 2026"',
+        'revenue_ltm: none, p1 "Net sales 24,310". The paper gives revenue for the quarter and not for twelve months.',
+        'ebitda_ltm: none, p1 "EBITDA 3,180". The paper gives EBITDA for the quarter and not for twelve months.',
+        'net_debt = 21400 USD_K, p1 "Net debt 21,400"',
+        'cash = 5120 USD_K, p1 "Cash 5,120"',
+        'capex_ltm: none, p1 "Capital expenditures 410". The paper gives capital expenditure for the quarter and not for twelve months.',
+        'headcount = 312 COUNT, p1 "Number of employees 312"',
+      ],
+      missing:
+        'revenue_ltm_prior_year ebitda_ltm_prior_year enterprise_value total_equity gross_debt sponsor_ownership_pct fund_fair_value fund_cost',
+      checks: [],
+      notes: [],
+    });
+  });
+
+  it('reads neither the budget nor the change, and is not sure between two kinds of EBITDA', async () => {
+    expect(await told(REPORTS.companyPlan())).toEqual({
+      kind: 'company_report in USD: Portfolio Company Report | Net revenue | EBITDA | Adjusted EBITDA',
+      names: [`company ?= Example Fern Clinics, p1 "Example Fern Clinics". ${HEAD}`],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "Period end: 30 June 2026"',
+        'revenue_ltm = 96400 USD_K, p1 "Net revenue 96,400"',
+        'ebitda_ltm ?= 13900 USD_K, p1 "EBITDA 13,900". The paper also has "Adjusted EBITDA 15,650".',
+        'revenue_ltm_prior_year = 88150 USD_K, p1 "Net revenue 96,400 99,000 (2.6%) 88,150"',
+        'ebitda_ltm_prior_year ?= 12400 USD_K, p1 "EBITDA 13,900 15,200 (8.6%) 12,400". The paper also has "Adjusted EBITDA 15,650 16,400 (4.6%) 13,700".',
+        `net_debt ?= 51500 USD_K, p1 "Net debt 51,500". ${DEBT}`,
+        `cash ?= 6800 USD_K, p1 "Cash balance 6,800". ${DEBT}`,
+        `gross_debt ?= 58000 USD_K, p1 "Gross debt 58,000". ${DEBT}`,
+        'capex_ltm = 4300 USD_K, p1 "Capex 4,300"',
+        'sponsor_ownership_pct = 0.700 PCT, p1 "Fund ownership 70.0%"',
+      ],
+      missing: 'enterprise_value total_equity fund_fair_value fund_cost headcount',
+      checks: [
+        'NO Debt less cash: 58,000 of debt - 6,800 of cash = 51,200, and the net debt says 51,500: 300 apart (in thousands).',
+      ],
+      notes: [],
+    });
+  });
+
+  it('reads a net debt in brackets as the debt it is', async () => {
+    expect(await told(REPORTS.companyBridge())).toEqual({
+      kind: 'company_report in EUR: Quarterly Valuation Report | LTM Adjusted EBITDA | Enterprise value | Less: net debt',
+      names: [
+        `fund ?= Example Growth Partners III, L.P., p1 "Example Growth Partners III, L.P.". ${HEAD}`,
+        `company ?= Example Birch Labs Corp., p1 "Example Birch Labs Corp.". ${HEAD}`,
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "As of 30 June 2026"',
+        'ebitda_ltm = 24.0 (24000000), p1 "LTM Adjusted EBITDA 24.0"',
+        'enterprise_value = 252.0 (252000000), p1 "Enterprise value 252.0"',
+        'net_debt = 61.0 (61000000), p1 "Less: net debt (61.0)"',
+        'total_equity = 188.0 (188000000), p1 "Equity value (100%) 188.0"',
+        'sponsor_ownership_pct = 0.550 PCT, p1 "Fund ownership 55.0%"',
+        'fund_fair_value = 103.4 (103400000), p1 "Fair value of the Fund\u2019s investment 103.4"',
+        'fund_cost = 70.0 (70000000), p1 "Cost of investment 70.0"',
+      ],
+      missing:
+        'revenue_ltm revenue_ltm_prior_year ebitda_ltm_prior_year cash gross_debt capex_ltm headcount',
+      checks: [
+        'yes Enterprise value less net debt: 252.0 of enterprise value - 61.0 of net debt - 3.0 of "Less: minority interests" = 188.0, as the total equity says (in millions).',
+      ],
+      notes: ['The paper is in EUR: its amounts are in that currency and not converted.'],
+    });
+  });
+});
+
+describe('a quarterly report on a fund', () => {
+  it('reads the account, the returns before and after costs, and every company', async () => {
+    expect(await told(REPORTS.fund())).toEqual({
+      kind: 'fund_report in USD: Quarterly Report | Total commitments | Capital called to date | Distributions to date',
+      names: [
+        'fund = EXAMPLE GROWTH PARTNERS III, L.P., p1 "EXAMPLE GROWTH PARTNERS III, L.P."',
+        'manager = Example Growth Management LLC, p1 "General Partner: Example Growth Management LLC"',
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+        'net_asset_value = 401.0 USD_M, p1 "Net asset value 401.0"',
+        'total_commitments = 500.0 USD_M, p1 "Total commitments $500.0"',
+        'called_to_date = 390.0 USD_M, p1 "Capital called to date 390.0"',
+        'distributed_to_date = 86.0 USD_M, p1 "Distributions to date 86.0"',
+        'unfunded = 110.0 USD_M, p1 "Unfunded commitments 110.0"',
+        'net_irr = 0.162 PCT, p1 "IRR 21.4% 16.2%"',
+        'gross_irr = 0.214 PCT, p1 "IRR 21.4%"',
+        'tvpi = 1.25, p1 "TVPI 1.42x 1.25x"',
+        'dpi = 0.22, p1 "DPI 0.22x"',
+        'rvpi = 1.03, p1 "RVPI 1.03x"',
+        'Trial Cedar Holdings: cost = 120.0 USD_M, p2 "Trial Cedar Holdings Mar-21 62.5% 120.0"; value = 195.9 USD_M, p2 "Trial Cedar Holdings Mar-21 62.5% 120.0 10.0 195.9"',
+        'Sample Juniper Foods: cost = 75.0 USD_M, p2 "Sample Juniper Foods Oct-21 48.0% 75.0"; value = 82.5 USD_M, p2 "Sample Juniper Foods Oct-21 48.0% 75.0 0.0 82.5"',
+        'Trial Harbor Software: cost = 90.0 USD_M, p2 "Trial Harbor Software Jun-22 55.0% 90.0"; value = 64.1 USD_M, p2 "Trial Harbor Software Jun-22 55.0% 90.0 76.0 64.1"',
+        'Example Fern Clinics: cost = 60.0 USD_M, p2 "Example Fern Clinics Feb-24 70.0% 60.0"; value = 66.0 USD_M, p2 "Example Fern Clinics Feb-24 70.0% 60.0 \u2014 66.0"',
+      ],
+      missing: '',
+      checks: [
+        'yes Commitment less contributions: 500.0 committed - 390.0 paid in = 110.0, as the unfunded commitment says (in millions).',
+        'yes DPI and RVPI make TVPI: 0.22 + 1.03 = 1.25, as the paper says.',
+        'yes Multiples from the amounts: 0.22 distributed for each 1 called, and the paper says DPI 0.22; 1.03 of value left for each 1 called, and the paper says RVPI 1.03; 1.25 distributed and left for each 1 called, and the paper says TVPI 1.25.',
+        'yes Schedule of investments: The 4 rows add up to the totals it prints: 345.0 of cost and 408.5 of value (in millions).',
+      ],
+      notes: [],
+    });
+  });
+
+  it('names the company over each of its securities', async () => {
+    expect(await told(REPORTS.fundNested())).toEqual({
+      kind: 'fund_report in USD: Quarterly Report to Limited Partners | Capital commitments | Unfunded capital commitments | Net IRR since inception',
+      names: ['fund = SAMPLE OAK BUYOUT FUND IV, L.P., p1 "SAMPLE OAK BUYOUT FUND IV, L.P."'],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "Partners\u2019 capital, June 30, 2026"',
+        'net_asset_value = 439600000 USD, p1 "Partners\u2019 capital, June 30, 2026 439,600,000"',
+        'total_commitments = 600000000 USD, p1 "Capital commitments $ 600,000,000"',
+        'unfunded = 165000000 USD, p1 "Unfunded capital commitments 165,000,000"',
+        'net_irr = 0.148 PCT, p1 "Net IRR since inception 14.8%"',
+        'Trial Maple Logistics, LLC [Class A units]: cost = 40000000 USD, p2 "Class A units 12.5% $ 40,000,000"; value = 55000000 USD, p2 "Class A units 12.5% $ 40,000,000 $ 55,000,000"',
+        'Trial Maple Logistics, LLC [Senior note, 9.0%, due 2029]: cost = 20000000 USD, p2 "Senior note, 9.0%, due 2029 4.6 20,000,000"; value = 20000000 USD, p2 "Senior note, 9.0%, due 2029 4.6 20,000,000 20,000,000"',
+        'Example Fern Clinics, Inc. [Preferred stock]: cost = 80000000 USD, p2 "Preferred stock 25.0 80,000,000"; value = 110000000 USD, p2 "Preferred stock 25.0 80,000,000 110,000,000"',
+      ],
+      missing: 'called_to_date distributed_to_date gross_irr tvpi dpi rvpi',
+      checks: [
+        'yes Schedule of investments: The 3 rows add up to the totals it prints: 140,000,000 of cost and 185,000,000 of value.',
+      ],
+      notes: [],
+    });
+  });
+
+  it('reads this fund out of a table of all the manager has', async () => {
+    expect(await told(REPORTS.fundFamily())).toEqual({
+      kind: 'fund_report in USD: Q2 2026 Fund Performance Report | Commitments | Contributed | Distributed',
+      names: [
+        'fund = Sample Oak Buyout Fund IV, L.P., p1 "Sample Oak Buyout Fund IV, L.P."',
+        `manager ?= Sample Oak Capital Management LLC, p1 "Sample Oak Capital Management LLC". ${HEAD}`,
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+        'net_asset_value = 439.6 USD_M, p1 "Fund IV 2022 600.0 435.0 62.0 439.6"',
+        'total_commitments = 600.0 USD_M, p1 "Fund IV 2022 600.0"',
+        'called_to_date = 435.0 USD_M, p1 "Fund IV 2022 600.0 435.0"',
+        'distributed_to_date = 62.0 USD_M, p1 "Fund IV 2022 600.0 435.0 62.0"',
+        'net_irr = 0.148 PCT, p1 "Fund IV 2022 600.0 435.0 62.0 439.6 14.8%"',
+        'tvpi = 1.15, p1 "Fund IV 2022 600.0 435.0 62.0 439.6 14.8% 1.15x"',
+        'Trial Maple Logistics: cost = 190.0 USD_M, p1 "Trial Maple Logistics Business services 15-Mar-22 190.0"; value = 241.5 USD_M, p1 "Trial Maple Logistics Business services 15-Mar-22 190.0 241.5"',
+        'Example Fern Clinics: cost = 140.0 USD_M, p1 "Example Fern Clinics Healthcare 2-Feb-24 140.0"; value = 151.0 USD_M, p1 "Example Fern Clinics Healthcare 2-Feb-24 140.0 151.0"',
+        'Sample Tide Energy: cost = 78.0 USD_M, p1 "Sample Tide Energy Energy 30-Sep-24 78.0"; value = 55.0 USD_M, p1 "Sample Tide Energy Energy 30-Sep-24 78.0 55.0"',
+      ],
+      missing: 'unfunded gross_irr dpi rvpi',
+      checks: [
+        'yes Multiples from the amounts: 1.15 distributed and left for each 1 called, and the paper says TVPI 1.15.',
+        'yes Schedule of investments: The 3 rows add up to the totals it prints: 408.0 of cost and 447.5 of value (in millions).',
+      ],
+      notes: [],
+    });
+  });
+
+  it('says that a schedule was seen when its rows do not make its total', async () => {
+    expect(await told(REPORTS.fundOff())).toEqual({
+      kind: 'fund_report in USD: Fund Report: Second Quarter 2026 | Committed capital | Paid-in capital | Cumulative distributions',
+      names: [
+        'fund = Trial Harbor Capital Partners II, L.P., p1 "Trial Harbor Capital Partners II, L.P."',
+      ],
+      figures: [
+        'period_end ?= 2026-06-30 DATE, p1 "Fund Report: Second Quarter 2026". The paper names the time and not the day it ends: Jun 30, 2026 is its last.',
+        'net_asset_value = 99000 USD_K, p1 "Net asset value 99,000"',
+        'total_commitments = 120000 USD_K, p1 "Committed capital 120,000"',
+        'called_to_date = 84000 USD_K, p1 "Paid-in capital 84,000"',
+        'distributed_to_date = 12000 USD_K, p1 "Cumulative distributions 12,000"',
+        'net_irr = 0.097 PCT, p1 "Net IRR 9.7%"',
+        'tvpi = 1.32, p1 "Net TVPI 1.32x"',
+      ],
+      missing: 'unfunded gross_irr dpi rvpi',
+      checks: [
+        'yes Multiples from the amounts: 1.32 distributed and left for each 1 called, and the paper says TVPI 1.32.',
+      ],
+      notes: [
+        'The paper has a schedule of investments on page 1 that was seen and not read: its rows do not add up to its total.',
+      ],
+    });
+  });
+});
+
+describe('what a report is held against', () => {
+  const company = (rows: readonly (readonly string[])[]): readonly PaperPage[] => [
+    page((p) => {
+      p.text('Example Birch Labs Corp.');
+      p.text('Company Report, June 30, 2026 ($ in thousands)');
+      p.stops([left(72), right(430), right(540)]);
+      p.row('', 'LTM Jun-26', 'LTM Jun-25');
+      for (const row of rows) p.row(...row);
+    }),
+  ];
+
+  it('is not sure of sales and earnings that do not make the margin printed under them', async () => {
+    const { figures, checks } = await told(
+      company([
+        ['Revenue', '50,000', '45,000'],
+        ['EBITDA', '9,000', '8,000'],
+        ['EBITDA margin', '20.0%', '17.8%'],
+      ]),
+    );
+    const WHY = 'The margin the paper prints is not what its revenue and EBITDA make.';
+    expect(figures.slice(1)).toEqual([
+      `revenue_ltm ?= 50000 USD_K, p1 "Revenue 50,000". ${WHY}`,
+      `ebitda_ltm ?= 9000 USD_K, p1 "EBITDA 9,000". ${WHY}`,
+      'revenue_ltm_prior_year = 45000 USD_K, p1 "Revenue 50,000 45,000"',
+      'ebitda_ltm_prior_year = 8000 USD_K, p1 "EBITDA 9,000 8,000"',
+    ]);
+    expect(checks).toEqual([
+      'NO EBITDA margin: 9,000 of EBITDA over 50,000 of revenue (in thousands) is 18.0%, and the paper says 20.0%.',
+    ]);
+  });
+
+  it('knows cash in hand from debt by the sum, whatever the brackets say', async () => {
+    const { figures, checks } = await told(
+      company([
+        ['Enterprise value', '100,000', '90,000'],
+        ['Net debt', '(12,000)', '4,000'],
+        ['Equity value', '112,000', '86,000'],
+      ]),
+    );
+    expect(figures.slice(1)).toEqual([
+      'enterprise_value = 100000 USD_K, p1 "Enterprise value 100,000"',
+      'net_debt = -12000 USD_K, p1 "Net debt (12,000)"',
+      'total_equity = 112000 USD_K, p1 "Equity value 112,000"',
+    ]);
+    expect(checks).toEqual([
+      'yes Enterprise value less net debt: 100,000 of enterprise value + 12,000 of net debt = 112,000, as the total equity says (in thousands).',
+    ]);
+  });
+
+  it('turns a debt in brackets round when only that makes the sum', async () => {
+    const { figures } = await told(
+      company([
+        ['Enterprise value', '100,000', '90,000'],
+        ['Net debt', '(12,000)', '(4,000)'],
+        ['Equity value', '88,000', '86,000'],
+      ]),
+    );
+    expect(figures[2]).toBe('net_debt = 12000 USD_K, p1 "Net debt (12,000)"');
+  });
+});

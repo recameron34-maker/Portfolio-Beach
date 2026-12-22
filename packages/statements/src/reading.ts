@@ -31,9 +31,11 @@ export interface PaperCheck {
   says: string;
 }
 
-/** A company of a fund's schedule of investments. */
+/** A row of a fund's schedule of investments: a company, or one of the securities held in it. */
 export interface PaperHolding {
   company: string;
+  /** "Class A units", where the schedule lists what is held in each company. */
+  security: string | null;
   cost: ReadFigure;
   value: ReadFigure;
 }

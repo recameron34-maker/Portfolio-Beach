@@ -155,15 +155,21 @@ export function namesOf(input: NamesInput): PaperNames {
     ...inTitle(input),
   ])
     put(role, named(name, found, null));
-  const account = accountOf(strips);
+  // The rows of a fund's report are its companies, and nobody the report is made for.
+  const about =
+    input.kind === 'fund_report' ? strips.filter(({ owner }) => owner === 'ours') : strips;
+  const account = accountOf(about);
   if (account !== null) put('investor', account);
   const company = isNotice(input) ? movedBy(lines, input) : null;
   if (company !== null) put('company', company);
-  for (const { role, name, found } of atTheHead(lines, title, names, input)) {
-    // A numbered fund over the title of a paper made for somebody else is the fund it is about.
+  const heads = atTheHead(lines, title, names, input);
+  for (const { role, name, found } of heads) {
+    // A numbered fund over the title of a paper made for somebody else, or alone over a fund's own
+    // report, is the fund it is about.
     const investor = names.get('investor');
     const other = investor !== undefined && (investor.sure || investor.value === null);
-    const known = role === 'fund' && other && NUMBERED.test(name);
+    const lone = input.kind === 'fund_report' && !heads.some((head) => head.role === 'investor');
+    const known = role === 'fund' && (other || lone) && NUMBERED.test(name);
     put(role, named(name, found, known ? null : AT_THE_HEAD));
   }
   const of = (role: Role): ReadFigure => names.get(role) ?? gap();
@@ -199,6 +205,8 @@ const named = (name: string, { page, quote }: Found, why: string | null): ReadFi
 
 // What is a name.
 
+/** A stop that belongs to a name and ends no sentence. */
+const SHORTENED = /\b(?:l\.?p|l\.?l\.?[cp]|inc|ltd|co|corp|cos|s\.a|n\.v|b\.v|s\.p\.a|plc)\.$/i;
 /** Words behind a name that are none of it: a defined term, a reference, an account number, an address. */
 const TAIL =
   / ?\((?:the|each|together|collectively|"|\u201c|'|\u2018|investor|account|id|ref)|,? (?:reference|ref\.?|investor (?:id|no|number|ref)|account (?:no|number|#|id)|c\/o|attn|attention)\b| ?[|;]/i;
@@ -226,8 +234,8 @@ function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
   if (EVERYBODY.test(name) || ADDRESS.test(name)) return null;
   if (plainWords(name).every((word) => FIELD_WORDS.has(word))) return null;
   const said = label(name);
-  // A date, a period and the name of a figure are no names of anybody.
-  if (said.name !== null || said.asOf !== null) return null;
+  // A date, a period, a unit and the name of a figure are no names of anybody.
+  if (said.name !== null || said.asOf !== null || said.note !== null) return null;
   return said.when !== null || said.scope !== null || said.total ? null : name;
 }
 
@@ -550,7 +558,7 @@ function atTheHead(
       ? []
       : pieces.flatMap(({ text }) => {
           const name =
-            text.includes(':') || /[.,:;]$/.test(text.replace(/\bL\.P\.$/i, ''))
+            text.includes(':') || /[.,:;]$/.test(text.replace(SHORTENED, ''))
               ? null
               : nameIn(text, sheet);
           return name === null || taken.has(name) || SERVICE.test(name)
@@ -564,7 +572,8 @@ function atTheHead(
   const entities = others.filter(({ name }) => ENTITY.test(name));
   const below = others.filter(({ at }) => title !== null && at > title.at);
   if (kind === 'company_report') {
-    const [company] = below.length > 0 ? below : others;
+    const near = below.length > 0 ? below : others;
+    const company = near.find((head) => !NUMBERED.test(head.name)) ?? near[0];
     if (company !== undefined && !known.has('company')) out.push({ role: 'company', ...company });
     const fund = entities.find((head) => head !== company);
     if (fund !== undefined) out.push({ role: 'fund', ...fund });
