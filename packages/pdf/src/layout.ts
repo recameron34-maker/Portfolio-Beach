@@ -1,9 +1,10 @@
 /**
  * Lines from runs: runs whose baselines lie within `BASELINE_TOLERANCE` page units of the
  * line's top-most run form one line; lines are ordered top to bottom and the runs of a line left to right; a space
- * is put between two runs when the gap between them is more than a third of the font size (a
- * word break the writer expressed by positioning rather than by a space character). Undecodable
- * runs keep their place for the gaps but add no text.
+ * is put between two runs when the gap between them is more than a fifth of the font size (a
+ * word break the writer expressed by positioning rather than by a space character: a space is a
+ * quarter of the size in most fonts, and letters moved closer or apart differ by far less).
+ * Undecodable runs keep their place for the gaps but add no text.
  */
 import type { TextRun } from './content.js';
 
@@ -14,7 +15,8 @@ export interface TextLine {
 }
 
 export const BASELINE_TOLERANCE = 2;
-const GAP_FRACTION = 1 / 3;
+/** The share of the font size from which a gap between two runs is a space. */
+export const GAP_FRACTION = 1 / 5;
 
 export function buildLines(runs: readonly TextRun[]): TextLine[] {
   return groupRuns(runs).map(joinRuns);

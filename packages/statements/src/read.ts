@@ -11,6 +11,7 @@ import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
 import { namesOf } from './names.js';
+import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
 import { NOT_STATED, gap } from './reading.js';
@@ -21,8 +22,9 @@ import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
 import { stripsOf, timedStripsOf } from './strips.js';
-import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
+import { COMPANY_WORDS } from './vocabulary.js';
 import type { Concept } from './vocabulary.js';
+import { accountSheet, withOwners } from './whose.js';
 
 export interface ReadOptions {
   /** The kind a person says it is, when they know better than its title. */
@@ -49,7 +51,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     kind,
     bank,
   });
-  const draft = draftFor(kind, sheets, names.fund.value);
+  const draft = draftFor(kind, sheets, names);
   if (
     kind === 'capital_account' &&
     names.investor.why === NOT_STATED &&
@@ -68,6 +70,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     notes: [
       ...blankNotes(paper),
       ...otherParts(parts, part),
+      ...totalsOf(sheet().parts),
       ...notes,
       ...draft.notes,
       ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
@@ -185,7 +188,7 @@ function sheetsOf(paper: Paper): Sheets {
     let made: Sheet | null = null;
     return () => (made ??= make());
   };
-  const account = once(() => sheetOf(paper, ACCOUNT_WORDS));
+  const account = once(() => accountSheet(paper));
   return {
     capital_account: account,
     fund_report: account,
@@ -194,6 +197,12 @@ function sheetsOf(paper: Paper): Sheets {
     distribution: once(() => noticeSheet(paper, true)),
   };
 }
+
+/** "Class A | Class B | Total": which of them is answered. */
+const totalsOf = (parts: readonly string[]): string[] =>
+  parts.length === 0
+    ? []
+    : [`The paper gives ${listed(parts)} apart. The figures here are their totals.`];
 
 interface Settled {
   kind: PaperKind | null;
@@ -244,21 +253,30 @@ const COMPANY_FIGURES: ReadonlySet<Concept> = new Set<Concept>([
 ]);
 
 /** The different things of a list that a paper has figures for, each by its own words. */
-function namedIn({ facts }: Sheet, concepts: ReadonlySet<Concept>): string[] {
+function namedIn(facts: readonly Fact[], concepts: ReadonlySet<Concept>): string[] {
   const seen = new Map<Concept, string>();
   for (const { name, value, label, heading, across } of facts)
     if (value !== null && concepts.has(name.concept) && !seen.has(name.concept))
-      seen.set(name.concept, across ? heading.text : label.text);
+      seen.set(name.concept, across ? heading.named : label.text);
   return [...seen.values()];
 }
 
 /** A report with a fund's own figures is a fund's, whatever it says of its companies. */
 function reportKind(sheets: Sheets, title: Title | null): Settled {
-  const fund = namedIn(sheets.fund_report(), FUND_FIGURES);
-  if (fund.length >= 3) return { kind: 'fund_report', evidence: fund.slice(0, 3), why: null };
-  const company = namedIn(sheets.company_report(), COMPANY_FIGURES);
+  const { facts } = sheets.fund_report();
+  const fund = namedIn(facts, FUND_FIGURES);
+  // A report that has all of them for us alone is the statement of our account by another name.
+  const ofFund = stripsOf(withOwners(sheets.fund_report()))
+    .filter(({ owner }) => owner !== 'ours')
+    .flatMap((strip) => strip.facts);
+  const kind = namedIn(ofFund, FUND_FIGURES).length === 0 ? 'capital_account' : 'fund_report';
+  if (fund.length >= 3) return { kind, evidence: fund.slice(0, 3), why: null };
+  const company = namedIn(sheets.company_report().facts, COMPANY_FIGURES);
   if (company.length >= 2)
     return { kind: 'company_report', evidence: company.slice(0, 3), why: null };
+  const worth = facts.find(({ name }) => name.concept === 'balance' && !name.bare);
+  if (fund.length === 2 && worth !== undefined)
+    return { kind, evidence: [...fund, worth.label.text], why: null };
   const words = title?.text ?? '';
   if (fund.length > 0 && /\b(?:fund|partners|investor|lp)\b/i.test(words))
     return { kind: 'fund_report', evidence: fund, why: null };
@@ -299,19 +317,19 @@ const NOTICE_WORDS = {
 
 // Its figures.
 
-function draftFor(kind: PaperKind, sheets: Sheets, fund: string | null): Draft {
+function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperNames): Draft {
   const sheet = sheets[kind]();
   switch (kind) {
     case 'capital_account':
-      return readAccount(sheet);
+      return readAccount(sheet, investor.value);
     case 'capital_call':
-      return readNotice(sheet, false);
+      return readNotice(sheet, false, investor.value);
     case 'distribution':
-      return readNotice(sheet, true);
+      return readNotice(sheet, true, investor.value);
     case 'company_report':
       return readCompany(sheet);
     case 'fund_report': {
-      const draft = readFund(sheet, fund);
+      const draft = readFund(sheet, fund.value, investor.value);
       readHoldings(sheets.company_report(), draft);
       return draft;
     }

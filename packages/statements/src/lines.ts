@@ -52,7 +52,7 @@ export interface Piece {
   from: number;
   end: number;
 }
-type Bare = Omit<Piece, 'from' | 'end'>;
+type Bare = Omit<Piece, 'from' | 'end'> & Pick<PaperCell, 'below'>;
 
 export interface ReadLine {
   /** Where the line stands among the paper's lines. */
@@ -70,11 +70,39 @@ const PROSE_CHARACTERS = 90;
 const PROSE_WORDS = 12;
 
 export function readLines(paper: Paper, manner: Manner, label: LabelReader): ReadLine[] {
-  return paper.lines.map((line, at) => {
+  const lines: ReadLine[] = [];
+  paper.lines.forEach((line, at) => {
     const pieces = placed(line.text, piecesOf(line.cells, manner, label));
-    const prose = pieces.some((piece) => piece.amount === null && isProse(piece.text, label));
-    return { at, line, pieces, prose, figures: !prose && carriesFigures(pieces, label) };
+    const [only, second] = pieces;
+    // "To fund a new investment, a follow-on investment and ...": a sentence, though it names a part.
+    const tells =
+      second === undefined &&
+      only !== undefined &&
+      only.text.length >= PROSE_CHARACTERS &&
+      label(only.text).about !== null;
+    const prose =
+      tells ||
+      pieces.some((piece) => piece.amount === null && isProse(piece.text, label)) ||
+      goesOn(lines[at - 1], line);
+    lines.push({ at, line, pieces, prose, figures: !prose && carriesFigures(pieces, label) });
   });
+  return lines;
+}
+
+/** The end of a line whose sentence goes on in the next one. */
+const OPEN =
+  /(?:[,&-]| (?:or|and|of|for|to|in|the|an?|by|at|on|from|with|is|are|be|will|that|which|your|our|its|this|than))$/i;
+/** How far the lines of one paragraph may start apart: the first one may be set in. */
+const SET_IN = 40;
+
+/** Whether a line only ends the sentence of the running text over it: "below shows the amount called." */
+function goesOn(above: ReadLine | undefined, { page, cells, text }: PaperLine): boolean {
+  const [first, second] = cells;
+  if (above?.prose !== true || above.line.page !== page || first === undefined) return false;
+  const left = above.pieces[0]?.left ?? first.left;
+  if (second !== undefined || Math.abs(first.left - left) > SET_IN) return false;
+  if (/[.:;!?]["\u201d)]?$/.test(above.line.text)) return false;
+  return /^["\u201c(]?\p{Ll}/u.test(text) || OPEN.test(above.line.text);
 }
 
 /** Whether pieces hold a figure. Years alone are the heading of a table, unless a known label is beside them. */
@@ -90,7 +118,8 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
   let cursor = 0;
   return pieces.map((piece) => {
     let from = -1;
-    for (const word of piece.text.split(' ')) {
+    const words = piece.text.split(' ');
+    for (const word of words.slice(0, words.length - (piece.below ?? 0))) {
       const found = text.indexOf(word, cursor);
       if (found === -1) continue;
       if (from === -1) from = found;
@@ -100,7 +129,8 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
   });
 }
 
-function isProse(text: string, label: LabelReader): boolean {
+/** Whether some words are running text by their length alone. */
+export function isProse(text: string, label: LabelReader): boolean {
   if (text.length < 40) return false;
   if (label(text).name !== null) return false;
   return text.length >= PROSE_CHARACTERS || text.split(' ').length >= PROSE_WORDS;
@@ -215,10 +245,8 @@ function partsOf(cell: PaperCell, manner: Manner, label: LabelReader): Bare[] {
     });
     text = tail.label;
   }
-  return [
-    { text, left: cell.left, right: cell.left + text.length * share, amount: null },
-    ...figures,
-  ];
+  const words = { ...cell, text, right: cell.left + text.length * share, amount: null };
+  return [figures.length > 0 ? { ...words, below: 0 } : words, ...figures];
 }
 
 const endsInDate = (text: string, manner: Manner): boolean =>

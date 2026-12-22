@@ -28,6 +28,7 @@ const brief = (label: Label): string => {
     label.start === null ? null : `from ${label.start}`,
     label.asOf,
     label.note?.scale ?? null,
+    label.aside === null ? null : `and "${label.aside}"`,
   ];
   return parts.filter((part) => part !== null).join(', ');
 };
@@ -158,6 +159,42 @@ describe('readLabel on a statement', () => {
     ['Capital contributions received from the partner during the period', 'contributions, period'],
     ['Unrealized value', 'nothing known'],
     ['Remaining balance', 'nothing known'],
+    // what a bracket adds that names nothing
+    ['Distributions (including recallable distributions of $0)', 'distributions, with recallable'],
+    ['Distributions (including recallable of USD 250,000)', 'distributions, with recallable'],
+    ['Contributions (see note 2)', 'contributions'],
+    ['Management fees (Note 4)', 'management_fees'],
+    ['Management fees (July to December)', 'management_fees, and "July to December"'],
+    ['Capital commitment (as amended)', 'commitment, and "as amended"'],
+    ['Distributions (net of withholding tax)', 'distributions'],
+    // further names of common lines
+    ['Long-term capital gains', 'realized'],
+    ['Short-term capital gain (loss)', 'realized'],
+    ['State withholding tax', 'other_movement'],
+    ['Non-resident withholding', 'other_movement'],
+    ['Fair value adjustments', 'unrealized'],
+    ['GP clawback', 'carried_interest'],
+    ['Provision for carried interest', 'carried_interest'],
+    ['Fair market value', 'balance, bare'],
+    ['Remaining value', 'balance'],
+    ['Return of capital distributions', 'distributions_part'],
+    ["Partner's percentage", 'share'],
+    ['Share of commitments', 'share'],
+    ['Commitment balance', 'unclear'],
+    ['Audit, tax and legal fees', 'partnership_expenses'],
+    ['Organizational and operating expenses', 'partnership_expenses'],
+    ['Insurance', 'partnership_expenses'],
+    ['Offering costs', 'other_movement'],
+    // the whole fund's, by the word before the name
+    ['Fund NAV', 'balance, fund'],
+    ['Fund size', 'commitment, bare, fund'],
+    ['Fund net IRR', 'net_irr, fund'],
+    ['Net IRR to LPs', 'net_irr'],
+    ['Distributions to LPs', 'distributions'],
+    ['Drawn down', 'contributions'],
+    ['Total drawn down', 'contributions, total'],
+    ['Amount drawn', 'contributions'],
+    ['Capital drawn to date', 'contributions, to_date'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text)).toBe(expected);
   });
@@ -167,6 +204,11 @@ describe('readLabel on a statement', () => {
     'Paid-in Capital to Committed Capital (PiCC)',
     'Total fair value of the current portfolio',
     'Contributions to escrow',
+    'Contributions (% of commitment)',
+    'Contributions (value per unit)',
+    'Contributions (unrealized gain)',
+    'Contributions (rebalancing)',
+    'Total (see below)',
     'Commitment fee income received from borrowers',
     'Net asset value per unit',
     'Non-recallable',
@@ -211,7 +253,14 @@ describe('readLabel on a company report', () => {
     ['Reported Value', 'fund_fair_value'],
     ['Total Invested (A)', 'fund_cost, total'],
     ['EBITDA margin (%)', 'ebitda_margin'],
+    ['EBITDA (pre-IFRS 16)', 'ebitda, and "pre-IFRS 16"'],
+    ['Net debt (excluding leases)', 'net_debt, and "excluding leases"'],
+    ['Net debt (x EBITDA)', 'nothing known'],
     ['Adj. EBITDA as % of sales', 'adjusted_ebitda_margin'],
+    ['Purchases of property, plant and equipment', 'capex'],
+    ['Cash at bank', 'cash'],
+    ['Concluded enterprise value', 'enterprise_value'],
+    ['FD ownership', 'ownership'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text, COMPANY_WORDS)).toBe(expected);
   });
@@ -245,6 +294,46 @@ describe('readLabel on a notice', () => {
     expect(said('Management fees netted', PAYMENT_WORDS)).toBe('other');
     expect(said('GP carry', PAYMENT_WORDS)).toBe('carried_interest');
     expect(said('Paydown of credit facility', CALL_WORDS)).toBe('other');
+  });
+
+  it.each([
+    ['Required contribution', 'amount'],
+    ['Total payable', 'amount, total'],
+    ['Total funding required', 'amount, total'],
+    ['Your portion', 'amount, bare, ours'],
+    ['Semi-annual management fee', 'management_fees'],
+    ['Q3 2026 management fee', 'management_fees, from 2026-07-01, 2026-09-30'],
+    ['Repay line of credit', 'other'],
+    ['Bridge facility repayment', 'other'],
+    ['Equalization payment', 'other'],
+    ['Rebalancing', 'other'],
+    ['Catch-up contribution', 'other'],
+    ['Fund operating costs', 'partnership_expenses'],
+    ['Unfunded capital commitment post capital call', 'unfunded, after call'],
+    ['Percentage of commitment called', 'nothing known'],
+  ])('knows "%s" on a call', (text, expected) => {
+    expect(said(text, CALL_WORDS)).toBe(expected);
+  });
+
+  it.each([
+    ['Net cash to be distributed', 'amount'],
+    ['Net amount', 'amount'],
+    ['LT capital gain', 'realized_gain'],
+    ['Section 1231 gain', 'realized_gain'],
+    ['Qualified dividends', 'income'],
+    ['Rental income', 'income'],
+    ['Return of management fees', 'return_of_capital'],
+    ['Tax withholding', 'withheld'],
+    ['Blocker taxes', 'withheld'],
+    ['GP carried interest', 'carried_interest'],
+    ['Escrow holdback', 'other'],
+    ['Recapitalization proceeds', 'gross'],
+    ['Amount added to unfunded commitment', 'recallable'],
+    ['Increase in unfunded commitment', 'impact'],
+    ['Adjusted unfunded commitment', 'unfunded'],
+    ['Preferred return', 'nothing known'],
+  ])('knows "%s" on a payment', (text, expected) => {
+    expect(said(text, PAYMENT_WORDS)).toBe(expected);
   });
 
   it.each([
@@ -285,6 +374,17 @@ describe('readLabel on a notice', () => {
     expect(said('LP Unfunded Balance (Prior to Current Notice)')).toBe('unfunded, before call');
     expect(said('LP Unfunded Balance (Including Current Notice)')).toBe('unfunded, after call');
     expect(said('Contributed before this call')).toBe('contributions, before call');
+    expect(said('Unfunded commitment (not including this call)')).toBe('unfunded, before call');
+    expect(said('Unfunded commitment before giving effect to this call')).toBe(
+      'unfunded, before call',
+    );
+    expect(said('Unfunded commitment net of this drawdown')).toBe('unfunded, after call');
+    const called = 'Capital contributions called to date, including this call';
+    expect(said(called)).toBe('contributions, to_date, after call');
+    expect(said(called, CALL_WORDS)).toBe('amount, to_date, after call');
+    expect(said('Available for future drawdowns after this call', CALL_WORDS)).toBe(
+      'unfunded, after call',
+    );
     expect(said('Unfunded commitment following this capital call')).toBe('unfunded, after call');
   });
 });

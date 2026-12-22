@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feesOf, headingsOver, readHeading, scopeOf } from './headings.js';
+import { feesOf, headingsOver, ownerIn, readHeading, scopeOf } from './headings.js';
 import type { Heading, Place, Placed } from './headings.js';
 import { labelReader } from './lines.js';
 import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
@@ -92,6 +92,32 @@ describe('headingsOver', () => {
       'quarter, from 2025-04-01, 2025-06-30',
       '2026-06-30',
     ]);
+  });
+
+  it.each([
+    [['30 June', '31 March'], '2026-06-30', '2026-03-31'],
+    [['30th June,', '31st March,'], '2026-06-30', '2026-03-31'],
+    [['June 30', 'March 31'], '2026-06-30', '2026-03-31'],
+    [['Q2', 'Q1'], 'from 2026-04-01, 2026-06-30', 'from 2026-01-01, 2026-03-31'],
+    [['2Q', '1Q'], 'from 2026-04-01, 2026-06-30', 'from 2026-01-01, 2026-03-31'],
+    [
+      ['Second quarter', 'First quarter'],
+      'from 2026-04-01, 2026-06-30',
+      'from 2026-01-01, 2026-03-31',
+    ],
+    [['June', 'March'], 'from 2026-06-01, 2026-06-30', 'from 2026-03-01, 2026-03-31'],
+    [['30-Jun', '31-Mar'], '2026-06-30', '2026-03-31'],
+  ])('reads %j over their years', ([now = '', before = ''], first, second) => {
+    const lines = [
+      [at(now, 270), at(before, 370)],
+      [at('2026', 270), at('2026', 370)],
+    ];
+    expect(over(lines, columns(300, 400))).toEqual([first, second]);
+  });
+
+  it('reads a date over two lines beside one on a line of its own', () => {
+    const lines = [[at('31 March', 370)], [at('30 June 2026', 270), at('2026', 370)]];
+    expect(over(lines, columns(300, 400))).toEqual(['2026-06-30', '2026-03-31']);
   });
 
   it('reads whose, when and in what unit from three lines', () => {
@@ -190,6 +216,17 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it('does not join a title to the name of a card under it', () => {
+    const lines = [
+      [at('Net asset value at June 30, 2026 for all', 330)],
+      [at('Called to date', 270), at('Total value to date', 370)],
+    ];
+    expect(over(lines, columns(300, 400))).toEqual([
+      'contributions, to_date',
+      'total_value, to_date',
+    ]);
+  });
+
   it('knows a column of percentages', () => {
     const lines = [[at('US$', 270), at('% of commitment', 370), at('Amount', 470)]];
     expect(over(lines, three)).toEqual(['in USD', '%', '']);
@@ -210,10 +247,27 @@ describe('scopeOf', () => {
     ['Total Fund (incl. GP Allocation)', 'fund'],
     ['Partnership', 'fund'],
     ['All partners', 'fund'],
+    ['Partnership (gross)', 'fund'],
+    ['Your account (net)', 'ours'],
+    ['Gross', null],
+    ['Net to LPs', null],
     ['Quarter to date', null],
     ['Sample Beach Co-Invest I', null],
+    ["Sample Beach Co-Invest I, L.P.'s Allocation of Total Fund", 'ours'],
+    ['Sample Beach Co-Invest I\u2019s Share', 'ours'],
+    ["Example Growth GP III, LLC's Allocation of Total Fund", 'gp'],
   ])('reads whose "%s" is', (text, expected) => {
     expect(scopeOf(text)).toBe(expected);
+  });
+
+  it.each([
+    ["Sample Beach Co-Invest I, L.P.'s Allocation of Total Fund", 'Sample Beach Co-Invest I, L.P.'],
+    ['Sample Beach Partners\u2019 Interest', 'Sample Beach Partners'],
+    ["Limited Partner's Share", null],
+    ["LP #1's Allocation of Total Fund", null],
+    ['Sample Beach Co-Invest I', null],
+  ])('reads the name of the owner in "%s"', (text, expected) => {
+    expect(ownerIn(text)).toBe(expected);
   });
 });
 
@@ -242,6 +296,27 @@ describe('readHeading', () => {
   });
 
   it.each([
+    '+13.4% YoY',
+    '19.6% margin',
+    '74% called',
+    'vs. 3.1x at close',
+    'up 2.4% on the quarter',
+    '+$22.1 against Q2 2025',
+  ])('takes "%s" for a remark on the figure above it', (text) => {
+    expect(brief(readHeading(text, company))).toBe('');
+  });
+
+  it.each([
+    ['vs. 2025', '2025, change'],
+    ['12 months to June 30, 2026', 'ltm, from 2025-07-01, 2026-06-30'],
+    ['1Q26', 'from 2026-01-01, 2026-03-31'],
+    ['100% basis', '%'],
+    ['4.00%', '%'],
+  ])('and "%s" for a heading', (text, expected) => {
+    expect(brief(readHeading(text, company))).toBe(expected);
+  });
+
+  it.each([
     'Sample Willow Growth Equity II, L.P.',
     'Example Teachers Pension Plan',
     'Sample Growth Fund',
@@ -262,6 +337,8 @@ describe('feesOf', () => {
     ['Net to LPs', 'net'],
     ['Gross performance (fund level)', 'gross'],
     ['Net of fees and carried interest', 'net'],
+    ['Partnership (gross)', 'gross'],
+    ['Your account (net)', 'net'],
     ['Net debt', null],
     ['Gross and net', null],
     ['Performance', null],

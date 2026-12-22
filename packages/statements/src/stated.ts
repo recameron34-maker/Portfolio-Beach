@@ -5,7 +5,7 @@ import { isStock, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import type { Label } from './labels.js';
 import type { Paper } from './paper.js';
-import { proseFacts } from './prose.js';
+import { paragraphsOf, proseFacts } from './prose.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { stripsOf } from './strips.js';
@@ -55,29 +55,48 @@ function asPart(fact: Fact): Fact {
 
 /** "Commitment status after this distribution": a title that says it of every balance under it. */
 const AFTER =
-  /\b(?:after|following|including|post)\b(?: giving effect to)?[- ](?:this|the|current|the current|present)[- ](?:capital |cash )?(?:call|drawdown|distribution|notice|transaction|contribution|payment)\b/i;
+  /(?<!\bnot )\b(?:after(?: giving effect to)?|following|including|inclusive of|reflecting|as a result of|post)[- ](?:this|the|current|the current|present)[- ](?:capital |cash )?(?:call|drawdown|distribution|notice|transaction|contribution|payment)\b/i;
 const BEFORE =
-  /\b(?:before|prior to|excluding|pre)\b[- ](?:this|the|current|the current|present)[- ](?:capital |cash )?(?:call|drawdown|distribution|notice|transaction|contribution|payment)\b/i;
+  /\b(?:before(?: giving effect to)?|prior to|excluding|exclusive of|not (?:including|reflecting)|pre)[- ](?:this|the|current|the current|present)[- ](?:capital |cash )?(?:call|drawdown|distribution|notice|transaction|contribution|payment)\b/i;
 function stageOver(texts: readonly string[]): Stated['stage'] {
   const [after, before] = [AFTER, BEFORE].map((words) => texts.some((text) => words.test(text)));
   return after === before ? null : after === true ? 'after' : 'before';
 }
 
+/** How many lines of headings may stand between a table and the sentence that leads into it. */
+const LEAD_LINES = 3;
+
+/** The sentence that leads into each table: "After this call your commitment stands as follows:". */
+function leadsOf({ lines, tables }: Sheet): (string | null)[] {
+  const paragraphs = paragraphsOf(lines.filter(({ prose }) => prose));
+  return tables.map(({ page, rows: [first] }) => {
+    const top = first?.at ?? 0;
+    const lead = paragraphs.findLast(({ last }) => last < top);
+    const near = lead?.page === page && top - lead.last <= LEAD_LINES + 1;
+    return near && lead.text.endsWith(':') ? (lead.text.split(/(?<=[.;]) /).at(-1) ?? null) : null;
+  });
+}
+
 export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
   const { label } = sheet;
+  const leads = leadsOf(sheet);
   // "Prior contributions" and "Capital previously called" are what was called before this notice.
   const callIn = ({ call, when }: Label): Label['call'] =>
     call ?? (when === 'opening' ? 'before' : null);
-  const stageOf = ({ label: own, heading, section, name, span }: Fact): Stated['stage'] => {
+  const stageOf = (
+    { label: own, heading, section, name, span }: Fact,
+    lead: string | null = null,
+  ): Stated['stage'] => {
     const call = callIn(own) ?? callIn(label(heading.text));
     if (call !== null) return call === 'this' ? null : call;
-    return isStock(name.concept) || span === 'to_date' ? stageOver(section.texts) : null;
+    if (!isStock(name.concept) && span !== 'to_date') return null;
+    return stageOver(section.texts) ?? stageOver([lead ?? '']);
   };
   const tabled = stripsOf(sheet).flatMap(({ owner, facts }) =>
     facts.map((fact): Stated => ({
       fact: asPart(fact),
       owner,
-      stage: stageOf(fact),
+      stage: stageOf(fact, leads[fact.table]),
       written: false,
     })),
   );
@@ -111,8 +130,6 @@ export interface Half {
 
 /** From this rank on a candidate is the whole fund's. */
 export const WHOLE = 6;
-export const OF_THE_WHOLE =
-  'It is the whole fund\u2019s, and the paper does not give our part of it.';
 
 /** Ours before one that does not say whose it is, and the whole fund's last. */
 export function ranked(
@@ -126,14 +143,11 @@ export function ranked(
     .map((one) => ({
       fact: one.fact,
       rank: (one.owner === 'whole' ? WHOLE : one.owner === 'unknown' && owned ? 2 : 0) + more(one),
-      order: one.written ? 1 : 0,
+      // What says that it is ours is quoted before what only stands beside it.
+      order: (one.written ? 2 : 0) + (owned && one.fact.scope !== 'ours' ? 1 : 0),
       adds: wholeUnits(one.fact)?.abs(),
     }));
 }
 
 export const bestRank = (candidates: readonly Candidate[]): number =>
   Math.min(...candidates.map(({ rank }) => rank));
-
-/** A figure without its sign, in whole units. */
-export const sizeOf = (fact: Fact | null | undefined): DecimalValue | null =>
-  fact ? (wholeUnits(fact)?.abs() ?? null) : null;

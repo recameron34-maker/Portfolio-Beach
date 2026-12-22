@@ -1,4 +1,5 @@
-import { left, page, right } from './papers.js';
+import { measureText } from '@pb/pdf';
+import { center, left, page, right } from './papers.js';
 import type { PaperPage } from './papers.js';
 import { PAY_TO } from './pay-to.js';
 
@@ -102,6 +103,112 @@ export const NOTICES = {
       p.text('Example Growth GP III, LLC');
       p.text('General Partner');
     }),
+  ],
+
+  /** As a word processor sets it: dots run from each label to its figure, and a sentence leads into each list. */
+  dottedCall: (): PaperPage[] => [
+    page((p) => {
+      p.middle('Example Birch Growth Fund II, L.P.');
+      p.middle('c/o Example Birch Management LLC', { leading: 30 });
+      p.text('August 3, 2026', { leading: 24 });
+      p.text('To: Sample Beach Co-Invest I, L.P.');
+      p.text('Re: Capital Call Notice No. 9', { leading: 24 });
+      p.text(
+        'Pursuant to Section 3.2 of the Amended and Restated Agreement of Limited Partnership of',
+      );
+      p.text(
+        'Example Birch Growth Fund II, L.P. (the "Partnership"), dated as of March 14, 2022, the',
+      );
+      p.text(
+        'General Partner hereby calls capital from the Limited Partners in the aggregate amount of',
+      );
+      p.text(
+        '$42,500,000, of which your share is $1,062,500.00. Payment is due on or before Monday,',
+      );
+      p.text('August 17, 2026. Your share of the capital call is made up as follows:', {
+        leading: 20,
+      });
+      const dotted = (label: string, figure: string): void => {
+        const dots = Math.floor((468 - measureText(label + figure, 'Helvetica', 10)) / 2.78);
+        p.text(`${label}${'.'.repeat(dots)}${figure}`);
+      };
+      dotted('Investment in Trial Cedar Holdings, Inc.', '$937,500.00');
+      dotted('Management fee, July 1 to December 31, 2026', '100,000.00');
+      dotted('Partnership expenses', '25,000.00');
+      dotted('Total amount due', '$1,062,500.00');
+      p.skip(10);
+      p.text('After giving effect to this capital call, your commitment stands as follows:');
+      dotted('Capital commitment', '$12,500,000.00');
+      dotted('Remaining unfunded commitment', '$4,187,500.00');
+      p.skip(10);
+      p.text('Please wire your contribution to the account below:');
+      p.row('Bank', PAY_TO.bank);
+      p.row('ABA number', '000 000 000');
+      p.row('Account number', PAY_TO.spaced);
+    }),
+  ],
+
+  /** As a reporting system prints it: two fields on a line, names and labels over two lines, the balances before and after. */
+  printedCall: (): PaperPage[] => [
+    page(
+      (p) => {
+        p.middle('CAPITAL CALL NOTICE', { size: 14, leading: 24 });
+        p.stops([left(66), left(146), left(333), left(405)]);
+        p.row(
+          'Partnership',
+          'Trial Meridian Growth Partners IV, L.P.',
+          'Notice date',
+          'September 8, 2026',
+        );
+        p.row(
+          'Limited Partner',
+          'Sample Beach Private Equity Fund of',
+          'Due date',
+          'September 22, 2026',
+        );
+        p.row('', 'Funds II, L.P.');
+        p.row('Call number', '11', 'Currency', 'US Dollar');
+        p.skip(8);
+        p.text(
+          'In accordance with Article IV of the Partnership Agreement, the General Partner is calling 6.25% of',
+        );
+        p.text(
+          'commitments, or $50,000,000 in total, to fund a new investment, a follow-on investment and expenses.',
+        );
+        p.skip(8);
+        p.stops([left(66), right(342), right(436), right(530)]);
+        p.row('Description', '% of commitment', 'All partners', 'Your share');
+        p.row(
+          'Investment in Sample Juniper Foods Ltd.',
+          '4.5000%',
+          '36,000,000.00',
+          '1,125,000.00',
+        );
+        p.text('Follow-on investment in Trial Cedar Holdings,', { leading: 11 });
+        p.row('Inc., including transaction costs', '1.2500%', '10,000,000.00', '312,500.00');
+        p.text('Management fee for the period from October 1,', { leading: 11 });
+        p.row('2026 to December 31, 2026', '0.3750%', '3,000,000.00', '93,750.00');
+        p.row('Organizational and operating expenses', '0.1250%', '1,000,000.00', '31,250.00');
+        p.row('Total amount called', '6.2500%', '50,000,000.00', '1,562,500.00');
+        p.skip(8);
+        p.text('Summary of your commitment');
+        p.stops([left(66), right(320), right(420), right(530)]);
+        p.row('', 'Before this call', 'This call', 'After this call');
+        p.row('Commitment', '25,000,000.00', '', '25,000,000.00');
+        p.row('Contributions', '14,375,000.00', '1,562,500.00', '15,937,500.00');
+        p.row('Recallable distributions', '750,000.00', '-', '750,000.00');
+        p.row('Unfunded commitment', '11,375,000.00', '(1,562,500.00)', '9,812,500.00');
+        p.skip(8);
+        p.text('Wire instructions');
+        p.stops([left(66), left(170)]);
+        p.row('Bank:', PAY_TO.bank);
+        p.row('ABA:', PAY_TO.branch);
+        p.row('Account name:', PAY_TO.beneficiary);
+        p.row('Account number:', PAY_TO.account);
+        p.row('Reference:', 'Call 11, Sample Beach Private Equity Fund of Funds II');
+      },
+      { size: 9, margin: 66, leading: 14 },
+    ),
   ],
 
   /** The form most managers were asked to use: fields at the top, one row for each thing called. */
@@ -248,6 +355,76 @@ export const NOTICES = {
       p.row('Cumulative distributions including this distribution', '$4,985,000');
       p.row('Unfunded commitment before this distribution', '$3,000,000');
       p.row('Unfunded commitment after this distribution', '$3,250,000');
+    }),
+  ],
+
+  /** A place before the date, two kinds of capital returned, and our position in a table set elsewhere. */
+  printedDistribution: (): PaperPage[] => [
+    page(
+      (p) => {
+        p.middle('Example Alder Capital Fund V SCSp', { size: 14, leading: 24 });
+        p.text('Distribution Notice No. 6', { size: 12, leading: 20 });
+        p.text('Luxembourg, 11 September 2026', { leading: 20 });
+        p.text('To: Sample Beach Co-Invest I, L.P.', { leading: 20 });
+        p.text('Dear Investor,', { leading: 18 });
+        p.text(
+          'We are pleased to inform you that the Fund will distribute EUR 62.4 million to its investors on 18',
+        );
+        p.text(
+          'September 2026 following the partial sale of Example Fern Clinics and dividends received from two companies.',
+        );
+        p.skip(8);
+        p.stops([left(88), right(400), right(508)]);
+        p.row('EUR', 'Total Fund', 'Your Share');
+        p.row('Return of capital (recallable)', '20,000,000', '640,000');
+        p.row('Return of capital (non-recallable)', '15,000,000', '480,000');
+        p.row('Capital gains', '24,000,000', '768,000');
+        p.row('Dividend income', '3,900,000', '124,800');
+        p.row('Gross distribution', '62,900,000', '2,012,800');
+        p.row('Withholding tax', '(500,000)', '(16,000)');
+        p.row('Net distribution', '62,400,000', '1,996,800');
+        p.skip(8);
+        p.text('Your position in the Fund');
+        p.stops([left(77), right(425)]);
+        p.row('Commitment', 'EUR 24,000,000');
+        p.row('Paid-in capital to date', 'EUR 19,200,000');
+        p.row('Distributions to date (including this distribution)', 'EUR 7,940,800');
+        p.row('Open commitment after this distribution', 'EUR 5,440,000');
+        p.skip(8);
+        p.text('The amount will be paid to the account we have on file for you. Yours sincerely,', {
+          leading: 40,
+        });
+        p.text('Example Alder Capital GP V S.a r.l., acting as general partner of the Fund');
+      },
+      { width: 595, height: 842, size: 9, leading: 14 },
+    ),
+  ],
+
+  /** Two tables under each other: the first ends in a column of yes and no, where the second has its figures. */
+  answeredDistribution: (): PaperPage[] => [
+    page((p) => {
+      p.text('Sample Quarry Credit Fund II, L.P.', { size: 14, leading: 20 });
+      p.text('Notice of Distribution', { size: 12, leading: 24 });
+      p.stops([left(72), left(290)]);
+      p.row('Limited Partner', 'Sample Beach Co-Invest I, L.P.');
+      p.row('Notice Date', 'July 24, 2026');
+      p.row('Distribution Date', 'July 31, 2026');
+      p.row('Distribution Number', '14');
+      p.skip(12);
+      p.stops([left(76), right(290), right(400), center(460)]);
+      p.row('Component', 'Total Partnership', 'Your Share', 'Recallable');
+      p.row('Return of capital', '$18,000,000.00', '$900,000.00', 'Yes');
+      p.row('Interest income', '2,400,000.00', '120,000.00', 'No');
+      p.row('Realized gain', '600,000.00', '30,000.00', 'No');
+      p.row('Less: withholding tax', '(160,000.00)', '(8,000.00)', '');
+      p.row('Net distribution', '$20,840,000.00', '$1,042,000.00', '');
+      p.skip(12);
+      p.text('Your position after this distribution:');
+      p.stops([left(72), right(500)]);
+      p.row('Commitment', '$10,000,000.00');
+      p.row('Unfunded commitment (including recallable', '$2,150,000.00');
+      p.text('amounts)');
+      p.row('Cumulative distributions', '$5,871,000.00');
     }),
   ],
 

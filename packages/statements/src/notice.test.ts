@@ -4,7 +4,7 @@ import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { Page, PaperPage } from './test/papers.js';
 import { PAY_TO } from './test/pay-to.js';
 import { tell } from './test/telling.js';
@@ -73,6 +73,33 @@ describe('a capital call', () => {
       checks: [
         'yes Parts of the call: 1,500,000 for investments + 200,000 for management fees + 50,000 for expenses = 1,750,000, as the amount says.',
         'yes Due date after notice date: The money is due 15 days after the date of the notice.',
+      ],
+      notes: [PAY_NOTE],
+    });
+  });
+
+  it('reads a letter whose lists run in dots, with a sentence that leads into each', async () => {
+    expect(await told(NOTICES.dottedCall())).toEqual({
+      kind: 'capital_call in USD: Re: Capital Call Notice No. 9',
+      names: [
+        'fund = Example Birch Growth Fund II, L.P., p1 "Example Birch Growth Fund II, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "To: Sample Beach Co-Invest I, L.P."',
+        'company = Trial Cedar Holdings, Inc., p1 "Investment in Trial Cedar Holdings, Inc."',
+      ],
+      figures: [
+        'notice_date ?= 2026-08-03 DATE, p1 "August 3, 2026". It stands at the head of the paper without a label.',
+        'due_date = 2026-08-17 DATE, p1 "Payment is due on or before Monday, August 17, 2026"',
+        'amount = 1062500.00 USD, p1 "of which your share is $1,062,500.00"',
+        'investments = 937500.00 USD, p1 "Investment in Trial Cedar Holdings, Inc......................................................................................$937,500.00"',
+        'management_fees = 100000.00 USD, p1 "Management fee, July 1 to December 31, 2026...........................................................................100,000.00"',
+        'partnership_expenses = 25000.00 USD, p1 "Partnership expenses.....................................................................................................................25,000.00"',
+        'total_commitment = 12500000.00 USD, p1 "Capital commitment...............................................................................................................$12,500,000.00"',
+        'remaining_commitment = 4187500.00 USD, p1 "Remaining unfunded commitment...........................................................................................$4,187,500.00"',
+      ],
+      missing: 'other cumulative_called recallable',
+      checks: [
+        'yes Parts of the call: 937,500.00 for investments + 100,000.00 for management fees + 25,000.00 for expenses = 1,062,500.00, as the amount says.',
+        'yes Due date after notice date: The money is due 14 days after the date of the notice.',
       ],
       notes: [PAY_NOTE],
     });
@@ -162,6 +189,38 @@ describe('a capital call', () => {
     });
   });
 
+  it('reads a call of a reporting system, with names and labels over two lines', async () => {
+    expect(await told(NOTICES.printedCall())).toEqual({
+      kind: 'capital_call in USD: CAPITAL CALL NOTICE',
+      names: [
+        'fund = Trial Meridian Growth Partners IV, L.P., p1 "Partnership Trial Meridian Growth Partners IV, L.P."',
+        'investor = Sample Beach Private Equity Fund of Funds II, L.P., p1 "Limited Partner Sample Beach Private Equity Fund of"',
+        'company: none, p1 "Investment in Sample Juniper Foods Ltd.". The paper names 2 companies: Sample Juniper Foods Ltd. and Trial Cedar Holdings, Inc.',
+      ],
+      figures: [
+        'notice_date = 2026-09-08 DATE, p1 "Notice date September 8, 2026"',
+        'due_date = 2026-09-22 DATE, p1 "Due date September 22, 2026"',
+        'amount = 1562500.00 USD, p1 "Total amount called 6.2500% 50,000,000.00 1,562,500.00"',
+        'investments: none. The paper gives the amount for investments in parts and no total: Investment in Sample Juniper Foods Ltd. 1,125,000.00 and Follow-on investment in Trial Cedar Holdings, Inc., including transaction costs 312,500.00, together 1,437,500.00.',
+        'management_fees = 93750.00 USD, p1 "Management fee for the period from October 1, 2026 to December 31, 2026 0.3750% 3,000,000.00 93,750.00"',
+        'partnership_expenses = 31250.00 USD, p1 "Organizational and operating expenses 0.1250% 1,000,000.00 31,250.00"',
+        'total_commitment = 25000000.00 USD, p1 "Commitment 25,000,000.00"',
+        'cumulative_called = 15937500.00 USD, p1 "Contributions 14,375,000.00 1,562,500.00 15,937,500.00"',
+        'remaining_commitment = 9812500.00 USD, p1 "Unfunded commitment 11,375,000.00 (1,562,500.00) 9,812,500.00"',
+        'recallable = 750000.00 USD, p1 "Recallable distributions 750,000.00"',
+      ],
+      missing: 'other',
+      checks: [
+        'yes Parts of the call: 1,125,000.00 for investments + 312,500.00 for investments + 93,750.00 for management fees + 31,250.00 for expenses = 1,562,500.00, as the amount says.',
+        'yes Commitment before and after this call: 11,375,000.00 before this call - 1,562,500.00 called = 9,812,500.00, as the paper says.',
+        'yes Called before and after this call: 14,375,000.00 before this call + 1,562,500.00 called = 15,937,500.00, as the paper says.',
+        'yes Commitment less contributions: 25,000,000.00 committed - 15,937,500.00 paid in + 750,000.00 that may be called again = 9,812,500.00, as the unfunded commitment says.',
+        'yes Due date after notice date: The money is due 14 days after the date of the notice.',
+      ],
+      notes: [PAY_NOTE],
+    });
+  });
+
   it('says what each account pays when the notice is for several of them', async () => {
     const each =
       'The notice is for 2 accounts: Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000. Record each on its own.';
@@ -197,6 +256,192 @@ describe('a capital call', () => {
       'amount: none, p1 "Total fund capital call $45,000,000". It is the whole fund\u2019s, and the paper does not give our part of it.',
       'remaining_commitment: none, p1 "Your unfunded commitment before this call $4,000,000". The paper gives it before this call and not after.',
     ]);
+  });
+
+  it.each([
+    [
+      'After giving effect to this capital call, the status of your commitment is as follows:',
+      'remaining_commitment = 4100000 USD, p1 "Remaining commitment 4,100,000"',
+    ],
+    [
+      'Before this capital call the status of your commitment with the Partnership was as follows:',
+      'remaining_commitment: none, p1 "Remaining commitment 4,100,000". The paper gives it before this call and not after.',
+    ],
+    [
+      'The table shows your commitment to the Partnership, not including this capital call:',
+      'remaining_commitment: none, p1 "Remaining commitment 4,100,000". The paper gives it before this call and not after.',
+    ],
+    [
+      'Your commitment, inclusive of the current drawdown, is set out in the table that follows:',
+      'remaining_commitment = 4100000 USD, p1 "Remaining commitment 4,100,000"',
+    ],
+    [
+      'The status of your commitment with the Partnership and its parallel funds is as follows:',
+      'remaining_commitment ?= 4100000 USD, p1 "Remaining commitment 4,100,000". The paper does not say whether this call is in it.',
+    ],
+  ])(
+    'knows from the sentence over a table when its balances stand: "%s"',
+    async (lead, expected) => {
+      const { figures } = await told([
+        page((p) => {
+          p.text('Capital Call Notice');
+          p.text(
+            'Your share of the capital call of the Partnership is set out in the table below:',
+          );
+          p.row('Investments', '$850,000');
+          p.row('Management fees', '50,000');
+          p.row('Total amount due', '$900,000');
+          p.skip(8);
+          p.text(lead);
+          p.row('Commitment', '$10,000,000');
+          p.row('Remaining commitment', '4,100,000');
+        }),
+      ]);
+      expect(figures.filter((figure) => figure.startsWith('remaining'))).toEqual([expected]);
+    },
+  );
+
+  describe('that gives the whole call and our part of it in one column', () => {
+    const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
+      slipOf(['Capital Call Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
+    ];
+    const WHOLE = 'It is the whole fund\u2019s, and the paper does not give our part of it.';
+
+    it.each<[string, [string, string][], string]>([
+      [
+        'by a line that is our share of the one above it',
+        [
+          ['Total capital call', '$10,000,000'],
+          ['Your share', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Your share $250,000"',
+      ],
+      [
+        'by our percentage',
+        [
+          ['Total capital call', '$400,000'],
+          ['Your percentage', '62.5%'],
+          ['Your contribution', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Your contribution $250,000"',
+      ],
+      [
+        'by our part of all commitments',
+        [
+          ['Total fund commitments', '$200,000,000'],
+          ['Commitment', '$5,000,000'],
+          ['Total capital call', '$4,000,000'],
+          ['Amount due', '$100,000'],
+        ],
+        'amount = 100000 USD, p1 "Amount due $100,000"',
+      ],
+      [
+        'by a call that is more than our commitment',
+        [
+          ['Commitment', '$5,000,000'],
+          ['Total capital call', '$10,000,000'],
+          ['Amount due', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Amount due $250,000"',
+      ],
+      [
+        'by a line in our own name',
+        [
+          ['Total capital call', '$10,000,000'],
+          ['Sample Beach Co-Invest I', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Sample Beach Co-Invest I $250,000"',
+      ],
+      [
+        'by a line that names us behind the amount',
+        [
+          ['Total capital call', '$10,000,000'],
+          ['Amount due from Sample Beach Co-Invest I, L.P.', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Amount due from Sample Beach Co-Invest I, L.P. $250,000"',
+      ],
+      [
+        'by the percentage beside our share, where "aggregate" is of all partners',
+        [
+          ['Aggregate amount of the capital call', '$10,000,000'],
+          ['Your share (2.5%)', '$250,000'],
+        ],
+        'amount = 250000 USD, p1 "Your share (2.5%) $250,000"',
+      ],
+    ])('tells the two apart %s', async (_how, rows, expected) => {
+      const { figures } = await told(slip(rows));
+      expect(figures.filter((figure) => figure.startsWith('amount'))).toEqual([expected]);
+    });
+
+    it('takes the parts of the whole call for no parts of ours', async () => {
+      const { figures, checks } = await told(
+        slip([
+          ['Investments', '$9,000,000'],
+          ['Management fees', '1,000,000'],
+          ['Total capital call', '$10,000,000'],
+          ['Your share', '$250,000'],
+        ]),
+      );
+      expect(figures).toEqual([
+        'amount = 250000 USD, p1 "Your share $250,000"',
+        `investments: none, p1 "Investments $9,000,000". ${WHOLE}`,
+        `management_fees: none, p1 "Management fees 1,000,000". ${WHOLE}`,
+      ]);
+      expect(checks).toEqual([]);
+    });
+
+    it('leaves all our calls so far ours, though they are called aggregate', async () => {
+      const { figures } = await told(
+        slip([
+          ['Your share of the call', '$250,000'],
+          ['Aggregate capital contributions, including this call', '$3,000,000'],
+          ['Commitment', '$5,000,000'],
+          ['Remaining commitment', '$2,000,000'],
+        ]),
+      );
+      expect(figures).toEqual([
+        'amount = 250000 USD, p1 "Your share of the call $250,000"',
+        'total_commitment = 5000000 USD, p1 "Commitment $5,000,000"',
+        'cumulative_called = 3000000 USD, p1 "Aggregate capital contributions, including this call $3,000,000"',
+        'remaining_commitment = 2000000 USD, p1 "Remaining commitment $2,000,000"',
+      ]);
+    });
+
+    it('is not sure where the larger one may be ours with something added', async () => {
+      const { figures } = await told(
+        slip([
+          ['Your contribution', '$250,000'],
+          ['Total amount due', '$260,000'],
+        ]),
+      );
+      expect(figures).toEqual([
+        'amount ?= 250000 USD, p1 "Your contribution $250,000". The paper also has "Total amount due $260,000".',
+      ]);
+      const added = await told(
+        slip([
+          ['Your contribution', '$100,000'],
+          ['Equalization interest', '$150,000'],
+          ['Total amount due', '$250,000'],
+        ]),
+      );
+      expect(added.figures.slice(0, 1)).toEqual([
+        'amount ?= 100000 USD, p1 "Your contribution $100,000". The paper also has "Total amount due $250,000".',
+      ]);
+    });
+
+    it('is not sure of a call that is more than the commitment', async () => {
+      const { figures } = await told(
+        slip([
+          ['Commitment', '$5,000,000'],
+          ['Amount due', '$10,000,000'],
+        ]),
+      );
+      const why = 'The call is more than the commitment, so one of the two is not ours.';
+      expect(figures).toEqual([
+        `amount ?= 10000000 USD, p1 "Amount due $10,000,000". ${why}`,
+        `total_commitment ?= 5000000 USD, p1 "Commitment $5,000,000". ${why}`,
+      ]);
+    });
   });
 
   it('says by how much the parts miss the amount, and that the days are the wrong way round', async () => {
@@ -322,6 +567,166 @@ describe('a distribution', () => {
         'return_of_capital realized_gain income carried_interest total_commitment cumulative_distributed remaining_commitment',
       checks: [
         'yes Parts of the payment: 420,000 before what is kept back - 25,000 of other items - 12,000 of tax withheld = 383,000, as the amount says.',
+        'yes Due date after notice date: The money is due 7 days after the date of the notice.',
+      ],
+      notes: [],
+    });
+  });
+
+  it('reads a payment of a reporting system, with our position set out under it', async () => {
+    expect(await told(NOTICES.printedDistribution())).toEqual({
+      kind: 'distribution in EUR: Distribution Notice No. 6',
+      names: [
+        'fund = Example Alder Capital Fund V SCSp, p1 "Example Alder Capital Fund V SCSp"',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "To: Sample Beach Co-Invest I, L.P."',
+        'company ?= Example Fern Clinics, p1 "sale of Example Fern Clinics". A sentence names it, and no label says what it is.',
+      ],
+      figures: [
+        'notice_date ?= 2026-09-11 DATE, p1 "Luxembourg, 11 September 2026". It stands at the head of the paper without a label.',
+        'due_date = 2026-09-18 DATE, p1 "We are pleased to inform you that the Fund will distribute EUR 62.4 million to its investors on 18 September 2026"',
+        'amount = 1996800 (1996800), p1 "Net distribution 62,400,000 1,996,800"',
+        'return_of_capital: none. The paper gives the amount of capital returned in parts and no total: Return of capital (recallable) 640,000 and Return of capital (non-recallable) 480,000, together 1,120,000.',
+        'realized_gain = 768000 (768000), p1 "Capital gains 24,000,000 768,000"',
+        'income = 124800 (124800), p1 "Dividend income 3,900,000 124,800"',
+        'withheld = 16000 (16000), p1 "Withholding tax (500,000) (16,000)"',
+        'total_commitment = 24000000 (24000000), p1 "Commitment EUR 24,000,000"',
+        'cumulative_distributed = 7940800 (7940800), p1 "Distributions to date (including this distribution) EUR 7,940,800"',
+        'remaining_commitment = 5440000 (5440000), p1 "Open commitment after this distribution EUR 5,440,000"',
+        'recallable = 640000 (640000), p1 "Return of capital (recallable) 20,000,000 640,000"',
+      ],
+      missing: 'other carried_interest',
+      checks: [
+        'yes Parts of the payment: 640,000 of capital returned + 480,000 of capital returned + 768,000 of gain + 124,800 of income - 16,000 of tax withheld = 1,996,800, as the amount says.',
+        'yes Commitment less contributions: 24,000,000 committed - 19,200,000 paid in + 640,000 that may be called again = 5,440,000, as the unfunded commitment says.',
+        'yes Due date after notice date: The money is due 7 days after the date of the notice.',
+      ],
+      notes: ['The paper is in EUR: its amounts are in that currency and not converted.'],
+    });
+  });
+
+  it('answers the total of two classes, and none of them for sure without one', async () => {
+    const slip = (heads: readonly string[], rows: readonly (readonly string[])[]): PaperPage[] => [
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Distribution Notice');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.', { leading: 24 });
+        p.stops([left(72), right(320), right(420), right(520)]);
+        p.row(...heads);
+        for (const row of rows) p.row(...row);
+      }),
+    ];
+    const rows = [
+      ['Return of capital', '200,000', '100,000', '300,000'],
+      ['Realized gain', '20,000', '10,000', '30,000'],
+      ['Total distribution', '220,000', '110,000', '330,000'],
+    ];
+    const total = await told(slip(['Amounts in USD', 'Class A', 'Class B', 'Total'], rows));
+    expect(total.figures).toEqual([
+      'amount = 330000 USD, p1 "Total distribution 220,000 110,000 330,000"',
+      'return_of_capital = 300000 USD, p1 "Return of capital 200,000 100,000 300,000"',
+      'realized_gain = 30000 USD, p1 "Realized gain 20,000 10,000 30,000"',
+    ]);
+    const open = await told(
+      slip(
+        ['Amounts in USD', 'Class A', 'Class B'],
+        rows.map((row) => row.slice(0, 3)),
+      ),
+    );
+    const TWO = 'Two columns have an amount of their own, and nothing says which is ours.';
+    expect(open.figures).toEqual([
+      'amount ?= 220000 USD, p1 "Total distribution 220,000". The paper also has "Total distribution 220,000 110,000".',
+      `return_of_capital ?= 200000 USD, p1 "Return of capital 200,000". ${TWO}`,
+      `realized_gain ?= 20000 USD, p1 "Realized gain 20,000". ${TWO}`,
+    ]);
+  });
+
+  it('takes capital that may be called again for a line of its own where the sum needs it', async () => {
+    const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
+      slipOf(['Distribution Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
+    ];
+    const apart = await told(
+      slip([
+        ['Recallable return of capital', '$100,000'],
+        ['Non-recallable return of capital', '$50,000'],
+        ['Realized gain', '$200,000'],
+        ['Total distribution', '$350,000'],
+      ]),
+    );
+    expect(apart.figures).toEqual([
+      'amount = 350000 USD, p1 "Total distribution $350,000"',
+      'return_of_capital: none. The paper gives the amount of capital returned in parts and no total: Recallable return of capital 100,000 and Non-recallable return of capital 50,000, together 150,000.',
+      'realized_gain = 200000 USD, p1 "Realized gain $200,000"',
+      'recallable = 100000 USD, p1 "Recallable return of capital $100,000"',
+    ]);
+    expect(apart.checks).toEqual([
+      'yes Parts of the payment: 100,000 of capital returned + 50,000 of capital returned + 200,000 of gain = 350,000, as the amount says.',
+    ]);
+    const alone = await told(
+      slip([
+        ['Recallable return of capital', '$100,000'],
+        ['Realized gain', '$200,000'],
+        ['Total distribution', '$300,000'],
+      ]),
+    );
+    expect(alone.figures).toEqual([
+      'amount = 300000 USD, p1 "Total distribution $300,000"',
+      'return_of_capital = 100000 USD, p1 "Recallable return of capital $100,000"',
+      'realized_gain = 200000 USD, p1 "Realized gain $200,000"',
+      'recallable = 100000 USD, p1 "Recallable return of capital $100,000"',
+    ]);
+    const within = await told(
+      slip([
+        ['Return of capital', '$150,000'],
+        ['Recallable return of capital', '$100,000'],
+        ['Realized gain', '$200,000'],
+        ['Total distribution', '$350,000'],
+      ]),
+    );
+    expect(within.figures).toEqual([
+      'amount = 350000 USD, p1 "Total distribution $350,000"',
+      'return_of_capital = 150000 USD, p1 "Return of capital $150,000"',
+      'realized_gain = 200000 USD, p1 "Realized gain $200,000"',
+      'recallable = 100000 USD, p1 "Recallable return of capital $100,000"',
+    ]);
+  });
+
+  it('takes the share of a payment for ours, and the payment above it for the whole fund\u2019s', async () => {
+    const { figures } = await told([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Distribution Notice');
+        p.row('Total distribution', '$10,000,000');
+        p.row('Investor share', '$250,000');
+      }),
+    ]);
+    expect(figures.filter((figure) => figure.startsWith('amount'))).toEqual([
+      'amount = 250000 USD, p1 "Investor share $250,000"',
+    ]);
+  });
+
+  it('reads two tables of which the first ends in a column of yes and no', async () => {
+    expect(await told(NOTICES.answeredDistribution())).toEqual({
+      kind: 'distribution in USD: Notice of Distribution',
+      names: [
+        'fund = Sample Quarry Credit Fund II, L.P., p1 "Sample Quarry Credit Fund II, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Limited Partner Sample Beach Co-Invest I, L.P."',
+      ],
+      figures: [
+        'notice_date = 2026-07-24 DATE, p1 "Notice Date July 24, 2026"',
+        'due_date = 2026-07-31 DATE, p1 "Distribution Date July 31, 2026"',
+        'amount = 1042000.00 USD, p1 "Net distribution $20,840,000.00 $1,042,000.00"',
+        'return_of_capital = 900000.00 USD, p1 "Return of capital $18,000,000.00 $900,000.00"',
+        'realized_gain = 30000.00 USD, p1 "Realized gain 600,000.00 30,000.00"',
+        'income = 120000.00 USD, p1 "Interest income 2,400,000.00 120,000.00"',
+        'withheld = 8000.00 USD, p1 "Less: withholding tax (160,000.00) (8,000.00)"',
+        'total_commitment = 10000000.00 USD, p1 "Commitment $10,000,000.00"',
+        'cumulative_distributed = 5871000.00 USD, p1 "Cumulative distributions $5,871,000.00"',
+        'remaining_commitment = 2150000.00 USD, p1 "Unfunded commitment (including recallable $2,150,000.00"',
+        'recallable = 900000.00 USD, p1 "Return of capital $18,000,000.00 $900,000.00"',
+      ],
+      missing: 'other carried_interest',
+      checks: [
+        'yes Parts of the payment: 900,000.00 of capital returned + 30,000.00 of gain + 120,000.00 of income - 8,000.00 of tax withheld = 1,042,000.00, as the amount says.',
         'yes Due date after notice date: The money is due 7 days after the date of the notice.',
       ],
       notes: [],

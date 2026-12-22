@@ -1,27 +1,21 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
-import { choose } from './answers.js';
+import { choose, sameFigure } from './answers.js';
 import { meets, sumOf } from './balances.js';
 import { readDays } from './days.js';
 import { doubt, draftOf, note } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
-import { answerParts, checkParts, partsIn, sumOfParts } from './notice-parts.js';
+import { answerParts, checkParts, keysBeside, partsIn, sumOfParts } from './notice-parts.js';
 import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
 import { listed, shownFor } from './say.js';
 import type { Sheet } from './sheet.js';
-import {
-  OF_THE_WHOLE,
-  WHOLE,
-  bestRank,
-  isCurrent,
-  of,
-  ranked,
-  sizeOf,
-  statedIn,
-} from './stated.js';
+import { WHOLE, bestRank, isCurrent, of, ranked, statedIn } from './stated.js';
 import type { Half, Stated } from './stated.js';
+import { OF_THE_WHOLE } from './strips.js';
+import { apart, noticeLines } from './notice-whose.js';
+import { sizeOf } from './whose.js';
 
 /*
  * A notice: money asked for, or money on its way. It says one amount that is ours, what it is made
@@ -30,15 +24,24 @@ import type { Half, Stated } from './stated.js';
  * is the whole of its own half and the difference is said beside it.
  */
 
-export function readNotice(sheet: Sheet, payment: boolean): Draft {
+export function readNotice(
+  paper: Sheet,
+  payment: boolean,
+  /** The investor the notice names, whose lines are ours. */
+  investor: string | null = null,
+): Draft {
   const draft = draftOf(payment ? 'distribution' : 'capital_call');
-  const stated = statedIn(sheet, payment);
+  const sheet = { ...paper, facts: noticeLines(paper, investor) };
+  const stated = apart(statedIn(sheet, payment), sheet, payment);
   if (!listsAccounts(stated, draft)) {
     const against = sizeOfHalf(otherHalf(stated, payment));
     const amount = readAmount(stated, against, draft, payment);
     const parts = partsIn(stated, amount, payment);
     answerParts(parts, draft);
-    if (amount !== null) checkParts(parts, amount, draft);
+    if (amount !== null) {
+      checkParts(parts, amount, draft);
+      if (hasRival(amount, stated)) doubt(draft, keysBeside(parts, amount), TWO_AMOUNTS);
+    }
     readStanding(stated, amount, against, draft, payment);
   }
   readDays(
@@ -136,6 +139,21 @@ function readAmount(
   }
   draft.figures.amount = answer.figure;
   return answer.fact;
+}
+
+const TWO_AMOUNTS = 'Two columns have an amount of their own, and nothing says which is ours.';
+/** Another column with another amount, which could be ours as well as this one. */
+function hasRival(amount: Fact, stated: readonly Stated[]): boolean {
+  const owner = stated.find(({ fact }) => fact === amount)?.owner;
+  return stated.some(
+    (one) =>
+      of('amount')(one) &&
+      isCurrent(one) &&
+      one.owner === owner &&
+      one.fact.table === amount.table &&
+      one.fact.column !== amount.column &&
+      !sameFigure(one.fact, amount),
+  );
 }
 
 const keepsBack = (stated: readonly Stated[]): boolean =>

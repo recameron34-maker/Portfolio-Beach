@@ -1,4 +1,5 @@
 import type { IsoDate } from '@pb/calc';
+import { CURRENCY_CODES } from './amounts.js';
 import { datesIn, periodIn, placesOf, withoutDates } from './dates.js';
 import type { DayOrder } from './dates.js';
 import { moneyNote } from './scale.js';
@@ -48,6 +49,8 @@ export interface Label extends Said {
   note: MoneyNote | null;
   /** What the part of a notice is said to be about: "sale of Sample Tide Energy". */
   about: string | null;
+  /** What stands in brackets behind the name and is not known here: "pre-IFRS 16". */
+  aside: string | null;
 }
 
 const SILENT: Said = {
@@ -63,9 +66,15 @@ const SILENT: Said = {
 };
 
 type Side = 'before' | 'after' | 'both';
-const said = new Map<string, { effect: Partial<Said>; side: Side }>();
+/** What a phrase says before a name and behind one: "Fund NAV" is the fund's, "due from the fund" is ours. */
+const front = new Map<string, Partial<Said>>();
+const back = new Map<string, Partial<Said>>();
 const say = (effect: Partial<Said>, words: readonly string[], side: Side = 'both'): void => {
-  for (const phrase of words) said.set(plainWords(phrase).join(' '), { effect, side });
+  for (const phrase of words) {
+    const key = plainWords(phrase).join(' ');
+    if (side !== 'after') front.set(key, effect);
+    if (side !== 'before') back.set(key, effect);
+  }
 };
 
 say({ when: 'opening' }, [
@@ -266,13 +275,16 @@ say({}, [
   'shareholder',
   'to partners',
   'to limited partners',
+  'to lps',
   'to investors',
   'to members',
   'from partners',
   'from limited partners',
+  'from lps',
   'from investors',
   'by partners',
   'by limited partners',
+  'by lps',
   'by investors',
 ]);
 say(
@@ -318,6 +330,9 @@ say({}, [
   'stated',
   'basis',
   'net of fees',
+  'net of withholding tax',
+  'net of withholding',
+  'net of tax',
   'to',
   'from',
   'through',
@@ -325,6 +340,8 @@ say({}, [
   'between',
   'ended',
   'cash and non-cash',
+  'semi-annual',
+  'half-yearly',
   'input positive values',
   'input negative values',
 ]);
@@ -414,8 +431,25 @@ const EVENTS = [
 ];
 for (const the of ['this', 'current', 'the current', 'present'])
   for (const event of EVENTS) {
-    const after = ['after', 'including', 'following', 'post', 'after giving effect to'];
-    const before = ['before', 'prior to', 'excluding', 'pre'];
+    const after = [
+      'after',
+      'including',
+      'inclusive of',
+      'following',
+      'reflecting',
+      'net of',
+      'post',
+      'after giving effect to',
+    ];
+    const before = [
+      'before',
+      'prior to',
+      'excluding',
+      'exclusive of',
+      'not including',
+      'pre',
+      'before giving effect to',
+    ];
     say(
       { call: 'after' },
       after.map((word) => `${word} ${the} ${event}`),
@@ -433,6 +467,10 @@ say({ call: 'after' }, [
   'after drawdown',
   'after distribution',
   'post distribution',
+  'post capital call',
+  'following call',
+  'following capital call',
+  'following distribution',
 ]);
 // "Unfunded before | Unfunded after" over the columns of a notice.
 say({ call: 'after' }, ['after'], 'after');
@@ -445,11 +483,15 @@ say({ call: 'before' }, [
   'before drawdown',
   'before distribution',
   'prior to distribution',
+  'pre capital call',
+  'pre distribution',
+  'prior to call',
+  'prior to capital call',
 ]);
 
 /** Longer labels than this are sentences, and a sentence is not looked up as a name. */
 const MAX_WORDS = 24;
-const LONGEST = Math.max(...[...said.keys()].map((key) => key.split(' ').length));
+const LONGEST = Math.max(...[...front.keys(), ...back.keys()].map((key) => key.split(' ').length));
 
 interface Reach {
   /** How many separate things were said on the way here: fewer is a plainer reading. */
@@ -486,10 +528,10 @@ function nameIn(words: readonly string[], vocabulary: Vocabulary): Named | null 
           reach.set(at, { steps: here.steps + 1, effect: { ...effect, ...here.effect } });
       };
       for (let taken = 1; taken < size && taken <= LONGEST; taken += 1) {
-        const front = said.get(words.slice(from, from + taken).join(' '));
-        if (front !== undefined && front.side !== 'after') pass(from + taken, to, front.effect);
-        const back = said.get(words.slice(to - taken, to).join(' '));
-        if (back !== undefined && back.side !== 'before') pass(from, to - taken, back.effect);
+        const before = front.get(words.slice(from, from + taken).join(' '));
+        if (before !== undefined) pass(from + taken, to, before);
+        const behind = back.get(words.slice(to - taken, to).join(' '));
+        if (behind !== undefined) pass(from, to - taken, behind);
       }
     }
   }
@@ -517,10 +559,11 @@ function saidOnly(words: readonly string[]): Partial<Said> | null {
   if (words.length === 0) return {};
   if (words.length > MAX_WORDS) return null;
   for (let taken = Math.min(words.length, LONGEST); taken > 0; taken -= 1) {
-    const front = said.get(words.slice(0, taken).join(' '));
-    if (front === undefined) continue;
+    const phrase = words.slice(0, taken).join(' ');
+    const effect = back.get(phrase) ?? front.get(phrase);
+    if (effect === undefined) continue;
     const rest = saidOnly(words.slice(taken));
-    if (rest !== null) return { ...rest, ...front.effect };
+    if (rest !== null) return { ...rest, ...effect };
   }
   return null;
 }
@@ -594,17 +637,44 @@ function partIn(text: string, vocabulary: Vocabulary): (Named & { about: string 
   return null;
 }
 
+/**
+ * "EBITDA (pre-IFRS 16)": a known name with something in brackets behind it that the list does not
+ * know. The name holds, and what the brackets say of it is for a person to weigh. Where they name
+ * another figure, or a rate, the whole is something else: "Contributions (management fees)".
+ */
+function asideIn(text: string, vocabulary: Vocabulary): (Named & { aside: string }) | null {
+  const at = text.indexOf('(');
+  const [before, inside] = [text.slice(0, at), text.slice(at + 1).replace(/\)\s*$/, '')];
+  if (at < 1 || /[()%]|\bper\b/i.test(inside)) return null;
+  const words = plainWords(inside);
+  const others = words.some((_word, from) =>
+    words
+      .slice(from)
+      .some((_next, more) => vocabulary.has(words.slice(from, from + more + 1).join(' '))),
+  );
+  const found = nameIn(plainWords(before), vocabulary);
+  if (words.length === 0 || others || found === null || found.name.bare) return null;
+  return { ...found, aside: inside.trim() };
+}
+
+/** "(including recallable distributions of $0)": an amount in a label is no word of its name. */
+const withoutAmounts = (text: string): string =>
+  text.replace(/(\b[A-Z]{3}|[$\u20ac\u00a3]) ?\d[\d.,]*/g, (amount, sign: string) =>
+    sign.length === 1 || CURRENCY_CODES.has(sign) ? ' ' : amount,
+  );
+
 /** A label taken apart: its name, and what its other words say about it. */
 export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
   const note = moneyNote(text);
   const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
-  const undated = withoutDates(plain, placesOf(dates, period));
+  const undated = withoutAmounts(withoutDates(plain, placesOf(dates, period)));
   const words = plainWords(undated);
   const known = nameIn(words, vocabulary);
   const part = known === null ? partIn(undated, vocabulary) : null;
-  const found = known ?? part;
+  const aside = known === null && part === null ? asideIn(undated, vocabulary) : null;
+  const found = known ?? part ?? aside;
   const effect = found?.effect ?? saidOnly(words) ?? {};
   return {
     ...SILENT,
@@ -615,6 +685,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     start: period?.start ?? null,
     note,
     about: part?.about ?? null,
+    aside: aside?.aside ?? null,
   };
 }
 

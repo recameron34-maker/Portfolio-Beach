@@ -1,5 +1,6 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
+import type { Scale } from './amounts.js';
 import { roomFor, unitOf, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import type { FigureKind } from './figures.js';
@@ -65,17 +66,39 @@ export function choose(
   candidates: readonly Candidate[],
   kind: FigureKind = 'money',
 ): Answer | null {
-  const printed = candidates.filter(({ fact }) => fact.value !== null);
-  const [best] = (printed.length > 0 ? printed : candidates).toSorted(
+  // "EBITDA" is meant before "EBITDA (pre-IFRS 16)" wherever a paper has both.
+  const plain = candidates.filter(({ fact }) => fact.value !== null && fact.label.aside === null);
+  const printed = plain.length > 0 ? plain : candidates.filter(({ fact }) => fact.value !== null);
+  const [first, ...others] = (printed.length > 0 ? printed : candidates).toSorted(
     (a, b) => a.rank - b.rank || (a.order ?? 0) - (b.order ?? 0) || a.fact.at - b.fact.at,
   );
-  if (best === undefined) return null;
+  if (first === undefined) return null;
+  // "$187" on a card and "187.4" in the table are one figure, and the table has more of it to show.
+  const best = others
+    .filter(
+      ({ rank, order, fact }) =>
+        rank === first.rank && (order ?? 0) === (first.order ?? 0) && sameFigure(fact, first.fact),
+    )
+    .reduce((one, next) => (tellsMore(next.fact, one.fact) ? next : one), first);
   const other = printed.find(
     ({ fact, rank }) => rank === best.rank && !sameFigure(fact, best.fact),
   );
   const conflict = other === undefined ? null : alsoSays(best.fact, other.fact);
   return { fact: best.fact, figure: figureOf(best, kind, conflict) };
 }
+
+/** Whether a fact prints more of a figure than another, or as much of it with a label on its own line. */
+function tellsMore(a: Fact, b: Fact): boolean {
+  const [fine, other] = [finenessOf(a), finenessOf(b)];
+  if (fine !== other) return fine > other;
+  return a.label.text !== '' && b.label.text === '';
+}
+/** How many decimals a figure has, or would have in billions. */
+const finenessOf = ({ value, scale, kind }: Fact): number =>
+  value === null
+    ? 0
+    : placesOf(value) + (kind === 'plain' ? 9 - ZEROS.indexOf(scale ?? 'ones') * 3 : 0);
+const ZEROS: readonly Scale[] = ['ones', 'thousands', 'millions', 'billions'];
 
 /** "The paper also has "Commitment 30,000,000" on page 3." */
 export function alsoSays(first: Fact, other: Fact): string {
@@ -92,9 +115,11 @@ export function figureOf(
   const value =
     adds === undefined ? fact.value : signed(fact.value, adds.isNegative() && !adds.isZero());
   const money = kind === 'money';
+  const { aside } = fact.label;
   const doubts = [
     conflict,
     doubt ?? null,
+    aside === null ? null : `Its label says more than is known here: "${aside}".`,
     money && fact.scale === null ? SCALE_UNKNOWN : null,
     money && fact.currency === null ? CURRENCY_UNKNOWN : null,
   ].filter((one) => one !== null);

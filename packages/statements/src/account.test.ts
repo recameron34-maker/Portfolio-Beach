@@ -3,7 +3,7 @@ import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
-import { pdfOf } from './test/papers.js';
+import { left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { STATEMENTS } from './test/statements.js';
 import { tell } from './test/telling.js';
@@ -16,6 +16,7 @@ const told = async (pages: readonly PaperPage[], options?: ReadOptions): Promise
 
 const HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
 const NO_FIRST_DAY = 'The paper names the time ended Jun 30, 2026 and not its first day.';
+const AFTER_COSTS = 'The paper gives it after fees and costs.';
 const FEES_IN_PARTS = 'The paper gives fees and expenses on lines of their own and no total.';
 const TWO_ACCOUNTS =
   'The statement lists 2 accounts, Sample Beach Co-Invest I, L.P. and Sample Beach Co-Invest II, L.P., and does not say which is ours.';
@@ -80,7 +81,7 @@ describe('a capital account statement', () => {
         'distributions_in_period = 800000 USD, p1 "Distributions (800,000)"',
         'net_gain_loss: none. The paper gives the gain in parts and no total: Net investment loss -87,500, Net realized gain (loss) 310,000 and Net unrealized gain (loss) 627,500, together 850,000.',
         'ending_capital_balance = 20050000 USD, p1 "Net asset value, end of period $20,050,000"',
-        'investment_income = -87500 USD, p1 "Net investment loss (87,500)"',
+        `investment_income ?= -87500 USD, p1 "Net investment loss (87,500)". ${AFTER_COSTS}`,
         'realized_gain = 310000 USD, p1 "Net realized gain (loss) 310,000"',
         'unrealized_gain = 627500 USD, p1 "Net unrealized gain (loss) 627,500"',
       ],
@@ -314,6 +315,40 @@ describe('a capital account statement', () => {
     });
   });
 
+  it('reads the template with our name and the times over its columns', async () => {
+    expect(await told(STATEMENTS.templateNamedOver())).toEqual({
+      kind: 'capital_account in USD: Partner\u2019s Capital Account Statement (Unaudited) - as of June 30, 2026',
+      names: [
+        'fund = Example Growth Partners III, L.P., p1 "Example Growth Partners III, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Sample Beach Co-Invest I, L.P."',
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "Partner\u2019s Capital Account Statement (Unaudited) - as of June 30, 2026"',
+        'contributions_to_date = 19500000 USD, p1 "Contributions - Cash & Non-Cash 1,750,000 3,000,000 19,500,000"',
+        'distributions_to_date = 4300000 USD, p1 "Distributions - Cash & Non-Cash (input positive values) (800,000) (1,250,000) (4,300,000)"',
+        'beginning_capital_balance = 18250000 USD, p1 "Beginning NAV - Net of Incentive Allocation $18,250,000"',
+        'contributions_in_period = 1750000 USD, p1 "Contributions - Cash & Non-Cash 1,750,000"',
+        'distributions_in_period = 800000 USD, p1 "Distributions - Cash & Non-Cash (input positive values) (800,000)"',
+        'net_gain_loss: none. The paper gives the gain in parts and no total: Total Net Operating Income (Expense) -87,500, Realized Gain / (Loss) 310,000 and Change in Unrealized Gain / (Loss) 627,500, together 850,000.',
+        'ending_capital_balance = 20050000 USD, p1 "Ending NAV - Net of Incentive Allocation $20,050,000"',
+        'period_start = 2026-04-01 DATE, p1 "Apr-26"',
+        `fees_in_period: none. ${FEES_IN_PARTS}`,
+        'management_fees = 80000 USD, p1 "(Management Fees - Gross of Offsets, Waivers & Rebates) (80,000)"',
+        'partnership_expenses = 12500 USD, p1 "(Partnership Expenses - Total) (12,500)"',
+        `investment_income ?= -87500 USD, p1 "Total Net Operating Income (Expense) (87,500)". ${AFTER_COSTS}`,
+        'realized_gain = 310000 USD, p1 "Realized Gain / (Loss) 310,000"',
+        'unrealized_gain = 627500 USD, p1 "Change in Unrealized Gain / (Loss) 627,500"',
+      ],
+      missing:
+        'total_commitment unfunded_commitment investor_share_pct carried_interest recallable_to_date net_irr tvpi dpi rvpi',
+      checks: [
+        'yes Opening to closing balance: 18,250,000 at the start + 1,750,000 contributed - 800,000 distributed + 850,000 of gains, income and costs = 20,050,000, as the paper says.',
+        'yes One closing balance in every column: The 3 columns that end on this day all close on 20,050,000.',
+      ],
+      notes: [],
+    });
+  });
+
   it('reads labels set over two lines', async () => {
     expect(await told(STATEMENTS.longLabels())).toEqual({
       kind: 'capital_account in USD: Individual Partner\u2019s Capital Account',
@@ -448,6 +483,165 @@ describe('a capital account statement', () => {
   });
 });
 
+describe('a statement whose lines name no time', () => {
+  const summary = (
+    rows: readonly (readonly [string, string])[],
+    time = 'As of June 30, 2026',
+  ): PaperPage[] => [
+    slipOf(['Capital Account Statement', time, 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
+  ];
+  const SINCE = 'The paper gives it since inception and not for the period.';
+  const NO_TIME = 'The paper does not say whether it is for the period or since inception.';
+
+  it('takes what the commitment proves to be since inception for no more than that', async () => {
+    const { figures } = await told(
+      summary([
+        ['Commitment', '$5,000,000'],
+        ['Contributed', '$3,000,000'],
+        ['Distributed', '$500,000'],
+        ['Unfunded', '$2,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Commitment $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Contributed $3,000,000"',
+      'distributions_to_date = 500000 USD, p1 "Distributed $500,000"',
+      'unfunded_commitment = 2000000 USD, p1 "Unfunded $2,000,000"',
+      `contributions_in_period: none, p1 "Contributed $3,000,000". ${SINCE}`,
+      `distributions_in_period: none, p1 "Distributed $500,000". ${SINCE}`,
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+
+  it('is not sure of the time of a line when nothing proves it', async () => {
+    const quarter = await told(
+      summary(
+        [
+          ['Commitment', '$5,000,000'],
+          ['Contributions', '$300,000'],
+          ['Unfunded commitment', '$2,000,000'],
+          ['Net asset value', '$3,300,000'],
+        ],
+        'Quarter ended June 30, 2026',
+      ),
+    );
+    expect(quarter.figures.filter((figure) => figure.startsWith('contributions'))).toEqual([
+      `contributions_in_period ?= 300000 USD, p1 "Contributions $300,000". ${NO_TIME}`,
+    ]);
+    const alone = await told(
+      summary([
+        ['Contributions', '$3,000,000'],
+        ['Net gain', '$300,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(alone.figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      `contributions_in_period ?= 3000000 USD, p1 "Contributions $3,000,000". ${NO_TIME}`,
+      `net_gain_loss ?= 300000 USD, p1 "Net gain $300,000". ${NO_TIME}`,
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+
+  it('knows that paid-in capital is since inception by its name', async () => {
+    const { figures } = await told(
+      summary([
+        ['Paid-in capital', '$3,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'contributions_to_date = 3000000 USD, p1 "Paid-in capital $3,000,000"',
+      `contributions_in_period: none, p1 "Paid-in capital $3,000,000". ${SINCE}`,
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+});
+
+describe('an account in parts', () => {
+  const classes = (heads: readonly string[], rows: readonly (readonly string[])[]): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement');
+      p.text('Quarter ended June 30, 2026');
+      p.text('Investor: Sample Beach Co-Invest I, L.P.', { leading: 24 });
+      p.stops([left(72), ...heads.slice(1).map((_head, index) => right(300 + index * 80))]);
+      p.row(...heads);
+      for (const row of rows) p.row(...row);
+    }),
+  ];
+  const ROWS = [
+    ['Beginning balance', '1,000,000', '900,000', '1,900,000'],
+    ['Contributions', '100,000', '-', '100,000'],
+    ['Net gain', '50,000', '20,000', '70,000'],
+    ['Ending balance', '1,150,000', '920,000', '2,070,000'],
+  ];
+  const TOTALS = [
+    'beginning_capital_balance = 1900000 USD, p1 "Beginning balance 1,000,000 900,000 1,900,000"',
+    'contributions_in_period = 100000 USD, p1 "Contributions 100,000 - 100,000"',
+    'net_gain_loss = 70000 USD, p1 "Net gain 50,000 20,000 70,000"',
+    'ending_capital_balance = 2070000 USD, p1 "Ending balance 1,150,000 920,000 2,070,000"',
+  ];
+
+  it('answers the total of two classes, and of a fund with the vehicle beside it', async () => {
+    const two = await told(classes(['Amounts in USD', 'Class A', 'Class B', 'Total'], ROWS));
+    expect(two.figures).toEqual(expect.arrayContaining(TOTALS));
+    expect(two.notes).toEqual([
+      'The paper gives Class A and Class B apart. The figures here are their totals.',
+    ]);
+    const vehicles = await told(classes(['Amounts in USD', 'Main Fund', 'AIV II', 'Total'], ROWS));
+    expect(vehicles.figures).toEqual(expect.arrayContaining(TOTALS));
+    expect(vehicles.names).toContain(
+      'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co-Invest I, L.P."',
+    );
+  });
+
+  it('answers the total of classes that stand in rows', async () => {
+    const { figures } = await told(
+      classes(
+        ['Amounts in USD', 'Commitment', 'Contributed', 'Unfunded', 'NAV'],
+        [
+          ['Class A', '3,000,000', '1,800,000', '1,200,000', '1,980,000'],
+          ['Class B', '2,000,000', '1,200,000', '800,000', '1,320,000'],
+          ['Total', '5,000,000', '3,000,000', '2,000,000', '3,300,000'],
+        ],
+      ),
+    );
+    expect(figures).toEqual(
+      expect.arrayContaining([
+        'total_commitment = 5000000 USD, p1 "Total 5,000,000"',
+        'contributions_to_date = 3000000 USD, p1 "Total 5,000,000 3,000,000"',
+        'unfunded_commitment = 2000000 USD, p1 "Total 5,000,000 3,000,000 2,000,000"',
+        'ending_capital_balance = 3300000 USD, p1 "Total 5,000,000 3,000,000 2,000,000 3,300,000"',
+      ]),
+    );
+  });
+
+  it('is not sure of any when they have no total, or one that they do not make', async () => {
+    const [open, total] = await Promise.all([
+      told(
+        classes(
+          ['Amounts in USD', 'Class A', 'Class B'],
+          ROWS.map((row) => row.slice(0, 3)),
+        ),
+      ),
+      told(
+        classes(
+          ['Amounts in USD', 'Class A', 'Class B', 'Total'],
+          [...ROWS.slice(0, 3), ['Ending balance', '1,150,000', '920,000', '2,170,000']],
+        ),
+      ),
+    ]);
+    for (const { figures } of [open, total])
+      expect(
+        figures.filter((figure) => figure.startsWith('ending_capital_balance ?=')),
+      ).toHaveLength(1);
+  });
+});
+
 describe('a statement that leaves something open', () => {
   it('answers the totals of several accounts, and no account over the period', async () => {
     expect(await told(STATEMENTS.severalAccounts())).toEqual({
@@ -544,7 +738,7 @@ describe('a statement that leaves something open', () => {
         'net_gain_loss: none. The paper gives the gain in parts and no total: Net investment income 35,000 and Net appreciation on investments 165,000, together 200,000.',
         'ending_capital_balance = 4800000 USD, p1 "Partner\u2019s capital, June 30, 2026 $4,800,000"',
         'period_start = 2026-01-01 DATE, p1 "For the period January 1, 2026"',
-        'investment_income = 35000 USD, p1 "Net investment income 35,000"',
+        `investment_income ?= 35000 USD, p1 "Net investment income 35,000". ${AFTER_COSTS}`,
       ],
       missing:
         'total_commitment contributions_to_date distributions_to_date unfunded_commitment investor_share_pct fees_in_period management_fees partnership_expenses realized_gain unrealized_gain carried_interest recallable_to_date net_irr tvpi dpi rvpi',
@@ -576,6 +770,44 @@ describe('a statement that leaves something open', () => {
     });
   });
 
+  it('reads six columns under the investor and a date, with labels over two lines', async () => {
+    expect(await told(STATEMENTS.systemPrinted())).toEqual({
+      kind: 'capital_account in USD: Capital Account Statement',
+      names: [
+        'fund = Sample Harbor Opportunities Fund IV, L.P., p1 "Sample Harbor Opportunities Fund IV, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co-Invest I, L.P."',
+      ],
+      figures: [
+        'period_end = 2026-06-30 DATE, p1 "For the period ended June 30, 2026"',
+        'total_commitment = 25000000 USD, p1 "Total commitment 25,000,000"',
+        'contributions_to_date = 19500000 USD, p1 "Contributions 1,750,000 3,000,000 19,500,000"',
+        'distributions_to_date = 4300000 USD, p1 "Distributions (including recallable distributions (800,000) (1,250,000) (4,300,000)"',
+        'unfunded_commitment = 5500000 USD, p1 "Unfunded commitment 5,500,000"',
+        'beginning_capital_balance = 18250000 USD, p1 "Opening net asset value $ 18,250,000"',
+        'contributions_in_period = 1750000 USD, p1 "Contributions 1,750,000"',
+        'distributions_in_period = 800000 USD, p1 "Distributions (including recallable distributions (800,000)"',
+        'net_gain_loss: none. The paper gives the gain in parts and no total: Net investment income / (loss) -87,500, Net realized gain / (loss) on investments 310,000 and Net change in unrealized gain / (loss) on investments 627,500, together 850,000.',
+        'ending_capital_balance = 20050000 USD, p1 "Closing net asset value $ 20,050,000"',
+        `investment_income ?= -87500 USD, p1 "Net investment income / (loss) (87,500)". ${AFTER_COSTS}`,
+        'realized_gain = 310000 USD, p1 "Net realized gain / (loss) on investments 310,000"',
+        'unrealized_gain = 627500 USD, p1 "Net change in unrealized gain / (loss) on 627,500"',
+        'net_irr = 0.148 PCT, p1 "Your account 14.8%"',
+        'tvpi = 1.25, p1 "Your account 14.8% 1.25x"',
+        'dpi = 0.22, p1 "Your account 14.8% 1.25x 0.22x"',
+        'rvpi = 1.03, p1 "Your account 14.8% 1.25x 0.22x 1.03x"',
+      ],
+      missing:
+        'investor_share_pct period_start fees_in_period management_fees partnership_expenses carried_interest recallable_to_date',
+      checks: [
+        'yes Opening to closing balance: 18,250,000 at the start + 1,750,000 contributed - 800,000 distributed + 850,000 of gains, income and costs = 20,050,000, as the paper says.',
+        'yes One closing balance in every column: The 3 columns that end on this day all close on 20,050,000.',
+        'yes Commitment less contributions: 25,000,000 committed - 19,500,000 paid in = 5,500,000, as the unfunded commitment says.',
+        'yes DPI and RVPI make TVPI: 0.22 + 1.03 = 1.25, as the paper says.',
+      ],
+      notes: [],
+    });
+  });
+
   it('does not take the whole vehicle for our own account', async () => {
     expect(await told(STATEMENTS.wholeVehicle())).toEqual({
       kind: 'capital_account in USD: STATEMENT OF CHANGES IN PARTNERS\u2019 CAPITAL',
@@ -594,5 +826,186 @@ describe('a statement that leaves something open', () => {
       checks: [],
       notes: [WHOLE_ONLY],
     });
+  });
+});
+
+describe('a statement that gives the whole fund and our part of it in one column', () => {
+  const OF_THE_WHOLE = 'It is the whole fund\u2019s, and the paper does not give our part of it.';
+  const slip = (rows: readonly (readonly [string, string])[], day = 'As of'): PaperPage[] => [
+    slipOf(
+      [
+        'Capital Account Statement',
+        'Investor: Sample Beach Co-Invest I, L.P.',
+        `${day} June 30, 2026`,
+      ],
+      rows,
+    ),
+  ];
+  const balanceOf = async (rows: readonly (readonly [string, string])[]): Promise<string[]> =>
+    (await told(slip(rows))).figures.filter((figure) =>
+      figure.startsWith('ending_capital_balance'),
+    );
+
+  it.each<[string, [string, string][], string]>([
+    [
+      'by a share in money under it',
+      [
+        ['Total net asset value', '$132,000,000'],
+        ['Your share', '$3,300,000'],
+      ],
+      'Your share $3,300,000',
+    ],
+    [
+      'by a line that says it is ours',
+      [
+        ['Net asset value', '$132,000,000'],
+        ['Ownership percentage', '2.5%'],
+        ['Investor\u2019s share of net asset value', '$3,300,000'],
+      ],
+      'Investor\u2019s share of net asset value $3,300,000',
+    ],
+    [
+      'by a balance of ours under all partners\u2019',
+      [
+        ['Total partners\u2019 capital', '$132,000,000'],
+        ['Your share', '2.5%'],
+        ['Your capital account', '$3,300,000'],
+      ],
+      'Your capital account $3,300,000',
+    ],
+    [
+      'by our percentage, where nothing else tells',
+      [
+        ['Net asset value of the Fund', '$132,000,000'],
+        ['Your ownership', '2.5%'],
+        ['Net asset value', '$3,300,000'],
+      ],
+      'Net asset value $3,300,000',
+    ],
+    [
+      'by a line in our own name',
+      [
+        ['Net asset value', '$132,000,000'],
+        ['Sample Beach Co-Invest I, L.P.', '$3,300,000'],
+      ],
+      'Sample Beach Co-Invest I, L.P. $3,300,000',
+    ],
+  ])('tells the two apart %s', async (_how, rows, quote) => {
+    expect(await balanceOf(rows)).toEqual([`ending_capital_balance = 3300000 USD, p1 "${quote}"`]);
+  });
+
+  it('is not sure where nothing tells them apart, and quotes both', async () => {
+    expect(
+      await balanceOf([
+        ['Net asset value', '$132,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    ).toEqual([
+      'ending_capital_balance ?= 132000000 USD, p1 "Net asset value $132,000,000". The paper also has "Net asset value $3,300,000".',
+    ]);
+  });
+
+  it('takes our own lines where every line stands there twice', async () => {
+    const { figures } = await told(
+      slip([
+        ['Total commitments', '$200,000,000'],
+        ['Total contributions to date', '$120,000,000'],
+        ['Total net asset value', '$132,000,000'],
+        ['Your commitment', '$5,000,000'],
+        ['Your contributions to date', '$3,000,000'],
+        ['Your net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Your commitment $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Your contributions to date $3,000,000"',
+      'ending_capital_balance = 3300000 USD, p1 "Your net asset value $3,300,000"',
+    ]);
+  });
+
+  it('takes the lines under one of ours for ours too, and is not sure of those under the fund\u2019s', async () => {
+    const { figures } = await told(
+      slip([
+        ['Total commitments', '$200,000,000'],
+        ['Total distributions to date', '$20,000,000'],
+        ['Your commitment', '$5,000,000'],
+        ['Contributions to date', '$3,000,000'],
+        ['Unfunded commitment', '$2,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Your commitment $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Contributions to date $3,000,000"',
+      'distributions_to_date ?= 20000000 USD, p1 "Total distributions to date $20,000,000". The column also has the whole fund\u2019s figures, and nothing says whose this one is.',
+      'unfunded_commitment = 2000000 USD, p1 "Unfunded commitment $2,000,000"',
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+
+  it.each<[string, [string, string], [string, string], [string, string]]>([
+    [
+      'that our balance is a share of',
+      ['Beginning balance', '$120,000,000'],
+      ['Ending balance', '$132,000,000'],
+      ['Your balance', '$3,300,000'],
+    ],
+    [
+      'that says it is the fund\u2019s',
+      ['Fund balance, March 31, 2026', '$120,000,000'],
+      ['Fund balance, June 30, 2026', '$132,000,000'],
+      ['Investor balance, June 30, 2026', '$3,300,000'],
+    ],
+  ])(
+    'does not take the account of the whole fund for ours, one %s',
+    async (_how, from, to, our) => {
+      const { figures, checks } = await told(
+        slip(
+          [
+            from,
+            ['Contributions', '$5,000,000'],
+            ['Distributions', '($1,000,000)'],
+            ['Net gain', '$8,000,000'],
+            to,
+            ['Ownership percentage', '2.5%'],
+            our,
+          ],
+          'For the quarter ended',
+        ),
+      );
+      expect(figures).toEqual([
+        'period_end = 2026-06-30 DATE, p1 "For the quarter ended June 30, 2026"',
+        `beginning_capital_balance: none, p1 "${from.join(' ')}". ${OF_THE_WHOLE}`,
+        `contributions_in_period: none, p1 "Contributions $5,000,000". ${OF_THE_WHOLE}`,
+        `distributions_in_period: none, p1 "Distributions ($1,000,000)". ${OF_THE_WHOLE}`,
+        `net_gain_loss: none, p1 "Net gain $8,000,000". ${OF_THE_WHOLE}`,
+        `ending_capital_balance = 3300000 USD, p1 "${our.join(' ')}"`,
+        'investor_share_pct: none. The paper prints a share, "Ownership percentage 2.5%", beside balances that are taken as our own.',
+        `period_start: none. ${NO_FIRST_DAY}`,
+      ]);
+      expect(checks).toEqual([
+        'yes Our share of the balance: 2.5% of 132,000,000 = 3,300,000, as the paper says.',
+      ]);
+    },
+  );
+
+  it('is not sure of amounts that are many times our commitment', async () => {
+    const { figures } = await told(
+      slip([
+        ['Your commitment', '$5,000,000'],
+        ['Contributions to date', '$120,000,000'],
+        ['Distributions to date', '$20,000,000'],
+        ['Net asset value', '$132,000,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Your commitment $5,000,000"',
+      'contributions_to_date ?= 120000000 USD, p1 "Contributions to date $120,000,000". It is 24.0 times the commitment, so one of the two may not be ours.',
+      'distributions_to_date = 20000000 USD, p1 "Distributions to date $20,000,000"',
+      'ending_capital_balance ?= 132000000 USD, p1 "Net asset value $132,000,000". It is 26.4 times the commitment, so one of the two may not be ours.',
+    ]);
   });
 });

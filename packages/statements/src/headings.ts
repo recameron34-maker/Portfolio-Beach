@@ -15,16 +15,21 @@ import type { Name } from './vocabulary.js';
 export type Scope = 'ours' | 'fund' | 'partners' | 'gp';
 
 export interface Heading {
+  /** All that stands over the column. */
   text: string;
+  /** Of that, the words its name is read from. */
+  named: string;
   when: When | null;
   prior: 'period' | 'year' | null;
   asOf: IsoDate | null;
   start: IsoDate | null;
-  /** "Three months ended June 30,": a day whose year stands on the next line. */
-  open: boolean;
+  /** "June 30," of "Three months ended June 30,": a time whose year stands on the next line, or nowhere. */
+  open: string | null;
   /** A year alone over a column. */
   year: number | null;
   scope: Scope | null;
+  /** The investor it names as the owner of its figures: "Sample Beach Co-Invest I's share". */
+  owner: string | null;
   /** A field's own name, in a table that lists accounts or periods down the page. */
   name: Name | null;
   note: MoneyNote | null;
@@ -40,13 +45,15 @@ export type Fees = 'net' | 'gross';
 
 export const NO_HEADING: Heading = {
   text: '',
+  named: '',
   when: null,
   prior: null,
   asOf: null,
   start: null,
-  open: false,
+  open: null,
   year: null,
   scope: null,
+  owner: null,
   name: null,
   note: null,
   percent: false,
@@ -63,8 +70,14 @@ export interface Place {
 export type Placed = Place & { text: string };
 
 const YEAR = /^(?:19|20)\d{2}$/;
-/** A month and a day at the end of a heading, with no year behind them. */
-const OPEN_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},?$/i;
+/** A day, a month, a quarter or a half at the end of a heading, with no year behind it. */
+const OPEN_DATES: readonly RegExp[] = [
+  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,?$/i,
+  /\b\d{1,2}(?:st|nd|rd|th)?[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?$/i,
+  /\b(?:q[1-4]|[1-4]q|h[12]|fy|(?:first|second|third|fourth|1st|2nd|3rd|4th) quarter),?$/i,
+  /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)$/i,
+  /\b(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?$/i,
+];
 
 /** Words a phrase about whose figures these are is made of. A name ("Sample Partners LP") has others. */
 const WHOSE_WORDS = new Set(
@@ -78,9 +91,50 @@ const WHOSE_WORDS = new Set(
   ).split(' '),
 );
 
+/** "Sample Beach Co-Invest I, L.P.'s Allocation of Total Fund": what is somebody's, by name. */
+const OWNED =
+  /^(\p{Lu}[^'\u2019]{2,90})['\u2019]s? (?:[Pp]ro [Rr]ata )?(?:[Ss]hare|[Aa]llocation|[Pp]ortion|[Ii]nterest|(?:[Cc]apital )?[Aa]ccount)\b/u;
+
+/** The name of the investor a heading says its figures belong to. */
+export function ownerIn(text: string): string | null {
+  const name = OWNED.exec(text)?.[1] ?? null;
+  const words = name?.toLowerCase().match(/[a-z]+/g) ?? [];
+  return words.every((word) => WHOSE_WORDS.has(word)) ? null : name;
+}
+
+/** What an account is held in parts of. */
+const PARTS = new Set(
+  (
+    'class classes series tranche tranches sleeve pool compartment main master feeder parallel ' +
+    'aiv aivs blocker onshore offshore alternative'
+  ).split(' '),
+);
+const BESIDE_PARTS = new Set(
+  'fund vehicle entity partnership investment unit units share shares interest interests'.split(
+    ' ',
+  ),
+);
+/** "A", "B-1", "II", "2021". */
+const PART_MARK = /^(?:[a-z]\d?|\d{1,4}[a-z]?|[ivx]{1,5})$/;
+
+/** "Class A", "AIV II", "Parallel Fund": a part of an account, and nobody's name. */
+export function isPart(text: string): boolean {
+  const words: readonly string[] = text.toLowerCase().match(/[a-z\d]+/g) ?? [];
+  return (
+    words.some((word) => PARTS.has(word)) &&
+    words.every((word) => PARTS.has(word) || BESIDE_PARTS.has(word) || PART_MARK.test(word))
+  );
+}
+
 /** Whose figures a heading says these are, or null when it does not say. */
 export function scopeOf(text: string): Scope | null {
-  const small = text.toLowerCase().replace(/\u2019/g, "'");
+  const owner = ownerIn(text);
+  if (owner !== null) return /\b(?:gp|general partner)\b/i.test(owner) ? 'gp' : 'ours';
+  // "Partnership (gross)" is the partnership's: which of its returns are meant is said apart.
+  const small = text
+    .toLowerCase()
+    .replace(/\u2019/g, "'")
+    .replace(/[ ,(-]{1,3}(?:net|gross)\)?$/, '');
   const words = small.match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.some((word) => !WHOSE_WORDS.has(word))) return null;
   if (/\b(?:you|your|our)\b/.test(small)) return 'ours';
@@ -94,7 +148,8 @@ export function scopeOf(text: string): Scope | null {
   )
     return /\ball partners\b/.test(whose) ? 'fund' : 'partners';
   if (
-    /\b(?:lp|limited partner|investor|partner|member|shareholder|client)(?:'s|s')?(?!\w)/.test(
+    // "Partners' capital" is on the statement of one partner and on the account of all of them.
+    /\b(?:lp|limited partner|investor|partner|member|shareholder|client)(?:'s)?(?![\w'])/.test(
       whose,
     )
   )
@@ -107,7 +162,7 @@ const FEE_WORDS = new Set(
   (
     'net gross return returns performance result results to the limited partner partners lp lps ' +
     'investor investors of fee fees and carry carried interest expense expenses level fund since ' +
-    'inception basis'
+    'partnership vehicle your our account inception basis'
   ).split(' '),
 );
 
@@ -181,7 +236,13 @@ function basisIn(text: string): { rest: string; basis: Basis | null } {
 
 const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
 
+/** "+13.4% YoY", "19.6% margin", "vs. 3.1x at close": words on the figure above them. "100% basis" is none. */
+const REMARK =
+  /^(?:(?:vs\.?|versus|up|down|from|against|of) )?(?:[~+\-\u2212(]{0,2}(?!100%)\d[\d.,]*(?:%|x\b)|\+[$\u20ac\u00a3]?\d[\d.,]*)\)? ?[^\s)]/i;
+export const isRemark = (text: string): boolean => REMARK.test(text);
+
 export function readHeading(text: string, label: LabelReader): Heading {
+  if (isRemark(text)) return { ...NO_HEADING, text };
   const whole = readWords(text, label);
   if (whole.name !== null) return whole;
   const { rest, basis } = basisIn(text);
@@ -199,8 +260,8 @@ const DATED =
 
 function readWords(text: string, label: LabelReader): Heading {
   if (YEAR.test(text.trim())) return { ...NO_HEADING, text, year: Number(text) };
-  const open = OPEN_DATE.test(text);
-  const read = label(open ? text.replace(OPEN_DATE, '') : text);
+  const open = OPEN_DATES.flatMap((date) => date.exec(text)?.[0] ?? [])[0] ?? null;
+  const read = label(open === null ? text : text.slice(0, -open.length));
   // "Partners' capital" names a figure, and the partners in it do not say whose column it is;
   // "Your share" over a column says whose, and names no figure.
   const whose = scopeOf(text);
@@ -214,6 +275,7 @@ function readWords(text: string, label: LabelReader): Heading {
     start: read.start,
     open,
     scope: name === null ? whose : read.scope,
+    owner: whose === 'ours' ? ownerIn(text) : null,
     name,
     note: read.note,
     percent: read.percent || (name === null && /%|\bper ?cent/i.test(text)),
@@ -225,7 +287,10 @@ function readWords(text: string, label: LabelReader): Heading {
 /** The kinds of thing a heading says. Each is laid on the columns apart from the others. */
 const KINDS = {
   time: (heading: Heading): boolean =>
-    heading.when !== null || heading.prior !== null || heading.asOf !== null || heading.open,
+    heading.when !== null ||
+    heading.prior !== null ||
+    heading.asOf !== null ||
+    heading.open !== null,
   year: (heading: Heading): boolean => heading.year !== null,
   scope: (heading: Heading): boolean => heading.scope !== null,
   name: (heading: Heading): boolean => heading.name !== null,
@@ -290,7 +355,7 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
   const joined = readHeading(`${upper.text} ${lower.text}`, label);
   const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
   if (above === undefined || under === undefined || both === undefined) return null;
-  if (under.includes('year')) return first.open ? joined : null;
+  if (under.includes('year')) return first.open === null ? null : joined;
   if (above.length === 0 && under.length === 0) return joined;
   // One of the two says nothing alone: "Remaining" over "commitment", "As of" over a date.
   if (above.length === 0 || under.length === 0) {
@@ -298,10 +363,10 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
     return richer && !lost(first, lower.heading, joined) ? joined : null;
   }
   const same = above.some((kind) => under.includes(kind));
-  return same && both.length > 0 ? joined : null;
+  return same && both.length > 0 && !lost(first, lower.heading, joined) ? joined : null;
 }
 
-/** Whether joining a heading to words that mean nothing took away what it said. */
+/** Whether joining two headings took away what one of them said. */
 function lost(first: Heading, second: Heading, joined: Heading): boolean {
   return [first, second].some(
     (heading) =>
@@ -331,14 +396,19 @@ export function headingsOver(
     const year = of('year');
     const over = of('time');
     const time =
-      year !== null && over?.open === true ? readHeading(`${over.text} ${year.text}`, label) : over;
+      year !== null && over !== null && over.open !== null
+        ? readHeading(`${over.text} ${year.text}`, label)
+        : over;
     heading.when = time?.when ?? null;
     heading.prior = time?.prior ?? null;
     heading.asOf = time?.asOf ?? null;
     heading.start = time?.start ?? null;
+    heading.open = time?.open ?? null;
     heading.year = time?.asOf === null || time === null ? (year?.year ?? null) : null;
     heading.scope = of('scope')?.scope ?? null;
+    heading.owner = of('scope')?.owner ?? null;
     heading.name = of('name')?.name ?? null;
+    heading.named = of('name')?.text ?? '';
     heading.note = of('note')?.note ?? null;
     heading.percent = of('percent') !== null;
     heading.total = of('total') !== null;
@@ -367,7 +437,11 @@ function layOn(blocks: readonly Block[], { columns, all, fields, kind }: Over): 
   if (blocks.length === 0) return columns.map(() => null);
   const pitch = pitchOf(columns);
   const over = columns.map((column) => directlyOver(blocks, column, pitch));
-  if (OWN_COLUMN.has(kind) || over.every((block) => block !== null)) return over;
+  // "2026" over "Q1" and "Q2" is the year of both.
+  const shared =
+    kind === 'year' &&
+    all.some(({ top, heading }) => heading.open !== null && blocks.some((one) => one.bottom < top));
+  if ((OWN_COLUMN.has(kind) && !shared) || over.every((block) => block !== null)) return over;
   // A heading higher up that stands over others of its kind is a title of theirs, not one more,
   // and what is said in a field's name ("Contributions to date") or under it is said of that field.
   const rows = blocks.filter(

@@ -5,6 +5,7 @@ import type { Fact, Unnamed } from './facts.js';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
+import { withoutParts } from './parts.js';
 import { periodOf } from './period.js';
 import type { PaperPeriod } from './period.js';
 import { withoutStrays } from './strays.js';
@@ -22,6 +23,8 @@ export interface Sheet {
   dated: DatedLabel[];
   period: PaperPeriod;
   facts: Fact[];
+  /** What stands beside its own total and is left out: "Class A" and "Class B". */
+  parts: string[];
 }
 
 export interface SheetOptions {
@@ -42,6 +45,9 @@ export function sheetOf(paper: Paper, vocabulary: Vocabulary, options: SheetOpti
   const tables =
     timeless === true ? found : withoutStrays(found, (heading) => isOfNow(heading, clock));
   const all = factsOf({ paper, lines, tables, manner, clock, unnamed });
-  const facts = timeless === true ? all.map((fact) => ({ ...fact, prior: null })) : all;
-  return { paper, manner, label, lines, tables, dated: datedLabels(lines, manner), period, facts };
+  const { facts, parts } = withoutParts(
+    timeless === true ? all.map((fact) => ({ ...fact, prior: null })) : all,
+  );
+  const dated = datedLabels(lines, manner);
+  return { paper, manner, label, lines, tables, dated, period, facts, parts };
 }

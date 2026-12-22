@@ -1,8 +1,8 @@
 import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
-import { dayBefore } from './dates.js';
-import { feesOf, scopeOf } from './headings.js';
+import { dayBefore, periodIn } from './dates.js';
+import { feesOf, isPart, kindsOf, scopeOf } from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
@@ -115,12 +115,14 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
     );
     const listed = table.rows.filter((row) => isDay(row.label));
     const periods = listed.length > 0 && listed.every((row) => isMonthEnd(row.label.asOf));
+    const timed = table.headings.filter((heading) => kindsOf(heading).includes('time')).length > 1;
     return table.rows.flatMap((row, place) =>
       row.figures.flatMap((figure): Fact[] => {
         const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
-        if (named === null) return [];
+        if (named === null || (timed && isSilent(figure.heading))) return [];
         const { name, under, part, account, across: beside } = named;
-        const { amount, heading, column } = figure;
+        const { amount, column } = figure;
+        const heading = withYear(figure.heading, clock);
         const day = isDay(row.label);
         const single = part || (day ? !periods : isPayment(row.label, name.concept, clock));
         const time = timeOf(row, heading, name.concept, clock, { listed: day && periods, single });
@@ -157,6 +159,10 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
     );
   });
 }
+
+/** No word over a column where others have their times: its figures are of no time that can be told. */
+const isSilent = (heading: Heading): boolean =>
+  heading.text === '' && kindsOf(heading).length === 0;
 
 // What a figure is named.
 
@@ -196,6 +202,7 @@ function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
       isDay(label) ||
       words === '' ||
       saysOnly(words) ||
+      isPart(words) ||
       scopeOf(words) !== null ||
       feesOf(words) !== null;
     const account = plain ? section.account : (row.who ?? words);
@@ -283,6 +290,10 @@ function spanOf(said: Timed): Pick<Fact, 'span' | 'months'> {
   return { span: months === null && asOf < addYears(start, 1) ? 'period' : 'to_date', months };
 }
 
+/** Whether a figure's own label or its column names its time, and not only a title over all of them. */
+export const saysTime = ({ label, heading }: Fact): boolean =>
+  [label, heading].some((said) => spanOf(said).span !== null);
+
 /** Whether a day or a year is the paper's own or an earlier one. */
 function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
   if (said.prior !== null) return said.prior;
@@ -298,9 +309,20 @@ function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
   return year === own ? null : year < own ? 'year' : 'later';
 }
 
+/** "June 30" or "Q1" over a column, and no year anywhere: the last one that is not after the paper's own time. */
+function withYear(heading: Heading, { end }: Clock): Heading {
+  if (heading.open === null || heading.asOf !== null || end === null) return heading;
+  const { year } = parseIso(end);
+  for (const one of [year, year - 1]) {
+    const time = periodIn(`${heading.open} ${String(one)}`, null);
+    if (time !== null && time.end <= end) return { ...heading, asOf: time.end, start: time.start };
+  }
+  return heading;
+}
+
 /** Whether a column holds what is or was, at the paper's own time: no plan, no change and no earlier year. */
-export const isOfNow = (heading: Heading, { end }: Clock): boolean =>
-  heading.basis === null && priorOf(heading, end) === null;
+export const isOfNow = (heading: Heading, clock: Clock): boolean =>
+  heading.basis === null && priorOf(withYear(heading, clock), clock.end) === null;
 
 function timeOf(
   row: Row,

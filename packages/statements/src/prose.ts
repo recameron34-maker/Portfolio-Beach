@@ -76,6 +76,8 @@ function endsHere(line: ReadLine, next: ReadLine, edge: number): boolean {
 interface Clause {
   /** From the end of the sentence or the figure before it, in small letters. */
   before: string;
+  /** Of "5% of your commitment, or", all but what stands before it: whose it is, and not what. */
+  share: string;
   /** Where those words start. */
   start: number;
   after: string;
@@ -100,10 +102,29 @@ function clauseAt(text: string, from: number, end: number, last: number): Clause
   const start = stop === undefined ? edge : edge + stop.index + 2;
   return {
     before: text.slice(start, from).toLowerCase().replace(TELLING, ' '),
+    share: '',
     start,
     after: text.slice(end, end + 90),
     goesOn: stop === undefined && last > 0 && edge === last,
   };
+}
+
+/** "6.25% of commitments, or $50,000,000": the figure is that share of them, given in money. */
+const SAME_AS_SHARE =
+  /^(?: of [^,;.()]{1,60})?,? ?\(?(?:or|i\.e\.?,?|that is,?|being|equal to|equivalent to|amounting to|which (?:is|equals|amounts to))\b[^,;.()]{0,30}$/i;
+
+/** The words of a figure behind a percentage: those behind it, or those before it where the two are one. */
+function clauseOf(
+  text: string,
+  { from, end }: { from: number; end: number },
+  edge: number,
+  percent: { from: number; end: number } | null,
+): Clause {
+  if (percent === null) return clauseAt(text, from, end, edge);
+  const share = text.slice(percent.end, from);
+  if (!SAME_AS_SHARE.test(share)) return clauseAt(text, from, end, percent.end);
+  const { after } = clauseAt(text, from, end, edge);
+  return { ...clauseAt(text, percent.from, end, edge), share: share.toLowerCase(), after };
 }
 
 /** What an amount in a sentence is. */
@@ -133,13 +154,13 @@ const PAID =
 
 /** What the words before an amount say it is. */
 function meant(
-  { before, after, goesOn }: Clause,
+  { before, share, after, goesOn }: Clause,
   last: Meaning | null,
   payment: boolean,
 ): Meaning | null {
-  const scope = OURS.test(before)
+  const scope = OURS.test(before + share)
     ? 'ours'
-    : WHOLE.test(before)
+    : WHOLE.test(before + share)
       ? 'fund'
       : goesOn
         ? (last?.scope ?? null)
@@ -215,10 +236,15 @@ export function proseFacts(
     const dates = datesIn(text, manner.order);
     let edge = 0;
     let last: Meaning | null = null;
+    let percent: { from: number; end: number } | null = null;
     for (const { amount, from, end } of amountsIn(text, dates, manner)) {
-      const clause = clauseAt(text, from, end, edge);
+      if (amount.kind !== 'plain') {
+        percent = { from, end };
+        continue;
+      }
+      const clause = clauseOf(text, { from, end }, edge, percent);
+      percent = null;
       edge = end;
-      if (amount.kind !== 'plain') continue;
       const part = last === null ? null : partOf(clause.after, label);
       let read: Meaning | null;
       if (part === null) {

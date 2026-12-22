@@ -200,12 +200,18 @@ describe('a long report', () => {
     const pages = [...own, ...rest].slice(0, 40);
     const paper = paperOfPdf(await pdfOf(...pages));
     expect(paper.pages).toBe(40);
-    const before = performance.now();
     const reading = readPaper(paper);
-    const taken = performance.now() - before;
     expect(reading.kind).toBe('fund_report');
     expect(reading.figures.net_asset_value?.value).toBe('401.0');
-    // About a fifth of a second here; the bound leaves room for a busy machine.
+    // About a fifth of a second here. The processor's own time counts, and of three the shortest:
+    // on a machine that others use at the same time the clock tells how busy they are.
+    const times = [1, 2, 3].map(() => {
+      const before = process.cpuUsage();
+      readPaper(paper);
+      const { user, system } = process.cpuUsage(before);
+      return (user + system) / 1000;
+    });
+    const taken = Math.min(...times);
     expect(taken).toBeLessThan(1000);
   });
 });

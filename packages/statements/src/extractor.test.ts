@@ -202,41 +202,46 @@ describe('the release gate of the extraction prompts', () => {
   it.each([
     [STATEMENT, 'a statement', examples],
     [QUARTER, 'a quarterly report', (): SyntheticDocument[] => []],
-  ] as const)('is met by reading %s, where it was met by replaying', async (id, _, more) => {
-    const schema = schemaOf(id);
-    const own = [...documents.filter(({ truth }) => truth.docType === schema.docType), ...more()];
-    const readings = new Map<string, PaperReading>();
-    for (const { bytes, truth } of own) {
-      const pdf = await readPdf(bytes, { inflate: nodeInflate });
-      readings.set(truth.contentHash, readPaper(paperOfPdf(pdf)));
-    }
-    const extract = labelExtractor((hash) => readings.get(hash) ?? null, id);
-    const { cases } = redactGoldCases(
-      await goldCasesFromSet({ documents: own }, (bytes) =>
-        readPdf(bytes, { inflate: nodeInflate }),
-      ),
-    );
-    const validate = (output: ExtractionOutput, { pageTexts }: Pick<GoldSetCase, 'pageTexts'>) =>
-      validateExtraction(output, {
-        schema,
-        pageTexts,
-        bounds: boundsFrom(definitions),
-        style,
-        ...extractionSettingsFrom(definitions),
+  ] as const)(
+    'is met by reading %s, where it was met by replaying',
+    async (id, _, more) => {
+      const schema = schemaOf(id);
+      const own = [...documents.filter(({ truth }) => truth.docType === schema.docType), ...more()];
+      const readings = new Map<string, PaperReading>();
+      for (const { bytes, truth } of own) {
+        const pdf = await readPdf(bytes, { inflate: nodeInflate });
+        readings.set(truth.contentHash, readPaper(paperOfPdf(pdf)));
+      }
+      const extract = labelExtractor((hash) => readings.get(hash) ?? null, id);
+      const { cases } = redactGoldCases(
+        await goldCasesFromSet({ documents: own }, (bytes) =>
+          readPdf(bytes, { inflate: nodeInflate }),
+        ),
+      );
+      const validate = (output: ExtractionOutput, { pageTexts }: Pick<GoldSetCase, 'pageTexts'>) =>
+        validateExtraction(output, {
+          schema,
+          pageTexts,
+          bounds: boundsFrom(definitions),
+          style,
+          ...extractionSettingsFrom(definitions),
+        });
+      const extraction = runExtractionEval(cases, extract, (output, pageTexts) =>
+        validate(output, { pageTexts }),
+      );
+      expect(extraction.cases).toBeGreaterThan(20);
+      expect(extraction.mismatches).toEqual([]);
+      expect(extraction).toMatchObject({
+        errors: 0,
+        numericAccuracy: 1,
+        unitErrors: 0,
+        missingCitations: 0,
+        hallucinations: 0,
+        injectionCasesChanged: 0,
       });
-    const extraction = runExtractionEval(cases, extract, (output, pageTexts) =>
-      validate(output, { pageTexts }),
-    );
-    expect(extraction.cases).toBeGreaterThan(20);
-    expect(extraction.mismatches).toEqual([]);
-    expect(extraction).toMatchObject({
-      errors: 0,
-      numericAccuracy: 1,
-      unitErrors: 0,
-      missingCitations: 0,
-      hallucinations: 0,
-      injectionCasesChanged: 0,
-    });
-    expect(checkThresholds({ extraction })).toEqual([]);
-  });
+      expect(checkThresholds({ extraction })).toEqual([]);
+      // Every made-up document is read twice: more than the usual five seconds on a busy machine.
+    },
+    60_000,
+  );
 });

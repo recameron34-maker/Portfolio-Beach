@@ -1,4 +1,5 @@
 import type { PaperKind } from './figures.js';
+import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
 import type { Title } from './kind.js';
 import { paragraphsOf } from './prose.js';
@@ -212,7 +213,9 @@ const named = (name: string, { page, quote }: Found, why: string | null): ReadFi
 const SHORTENED = /\b(?:l\.?p|l\.?l\.?[cp]|inc|ltd|co|corp|cos|s\.a|n\.v|b\.v|s\.p\.a|plc)\.$/i;
 /** Words behind a name that are none of it: a defined term, a reference, an account number, an address. */
 const TAIL =
-  / ?\((?:the|each|together|collectively|"|\u201c|'|\u2018|investor|account|id|ref)|,? (?:reference|ref\.?|investor (?:id|no|number|ref)|account (?:no|number|#|id)|c\/o|attn|attention)\b| ?[|;]/i;
+  / ?\((?:the|each|together|collectively|"|\u201c|'|\u2018|investor|account|id|ref)|,? (?:reference|ref\.?|investor (?:id|no|number|ref)|account (?:no|number|#|id)|c\/o|attn|attention|including|incl\.?|excluding|net of)\b| ?[|;]/i;
+/** "(net of bridge financing)": words in brackets that start small are said about it. */
+const ASIDE = / ?\((?=\p{Ll})/u;
 /** "The Limited Partners", "Our Investors", "All Members": everybody, and so nobody by name. */
 const EVERYBODY =
   /^(?:(?:the|our|all|dear|each|to|of) )*(?:limited partners?|general partners?|investors?|partners?|members?|shareholders?|unitholders?|clients?|(?:whom|who) .*|valued .*|sir.*|madam.*|colleagues?|friends?)\b[^,]{0,3}$/i;
@@ -223,18 +226,22 @@ const FIELD_WORDS = new Set(
     'due issue issued payment settlement effective closing commitment amount status reference ' +
     'account code tax fund investor partner company name legal entity general limited vintage ' +
     'year quarter term purpose description address contact details information summary overview ' +
-    'percent ownership interest inception final initial strategy sector industry location'
+    'percent ownership interest inception final initial strategy sector industry location ' +
+    'country region geography currency domicile stage security instrument cost value fair invested'
   ).split(' '),
 );
+/** "For Capital Calls to Finance Purchases": what money is for, in capitals or not. */
+const PURPOSE = /^(?:for|to|by|from|with|used|per|see|pursuant|due|under) /i;
 const ADDRESS =
   /\b(?:street|avenue|road|boulevard|suite|floor|p\.?o\.? box|plaza|tel|phone|fax|email|www)\b|@|\b[A-Z]{2} \d{5}\b/i;
 
 function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
-  const cut = TAIL.exec(text);
-  const name = cutEnd(cut === null ? text : text.slice(0, cut.index), BREAKS);
+  const cuts = [TAIL.exec(text)?.index, ASIDE.exec(text)?.index, text.length];
+  const name = cutEnd(text.slice(0, Math.min(...cuts.filter((at) => at !== undefined))), BREAKS);
   if (name.length < 2 || name.length > 100 || name.split(' ').length > 14) return null;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(name) || !/\p{Lu}/u.test(name)) return null;
   if (EVERYBODY.test(name) || ADDRESS.test(name)) return null;
+  if (PURPOSE.test(name) && !FORMS.has(wordsOf(name).at(-1) ?? '')) return null;
   if (plainWords(name).every((word) => FIELD_WORDS.has(word))) return null;
   const said = label(name);
   // A date, a period, a unit and the name of a figure are no names of anybody.
@@ -254,6 +261,81 @@ function cutStart(text: string, marks: string): string {
   let from = 0;
   while (from < text.length && marks.includes(text[from] ?? '')) from += 1;
   return text.slice(from);
+}
+
+/** Words a name may end on, and so the only ones of a line that is no more than its end. */
+export const FORMS: ReadonlySet<string> = new Set(
+  'lp llp llc ltd limited inc corp plc gmbh sa sarl scsp sca scs sicav raif bv nv ag kg'.split(' '),
+);
+const LAST_WORDS = new Set([
+  ...FORMS,
+  ...(
+    'trust fund funds partners partnership holdings holding company vehicle feeder parallel ' +
+    'program programme co-invest coinvest series i ii iii iv v vi vii viii ix x xi xii'
+  ).split(' '),
+]);
+/** The words of a name in small letters, without the stops and brackets in them. */
+export const wordsOf = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .split(/[ ,]+/)
+    .map((word) => word.replace(/[.()]/g, ''))
+    .filter((word) => word !== '');
+/** "Sample Beach Co-Invest I", "... L.P.": whether a name may end on this word. */
+export const endsName = (word: string): boolean => LAST_WORDS.has(word) || /^\d{1,4}$/.test(word);
+/** "Sample Beach Private Equity Fund of": more of the name is to come. */
+const OPEN_END = /(?:[&-]| (?:of|and|for|the))$/i;
+
+/** Where the first words of a name stand, on `lines[index]`. */
+interface NameStart {
+  index: number;
+  /** The piece they stand in. */
+  piece: Place;
+  /** Whether other words stand before them in that piece: "Investor: Sample Beach Co-Invest I". */
+  behind?: boolean;
+}
+
+/** Whether words stand under others: set left or centered with them, or under a name behind its label. */
+function isUnder({ left, right }: Place, { piece, behind = false }: NameStart): boolean {
+  if (Math.abs(left - piece.left) <= 3) return true;
+  if (Math.abs(left + right - piece.left - piece.right) <= 12) return true;
+  return behind && left > piece.left && left < piece.right;
+}
+
+/**
+ * A name with the words of the next lines that belong to it: "Sample Beach Fund of" over "Funds
+ * II, L.P.". They stand under it with nothing before them, and either the name asks for them or
+ * they are no more than what a name ends on.
+ */
+function wholeName(
+  text: string,
+  lines: readonly ReadLine[],
+  start: NameStart,
+  sheet: Sheet,
+): { name: string; more: number } | null {
+  const first = lines[start.index];
+  let whole = text.trim();
+  let more = 0;
+  while (more < 2) {
+    const line = lines[start.index + more + 1];
+    const next = line?.pieces[0];
+    if (first === undefined || line === undefined || next === undefined || line.prose) break;
+    if (line.line.page !== first.line.page || line.at !== first.at + more + 1) break;
+    if (next.amount !== null || next.text.includes(':') || !isUnder(next, start)) break;
+    if (line.pieces.length > 1 && ROLES.has(keyOf(next.text))) break;
+    const words = wordsOf(next.text);
+    const asked = OPEN_END.test(whole) && /^[\p{Lu}\d]/u.test(next.text);
+    // "Example Growth Partners III," over "L.P.", and "Example Growth" over "Partners III, L.P."
+    const formed = whole.endsWith(',') && FORMS.has(words[0] ?? '');
+    const ends = !FORMS.has(wordsOf(whole).at(-1) ?? '') && words.every(endsName);
+    if (!asked && !formed && !ends) break;
+    whole = `${whole} ${next.text}`;
+    more += 1;
+  }
+  const name = more === 0 ? null : nameIn(whole, sheet);
+  if (name !== null) return { name, more };
+  const alone = nameIn(text, sheet);
+  return alone === null ? null : { name: alone, more: 0 };
 }
 
 /** Where words stand in a line, found one after another. */
@@ -307,12 +389,13 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
       const inside = (run !== null || colon !== -1) && rest !== '';
       const next = pieces[place + 1];
       const beside = inside ? rest : next?.amount === null ? next.text : null;
-      const name = beside === null ? null : nameIn(beside, sheet);
-      if (name !== null) {
+      const start = { index, piece: inside ? piece : (next ?? piece), behind: inside };
+      const name = beside === null ? null : wholeName(beside, lines, start, sheet)?.name;
+      if (beside !== null && name !== null && name !== undefined) {
         if (run !== null && !ENTITY.test(name)) return [];
         const { end } = placeOf(
           line.line.text,
-          name,
+          nameIn(beside, sheet) ?? beside,
           inside ? piece.from + head.length : (next?.from ?? 0),
         );
         const found = quoteOf(sheet.paper.lines, [], line.at, { from: piece.from, end });
@@ -323,13 +406,15 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
   });
 }
 
-/** "Example Growth Partners III," with its "L.P." on the next line, which labels nothing. */
+/** "Example Growth Partners III," with its "L.P." on the next line, or "III, L.P.": it labels nothing. */
 const endsNameAbove = (above: ReadLine | undefined, { left, right, text }: Piece): boolean =>
-  LEGAL.test(text) &&
-  above?.pieces.some(
-    (piece) => piece.left < right && piece.right > left && piece.text.endsWith(','),
-  ) === true;
+  (NUMBERED_END.test(text) && wordsOf(text).every(endsName)) ||
+  (LEGAL.test(text) &&
+    above?.pieces.some(
+      (piece) => piece.left < right && piece.right > left && piece.text.endsWith(','),
+    ) === true);
 const LEGAL = /^l\.?p\.?$/i;
+const NUMBERED_END = /\b(?:[ivx]{1,5}|\d{1,4}),? l\.?p\.?$/i;
 
 /** A label over its name, as cards and rows of fields have them. */
 function under(
@@ -344,14 +429,14 @@ function under(
   if (above === undefined || line?.line.page !== above.line.page || line.prose) return [];
   const piece = line.pieces.find(({ left, right }) => left < label.right && right > label.left);
   if (piece?.amount !== null) return [];
-  const name = nameIn(piece.text, sheet);
-  if (name === null || !ENTITY.test(name)) return [];
+  const { name, more } = wholeName(piece.text, lines, { index: index + 1, piece }, sheet) ?? {};
+  if (name === undefined || more === undefined || !ENTITY.test(name)) return [];
   // Several names one under the other are a list, and the label over them is a heading.
-  const further = lines[index + 2]?.pieces.find(
+  const further = lines[index + 2 + more]?.pieces.find(
     ({ left, right }) => left < piece.right && right > piece.left,
   );
   if (line.figures && further?.amount === null) return [];
-  const place = placeOf(line.line.text, name, piece.from);
+  const place = placeOf(line.line.text, nameIn(piece.text, sheet) ?? piece.text, piece.from);
   const words = [{ at: above.at, text: label.text, from: label.from }];
   const quote = quoteOf(sheet.paper.lines, words, line.at, place);
   return [{ role, name, found: { page: line.line.page, quote } }];
@@ -428,7 +513,7 @@ const DEAL =
 function companyOn(
   text: string,
   leads: RegExp,
-  sheet: Sheet,
+  { sheet, nameOf }: { sheet: Sheet; nameOf: (words: string) => string | null },
 ): { name: string; deal: boolean } | null {
   const lead = leads.exec(text)?.[0];
   const { about, name: part } = sheet.label(text);
@@ -439,7 +524,7 @@ function companyOn(
       : about !== null && part !== null && OF_A_COMPANY.has(part.concept)
         ? about.slice(deal?.length ?? 0)
         : null;
-  const name = words === null ? null : nameIn(words, sheet);
+  const name = words === null ? null : nameOf(words);
   if (name === null || !/^[\p{Lu}\d]/u.test(name)) return null;
   if (lead !== undefined || deal !== null) return { name, deal: true };
   // "Return of capital - Cash" and "Income: Dividends" name nobody.
@@ -449,13 +534,16 @@ function companyOn(
 /** The one company a notice calls for or pays out from. */
 function movedBy(lines: readonly ReadLine[], { sheet, kind }: NamesInput): ReadFigure | null {
   const leads = kind === 'distribution' ? ROWS.distribution : ROWS.capital_call;
-  const all = lines.flatMap(({ line, pieces, prose }) =>
+  const all = lines.flatMap(({ line, pieces, prose }, index) =>
     prose
       ? []
-      : pieces.flatMap(({ text }) => {
-          const found = companyOn(text, leads, sheet);
+      : pieces.flatMap((piece) => {
+          const start = { index, piece, behind: true };
+          const nameOf = (words: string): string | null =>
+            wholeName(words, lines, start, sheet)?.name ?? null;
+          const found = companyOn(piece.text, leads, { sheet, nameOf });
           if (found === null) return [];
-          return [{ ...found, found: { page: line.page, quote: shortened(text) } }];
+          return [{ ...found, found: { page: line.page, quote: shortened(piece.text) } }];
         }),
   );
   const deals = all.filter(({ deal }) => deal);
@@ -507,6 +595,17 @@ function nameAfter(text: string): string | null {
 
 const JOINING = new Set(['of', 'and', '&', 'de', 'la', 'le', 'for', 'the']);
 
+/** What a name stands behind and is no part of it: the agreement it is in, the office held for it. */
+const LEADING =
+  /^(?:.*\b(?:agreement|section|article|clause|notice|behalf|statement|report|terms|interests?)|(?:(?:the|a|each|sole|managing) )*(?:limited partnership|(?:general|limited) partners?|(?:investment |managing )?(?:manager|member|adviser|advisor)|administrator))$/i;
+
+/** "the Agreement of Limited Partnership of Example Birch Growth Fund II, L.P." without the agreement. */
+function pastOffice(name: string): string {
+  const parts = name.split(/ (?=(?:of|for|in|to) )/);
+  const last = parts.findLastIndex((part) => LEADING.test(part.replace(/^(?:of|for|in|to) /, '')));
+  return cutStart(parts.slice(last + 1).join(' '), ' ').replace(/^(?:of|for|in|to) (?:the )?/, '');
+}
+
 /** The capitalized words that end a text: "... of Example Growth Partners III, L.P." */
 function nameBefore(text: string): string | null {
   const words = text.trim().split(' ');
@@ -518,7 +617,7 @@ function nameBefore(text: string): string | null {
     from -= 1;
   }
   while (from < words.length && JOINING.has((words[from] ?? '').toLowerCase())) from += 1;
-  const name = cutEnd(words.slice(from).join(' '), ' ,;:');
+  const name = pastOffice(cutEnd(words.slice(from).join(' '), ' ,;:'));
   return name.length > 3 && /[a-z]/i.test(name) ? name : null;
 }
 
@@ -565,7 +664,7 @@ function accountOf(strips: readonly Strip[]): ReadFigure | null {
   const named = strips.flatMap(({ owner, account, facts, total }) => {
     const [first] = facts;
     if (first === undefined || total || (owner !== 'ours' && owner !== 'unknown')) return [];
-    const over = nameOver(first);
+    const over = first.heading.owner ?? nameOver(first);
     const name = owner === 'ours' ? (over ?? account) : account;
     if (name === null) return [];
     return [{ name, page: first.found.page, owner }];
@@ -592,6 +691,28 @@ const FIRM = /\b(?:management|advis[oe]rs?|gp)\b/i;
 const SERVICE = /\b(?:services|administrat\w*|trust company|bank|solutions)\b/i;
 const HEAD_LINES = 10;
 
+/** The names that stand by themselves on some lines, each with the end of it on the line below. */
+function namesAlone(
+  lines: readonly ReadLine[],
+  title: Title | null,
+  sheet: Sheet,
+): { name: string; at: number; found: Found }[] {
+  let covered = -1;
+  return lines.flatMap(({ line, pieces, at }, index) => {
+    if (at === title?.at || pieces.length > 2 || index <= covered) return [];
+    return pieces.flatMap((piece) => {
+      const { text } = piece;
+      const whole = text.includes(':') ? null : wholeName(text, lines, { index, piece }, sheet);
+      if (whole === null) return [];
+      covered = Math.max(covered, index + whole.more);
+      // A text that ends on a mark is a sentence or a part of an address, unless a name goes on.
+      if (whole.more === 0 && /[.,:;]$/.test(text.replace(SHORTENED, ''))) return [];
+      const quote = shortened(whole.more === 0 ? whole.name : text);
+      return [{ name: whole.name, at, found: { page: line.page, quote } }];
+    });
+  });
+}
+
 function atTheHead(
   all: readonly ReadLine[],
   title: Title | null,
@@ -602,18 +723,8 @@ function atTheHead(
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
   const stop = lines.findIndex(({ prose, figures }) => prose || figures);
   const taken = new Set([...known.values()].map(({ value }) => value));
-  const heads = (stop === -1 ? lines : lines.slice(0, stop)).flatMap(({ line, pieces, at }) =>
-    at === title?.at || pieces.length > 2
-      ? []
-      : pieces.flatMap(({ text }) => {
-          const name =
-            text.includes(':') || /[.,:;]$/.test(text.replace(SHORTENED, ''))
-              ? null
-              : nameIn(text, sheet);
-          return name === null || taken.has(name) || SERVICE.test(name)
-            ? []
-            : [{ name, at, found: { page: line.page, quote: shortened(name) } }];
-        }),
+  const heads = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
+    ({ name }) => !taken.has(name) && !SERVICE.test(name),
   );
   const firms = heads.filter(({ name }) => FIRM.test(name) && !/\bfund\b/i.test(name));
   const others = heads.filter((head) => !firms.includes(head));

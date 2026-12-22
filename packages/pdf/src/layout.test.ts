@@ -41,13 +41,14 @@ describe('buildLines', () => {
     expect(lines).toEqual([{ y: 700, text: 'hello world' }]);
   });
 
-  it('inserts a space only when the gap exceeds a third of the font size', () => {
+  it('inserts a space only when the gap exceeds a fifth of the font size', () => {
     const touching = buildLines([run(72, 700, 'ab'), run(84, 700, 'cd')]);
     expect(touching[0]?.text).toBe('abcd');
-    const kerned = buildLines([run(72, 700, 'ab'), run(88, 700, 'cd')]);
+    const kerned = buildLines([run(72, 700, 'ab'), run(86.39999, 700, 'cd')]);
     expect(kerned[0]?.text).toBe('abcd');
-    const exact = buildLines([run(72, 700, 'ab'), run(88.00001, 700, 'cd')]);
-    expect(exact[0]?.text).toBe('ab cd');
+    // Most fonts draw a space as wide as a quarter of their size, and some printers only move by it.
+    const quarter = buildLines([run(72, 700, 'ab'), run(87, 700, 'cd')]);
+    expect(quarter[0]?.text).toBe('ab cd');
     const spaced = buildLines([run(72, 700, 'ab'), run(100, 700, 'cd')]);
     expect(spaced[0]?.text).toBe('ab cd');
     const bigger = buildLines([run(72, 700, 'ab'), run(90, 700, 'cd', { size: 60 })]);

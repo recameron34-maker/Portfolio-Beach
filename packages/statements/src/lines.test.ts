@@ -4,12 +4,16 @@ import type { ReadLine } from './lines.js';
 import { paperOfPdf } from './paper.js';
 import { left, page, pdfOf, right } from './test/papers.js';
 import type { Page, PageOptions } from './test/papers.js';
-import { ACCOUNT_WORDS } from './vocabulary.js';
+import { ACCOUNT_WORDS, CALL_WORDS } from './vocabulary.js';
 
-async function lines(draw: (page: Page) => void, options?: PageOptions): Promise<ReadLine[]> {
+async function lines(
+  draw: (page: Page) => void,
+  options?: PageOptions,
+  words = ACCOUNT_WORDS,
+): Promise<ReadLine[]> {
   const paper = paperOfPdf(await pdfOf(page(draw, options)));
   const manner = mannerOf(paper);
-  return readLines(paper, manner, labelReader(ACCOUNT_WORDS, manner.order));
+  return readLines(paper, manner, labelReader(words, manner.order));
 }
 
 /** The pieces of each line: words as they stand, a figure as what it says. */
@@ -127,6 +131,39 @@ describe('readLines', () => {
     expect(read.map((line) => [line.prose, line.figures])).toEqual([
       [true, false],
       [true, false],
+    ]);
+  });
+
+  it('knows the lines a sentence goes on in, whatever they name and however short they are', async () => {
+    const read = await lines(
+      (p) => {
+        p.text(
+          'In accordance with the Partnership Agreement, the General Partner is calling 6.25% of commitments, or',
+        );
+        p.text(
+          '$50,000,000 in total, to fund a new investment, a follow-on investment and the expenses. The table',
+        );
+        p.text('below shows the amount called from all partners and from you.');
+        p.text('Summary of your commitment');
+        p.row('Investment in Sample Juniper Foods Ltd.', '1,125,000');
+        p.text(
+          'To fund a new investment, a follow-on investment and the expenses of the Partnership we ask you for',
+        );
+        p.text('a contribution of $1,125,000');
+        p.row('Total capital call', '1,125,000');
+      },
+      { size: 9 },
+      CALL_WORDS,
+    );
+    expect(read.map((line) => [line.prose, line.figures])).toEqual([
+      [true, false],
+      [true, false],
+      [true, false],
+      [false, false],
+      [false, true],
+      [true, false],
+      [true, false],
+      [false, true],
     ]);
   });
 });

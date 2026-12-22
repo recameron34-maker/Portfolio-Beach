@@ -229,6 +229,115 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('keeps whose account it is under the headings inside a table', async () => {
+    const read = await rows((p) => {
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.row('Beginning balance', '1,000');
+      p.text('Cash flows');
+      p.row('Contributions', '200');
+      p.row('Distributions', '(50)');
+      p.text('Investor: Sample Beach Co-Invest II, L.P.');
+      p.row('Beginning balance', '4,000');
+      p.text('Cash flows');
+      p.row('Contributions', '700');
+      p.text('Total of all investors');
+      p.row('Contributions', '900');
+    });
+    expect(read).toEqual([
+      '{account Sample Beach Co-Invest I, L.P.} balance, opening: 1000',
+      '{account Sample Beach Co-Invest I, L.P.} contributions: 200',
+      '{account Sample Beach Co-Invest I, L.P.} distributions: -50',
+      '{account Sample Beach Co-Invest II, L.P.} balance, opening: 4000',
+      '{account Sample Beach Co-Invest II, L.P.} contributions: 700',
+      '{partners, total} contributions: 900',
+    ]);
+  });
+
+  it('takes no date of the paper for the time of the account beside it', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('Investor:', 'Sample Beach Co-Invest I, L.P.', 'Statement date:', 'August 14, 2026');
+        p.row('Investor no.:', '000417', 'Currency:', 'USD');
+        p.rowAt([left(54), right(540)], ['Contributions', '1,750,000']);
+      },
+      { stops: [left(54), left(130), left(330), left(430)] },
+    );
+    expect(read).toEqual(['{account Sample Beach Co-Invest I, L.P.} contributions: 1750000']);
+  });
+
+  it('takes the words a label goes on with for part of it, known or not', async () => {
+    const read = await rows((p) => {
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.row('Beginning balance', '1,000');
+      p.row('Distributions (including recallable distributions', '(800)');
+      p.text('of $0)');
+      p.row('Net asset value', '102');
+      p.text('per unit');
+      p.row('Contributions', '300');
+      p.text('to escrow');
+      p.row('Ending balance', '1,250');
+    });
+    expect(read).toEqual([
+      '{account Sample Beach Co-Invest I, L.P.} balance, opening: 1000',
+      '{account Sample Beach Co-Invest I, L.P.} distributions: -800',
+      '{account Sample Beach Co-Invest I, L.P.} "Net asset value per unit": 102',
+      '{account Sample Beach Co-Invest I, L.P.} "Contributions to escrow": 300',
+      '{account Sample Beach Co-Invest I, L.P.} balance, closing: 1250',
+    ]);
+  });
+
+  it('takes a column of yes and no for no column of the figures further down', async () => {
+    const read = await rows((p) => {
+      const stops = [left(72), right(340), right(440), right(520)];
+      p.rowAt(stops, ['Component', 'Total fund', 'Your share', 'Recallable']);
+      p.rowAt(stops, ['Management fees', '900,000', '45,000', 'Yes']);
+      p.rowAt(stops, ['Investment income', '120,000', '6,000', 'No']);
+      p.text('Your position after this distribution:');
+      p.rowAt([left(72), right(540)], ['Commitment', '10,000,000']);
+      p.rowAt([left(72), right(540)], ['Unfunded commitment (including recallable', '2,150,000']);
+      p.text('amounts)');
+      p.rowAt([left(72), right(540)], ['Cumulative distributions', '5,871,000']);
+    });
+    expect(read).toEqual([
+      'management_fees: 900000 [fund] | 45000 [ours]',
+      'income: 120000 [fund] | 6000 [ours]',
+      'commitment: 10000000',
+      'unfunded: 2150000',
+      'distributions, to_date: 5871000',
+    ]);
+  });
+
+  it('starts a new table where words stand over figures set elsewhere', async () => {
+    const read = await rows((p) => {
+      const stops = [left(72), right(400), right(508)];
+      p.rowAt(stops, ['EUR', 'Total Fund', 'Your Share']);
+      p.rowAt(stops, ['Capital gains', '24,000,000', '768,000']);
+      p.rowAt(stops, ['Net distribution', '62,400,000', '1,996,800']);
+      p.text('Your position in the Fund');
+      p.rowAt([left(77), right(425)], ['Commitment', 'EUR 24,000,000']);
+      p.rowAt([left(77), right(425)], ['Contributions', 'EUR 19,200,000']);
+    });
+    expect(read.slice(-2)).toEqual([
+      '{ours} commitment: 24000000',
+      '{ours} contributions: 19200000',
+    ]);
+    // Rows that go on in the same columns belong to the same table, whatever stands between them.
+    const same = await rows((p) => {
+      const stops = [left(72), right(400), right(508)];
+      p.rowAt(stops, ['', 'Total Fund', 'Your Share']);
+      p.rowAt(stops, ['Capital gains', '24,000,000', '768,000']);
+      p.text('Commitment');
+      p.rowAt(stops, ['Commitment', '$500,000,000', '$24,000,000']);
+      p.text('Later');
+      p.rowAt(stops, ['Contributions', '(9)', '(1)']);
+    });
+    expect(same).toEqual([
+      'realized: 24000000 [fund] | 768000 [ours]',
+      '{commitment} commitment: 500000000 [fund] | 24000000 [ours]',
+      'contributions: -9 [fund] | -1 [ours]',
+    ]);
+  });
+
   it('starts a new table where new headings stand', async () => {
     const read = await rows(
       (p) => {
@@ -264,6 +373,80 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('reads on past comments that stand beside its rows', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('', 'Jun-25', 'Jun-26', 'Commentary');
+        p.rowAt([left(40), right(200), right(260)], ['Contributions', '97', '125'], { leading: 7 });
+        p.text('The fund called capital twice in the year for its new companies.', {
+          x: 300,
+          leading: 8,
+        });
+        p.row('Distributions', '60', '40', 'Nothing was paid out in the first quarter');
+        p.row('Ending balance', '137', '185');
+      },
+      { stops: [left(40), right(200), right(260), left(300)], size: 8 },
+    );
+    expect(read).toEqual([
+      'contributions: 97 [2025-06-30] | 125 [2026-06-30]',
+      'distributions: 60 [2025-06-30] | 40 [2026-06-30]',
+      'balance, closing: 137 [2025-06-30] | 185 [2026-06-30]',
+    ]);
+  });
+
+  it('leaves the numbers of a chart beside the table out of its rows', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([left(40), left(330)], ['Account summary', 'Balance by quarter']);
+        p.row('', 'Q2 2025', 'Q2 2026');
+        for (const [bar, x] of [
+          ['185', 500],
+          ['170', 460],
+          ['150', 380],
+          ['0', 330],
+        ] as const) {
+          const [name, before, now] = {
+            185: ['Beginning balance', '100', '160'],
+            170: ['Contributions', '97', '125'],
+            150: ['Distributions', '60', '40'],
+            0: ['Ending balance', '137', '185'],
+          }[bar];
+          p.row(name ?? '', before ?? '', now ?? '');
+          p.skip(-7);
+          p.text(bar, { x, leading: 7 });
+        }
+        p.skip(-7);
+        p.rowAt([left(40), right(200), right(260), left(420)], ['Net gain', '0', '-60', '165']);
+      },
+      { stops: [left(40), right(200), right(260)], size: 8 },
+    );
+    expect(read).toEqual([
+      'balance, opening: 100 [2025-06-30] | 160 [2026-06-30]',
+      'contributions: 97 [2025-06-30] | 125 [2026-06-30]',
+      'distributions: 60 [2025-06-30] | 40 [2026-06-30]',
+      'balance, closing: 137 [2025-06-30] | 185 [2026-06-30]',
+      'gain: 0 [2025-06-30] | -60 [2026-06-30]',
+    ]);
+  });
+
+  it('takes a remark under a card for no heading of the table below', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([center(130), center(300), center(470)], ['Commitment', 'Balance', 'Net TVPI']);
+        p.rowAt([center(130), center(300), center(470)], ['$25.0', '$20.9', '1.6x']);
+        p.rowAt(
+          [center(130), center(300), center(470)],
+          ['74% called', '+13.4% YoY', 'vs. 1.5x at year end'],
+        );
+        p.row('Account summary');
+        p.row('', 'Quarter', 'Year');
+        p.row('Contributions', '2.0', '3.0');
+      },
+      { stops: [left(72), right(320), right(490)] },
+    );
+    expect(read.slice(1)).toEqual(['contributions: 2.0 [quarter] | 3.0 [year]']);
+  });
+
   it('lays our account and the whole fund over their periods', async () => {
     const read = await rows(
       (p) => {
@@ -276,6 +459,21 @@ describe('tablesOf', () => {
     expect(read).toEqual([
       'contributions: 20 [quarter, ours] | 30 [year, ours] | 184 [to_date, ours] | 200 [quarter, fund] | 300 [year, fund] | 1840 [to_date, fund]',
     ]);
+  });
+
+  it('takes no heading from the end of the sentence that leads into it', async () => {
+    const read = await rows(
+      (p) => {
+        p.text(
+          'The table shows the movements of your account since the last statement, and beside it the ones of the',
+        );
+        p.text('total fund');
+        p.row('Beginning balance', '1,000,000');
+        p.row('Contributions', '250,000');
+      },
+      { size: 9 },
+    );
+    expect(read).toEqual(['balance, opening: 1000000', 'contributions: 250000']);
   });
 
   it('takes no heading from a page title or a date beside its own label', async () => {
