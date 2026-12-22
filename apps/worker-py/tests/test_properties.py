@@ -1588,6 +1588,34 @@ def test_only_what_came_back_is_open_when_the_next_statement_says_no_more_was_pa
     assert position == {**alone, "received": None}
 
 
+def test_what_may_still_be_called_is_as_stated_while_the_next_statement_says_more_came_back() -> (
+    None
+):
+    """What may be called again is open then, so our own payments no longer give what is left."""
+    paid = [
+        {"date": "2021-09-30", "kind": "contribution", "amount": "-10000000", "character": None},
+        {"date": "2022-06-30", "kind": "recallable", "amount": "1000000", "character": None},
+        {"date": "2023-08-04", "kind": "contribution", "amount": "-500000", "character": None},
+    ]
+    statements = [
+        said("2023-06-30", 10_000_000, 1_000_000, unfunded="9000000"),
+        said(MARKED_ON, 10_500_000, 4_000_000),
+    ]
+
+    def left(marked: str) -> dict[str, Any]:
+        marks = [{"periodEnd": marked, "state": "Locked", "fairValue": "14000000"}]
+        inp = {"commitment": "20000000", "flows": paid, "marks": marks, "statements": statements}
+        return fund.commitment_account({**inp, "exitDate": None, "asOf": "2023-08-15"})
+
+    # 9.0m as stated less the call since; 20 - 10.5 + 1 while every payment is on record.
+    for marked, basis, unfunded in (
+        ("2023-07-31", "stated", 8_500_000),
+        ("2023-06-30", "dated", 10_500_000),
+    ):
+        account = left(marked)
+        assert (account["payments"], account["unfunded"]) == (basis, unfunded)
+
+
 @settings(max_examples=100, deadline=None)
 @given(
     cents(10_000_000, 40_000_000),

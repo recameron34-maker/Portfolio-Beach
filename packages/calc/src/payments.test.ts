@@ -824,6 +824,29 @@ describe('what was paid in and received, from totals stated without their dates 
     });
     // Without its word, what is on record of it: 20 - 10 + 1.
     expect(account({}, [paid, again, ahead]).unfunded).toBe('11000000');
+
+    // The same where only the next statement says so, beside a value later than the one in force.
+    const told = (periodEnd: string) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows: [paid, again, { ...ahead, date: '2023-07-14' }],
+        marks: [locked('18000000.00', periodEnd)],
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [
+          says('10000000.00', '1000000.00', { unfunded: '9500000.00' }),
+          says('10000000.00', '4000000.00', { asOf: '2023-12-31' }),
+        ],
+      });
+    expect(told('2023-11-30')).toMatchObject({
+      payments: 'stated',
+      paidIn: '10000000',
+      distributed: null,
+      recallable: null,
+      unfunded: '9500000',
+    });
+    // Beside a value of its own day every payment is on record: 20 - 10 + 1, whatever it says.
+    expect(told(STATED)).toMatchObject({ payments: 'dated', unfunded: '11000000' });
   });
 
   it('what came back is unknown when nobody states it, whatever came back since', () => {

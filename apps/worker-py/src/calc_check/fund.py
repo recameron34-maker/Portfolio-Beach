@@ -106,10 +106,10 @@ def distribution_parts(notice_amount: str, funded_amount: str, parts: list[Row] 
 # ---- 13.2 ----
 
 
-def _open_to_call(inp: Row, known: bool) -> Fraction | None:
+def _open_to_call(inp: Row, held: Row | None) -> Fraction | None:
     """What may still be called: off our own account while it is whole, else as somebody says.
 
-    Where nothing is known of the payments a statement may still say what is open.
+    Where nothing is known of the payments (`held` is None) a statement may still say what is open.
     """
     until, statements = date.fromisoformat(inp["asOf"]), inp.get("statements") or []
 
@@ -118,7 +118,7 @@ def _open_to_call(inp: Row, known: bool) -> Fraction | None:
         back = payments.account(inp["flows"], until, after=date.fromisoformat(back_to))
         return called.paid_in, back.again
 
-    if not known:
+    if held is None:
         last = payments.latest([s for s in statements if s["unfunded"] is not None], until)
         if last is None:
             return None
@@ -126,7 +126,8 @@ def _open_to_call(inp: Row, known: bool) -> Fraction | None:
         return Fraction(last["unfunded"]) - called + again
     ours = payments.totals(inp["flows"], statements, inp["asOf"])
     said = ours["statement"]
-    whole = ours["basis"] == "dated" and ours["moreBack"] is None
+    # Short of what came back is short of what may be called again, whoever shows it.
+    whole = ours["basis"] == "dated" and held["received"] is not None
     if not whole and said["unfunded"] is not None:
         # Off the day each total holds our payments up to, a call it counted ahead among them.
         called, again = since(*(ours["addedAfter"] or (ours["heldFrom"], ours["heldFrom"])))
@@ -156,7 +157,7 @@ def commitment_account(inp: Row) -> Row:
         "paidIn": travels(ours["paidIn"]) if known else None,
         "distributed": travels(distributed),
         "recallable": travels(ours["recallable"]) if known else None,
-        "unfunded": travels(_open_to_call(inp, known and ours["missing"] is None)),
+        "unfunded": travels(_open_to_call(inp, ours if known and not ours["missing"] else None)),
         **dict.fromkeys([*_SUM_KEYS.values(), "notSplitToDate"]),
         "nav": travels(nav),
         "navDate": None if reported is None else reported["date"],

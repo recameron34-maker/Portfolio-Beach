@@ -22,7 +22,7 @@ import type {
   RecallablesBasis,
   ReportedChangeReason,
 } from './terms.js';
-import type { ReportedFacts, ValuedMark } from './value.js';
+import type { PositionOnDate, ReportedFacts, ValuedMark } from './value.js';
 import { pooledOnDate, positionOnDate, reportedAsItTravels } from './value.js';
 
 /*
@@ -230,17 +230,22 @@ const isDistributed = (flow: TypedCashFlow): boolean =>
  * what was paid in plus what may be called again. Where some are not, what a statement says may
  * still be called counts, less what was called and plus what may be called again since; without
  * that it is worked out from what is known. A statement that says nothing else still says this
- * where nothing of the payments is known (`isKnown`).
+ * where nothing of the payments is known (`known` is null).
  */
-function openOn(commitment: DecimalInput, record: PaymentRecord, isKnown: boolean): Decimal | null {
-  const { paidIn, recallable, statement, heldOn, addedAfter, moreReceived } =
-    paymentsOnDate(record);
+function openOn(
+  commitment: DecimalInput,
+  record: PaymentRecord,
+  known: PositionOnDate | null,
+): Decimal | null {
+  const { paidIn, recallable, statement, heldOn, addedAfter } = paymentsOnDate(record);
+  const isKnown = known !== null;
   const said = isKnown
     ? statement
     : latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
-  const isWhole = addedAfter === null && moreReceived === null;
+  // While what came back is open the record is short, whichever statement says so.
+  const isWhole = isKnown && addedAfter === null && known.totals.distributions !== null;
   const open = said?.unfunded ?? null;
-  if (isKnown && (isWhole || open === null)) {
+  if (isWhole || (isKnown && open === null)) {
     const since = addedAfter === null ? null : onRecordAfter(record, addedAfter).recallable;
     return unfunded(commitment, paidIn, recallable ?? since ?? ZERO);
   }
@@ -306,7 +311,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
       openOn(
         input.commitment,
         { flows: input.flows, statements, asOf },
-        !nothing && payments !== 'missing',
+        nothing || payments === 'missing' ? null : held,
       ),
     ),
     incomeToDate: sumOf('income'),

@@ -2304,23 +2304,27 @@ function run(seed: number, perKind: number): Case[] {
     /**
      * Totals stated later than the value, and the last word on them by its day: of their own
      * source, of the other one, or of both on one day. The two count alike, a little apart or not
-     * alike at all, and of what moved since some is on record and some is not.
+     * alike at all, and of what moved since some is on record and some is not. Now and then all
+     * that was said by a value of a later day is on record, and only the next statement, which
+     * comes after every day asked about, can tell of more.
      */
     const statedAfterTheValue = (): Omit<PositionOnDateInput, 'asOf'> => {
+      const isHeld = rnd() < 0.4;
       const valued = addDays(quarterEnd, -92);
-      const lastWord = addDays(valued, pick([0, 0, -20, -90]));
+      const lastWord = addDays(valued, pick(isHeld ? [-20, -90] : [0, 0, -20, -90]));
       const own = pick(STATEMENT_SOURCES);
       const other = STATEMENT_SOURCES.find((source) => source !== own) ?? own;
       const side = (kind: 'contribution' | 'distribution') => {
         const flows = [int(-19, 0), int(1, 90)].flatMap((days) =>
           rnd() < 0.6 ? [flowOf(addDays(valued, days), kind, amount(100_000, 3_000_000))] : [],
         );
-        const then = D(amount(2_000_000, 20_000_000));
+        const then = amount(2_000_000, 20_000_000);
         const now = flows
           .filter((f) => f.date > lastWord)
-          .reduce((sum, f) => sum.plus(D(f.amount).abs()), then)
+          .reduce((sum, f) => sum.plus(D(f.amount).abs()), D(then))
           .plus(rnd() < 0.4 ? amount(1_000_000, 5_000_000) : '0');
-        return { flows, then, now };
+        if (isHeld) flows.push(flowOf(addDays(valued, -int(95, 900)), kind, then));
+        return { flows, then: D(then), now };
       };
       const [calls, receipts] = [side('contribution'), side('distribution')];
       const said = (
@@ -2335,11 +2339,11 @@ function run(seed: number, perKind: number): Case[] {
         cost: null,
         distributions: back.toFixed(2),
         recallable: null,
-        unfunded: null,
+        unfunded: isHeld ? amount(1_000_000, 30_000_000) : null,
       });
       const word = (source: StatementSource): StatedTotals => {
         const apart = (total: Decimal): Decimal =>
-          total.times(pick(['1', '1.004', '0.996', '0.7', '1.4']));
+          total.times(pick(['1', '1.004', '0.996', ...(isHeld ? [] : ['0.7', '1.4'])]));
         return said(lastWord, source, apart(calls.then), apart(receipts.then));
       };
       return {
@@ -2347,7 +2351,7 @@ function run(seed: number, perKind: number): Case[] {
         flows: shuffled([...calls.flows, ...receipts.flows]),
         marks: [{ periodEnd: valued, state: 'Locked', fairValue: amount(10_000_000, 40_000_000) }],
         statements: shuffled([
-          said(quarterEnd, own, calls.now, receipts.now),
+          said(addDays(quarterEnd, isHeld ? 91 : 0), own, calls.now, receipts.now),
           ...pick([[own], [other], [own, other]]).map(word),
           ...(rnd() < 0.5 ? [said(addDays(valued, -184), own, calls.then.div(2), D('0'))] : []),
         ]),
@@ -2357,8 +2361,8 @@ function run(seed: number, perKind: number): Case[] {
     const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
     for (const name of names) {
       const drawn = rnd();
-      if (drawn < 0.65) {
-        positions[name] = drawn < 0.45 ? statedEachQuarter() : statedAfterTheValue();
+      if (drawn < 0.72) {
+        positions[name] = drawn < 0.42 ? statedEachQuarter() : statedAfterTheValue();
         continue;
       }
       const position = positionAround(quarterEnd);
