@@ -15,6 +15,7 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import {
   MISSING,
   formatDate,
@@ -25,7 +26,6 @@ import {
   withSign,
 } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
-import { AddFilesLine } from '../book/AddFilesLine.js';
 
 /*
  * Pacing and targets (docs/04 M17, docs/08 section 14, decision 0033): the commitments of each

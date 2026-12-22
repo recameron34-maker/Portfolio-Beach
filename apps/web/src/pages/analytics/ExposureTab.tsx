@@ -16,10 +16,10 @@ import {
   SectionHeader,
   TableWrap,
 } from '../../components/ui.js';
-import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
-import { useNarrowScreen } from '../../lib/media.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
+import { useNarrowScreen } from '../../lib/media.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, vehicleDealTypeStack } from './helpers.js';
