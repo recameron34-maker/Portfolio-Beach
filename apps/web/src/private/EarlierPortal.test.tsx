@@ -114,7 +114,7 @@ describe('the card for the rows of the earlier portal', () => {
   it('names what it cannot read when there is nothing else, and offers nothing', async () => {
     await page({ version: 2, tables: { task: [['T1'], ['T2']], somethingNew: [['x']] } });
     const text = await card();
-    expect(text).toHaveTextContent('It holds 3 rows, and none of them can be read here.');
+    expect(text).toHaveTextContent('It holds 3 rows, which cannot be read here.');
     expect(text).toHaveTextContent('No version is approved there yet.');
     expect(text).toHaveTextContent('Tasks (2 rows) and somethingNew (1 row).');
     expect(within(text).queryByRole('button')).toBeNull();

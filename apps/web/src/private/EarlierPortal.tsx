@@ -43,7 +43,7 @@ function copyWords({ version, phase, approved, savedAt }: EarlierBook): string {
 
 /** How many of its rows are read here. The reading counts records, so the difference is said. */
 function rowsWords({ held, read, details }: Handover): string {
-  if (read === 0) return `It holds ${rowsText(held)}, and none of them can be read here.`;
+  if (read === 0) return `It holds ${rowsText(held)}, which cannot be read here.`;
   const joined =
     details === 0
       ? ''
