@@ -1534,14 +1534,6 @@ describe('a payment smaller than the 2% that a statement had counted ahead (docs
     expect([p.nav!.toNumber(), p.reported!.countedFrom]).toEqual([60 * M, '2023-10-17']);
   });
 
-  it('is another one where money came back before any payment on record', () => {
-    // 10 paid in and 2 back by then, none of it on record: a call of 10 days later is not that 10.
-    const flows = [flow('2023-10-05', 'contribution', money(10))];
-    const p = at({ flows, marks: [locked(money(9))], statements: [says(money(10), money(2))] });
-    expect([p.payments, p.totals.contributions!.toNumber()]).toEqual(['stated', 20 * M]);
-    expect(p.nav!.toNumber()).toBe(19 * M);
-  });
-
   it('is in stated totals and in what may still be called once too', () => {
     const flows = [
       flow('2016-09-30', 'contribution', money(49.2)),

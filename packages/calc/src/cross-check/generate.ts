@@ -2236,9 +2236,9 @@ function run(seed: number, perKind: number): Case[] {
      * What one source states quarter after quarter, beside a record that holds some of it. Chance
      * alone hardly ever makes a statement that counted a payment of the weeks after it, or two of
      * them, or the first ones of all, or one too small for the record to be short without it; one
-     * that counts fees as paid in; two of them around a mark;
-     * one that is silent on what was paid in and gives what is left at cost of it; or a next one, of
-     * either source, that comes before the next value and may know of more received, or of less.
+     * that counts fees as paid in; two of them around a mark; one that is silent on what was paid in
+     * and gives what is left at cost of it; or a next one, of either source, that comes before the
+     * next value and may know of more received, or of less.
      */
     const statedEachQuarter = (): Omit<PositionOnDateInput, 'asOf'> => {
       // Now and then every payment is on record, the one counted ahead from its own day on.
