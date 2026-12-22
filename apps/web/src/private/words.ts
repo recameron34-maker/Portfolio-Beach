@@ -12,6 +12,13 @@ export const SEAT_WORDS: Readonly<Record<SeatRole, { name: string; does: string 
   reader: { name: 'Viewer', does: 'Reads only' },
 };
 
+/** "Robin Sample, viewer": who an entry of the activity is about, as this page names the roles. */
+export const activityDetail = (detail: string): string =>
+  detail.replace(
+    / · (editor|reviewer|reader)$/,
+    (_all, role: SeatRole) => `, ${SEAT_WORDS[role].name.toLowerCase()}`,
+  );
+
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 const two = (n: number): string => String(n).padStart(2, '0');
 
@@ -29,7 +36,8 @@ export function dayOf(at: number): string {
 
 /** "812 KB", "4.2 MB". */
 export function sizeOf(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${String(Math.max(1, Math.round(bytes / 1024)))} KB`;
+  if (bytes < 1024 * 1024)
+    return `${String(bytes === 0 ? 0 : Math.max(1, Math.round(bytes / 1024)))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 

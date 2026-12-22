@@ -13,10 +13,12 @@ import { leavePortal } from './leave.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { LockScreen, PrivatePortal } from './PrivatePortal.js';
 import { PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
+import { SignedOutError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
 import TeamPage from './TeamPage.js';
 import { API, SmallEngine, SmallStore } from './test-portal.js';
+import { activityDetail, sizeOf } from './words.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../test/router-mock.js')).routerMock(),
@@ -377,6 +379,156 @@ describe('versions and team', () => {
     await waitFor(() => {
       expect(store.revoke).toHaveBeenCalledWith('m1');
     });
+  });
+
+  /** The page of the owner, over two versions somebody else saved. */
+  const ownersPage = async () => {
+    const store = people(new SmallStore());
+    store.seat = { ...store.seat, role: 'owner' };
+    store.saveAs('Robin Sample', [{ id: ID, name: 'first' }]);
+    store.saveAs('Robin Sample', [{ id: ID, name: 'second' }]);
+    const desk = await deskOver(store);
+    show(desk, <TeamPage />, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    return { store, desk, user: userEvent.setup() };
+  };
+  const button = (name: string): Promise<HTMLElement> => screen.findByRole('button', { name });
+
+  it('says what the last thing asked for came to, not one before it', async () => {
+    const { store, user } = await ownersPage();
+    await user.click(await button('Go back to version 1'));
+    await user.click(await button('Go back'));
+    expect(await screen.findByText(/^The portal is back at version 1/)).toBeVisible();
+    vi.spyOn(store, 'open').mockResolvedValueOnce(null);
+    await user.click(await button('Download version 2'));
+    expect(await screen.findByText('This version is no longer kept.')).toBeVisible();
+    expect(screen.queryByText(/^The portal is back at version 1/)).toBeNull();
+
+    await user.click(await button('Extend access, Robin Sample'));
+    expect(await screen.findByText(/another 30 days/)).toBeVisible();
+    await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
+    await user.click(await button('Invite'));
+    expect(await screen.findByText('Kim Reader can sign in with the code below.')).toBeVisible();
+    expect(screen.queryByText(/another 30 days/)).toBeNull();
+  });
+
+  it('keeps the list and the keyboard where they are while the next version is saved', async () => {
+    const { store, desk } = await ownersPage();
+    (await button('Download version 2')).focus();
+    let answer = (): void => undefined;
+    const read = store.versions.bind(store);
+    vi.spyOn(store, 'versions').mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return read();
+    });
+    await act(async () => {
+      await desk.request(write);
+      await desk.saveNow();
+    });
+    expect(desk.view.book?.version).toBe(3);
+    expect(await button('Download version 2')).toHaveFocus();
+    answer();
+    expect(await button('Download version 3')).toBeVisible();
+    expect(await button('Download version 2')).toHaveFocus();
+  });
+
+  it('leaves the keyboard on the button that was pressed, whatever it was asked', async () => {
+    const { store, user } = await ownersPage();
+    const back = await button('Go back to version 1');
+    // The focus manager gives the focus back to those who move with the keyboard.
+    await user.tab();
+    back.focus();
+    await user.keyboard('{Enter}');
+    (await button('Cancel')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(back).toHaveFocus();
+    });
+    await user.keyboard('{Enter}');
+    (await button('Go back')).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/^The portal is back at version 1/)).toBeVisible();
+    await waitFor(() => {
+      expect(back).toHaveFocus();
+    });
+
+    let answer = (): void => undefined;
+    store.extend.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const extend = await button('Extend access, Robin Sample');
+    extend.focus();
+    await user.keyboard('{Enter}');
+    // Pressed again while the store has not answered, it asks nothing twice.
+    await user.keyboard('{Enter}');
+    expect(store.extend).toHaveBeenCalledTimes(1);
+    // A browser takes the focus off a button that is switched off. This one only says that it is.
+    expect(extend).toBeEnabled();
+    expect(extend).toHaveAttribute('aria-disabled', 'true');
+    expect(extend).toHaveFocus();
+    answer();
+    expect(await screen.findByText(/another 30 days/)).toBeVisible();
+    expect(extend).toHaveFocus();
+  });
+
+  it('offers another try where a list could not be read', async () => {
+    const store = people(new SmallStore());
+    store.saveAs('Robin Sample', [{ id: ID, name: 'first' }]);
+    vi.spyOn(store, 'versions').mockRejectedValueOnce(new UnreachableError());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    show(await deskOver(store), <TeamPage />, client);
+    expect(await screen.findByText('Could not read the saved versions')).toBeVisible();
+    await userEvent.click(await button('Try again'));
+    expect(await screen.findByRole('table', { name: 'Saved versions' })).toBeVisible();
+  });
+
+  it('covers the page when what was asked for finds the sign-in ended', async () => {
+    const { store, desk, user } = await ownersPage();
+    store.extend.mockRejectedValueOnce(new SignedOutError());
+    const extend = await button('Extend access, Robin Sample');
+    store.signedIn = false;
+    await user.click(extend);
+    await waitFor(() => {
+      expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+    });
+  });
+
+  it('asks before a copy takes the place of what the team sees', async () => {
+    const { store, desk, user } = await ownersPage();
+    const copy = new File([(await store.open(1))!.bytes as BlobPart], 'sample.pbbook');
+    const choose = await screen.findByLabelText(/^Open a copy you downloaded/);
+    await user.upload(choose, copy);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('for everyone on the team');
+    await user.click(await button('Cancel'));
+    expect(store.newest?.version).toBe(2);
+    await user.upload(choose, copy);
+    await user.click(await button('Open the copy'));
+    expect(
+      await screen.findByText('sample.pbbook is open now and saved as the newest version.'),
+    ).toBeVisible();
+    expect(desk.view.book?.version).toBe(3);
+  });
+
+  it('says how to pass a code on when the browser does not copy it', async () => {
+    const { user } = await ownersPage();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('not allowed'));
+    await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
+    await user.click(await button('Invite'));
+    await user.click(await button('Copy the code'));
+    expect(await screen.findByText(/Select the code and copy it yourself/)).toBeVisible();
+    await user.click(await button('Copy the code'));
+    expect(await button('Copied')).toBeVisible();
+    expect(screen.queryByText(/Select the code and copy it yourself/)).toBeNull();
+  });
+
+  it('names roles and room in its own words', () => {
+    expect(activityDetail('Robin Sample · reader')).toBe('Robin Sample, viewer');
+    expect(activityDetail('Robin Sample')).toBe('Robin Sample');
+    expect([0, 1, 3 * 1024 * 1024].map(sizeOf)).toEqual(['0 KB', '1 KB', '3.0 MB']);
   });
 
   it('shows each role what it may use', async () => {
