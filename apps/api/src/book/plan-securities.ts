@@ -271,7 +271,7 @@ function withinTheHolding(row: DraftRow, position: Position): void {
   const { termsFrom = null, sharesHeld = null } = row.values;
   if (termsFrom === null || sharesHeld === null || /^[0.]+$/.test(sharesHeld)) return;
   beforeItBegan(row, position, termsFrom, 'termsFrom');
-  afterItEnded(row, position, termsFrom, 'termsFrom');
+  afterItEnded(row, position, { date: termsFrom, field: 'termsFrom', what: 'figure' });
 }
 
 /* ---- Who is paid first ---- */

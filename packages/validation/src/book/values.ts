@@ -1307,6 +1307,7 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
 ]);
 
 /** One cell as a value of a field, under what its column says. */

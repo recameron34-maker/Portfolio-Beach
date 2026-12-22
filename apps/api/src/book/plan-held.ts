@@ -47,7 +47,7 @@ export function compareHeld(plan: Plan, row: DraftRow): void {
       'The value is less than zero. Check its sign.',
       'value',
     );
-  if (changes.length > 0) row.writes.push({ what: 'held', holding, asOf, figures, replaces });
+  if (changes.length > 0) row.writes.push({ what: 'fund_held', holding, asOf, figures, replaces });
 }
 
 /** A form that empties the figures and their date does not say which of them are to go. */

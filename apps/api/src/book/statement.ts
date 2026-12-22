@@ -1,6 +1,6 @@
 import { schema } from '@pb/db';
 import { entityName, holderName, keyOf } from './model.js';
-import type { HeldWrite, PlanWrite, StatementWrite } from './model.js';
+import type { FundHeldWrite, PlanWrite, StatementWrite } from './model.js';
 import { HELD_FIGURES } from './plan-held.js';
 import { writeRestated } from './restated.js';
 import type { StatedTable } from './restated.js';
@@ -25,13 +25,13 @@ const STATEMENTS: StatedTable<StatementWrite> = {
 export const writeStatements = (work: Work): Promise<void> => writeRestated(work, STATEMENTS);
 
 /** What a sponsor's fund has in a company: one for a fund, a company and a date. */
-const HELD: StatedTable<HeldWrite> = {
+const HELD: StatedTable<FundHeldWrite> = {
   table: schema.fundHoldingValue,
   entity: 'mon.fund_holding_value',
   action: 'fund_holding_value',
   called: 'What a fund holds',
   figures: HELD_FIGURES,
-  of: (write) => (write.what === 'held' ? write : null),
+  of: (write) => (write.what === 'fund_held' ? write : null),
   keyOf: ({ holding, asOf }) => `${holding.id}|${asOf}`,
   columns: ({ holding, asOf }) => ({
     sponsorFundId: holding.fund.id,

@@ -216,8 +216,8 @@ export interface StatementWrite {
 }
 
 /** What a fund has in one of its companies at a date. */
-export interface HeldWrite {
-  what: 'held';
+export interface FundHeldWrite {
+  what: 'fund_held';
   holding: FundHolding;
   asOf: string;
   /** What the row gives and nothing else, by field key. */
@@ -332,7 +332,7 @@ export type Write =
   | AliasWrite
   | FlowWrite
   | StatementWrite
-  | HeldWrite
+  | FundHeldWrite
   | PlanWrite
   | CaseWrite
   | ValueWrite

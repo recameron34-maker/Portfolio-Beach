@@ -316,6 +316,12 @@ export function isWordOfHeadings(word: string): boolean {
   return wordsOfHeadings.has(word);
 }
 
+/**
+ * What a sheet or a part of it is called. A right has fields of these names; alone in a row they are
+ * no row of headings, and over a column the others beside them are.
+ */
+const TITLES: ReadonlySet<string> = new Set(['summary', 'detail', 'right', 'term']);
+
 type Certainty = 'certain' | 'loose' | null;
 const certainties = new WeakMap<Heading, Certainty>();
 
@@ -326,15 +332,18 @@ export function knownHeading(heading: Heading): Certainty {
   return known;
 }
 function howKnown(heading: Heading): Certainty {
-  // "At entry" over figures says when they are of. That a field has the name too makes no row of
-  // headings of it: where it is one, others that are known stand beside it.
-  if (heading.core === '' && heading.flags.has('entry')) return null;
+  // "At entry" over figures says when they are of, and "Budget" that they are planned. That a
+  // field has the name too makes no row of headings of it: where it is one, others that are known
+  // stand beside it.
+  const { core, flags } = heading;
+  if (core === '' && (flags.has('entry') || flags.has('forecast'))) return null;
   const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
   for (const core of [heading.key, ...coresOf(heading)]) {
     const known = core === '' ? undefined : look(core);
-    if (known?.some(({ strength }) => strength === 'strong') === true) return 'certain';
-    if (known !== undefined) best = 'loose';
+    if (known === undefined) continue;
+    if (!TITLES.has(core) && known.some(({ strength }) => strength === 'strong')) return 'certain';
+    best = 'loose';
   }
   return best ?? (byParts(heading, look, fields).length > 0 ? 'loose' : null);
 }
@@ -371,6 +380,7 @@ const REMARKS: ReadonlySet<string> = new Set(['commentary', 'note']);
 
 /** Whether a heading is for certain over what a row is of, which has no date and no side: "Sector". */
 export function describesRow(heading: Heading): boolean {
+  if (TITLES.has(heading.core)) return false;
   const named = BOOK_KIND_ORDER.flatMap((kind) =>
     fieldsOfHeading(kind, heading).flatMap(({ field, strength }) =>
       field === null || strength !== 'strong' ? [] : (bookField(kind, field) ?? []),
