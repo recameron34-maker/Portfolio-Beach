@@ -324,7 +324,7 @@ export function coverageNotes(
         ? ''
         : ` Over the ${numberOrOne(irrOver.count)} with ${coverage.withoutValue === 0 ? '' : 'a value and '}dated payments it is ${rate}.`;
     notes.push(
-      `${have(coverage.withoutDates, count)} what was paid in only as a total, without dates, so no gross IRR covers them all.${over}`,
+      `${have(coverage.withoutDates, count)} payments known only as totals, without their dates, so no gross IRR covers them all.${over}`,
     );
   }
   return notes;
