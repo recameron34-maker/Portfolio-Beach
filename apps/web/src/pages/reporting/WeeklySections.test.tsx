@@ -492,6 +492,105 @@ describe('the schedule of investments of the weekly report', () => {
     expect(irr).toHaveAttribute('title', 'Not calculable: payments are missing from the record');
   });
 
+  it('says that what was received is not on record, and why a vehicle and the total are open', async () => {
+    const [first, second] = schedule;
+    const [kept, line] = first!.lines;
+    const report = weeklyReportFixture();
+    const [row, ...rows] = report.byVehicle;
+    await live({
+      summary: { ...report.summary, distributions: null, grossMoic: null, dpi: null, tvpi: null },
+      byVehicle: [{ ...row!, distributions: null, grossMoic: null }, ...rows],
+      schedule: [
+        {
+          ...first!,
+          lines: [
+            kept!,
+            {
+              ...line!,
+              invested: '4000000',
+              distributions: null,
+              nav: '5000000',
+              grossMoic: null,
+              grossIrr: null,
+              irrFlag: 'undated_flows',
+            },
+          ],
+        },
+        second!,
+      ],
+    });
+    const table = screen.getByRole('table', { name: 'Schedule of investments' });
+    const cellsOf = (name: string): (string | null)[] => {
+      const found = [...table.querySelectorAll('tr')].find((r) => r.textContent?.includes(name));
+      return [...found!.querySelectorAll('td')].map((cell) => cell.textContent);
+    };
+    expect(cellsOf(line!.investmentNumber).slice(0, 4)).toEqual([
+      '$4.0M',
+      '- What was received is not on record',
+      '$5.0M',
+      '- Not calculable: what was received is not on record',
+    ]);
+    const vehicle = '- Not calculable: 1 of 2 positions has no figure for what was received';
+    expect(cellsOf(first!.vehicleName).slice(0, 4)).toEqual(['$20.0M', vehicle, '$30.0M', vehicle]);
+    const all = '1 of 3 positions has no figure for what was received';
+    const total = `- Not calculable: ${all}`;
+    expect(cellsOf('Total').slice(0, 4)).toEqual(['$30.0M', total, '$40.0M', total]);
+    // The same under the tiles, once, with where the reader finds which ones.
+    expect(screen.getByTestId('weekly-open')).toHaveTextContent(`${all}. The footnotes say which.`);
+    const vehicles = screen.getByRole('table', { name: 'By vehicle' });
+    const [byVehicle] = [...vehicles.querySelectorAll('tbody tr')].map((r) =>
+      [...r.querySelectorAll('td')].map((cell) => cell.textContent),
+    );
+    expect(byVehicle?.slice(2)).toEqual(['$20.0M', vehicle, '$30.0M', vehicle]);
+  });
+
+  it('gives the first figure a multiple lacks as its reason, and adds nothing where all are there', async () => {
+    const [first, second] = schedule;
+    const report = weeklyReportFixture();
+    const [row, ...rows] = report.byVehicle;
+    await live({
+      summary: { ...report.summary, nav: null, grossMoic: null, dpi: null, tvpi: null },
+      byVehicle: [{ ...row!, nav: null, grossMoic: null }, ...rows],
+      schedule: [first!, second!],
+    });
+    const table = screen.getByRole('table', { name: 'Schedule of investments' });
+    const head = table.querySelectorAll('tr.pb-group-row')[0]!.querySelectorAll('td');
+    const why = 'Not calculable: 1 of 2 positions has no Locked valuation';
+    expect(head[2]).toHaveAttribute('title', why);
+    expect(head[3]).toHaveAttribute('title', why);
+    expect(screen.getByTestId('weekly-open')).toHaveTextContent(
+      '1 of 3 positions has no Locked valuation. The footnotes say which.',
+    );
+    cleanup();
+    await live();
+    expect(screen.queryByTestId('weekly-open')).toBeNull();
+  });
+
+  it('does not say that nothing was paid in where a payment may be missing', async () => {
+    const [vehicle] = schedule;
+    // With no Locked valuation the flag names that first, so the line cannot say which it is.
+    const line = {
+      ...vehicle!.lines[0]!,
+      invested: null,
+      distributions: null,
+      nav: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'no_valuation' as const,
+    };
+    await live({ schedule: [{ ...vehicle!, lines: [line] }] });
+    const table = screen.getByRole('table', { name: 'Schedule of investments' });
+    const row = [...table.querySelectorAll('tbody tr')].find((r) =>
+      r.textContent?.includes(line.investmentNumber),
+    );
+    const [invested, distributions] = row!.querySelectorAll('td');
+    expect(invested).toHaveAttribute('title', 'What was paid in is not on record');
+    expect(distributions).toHaveAttribute(
+      'title',
+      'Not calculable: what was paid in is not on record',
+    );
+  });
+
   it('says so when no position is held', async () => {
     await live({ schedule: [] });
     expect(screen.queryByRole('table', { name: 'Schedule of investments' })).toBeNull();

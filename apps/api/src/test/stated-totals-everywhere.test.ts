@@ -53,10 +53,14 @@ const ENDOWMENT = 'Trial Endowment Fund';
 const AS_OF = '2025-06-30';
 const Q1 = '2025-03-31';
 const WALLED = 'EV-008';
+/** The one held position whose payments are all on record. */
+const DATED = 'EV-001';
 const INSIDER_ID = randomUUID();
 /** On the wall, and off it: both of operations, who read every client. */
 const INSIDE = 'ops.inside';
 const OUTSIDE = 'ops.one';
+/** Off both walls: of what is held, reads only positions known by their totals. */
+const APART = 'ops.two';
 
 const vehicle = (name: string, vehicleType: string): GivenRow => ({
   kind: 'vehicle',
@@ -251,20 +255,30 @@ beforeAll(async () => {
     ],
   });
   await takeAndApprove(bookAs(h, OUTSIDE), book);
-  // The value alone behind a wall: written as the database owner, since walls have no route here.
-  const walled = investmentPage
-    .parse(await get('/investments?limit=200'))
-    .items.find((i) => i.investmentNumber === WALLED)!;
-  const wallId = randomUUID();
-  await h.runtime.db.query('insert into core.wall (id, name) values ($1, $2)', [wallId, 'A wall']);
-  await h.runtime.db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
-    wallId,
-    INSIDER_ID,
-  ]);
-  await h.runtime.db.query(
-    "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'investment', $2)",
-    [wallId, walled.id],
+  // Written as the database owner, since walls have no route here. The value alone is for the
+  // reader inside its wall; the held position whose payments are dated is for them and OUTSIDE.
+  const { items } = investmentPage.parse(await get('/investments?limit=200'));
+  const [outside] = await h.runtime.db.query<{ id: string }>(
+    'select id from core.app_user where external_id = $1',
+    [OUTSIDE],
   );
+  for (const [number, members] of [
+    [WALLED, [INSIDER_ID]],
+    [DATED, [INSIDER_ID, outside!.id]],
+  ] as const) {
+    const wall = randomUUID();
+    const { id } = items.find((i) => i.investmentNumber === number)!;
+    await h.runtime.db.query('insert into core.wall (id, name) values ($1, $2)', [wall, number]);
+    for (const member of members)
+      await h.runtime.db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
+        wall,
+        member,
+      ]);
+    await h.runtime.db.query(
+      "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'investment', $2)",
+      [wall, id],
+    );
+  }
 }, 120_000);
 afterAll(async () => {
   await h.close();
@@ -420,6 +434,50 @@ describe("a client's share of a vehicle", () => {
       positions: 3,
       coverage: { withoutPayments: 0, multiplesOver: null },
     });
+  });
+});
+
+describe('the footnotes of the weekly report', () => {
+  const notes = async (who: string): Promise<string[]> =>
+    weeklyReport.parse(await get('/reports/weekly', AS_OF, who)).footnotes;
+
+  it('say whose totals are stated, whose are not, and what nobody says was received', async () => {
+    const inside = await notes(INSIDE);
+    expect(inside).toContain(
+      'Invested and distributions of EV-002, EV-003, EV-009 and INV-0001 are the totals of the latest schedule or capital account statement, with the payments recorded since.',
+    );
+    // 4,000,000 was paid into EV-004, and no source says what came back: its line shows neither
+    // distributions nor a multiple, so no note may call its distributions stated.
+    expect(inside).toContain(
+      'What was invested in EV-004 is the total of the latest schedule or capital account statement, with the payments recorded since. What was received from it is not on record, so its distributions and its gross MOIC are not calculable this quarter.',
+    );
+    expect(inside).toContain(
+      'A payment into EV-005 and EV-008 is not on record, so what was invested in them, their distributions and their gross MOIC are not calculable this quarter.',
+    );
+    expect(inside).toContain(
+      'Without EV-004, EV-005, EV-008 and EV-009 the portfolio is 4 positions with $56.0M invested, $10.6M distributed, NAV of $67.4M and a gross MOIC of 1.39x.',
+    );
+  });
+
+  it('say where an IRR runs to only where the report shows one', async () => {
+    const until = 'An IRR runs to the date of the latest Locked valuation behind it, not to ';
+    const saysSo = (list: readonly string[]): boolean => list.some((n) => n.startsWith(until));
+    expect(saysSo(await notes(OUTSIDE))).toBe(true);
+    // Of this reader's positions none has its payments dated, so none has a rate.
+    const totalsAlone = await notes(APART);
+    expect(totalsAlone.join(' ')).not.toContain(DATED);
+    expect(saysSo(totalsAlone)).toBe(false);
+  });
+
+  it('name no position to a reader outside its wall, nor count it', async () => {
+    const outside = await notes(OUTSIDE);
+    expect(outside.join(' ')).not.toContain(WALLED);
+    expect(outside).toContain(
+      'A payment into EV-005 is not on record, so what was invested in it, its distributions and its gross MOIC are not calculable this quarter.',
+    );
+    expect(outside).toContain(
+      'Without EV-004, EV-005 and EV-009 the portfolio is 4 positions with $56.0M invested, $10.6M distributed, NAV of $67.4M and a gross MOIC of 1.39x.',
+    );
   });
 });
 

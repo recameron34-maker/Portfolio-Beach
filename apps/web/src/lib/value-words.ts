@@ -27,6 +27,12 @@ export const PAYMENTS_MISSING = 'Payments missing from the record';
 /** Under a figure that needs a value, while something still held has none. */
 export const NO_LOCKED_VALUATION = 'No Locked valuation';
 
+/** Under a figure that needs what came back, where a source says what was paid in and no more. */
+export const RECEIVED_NOT_ON_RECORD = 'What was received is not on record';
+
+/** What a position of a set lacks, where a source says what was paid in and no more. */
+export const NOTHING_SAID_RECEIVED = 'no figure for what was received';
+
 /** Money as a page shows it, or null when it would show as nothing. */
 const shown = (value: string): string | null => {
   const text = formatMoneyM(value);
@@ -105,7 +111,7 @@ export function noMoicReason({
   string | null {
   if (grossMoic !== null) return null;
   if (payments === 'missing') return PAYMENTS_MISSING;
-  return invested !== null && distributions === null ? 'What was received is not on record' : null;
+  return invested !== null && distributions === null ? RECEIVED_NOT_ON_RECORD : null;
 }
 
 /** "2 of 40 positions have", and for a set of one position "The one position has". */
@@ -113,6 +119,23 @@ const have = (open: number, all: number): string =>
   all === 1
     ? 'The one position has'
     : `${open} of ${plural(all, 'position')} ${open === 1 ? 'has' : 'have'}`;
+
+/**
+ * Which positions of a set have nothing to go into a figure, by what each lacks: "1 of 4 positions
+ * has no Locked valuation and 2 have payments missing from the record". Null when none lacks any.
+ */
+export function openNote(
+  count: number,
+  lacks: readonly { n: number; what: string }[],
+): string | null {
+  const open = lacks.filter((o) => o.n > 0);
+  if (open.length === 0) return null;
+  return joinList(
+    open.map((o, i) =>
+      i === 0 ? `${have(o.n, count)} ${o.what}` : `${o.n} ${o.n === 1 ? 'has' : 'have'} ${o.what}`,
+    ),
+  );
+}
 
 /**
  * What sums by group leave out, for the line under them (docs/08 section 18): a position with no
@@ -165,19 +188,12 @@ export function coverageNotes(
   const { multiplesOver, irrOver } = coverage;
   const rate = irr ? rateOf(irrOver) : null;
   const notes: string[] = [];
-  const open = [
+  const missing = openNote(count, [
     { n: coverage.withoutValue, what: 'no Locked valuation' },
     { n: coverage.withoutPayments, what: 'payments missing from the record' },
-    { n: coverage.withoutDistributions, what: 'no figure for what was received' },
-  ].filter((o) => o.n > 0);
-  if (open.length > 0) {
-    const missing = joinList(
-      open.map((o, i) =>
-        i === 0
-          ? `${have(o.n, count)} ${o.what}`
-          : `${o.n} ${o.n === 1 ? 'has' : 'have'} ${o.what}`,
-      ),
-    );
+    { n: coverage.withoutDistributions, what: NOTHING_SAID_RECEIVED },
+  ]);
+  if (missing !== null) {
     const rest =
       multiplesOver === null
         ? ''
