@@ -1,0 +1,216 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
+import { loadDataset, seriousViolations, signInAs } from './fixtures.js';
+
+/**
+ * The way a person's files go (decision 0041), from dropping them to the records they became: every
+ * state of it at a desk and on the narrowest phone, each with no serious accessibility finding
+ * (docs/12 section 1) and no wider than the window. A stand-in answers for the book's API, so that
+ * every state is there to be seen; the rest is this suite's own API.
+ */
+const d = loadDataset();
+const NOBODY = '00000000-0000-4000-8000-00000000dead';
+
+/** Puts the stand-in before the API, and says who signs in to it. */
+async function openBook(
+  page: Page,
+  { empty = false }: { empty?: boolean } = {},
+): Promise<(externalId: string) => Promise<void>> {
+  let roles: readonly string[] = [];
+  const book = standInBook({ empty, roles: () => roles });
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const sent: unknown = request.postData() === null ? undefined : request.postDataJSON();
+    const answer = book.answer(request.method(), request.url(), sent);
+    if (answer === null) return route.fallback();
+    return route.fulfill({
+      status: answer.status,
+      contentType: answer.status >= 400 ? 'application/problem+json' : 'application/json',
+      body: JSON.stringify(answer.body),
+    });
+  });
+  return async (externalId) => {
+    roles = d.users.find((user) => user.externalId === externalId)?.roles ?? [];
+    await signInAs(page, externalId, d);
+  };
+}
+
+/** Answers a read of the API with nothing on it, whatever this suite's own data hold. */
+async function without(page: Page, path: string, nothing: object): Promise<void> {
+  await page.route(path, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as object;
+    await route.fulfill({ response, json: { ...body, ...nothing } });
+  });
+}
+
+/** Files as the person's computer holds them: the stand-in reads each by its name. */
+const choose = (page: Page, names: readonly string[]): Promise<void> =>
+  page.locator('input[type="file"]').setInputFiles(
+    names.map((name) => ({
+      name,
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(`the content of ${name}`),
+    })),
+  );
+
+/** What is wrong with the page as it stands, under the name of its state. */
+async function look(page: Page, state: string): Promise<void> {
+  const wider = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect.soft(await seriousViolations(page), state).toEqual([]);
+  expect.soft(wider, `${state}: pixels wider than the window`).toBeLessThanOrEqual(0);
+}
+
+for (const width of [1280, 360]) {
+  test.describe(`the book at ${width} pixels wide`, () => {
+    test.use({ viewport: { width, height: width === 1280 ? 900 : 740 } });
+
+    test('files are chosen, read and checked @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await page.getByRole('button', { name: 'Choose files' }).waitFor();
+      await expect(page.getByTestId('taken-in')).toContainText(FILES.takenIn);
+      await look(page, 'nothing chosen');
+
+      const waiting = page.getByRole('list', { name: 'Files to add' });
+      await choose(page, [
+        FILES.tracker,
+        FILES.holdings,
+        FILES.takenIn,
+        FILES.charts,
+        FILES.damaged,
+      ]);
+      await expect(waiting.getByText(/things to settle/)).toBeVisible();
+      await expect(waiting.getByText('Reading', { exact: true })).toHaveCount(0);
+      await look(page, 'files read');
+
+      await waiting.getByRole('button', { name: `Check and add, ${FILES.tracker}` }).click();
+      await page.getByTestId('add-bar').waitFor();
+      // What is folded away is part of the page.
+      await page.evaluate(() => {
+        for (const fold of document.querySelectorAll('main details')) fold.setAttribute('open', '');
+      });
+      await look(page, 'a file with things to settle');
+      await page
+        .getByRole('button', { name: /^Sample Ridge Capital IV in .*May 14/ })
+        .first()
+        .click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a row beside the page');
+
+      // A file is held by the page it was dropped on: a new page has it no longer.
+      await page.goto('/data/add/gone');
+      await page.getByTestId('file-gone').waitFor();
+      await look(page, 'a file that is no longer held');
+    });
+
+    test('a file is taken in, and what is left of it settled @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.holdings, FILES.values]);
+      await page.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      await page.getByRole('button', { name: 'Add 41 rows' }).click();
+      await expect(page.getByText('41 rows added to the book')).toBeVisible();
+      await look(page, 'a file taken in with one row left');
+      await page.getByRole('link', { name: 'Settle it' }).click();
+      await page.getByTestId('taken-before').waitFor();
+      await look(page, 'the row left to settle');
+
+      // A locked value waits for an approver, who says why it changes.
+      await page.getByRole('link', { name: 'Add files' }).first().click();
+      await page.getByRole('button', { name: `Check and add, ${FILES.values}` }).click();
+      await page.getByRole('button', { name: 'Send for review' }).click();
+      await page.getByTestId('for-approver').waitFor();
+      await look(page, 'a locked value left for an approver');
+      const address = new URL(page.url()).pathname;
+      await signIn('head.one');
+      await page.goto(address);
+      await page.getByTestId('file-commands').getByRole('button', { name: /^Add/ }).click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'the reason an approver gives');
+
+      await page.goto(`/data/files/${NOBODY}`);
+      await page.getByTestId('no-file').waitFor();
+      await look(page, 'a file that is not on record');
+    });
+
+    test('the records and their form @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/records');
+      await page.getByRole('table', { name: 'Kinds of record' }).waitFor();
+      await look(page, 'the kinds of record');
+      await page.goto('/data/records/holding');
+      await page.getByRole('table', { name: 'Holdings' }).waitFor();
+      await look(page, 'the records of a kind');
+      await page
+        .getByRole('button', { name: /in Sample Beach/ })
+        .first()
+        .click();
+      const form = page.getByRole('dialog');
+      await form.getByRole('button', { name: 'Save' }).waitFor();
+      await look(page, 'a record in its form');
+      await page.keyboard.press('Escape');
+      await expect(form).toHaveCount(0);
+      await page.getByRole('button', { name: 'Add holding' }).click();
+      await form.getByRole('button', { name: 'Add holding' }).click();
+      await expect(form.getByTestId('panel-refusal')).toBeVisible();
+      await look(page, 'a form with facts missing');
+
+      await page.goto('/data/records/notice');
+      await expect(page.getByText(/on record yet/)).toBeVisible();
+      await look(page, 'a kind with no records');
+      await signIn('audit.one');
+      await page.goto('/data/records/holding');
+      await page
+        .getByRole('button', { name: /in Sample Beach/ })
+        .first()
+        .click();
+      await form.waitFor();
+      await look(page, 'a record as an auditor reads it');
+    });
+
+    test('a book with nothing in it leads to the files that fill it @a11y', async ({ page }) => {
+      test.setTimeout(120_000);
+      const signIn = await openBook(page, { empty: true });
+      await without(page, '**/api/v1/analytics/summary*', {
+        activeInvestments: 0,
+        realizedInvestments: 0,
+      });
+      await without(page, '**/api/v1/investments?*', { items: [], nextCursor: null });
+      await signIn('ops.one');
+      await page.getByTestId('start-here').waitFor();
+      await look(page, 'Home with nothing on record');
+      await page.goto('/portfolio');
+      await page.getByTestId('portfolio-empty').waitFor();
+      await look(page, 'Portfolio with nothing on record');
+      await page.goto('/data/records');
+      await expect(page.getByText('Nothing is on record yet')).toBeVisible();
+      await look(page, 'Records with nothing on record');
+    });
+
+    test('the same form from the pages that list the records @a11y', async ({ page }) => {
+      test.setTimeout(120_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/portfolio');
+      await page.getByTestId('portfolio-count').waitFor();
+      await page.getByRole('button', { name: 'Add holding' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Add holding' }).waitFor();
+      await look(page, 'a holding added from Portfolio');
+      const held = d.investments.find((one) => one.isActive);
+      await page.goto(`/portfolio/${held?.id ?? ''}`);
+      await page.getByRole('button', { name: 'Add value' }).click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a value added from an investment');
+    });
+  });
+}
