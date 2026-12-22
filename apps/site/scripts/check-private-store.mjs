@@ -76,6 +76,17 @@ try {
     office.ask('POST', 'book/restore?version=12', { cookie, headers: { 'x-pb-base': '61' } });
   for (let time = 0; time < 2; time += 1)
     assert.equal((await (await goBack()).json()).saved?.version, 62);
+  // The same save twice and another one, all at the same moment: one of the two is kept, once.
+  const third = gzip(5 * MB);
+  const [one, two, other] = await Promise.all(
+    [third, third, gzip(MB)].map(
+      async (body) => (await (await save(62, body)).json()).saved?.version,
+    ),
+  );
+  assert.ok(
+    one === two && (one === 63) !== (other === 63),
+    `saves of the same moment became versions ${[one, two, other].join(', ')}`,
+  );
   log(`private store: all checks passed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 } finally {
   await office.stop();

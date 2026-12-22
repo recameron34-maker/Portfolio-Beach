@@ -66,6 +66,8 @@ export const FILES_BUDGET = 450 * MB;
 export const KEEP_LAST = 50;
 export const KEEP_DAYS = 90;
 export const KEEP_ALWAYS = 10;
+/** Of the last this many versions the line stays, so that a save sent again is known: 0.2 KB each. */
+export const KEEP_LINES = 20_000;
 const DAY = 86_400_000;
 
 /** A refusal the person reads, with the status it is answered with. */
@@ -125,8 +127,15 @@ export function versionsToKeep(newestFirst: readonly SavedBook[], now: number): 
   return kept;
 }
 
+/**
+ * A save or an upload never goes through all the lines that earlier ones left. The host counts the
+ * rows read, and past a daily number (five million on its free plan, its pricing page of
+ * 2026-12-22) the store answers nobody until midnight.
+ */
 export class BookShelf {
   private readonly storage: ShelfStorage;
+  /** What the files take together: added up once, then kept with each file. */
+  private filesTotal: number | null = null;
   constructor(storage: ShelfStorage) {
     this.storage = storage;
     storage.sql.exec(
@@ -288,6 +297,7 @@ export class BookShelf {
   }
   private prune(now: number): void {
     const versions = this.versions();
+    const newest = versions[0]?.version ?? 0;
     const kept = versionsToKeep(versions, now);
     for (const { version } of versions) {
       if (kept.has(version)) continue;
@@ -298,15 +308,17 @@ export class BookShelf {
       this.storage.sql.exec('DELETE FROM book_parts WHERE version=?', version);
       this.storage.sql.exec('DELETE FROM books WHERE version=?', version);
     }
-    this.storage.sql.exec('DELETE FROM thinned_books WHERE at<?', now - KEEP_DAYS * DAY);
+    this.storage.sql.exec('DELETE FROM thinned_books WHERE version<=?', newest - KEEP_LINES);
   }
 
   /** Keeps an uploaded file once, under the SHA-256 of its bytes. */
   putFile(input: { sha: string; body: Uint8Array; seat: ShelfSeat; now: number }): void {
     if (input.body.length === 0) throw new ShelfError(422, 'The file is empty.');
+    let total = this.filesTotal;
     this.storage.transactionSync(() => {
       if (this.all('SELECT 1 AS found FROM files WHERE sha=?', input.sha).length > 0) return;
-      if (this.used().files + input.body.length > FILES_BUDGET)
+      total = (total ?? this.used().files) + input.body.length;
+      if (total > FILES_BUDGET)
         throw new ShelfError(
           507,
           'The private store has no room for more files. The owner can see what is used under Saved versions.',
@@ -322,6 +334,8 @@ export class BookShelf {
       for (const [part, bytes] of partsOf(input.body))
         this.storage.sql.exec('INSERT INTO file_parts VALUES(?,?,?)', input.sha, part, bytes);
     });
+    // Only now: a file that could not be kept has not been added.
+    this.filesTotal = total;
   }
   file(sha: string): ReadableStream<Uint8Array> | null {
     const [row] = this.all('SELECT bytes FROM files WHERE sha=?', sha);
