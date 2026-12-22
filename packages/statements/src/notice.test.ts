@@ -604,6 +604,56 @@ describe('a distribution', () => {
     });
   });
 
+  it('takes capital that may be called again for a line of its own where the sum needs it', async () => {
+    const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
+      slipOf(['Distribution Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
+    ];
+    const apart = await told(
+      slip([
+        ['Recallable return of capital', '$100,000'],
+        ['Non-recallable return of capital', '$50,000'],
+        ['Realized gain', '$200,000'],
+        ['Total distribution', '$350,000'],
+      ]),
+    );
+    expect(apart.figures).toEqual([
+      'amount = 350000 USD, p1 "Total distribution $350,000"',
+      'return_of_capital: none. The paper gives the amount of capital returned in parts and no total: Recallable return of capital 100,000 and Non-recallable return of capital 50,000, together 150,000.',
+      'realized_gain = 200000 USD, p1 "Realized gain $200,000"',
+      'recallable = 100000 USD, p1 "Recallable return of capital $100,000"',
+    ]);
+    expect(apart.checks).toEqual([
+      'yes Parts of the payment: 100,000 of capital returned + 50,000 of capital returned + 200,000 of gain = 350,000, as the amount says.',
+    ]);
+    const alone = await told(
+      slip([
+        ['Recallable return of capital', '$100,000'],
+        ['Realized gain', '$200,000'],
+        ['Total distribution', '$300,000'],
+      ]),
+    );
+    expect(alone.figures).toEqual([
+      'amount = 300000 USD, p1 "Total distribution $300,000"',
+      'return_of_capital = 100000 USD, p1 "Recallable return of capital $100,000"',
+      'realized_gain = 200000 USD, p1 "Realized gain $200,000"',
+      'recallable = 100000 USD, p1 "Recallable return of capital $100,000"',
+    ]);
+    const within = await told(
+      slip([
+        ['Return of capital', '$150,000'],
+        ['Recallable return of capital', '$100,000'],
+        ['Realized gain', '$200,000'],
+        ['Total distribution', '$350,000'],
+      ]),
+    );
+    expect(within.figures).toEqual([
+      'amount = 350000 USD, p1 "Total distribution $350,000"',
+      'return_of_capital = 150000 USD, p1 "Return of capital $150,000"',
+      'realized_gain = 200000 USD, p1 "Realized gain $200,000"',
+      'recallable = 100000 USD, p1 "Recallable return of capital $100,000"',
+    ]);
+  });
+
   it('takes the share of a payment for ours, and the payment above it for the whole fund\u2019s', async () => {
     const { figures } = await told([
       page((p) => {

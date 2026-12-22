@@ -1554,6 +1554,8 @@ const PAYMENT = {
     'return of excess capital',
     'return of unused capital',
     'return of uninvested capital',
+    'non-recallable return of capital',
+    'permanent return of capital',
     'principal',
     'return of principal',
     'principal repayment',

@@ -11,6 +11,7 @@ import { WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
 import type { Stated } from './stated.js';
 import { OF_THE_WHOLE } from './strips.js';
 import type { Concept } from './vocabulary.js';
+import { sizeOf } from './whose.js';
 
 /*
  * What the amount of a notice is made up of: investments, fees and expenses for a call; capital
@@ -33,8 +34,13 @@ const CALL_PARTS: readonly Part[] = [
   { key: 'other', concept: 'other', words: 'for other purposes' },
   { key: null, concept: 'offsets', words: 'of fee offsets', off: true },
 ];
+const RETURNED: Part = {
+  key: 'return_of_capital',
+  concept: 'return_of_capital',
+  words: 'of capital returned',
+};
 const PAYMENT_PARTS: readonly Part[] = [
-  { key: 'return_of_capital', concept: 'return_of_capital', words: 'of capital returned' },
+  RETURNED,
   { key: 'realized_gain', concept: 'realized_gain', words: 'of gain' },
   { key: 'income', concept: 'income', words: 'of income' },
   { key: 'other', concept: 'other', words: 'of other items' },
@@ -64,17 +70,44 @@ export function partsIn(stated: readonly Stated[], amount: Fact | null, payment:
   const every = stated.filter(isCurrent);
   const all = every.filter(({ owner }) => owner !== 'whole');
   const names = payment ? PAYMENT_PARTS : CALL_PARTS;
-  const lines = names.flatMap((part) => linesOf(part, all, amount).map((fact) => ({ part, fact })));
+  const named = names.flatMap((part) => linesOf(part, all, amount).map((fact) => ({ part, fact })));
+  const beside = all.filter(({ fact }) => amount !== null && standsWith(fact, amount));
+  const parts: Parts = {
+    payment,
+    flipped: amount?.value?.startsWith('-') === true,
+    lines: named,
+    gross: beside.find(of('gross'))?.fact ?? null,
+    others: beside.filter((one) => !isKnown(one)).map(({ fact }) => fact),
+    whole: [],
+  };
+  // "Recallable return of capital" is a line of its own where the sum needs it, and else says how
+  // much of the line above it may be called again.
+  const again = beside
+    .filter(of('recallable'))
+    .map(({ fact }): PartLine => ({ part: RETURNED, fact }));
+  const needed = payment && again.length > 0 && !makes(parts, amount);
+  const lines =
+    needed && makes({ ...parts, lines: [...again, ...named] }, amount)
+      ? [...again, ...named]
+      : named;
   const whole = names.flatMap((part) => {
     const fact = lines.some((line) => line.part === part)
       ? undefined
       : every.find((one) => one.owner === 'whole' && of(part.concept)(one))?.fact;
     return fact === undefined ? [] : [{ part, fact }];
   });
-  const beside = all.filter(({ fact }) => amount !== null && standsWith(fact, amount));
-  const others = beside.filter((one) => !isKnown(one)).map(({ fact }) => fact);
-  const gross = beside.find(of('gross'))?.fact ?? null;
-  return { payment, flipped: amount?.value?.startsWith('-') === true, lines, gross, others, whole };
+  return { ...parts, lines, whole };
+}
+
+/** Whether the parts come to the amount. */
+export function makes(parts: Parts, amount: Fact | null): boolean {
+  const [sum, total] = [sumOfParts(parts), sizeOf(amount)];
+  return (
+    sum !== null &&
+    total !== null &&
+    amount !== null &&
+    meets(sum, total, [amount, ...parts.lines.map(({ fact }) => fact)])
+  );
 }
 
 function linesOf({ concept }: Part, all: readonly Stated[], amount: Fact | null): Fact[] {

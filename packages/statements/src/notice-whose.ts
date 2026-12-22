@@ -2,7 +2,7 @@ import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { meets } from './balances.js';
 import type { Fact } from './facts.js';
-import { partsIn, sumOfParts } from './notice-parts.js';
+import { makes, partsIn } from './notice-parts.js';
 import type { Sheet } from './sheet.js';
 import { isCurrent, of } from './stated.js';
 import type { Stated } from './stated.js';
@@ -104,11 +104,7 @@ function partsOf(
     amount,
     payment,
   );
-  const sum = sumOfParts(parts);
-  const makes = (fact: Fact): boolean =>
-    sum !== null &&
-    meets(sum, sizeOf(fact) ?? ZERO, [fact, ...parts.lines.map((line) => line.fact)]);
-  if (!makes(amount) || own.some(makes)) return [];
+  if (!makes(parts, amount) || own.some((fact) => makes(parts, fact))) return [];
   const lines = new Set(parts.lines.map(({ fact }) => fact));
   return stated.filter(({ fact }) => lines.has(fact));
 }
