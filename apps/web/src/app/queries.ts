@@ -23,6 +23,7 @@ import {
   investmentDetail,
   investmentPage,
   investmentPerformance,
+  missingData,
   mockUserList,
   monitoringBoard,
   pacingView,
@@ -133,6 +134,16 @@ export function investmentPerformanceQuery(id: string) {
     staleTime: AUDITED_READ_STALE_MS,
   });
 }
+
+/**
+ * What each position, commitment and client share still lacks (docs/04 M1): the whole book, which
+ * the page about it, Home and the page of one position read alike.
+ */
+export const missingQuery = queryOptions({
+  queryKey: ['missing'],
+  queryFn: () => api('/api/v1/data/missing', missingData),
+  staleTime: AUDITED_READ_STALE_MS,
+});
 
 export const analyticsQuery = queryOptions({
   queryKey: ['analytics-summary'],

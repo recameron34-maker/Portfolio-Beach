@@ -9,6 +9,10 @@ import type { Facts, Typed } from './record-entry.js';
  * form, and as rows of the entry workbook.
  */
 
+/** What tells the lines of one gap apart: two shares of a client by their records. */
+export const keyOf = ({ investmentId, commitmentId, record, name }: MissingItem): string =>
+  investmentId ?? commitmentId ?? record?.id ?? name;
+
 const namesIt = ({ key, party }: BookField): boolean =>
   party !== undefined || key === 'investmentNumber';
 

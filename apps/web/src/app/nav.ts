@@ -86,6 +86,8 @@ export const BOOK_LINKS: { label: string; to: string }[] = [
 
 /** The Data group of the main navigation (docs/03 section 4, docs/04 M2); icons live in AppShell. */
 export const DATA_LINKS: { label: string; to: string }[] = [
+  // What the record still lacks, right after the files and the records that close it.
+  { label: 'What is missing', to: '/data/missing' },
   { label: 'Data health', to: '/data/health' },
   { label: 'Data dictionary', to: '/data/dictionary' },
   { label: 'Taxonomy', to: '/data/taxonomy' },

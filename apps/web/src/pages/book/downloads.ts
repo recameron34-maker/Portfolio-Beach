@@ -62,5 +62,5 @@ export async function downloadGaps(gaps: readonly MissingGap[]): Promise<string>
   const rows = gapRows(gaps);
   const { gapWorkbook } = await import('./workbook.js');
   downloadBytes(fileName, gapWorkbook(rows), WORKBOOK_MEDIA_TYPE);
-  return `${downloadStartedWords(fileName)}, ${count(rows.length)} ${rows.length === 1 ? 'row' : 'rows'} to fill in. Add it under Add files when you have.`;
+  return `${downloadStartedWords(fileName)}, ${count(rows.length)} ${rows.length === 1 ? 'row' : 'rows'} to fill in.`;
 }

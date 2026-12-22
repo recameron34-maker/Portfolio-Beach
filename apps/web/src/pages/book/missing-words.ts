@@ -30,7 +30,8 @@ export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
   entry_date: 'Where the first date on record is the right one, give that.',
   quarter:
     'Revenue and EBITDA are of the last twelve months, enterprise value and net debt of the quarter end.',
-  entry_quarter: 'The quarter the investment is measured from, with the same four figures.',
+  entry_quarter:
+    'Revenue, EBITDA, enterprise value and net debt for the quarter the investment is measured from.',
   base_case: 'It is drawn up on the page of the position, and a second person confirms it.',
   company: 'It counts for every position in the company.',
   commitment_date: 'Where the first date on record is the right one, give that.',

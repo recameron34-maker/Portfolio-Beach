@@ -238,7 +238,10 @@ describe('the workbook of what is missing', () => {
 
   it('says over the headings which cells to fill in', () => {
     const over = new Map(
-      gapSheets(rows).map(({ name, rows: [[cell] = []] }) => [name, cell?.t === 'text' && cell.v]),
+      gapSheets(rows).map(({ name, rows: lines }) => {
+        const cell = lines[0]?.[0];
+        return [name, cell?.t === 'text' ? cell.v : null];
+      }),
     );
     expect(over.get('Holdings')).toBe(
       'What one of our investments cost, paid back and is worth at a date. Fill in the empty cells under Investment date, As of, Distributions to date and Value. The rest is what is on record, and a cell that stays empty changes nothing.',

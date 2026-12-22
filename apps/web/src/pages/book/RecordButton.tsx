@@ -22,6 +22,7 @@ export function RecordButton({
   kind,
   fixed,
   begin,
+  beginAt,
   about,
   label,
   title,
@@ -34,6 +35,8 @@ export function RecordButton({
   fixed?: Facts | undefined;
   /** What the page expects the record to hold: the form starts with it, and it can be changed. */
   begin?: Typed | undefined;
+  /** The field that is asked for, by key: the form begins there. */
+  beginAt?: string | undefined;
   about?: ReactNode;
   label?: string | undefined;
   /** What the form is called, where that is more than "Add" and the kind. */
@@ -64,6 +67,7 @@ export function RecordButton({
           title={title}
           fixed={fixed}
           begin={begin}
+          beginAt={beginAt}
           about={about}
           onSaid={onSaid}
           onClosed={() => setIsOpen(false)}

@@ -69,6 +69,11 @@
           "what": "Where the gain on each position came from"
         },
         {
+          "to": "/data/missing",
+          "label": "What is missing",
+          "what": "What your positions still lack on record, and what is not worked out without it"
+        },
+        {
           "to": "/data/records",
           "label": "Records",
           "what": "Add or correct a value, a cash flow or a company's quarter by hand"
@@ -116,6 +121,11 @@
           "to": "/data/add",
           "label": "Add files",
           "what": "Take in the workbooks your team keeps, after a look at what was read"
+        },
+        {
+          "to": "/data/missing",
+          "label": "What is missing",
+          "what": "What the record still lacks, for which positions, and the form that adds it"
         },
         {
           "to": "/capital-activity",
