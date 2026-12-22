@@ -84,6 +84,17 @@ function Editor({
   const clients = useQuery({ ...clientsQuery, retry: retryUnlessUnavailable });
   const put = usePutAllocations();
   const [lines, setLines] = useState<AllocationLine[]>(() => linesOf(rows));
+  // The saved lines the typed ones began with. Once others are saved, those are shown: the whole
+  // list is replaced at a save, so one typed over the lines before would put the old amounts back.
+  const saved = JSON.stringify(linesOf(rows));
+  const [begun, setBegun] = useState(saved);
+  const [overtaken, setOvertaken] = useState(false);
+  if (saved !== begun) {
+    const own = put.isPending || JSON.stringify(linesOf(put.data?.allocations ?? [])) === saved;
+    setOvertaken(!own && JSON.stringify(lines) !== begun);
+    setLines(linesOf(rows));
+    setBegun(saved);
+  }
   const vehicleItems = vehicles.data?.items ?? [];
   const clientItems = clients.data?.items ?? [];
   const complete = lines.every(isCompleteLine);
@@ -94,9 +105,13 @@ function Editor({
       allowed: mayUse(roles, PIPELINE_ROLES.allocations),
       roles: PIPELINE_ROLES.allocations,
     }) ?? (complete ? null : INCOMPLETE);
+  const edit = (change: (lines: AllocationLine[]) => AllocationLine[]): void => {
+    setLines(change);
+    setOvertaken(false);
+  };
   const update = (index: number, patch: Partial<AllocationLine>): void =>
-    setLines((ls) => ls.map((l, i) => (i === index ? { ...l, ...patch } : l)));
-  const remove = (index: number): void => setLines((ls) => ls.filter((_l, i) => i !== index));
+    edit((ls) => ls.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+  const remove = (index: number): void => edit((ls) => ls.filter((_l, i) => i !== index));
   const save = (): void => {
     if (blocked !== null) return;
     put.mutate(
@@ -118,6 +133,12 @@ function Editor({
   };
   return (
     <>
+      {overtaken ? (
+        <p role="status" className="pb-notice pb-notice-bad" data-testid="allocations-overtaken">
+          Someone else saved these lines while you were typing, so they show what is saved now.
+          Check them, then type your change again.
+        </p>
+      ) : null}
       {lines.length === 0 ? (
         <EmptyState
           title="No allocation lines"
@@ -228,7 +249,7 @@ function Editor({
         <Button
           size="small"
           appearance="secondary"
-          onClick={() => setLines((ls) => [...ls, { ...EMPTY_LINE }])}
+          onClick={() => edit((ls) => [...ls, { ...EMPTY_LINE }])}
         >
           Add line
         </Button>
@@ -266,7 +287,6 @@ export function AllocationsEditor({
   totals,
   targetCommitment,
   closing,
-  rowVersion,
   roles,
   log,
   lock,
@@ -279,7 +299,6 @@ export function AllocationsEditor({
   totals: AllocationTotals;
   targetCommitment: string | null;
   closing: ClosingSummary | null;
-  rowVersion: number;
   roles: readonly string[];
   log: ActionLog;
   /** Why the lines take no change (allocationsLock), or null while they do. */
@@ -303,9 +322,7 @@ export function AllocationsEditor({
         targetCommitment={targetCommitment}
       />
       {canEdit ? (
-        // Keyed by the row version: a saved answer re-seeds the lines from the record.
         <Editor
-          key={rowVersion}
           opportunityId={opportunityId}
           name={name}
           rows={rows}

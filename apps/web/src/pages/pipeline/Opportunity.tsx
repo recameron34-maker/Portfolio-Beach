@@ -323,7 +323,6 @@ function Body({
           totals={detail.allocationTotals}
           targetCommitment={detail.targetCommitment}
           closing={detail.closing}
-          rowVersion={detail.rowVersion}
           roles={roles}
           log={log}
           lock={allocationsLock(detail.stage, detail.closing)}
