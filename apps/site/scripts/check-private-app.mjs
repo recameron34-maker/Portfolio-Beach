@@ -522,6 +522,17 @@ const OPENS =
 /** What gives a form on the page one more line. */
 const ONE_MORE = /^Add (?:field|line)$/;
 
+/** Where the keyboard is, and which of the forms that are open a screen reader is kept from. */
+const outOfReach = (page) =>
+  page.evaluate(() => {
+    const { document } = globalThis;
+    const { activeElement } = document;
+    const forms = [...document.querySelectorAll('[role="dialog"], main form')];
+    const hidden = forms.filter((form) => form.closest('[aria-hidden="true"]') !== null);
+    const place = activeElement?.outerHTML.slice(0, 160) ?? 'nothing';
+    return `${String(forms.length)} open, ${String(hidden.length)} hidden, the page ${document.hasFocus() ? 'has' : 'lacks'} the focus, which is on ${place}`;
+  });
+
 /**
  * Opens every form that the page has a button for, looks at it with each of its lists open, and
  * leaves it by its Cancel. The buttons of a record stand on each of its tabs: `opened` holds what
@@ -541,15 +552,19 @@ async function everyForm(person, address, opened) {
     opened.add(`${record} ${name}`);
     const where = `"${name}" on ${address}`;
     const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
-    // What asks for a file opens a window of the browser's own instead of a form.
-    const asked = page.waitForEvent('filechooser', { timeout: 15_000 }).then(
-      () => 'a file',
-      () => 'nothing',
-    );
+    // What asks for a file opens a window of the browser's own instead of a form, and what has a
+    // page of its own leads there.
+    const patience = { timeout: 15_000 };
+    const answer = Promise.any([
+      cancel.waitFor(patience).then(() => 'a form'),
+      page.waitForEvent('filechooser', patience).then(() => 'a file'),
+      page.waitForURL((url) => url.hash !== `#${address}`, patience).then(() => 'a page'),
+    ]).catch(() => 'nothing');
     await main.getByRole('button', { name, exact: true }).first().click();
-    const what = await Promise.race([cancel.waitFor().then(() => 'a form'), asked]);
+    const what = await answer;
     if (what !== 'a form') {
       if (what === 'nothing') wrongHere(where, 'it opens no form');
+      if (what === 'a page') await look(person, where);
       await go(person, address);
       continue;
     }
@@ -565,7 +580,15 @@ async function everyForm(person, address, opened) {
       await page.keyboard.press('Escape');
       await choices.waitFor({ state: 'hidden' });
     }
-    await cancel.click();
+    try {
+      await cancel.click({ timeout: 10_000 });
+    } catch (error) {
+      if (error.name !== 'TimeoutError') throw error;
+      wrongHere(where, `its Cancel is out of reach: ${await outOfReach(page)}`);
+      await page.goto(`${AREA}/app/#${address}`);
+      await page.reload();
+      continue;
+    }
     await cancel.waitFor({ state: 'hidden' });
     await look(person, `${address} after "${name}"`);
   }
@@ -826,7 +849,7 @@ async function earlierPortal() {
 }
 
 // An answer that never comes would otherwise hold the job until it is ended from outside.
-const LIMIT_MINUTES = 10;
+const LIMIT_MINUTES = 15;
 setTimeout(() => {
   say(`NOT DONE within ${String(LIMIT_MINUTES)} minutes`);
   process.exit(1);
