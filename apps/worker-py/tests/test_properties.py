@@ -1596,6 +1596,56 @@ def test_a_statement_silent_on_what_was_paid_in_is_set_against_what_is_known(
     assert beside["nav"] == alone["nav"]
 
 
+@settings(max_examples=100, deadline=None)
+@given(
+    cents(10_000_000, 30_000_000),
+    cents(1_000_000, 5_000_000),
+    st.integers(0, 100),
+    cents(1_000_000, 9_000_000),
+    st.integers(1, payments.DAYS_AHEAD),
+    st.booleans(),
+    st.booleans(),
+)
+def test_what_is_left_at_cost_after_a_return_holds_a_call_it_counted_ahead(
+    paid: Decimal,
+    back: Decimal,
+    of_capital: int,
+    call: Decimal,
+    days: int,
+    gives_back: bool,
+    in_force: bool,
+) -> None:
+    """Less than went in is left, by some of what came back, and more than went in without it."""
+    due = shifted(MARKED_ON, days)
+    flows = [
+        {"date": "2021-01-15", "kind": "contribution", "amount": str(-paid)},
+        {"date": "2022-06-30", "kind": "distribution", "amount": str(back)},
+        {"date": due, "kind": "contribution", "amount": str(-call)},
+    ]
+    left = (paid + call - back * of_capital / 100).quantize(Decimal("0.01"))
+    assume(left * Decimal("0.98") > paid)
+    statements = [said(MARKED_ON, None, back if gives_back else None, cost=left)]
+    if in_force:
+        statements.append(said("2023-06-30", paid, back))
+    now = read(flows, Decimal(50_000_000), statements=statements)
+    assert (now["payments"], now["missing"], now["nav"]) == ("dated", None, 50_000_000)
+    before = read(flows, Decimal(50_000_000), shifted(due, -1), statements=statements)
+    assert before["missing"] == {"shownBy": "statement", "date": MARKED_ON}
+    assert before["nav"] == 50_000_000
+
+
+def test_each_silent_statement_is_asked_what_it_has_left_at_cost() -> None:
+    """It falls with each return, so what June had left shows more than what September has."""
+    flows = [{"date": "2023-03-15", "kind": "contribution", "amount": "-2000000"}]
+    fell = said(MARKED_ON, None, None, cost=1_500_000)
+    for left, gap in (
+        (8_000_000, {"shownBy": "statement", "date": "2023-06-30"}),
+        (2_000_000, None),
+    ):
+        june = said("2023-06-30", None, None, cost=left)
+        assert read(flows, Decimal(7), statements=[june, fell])["missing"] == gap
+
+
 @settings(max_examples=60, deadline=None)
 @given(
     cents(10_000_000, 40_000_000),
