@@ -33,7 +33,7 @@ import type { FitInputs, FitThresholds } from '../fit.js';
 import { valueCreationRollup } from '../rollup.js';
 import { pooledFigures } from '../pooled.js';
 import { STATEMENT_SOURCES, statedAsItTravels } from '../payments.js';
-import type { PaymentsBasis, StatedTotals } from '../payments.js';
+import type { PaymentsBasis, StatedTotals, StatementSource } from '../payments.js';
 import { pooledOnDate, poolCoverage, positionOnDate, reportedAsItTravels } from '../value.js';
 import type { PositionOnDateInput, ReportedFacts, ValuedMark } from '../value.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
@@ -2301,11 +2301,64 @@ function run(seed: number, perKind: number): Case[] {
         ]),
       };
     };
+    /**
+     * Totals stated later than the value, and the last word on them by its day: of their own
+     * source, of the other one, or of both on one day. The two count alike, a little apart or not
+     * alike at all, and of what moved since some is on record and some is not.
+     */
+    const statedAfterTheValue = (): Omit<PositionOnDateInput, 'asOf'> => {
+      const valued = addDays(quarterEnd, -92);
+      const lastWord = addDays(valued, pick([0, 0, -20, -90]));
+      const own = pick(STATEMENT_SOURCES);
+      const other = STATEMENT_SOURCES.find((source) => source !== own) ?? own;
+      const side = (kind: 'contribution' | 'distribution') => {
+        const flows = [int(-19, 0), int(1, 90)].flatMap((days) =>
+          rnd() < 0.6 ? [flowOf(addDays(valued, days), kind, amount(100_000, 3_000_000))] : [],
+        );
+        const then = D(amount(2_000_000, 20_000_000));
+        const now = flows
+          .filter((f) => f.date > lastWord)
+          .reduce((sum, f) => sum.plus(D(f.amount).abs()), then)
+          .plus(rnd() < 0.4 ? amount(1_000_000, 5_000_000) : '0');
+        return { flows, then, now };
+      };
+      const [calls, receipts] = [side('contribution'), side('distribution')];
+      const said = (
+        asOf: string,
+        source: StatementSource,
+        paid: Decimal,
+        back: Decimal,
+      ): StatedTotals => ({
+        asOf,
+        source,
+        paidIn: paid.toFixed(2),
+        cost: null,
+        distributions: back.toFixed(2),
+        recallable: null,
+        unfunded: null,
+      });
+      const word = (source: StatementSource): StatedTotals => {
+        const apart = (total: Decimal): Decimal =>
+          total.times(pick(['1', '1.004', '0.996', '0.7', '1.4']));
+        return said(lastWord, source, apart(calls.then), apart(receipts.then));
+      };
+      return {
+        isActive: true,
+        flows: shuffled([...calls.flows, ...receipts.flows]),
+        marks: [{ periodEnd: valued, state: 'Locked', fairValue: amount(10_000_000, 40_000_000) }],
+        statements: shuffled([
+          said(quarterEnd, own, calls.now, receipts.now),
+          ...pick([[own], [other], [own, other]]).map(word),
+          ...(rnd() < 0.5 ? [said(addDays(valued, -184), own, calls.then.div(2), D('0'))] : []),
+        ]),
+      };
+    };
     const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
     const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
     for (const name of names) {
-      if (rnd() < 0.5) {
-        positions[name] = statedEachQuarter();
+      const drawn = rnd();
+      if (drawn < 0.65) {
+        positions[name] = drawn < 0.45 ? statedEachQuarter() : statedAfterTheValue();
         continue;
       }
       const position = positionAround(quarterEnd);
