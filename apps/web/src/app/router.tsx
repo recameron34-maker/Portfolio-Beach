@@ -10,7 +10,7 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell.js';
-import { ErrorState, PageSkeleton } from '../components/ui.js';
+import { ErrorState, PageFailed, PageSkeleton } from '../components/ui.js';
 import { AdminFlagsPage } from '../pages/AdminFlags.js';
 import { AccessPage, AuditPage, HealthPage } from '../pages/admin/Admin.js';
 import { TaxonomyPage } from '../pages/admin/Taxonomy.js';
@@ -377,6 +377,8 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  // The router's own answer to a page that fails takes the frame away with the page.
+  defaultErrorComponent: PageFailed,
   ...(previewMode || privateMode ? { history: createHashHistory() } : {}),
 });
 

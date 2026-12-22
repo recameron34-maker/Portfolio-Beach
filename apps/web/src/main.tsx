@@ -40,11 +40,13 @@ async function bootstrap(): Promise<void> {
         import('./private/PrivatePortal.js'),
         import('./private/start.js'),
         import('./private/engine.js'),
-        // Used later, loaded now: by then the sign-in may have ended, and the private area gives
-        // its files to nobody else.
+        // Used later, loaded now. By then the sign-in may have ended, and the private area gives
+        // its files to nobody else; or a new release of the site has other names for them.
         import('./private/PrivateBar.js'),
         import('./private/TeamPage.js'),
         import('./private/leave.js'),
+        import('./pages/analytics/value-creation-tabs.js'),
+        import('./pages/analytics/map/MapTab.js'),
       ]);
       const start = new PortalStart({
         makeEngine: createEngine,

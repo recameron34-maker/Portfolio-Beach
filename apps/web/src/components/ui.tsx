@@ -189,6 +189,16 @@ export function ErrorState({
   );
 }
 
+/** In place of a page that fails, inside the frame. */
+export function PageFailed(): ReactNode {
+  return (
+    <ErrorState
+      title="This page could not be shown"
+      detail="Every other page still works. To try this one again, reload it."
+    />
+  );
+}
+
 /**
  * The trail of where a record's page sits (docs/06 section 2): each earlier step a link, in a
  * navigation named Breadcrumb. PageHeader draws it over the title; a page that cannot show its
