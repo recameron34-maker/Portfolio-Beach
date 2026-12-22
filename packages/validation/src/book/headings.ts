@@ -372,6 +372,9 @@ const COMPANY =
   'company|company name|portfolio company|portfolio company name|portfolio investment|investment|investment name|investment company|holding|holding name|issuer|issuer name|target|target company|asset|asset name|underlying company|underlying investment|investee|investee company|borrower|borrower name|obligor|position|position name|security|security name|name of company|gesellschaft|unternehmen|beteiligung|societe|participation|entreprise|sociedad|empresa';
 const VEHICLE =
   'vehicle|vehicle name|investment vehicle|holding vehicle|our fund|our vehicle|investing entity|investing fund|investing vehicle|investment entity|holding entity|legal entity|entity|entity name|fund entity|held by|held through|held via|holding fund|owning entity|owner|spv|investor entity|co invest vehicle|coinvest fund|coinvest vehicle';
+/** What a team also calls its own vehicle, where nothing beside it is one of these. */
+const OUR_VEHICLE =
+  'fund|fund name|portfolio|portfolio name|account|account name|investor|investor name';
 const SPONSOR =
   'sponsor|sponsor name|gp|gp name|manager|manager name|fund manager|lead sponsor|lead gp|gp sponsor|sponsor gp|investment manager|pe sponsor|private equity sponsor|private equity firm|asset manager|fund sponsor|deal sponsor|gp manager|managing gp|lead manager|lead investor|equity sponsor|financial sponsor';
 const SPONSOR_FUND =
@@ -433,7 +436,7 @@ export const idsUnder = ({ key }: Heading): NamedParty | null => idKeys.get(key)
 const SHARED: Readonly<Record<string, Words>> = {
   investmentNumber: [NUMBER, 'id|ref|reference|code|number|identifier|unique id'],
   company: [COMPANY, 'name'],
-  vehicle: [VEHICLE, 'fund|portfolio|account|investor'],
+  vehicle: [VEHICLE, OUR_VEHICLE],
   sponsor: [SPONSOR, 'firm|firm name|partner'],
   fund: [SPONSOR_FUND, 'fund|fund name'],
   client: [CLIENT, 'account|plan|plan name'],
@@ -485,10 +488,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       `${SPONSOR_FUND}|fund|fund name|commitment name|name of fund|limited partnership|primary fund|fonds|nom du fonds`,
       'investment|investment name|name|holding|asset|asset name',
     ],
-    vehicle: [
-      VEHICLE,
-      'portfolio|portfolio name|account|account name|investor|investor name|program|programme',
-    ],
+    vehicle: [VEHICLE, `${OUR_VEHICLE}|program|programme`],
     value: [VALUE, 'balance'],
     committed: [COMMITTED, 'amount|size'],
     commitmentDate: [
@@ -507,7 +507,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
     ],
     company: [COMPANY, 'name'],
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name|holding|asset'],
-    vehicle: [VEHICLE, 'fund|fund name|portfolio|account|investor'],
+    vehicle: [VEHICLE, OUR_VEHICLE],
     flowType: [
       'type|flow type|cash flow type|transaction type|transaction|activity|activity type|category|transaction category|cash flow category|flow category|movement type|type of transaction|type of cash flow|transaction description|event|event type|cf type|nature|entry type|transaction code|art|type de flux',
       'description|detail|sub type|movement|item|comment|note|memo',
@@ -562,7 +562,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   },
   mark: {
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
-    vehicle: [VEHICLE, 'fund|fund name|portfolio|account|investor'],
+    vehicle: [VEHICLE, OUR_VEHICLE],
     method: [
       'method|valuation method|methodology|valuation methodology|valuation approach|valuation technique|valuation basis|basis of valuation|mark source|source of value|value source|source of mark|mark type|approach',
       'basis|source|type',
@@ -571,7 +571,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   statement: {
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
     company: [COMPANY],
-    vehicle: [VEHICLE, 'fund|portfolio|account|investor'],
+    vehicle: [VEHICLE, OUR_VEHICLE],
     asOf: [
       `${AS_OF}|end date|period ended|period ending|quarter ended`,
       'date|to|through|quarter|period',
@@ -618,7 +618,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       'notice|description|category',
     ],
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
-    vehicle: [VEHICLE, 'fund|portfolio|account|investor'],
+    vehicle: [VEHICLE, OUR_VEHICLE],
     issueDate: [
       'notice date|issue date|date issued|issued|date of notice|notice issued|notice received|letter date|announcement date|date received|date of letter',
       'date|received|sent|call date',
@@ -740,10 +740,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
     ],
   },
   fund_holding: {
-    fund: [
-      `${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`,
-      'vehicle|vehicle name|investment',
-    ],
+    fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
     company: [`${COMPANY}|underlying holding|look through company`, 'name'],
   },
 };

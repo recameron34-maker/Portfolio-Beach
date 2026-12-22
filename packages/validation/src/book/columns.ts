@@ -1,8 +1,10 @@
+import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
+import { moneyWords, say, upper } from './say.js';
 import type { GridTable, TableColumn } from './table.js';
 import {
   dateEvidence,
@@ -185,13 +187,8 @@ export interface ColumnsRead {
 }
 
 /** Something done to a whole column that is read. It names no cell: the page looks for those in the rows. */
-const about = (code: string, field: string, message: string): BookFinding => ({
-  code,
-  severity: 'note',
-  message,
-  field,
-  cell: null,
-});
+const about = (code: string, field: string, message: string): BookFinding =>
+  say(code, 'note', message, field);
 
 /** What a column is called in the middle of a sentence: "column F", or "row 5" when it is one. */
 export const placeOf = ({ letter, place }: TableColumn): string => place ?? `column ${letter}`;
@@ -329,6 +326,22 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   const doubt = scale !== null ? null : doubtOf(kind, large, sizes);
   // Until it is settled every amount is shown as the file writes it.
   if (doubt !== null) for (const { style } of columns) style.unit = '1';
+  // The page has no word for billions, so a column of them is said to be one.
+  for (const { use, field, style, unit } of columns) {
+    if (unit !== '1000000000' || style.unit !== unit) continue;
+    const said = [...cellsUnder(table, use.column)].find((cell) => sizeOf(cell) !== null);
+    if (said === undefined) continue;
+    const { point = null, comma = null } = numberParts(said.text) ?? {};
+    const number = (style.mark === 'comma' ? comma : point) ?? point ?? comma ?? said.text;
+    const example = `${said.text.trim()} is read as ${moneyWords(D(number).times(unit).toFixed(2))}`;
+    findings.push(
+      about(
+        'in_billions',
+        field.key,
+        `${upper(columnWords(use.column))} is in billions, so ${example}.`,
+      ),
+    );
+  }
   return { columns, unit: scale ?? (doubt === null ? (stated ?? '1') : '1'), doubt, findings };
 }
 

@@ -11,7 +11,7 @@ import type { BookField } from './kinds.js';
 import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
 import type { Recognition } from './recognize.js';
-import { inSentence, listed, say } from './say.js';
+import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { titlesOf } from './sheet-facts.js';
 import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
@@ -66,7 +66,6 @@ const WANTED_WHEN_NEW: Partial<Record<BookKind, string>> = {
 };
 
 const quoted = (text: string): string => `"${text}"`;
-export const upper = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** A title is written with care, a tab in a hurry, and a file is often a copy of another. */
 const trustOf = ({ from }: Fact): number =>

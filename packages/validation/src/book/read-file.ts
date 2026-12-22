@@ -3,10 +3,10 @@ import { recognizeByFigure } from './by-figure.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { Details } from './details.js';
-import { EITHER_INVESTMENT, knownHeading, readHeading } from './headings.js';
-import { nameByContents } from './identity.js';
+import { knownHeading, readHeading } from './headings.js';
+import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
-import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { BOOK_KIND_SPECS } from './kinds.js';
 import { FileNames } from './names.js';
 import { columnOf, hiddenIn, readTable } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
@@ -19,7 +19,6 @@ import { tableUnder, tablesOf } from './table.js';
 import type { GridTable } from './table.js';
 import { recognizeByParty, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
-import { isGap } from './values.js';
 
 /*
  * A file to rows of the kinds (decision 0041, D7). Every sheet is looked at first, so that what
@@ -119,29 +118,6 @@ function recognizeDraft(draft: Draft, context: SheetContext, names: FileNames): 
 
 /** The table a sheet is read from. */
 const tableOf = ({ table, turned }: Draft): GridTable | null => turned?.table ?? table;
-
-/* ---- What one sheet tells another ---- */
-
-/** Names the records of a file from the columns that give them for certain. */
-function namesOf(drafts: readonly Draft[]): FileNames {
-  const names = new FileNames();
-  for (const draft of drafts) {
-    const { recognition } = draft;
-    const table = tableOf(draft);
-    const kind = recognition?.use === true ? recognition.kind : null;
-    if (table === null || recognition === null || kind === null) continue;
-    for (const { field, strength, column, either } of recognition.columns) {
-      const party = field === null ? undefined : bookField(kind, field)?.party;
-      if (party === undefined || (strength !== 'strong' && strength !== 'given')) continue;
-      if (either === true || EITHER_INVESTMENT.has(column.heading.key)) continue;
-      for (let row = table.header + 1; row < table.end; row += 1) {
-        const cell = table.grid.rows[row]?.[column.index];
-        if (cell?.kind === 'text' && !isGap(cell.text)) names.add(party, cell.text);
-      }
-    }
-  }
-  return names;
-}
 
 /* ---- Sheets that are not read ---- */
 
@@ -291,23 +267,21 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     choice,
   });
   for (const draft of drafts) recognizeDraft(draft, contextOf(draft), new FileNames());
-  const names = namesOf(drafts);
-  learnIds(
-    names,
-    drafts.flatMap((draft) => {
-      const { recognition } = draft;
-      const table = tableOf(draft);
-      return table === null || recognition?.use !== true ? [] : [{ table, recognition }];
-    }),
-  );
+  const known = drafts.flatMap((draft) => {
+    const { recognition } = draft;
+    const table = tableOf(draft);
+    return table === null || recognition?.use !== true ? [] : [{ table, recognition }];
+  });
+  const names = namesOf(known);
+  learnIds(names, known);
   for (const draft of drafts) {
     // A name alone over some figures is whose they are once another sheet lists it.
     if (draft.turned !== null) recognizeDraft(draft, contextOf(draft), names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null) continue;
     const byParty = draft.choice?.kind === undefined ? recognizeByParty(table, names) : null;
-    draft.recognition =
-      byParty ?? linkIds(table, nameByContents(table, draft.recognition, names), names);
+    const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
+    draft.recognition = byParty ?? linkIds(table, named, names);
     if (template && draft.choice?.kind === undefined)
       draft.recognition = settled(draft.recognition);
   }

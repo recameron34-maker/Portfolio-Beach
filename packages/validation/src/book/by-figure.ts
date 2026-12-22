@@ -14,12 +14,12 @@ import type { BookCell } from './reading.js';
 import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
-import { say, spans } from './say.js';
+import { say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { factsAround } from './sheet-facts.js';
 import type { SheetFacts } from './sheet-facts.js';
 import type { GridTable, Place, TableColumn } from './table.js';
-import { labelOf, upper } from './table-facts.js';
+import { labelOf } from './table-facts.js';
 import { isValue, unfold } from './unfold.js';
 import type { Unfolded, Unit } from './unfold.js';
 import {

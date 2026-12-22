@@ -31,6 +31,9 @@ export function spans(numbers: readonly number[]): string {
   return words.length > 6 ? `${words.slice(0, 5).join(', ')} and more` : listed(words);
 }
 
+/** The words as the start of a sentence. */
+export const upper = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
 /** "1 row", "12 rows". */
 export const counted = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
