@@ -349,7 +349,8 @@ test('the page and the store understand each other, from opening to signing out'
   await assert.rejects(robin.members(), RefusedError);
   await assert.rejects(robin.restore(1, 3), RefusedError);
   await assert.rejects(owner.invite('Robin Sample', 'reader'), {
-    message: 'Choose a unique alias or revoke the existing seat first.',
+    message:
+      'Someone on the team already has this name. Choose another, or remove their access first.',
   });
   await owner.revoke(seat.id);
   await assert.rejects(robin.state(), SignedOutError);
@@ -481,6 +482,128 @@ test('each role reads or saves as its access says, and access can be extended an
   assert.equal((await at.post('revoke', { id }, owner)).status, 200);
   assert.equal((await save(at, editor.cookie, 2, 'after removal')).status, 401);
   assert.equal((await at.post('extend', { id }, owner)).status, 404);
+});
+
+test('every address answers each person as their access says, and nobody else at all', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const at = office();
+  t.after(at.close);
+  const { cookie: replaced, key } = await at.signIn(at.owner);
+  // An authenticator's code works once: the next sign-in is half a minute later.
+  t.mock.timers.tick(30000);
+  const { cookie: admin } = await at.signIn(at.owner, { seed: key });
+  const invite = async (alias, role = 'editor') =>
+    (await (await at.post('invite', { alias, role }, admin)).json()).code;
+  const { cookie: removed } = await at.signIn(await invite('Re Moved'));
+  const { members } = await (await at.ask('GET', '/secret/team/members', { cookie: admin })).json();
+  assert.equal((await at.post('revoke', { id: members[0].id }, admin)).status, 200);
+  const first = await at.form('/secret/team/app/unlock', { code: await invite('Half Way') });
+  const outsiders = {
+    nobody: undefined,
+    'a made-up sign-in': '__Secure-pb_pe_office=' + 'A'.repeat(43),
+    'before the second step': first.headers.get('set-cookie').split(';')[0],
+    replaced,
+    removed,
+  };
+  const people = [];
+  for (const role of ['reader', 'reviewer', 'editor'])
+    people.push((await at.signIn(await invite('A ' + role, role))).cookie);
+  people.push(admin);
+
+  const pdf = Buffer.from('%PDF-1.7 made up');
+  const file = '/files/' + digest(pdf);
+  assert.equal((await save(at, admin, 0, 'first')).status, 200);
+  await at.ask('PUT', '/secret/team' + file, { cookie: admin, body: pdf });
+  const everyone = [200, 200, 200, 200];
+  const changing = [403, 200, 200, 200];
+  /** What a reader, a reviewer, an editor and the owner are answered. */
+  const table = [
+    ['GET', '/app/', everyone],
+    ['HEAD', '/app/', everyone],
+    ['GET', '/app/assets/index-abcdefgh.js', everyone],
+    ['GET', '/again', everyone],
+    ['GET', '/book/state', everyone],
+    ['GET', '/book', everyone],
+    ['GET', '/book?version=1', changing],
+    ['GET', '/book/versions', changing],
+    ['POST', '/book', [403, 409, 409, 409]],
+    ['POST', '/book/restore?version=1', [403, 403, 403, 409]],
+    ['GET', file, everyone],
+    ['PUT', file, changing],
+    ['GET', '/state', everyone],
+    ['GET', '/published', everyone],
+    ['GET', '/pulse', everyone],
+    ['GET', '/activity', changing],
+    ['GET', '/members', [403, 403, 403, 200]],
+    ['POST', '/invite', [403, 403, 403, 422]],
+    ['POST', '/rename', [403, 403, 403, 422]],
+    ['POST', '/revoke', [403, 403, 403, 404]],
+    ['POST', '/extend', [403, 403, 403, 403]],
+  ];
+  const kept = { 'cache-control': 'private, max-age=31536000, immutable' };
+  const ask = async (method, path, cookie, headers = {}) => {
+    const data = path.startsWith('/book') ? book('from another version') : '{}';
+    const answer = await at.ask(method, '/secret/team' + path, {
+      cookie,
+      headers: { 'content-type': 'application/json', 'x-pb-base': '7', ...headers },
+      body: { POST: data, PUT: pdf }[method],
+    });
+    for (const [name, value] of Object.entries({
+      'cache-control': 'private, no-store',
+      'x-robots-tag': 'noindex, nofollow, noarchive',
+      'referrer-policy': 'same-origin',
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'strict-transport-security': 'max-age=15552000',
+      ...(answer.status === 200 && path.startsWith('/app/assets/') ? kept : {}),
+    }))
+      assert.equal(answer.headers.get(name), value, `${name} of ${method} ${path}`);
+    assert.match(answer.headers.get('content-security-policy'), /^default-src 'none'; [^,]*$/);
+    return answer.status;
+  };
+  for (const [method, path, answers] of table) {
+    for (const [who, cookie] of Object.entries(outsiders))
+      assert.equal(await ask(method, path, cookie), 401, `${method} ${path}, ${who}`);
+    assert.deepEqual(
+      await Promise.all(people.map((cookie) => ask(method, path, cookie))),
+      answers,
+      `${method} ${path}`,
+    );
+    // Not from another site's page, and not with a method that is not one of these.
+    if (method === 'POST' || method === 'PUT')
+      assert.equal(await ask(method, path, admin, { origin: 'https://other.example' }), 403);
+    for (const other of ['DELETE', 'PATCH', 'OPTIONS'])
+      assert.equal(await ask(other, path, admin), 405);
+  }
+  // Eight hours later all of them are outsiders.
+  t.mock.timers.tick(8 * 3600000);
+  for (const [method, path] of table)
+    for (const cookie of people) assert.equal(await ask(method, path, cookie), 401);
+});
+
+test('access ends after its thirty days, a sign-in with it, and can be given back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const at = office();
+  t.after(at.close);
+  const { cookie, key: ownerKey } = await at.signIn(at.owner);
+  const invited = { alias: 'Alex Example', role: 'editor' };
+  const { code } = await (await at.post('invite', invited, cookie)).json();
+  const hour = 3600000;
+  t.mock.timers.tick(30 * 24 * hour - hour);
+  const alex = await at.signIn(code);
+  const page = pageOf(at, alex);
+  assert.ok((await page.state()).remaining <= hour);
+  t.mock.timers.tick(hour);
+  await assert.rejects(page.state(), SignedOutError);
+  assert.equal((await at.form('/secret/team/app/unlock', { code })).status, 401);
+
+  // The owner sees that it ended and extends it: the same code and authenticator work again.
+  const owner = pageOf(at, await at.signIn(at.owner, { seed: ownerKey }));
+  const [seat] = await owner.members();
+  assert.ok(seat.expires <= Date.now());
+  await owner.extend(seat.id);
+  alex.cookie = (await at.signIn(code, { seed: alex.key })).cookie;
+  assert.equal((await page.state()).seat.id, seat.id);
 });
 
 test('people and the firm go by the names they have', async (t) => {

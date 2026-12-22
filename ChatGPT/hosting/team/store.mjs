@@ -277,12 +277,12 @@ export class TeamBook {
       ensure(
         !this.one('SELECT id FROM seats WHERE alias=?', alias),
         409,
-        'Choose a unique alias or revoke the existing seat first.',
+        'Someone on the team already has this name. Choose another, or remove their access first.',
       );
       ensure(
         this.one('SELECT count(*) AS n FROM seats').n < 50,
         422,
-        'Remove unused seats before adding more.',
+        'The team has 50 people, as many as it can have. Remove someone who no longer needs access first.',
       );
       const expires = now + 30 * 24 * hour;
       sql.exec(
