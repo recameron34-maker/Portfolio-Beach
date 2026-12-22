@@ -59,11 +59,13 @@ export function paperOfPdf(pdf: PdfDocument): Paper {
 
 function linesOfPage(page: PdfPage): PaperLine[] {
   const groups = groupRuns(page.runs).map((runs) => runs.filter(hasText));
+  const words = groups.map((runs) => wordsOf(runs));
+  const edges = columnEnds(words);
   const lines: PaperLine[] = [];
   groups.forEach((runs, index) => {
     if (runs.length === 0) return;
     if (standsOn(runs, groups[index + 1]) || standsOn(runs, groups[index - 1])) return;
-    const cells = cellsOf(wordsOf(runs));
+    const cells = cellsOf(words[index] ?? [], edges);
     if (cells.length === 0) return;
     const text = page.lines[index]?.text ?? cells.map((cell) => cell.text).join(' ');
     lines.push({ page: page.number, line: index + 1, text, cells });
@@ -188,12 +190,42 @@ function piecesOf(word: Word): Piece[] {
   return pieces;
 }
 
-function cellsOf(words: readonly Word[]): PaperCell[] {
+/**
+ * Headings may be set so close that only a missing space parts them: "This call" ends where the
+ * figures under it end, and "Contributions to date" begins a hair later. The words that begin such
+ * a heading, when every small untyped gap of the line stands where a column of figures ends.
+ */
+function closeHeadings(words: readonly Word[], edges: ReadonlySet<number>): ReadonlySet<Word> {
+  const untyped = words.flatMap((word, index) => {
+    const before = words[index - 1];
+    if (before === undefined || word.spaces > 0) return [];
+    const gap = (word.left - before.right) / word.size;
+    return gap > WORD_GAP && gap <= CELL_GAP ? [{ word, end: before.right }] : [];
+  });
+  const typed = words.some((word) => word.spaces > 0);
+  const placed = untyped.every(({ end }) =>
+    [-1, 0, 1].some((off) => edges.has(Math.round(end) + off)),
+  );
+  return new Set(typed && placed ? untyped.map(({ word }) => word) : []);
+}
+
+/** Where columns of figures end on a page: the right edges two or more of them share. */
+function columnEnds(lines: readonly (readonly Word[])[]): ReadonlySet<number> {
+  const counts = new Map<number, number>();
+  for (const { text, right } of lines.flat())
+    if (isStrongAmount(text))
+      counts.set(Math.round(right), (counts.get(Math.round(right)) ?? 0) + 1);
+  return new Set([...counts].flatMap(([edge, count]) => (count > 1 ? [edge] : [])));
+}
+
+function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[] {
   const cells: PaperCell[] = [];
   let open = false;
   let end = 0;
+  const touching = closeHeadings(words, edges);
   for (const word of words) {
     const gap = word.left - end;
+    const edge = touching.has(word);
     end = word.right;
     const pieces = piecesOf(word);
     if (!word.text.startsWith(pieces[0]?.text ?? ' ')) open = false;
@@ -201,7 +233,12 @@ function cellsOf(words: readonly Word[]): PaperCell[] {
       const last = cells[cells.length - 1];
       const typed = word.spaces >= 2 && !/[.!?]$/.test(last?.text ?? '');
       const apart =
-        !open || index > 0 || gap > word.size * CELL_GAP || typed || beginsColumn(last, piece.text);
+        !open ||
+        index > 0 ||
+        gap > word.size * CELL_GAP ||
+        edge ||
+        typed ||
+        beginsColumn(last, piece.text);
       if (apart || last === undefined) cells.push({ ...piece });
       else {
         last.text += ` ${piece.text}`;

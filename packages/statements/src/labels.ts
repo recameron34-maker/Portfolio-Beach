@@ -196,6 +196,9 @@ say({ when: 'to_date' }, [
   'inception',
   'from inception',
   'from inception to date',
+  'period from inception',
+  'period from inception to date',
+  'period since inception',
   'since inception to date',
   'since initial closing',
   'since initial investment',
@@ -424,6 +427,9 @@ say({ call: 'after' }, [
   'after distribution',
   'post distribution',
 ]);
+// "Unfunded before | Unfunded after" over the columns of a notice.
+say({ call: 'after' }, ['after'], 'after');
+say({ call: 'before' }, ['before'], 'after');
 say({ call: 'before' }, [
   'before call',
   'pre call',

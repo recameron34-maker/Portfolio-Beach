@@ -63,6 +63,28 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('keeps the name over a list of times or days for the whole list', async () => {
+    const read = await rows((p) => {
+      p.text('Net asset value');
+      p.row('   Beginning of period', '1,000,000');
+      p.row('   End of period', '1,200,000');
+      p.text('Capital contributions');
+      p.row('Current quarter', '200,000');
+      p.row('Since inception', '900,000');
+      p.text("Partners' capital");
+      p.row('March 31, 2026', '1,000,000');
+      p.row('June 30, 2026', '1,200,000');
+    });
+    expect(read).toEqual([
+      '{balance} "Beginning of period", opening: 1000000',
+      '{balance} "End of period", closing: 1200000',
+      '{contributions} "Current quarter", quarter: 200000',
+      '{contributions} "Since inception", to_date: 900000',
+      '{balance} "March 31, 2026", 2026-03-31: 1000000',
+      '{balance} "June 30, 2026", 2026-06-30: 1200000',
+    ]);
+  });
+
   it('joins a label set over two or three lines, with its figure on any of them', async () => {
     const read = await rows((p) => {
       p.row("Partners' capital,", '');

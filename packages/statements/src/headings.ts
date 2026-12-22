@@ -30,7 +30,10 @@ export interface Heading {
   note: MoneyNote | null;
   percent: boolean;
   total: boolean;
+  /** The column holds something else than what was: a budget, a change, the day of the investment. */
+  basis: Basis | null;
 }
+export type Basis = 'plan' | 'change' | 'entry';
 
 export const NO_HEADING: Heading = {
   text: '',
@@ -45,6 +48,7 @@ export const NO_HEADING: Heading = {
   note: null,
   percent: false,
   total: false,
+  basis: null,
 };
 
 /** Something with a place across the page. */
@@ -95,7 +99,59 @@ export function scopeOf(text: string): Scope | null {
   return null;
 }
 
+/** Words that make a column one of plans, of changes, or of the day a deal was closed. */
+const BASES: readonly (readonly [RegExp, Basis])[] = [
+  [
+    /\b(?:budget(?:ed)?|plan(?:ned)?|forecast(?:ed)?|project(?:ed|ions?)|estimate[ds]?|outlook|target)\b/gi,
+    'plan',
+  ],
+  [
+    /\b(?:variance|change|growth|difference|yoy|qoq|versus|vs)\b\.?|% of (?:revenue|sales|total)\b/gi,
+    'change',
+  ],
+  [
+    /^(?:at|on) (?:clos(?:ing|e)|investment|entry|acquisition)\b|^(?:entry|acquisition)$/gi,
+    'entry',
+  ],
+];
+const ACTUAL = /\bactuals?\b/gi;
+/** "2025A", "Q2-26E": a letter behind the year says whether it was or is hoped for. */
+const LETTERED = /\b((?:FY|Q[1-4]|H[12]|[A-Z][a-z]{2})?[-' ]?(?:20)?\d{2})([AEFPB])\b/;
+
+/** A heading without the words that say it holds a plan or a change, and which it is. */
+function basisIn(text: string): { rest: string; basis: Basis | null } {
+  const lettered = LETTERED.exec(text);
+  const letter = lettered?.[2] ?? 'A';
+  let rest = lettered === null ? text : text.replace(LETTERED, '$1');
+  let basis: Basis | null = letter === 'A' ? null : 'plan';
+  for (const [words, kind] of BASES) {
+    const without = rest.replace(words, ' ');
+    if (without === rest) continue;
+    basis ??= kind;
+    rest = without;
+  }
+  return { rest: rest.replace(ACTUAL, ' ').replace(/\s+/g, ' ').trim(), basis };
+}
+
+const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
+
 export function readHeading(text: string, label: LabelReader): Heading {
+  const whole = readWords(text, label);
+  if (whole.name !== null) return whole;
+  const { rest, basis } = basisIn(text);
+  const year = YEAR_IN.exec(rest);
+  if (year !== null && !DATED.test(rest)) {
+    const other = readWords(rest.replace(YEAR_IN, ' ').trim(), label);
+    if (other.asOf === null) return { ...other, text, year: Number(year[0]), basis };
+  }
+  return { ...(rest === text ? whole : readWords(rest, label)), text, basis };
+}
+
+/** A year with its month, quarter or day beside it is a date and no year alone. */
+const DATED =
+  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b[1-4]q|\bh[12]\b|\bquarter\b|\bfy/i;
+
+function readWords(text: string, label: LabelReader): Heading {
   if (YEAR.test(text.trim())) return { ...NO_HEADING, text, year: Number(text) };
   const open = OPEN_DATE.test(text);
   const read = label(open ? text.replace(OPEN_DATE, '') : text);
@@ -104,13 +160,13 @@ export function readHeading(text: string, label: LabelReader): Heading {
   const whose = scopeOf(text);
   const name = read.name?.bare === true && whose !== null ? null : read.name;
   return {
+    ...NO_HEADING,
     text,
     when: read.when,
     prior: read.prior,
     asOf: read.asOf,
     start: read.start,
     open,
-    year: null,
     scope: name === null ? whose : read.scope,
     name,
     note: read.note,
@@ -129,6 +185,7 @@ const KINDS = {
   note: (heading: Heading): boolean => heading.note !== null,
   percent: (heading: Heading): boolean => heading.percent,
   total: (heading: Heading): boolean => heading.total,
+  basis: (heading: Heading): boolean => heading.basis !== null,
 } as const;
 type Kind = keyof typeof KINDS;
 const ALL_KINDS = Object.keys(KINDS) as Kind[];
@@ -237,6 +294,7 @@ export function headingsOver(
     heading.note = of('note')?.note ?? null;
     heading.percent = of('percent') !== null;
     heading.total = of('total') !== null;
+    heading.basis = of('basis')?.basis ?? null;
     heading.text = blocks
       .filter((block) => overlap(block, column) > 0)
       .sort((a, b) => a.top - b.top)
@@ -258,9 +316,10 @@ function layOn(
   const over = columns.map((column) => directlyOver(blocks, column, pitch));
   if (ownColumn || over.every((block) => block !== null)) return over;
   // A heading higher up that stands over others of its kind is a title of theirs, not one more,
-  // and what stands under a field's name ("Contributions" over "to date") speaks of that field.
+  // and what is said in a field's name ("Contributions to date") or under it is said of that field.
   const rows = blocks.filter(
     (block) =>
+      block.heading.name === null &&
       !blocks.some((other) => other.top > block.bottom && overlap(other, block) > 0) &&
       !fields.some((field) => field.bottom < block.top && overlap(field, block) > 0),
   );

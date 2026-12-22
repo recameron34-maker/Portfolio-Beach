@@ -79,6 +79,34 @@ describe('paperOfPdf', () => {
     expect(texts(paperOfPdf(grouped))).toEqual([['Contributions', '1 234 567,00']]);
   });
 
+  it('parts two headings that all but touch where the columns under them end', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page(
+          (p) => {
+            p.row('Purpose', 'This call', 'Contributions to date', 'Unfunded after');
+            p.row('Investments', '1,500,000', '18,000,000', '30,000,000');
+            p.row('Fees', '250,000', '2,000,000', '');
+          },
+          { stops: [left(72), right(340), right(440), right(540)] },
+        ),
+      ),
+    );
+    expect(texts(paper)[0]).toEqual([
+      'Purpose',
+      'This call',
+      'Contributions to date',
+      'Unfunded after',
+    ]);
+    // Words set apart by hand in running text end where no column ends.
+    const words = await pieces(
+      { text: 'This' },
+      { text: 'call is', after: 4 },
+      { text: 'ours', after: 4 },
+    );
+    expect(texts(paperOfPdf(words))).toEqual([['This call is ours']]);
+  });
+
   it('reads columns a typist made with spaces', async () => {
     const paper = paperOfPdf(
       await pdfOf(

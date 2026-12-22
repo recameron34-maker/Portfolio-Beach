@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { headingsOver, scopeOf } from './headings.js';
+import { headingsOver, readHeading, scopeOf } from './headings.js';
 import type { Heading, Place, Placed } from './headings.js';
 import { labelReader } from './lines.js';
-import { ACCOUNT_WORDS } from './vocabulary.js';
+import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
 
 const label = labelReader(ACCOUNT_WORDS, null);
 
@@ -27,6 +27,7 @@ const brief = (heading: Heading): string =>
     heading.note === null ? null : `in ${heading.note.scale ?? heading.note.currency ?? '?'}`,
     heading.percent ? '%' : null,
     heading.total ? 'total' : null,
+    heading.basis,
   ]
     .filter((part) => part !== null && part !== undefined)
     .join(', ');
@@ -105,6 +106,11 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it('keeps what a field says of its time on its own column', () => {
+    const lines = [[at('This call', 270), at('Contributions to date', 370), at('Unfunded', 470)]];
+    expect(over(lines, three)).toEqual(['', 'contributions, to_date', 'unfunded']);
+  });
+
   it('knows a field named over its column', () => {
     const lines = [
       [at('Total', 270), at('Remaining', 370), at('Net asset', 470)],
@@ -164,5 +170,35 @@ describe('scopeOf', () => {
     ['Sample Beach Co-Invest I', null],
   ])('reads whose "%s" is', (text, expected) => {
     expect(scopeOf(text)).toBe(expected);
+  });
+});
+
+describe('readHeading', () => {
+  const company = labelReader(COMPANY_WORDS, null);
+  it.each([
+    ['Period from inception to June 30, 2026', 'to_date, 2026-06-30'],
+    ['YTD 2026', 'year, 2026'],
+    ['Actual 2025', '2025'],
+    ['2025A', '2025'],
+    ['FY2025A', 'from 2025-01-01, 2025-12-31'],
+    ['Q2-26A', 'from 2026-04-01, 2026-06-30'],
+    ['LTM Jun-26A', 'ltm, from 2026-06-01, 2026-06-30'],
+    ['2026E', '2026, plan'],
+    ['2026 Budget', '2026, plan'],
+    ['LTM Jun-26 Budget', 'ltm, from 2026-06-01, 2026-06-30, plan'],
+    ['Forecast', 'plan'],
+    ['Variance', 'change'],
+    ['% change', '%, change'],
+    ['YoY growth', 'change'],
+    ['At closing', 'entry'],
+    ['At Close (March 2021)', 'from 2021-03-01, 2021-03-31, entry'],
+    ['LTM Revenue', 'revenue, ltm'],
+  ])('reads "%s"', (text, expected) => {
+    expect(brief(readHeading(text, company))).toBe(expected);
+  });
+
+  it('leaves a change that is a figure of the statement alone', () => {
+    expect(brief(readHeading('Change in unrealized gain', label))).toBe('unrealized');
+    expect(brief(readHeading('Net change in capital', label))).toContain('net_change');
   });
 });

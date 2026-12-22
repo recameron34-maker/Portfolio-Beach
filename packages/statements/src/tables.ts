@@ -4,6 +4,7 @@ import { headingsOver, kindsOf, overlap, readHeading, scopeOf } from './headings
 import type { Heading, Place, Scope } from './headings.js';
 import { carriesFigures } from './lines.js';
 import type { LabelReader, Piece, ReadLine } from './lines.js';
+import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
@@ -369,7 +370,10 @@ function rowsOf(
     }
     const groups = groupsOf(line, label);
     for (const { words, figures } of groups) {
-      const around = groups.length === 1 ? linesAround(stream, index, waiting) : NOTHING_AROUND;
+      // "Net asset value" over "Beginning of period" and "End of period" is the name of both.
+      const listed = saysWhen(line, label) && saysWhen(stream[index + 1], label);
+      const around =
+        groups.length === 1 && !listed ? linesAround(stream, index, waiting) : NOTHING_AROUND;
       const named = nameRow({ at: line.at, words }, around, label);
       waiting = waiting.slice(0, waiting.length - named.above);
       if (named.below) spent = index + 1;
@@ -392,6 +396,14 @@ function rowsOf(
     }
   }
   return rows;
+}
+
+/** Whether a row says only when or whose its figures are, and leaves what they are to the words above. */
+function saysWhen(line: ReadLine | undefined, label: LabelReader): boolean {
+  if (line?.figures !== true) return false;
+  const words = textOf(line.pieces.filter((piece) => piece.amount === null));
+  const read = label(words);
+  return words !== '' && read.name === null && (read.asOf !== null || readPhrase(words) !== null);
 }
 
 /** The lines of words that touch a row: up to two above it, and the one below. */
