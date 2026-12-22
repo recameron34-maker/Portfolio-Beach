@@ -153,6 +153,30 @@ export const READ_MATRIX: Record<string, Row> = {
   'deal.closing': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.closing_item': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.legal_term': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // What a deal carries with it (migration 0071), one of each on the open deal and on the walled
+  // one: behind the deal's wall, and otherwise read like the deal. A background check is personal
+  // too: the deal team, approvers, auditors and the system actor alone. The committee is one
+  // setting of the team.
+  'deal.pass_follow_up': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'deal.conflict_check': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'deal.background_check': row(0, 1, 0, 1, 0, 0, 1, 2, 2),
+  'deal.background_check_history': row(0, 0, 0, 1, 0, 0, 1, 0, 0),
+  'deal.paper_part': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'deal.paper_part_history': row(0, 0, 0, 1, 0, 0, 1, 0, 0),
+  'deal.paper': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'deal.committee': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
+  'deal.ic_vote': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'deal.split': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'deal.split_line': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'deal.closing_confirmation': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // A restricted name is read by who clears a conflict, by auditors and by the system actor, and a
+  // match only with the record it names. The check on the open deal has three: the open position,
+  // which everyone reads; the walled deal, which its wall member and the system actor read; and
+  // the restricted name. The check on the walled deal has the name again, and nobody but the
+  // system actor reads both that deal and the register.
+  'core.restricted_name': row(0, 0, 0, 1, 0, 0, 1, 0, 1),
+  'core.restricted_name_history': row(0, 0, 0, 1, 0, 0, 1, 0, 0),
+  'deal.conflict_match': row(1, 1, 1, 2, 1, 1, 2, 2, 4),
   // The Idempotency-Key store (migration 0015): a row is its owner's and nobody else's, the
   // system actor, the auditor and the platform admin included. The fixture holds one completed
   // key of operations and one pending key of the deal team.
@@ -1321,5 +1345,129 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'keep another name for Client Alpha',
     sql: `insert into core.record_alias (client_id, alias) values ('${ids.clientA}', 'Alpha Pension Fund')`,
     allowed: ['operations', 'service'],
+  },
+  // What a deal carries with it (migration 0071). Whoever says something says it in their own name,
+  // and what was said is never changed.
+  {
+    name: 'record what became of the open deal',
+    sql: `insert into deal.pass_follow_up (opportunity_id, known_on, what, source, recorded_by) values ('${ids.opportunityOpen}', '2024-11-01', 'The company was sold a year later.', 'A newsletter of the sponsor', pb.current_user_id())`,
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: "record what became of the open deal in another person's name",
+    sql: `insert into deal.pass_follow_up (opportunity_id, known_on, what, source, recorded_by) values ('${ids.opportunityOpen}', '2024-11-01', 'The company was sold a year later.', 'A newsletter of the sponsor', '${ids.users.operations2}')`,
+    allowed: [],
+  },
+  {
+    name: 'record what became of the walled deal',
+    sql: `insert into deal.pass_follow_up (opportunity_id, known_on, what, source, recorded_by) values ('${ids.opportunityWalled}', '2024-11-01', 'The company was sold a year later.', 'A newsletter of the sponsor', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'change what became of the open deal',
+    sql: `update deal.pass_follow_up set what = 'Nothing came of it.' where id = '${ids.followUpOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'put a name on the restricted list',
+    sql: "insert into core.restricted_name (name, reason) values ('Trial Cedar Holdings', 'A member of the team sits on its board.')",
+    allowed: ['approver', 'service'],
+  },
+  {
+    name: 'end the restriction of a name',
+    sql: `update core.restricted_name set ends_on = '2025-01-31' where id = '${ids.restrictedName}'`,
+    allowed: ['approver', 'service'],
+  },
+  {
+    // The deal team member leads the open deal, so nobody of the desk clears it here.
+    name: 'clear the open deal of a conflict',
+    sql: `insert into deal.conflict_check (opportunity_id, result, checked_by) values ('${ids.opportunityOpen}', 'none', pb.current_user_id())`,
+    allowed: ['approver', 'service'],
+  },
+  {
+    name: 'clear the walled deal of a conflict',
+    sql: `insert into deal.conflict_check (opportunity_id, result, checked_by) values ('${ids.opportunityWalled}', 'none', pb.current_user_id())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'clear a deal one leads oneself',
+    before: `update deal.opportunity set owner_id = pb.current_user_id() where id = '${ids.opportunityOpen}'`,
+    sql: `insert into deal.conflict_check (opportunity_id, result, checked_by) values ('${ids.opportunityOpen}', 'none', pb.current_user_id())`,
+    allowed: [],
+  },
+  {
+    name: 'turn a conflict check into another answer',
+    sql: `update deal.conflict_check set result = 'none', conditions = null where id = '${ids.conflictCheckOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'ask for a background check on the open deal',
+    sql: `insert into deal.background_check (opportunity_id, subject_kind, requested_by) values ('${ids.opportunityOpen}', 'sponsor', pb.current_user_id())`,
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'record the background check of the open deal',
+    sql: `update deal.background_check set state = 'Recorded', made_by = 'Sample Checks Ltd', made_on = '2024-10-01', outcome = 'clear', reviewed_by = '${ids.users.approver}' where id = '${ids.backgroundCheckOpen}'`,
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'write a part of the papers of the open deal',
+    sql: `insert into deal.paper_part (opportunity_id, part, words) values ('${ids.opportunityOpen}', 'risks', 'One customer is a third of its sales.')`,
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'write a part of the papers of the walled deal',
+    sql: `update deal.paper_part set words = 'Two customers are half of its sales.' where id = '${ids.paperPartWalled}'`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'send a paper of the open deal',
+    sql: `insert into deal.paper (opportunity_id, kind, version, file_name, media_type, bytes, byte_size, sha256, content, sent_by) values ('${ids.opportunityOpen}', 'committee', 2, 'committee-paper-2.docx', 'application/zip', '\\x504b0304', 4, repeat('d', 64), '{}', pb.current_user_id())`,
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'change a paper that was sent',
+    sql: `update deal.paper set file_name = 'another.docx' where id = '${ids.paperOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'set who decides',
+    sql: "insert into deal.committee (members, quorum, set_by) values ('{}', 0, pb.current_user_id())",
+    allowed: ['approver', 'service'],
+  },
+  {
+    name: 'vote on a deal that is not before the committee',
+    sql: `insert into deal.ic_vote (opportunity_id, member_id, vote, comment) values ('${ids.opportunityOpen}', pb.current_user_id(), 'for', 'The price leaves room.')`,
+    allowed: [],
+  },
+  {
+    name: 'change a vote',
+    sql: `update deal.ic_vote set vote = 'against' where id = '${ids.voteOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'send a split of the walled deal',
+    sql: `insert into deal.split (opportunity_id, version, amount, basis, follows_policy, reason, state, prepared_by) values ('${ids.opportunityWalled}', 2, 8000000, 'asked', false, 'The vehicle holds the same company already.', 'Sent', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'send a split that says it is approved without following the policy',
+    sql: `insert into deal.split (opportunity_id, version, amount, basis, follows_policy, reason, state, prepared_by, decided_by) values ('${ids.opportunityOpen}', 2, 10000000, 'asked', false, 'The vehicle holds the same company already.', 'Approved', pb.current_user_id(), '${ids.users.operations2}')`,
+    allowed: [],
+  },
+  {
+    name: 'approve the split that was sent for the open deal',
+    sql: `update deal.split set state = 'Approved', decided_by = '${ids.users.approver}', decided_at = now() where id = '${ids.splitOpen}'`,
+    allowed: ['approver', 'service'],
+  },
+  {
+    name: 'confirm the closing of the open deal in its month',
+    sql: `insert into deal.closing_confirmation (closing_id, closed_on, commitment_amount, confirmed_by) values ('${ids.closingOpen}', '2024-10-31', 10000000, pb.current_user_id())`,
+    allowed: ['operations', 'approver', 'service'],
+  },
+  {
+    name: 'confirm the closing of the walled deal in its month',
+    sql: `insert into deal.closing_confirmation (closing_id, closed_on, commitment_amount, confirmed_by) values ('${ids.closingWalled}', '2024-11-15', 8000000, pb.current_user_id())`,
+    allowed: ['service'],
   },
 ];
