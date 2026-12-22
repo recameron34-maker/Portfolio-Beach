@@ -400,8 +400,7 @@ const isOver = (text: string, limitBytes: number): boolean =>
 /**
  * Reads a JSON body into `body`, as the server's reader does: only when the request says it is
  * JSON, only an object or a list, and not over the limit. A request without a body keeps none,
- * except that an empty one which says it is JSON counts as an empty object. A body is text here,
- * so there is no character set to ask about and nothing compressed.
+ * except that an empty one which says it is JSON counts as an empty object.
  */
 export function jsonBodyReader(limitBytes: number): Handler {
   return (req, _res, next) => {
@@ -409,7 +408,8 @@ export function jsonBodyReader(limitBytes: number): Handler {
     // A browser sends the length of nothing for these two methods, and no length for the others.
     const hasBody = req.sent !== null || req.method === 'POST' || req.method === 'PUT';
     if (isJson !== 'application/json' || !hasBody) return next();
-    // An unseen mark at its start is not a part of it.
+    // It is text already: no character set to ask about, and nothing compressed. An unseen mark
+    // at its start is not a part of it.
     const text = (req.sent ?? '').replace(/^\ufeff/, '');
     if (isOver(text, limitBytes))
       return next(new RequestRefusal(413, 'entity.too.large', 'request entity too large'));
