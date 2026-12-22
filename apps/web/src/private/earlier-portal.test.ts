@@ -130,6 +130,17 @@ describe('the rows of the earlier portal, as its own workbook', () => {
     });
   });
 
+  it('adds the positions up to the cent, as the reader takes each of them', async () => {
+    // That portal keeps four decimals: together these are 3,000.3702, and read one by one 3,000.36.
+    const position = (id: string): string[] => [id, `Trial ${id}`, 'V', '1000.1234', '1000.1234'];
+    const rows = ['A', 'B', 'C'].map((id) => [...position(id), 'USD', '2026-09-30']);
+    const { sheets } = await readBack(book({}, rows));
+    const totals = sheets.find(({ name }) => name === 'Control totals');
+    expect(totals?.findings.map(({ message }) => message)).toContain(
+      'Row 2, for Sep 30, 2026 in USD, agrees with the rows of Holdings.',
+    );
+  });
+
   it('is the same file each time, so a second one is known for the first', () => {
     const [one, two] = [earlierWorkbook(handover(saved)), earlierWorkbook(handover(saved))];
     expect(Buffer.from(one).equals(Buffer.from(two))).toBe(true);

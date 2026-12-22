@@ -190,7 +190,10 @@ const RULES: Readonly<Record<string, Rule>> = {
   },
 };
 
-/** What the positions of each day and currency add up to, for the reader to hold its own against. */
+/**
+ * What the positions of each day and currency add up to, for the reader to hold its own against:
+ * each amount to the cent, as it is read here.
+ */
 function controlTotals(positions: readonly string[][]): EarlierSheet[] {
   const groups = new Map<string, string[][]>();
   for (const cells of positions) {
@@ -200,7 +203,7 @@ function controlTotals(positions: readonly string[][]): EarlierSheet[] {
   const rows = [...groups.values()].flatMap((cells): string[][] => {
     const total = (column: number): string | null =>
       cells.every((row) => /^-?\d+(\.\d+)?$/.test(row[column] ?? ''))
-        ? cells.reduce((sum, row) => sum.plus(row[column] ?? '0'), D('0')).toFixed(2)
+        ? cells.reduce((sum, row) => sum.plus(D(row[column] ?? '0').toFixed(2)), D('0')).toFixed(2)
         : null;
     const [cost, value] = [total(COST), total(VALUE)];
     // An amount written in a way of its own is the reader's to judge, so nothing is claimed of it.
