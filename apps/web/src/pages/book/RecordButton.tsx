@@ -5,6 +5,7 @@ import { Add16Regular, Edit16Regular } from '@fluentui/react-icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { describeActionError } from '../../app/mutations.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { oneRecordQuery } from './api.js';
@@ -89,6 +90,8 @@ export function EditRecordButton({
   const queryClient = useQueryClient();
   const [record, setRecord] = useState<BookRecord | null>(null);
   const find = useMutation({
+    // With no connection it fails and says so, and does not wait for one.
+    networkMode: 'always',
     // Read anew each time: the form is over what is on record now.
     mutationFn: () => queryClient.fetchQuery({ ...oneRecordQuery(kind, id, name), staleTime: 0 }),
     onSuccess: (found) => {
@@ -96,7 +99,8 @@ export function EditRecordButton({
         onSaid('bad', 'This record was not found. Look for it on the Records page.');
       setRecord(found);
     },
-    onError: (error) => onSaid('bad', `This record could not be opened. ${error.message}`),
+    onError: (error) =>
+      onSaid('bad', `This record could not be opened. ${describeActionError(error)}`),
   });
   if (!mayEnter) return null;
   return (

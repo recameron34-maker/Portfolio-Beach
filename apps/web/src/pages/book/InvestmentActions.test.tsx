@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { onlineManager } from '@tanstack/react-query';
 import type { BookRecord, BookValues, InvestmentDetail } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
@@ -85,6 +86,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.restoreAllMocks();
   window.sessionStorage.clear();
 });
@@ -162,6 +164,23 @@ describe('Edit on an investment page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await press('Edit');
     await panel(`${COMPANY} in ${VEHICLE}`);
+  });
+
+  it('says that the portal did not answer when there is no connection', async () => {
+    show(held());
+    const edit = await screen.findByRole('button', { name: 'Edit' });
+    api.connect(false);
+    onlineManager.setOnline(false);
+    await userEvent.click(edit);
+    await waitFor(
+      () =>
+        expect(onSaid).toHaveBeenCalledWith(
+          'bad',
+          'This record could not be opened. The portal did not answer. Check your connection, then try again.',
+        ),
+      { timeout: 4_000 },
+    );
+    expect(edit).toHaveTextContent('Edit');
   });
 
   it('says so when the record is not among those on record', async () => {
