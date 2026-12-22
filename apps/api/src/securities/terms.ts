@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import type { SecuritiesTerm } from '@pb/calc';
 import type { SecurityTerms, SettledBy, SettledTerm } from '@pb/contracts';
 import type { PositionSecurityRecords, SecurityClassVersionRow } from '@pb/db';
+import { CONVERTING_TYPES, NOTE_TYPES, SECURITY_TYPE, TYPES_OVER_A_CLASS } from '@pb/validation';
 
 /*
  * The terms of a class on a date (decision 0041, D21; docs/08 section 15). A record states what
@@ -16,22 +17,12 @@ import type { PositionSecurityRecords, SecurityClassVersionRow } from '@pb/db';
  *   settles stays missing and is asked for: never a usual value (D11).
  */
 
-export const PREFERRED = 'security_type.preferred';
-const COMMON = 'security_type.common';
-const LOAN_NOTE = 'security_type.shareholder_loan_note';
-const CONVERTIBLE_NOTE = 'security_type.convertible_note';
-const SAFE = 'security_type.safe';
-const PROFITS_INTEREST = 'security_type.profits_interest';
-/** What is owed its face amount: the rules count these by that amount, a sheet by the note. */
-export const NOTES: readonly string[] = [LOAN_NOTE, CONVERTIBLE_NOTE, SAFE];
-/** The classes a holder may convert (rule 15.6). */
-export const CONVERTING: readonly string[] = [PREFERRED, CONVERTIBLE_NOTE, SAFE];
-/** The classes over another class: what they give is a right to its shares. */
-export const OVER_A_CLASS: readonly string[] = [
-  'security_type.warrant',
-  'security_type.option',
-  PROFITS_INTEREST,
-];
+const {
+  common: COMMON,
+  preferred: PREFERRED,
+  loanNote: LOAN_NOTE,
+  profitsInterest: PROFITS_INTEREST,
+} = SECURITY_TYPE;
 const ISSUE_PRICE = 'preference_base.issue_price';
 const ISSUE_PRICE_AND_ACCRUED = 'preference_base.issue_price_and_accrued';
 const STATED_AMOUNT = 'preference_base.stated_amount';
@@ -224,7 +215,7 @@ export function settled(
       say('accruedInPreference', true, 'preference_holds_accrued');
     }
   }
-  if (CONVERTING.includes(kind)) {
+  if (CONVERTING_TYPES.includes(kind)) {
     const { conversionPrice, conversionRatioStated, underlyingClassId } = terms;
     if (conversionPrice !== null || conversionRatioStated !== null || underlyingClassId !== null) {
       say('convertible', true, 'has_conversion_terms');
@@ -248,8 +239,8 @@ export function settled(
     }
   }
   if (
-    OVER_A_CLASS.includes(kind) ||
-    (CONVERTING.includes(kind) &&
+    TYPES_OVER_A_CLASS.includes(kind) ||
+    (CONVERTING_TYPES.includes(kind) &&
       (terms.convertible === true || SHARES_IN_WHAT_IS_LEFT.includes(terms.participation)))
   ) {
     say('underlyingClassId', beside.common, 'one_common_class');
@@ -257,7 +248,7 @@ export function settled(
   if (kind === PROFITS_INTEREST) {
     say('participationThreshold', terms.exercisePrice, 'threshold_as_exercise_price');
   }
-  if (NOTES.includes(kind)) {
+  if (NOTE_TYPES.includes(kind)) {
     const { preferenceMultiple: multiple, preferenceBase: base } = terms;
     // What a note is owed is its face amount and its interest, so a multiple on both is what it is
     // repaid; a multiple on the face alone is the same only when it is one.
@@ -319,7 +310,7 @@ export function termsOnDate(records: PositionSecurityRecords, asOf: string): Cla
     ),
     onlyClaim: theOne(
       stated
-        .filter((c) => c.securityType === PREFERRED || NOTES.includes(c.securityType))
+        .filter((c) => c.securityType === PREFERRED || NOTE_TYPES.includes(c.securityType))
         .filter((c) => onOrBefore(c.days, asOf) !== null)
         .map((c) => c.id),
     ),
@@ -337,7 +328,7 @@ export function termsOnDate(records: PositionSecurityRecords, asOf: string): Cla
  * rather than read as if they had been said.
  */
 export function noteLacks(kind: string, terms: SecurityTerms): SecuritiesTerm[] {
-  if (!NOTES.includes(kind)) return [];
+  if (!NOTE_TYPES.includes(kind)) return [];
   const lacks: SecuritiesTerm[] = [];
   if (terms.originalIssuePrice === null) lacks.push('originalIssuePrice');
   if (interestConverts(kind, terms) === null) lacks.push('accruedOnConversion');

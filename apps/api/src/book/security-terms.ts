@@ -1,10 +1,19 @@
 import { D } from '@pb/calc';
 import type { BookFinding } from '@pb/contracts';
 import type { schema, SecurityClassVersionRow } from '@pb/db';
-import { bookField } from '@pb/validation';
+import {
+  CLAIM_TYPES,
+  CONVERTING_TYPES,
+  NOTE_TYPES,
+  SECURITY_TERM_FIELDS,
+  SECURITY_TERM_OF,
+  SECURITY_TYPE,
+  TYPES_OVER_A_CLASS,
+  bookField,
+} from '@pb/validation';
+import type { SecurityTermField } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtPerShare, fmtPct, joinList } from '../common/format.js';
-import { CONVERTING, NOTES, OVER_A_CLASS, PREFERRED } from '../securities/terms.js';
 import type { Facts, Text } from './model.js';
 import { plain } from './record.js';
 
@@ -15,52 +24,17 @@ import { plain } from './record.js';
  * it. A term nobody gives is never filled in with a usual value.
  */
 
-/** The column of mon.security_class_version that keeps each term, by the field of the sheet. */
-export const TERM_COLUMNS = {
-  issuePrice: 'originalIssuePrice',
-  seniorityRank: 'seniorityRank',
-  preferenceMultiple: 'preferenceMultiple',
-  preferenceBase: 'preferenceBase',
-  statedAmount: 'preferenceStatedAmount',
-  accruedInPreference: 'accruedInPreference',
-  participation: 'participation',
-  participationCap: 'participationCapMultiple',
-  capCounts: 'participationCapBasis',
-  dividendRate: 'dividendRate',
-  cumulative: 'dividendCumulative',
-  dividendForm: 'dividendForm',
-  formUnlessChosen: 'dividendElectionDefault',
-  compounding: 'compounding',
-  dayCount: 'dayCount',
-  accruesFrom: 'accrualStartDate',
-  firstCompounding: 'firstCompoundingDate',
-  convertible: 'convertible',
-  conversionPrice: 'conversionPrice',
-  conversionRatio: 'conversionRatioStated',
-  convertsInto: 'underlyingClassId',
-  accruedOnConversion: 'accruedOnConversion',
-  antiDilution: 'antiDilution',
-  exercisePrice: 'exercisePrice',
-  expiryDate: 'expiryDate',
-  maturityDate: 'maturityDate',
-  votesPerShare: 'votesPerShare',
-  note: 'note',
-} as const satisfies Readonly<Record<string, keyof SecurityClassVersionRow>>;
-
-export type TermField = keyof typeof TERM_COLUMNS;
-export const TERM_FIELDS = Object.keys(TERM_COLUMNS) as TermField[];
-
 const typeOf = (field: string): string | undefined => bookField('security', field)?.type;
 const labelOf = (field: string): string => bookField('security', field)?.label ?? field;
 const inSentence = (field: string): string => labelOf(field).toLowerCase();
 
 /** The terms a version states, by field, as a form shows them; `convertsInto` holds the id of the class. */
 export function factsOfTerms(
-  version: Pick<SecurityClassVersionRow, (typeof TERM_COLUMNS)[TermField]>,
-): Record<TermField, Text> {
-  const facts = {} as Record<TermField, Text>;
-  for (const field of TERM_FIELDS) {
-    const held = version[TERM_COLUMNS[field]];
+  version: Pick<SecurityClassVersionRow, (typeof SECURITY_TERM_OF)[SecurityTermField]>,
+): Record<SecurityTermField, Text> {
+  const facts = {} as Record<SecurityTermField, Text>;
+  for (const field of SECURITY_TERM_FIELDS) {
+    const held = version[SECURITY_TERM_OF[field]];
     const type = typeOf(field);
     facts[field] =
       held === null
@@ -78,12 +52,12 @@ export function columnsOfTerms(
   terms: Readonly<Facts>,
 ): Partial<typeof schema.securityClassVersion.$inferInsert> {
   const columns: Partial<typeof schema.securityClassVersion.$inferInsert> = {};
-  for (const field of TERM_FIELDS) {
+  for (const field of SECURITY_TERM_FIELDS) {
     const value = terms[field];
     if (value === undefined) continue;
     const type = typeOf(field);
     Object.assign(columns, {
-      [TERM_COLUMNS[field]]:
+      [SECURITY_TERM_OF[field]]:
         value === null
           ? null
           : type === 'flag'
@@ -97,7 +71,7 @@ export function columnsOfTerms(
 }
 
 /** The two ways to state one conversion: a row that gives one of them ends the other. */
-const OTHER_WAY: Partial<Record<TermField, TermField>> = {
+const OTHER_WAY: Partial<Record<SecurityTermField, SecurityTermField>> = {
   conversionPrice: 'conversionRatio',
   conversionRatio: 'conversionPrice',
 };
@@ -108,7 +82,7 @@ export function laidOver(before: Readonly<Facts>, later: Readonly<Facts>): Facts
   for (const [field, value] of Object.entries(later)) {
     if (value === null) continue;
     terms[field] = value;
-    const other = OTHER_WAY[field as TermField];
+    const other = OTHER_WAY[field as SecurityTermField];
     if (other !== undefined) terms[other] = null;
   }
   return terms;
@@ -142,17 +116,17 @@ class Reading {
   }
 
   /** A term as the version will state it once the row is in. */
-  own(field: TermField): Text {
+  own(field: SecurityTermField): Text {
     const { [field]: said } = this.terms;
     return said === undefined ? (this.given.held[field] ?? null) : said;
   }
 
   /** A term as it is in effect from that day. */
-  effective(field: TermField): Text {
+  effective(field: SecurityTermField): Text {
     return this.own(field) ?? this.given.before[field] ?? null;
   }
 
-  say(severity: Told['severity'], code: string, field: TermField, message: string): void {
+  say(severity: Told['severity'], code: string, field: SecurityTermField, message: string): void {
     this.told.push({ severity, code, field, message });
   }
 
@@ -186,7 +160,8 @@ export function readTerms(given: TermsGiven): { terms: Facts; told: Told[] } {
 
 /** A note whose holding is written in dollars is counted in dollars: one of them is one unit of it. */
 function faceAmount(r: Reading): void {
-  if (!r.given.inMoney || !NOTES.includes(r.type) || r.effective('issuePrice') !== null) return;
+  if (!r.given.inMoney || !NOTE_TYPES.includes(r.type) || r.effective('issuePrice') !== null)
+    return;
   r.terms.issuePrice = '1';
   r.say(
     'note',
@@ -202,7 +177,7 @@ const ABOVE_ZERO = [
   'participationCap',
   'conversionPrice',
   'conversionRatio',
-] as const satisfies readonly TermField[];
+] as const satisfies readonly SecurityTermField[];
 /** From here on a preference is no multiple any more: it is the amount of a share. */
 const PREFERENCE_MAX = 10;
 
@@ -336,7 +311,7 @@ function conversion(r: Reading): void {
       given,
       `"${labelOf('convertible')}" says no, and a ${inSentence(given)} is given. Correct one of the two.`,
     );
-  if (OVER_A_CLASS.includes(r.type) && ratio !== null && !D(ratio).eq(1))
+  if (TYPES_OVER_A_CLASS.includes(r.type) && ratio !== null && !D(ratio).eq(1))
     // The rules count these by the shares they buy, so another ratio would be read as if it were one.
     r.say(
       'error',
@@ -385,16 +360,16 @@ function priceAndRatio(r: Reading, price: string, ratio: string): void {
 
 /** What the class cannot be worked out without: said while nobody has given it, never filled in. */
 function missing(r: Reading): void {
-  const absent = (field: TermField): boolean => r.effective(field) === null;
+  const absent = (field: SecurityTermField): boolean => r.effective(field) === null;
   const times = r.effective('preferenceMultiple');
-  if (r.type === PREFERRED && times === null)
+  if (r.type === SECURITY_TYPE.preferred && times === null)
     r.say(
       'warning',
       'no_preference',
       'preferenceMultiple',
       'This class is preferred, and no liquidation preference is given. Give it, or 0 when it has none: until then nobody can say what each class receives in a sale.',
     );
-  if (NOTES.includes(r.type) && times === null)
+  if (NOTE_TYPES.includes(r.type) && times === null)
     r.say(
       'warning',
       'no_preference',
@@ -402,14 +377,17 @@ function missing(r: Reading): void {
       'This is a note, and nothing says what it is repaid in a sale. Give 1 when that is its face amount and its interest once: until then nobody can say what each class receives.',
     );
   const rate = r.effective('dividendRate');
-  if (CLAIMS.includes(r.type) && rate !== null && D(rate).gt(0) && absent('dividendForm'))
+  if (CLAIM_TYPES.includes(r.type) && rate !== null && D(rate).gt(0) && absent('dividendForm'))
     r.say(
       'warning',
       'rate_without_form',
       'dividendForm',
       'A rate is given, and not whether it is paid in cash, in shares, or added to what is owed. Until then what has built up is not worked out.',
     );
-  if ((r.type === WARRANT || r.type === OPTION) && absent('exercisePrice'))
+  if (
+    (r.type === SECURITY_TYPE.warrant || r.type === SECURITY_TYPE.option) &&
+    absent('exercisePrice')
+  )
     r.say(
       'warning',
       'no_exercise_price',
@@ -417,7 +395,7 @@ function missing(r: Reading): void {
       `${named(r)} has an exercise price, and none is given. Until then what it is worth in a sale is not worked out.`,
     );
   if (
-    CONVERTING.includes(r.type) &&
+    CONVERTING_TYPES.includes(r.type) &&
     r.effective('convertible') === 'true' &&
     absent('conversionPrice') &&
     absent('conversionRatio')
@@ -429,7 +407,7 @@ function missing(r: Reading): void {
       'The class converts, and neither a conversion price nor a ratio is given. Until then what it converts into is not worked out.',
     );
   if (
-    NOTES.includes(r.type) &&
+    NOTE_TYPES.includes(r.type) &&
     r.effective('preferenceBase') === ON_ISSUE_PRICE &&
     times !== null &&
     !D(times).eq(1)
@@ -444,14 +422,15 @@ function missing(r: Reading): void {
 
 /** A term that counts for another type of class is kept and counts for nothing: most often the type is the slip. */
 function ofAnotherType(r: Reading): void {
-  if (r.type === OTHER) return;
-  const unused = TERM_FIELDS.filter((field) => {
+  if (r.type === SECURITY_TYPE.other) return;
+  const unused = SECURITY_TERM_FIELDS.filter((field) => {
     const value = r.given.stated[field] ?? null;
     // "None", "No" and nought say that there is none, which is true of any class.
     const says = value !== null && !SAYS_NONE.has(value) && !/^0(?:\.0+)?$/.test(value);
     // One for one is what an option over a class is counted as.
-    if (field === 'conversionRatio' && OVER_A_CLASS.includes(r.type)) return false;
-    return says && COUNTS_FOR[field]?.includes(r.type) === false;
+    if (field === 'conversionRatio' && TYPES_OVER_A_CLASS.includes(r.type)) return false;
+    if (!says || TRUE_OF_ANY.has(field)) return false;
+    return bookField('security', field)?.forTypes?.includes(r.type) === false;
   });
   const [first] = unused;
   if (first === undefined) return;
@@ -469,34 +448,21 @@ const CHOSEN = 'dividend_form.election';
 const ON_ISSUE_PRICE = 'preference_base.issue_price';
 const ON_BOTH = 'preference_base.issue_price_and_accrued';
 const ON_STATED_AMOUNT = 'preference_base.stated_amount';
-const WARRANT = 'security_type.warrant';
-const OPTION = 'security_type.option';
-const OTHER = 'security_type.other';
 const SAYS_NONE: ReadonlySet<string> = new Set([
   'false',
   'participation.none',
   'anti_dilution.none',
+  'compounding.none',
+  'accrued_on_conversion.forfeited',
 ]);
 
-/** The types each term counts for in a sale (docs/08 rule 15.7); one that counts for every type is not here. */
-const CLAIMS = [PREFERRED, ...NOTES];
-const COUNTS_FOR: Partial<Record<TermField, readonly string[]>> = {
-  preferenceMultiple: CLAIMS,
-  preferenceBase: CLAIMS,
-  statedAmount: [PREFERRED],
-  accruedInPreference: CLAIMS,
-  participation: [PREFERRED],
-  participationCap: [PREFERRED],
-  capCounts: [PREFERRED],
-  dividendRate: CLAIMS,
-  dividendForm: CLAIMS,
-  accruesFrom: CLAIMS,
-  convertible: [...CONVERTING, ...OVER_A_CLASS],
-  conversionPrice: CONVERTING,
-  conversionRatio: CONVERTING,
-  convertsInto: [...CONVERTING, ...OVER_A_CLASS],
-  exercisePrice: OVER_A_CLASS,
-};
+/** What says something true of a class of any type: a rank puts common last, a preferred can have a day it is redeemed. */
+const TRUE_OF_ANY: ReadonlySet<SecurityTermField> = new Set([
+  'issuePrice',
+  'seniorityRank',
+  'maturityDate',
+  'votesPerShare',
+]);
 
 /** Half of the last place a figure is written to: what it may be off by. */
 function halfAPlace(value: string, least: number): string {

@@ -11,7 +11,8 @@ import type {
   WaterfallStackInput,
 } from '@pb/calc';
 import type { CapitalTableRecord, PositionSecurityRecords, SecurityRightRow } from '@pb/db';
-import { interestConverts, noteLacks, NOTES, onOrBefore, termsOnDate } from './terms.js';
+import { NOTE_TYPES } from '@pb/validation';
+import { interestConverts, noteLacks, onOrBefore, termsOnDate } from './terms.js';
 import type { ClassTerms } from './terms.js';
 
 /*
@@ -174,7 +175,7 @@ export function stackOn(
   const face = new Map<string, Decimal>();
   const lacks = new Map<string, SecuritiesTerm[]>();
   for (const { id, securityType, now } of classes) {
-    if (now === null || !NOTES.includes(securityType)) continue;
+    if (now === null || !NOTE_TYPES.includes(securityType)) continue;
     const own = noteLacks(securityType, now.terms);
     if (own.length > 0) lacks.set(id, own);
     const { originalIssuePrice } = now.terms;
@@ -232,7 +233,7 @@ export function stackOn(
           // the rules do ask for, and `lacking` names what is missing.
           ...(lacks.has(id) ? { saleRepaymentMultiple: null, convertible: null } : {}),
           // One whose interest does not convert with it is a note no rule converts.
-          ...(NOTES.includes(securityType) && interestConverts(securityType, terms) === false
+          ...(NOTE_TYPES.includes(securityType) && interestConverts(securityType, terms) === false
             ? { saleConversionPrice: null }
             : {}),
           rights: rights

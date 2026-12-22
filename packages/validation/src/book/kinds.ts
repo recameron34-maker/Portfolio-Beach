@@ -1,4 +1,13 @@
 import type { BookKind, BookParty } from '@pb/contracts';
+import {
+  CLAIM_TYPES,
+  CONVERTING_TYPES,
+  ISSUED_TYPES,
+  NOTE_TYPES,
+  SECURITY_TYPE,
+  TYPES_OVER_A_CLASS,
+  VOTING_TYPES,
+} from './security-terms.js';
 
 /*
  * The one list of what the team can record and which facts each kind holds (decision 0041). The
@@ -55,8 +64,17 @@ export interface BookField {
   places?: number;
   /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
   added?: true;
+  /** The types of its record it says something of (BookKindSpec.typeField); left out, it does of all of them. */
+  forTypes?: readonly string[];
   /** One line under the field in a form, when the label is not enough. */
   help?: string;
+}
+
+/** Some of the fields of a kind that has many, under one heading. */
+export interface BookFormPart {
+  label: string;
+  /** By key; a form asks for them in the order of the kind's own list. */
+  fields: readonly string[];
 }
 
 export interface BookKindSpec {
@@ -71,7 +89,11 @@ export interface BookKindSpec {
   figures: boolean;
   /** At least one field of each group must be given, beyond the required ones. */
   oneOf?: readonly (readonly string[])[];
+  /** The 'term' field that gives the type of a record, where the other fields differ by it. */
+  typeField?: string;
   fields: readonly BookField[];
+  /** Every field in one part, when there are too many to be read as one list. */
+  parts?: readonly BookFormPart[];
 }
 
 const vehicle: BookField = {
@@ -113,8 +135,16 @@ const securityClass: BookField = {
   help: 'As its documents call it, such as Series B Preferred.',
 };
 
+const PREFERRED: readonly string[] = [SECURITY_TYPE.preferred];
+/** The classes that become, or buy, shares of another one. */
+const INTO_A_CLASS: readonly string[] = [...CONVERTING_TYPES, ...TYPES_OVER_A_CLASS];
+
 const need = (field: BookField): BookField => ({ ...field, required: true });
 const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...field, ...change });
+const part = (label: string, fields: string): BookFormPart => ({
+  label,
+  fields: fields.split('|'),
+});
 
 export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
   holding: {
@@ -470,6 +500,7 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     plural: 'Securities',
     says: 'One class of shares or notes of a company, what we hold of it and what it entitles to.',
     figures: true,
+    typeField: 'securityType',
     fields: [
       investmentNumber,
       company,
@@ -502,24 +533,28 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'quantity',
         counts: 'price',
         help: 'What the company sold each share for. For a note, its face amount: 1 when the shares held are the amount itself.',
+        forTypes: ISSUED_TYPES,
       },
       {
         key: 'seniorityRank',
         label: 'Rank in a sale',
         type: 'count',
         help: '1 is paid first. Classes paid side by side share a number.',
+        forTypes: CLAIM_TYPES,
       },
       {
         key: 'preferenceMultiple',
         label: 'Liquidation preference',
         type: 'multiple',
         help: 'How many times its base the class gets back first: 1 for 1x.',
+        forTypes: CLAIM_TYPES,
       },
       {
         key: 'preferenceBase',
         label: 'Preference on',
         type: 'term',
         domain: 'preference_base',
+        forTypes: CLAIM_TYPES,
       },
       {
         key: 'statedAmount',
@@ -528,6 +563,7 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         counts: 'price',
         help: 'For each share, when the preference is on an amount the documents state.',
         added: true,
+        forTypes: PREFERRED,
       },
       {
         key: 'accruedInPreference',
@@ -535,13 +571,21 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'flag',
         help: 'Whether dividends that have built up are paid with the preference.',
         added: true,
+        forTypes: CLAIM_TYPES,
       },
-      { key: 'participation', label: 'Participation', type: 'term', domain: 'participation' },
+      {
+        key: 'participation',
+        label: 'Participation',
+        type: 'term',
+        domain: 'participation',
+        forTypes: PREFERRED,
+      },
       {
         key: 'participationCap',
         label: 'Participation cap',
         type: 'multiple',
         help: 'The cap, as a multiple of the issue price.',
+        forTypes: PREFERRED,
       },
       {
         key: 'capCounts',
@@ -549,20 +593,29 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'term',
         domain: 'cap_basis',
         added: true,
+        forTypes: PREFERRED,
       },
       {
         key: 'dividendRate',
         label: 'Dividend or interest rate',
         type: 'percent',
         help: 'A year. 0 when there is none.',
+        forTypes: CLAIM_TYPES,
       },
       {
         key: 'cumulative',
         label: 'Cumulative',
         type: 'flag',
         help: 'Whether a dividend that is not paid stays owed.',
+        forTypes: CLAIM_TYPES,
       },
-      { key: 'dividendForm', label: 'Dividend form', type: 'term', domain: 'dividend_form' },
+      {
+        key: 'dividendForm',
+        label: 'Dividend form',
+        type: 'term',
+        domain: 'dividend_form',
+        forTypes: CLAIM_TYPES,
+      },
       {
         key: 'formUnlessChosen',
         label: 'Form when nobody chooses',
@@ -570,24 +623,40 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         domain: 'dividend_form',
         help: 'For a dividend that is paid in cash or in kind, as chosen each time.',
         added: true,
+        forTypes: CLAIM_TYPES,
       },
-      { key: 'compounding', label: 'Compounding', type: 'term', domain: 'compounding' },
-      { key: 'dayCount', label: 'Day count', type: 'term', domain: 'day_count', added: true },
-      { key: 'accruesFrom', label: 'Accrues from', type: 'date' },
+      {
+        key: 'compounding',
+        label: 'Compounding',
+        type: 'term',
+        domain: 'compounding',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'dayCount',
+        label: 'Day count',
+        type: 'term',
+        domain: 'day_count',
+        added: true,
+        forTypes: CLAIM_TYPES,
+      },
+      { key: 'accruesFrom', label: 'Accrues from', type: 'date', forTypes: CLAIM_TYPES },
       {
         key: 'firstCompounding',
         label: 'First compounding date',
         type: 'date',
         help: 'The first day on which what has built up is added.',
         added: true,
+        forTypes: CLAIM_TYPES,
       },
-      { key: 'convertible', label: 'Convertible', type: 'flag' },
+      { key: 'convertible', label: 'Convertible', type: 'flag', forTypes: INTO_A_CLASS },
       {
         key: 'conversionPrice',
         label: 'Conversion price',
         type: 'quantity',
         counts: 'price',
         help: 'Give this or the ratio, not both.',
+        forTypes: CONVERTING_TYPES,
       },
       {
         key: 'conversionRatio',
@@ -595,6 +664,7 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'quantity',
         counts: 'ratio',
         help: 'Common shares for one share: 2 for 2:1.',
+        forTypes: CONVERTING_TYPES,
       },
       {
         key: 'convertsInto',
@@ -602,29 +672,51 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: 'The class it becomes, or that a warrant or an option buys. Needed when there are several common classes.',
         added: true,
+        forTypes: INTO_A_CLASS,
       },
       {
         key: 'accruedOnConversion',
         label: 'Accrued on conversion',
         type: 'term',
         domain: 'accrued_on_conversion',
+        forTypes: CONVERTING_TYPES,
       },
-      { key: 'antiDilution', label: 'Anti-dilution', type: 'term', domain: 'anti_dilution' },
+      {
+        key: 'antiDilution',
+        label: 'Anti-dilution',
+        type: 'term',
+        domain: 'anti_dilution',
+        forTypes: INTO_A_CLASS,
+      },
       {
         key: 'exercisePrice',
         label: 'Exercise price',
         type: 'quantity',
         counts: 'price',
         help: 'For an option or a warrant.',
+        forTypes: TYPES_OVER_A_CLASS,
       },
-      { key: 'expiryDate', label: 'Expiry', type: 'date', help: 'For an option or a warrant.' },
-      { key: 'maturityDate', label: 'Maturity', type: 'date', help: 'For a note.' },
+      {
+        key: 'expiryDate',
+        label: 'Expiry',
+        type: 'date',
+        help: 'For an option or a warrant.',
+        forTypes: TYPES_OVER_A_CLASS,
+      },
+      {
+        key: 'maturityDate',
+        label: 'Maturity',
+        type: 'date',
+        help: 'For a note.',
+        forTypes: NOTE_TYPES,
+      },
       {
         key: 'votesPerShare',
         label: 'Votes per share',
         type: 'quantity',
         places: 6,
         help: '0 when it does not vote.',
+        forTypes: VOTING_TYPES,
       },
       {
         key: 'sharesOutstanding',
@@ -636,6 +728,26 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       as(note, { help: 'Where the terms stand: the document, the section and the page.' }),
     ],
     oneOf: [['investmentNumber', 'company']],
+    parts: [
+      part(
+        'The class',
+        'investmentNumber|company|vehicle|securityClass|securityType|termsFrom|issuePrice|sharesOutstanding|votesPerShare|currency',
+      ),
+      part('What we hold', 'sharesHeld|cost|costPerShare'),
+      part(
+        'In a sale',
+        'seniorityRank|preferenceMultiple|preferenceBase|statedAmount|accruedInPreference|participation|participationCap|capCounts',
+      ),
+      part(
+        'Dividend or interest',
+        'dividendRate|cumulative|dividendForm|formUnlessChosen|compounding|dayCount|accruesFrom|firstCompounding|maturityDate',
+      ),
+      part(
+        'Conversion or exercise',
+        'convertible|conversionPrice|conversionRatio|convertsInto|accruedOnConversion|antiDilution|exercisePrice|expiryDate',
+      ),
+      part('Where it stands', 'note'),
+    ],
   },
   security_right: {
     kind: 'security_right',

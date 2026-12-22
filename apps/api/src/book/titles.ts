@@ -56,15 +56,14 @@ function flowTypes(values: BookValues, lists: BookLists): string | null {
   return types.length > 0 ? joinList(types) : label(lists, 'flow_type', values.flowType ?? null);
 }
 
-type Named = (values: BookValues, lists: BookLists) => string | null;
 /** What a figure is, beside whose it is and its date. */
-const WHAT_OF: Partial<Record<BookKind, Named>> = {
-  cash_flow: flowTypes,
-  notice: (values, lists) => label(lists, 'notice_type', values.noticeType ?? null),
-  security: (values) => values.securityClass ?? null,
-  security_right: (values, lists) =>
-    joined(values.securityClass, label(lists, 'right_type', values.rightType ?? null)),
-};
+function whatOf(kind: BookKind, values: BookValues, lists: BookLists): string | null {
+  if (kind === 'cash_flow') return flowTypes(values, lists);
+  if (kind === 'notice') return label(lists, 'notice_type', values.noticeType ?? null);
+  if (kind === 'security') return values.securityClass ?? null;
+  if (kind !== 'security_right') return null;
+  return joined(values.securityClass, label(lists, 'right_type', values.rightType ?? null));
+}
 
 export function titleOf(
   row: Pick<DraftRow, 'kind' | 'subject' | 'holders' | 'values'>,
@@ -79,6 +78,6 @@ export function titleOf(
         : asWritten(row.kind, values)
       : entityName(subject);
   const date = values[DATE_OF[row.kind] ?? ''] ?? null;
-  const type = WHAT_OF[row.kind]?.(values, lists) ?? null;
+  const type = whatOf(row.kind, values, lists);
   return legible(joined(what, type, date === null ? null : fmtDate(date)).slice(0, 400));
 }

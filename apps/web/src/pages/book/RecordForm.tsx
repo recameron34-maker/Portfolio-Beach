@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Field as FluentField } from '@fluentui/react-components';
 import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { useNarrowScreen } from '../../lib/media.js';
 import { AnswerButtons } from './AnswerButtons.js';
@@ -162,6 +162,43 @@ function bringIntoView(field: HTMLElement): void {
 }
 
 /**
+ * Fields under one heading, folded away while the form asks for none of them. It stays as the
+ * person leaves it, except that it cannot be folded over a field that needs another look.
+ */
+function FormPart({
+  label,
+  asked,
+  marked,
+  children,
+}: {
+  label: string;
+  asked: boolean;
+  marked: boolean;
+  children: ReactNode;
+}): ReactNode {
+  const [left, setLeft] = useState<boolean | null>(null);
+  const open = marked || (left ?? asked);
+  const fold = useRef<HTMLDetailsElement>(null);
+  // On every drawing: the browser folds it by itself, and React would not see that it did.
+  useLayoutEffect(() => {
+    if (fold.current !== null && fold.current.open !== open) fold.current.open = open;
+  });
+  return (
+    <details
+      ref={fold}
+      className="pb-details pb-book-part"
+      onToggle={(event) => {
+        const now = event.currentTarget.open;
+        if (now !== open) setLeft(now);
+      }}
+    >
+      <summary>{label}</summary>
+      <div className="pb-form-grid pb-book-form">{children}</div>
+    </details>
+  );
+}
+
+/**
  * One record as fields to fill in or to change, drawn from the list of what its kind holds
  * (packages/validation/src/book/kinds.ts). It shows and asks; the panel it stands in sends it.
  */
@@ -221,6 +258,30 @@ export function RecordForm({
     });
     return () => cancelAnimationFrame(frame);
   }, [onPhone, beginAt]);
+
+  const { parts, typeField } = BOOK_KIND_SPECS[kind];
+  const shown = fieldsShown(kind, fixed, record);
+  const holds = (key: string): string => typed[key] ?? start[key] ?? '';
+  const type = typeField === undefined ? '' : holds(typeField);
+  /** Whether a field is one to fill in here: the type has it, something stands in it, or it was asked for. */
+  const isAsked = ({ key, forTypes }: BookField): boolean =>
+    forTypes === undefined || forTypes.includes(type) || holds(key) !== '' || key === beginAt;
+  const asField = (field: BookField): ReactNode => (
+    <RecordField
+      key={field.key}
+      kind={kind}
+      field={field}
+      needed={needed.has(field.key)}
+      record={record}
+      typed={holds(field.key)}
+      start={start[field.key] ?? ''}
+      problem={problems[field.key]}
+      refusal={refusals[field.key]}
+      onTyped={(text) => onTyped(field.key, text)}
+      onName={(name, recordId) => onName(field, name, recordId)}
+      onOpen={onOpen}
+    />
+  );
   return (
     <form
       ref={form}
@@ -234,24 +295,23 @@ export function RecordForm({
       }}
     >
       {asked.length === 0 ? null : <p className="pb-meta pb-book-form-asks">{asked.join(' ')}</p>}
-      <div className="pb-form-grid pb-book-form">
-        {fieldsShown(kind, fixed, record).map((field) => (
-          <RecordField
-            key={field.key}
-            kind={kind}
-            field={field}
-            needed={needed.has(field.key)}
-            record={record}
-            typed={typed[field.key] ?? start[field.key] ?? ''}
-            start={start[field.key] ?? ''}
-            problem={problems[field.key]}
-            refusal={refusals[field.key]}
-            onTyped={(text) => onTyped(field.key, text)}
-            onName={(name, recordId) => onName(field, name, recordId)}
-            onOpen={onOpen}
-          />
-        ))}
-      </div>
+      {parts === undefined ? (
+        <div className="pb-form-grid pb-book-form">{shown.map(asField)}</div>
+      ) : (
+        parts.map((part) => {
+          const fields = shown.filter(({ key }) => part.fields.includes(key));
+          return fields.length === 0 ? null : (
+            <FormPart
+              key={part.label}
+              label={part.label}
+              asked={fields.some(isAsked)}
+              marked={fields.some(({ key }) => key in problems || key in refusals)}
+            >
+              {fields.map(asField)}
+            </FormPart>
+          );
+        })
+      )}
     </form>
   );
 }

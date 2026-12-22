@@ -1,8 +1,8 @@
 import { D } from '@pb/calc';
 import type { BookChange, BookFinding, BookValues } from '@pb/contracts';
+import { NOTE_TYPES, SECURITY_TERM_FIELDS } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtDollars, fmtPerShare, fmtQuantity } from '../common/format.js';
-import { NOTES } from '../securities/terms.js';
 import { entityName, labelOf, rowWords } from './model.js';
 import type {
   CountOnRecord,
@@ -17,7 +17,7 @@ import { typeOfClass } from './security-classes.js';
 import type { ClassHere, PositionClasses } from './security-classes.js';
 import { PURCHASE, SALE, SPLIT, chainOf, heldOn } from './security-holdings.js';
 import type { HeldFrom, Moved, Total } from './security-holdings.js';
-import { TERM_FIELDS, laidOver, readTerms } from './security-terms.js';
+import { laidOver, readTerms } from './security-terms.js';
 import type { Told } from './security-terms.js';
 
 /*
@@ -273,7 +273,7 @@ class Reader {
   /** The terms a row states, with the class it converts into as the record points at it. */
   private stated(row: DraftRow): Facts {
     const stated: Facts = {};
-    for (const field of TERM_FIELDS) {
+    for (const field of SECURITY_TERM_FIELDS) {
       const value = saidOf(row, field);
       if (value === undefined) continue;
       const points = field === 'convertsInto' && value !== null;
@@ -318,7 +318,7 @@ class Reader {
   private countedInMoney(row: DraftRow, terms: Facts): void {
     const votes = inMoney(row, 'votesPerShare');
     const shares = inMoney(row, 'sharesHeld', 'sharesOutstanding');
-    const isNote = NOTES.includes(typeOfClass(this.cls));
+    const isNote = NOTE_TYPES.includes(typeOfClass(this.cls));
     for (const found of [votes, isNote ? undefined : shares])
       if (found !== undefined) {
         const field = found.field ?? 'sharesHeld';

@@ -56,6 +56,7 @@ import type {
   SecurityRightRow,
   Tx,
 } from '@pb/db';
+import { CONVERTING_TYPES, SECURITY_TYPE } from '@pb/validation';
 import { EQUITY_DEAL_TYPES } from '@pb/workflows';
 import { lockBook } from '../book/lock.js';
 import { configInteger } from '../common/definitions.js';
@@ -66,7 +67,7 @@ import { DbService } from '../db/db.service.js';
 import type { ValuationRow } from '../portfolio/metrics.js';
 import { costOf, stackOn, wordOnClasses } from './records.js';
 import type { StackOnDate } from './records.js';
-import { CONVERTING, onOrBefore, PREFERRED, termsOf } from './terms.js';
+import { onOrBefore, termsOf } from './terms.js';
 
 /*
  * The reads of the securities a position holds in its company (decision 0035, slice S9; docs/08
@@ -481,8 +482,10 @@ export class SecuritiesService {
                   held: held.held,
                 },
           preference:
-            cls.securityType === PREFERRED ? this.preferenceOf(record, eventsOf, asOf) : null,
-          conversion: CONVERTING.includes(cls.securityType)
+            cls.securityType === SECURITY_TYPE.preferred
+              ? this.preferenceOf(record, eventsOf, asOf)
+              : null,
+          conversion: CONVERTING_TYPES.includes(cls.securityType)
             ? this.conversionOf(stack, record, recordOf, eventsOf)
             : null,
           ownership:

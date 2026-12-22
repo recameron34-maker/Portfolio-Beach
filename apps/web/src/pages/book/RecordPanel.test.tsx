@@ -628,3 +628,75 @@ describe('what becomes of what was typed', () => {
     expect(onSaid.mock.calls[0]?.[1]).toContain('not on record yet');
   });
 });
+
+describe('a form with many fields', () => {
+  const part = (label: string): HTMLDetailsElement => {
+    const found = screen.getByText(label, { selector: 'summary' }).closest('details');
+    if (found === null) throw new Error(`no part called ${label}`);
+    return found;
+  };
+  const PARTS = [
+    'The class',
+    'What we hold',
+    'In a sale',
+    'Dividend or interest',
+    'Conversion or exercise',
+    'Where it stands',
+  ];
+  const openParts = (): string[] => PARTS.filter((label) => part(label).open);
+  const choose = async (label: string, option: string): Promise<void> => {
+    await userEvent.click(input(label));
+    await userEvent.click(await screen.findByRole('option', { name: option }));
+  };
+  const ALWAYS = ['The class', 'What we hold', 'Where it stands'];
+
+  it('opens the parts that count for the type that is chosen, and folds the others', async () => {
+    await open({ kind: 'security' });
+    expect(openParts()).toEqual(ALWAYS);
+    await choose('Type', 'Preferred');
+    expect(openParts()).toEqual(PARTS);
+    await choose('Type', 'Warrant');
+    expect(openParts()).toEqual([
+      'The class',
+      'What we hold',
+      'Conversion or exercise',
+      'Where it stands',
+    ]);
+    await choose('Type', 'Common');
+    expect(openParts()).toEqual(ALWAYS);
+  });
+
+  it('keeps a part as the person left it, and one that holds something open', async () => {
+    await open({ kind: 'security' });
+    await userEvent.click(screen.getByText('In a sale'));
+    expect(part('In a sale').open).toBe(true);
+    await choose('Type', 'Common');
+    expect(part('In a sale').open).toBe(true);
+    fireEvent.change(input('Dividend or interest rate'), { target: { value: '8%' } });
+    expect(part('Dividend or interest').open).toBe(true);
+    await userEvent.click(screen.getByText('The class'));
+    expect(part('The class').open).toBe(false);
+  });
+
+  it('begins at a field of a part that would be folded', async () => {
+    renderWithQuery(
+      <RecordPanel kind="security" beginAt="dayCount" onSaid={onSaid} onClosed={onClosed} />,
+    );
+    await screen.findByRole('dialog');
+    await waitFor(() => expect(input('Day count')).toHaveFocus());
+    expect(part('Dividend or interest').open).toBe(true);
+  });
+
+  it('opens a part again that holds what needs another look', async () => {
+    await open({ kind: 'security' });
+    fireEvent.change(input('Conversion ratio'), { target: { value: 'about two' } });
+    await userEvent.click(screen.getByText('Conversion or exercise'));
+    expect(part('Conversion or exercise').open).toBe(false);
+    await userEvent.click(screen.getByText('The class'));
+    await press('Add security');
+    expect(part('The class').open).toBe(true);
+    expect(part('Conversion or exercise').open).toBe(true);
+    expect(entries()).toEqual([]);
+    await waitFor(() => expect(input('Investment number')).toHaveFocus());
+  });
+});

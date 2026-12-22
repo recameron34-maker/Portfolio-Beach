@@ -1,11 +1,6 @@
+import { SECURITY_TERM_OF } from '@pb/validation';
 import { describe, expect, it } from 'vitest';
-import {
-  columnsOfTerms,
-  factsOfTerms,
-  laidOver,
-  readTerms,
-  TERM_COLUMNS,
-} from './security-terms.js';
+import { columnsOfTerms, factsOfTerms, laidOver, readTerms } from './security-terms.js';
 import type { TermsGiven } from './security-terms.js';
 
 /*
@@ -335,6 +330,32 @@ describe('a term of another type of class', () => {
     );
   });
 
+  it('is said of every term that one type has and another has not', () => {
+    const [cumulative] = read('common', { cumulative: 'true' }).told;
+    expect(cumulative?.code).toBe('term_of_another_type');
+    const [expiry] = read('common', { expiryDate: '2030-12-31' }).told;
+    expect(expiry?.message).toContain('expiry counts for another type');
+  });
+
+  it('is not said of what is true of any class, or says that there is none', () => {
+    const ofAny = {
+      issuePrice: '1',
+      seniorityRank: '3',
+      maturityDate: '2030-12-31',
+      votesPerShare: '1',
+    };
+    expect(told('common', ofAny)).toEqual([]);
+    const none = {
+      dividendRate: '0',
+      cumulative: 'false',
+      compounding: 'compounding.none',
+      participation: 'participation.none',
+      antiDilution: 'anti_dilution.none',
+      accruedOnConversion: 'accrued_on_conversion.forfeited',
+    };
+    expect(told('common', none)).toEqual([]);
+  });
+
   it('is not said of a class whose type is not on the list', () => {
     expect(told('other', { preferenceMultiple: '1' })).toEqual([]);
   });
@@ -365,7 +386,9 @@ describe('the columns of a version', () => {
       votesPerShare: null,
       note: 'Section 4.2, page 11',
     });
-    const empty = Object.fromEntries(Object.values(TERM_COLUMNS).map((column) => [column, null]));
+    const empty = Object.fromEntries(
+      Object.values(SECURITY_TERM_OF).map((column) => [column, null]),
+    );
     const padded = { ...empty, ...columns, originalIssuePrice: '10.0000000000' };
     expect(factsOfTerms(padded as Parameters<typeof factsOfTerms>[0])).toMatchObject(terms);
   });

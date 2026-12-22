@@ -1,7 +1,6 @@
 import type { BookKind } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { CLAIM_TYPES, normalizeName } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
-import { NOTES, PREFERRED } from '../securities/terms.js';
 import { isEquity } from './finish.js';
 import { linkFigure } from './holders.js';
 import { listNames } from './links.js';
@@ -278,8 +277,7 @@ function withinTheHolding(row: DraftRow, position: Position): void {
 /* ---- Who is paid first ---- */
 
 /** The types that are paid before the common shares, in the order of their rank. */
-const isRanked = (here: ClassHere): boolean =>
-  [PREFERRED, ...NOTES].includes(typeOfClass(here.cls));
+const isRanked = (here: ClassHere): boolean => CLAIM_TYPES.includes(typeOfClass(here.cls));
 
 const inEffectOn = (read: ClassRead | undefined, date: string): Facts | null =>
   read?.inEffect.filter(({ from }) => from <= date).at(-1)?.terms ?? null;

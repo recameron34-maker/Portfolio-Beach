@@ -1,5 +1,6 @@
 import { BOOK_KINDS } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
+import { LISTS } from './fixtures.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField, bookFieldsOf } from './kinds.js';
 
 describe('the kinds of the book', () => {
@@ -29,5 +30,31 @@ describe('the kinds of the book', () => {
           expect(field, `${kind}.${key}`).toBeDefined();
           expect(field?.required, `${kind}.${key}`).toBeUndefined();
         }
+  });
+
+  it('lays a long form out in parts that hold each of its fields once', () => {
+    for (const kind of BOOK_KINDS) {
+      const { parts } = BOOK_KIND_SPECS[kind];
+      if (parts === undefined) continue;
+      const held = parts.flatMap((part) => part.fields);
+      expect([...held].sort(), kind).toEqual(
+        bookFieldsOf(kind)
+          .map((field) => field.key)
+          .sort(),
+      );
+    }
+    expect(BOOK_KIND_SPECS.security.parts).toBeDefined();
+  });
+
+  it('says which types a field counts for in the codes of the list that gives the type', () => {
+    for (const kind of BOOK_KINDS) {
+      const { typeField } = BOOK_KIND_SPECS[kind];
+      const { domain } = bookField(kind, typeField ?? '') ?? {};
+      const codes = (LISTS.get(domain ?? '') ?? []).map(({ code }) => code);
+      for (const { key, forTypes } of bookFieldsOf(kind))
+        for (const type of forTypes ?? []) expect(codes, `${kind}.${key}`).toContain(type);
+    }
+    expect(bookField('security', 'exercisePrice')?.forTypes).toContain('security_type.warrant');
+    expect(bookField('security', 'exercisePrice')?.forTypes).not.toContain('security_type.common');
   });
 });
