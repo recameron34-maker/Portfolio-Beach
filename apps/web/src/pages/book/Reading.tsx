@@ -32,6 +32,7 @@ import {
   openedByParty,
   partyCount,
   readingSentence,
+  readyRows,
   rowsText,
   thingsToSettle,
   totalsApart,
@@ -120,8 +121,12 @@ function whyBlocked(
   if (problem !== null) return 'Nothing can be added until it is read again.';
   if (!settled) return 'Reading the file again with your answers.';
   if (before === null) return 'Looking up what was added from this file before.';
-  const { rows, forApprover, toSettle } = addable(reading.rows, roles);
+  const { rows, forApprover, forDealTeam, toSettle } = addable(reading.rows, roles);
   if (rows.length > 0) return null;
+  if (forDealTeam.length > 0)
+    return forApprover.length > 0
+      ? 'What is in it is added by others: an approver, and the deal team. Send it for review.'
+      : 'It only holds base cases. Send it for review: the deal team adds them.';
   if (forApprover.length > 0)
     return 'It only changes values that are locked. Send it for review: an approver adds it.';
   if (thingsToSettle(reading, file.choices) > 0 || toSettle.length > 0)
@@ -167,13 +172,14 @@ function AddBar({
   const [asking, setAsking] = useState(false);
   const take = useBookWrite(takeIn);
   const isHere = useIsHere();
-  const { rows, forApprover } = addable(reading.rows, roles);
+  const able = addable(reading.rows, roles);
+  const { rows } = able;
   const left = whatIsLeft(reading, roles);
   const blocked = whyBlocked(file, now, roles);
   const mayTake = canUse(roles, 'take');
   // Someone who may take a file in and not add its rows sends it to those who may.
   const mayAdd = mayTake && canUse(roles, 'decide');
-  const ready = rows.length + forApprover.length;
+  const ready = readyRows(able);
   const current = now.settled && now.problem === null && file.taking === null && before !== null;
   const issue = (review: boolean, reason?: string): void => {
     const body = bodyOf(file, file.choices);

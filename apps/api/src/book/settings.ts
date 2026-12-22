@@ -1,10 +1,12 @@
 import type { TieTolerances } from '@pb/calc';
+import type { UnderwritingRevenueBounds } from '@pb/contracts';
 import type { AccountingRuleConfig } from '@pb/validation';
 import type { SettlementRule } from '@pb/workflows';
 import { settlementRuleOf } from '../capital/settlement.js';
 import { configDecimal, configError, configInteger, configString } from '../common/definitions.js';
 import { intakeSettingsOf } from '../intake/stage.js';
 import { suggestionSettingsOf } from '../suggestions/settings.js';
+import { revenueBoundsOf } from '../underwriting/drafts.js';
 
 /** From where on a company's figures are more likely written in two units than true: the import's own limits. */
 export type SanityLimits = Pick<AccountingRuleConfig, 'ebitdaMarginAbsMax' | 'evToEbitdaMax'>;
@@ -27,6 +29,8 @@ export interface BookSettings {
   tie: TieTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
+  /** The revenue the plan of a base case may hold. */
+  revenueBounds: UnderwritingRevenueBounds;
   /** Which payment on record answers a capital notice. */
   settlement: SettlementRule;
 }
@@ -35,6 +39,7 @@ export interface BookDefinitions {
   book?: unknown;
   capitalActivity?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
+  unitSanityBoundsUsd?: { revenueMin?: unknown; revenueMax?: unknown };
 }
 
 function unusualTermsOf(value: unknown): UnusualTerms {
@@ -59,6 +64,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     tie: suggestionSettingsOf(definitions),
     sanity: intakeSettingsOf(definitions).rules,
     unusualTerms: unusualTermsOf(book.askAboutTermsAbove),
+    revenueBounds: revenueBoundsOf(definitions),
     settlement: settlementRuleOf(definitions),
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,

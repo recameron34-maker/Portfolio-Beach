@@ -50,7 +50,7 @@ import {
   VALUE_CREATION_EXPORT_PATH,
   valueCreationQuery,
 } from '../pages/analytics/value-creation-queries.js';
-import { underwritingQuery } from '../pages/deal/underwriting-api.js';
+import { underwritingQuery, waitingCasesQuery } from '../pages/deal/underwriting-api.js';
 import { exceptionQuery, exceptionsQuery } from '../pages/exceptions/exceptions-queries.js';
 import { opsDropDropsQuery } from '../pages/intake/ops-drop.js';
 import {
@@ -233,6 +233,7 @@ describe('the recording plan', () => {
       valueCreationQuery,
       investmentValueCreationQuery(INV),
       underwritingQuery(INV),
+      waitingCasesQuery(),
       sponsorQuery(SPO),
       sponsorContactsQuery(SPO),
       sponsorInteractionsQuery(SPO),
@@ -309,6 +310,8 @@ describe('the recording plan', () => {
       // The comparison with the base case is worked out in the shim on every read, from the
       // recorded read of the position and its other recordings.
       `/api/v1/investments/${INV}/underwriting`,
+      // Those that wait for a second person are read from the same cases.
+      '/api/v1/underwriting-cases/waiting',
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
@@ -345,6 +348,7 @@ describe('the recording plan', () => {
     // adds anything.
     for (const path of [
       `/api/v1/investments/${INV}/underwriting`,
+      '/api/v1/underwriting-cases/waiting',
       '/api/v1/documents?limit=200',
       '/api/v1/documents/review-queue?limit=200',
       '/api/v1/expected-documents?limit=200',

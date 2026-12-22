@@ -1502,6 +1502,8 @@ export const auditQuery = pageQuery.extend({
 /** A fact that was written over, or written for the first time (before: null). */
 export const auditChange = z.object({
   field: z.string(),
+  /** The date the figure is for, where one record holds figures for several: the plan of a base case. */
+  on: isoDate.optional(),
   before: z.string().nullable(),
   after: z.string().nullable(),
 });

@@ -1,5 +1,5 @@
 import type { TieTolerances } from '@pb/calc';
-import type { BookNameChoice } from '@pb/contracts';
+import type { BookNameChoice, UnderwritingRevenueBounds } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { loadFigureHolders, loadFigures } from './figures.js';
 import type { Planned } from './finish.js';
@@ -21,6 +21,7 @@ export interface Against {
   tie: TieTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
+  revenueBounds: UnderwritingRevenueBounds;
 }
 
 export interface Compared extends Against {
@@ -28,6 +29,8 @@ export interface Compared extends Against {
   names: readonly BookNameChoice[];
   /** The rows being approved, by number; every row counts when left out. */
   taking?: ReadonlySet<number>;
+  /** The one row is a form somebody filled in, and no file says where its figures come from. */
+  isForm?: true;
 }
 
 export async function compareRows(tx: Tx, input: Compared): Promise<Planned> {

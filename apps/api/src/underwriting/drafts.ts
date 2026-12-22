@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { D } from '@pb/calc';
 import { UNDERWRITING_REFUSALS, isCaseDateAllowed, underwritingBodyIssues } from '@pb/contracts';
 import type {
   UnderwritingCaseBody,
@@ -7,6 +8,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { configDecimal } from '../common/definitions.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { underwritingFormOf } from './comparison.js';
@@ -39,6 +41,16 @@ export interface CasePosition {
   investmentNumber: string;
   dealType: string;
 }
+
+/** `unitSanityBoundsUsd` of config/definitions.json: the revenue a plan may hold, never a default in code. */
+export const revenueBoundsOf = ({
+  unitSanityBoundsUsd: bounds,
+}: {
+  unitSanityBoundsUsd?: { revenueMin?: unknown; revenueMax?: unknown };
+}): UnderwritingRevenueBounds => ({
+  revenueMin: configDecimal(bounds?.revenueMin, 'unitSanityBoundsUsd.revenueMin'),
+  revenueMax: configDecimal(bounds?.revenueMax, 'unitSanityBoundsUsd.revenueMax'),
+});
 
 /** A refusal of a create, an edit or a command on its preconditions (422), in the machine's wording. */
 export const precondition = (detail: string): ProblemError =>
@@ -108,7 +120,7 @@ export async function insertDraft(
       .returning()
   )[0];
   if (inserted === undefined) throw new Error('the base case insert returned no row');
-  const points = await writePoints(tx, inserted.id, body);
+  const points = await insertPoints(tx, inserted.id, body.points ?? []);
   await audit({
     action: 'underwriting_case.create',
     entity: CASE_ENTITY,
@@ -165,8 +177,7 @@ export async function rewriteDraft(
     enteredBy: userId,
     enteredAt: at,
   });
-  const replaced = await tx.delete(point).where(eq(point.caseId, locked.id)).returning();
-  const points = await writePoints(tx, locked.id, body);
+  const points = await replacePoints(tx, locked.id, body.points ?? []);
   await audit({
     action: 'underwriting_case.edit',
     entity: CASE_ENTITY,
@@ -176,8 +187,8 @@ export async function rewriteDraft(
       version: locked.version,
       state: { before: locked.state, after: written.state },
       terms: { before: termsOf(locked), after: termsOf(written) },
-      points: { before: replaced.length, after: points.length },
-      plan: { before: planOf(replaced), after: planOf(points) },
+      points: { before: points.before.length, after: points.after.length },
+      plan: { before: planOf(points.before), after: planOf(points.after) },
     },
   });
   return written;
@@ -254,12 +265,53 @@ function columnsOf(form: CaseForm, body: UnderwritingCaseBody) {
   };
 }
 
-async function writePoints(
+type PointBody = NonNullable<UnderwritingCaseBody['points']>[number];
+const PLAN_FIGURES = ['revenueLtm', 'ebitdaLtm', 'netDebt'] as const;
+const isSame = (kept: PointRecord, given: PointBody): boolean =>
+  PLAN_FIGURES.every((field) => {
+    const [before, after] = [kept[field], given[field]];
+    return before === null || after === null ? before === after : D(before).eq(after);
+  });
+
+/**
+ * The plan of a Draft as the body has it. A date that stays keeps its row, and one that says what
+ * it said is not written at all, so the history of each date holds its own changes and no others.
+ */
+async function replacePoints(
   tx: Tx,
   caseId: string,
-  body: UnderwritingCaseBody,
+  points: readonly PointBody[],
+): Promise<{ before: PointRecord[]; after: PointRecord[] }> {
+  const before = await tx
+    .select()
+    .from(point)
+    .where(eq(point.caseId, caseId))
+    .orderBy(asc(point.periodEnd));
+  const given = new Map(points.map((p) => [p.periodEnd, p]));
+  const gone = before.filter((p) => !given.has(p.periodEnd));
+  if (gone.length > 0)
+    await tx.delete(point).where(
+      inArray(
+        point.id,
+        gone.map((p) => p.id),
+      ),
+    );
+  const after: PointRecord[] = [];
+  for (const kept of before) {
+    const now = given.get(kept.periodEnd);
+    if (now === undefined) continue;
+    given.delete(kept.periodEnd);
+    if (isSame(kept, now)) after.push(kept);
+    else after.push(...(await tx.update(point).set(now).where(eq(point.id, kept.id)).returning()));
+  }
+  return { before, after: [...after, ...(await insertPoints(tx, caseId, [...given.values()]))] };
+}
+
+async function insertPoints(
+  tx: Tx,
+  caseId: string,
+  points: readonly PointBody[],
 ): Promise<PointRecord[]> {
-  const points = body.points ?? [];
   if (points.length === 0) return [];
   return tx
     .insert(point)

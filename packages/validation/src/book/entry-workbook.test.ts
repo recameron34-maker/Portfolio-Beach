@@ -29,14 +29,7 @@ const sentSheet = (name: string): SentSheet => {
 /** The sheets this portal takes records from. */
 const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
-const LATER_SHEETS = [
-  'Base cases',
-  'Base case years',
-  'Commitment plan',
-  'Exchange rates',
-  'Securities',
-  'Security rights',
-];
+const LATER_SHEETS = ['Exchange rates', 'Securities', 'Security rights'];
 
 /** A row's lines without the blanks: "company Example Cedar Holdings A3". */
 const saysOf = (reading: BookFileReading, sheet: string): string[] =>
@@ -143,6 +136,32 @@ describe('the entry workbook', () => {
         'cost 300000000.00 G4, value 510000000.00 H4, ownership 0.55 I4, currency USD J4',
     ]);
     expect(saidLines(sheetOf(reading, 'Fund holdings'))).toEqual([]);
+  });
+
+  it('reads a base case, each of its years and the plan of a vehicle', () => {
+    const reading = readSheets(sentWorkbook());
+    const of =
+      'investmentNumber CI-014 A3, company Example Cedar Holdings B3, ' +
+      'vehicle Example Co-Invest Fund I C3, caseDate 2021-05-14 D3, ';
+    expect(saysOf(reading, 'Base cases')).toEqual([
+      `3 base_case: ${of}plannedExit 2026-05-31 E3, exitMultiple 12.5 F3, moic 2.4 G3, ` +
+        'irr 0.19 H3, currency USD I3, note IC memo, page 18 J3',
+    ]);
+    const years = saysOf(reading, 'Base case years');
+    expect(years).toHaveLength(4);
+    expect(years[0]).toBe(
+      `3 base_case_year: ${of}periodEnd 2022-12-31 E3, revenueLtm 45000000.00 F3, ` +
+        'ebitdaLtm 9000000.00 G3, netDebt 60000000.00 H3, currency USD I3',
+    );
+    expect(saysOf(reading, 'Commitment plan')).toEqual(
+      ['2026', '2027'].map(
+        (year, i) =>
+          `${i + 3} commitment_plan: vehicle Example Primary Program A${i + 3}, ` +
+          `year ${year} B${i + 3}, planned 50000000.00 C${i + 3}, currency USD D${i + 3}`,
+      ),
+    );
+    for (const name of ['Base cases', 'Base case years', 'Commitment plan'])
+      expect(saidLines(sheetOf(reading, name)), name).toEqual([]);
   });
 
   it('leaves out what it has no place for yet by name, and never takes it for something else', () => {

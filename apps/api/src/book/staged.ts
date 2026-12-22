@@ -62,6 +62,9 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
   notice: 'mon.capital_notice',
   contact: 'rel.contact',
   deal: 'deal.opportunity',
+  base_case: 'mon.underwriting_case',
+  base_case_year: 'mon.underwriting_case_point',
+  commitment_plan: 'mon.pacing_plan',
 };
 
 const payloadShape = z.object({

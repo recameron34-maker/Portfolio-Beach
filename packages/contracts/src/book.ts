@@ -29,9 +29,20 @@ export const BOOK_KINDS = [
   'contact',
   'deal',
   'fund_holding',
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;
+
+/**
+ * The kinds that one role alone records: a base case is the deal team's, from a file or a form as
+ * on the page of an investment (docs/18 section 13). Any other is taken in by whoever may approve.
+ */
+const OF_THE_DEAL_TEAM: ReadonlySet<BookKind> = new Set(['base_case', 'base_case_year']);
+export const mayRecordKind = (kind: BookKind, roles: readonly string[]): boolean =>
+  !OF_THE_DEAL_TEAM.has(kind) || roles.includes('deal_team');
 
 /** The records a row can name, and so link to or open. */
 export const BOOK_PARTIES = [

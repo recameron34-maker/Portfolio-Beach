@@ -8,9 +8,10 @@ import type { ApprovedRow, Work } from './work.js';
 
 /*
  * Figures somebody else states for a date, in the tables that keep them as they were stated
- * (docs/03 section 3; decision 0041, D8 and D22). One row is in force for what they are about and
- * a date. The rows of a file that speak of the same one add up to it; one that is there already
- * is superseded, never changed, and the new one carries what it said and nobody restated.
+ * (docs/03 section 3; decision 0041, D8 and D22), and the commitment plan of a vehicle by year,
+ * which is kept the same way. One row is in force for what they are about and a date. The rows of a
+ * file that speak of the same one add up to it; one that is there already is superseded, never
+ * changed, and the new one carries what it said and nobody restated.
  */
 
 /** What a row gives of the figures of a date, and those on record that it restates. */

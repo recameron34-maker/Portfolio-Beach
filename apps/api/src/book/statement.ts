@@ -1,13 +1,13 @@
 import { schema } from '@pb/db';
 import { entityName, holderName, keyOf } from './model.js';
-import type { HeldWrite, StatementWrite } from './model.js';
+import type { HeldWrite, PlanWrite, StatementWrite } from './model.js';
 import { HELD_FIGURES } from './plan-held.js';
 import { writeRestated } from './restated.js';
 import type { StatedTable } from './restated.js';
 import { STATED_FIGURES } from './stated.js';
 import type { Work } from './work.js';
 
-/* The two tables of figures that somebody else states for a date (restated.ts). */
+/* The tables of figures of which one row is in force for what it is about and a date (restated.ts). */
 
 /** What is stated about a position of ours: one for a position, a date and a source. */
 const STATEMENTS: StatedTable<StatementWrite> = {
@@ -41,3 +41,18 @@ const HELD: StatedTable<HeldWrite> = {
   about: ({ holding, asOf }) => ({ about: entityName(holding), asOf }),
 };
 export const writeHeld = (work: Work): Promise<void> => writeRestated(work, HELD);
+
+/** What a vehicle plans to commit: one for a vehicle and a vintage year. */
+const PLANS: StatedTable<PlanWrite> = {
+  table: schema.pacingPlan,
+  entity: 'mon.pacing_plan',
+  action: 'pacing_plan',
+  called: 'A commitment plan',
+  figures: new Set(['targetCommitments']),
+  of: (write) => (write.what === 'plan' ? write : null),
+  keyOf: ({ vehicle, year }) => `${vehicle.id}|${year}`,
+  columns: ({ vehicle, year }) => ({ vehicleId: vehicle.id, year: Number(year) }),
+  about: ({ vehicle, year }) => ({ about: vehicle.name, year }),
+  isRow: (row) => row.kind === 'commitment_plan',
+};
+export const writePlans = (work: Work): Promise<void> => writeRestated(work, PLANS);

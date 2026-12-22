@@ -1,4 +1,5 @@
 import { D, isCalendarDate, isQuarterEnd } from '@pb/calc';
+import { mayRecordKind } from '@pb/contracts';
 import type {
   BookChange,
   BookChoices,
@@ -70,6 +71,8 @@ export const STAND_IN_FILES = {
   flows: 'cash-flows.csv',
   /** One value that is locked already and would change. */
   values: 'values-september.csv',
+  /** Two base cases, one with two years of its plan. The deal team alone adds them. */
+  baseCases: 'base-cases.xlsx',
   /** The same content as a file taken in before. */
   takenIn: 'holdings-q2.xlsx',
   /** A workbook with nothing in it to read. */
@@ -436,6 +439,39 @@ const valuesSheet: StandInSheet = {
   fields: ['company', 'vehicle', 'asOf', 'value', 'currency'],
 };
 
+const caseSheets: readonly StandInSheet[] = [
+  {
+    name: 'Base cases',
+    kind: 'base_case',
+    confidence: 'sure',
+    headerRow: 1,
+    rows: [
+      cells('Company|Vehicle|Case date|Planned exit|Exit multiple|Gross multiple|Gross IRR|Note'),
+      [
+        ...[companyName(0), VEHICLES[0]],
+        ...cells('2023-06-30|2028-06-30|11|2.5|0.2|Kept in the deal folder'),
+      ],
+      [
+        ...[companyName(1), VEHICLES[1]],
+        ...cells('2024-03-31|2029-03-31|10|2.2|0.18|Kept in the deal folder'),
+      ],
+    ],
+    fields: cells('company|vehicle|caseDate|plannedExit|exitMultiple|moic|irr|note'),
+  },
+  {
+    name: 'Base case years',
+    kind: 'base_case_year',
+    confidence: 'sure',
+    headerRow: 1,
+    rows: [
+      cells('Company|Vehicle|Case date|Year ending|EBITDA'),
+      [companyName(0), VEHICLES[0], ...cells('2023-06-30|2024-12-31|18000000')],
+      [companyName(0), VEHICLES[0], ...cells('2023-06-30|2025-12-31|21000000')],
+    ],
+    fields: cells('company|vehicle|caseDate|periodEnd|ebitdaLtm'),
+  },
+];
+
 /** A paper from its figures: what each is called, its field, its value and the words it stands in. */
 function paper(
   file: string,
@@ -590,6 +626,7 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
   ],
   [STAND_IN_FILES.flows]: () => [flowsSheet],
   [STAND_IN_FILES.values]: () => [valuesSheet],
+  [STAND_IN_FILES.baseCases]: () => caseSheets,
   [STAND_IN_FILES.takenIn]: () => [lastQuarterSheet()],
   [STAND_IN_FILES.charts]: () => [
     notRead('Summary', 'This sheet holds a chart and no table.'),
@@ -750,6 +787,9 @@ const SAME_BY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['email'],
   deal: ['name'],
   fund_holding: cells('fund|company'),
+  base_case: cells('company|vehicle|caseDate'),
+  base_case_year: cells('company|vehicle|caseDate|periodEnd'),
+  commitment_plan: cells('vehicle|year'),
 };
 
 const GUESSES: Readonly<Record<string, string>> = {
@@ -845,6 +885,8 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   statement: 'asOf',
   quarter: 'periodEnd',
   notice: 'dueDate',
+  base_case: 'caseDate',
+  base_case_year: 'periodEnd',
 };
 
 /** A record of these shows its position at the latest date there are figures of. */
@@ -1428,6 +1470,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     openNames(row.kind, values, from);
     const made = record(row.kind, values, from);
     if (row.kind === 'mark') locked.add(made.id);
+    row.recordId = made.id;
     row.status = 'promoted';
   };
 
@@ -1453,7 +1496,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       if (rowIds !== undefined) return rowIds.includes(row.id ?? '');
       if (what === 'reject') return row.status === 'validated' || row.status === 'flagged';
       // "All" is every row that waits for this person.
-      return row.status === 'validated' && (mayUnlock() || !isLockedChange(row));
+      return (
+        row.status === 'validated' &&
+        (mayUnlock() || !isLockedChange(row)) &&
+        mayRecordKind(row.kind, options.roles?.() ?? ['deal_team'])
+      );
     });
     if (what === 'reject') {
       if (reason === undefined)

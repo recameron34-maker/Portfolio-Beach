@@ -5,10 +5,10 @@ import { EQUITY_DEAL_TYPES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtPct } from '../common/format.js';
 import { APPROVED, QUARTERLY_FIGURE_KEYS } from '../intake/promote.js';
-import { dealTypeIn } from './finish.js';
+import { dealTypeNow } from './finish.js';
 import { linkFigure, meantBy } from './holders.js';
 import { listNames } from './links.js';
-import { NAMING, factNow, finding, holderName, mention, statedBeginning } from './model.js';
+import { NAMING, finding, holderName, mention, statedBeginning } from './model.js';
 import type { DraftRow, Facts, Position, QuarterOnRecord, Text } from './model.js';
 import { afterItEnded } from './plan-positions.js';
 import { sameRecord } from './plan-stated.js';
@@ -106,9 +106,7 @@ function linkCompany(plan: Plan, row: DraftRow, at: Text): void {
 
 /** Only an equity investment has the quarters of its company (mon.quarterly_performance). */
 const keepsQuarters = (position: Position): boolean =>
-  EQUITY_DEAL_TYPES.includes(
-    factNow(position, 'dealType') ?? dealTypeIn(factNow(position.vehicle, 'vehicleType')),
-  );
+  EQUITY_DEAL_TYPES.includes(dealTypeNow(position));
 
 function isLoan(row: DraftRow, loans: readonly Position[]): void {
   mention(row, ...loans);
@@ -359,7 +357,7 @@ function apartFrom(position: Position, row: DraftRow): string {
 }
 
 /** Figures that cannot belong together are most often written in different units. */
-function inOneUnit(plan: Plan, row: DraftRow): void {
+export function inOneUnit(plan: Plan, row: DraftRow): void {
   const { ebitdaMarginAbsMax, evToEbitdaMax } = plan.input.sanity;
   const { revenueLtm = null, ebitdaLtm = null, ev = null } = row.values;
   if (ebitdaLtm === null) return;

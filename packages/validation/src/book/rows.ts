@@ -303,7 +303,15 @@ interface WhenLine {
 }
 const NO_TYPES: ReadonlySet<string> = new Set();
 /** The kinds whose row is a figure on a day, and nothing without the two. */
-const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'mark', 'quarter', 'statement']);
+const OF_A_DAY: ReadonlySet<BookKind> = new Set([
+  'cash_flow',
+  'mark',
+  'quarter',
+  'statement',
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
+]);
 /** The fields that say what a figure is of, and neither its day nor how much it is. */
 const NAMING: ReadonlySet<BookFieldType> = new Set([
   'name',
@@ -1514,6 +1522,7 @@ const PASSING_DATES = new Set([
   'finalCloseDate',
   'investmentPeriodEnd',
   'termEnd',
+  'plannedExit',
 ]);
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'amount',

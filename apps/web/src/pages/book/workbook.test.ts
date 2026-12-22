@@ -41,6 +41,12 @@ const NO_COLUMN: Partial<Record<BookKind, readonly string[]>> = {
   deal: ['note'],
 };
 
+/** Said at the end of a sheet's line in that workbook, where the portal did not read it yet. */
+const READ_NEXT = ' The portal reads this sheet next.';
+/** What the line of a year of a base case left to be found out: a year without a figure says nothing. */
+const ONE_OF_ITS_FIGURES =
+  ', Period end and one of Revenue, last twelve months, EBITDA, last twelve months or Net debt.';
+
 describe('the blank workbook', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
     expect((await read({})).map((sheet) => sheet.name)).toEqual(
@@ -53,8 +59,14 @@ describe('the blank workbook', () => {
     const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
     expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
+    const lineOf = ({ name, over }: (typeof sent)[number]): string => {
+      const line = over.replace(READ_NEXT, '');
+      return name === BOOK_KIND_SPECS.base_case_year.plural
+        ? line.replace(' and Period end.', ONE_OF_ITS_FIGURES)
+        : line;
+    };
     expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
-      sent.map(({ name, over, headings }) => [name, [over], headings]),
+      sent.map((sheet) => [sheet.name, [lineOf(sheet)], sheet.headings]),
     );
   });
 

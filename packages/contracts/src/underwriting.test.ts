@@ -16,11 +16,14 @@ import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
 import {
   UNDERWRITING_CASE_KINDS,
   UNDERWRITING_CASE_STATES,
+  UNDERWRITING_HELD,
   UNDERWRITING_MAX_POINTS,
   UNDERWRITING_REFUSALS,
   entryCaseOf,
   isCaseDateAllowed,
   isComparableVersion,
+  noneConfirmed,
+  underwritingBatchBody,
   underwritingBodyIssues,
   underwritingCaseBody,
   underwritingCaseVersion,
@@ -662,10 +665,50 @@ describe('recording a base case', () => {
         ifMatch: 'underwriting_case',
         status: 200,
       },
+      {
+        route: 'GET /api/v1/underwriting-cases/waiting',
+        roles: [],
+        idempotent: false,
+        ifMatch: null,
+        status: 200,
+      },
+      {
+        // The row version of each case is in the body: what was shown is what is confirmed.
+        route: 'POST /api/v1/underwriting-cases/batch-commands',
+        roles: ['deal_team', 'approver'],
+        idempotent: true,
+        ifMatch: null,
+        status: 200,
+      },
     ]);
     for (const r of UNDERWRITING_ROUTES) {
       expect(ROUTES, r.path).toContain(r);
-      if (r.method !== 'GET') expect(r.response, r.path).toBe(underwritingCaseVersion);
+      if (r.method !== 'GET' && !r.path.endsWith('/batch-commands'))
+        expect(r.response, r.path).toBe(underwritingCaseVersion);
     }
+  });
+});
+
+describe('the base cases that wait for a second person', () => {
+  const OTHER = '3b0c44aa-0000-4000-8000-000000000001';
+  const named = (id: string, rowVersion: number) => ({ id, rowVersion });
+  const takes = (body: unknown): boolean => underwritingBatchBody.safeParse(body).success;
+
+  it('are confirmed together, each by its id and the row version that was shown', () => {
+    const cases = [named(CASE, 1), named(OTHER, 4)];
+    expect(takes({ command: 'confirm', cases })).toBe(true);
+    // A decision that needs a reason is taken one at a time.
+    expect(takes({ command: 'withdraw', cases })).toBe(false);
+    expect(takes({ command: 'confirm', cases: [] })).toBe(false);
+    expect(takes({ command: 'confirm', cases: [{ id: CASE }] })).toBe(false);
+    expect(takes({ command: 'confirm', cases: [named(CASE, 0)] })).toBe(false);
+    expect(takes({ command: 'confirm', cases: [named(CASE, 1), named(CASE, 2)] })).toBe(false);
+  });
+
+  it('say what keeps the reader from confirming one, in a sentence that names it when it stops them all', () => {
+    expect(UNDERWRITING_HELD).toEqual(['role', 'own_figures', 'no_source', 'plan_past_exit']);
+    expect(noneConfirmed(UNDERWRITING_REFUSALS.planPastExit, 'SB-001')).toBe(
+      'underwriting_case: a plan date is later than the planned exit; edit the Draft before it is confirmed. None was confirmed, because of the base case of SB-001',
+    );
   });
 });

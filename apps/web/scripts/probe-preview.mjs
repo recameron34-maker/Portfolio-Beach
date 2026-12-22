@@ -2836,6 +2836,7 @@ check(
 // ---- The position against the sponsor's base case (decision 0022), as recorded ---------------
 
 const underwritingPath = (id) => `/api/v1/investments/${id}/underwriting`;
+const WAITING_CASES = '/api/v1/underwriting-cases/waiting';
 const scenarioId = (name) => d.scenarios[name][0];
 const STATUS_WORDS = { ahead: 'Ahead of plan', on_plan: 'On plan', behind: 'Behind plan' };
 const loanRead = recorded('viewer.one', underwritingPath(vcCredit.id)).json;
@@ -2954,10 +2955,15 @@ check(
 
 // The shim works the comparison out again on every read (src/preview/routes/underwriting.ts),
 // from the credential's recorded performance, one-pager and value creation answers. Before any
-// simulated write it must give back what the API recorded, for every user and every position.
+// simulated write it must give back what the API recorded, for every user and every position, and
+// so must the list of those that wait for a second person.
 const underwritingDiffs = [];
 let underwritingCompared = 0;
 for (const u of d.users) {
+  const waited = recorded(u.externalId, WAITING_CASES);
+  const waits = await api(u.externalId, 'GET', WAITING_CASES);
+  if (waits.status !== 200 || !isDeepStrictEqual(waits.json, waited.json))
+    underwritingDiffs.push(`${u.externalId} waiting: ${waits.status}`);
   for (const i of d.investments) {
     const was = recorded(u.externalId, underwritingPath(i.id));
     const now = await api(u.externalId, 'GET', underwritingPath(i.id));
@@ -2967,7 +2973,7 @@ for (const u of d.users) {
   }
 }
 check(
-  'base case: the comparison worked out in the browser equals the API recording, for every user and every position',
+  'base case: the comparison worked out in the browser, and the list of those that wait, equal the API recording, for every user and every position',
   underwritingDiffs.length === 0 && underwritingCompared > 0,
   underwritingDiffs.length === 0
     ? `${underwritingCompared} comparisons`
@@ -3236,6 +3242,50 @@ if (formPosition === undefined) {
       loanNow.comparison.yieldToMaturity === loanRead.comparison.yieldToMaturity &&
       (await page.getByTestId('deal-underwriting-tiles').getByRole('group').count()) === 5,
     loanNow?.versions.map((v) => `${v.version} ${v.state}`).join(', '),
+  );
+}
+// The base cases that wait, on one page (decision 0041, D22): the seeded draft is there for
+// everybody who sees its position, with a button only for a person who may confirm it, and
+// confirmed from the list it is the case the position is compared with.
+{
+  const waitingId = scenarioId('underwriting_draft');
+  const waitingFor = async (who) => (await api(who, 'GET', WAITING_CASES)).json?.items ?? [];
+  const [seededDraft] = await waitingFor('head.one');
+  const enteredBy = d.users.find((u) => u.id === seededDraft?.case.enteredBy.id);
+  const heldFor = async (who) => (await waitingFor(who)).map(({ held }) => held ?? 'free').join();
+  const holds = [];
+  for (const who of ['head.one', enteredBy?.externalId, 'viewer.one'])
+    holds.push(await heldFor(who));
+  check(
+    'monitoring: the draft that waits is listed for an approver, and says why for the person who entered it and for a reader',
+    seededDraft?.case.investmentId === waitingId &&
+      holds.join(' ') === 'free own_figures role' &&
+      (await waitingFor('head.one')).length === 1,
+    holds.join(' '),
+  );
+  await switchTo('viewer.one');
+  await page.goto(`${origin}/#/portfolio/monitoring`);
+  await page.getByTestId('waiting-cases').waitFor();
+  const readerButtons = await page
+    .getByTestId('waiting-cases')
+    .getByRole('button', { name: /^Confirm/ })
+    .count();
+  await switchTo('head.one');
+  await page.goto(`${origin}/#/portfolio/monitoring`);
+  const waitingCard = page.getByTestId('waiting-cases');
+  await waitingCard.waitFor();
+  await waitingCard.getByRole('button', { name: `Confirm, ${seededDraft.companyName}` }).click();
+  await page.getByTestId('waiting-cases-status').getByText('confirmed').waitFor();
+  const afterConfirming = await waitingCard.innerText();
+  const comparedAfter = (await api('viewer.one', 'GET', underwritingPath(waitingId))).json;
+  check(
+    'monitoring: an approver confirms it from the list, a reader is offered no button, and the position is compared with it',
+    readerButtons === 0 &&
+      afterConfirming.includes('(simulated in this preview') &&
+      afterConfirming.includes('No base case waits.') &&
+      comparedAfter?.comparedVersion === seededDraft.case.version &&
+      (await waitingFor('viewer.one')).length === 0,
+    afterConfirming.replaceAll('\n', ' ').slice(0, 200),
   );
 }
 await switchTo('deal.three');

@@ -1,4 +1,5 @@
 import type { Principal } from '@pb/adapters';
+import { mayRecordKind } from '@pb/contracts';
 import type { BookLink, BookNameChoice, DiligenceTemplates } from '@pb/contracts';
 import { SYSTEM_USER_ID } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -116,6 +117,15 @@ export async function approveRows(
       taking: new Set(taking.map((row) => row.no)),
     }));
   const now = new Map(planned.rows.map((row) => [row.no, row]));
+  const notTheirs = taking.find((row) => !mayRecordKind(row.payload.kind, principal.roles));
+  if (notTheirs !== undefined)
+    throw new ProblemError(
+      403,
+      'forbidden',
+      input.file.source === 'entry'
+        ? 'The deal team records a base case, and you are not on it.'
+        : `${where(notTheirs)} records a base case. The deal team does that.`,
+    );
   const approvedRows = taking.map((shown): ApprovedRow => {
     const row = now.get(shown.no);
     if (row === undefined) throw new ComparedAgain(shown);
@@ -134,6 +144,7 @@ export async function approveRows(
       at: input.at,
       currency: against.currency,
       today: against.today,
+      revenueBounds: against.revenueBounds,
       clientIds: against.sees.clientIds,
       suggestions: input.suggestions,
       settlement: input.settlement,

@@ -9,8 +9,9 @@ import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { stageCode, stageNote } from '../pipeline/rows.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import type { NameGuard } from './names.js';
-import { positionOf } from './model.js';
+import { planKey, positionOf } from './model.js';
 import type {
+  BaseCase,
   ClientCommitment,
   Commitment,
   Contact,
@@ -21,6 +22,7 @@ import type {
   Holder,
   Party,
   PartyKind,
+  PlanOnRecord,
   Position,
   Said,
   Text,
@@ -44,6 +46,10 @@ export interface OnRecord {
   commitments: readonly Commitment[];
   clientCommitments: readonly ClientCommitment[];
   fundHoldings: readonly FundHolding[];
+  /** Every version of a base case, the ones withdrawn or corrected since among them. */
+  baseCases: readonly BaseCase[];
+  /** The plan in force for each vehicle and year. */
+  commitmentPlans: readonly PlanOnRecord[];
   contacts: readonly Contact[];
   deals: readonly Deal[];
   /**
@@ -407,6 +413,11 @@ export function loadRecord(
           ? await loadClientCommitments(stx, find)
           : [],
         fundHoldings: kinds.has('fund_holding') ? await loadFundHoldings(stx, find) : [],
+        baseCases:
+          kinds.has('base_case') || kinds.has('base_case_year')
+            ? await loadBaseCases(stx, positionById)
+            : [],
+        commitmentPlans: kinds.has('commitment_plan') ? await loadCommitmentPlans(stx) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
         // A deal follows its fund to another sponsor, so they are read for whatever may name one.
         deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
@@ -506,6 +517,77 @@ async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
     company: known(find.company, companyId, 'company'),
     dated: dated.get(pair(fundId, companyId)) ?? [],
     ...kept({}),
+  }));
+}
+
+async function loadBaseCases(
+  tx: Tx,
+  positions: ReadonlyMap<string, Position>,
+): Promise<BaseCase[]> {
+  const c = schema.underwritingCase;
+  const p = schema.underwritingCasePoint;
+  const plans = new Map<string, { years: Map<string, string>; figures: Facts }>();
+  for (const { id, caseId, periodEnd, ...figures } of await tx
+    .select({
+      id: p.id,
+      caseId: p.caseId,
+      periodEnd: p.periodEnd,
+      revenueLtm: p.revenueLtm,
+      ebitdaLtm: p.ebitdaLtm,
+      netDebt: p.netDebt,
+    })
+    .from(p)
+    .orderBy(asc(p.periodEnd))) {
+    const plan = plans.get(caseId) ?? { years: new Map<string, string>(), figures: {} };
+    plans.set(caseId, plan);
+    plan.years.set(periodEnd, id);
+    for (const [field, value] of Object.entries(figures))
+      plan.figures[planKey(periodEnd, field)] = value;
+  }
+  return (await tx.select().from(c).orderBy(asc(c.investmentId), asc(c.version))).map((kase) => {
+    const plan = plans.get(kase.id);
+    return {
+      kind: 'base_case' as const,
+      id: kase.id,
+      position: known(positions, kase.investmentId, 'position'),
+      caseDate: kase.caseDate,
+      state: kase.state,
+      version: kase.version,
+      years: plan?.years ?? new Map<string, string>(),
+      source: {
+        documentId: kase.sourceDocumentId,
+        page: kase.sourcePage,
+        locator: kase.sourceLocator,
+        note: kase.sourceNote,
+      },
+      rowVersion: kase.rowVersion,
+      ...kept({
+        caseDate: kase.caseDate,
+        plannedExit: kase.plannedExitDate,
+        exitMultiple: plain(kase.exitMultiple),
+        moic: plain(kase.grossMoic),
+        irr: plain(kase.grossIrr),
+        // The forms have one field for both (records-plans.ts).
+        note: kase.note ?? kase.revisionReason,
+        reason: kase.revisionReason,
+        ...plan?.figures,
+      }),
+    };
+  });
+}
+
+async function loadCommitmentPlans(tx: Tx): Promise<PlanOnRecord[]> {
+  const p = schema.pacingPlan;
+  return (
+    await tx
+      .select({ id: p.id, vehicleId: p.vehicleId, year: p.year, planned: p.targetCommitments })
+      .from(p)
+      .where(eq(p.status, 'record_status.approved'))
+      .orderBy(asc(p.year), asc(p.id))
+  ).map(({ planned, year, ...plan }) => ({
+    ...plan,
+    year: String(year),
+    figures: { targetCommitments: planned },
   }));
 }
 

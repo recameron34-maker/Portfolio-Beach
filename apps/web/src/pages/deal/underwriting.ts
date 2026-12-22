@@ -458,6 +458,16 @@ export function sourcePlace(
   return parts.length === 0 ? null : parts.join(', ');
 }
 
+/**
+ * The note of a case where it says something of its own. A case from a file has one note, which is
+ * where the case is kept and why it was made again: it is shown as those, not a second time.
+ */
+export function ownNote(version: UnderwritingCaseVersion): string | null {
+  const { note, source, revisionReason } = version;
+  if (note === revisionReason) return null;
+  return source.document === null && note === source.note ? null : note;
+}
+
 /* ---- Who may do what to a case (the transition table and the routes decide; the API judges again) ---- */
 
 /** Said in place of the Confirm button to the person who last changed the figures of a Draft. */

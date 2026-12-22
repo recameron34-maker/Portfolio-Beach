@@ -11,6 +11,7 @@ import {
 } from '@pb/calc';
 import type { UnderwritingInputs } from '@pb/calc';
 import {
+  STALE_ROW_VERSION_CODE,
   UNDERWRITING_REFUSALS,
   entryCaseOf,
   investmentDetail,
@@ -18,6 +19,9 @@ import {
   investmentValueCreation,
   isCaseDateAllowed,
   isComparableVersion,
+  noneConfirmed,
+  staleRowVersionDetail,
+  underwritingBatchBody,
   underwritingBodyIssues,
   underwritingCaseBody,
   underwritingCommandBody,
@@ -28,18 +32,25 @@ import {
 import type {
   InvestmentDetail,
   InvestmentPerformance,
+  UnderwritingBatchResult,
   UnderwritingCaseBody,
+  UnderwritingCaseState,
   UnderwritingCaseVersion,
+  UnderwritingHeld,
   UnderwritingRead,
   UnderwritingRevenueBounds,
+  UnderwritingWaiting,
+  UnderwritingWaitingCase,
   ValueCreationPosition,
 } from '@pb/contracts';
 import { attempt, underwritingCaseMachine } from '@pb/workflows';
+import type { TransitionResult } from '@pb/workflows';
 import type { z } from 'zod';
 import { getKey } from '../keys.js';
 import { overlayRecordedBody } from '../overlay.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureUnderwritingCases } from '../state.js';
+import type { SimActor } from '../state.js';
 import {
   byText,
   canOpen,
@@ -648,12 +659,92 @@ export const editUnderwritingCaseRoute = defineSimRoute({
 const hasSource = (row: UnderwritingCaseVersion): boolean =>
   row.source.document !== null || (row.source.note ?? '').trim().length > 0;
 
+/** What the table says of a confirmation by this person. */
+const confirmedBy = (
+  actor: SimActor,
+  row: UnderwritingCaseVersion,
+): TransitionResult<UnderwritingCaseState> =>
+  attempt(underwritingCaseMachine, row.state, 'confirm', {
+    actorId: actor.userId,
+    actorRoles: actor.roles,
+    record: { enteredBy: row.enteredBy.id, hasSource: hasSource(row) },
+  });
+
+/** A plan stops at its exit or before it. */
+const isPastExit = (row: UnderwritingCaseVersion): boolean =>
+  row.points.some((point) => point.periodEnd > row.plannedExitDate);
+
+/**
+ * A confirmation, worked out whole before anything changes: the answer that refuses it, or what
+ * writes it. It names the caller, who is never the person who last changed the figures, refuses a
+ * plan that runs past its exit, and first supersedes the Confirmed case with the same case date:
+ * the system's row of the table, taken here as the API takes it and never sent by anybody.
+ */
+function confirmation(
+  ctx: SimContext,
+  actor: SimActor,
+  row: UnderwritingCaseVersion,
+  instance: string,
+  said: (refusal: string) => string = (refusal) => refusal,
+): Response | (() => UnderwritingCaseVersion) {
+  const refusal = refusalOf(instance);
+  const result = confirmedBy(actor, row);
+  if (!result.ok) return workflowProblem({ ...result, message: said(result.message) }, refusal);
+  if (isPastExit(row)) return precondition(said(UNDERWRITING_REFUSALS.planPastExit), instance);
+  const cases = ensureUnderwritingCases(ctx.state, ctx.recordings);
+  const superseded: UnderwritingCaseVersion[] = [];
+  for (const old of cases.values()) {
+    if (
+      old.investmentId !== row.investmentId ||
+      old.caseDate !== row.caseDate ||
+      old.state !== 'Confirmed'
+    )
+      continue;
+    const step = attempt(underwritingCaseMachine, old.state, 'supersede', {
+      actorId: actor.userId,
+      actorRoles: ['service'],
+      record: { correctedBySameDate: old.caseDate === row.caseDate },
+    });
+    if (!step.ok) return workflowProblem(step, refusal);
+    superseded.push({ ...old, state: step.to, rowVersion: old.rowVersion + 1 });
+  }
+  return () => {
+    for (const old of superseded) {
+      cases.set(old.id, old);
+      recordActivity(ctx, actor, {
+        action: 'underwriting_case.supersede',
+        entity: 'underwriting_case',
+        entityId: old.id,
+        reason: null,
+        from: 'Confirmed',
+        to: old.state,
+        details: { version: old.version, supersededBy: row.version },
+      });
+    }
+    const next: UnderwritingCaseVersion = {
+      ...row,
+      state: result.to,
+      confirmedBy: personOf(actor),
+      confirmedAt: ctx.env.now(),
+      rowVersion: row.rowVersion + 1,
+    };
+    cases.set(next.id, next);
+    recordActivity(ctx, actor, {
+      action: 'underwriting_case.confirm',
+      entity: 'underwriting_case',
+      entityId: next.id,
+      reason: null,
+      from: row.state,
+      to: next.state,
+      details: { version: next.version, superseded: superseded.length },
+    });
+    return next;
+  };
+}
+
 /**
  * POST /api/v1/underwriting-cases/{id}/commands (deal team, approver): confirm, withdraw and
- * retire through underwritingCaseMachine. A confirmation names the caller, who is never the
- * person who last changed the figures, refuses a plan that runs past its exit, and first supersedes
- * the Confirmed case with the same case date: the system's row of the table, taken here as the
- * API takes it and never sent by anybody. Everything that can refuse comes before the first
+ * retire through underwritingCaseMachine. Everything that can refuse comes before the first
  * change, so a refused command leaves every version as it was.
  */
 export const underwritingCaseCommandRoute = defineSimRoute({
@@ -670,82 +761,117 @@ export const underwritingCaseCommandRoute = defineSimRoute({
     const stale = staleIfMatch(req.headers, row.rowVersion, instance);
     if (stale !== null) return stale;
     const body = req.body;
+    if (body.command === 'confirm') {
+      const confirmed = confirmation(ctx, req.actor, row, instance);
+      return confirmed instanceof Response ? confirmed : answered(ctx, confirmed(), 200);
+    }
     const result = attempt(underwritingCaseMachine, row.state, body.command, {
       actorId: req.actor.userId,
       actorRoles: req.actor.roles,
-      ...(body.command === 'confirm' ? {} : { reason: body.reason }),
-      record: { enteredBy: row.enteredBy.id, hasSource: hasSource(row) },
+      reason: body.reason,
+      record: {},
     });
     if (!result.ok) return workflowProblem(result, refusal);
-    const cases = ensureUnderwritingCases(ctx.state, ctx.recordings);
-
-    if (body.command !== 'confirm') {
-      const next: UnderwritingCaseVersion = {
-        ...row,
-        state: result.to,
-        withdrawnReason: body.reason,
-        rowVersion: row.rowVersion + 1,
-      };
-      cases.set(next.id, next);
-      recordActivity(ctx, req.actor, {
-        action: `underwriting_case.${body.command}`,
-        entity: 'underwriting_case',
-        entityId: next.id,
-        reason: body.reason,
-        from: row.state,
-        to: next.state,
-        details: { version: next.version },
-      });
-      return answered(ctx, next, 200);
-    }
-
-    if (row.points.some((point) => point.periodEnd > row.plannedExitDate))
-      return precondition(UNDERWRITING_REFUSALS.planPastExit, instance);
-    const corrected = [...cases.values()].filter(
-      (v) =>
-        v.investmentId === row.investmentId &&
-        v.caseDate === row.caseDate &&
-        v.state === 'Confirmed',
-    );
-    const superseded: UnderwritingCaseVersion[] = [];
-    for (const old of corrected) {
-      const step = attempt(underwritingCaseMachine, old.state, 'supersede', {
-        actorId: req.actor.userId,
-        actorRoles: ['service'],
-        record: { correctedBySameDate: old.caseDate === row.caseDate },
-      });
-      if (!step.ok) return workflowProblem(step, refusal);
-      superseded.push({ ...old, state: step.to, rowVersion: old.rowVersion + 1 });
-    }
-    for (const old of superseded) {
-      cases.set(old.id, old);
-      recordActivity(ctx, req.actor, {
-        action: 'underwriting_case.supersede',
-        entity: 'underwriting_case',
-        entityId: old.id,
-        reason: null,
-        from: 'Confirmed',
-        to: old.state,
-        details: { version: old.version, supersededBy: row.version },
-      });
-    }
     const next: UnderwritingCaseVersion = {
       ...row,
       state: result.to,
-      confirmedBy: personOf(req.actor),
-      confirmedAt: ctx.env.now(),
+      withdrawnReason: body.reason,
       rowVersion: row.rowVersion + 1,
     };
-    cases.set(next.id, next);
+    ensureUnderwritingCases(ctx.state, ctx.recordings).set(next.id, next);
     recordActivity(ctx, req.actor, {
-      action: 'underwriting_case.confirm',
+      action: `underwriting_case.${body.command}`,
       entity: 'underwriting_case',
       entityId: next.id,
-      reason: null,
+      reason: body.reason,
       from: row.state,
       to: next.state,
-      details: { version: next.version, superseded: superseded.length },
+      details: { version: next.version },
     });
     return answered(ctx, next, 200);
+  },
+});
+
+/** What keeps a reader from confirming a Draft, asked in the order the confirmation asks it. */
+function heldFor(actor: SimActor, row: UnderwritingCaseVersion): UnderwritingHeld | null {
+  const result = confirmedBy(actor, row);
+  if (!result.ok && result.code !== 'precondition') return 'role';
+  if (!result.ok) return row.enteredBy.id === actor.userId ? 'own_figures' : 'no_source';
+  return isPastExit(row) ? 'plan_past_exit' : null;
+}
+
+/**
+ * GET /api/v1/underwriting-cases/waiting: the Drafts of the positions the credential can open, by
+ * company, vehicle and number, each with what keeps its reader from confirming it. Worked out
+ * here, never recorded: a Draft recorded or confirmed in this session is on it, or off it.
+ */
+export const underwritingWaitingRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/underwriting-cases/waiting',
+  what: 'query',
+  body: null,
+  handle: (req, ctx) => {
+    const items = [...ensureUnderwritingCases(ctx.state, ctx.recordings).values()]
+      .filter((v) => v.state === 'Draft' && canOpen(ctx, req.credential, v.investmentId))
+      .flatMap((draft): UnderwritingWaitingCase[] => {
+        const path = `/api/v1/investments/${encodeURIComponent(draft.investmentId)}`;
+        const position = readNow(ctx, req.credential, path, investmentDetail);
+        const now = versionsOf(ctx, draft.investmentId).find((v) => v.id === draft.id);
+        if (position === undefined || now === undefined) return [];
+        const { investmentNumber, companyName, vehicleName } = position;
+        return [
+          { investmentNumber, companyName, vehicleName, case: now, held: heldFor(req.actor, now) },
+        ];
+      })
+      .sort(
+        (a, b) =>
+          byText(a.companyName.toLowerCase(), b.companyName.toLowerCase()) ||
+          byText(a.vehicleName.toLowerCase(), b.vehicleName.toLowerCase()) ||
+          byText(a.investmentNumber, b.investmentNumber),
+      );
+    const list: UnderwritingWaiting = { items };
+    return jsonResponse(200, list, { simulated: true });
+  },
+});
+
+/**
+ * POST /api/v1/underwriting-cases/batch-commands (deal team, approver): several Drafts confirmed
+ * in one act, each as the row version named. All of them or none: every one is asked for before
+ * the first is written, and the refusal names the position it is of.
+ */
+export const underwritingBatchRoute = defineSimRoute({
+  method: 'POST',
+  path: '/api/v1/underwriting-cases/batch-commands',
+  what: 'command',
+  body: underwritingBatchBody,
+  idempotent: true,
+  handle: (req, ctx) => {
+    const instance = req.url.pathname;
+    const writes: (() => UnderwritingCaseVersion)[] = [];
+    for (const { id, rowVersion } of req.body.cases) {
+      const row = visibleCase(ctx, req.credential, id);
+      if (row === undefined) return problem(404, 'not-found', CASE_NOT_FOUND, refusalOf(instance));
+      const path = `/api/v1/investments/${encodeURIComponent(row.investmentId)}`;
+      const position = readNow(ctx, req.credential, path, investmentDetail);
+      const said = (refusal: string): string =>
+        noneConfirmed(refusal, position?.investmentNumber ?? '');
+      if (row.rowVersion !== rowVersion)
+        return problem(
+          412,
+          STALE_ROW_VERSION_CODE,
+          said(staleRowVersionDetail('underwriting_case', row.rowVersion)),
+          refusalOf(instance),
+        );
+      const confirmed = confirmation(ctx, req.actor, row, instance, said);
+      if (confirmed instanceof Response) return confirmed;
+      writes.push(confirmed);
+    }
+    const result: UnderwritingBatchResult = {
+      confirmed: writes.map((write) => {
+        const { id, rowVersion } = write();
+        return { id, rowVersion };
+      }),
+    };
+    return jsonResponse(200, result, { simulated: true });
   },
 });

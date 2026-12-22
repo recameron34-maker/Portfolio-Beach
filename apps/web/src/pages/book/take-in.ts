@@ -10,6 +10,7 @@ import {
   count,
   isWaiting,
   openAnyway,
+  readyRows,
   rowsText,
 } from './book.js';
 
@@ -80,7 +81,7 @@ export async function takeIn({
   });
   const before = staged.duplicate ? ['This file was taken in before.'] : [];
   if (review) {
-    const n = waiting.rows.length + waiting.forApprover.length;
+    const n = readyRows(waiting);
     return said(staged, 'good', [
       ...before,
       n === 0
@@ -119,8 +120,11 @@ export async function takeIn({
 
 /** Which rows "Add" would leave behind, said beside the button; null when it leaves none. */
 export function whatIsLeft(reading: BookReading, roles: readonly string[]): string | null {
-  const { forApprover, toSettle } = addable(reading.rows, roles);
+  const { forApprover, forDealTeam, toSettle } = addable(reading.rows, roles);
   const words = [
+    forDealTeam.length === 0
+      ? ''
+      : `${rowsText(forDealTeam.length)} of ${forDealTeam.length === 1 ? 'a base case is' : 'base cases are'} left for the deal team.`,
     forApprover.length === 0
       ? ''
       : `${rowsText(forApprover.length)} ${

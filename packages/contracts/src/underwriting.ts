@@ -528,3 +528,64 @@ export const underwritingCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('retire'), reason }).strict(),
 ]);
 export type UnderwritingCommandBody = z.infer<typeof underwritingCommandBody>;
+
+/* ---- The Drafts that wait for a second person (docs/04 M9) ---- */
+
+/**
+ * What keeps the reader from confirming a Draft: their role, their own figures (SEC-5.6), a case
+ * that names no source (SEC-9.4), or a plan that runs past its own exit.
+ */
+export const UNDERWRITING_HELD = ['role', 'own_figures', 'no_source', 'plan_past_exit'] as const;
+export const underwritingHeld = z.enum(UNDERWRITING_HELD);
+export type UnderwritingHeld = z.infer<typeof underwritingHeld>;
+
+/** One Draft that waits, with the position it is of and whether the reader may confirm it. */
+export const underwritingWaitingCase = z
+  .object({
+    investmentNumber: z.string(),
+    companyName: z.string(),
+    vehicleName: z.string(),
+    case: underwritingCaseVersion,
+    /** Null when the reader may confirm it as it stands. */
+    held: underwritingHeld.nullable(),
+  })
+  .strict();
+export type UnderwritingWaitingCase = z.infer<typeof underwritingWaitingCase>;
+
+/** Every Draft of a position the reader can open, by company: one a position at most. */
+export const underwritingWaiting = z.object({ items: z.array(underwritingWaitingCase) }).strict();
+export type UnderwritingWaiting = z.infer<typeof underwritingWaiting>;
+
+/** Far above the positions of a book, and one transaction still. */
+export const UNDERWRITING_BATCH_MAX = 1000;
+
+/**
+ * Confirms the Drafts a person was shown in one act, each as the version they saw: when one of
+ * them was changed since, or may not be confirmed, none is.
+ */
+export const underwritingBatchBody = z
+  .object({
+    command: z.literal('confirm'),
+    cases: z
+      .array(z.object({ id: s.uuid, rowVersion: z.number().int().positive() }).strict())
+      .min(1)
+      .max(UNDERWRITING_BATCH_MAX)
+      .refine(
+        (cases) => new Set(cases.map(({ id }) => id)).size === cases.length,
+        'Name each base case once',
+      ),
+  })
+  .strict();
+export type UnderwritingBatchBody = z.infer<typeof underwritingBatchBody>;
+
+/** What refuses one of them, with the position it is of: the others were not confirmed either. */
+export const noneConfirmed = (refusal: string, investmentNumber: string): string =>
+  `${refusal}. None was confirmed, because of the base case of ${investmentNumber}`;
+
+/** What was confirmed, in the order sent, each with the row version it has now. */
+export const underwritingBatchResult = z
+  .object({
+    confirmed: z.array(z.object({ id: s.uuid, rowVersion: z.number().int() }).strict()),
+  })
+  .strict();
+export type UnderwritingBatchResult = z.infer<typeof underwritingBatchResult>;

@@ -3,7 +3,7 @@ import type { BookChange, BookFinding, BookKind, BookValues } from '@pb/contract
 import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
-import { FIGURE_KINDS, NAMING } from './model.js';
+import { NAMING, POSITION_FIGURES } from './model.js';
 import { HELD_FIGURES } from './plan-held.js';
 import type { RowInput } from './plan.js';
 import { STATED_FIGURES } from './stated.js';
@@ -53,7 +53,7 @@ export function rowOfForm(
       : another && isDated(kind, field)
         ? null
         : value;
-  if (FIGURE_KINDS.has(kind)) nameAnew(values, given);
+  if (POSITION_FIGURES.has(kind)) nameAnew(values, given);
   // What the record itself lacks is no fault of the form, unless the form is there to add it.
   const lacked = new Set(another ? [] : missingFrom(kind, held, []).map((f) => f.message));
   const missing = missingFrom(kind, values, checked.findings);

@@ -88,6 +88,11 @@ const ENTRY_DATE =
   'investment date|invest date|entry date|date of investment|date invested|date of entry|initial investment date|original investment date|acquisition date|date acquired|date of acquisition|purchase date|closing date|deal closing|deal closing date|date closed|initial closing|initial closing date|inception date|funding date|initial funding date|first funding|first funding date|deal date|transaction date|start date|investitionsdatum|einstieg|einstiegsdatum|erwerbsdatum|date d investissement|date d acquisition|investment closing date|investment closing|date of initial investment|first investment date';
 const VINTAGE = 'vintage|vintage year|fund vintage|year of vintage|vy|fund year|jahrgang|millesime';
 
+/** What a case is called in front of what it says: "Base case IRR", "Underwritten MOIC". */
+const CASE =
+  'base case|case|underwritten|underwriting|underwrite|sponsor case|sponsor base case|ic case|planned|plan|target';
+const CASE_DATE = `${each('base case|case|underwriting|model|ic|ic memo|investment committee|plan', 'date|as of|as of date')}|date of case|date of base case|date of the case|case dated`;
+
 /** The parties a record is of or with, each known by its name. */
 export type NamedParty = Exclude<BookParty, 'investment' | 'commitment'>;
 /** Headings over the IDs that stand for the names of others, by whose they are. */
@@ -494,6 +499,53 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'interest|share|percent',
     ],
   },
+  // What a case planned is a figure on record here, and a forecast to be left out everywhere else.
+  base_case: {
+    caseDate: [CASE_DATE, 'as of|date|dated|entry date|investment date|closing date'],
+    plannedExit: [
+      `${each(`${CASE}|expected|projected|anticipated|assumed`, 'exit|exit date|date of exit')}`,
+      'exit|exit date|date of exit|maturity|maturity date',
+    ],
+    exitMultiple: [
+      `exit multiple|exit ev multiple|exit ebitda multiple|exit ev ebitda|ev ebitda at exit|multiple at exit|${each(CASE, 'exit multiple')}`,
+      'ev ebitda|ebitda multiple',
+    ],
+    moic: [
+      `gross multiple|gross moic|gross mom|${each(CASE, 'moic|gross moic|multiple|gross multiple|mom|gross mom|return multiple')}`,
+      'moic|multiple|mom|multiple of money|money multiple',
+    ],
+    irr: [`gross irr|${each(CASE, 'irr|gross irr')}`, 'irr'],
+    note: [`${NOTE}|source|source document|memo reference|ic memo`, 'description|detail|reference'],
+  },
+  base_case_year: {
+    caseDate: [CASE_DATE],
+    periodEnd: [
+      `${AS_OF}|plan date|period|period ended|period ending|${YEARS}`,
+      'date|month end|end',
+    ],
+    revenueLtm: [
+      `ltm revenue|ltm net revenue|ltm sales|ltm net sales|${each(CASE, 'revenue|sales|net revenue')}`,
+      'revenue|net revenue|total revenue|sales|net sales|turnover',
+    ],
+    ebitdaLtm: [
+      `ltm ebitda|ltm adjusted ebitda|${each(CASE, 'ebitda|adjusted ebitda')}`,
+      'ebitda|adjusted ebitda|pro forma ebitda',
+    ],
+    netDebt: [
+      `net debt|total net debt|net financial debt|net indebtedness|debt net of cash|${each(CASE, 'net debt')}`,
+    ],
+  },
+  commitment_plan: {
+    // A commitment is not planned because a year stands beside it: its heading has to say so.
+    year: [
+      `year|calendar year|commitment year|plan year|planning year|${VINTAGE}`,
+      'period|fiscal year|fy',
+    ],
+    planned: [
+      `${each('planned|plan|budgeted|budget|forecast|projected|expected|target|targeted|annual|pacing', 'commitment|new commitment|commitment amount|annual commitment|pacing|pace')}|new commitment|commitment plan|pacing plan|pacing|commitment pace|commitment budget|commitment per year|annual commitment`,
+      'plan|planned|budget',
+    ],
+  },
 };
 
 /* ---- What is known and left out ---- */
@@ -683,4 +735,10 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
   deal: 'deal|pipeline|deal pipeline|deal log|deal flow|dealflow|opportunity|active deal|screening|deal list|deal tracker|pipeline tracker',
   fund_holding:
     'fund holding|look through|underlying holding|underlying company|fund portfolio company|fund company|underlying investment',
+  base_case:
+    'base case|underwriting|underwriting case|underwritten case|sponsor case|investment case|sponsor base case|underwritten return|underwriting return',
+  base_case_year:
+    'base case year|base case by year|plan by year|base case plan|yearly plan|operating plan|sponsor plan|underwriting plan|base case projection|base case financials',
+  commitment_plan:
+    'commitment plan|pacing plan|pacing|commitment pacing|commitment budget|planned commitment|annual commitment plan',
 };

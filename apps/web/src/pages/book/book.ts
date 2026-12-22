@@ -16,7 +16,7 @@ import type {
   BookSheet,
   IntakeCounts,
 } from '@pb/contracts';
-import { DECIMAL_PATTERN } from '@pb/contracts';
+import { DECIMAL_PATTERN, mayRecordKind } from '@pb/contracts';
 import { D } from '@pb/calc';
 import {
   BOOK_KIND_ORDER,
@@ -82,6 +82,10 @@ export const BOOK_ROLES = {
 export const canUse = (roles: readonly string[], what: keyof typeof BOOK_ROLES): boolean =>
   mayUse(roles, BOOK_ROLES[what]);
 
+/** Whether a form for a record of the kind is there for these roles: a base case is the deal team's. */
+export const mayEnterKind = (roles: readonly string[], kind: BookKind): boolean =>
+  canUse(roles, 'enter') && mayRecordKind(kind, roles);
+
 /* ---- Words ---- */
 
 export { lowerFirst };
@@ -98,10 +102,16 @@ export function sentence(text: string): string {
 /** "1 row", "2,000 rows". */
 export const rowsText = (n: number): string => `${count(n)} ${n === 1 ? 'row' : 'rows'}`;
 
+/** What the records of a kind are counted as, where that is not what the kind is called. */
+const COUNTED: Partial<Record<BookKind, readonly [string, string]>> = {
+  commitment_plan: ['planned year', 'planned years'],
+};
+
 /** "1 holding", "3 fund commitments", in the middle of a sentence. */
 export function countOf(kind: BookKind, n: number): string {
   const { label, plural: many } = BOOK_KIND_SPECS[kind];
-  return `${count(n)} ${lowerFirst(n === 1 ? label : many)}`;
+  const [one, several] = COUNTED[kind] ?? [lowerFirst(label), lowerFirst(many)];
+  return `${count(n)} ${n === 1 ? one : several}`;
 }
 
 /** What a file of one kind is called; a kind not listed is called by its plural. */
@@ -484,6 +494,9 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['title', 'sponsor', 'email'],
   deal: ['sponsor', 'dealType', 'stage', 'targetCommitment'],
   fund_holding: ['fund', 'sector', 'asOf', 'cost', 'value', 'ownership'],
+  base_case: ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'],
+  base_case_year: ['periodEnd', 'revenueLtm', 'ebitdaLtm', 'netDebt', 'caseDate'],
+  commitment_plan: ['year', 'planned'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */
@@ -972,6 +985,8 @@ export interface Addable {
   rows: BookRow[];
   /** Rows left for an approver: they change a locked value. */
   forApprover: BookRow[];
+  /** Rows left for the deal team, which alone records base cases. */
+  forDealTeam: BookRow[];
   /** Rows on record already: nothing to add, and nothing to wait for. */
   unchanged: BookRow[];
   /** Rows left waiting until something is settled. */
@@ -980,16 +995,27 @@ export interface Addable {
 
 /** Sorts the rows of a reading, or of a file taken in, by what the person can do with them now. */
 export function addable(rows: readonly BookRow[], roles: readonly string[]): Addable {
-  const out: Addable = { rows: [], forApprover: [], unchanged: [], toSettle: [] };
+  const out: Addable = {
+    rows: [],
+    forApprover: [],
+    forDealTeam: [],
+    unchanged: [],
+    toSettle: [],
+  };
   const mayUnlock = canUse(roles, 'unlock');
   for (const row of rows) {
     if (row.effect === 'problem') out.toSettle.push(row);
     else if (row.effect === 'unchanged') out.unchanged.push(row);
+    else if (!mayRecordKind(row.kind, roles)) out.forDealTeam.push(row);
     else if (changesLocked(row) && !mayUnlock) out.forApprover.push(row);
     else out.rows.push(row);
   }
   return out;
 }
+
+/** How many rows can be added as they are, by this person or by those they are left for. */
+export const readyRows = ({ rows, forApprover, forDealTeam }: Addable): number =>
+  rows.length + forApprover.length + forDealTeam.length;
 
 /** A row of a file taken in that nobody has decided on yet and that can be added as it is. */
 export const isWaiting = (row: Pick<BookRow, 'status'>): boolean =>

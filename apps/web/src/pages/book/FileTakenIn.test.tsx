@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookFile, BookRow } from '@pb/contracts';
+import type { BookFile, BookRow, UnderwritingWaitingCase } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { waitingFixture } from '../monitoring/fixtures.js';
 import { arriveWith } from './arrival.js';
 import { FileTakenInPage } from './FileTakenIn.js';
 import { STAND_IN_FILES } from './test-api.js';
@@ -184,6 +185,99 @@ describe('A file taken in', () => {
       { command: 'approve', reason: 'The audited statement arrived' },
     ]);
     expect(file.rows).toHaveLength(42);
+  });
+
+  it('leaves base cases for the deal team and says which role that is', async () => {
+    const {
+      rows: [first],
+    } = await open(STAND_IN_FILES.baseCases);
+    if (first === undefined) throw new Error('the file has rows');
+    expect(screen.getByTestId('for-deal-team')).toHaveTextContent(
+      '4 rows are of base cases. They are added by the deal team role.',
+    );
+    expect(buttons()).toEqual(['Turn down 4 rows']);
+    await userEvent.click(screen.getByRole('button', { name: first.title }));
+    const panel = await screen.findByRole('dialog');
+    expect(panel).toHaveTextContent('A base case is added by the deal team role.');
+    expect(within(panel).queryByRole('button', { name: 'Add this row' })).toBeNull();
+  });
+
+  it('leads to Monitoring while the base cases it brought in wait for a second person', async () => {
+    let waiting: UnderwritingWaitingCase[] = [];
+    api = mockBookApi({
+      others: {
+        get '/api/v1/underwriting-cases/waiting'() {
+          return { items: waiting };
+        },
+      },
+    });
+    await open(STAND_IN_FILES.baseCases, {
+      as: ['operations', 'deal_team'],
+      first: (file) => {
+        api.signIn(['operations', 'deal_team']);
+        approveAll(file);
+        const { body } = api.answer('GET', `/api/v1/book/files/${file.id}`, undefined) ?? {};
+        const ids = (body as BookFile).rows
+          .filter((row) => row.kind === 'base_case')
+          .map((row) => row.recordId ?? '');
+        expect(ids).toHaveLength(2);
+        // One of the two is confirmed already, and somebody else's waits as well.
+        waiting = [ids[0] ?? '', '00000000-0000-4000-8000-0000000005d9'].map((id) =>
+          waitingFixture({ case: { id }, held: 'own_figures' }),
+        );
+      },
+    });
+    const line = await screen.findByTestId('cases-to-confirm');
+    expect(line).toHaveTextContent(
+      '1 base case waits for a second person to confirm it, one by one or all at once.',
+    );
+    expect(within(line).getByRole('link', { name: 'Confirm under Monitoring' })).toHaveAttribute(
+      'href',
+      '/portfolio/monitoring',
+    );
+  });
+
+  it('leads there from a file that holds the years of a plan alone, for the case they changed', async () => {
+    const investmentId = '00000000-0000-4000-8000-0000000005da';
+    // One is of another investment, and one was made of the same investment on another day.
+    const items = [
+      { investmentId, caseDate: '2023-06-30' },
+      { investmentId: '00000000-0000-4000-8000-0000000005db', caseDate: '2023-06-30' },
+      { investmentId, caseDate: '2024-06-30' },
+    ].map((of) => waitingFixture({ case: of }));
+    api = mockBookApi({ others: { '/api/v1/underwriting-cases/waiting': { items } } });
+    await open(STAND_IN_FILES.baseCases, {
+      as: ['operations', 'deal_team'],
+      first: (file) => {
+        api.signIn(['operations', 'deal_team']);
+        approveAll(file);
+        const { body } = api.answer('GET', `/api/v1/book/files/${file.id}`, undefined) ?? {};
+        const taken = body as BookFile;
+        const rows = taken.rows
+          .filter((row) => row.kind === 'base_case_year')
+          .map((row) => ({
+            ...row,
+            links: [
+              {
+                party: 'investment' as const,
+                name: 'INV-0002',
+                state: 'found' as const,
+                recordId: investmentId,
+                recordName: 'INV-0002',
+                candidates: [],
+              },
+            ],
+          }));
+        expect(rows).toHaveLength(2);
+        api.once(new RegExp(`/api/v1/book/files/${file.id}$`), () => ({
+          status: 200,
+          body: { ...taken, rows },
+        }));
+      },
+    });
+    expect(await screen.findByTestId('cases-to-confirm')).toHaveTextContent(
+      '1 base case waits for a second person to confirm it',
+    );
   });
 
   it('says so when nothing was added, since what waits is for someone else', async () => {
