@@ -587,7 +587,7 @@ describe('the schedule of investments of the weekly report', () => {
     );
   });
 
-  it('does not say that nothing was paid in where a payment may be missing', async () => {
+  it('says neither that nothing was paid in nor that a payment is missing where it may be either', async () => {
     const [vehicle] = schedule;
     // With no Locked valuation the flag names that first, so the line cannot say which it is.
     const line = {
@@ -605,10 +605,10 @@ describe('the schedule of investments of the weekly report', () => {
       r.textContent?.includes(line.investmentNumber),
     );
     const [invested, distributions] = row!.querySelectorAll('td');
-    expect(invested).toHaveAttribute('title', 'What was paid in is not on record');
+    expect(invested).toHaveAttribute('title', 'No figure for what was paid in');
     expect(distributions).toHaveAttribute(
       'title',
-      'Not calculable: what was paid in is not on record',
+      'Not calculable: no figure for what was paid in',
     );
   });
 

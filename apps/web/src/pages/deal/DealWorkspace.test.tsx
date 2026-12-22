@@ -359,7 +359,7 @@ describe('deal workspace', () => {
     const tiles = await screen.findByTestId('deal-tiles');
     for (const name of ['Invested capital', 'Gross MOIC'])
       expect(within(tiles).getByRole('group', { name })).toHaveTextContent(
-        `${name}-No payment on record`,
+        `${name}-No contribution on record`,
       );
     expect(screen.getByTestId('detail-banner')).toHaveTextContent(/No investment date on record$/);
     unmount();
@@ -368,7 +368,7 @@ describe('deal workspace', () => {
     renderWithQuery(<DealWorkspace />);
     expect(
       within(await screen.findByTestId('deal-tiles')).getByRole('group', { name: 'Funded' }),
-    ).toHaveTextContent('Funded-No payment on record');
+    ).toHaveTextContent('Funded-No contribution on record');
   });
 
   it('says what was Locked and what moved since, when cash came after the last valuation', async () => {

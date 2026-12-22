@@ -11,7 +11,7 @@ export function CoverageNote({
   metrics,
   irr = true,
 }: {
-  metrics: Pick<PooledMetrics, 'count' | 'coverage'>;
+  metrics: Pick<PooledMetrics, 'count' | 'coverage' | 'invested'>;
   irr?: boolean;
 }): ReactNode {
   const notes = coverageNotes(metrics, irr);

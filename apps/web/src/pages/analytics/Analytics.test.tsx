@@ -202,7 +202,7 @@ describe('analytics tabs', () => {
     mockApi({
       [ANALYTICS]: ok(
         analyticsFixture({
-          activeInvestments: 8,
+          activeInvestments: 9,
           exposures: {
             ...base.exposures,
             sector: [
@@ -237,6 +237,17 @@ describe('analytics tabs', () => {
                 navShare: null,
                 withoutValue: 1,
               },
+              // Signed, and nothing paid in yet.
+              {
+                ...open,
+                key: 'sector.industrials',
+                label: 'Industrials',
+                count: 1,
+                invested: null,
+                nav: null,
+                navShare: null,
+                withoutValue: 1,
+              },
             ],
           },
         }),
@@ -261,8 +272,13 @@ describe('analytics tabs', () => {
       '- No Locked valuation',
       '- No Locked valuation',
     ]);
+    expect(cellsOf('Industrials').map((c) => c.textContent)).toEqual([
+      '- No contribution on record',
+      '- No Locked valuation',
+      '- No Locked valuation',
+    ]);
     expect(screen.getByTestId('exposure-left-out')).toHaveTextContent(
-      '2 active positions have no Locked valuation, so they are in no NAV here. 3 active positions have payments missing from the record, so they are in no invested figure here.',
+      '3 active positions have no Locked valuation, so they are in no NAV here. 3 active positions have payments missing from the record, so they are in no invested figure here.',
     );
     // With every position in every sum there is nothing to say.
     cleanup();
