@@ -35,11 +35,13 @@ def _moving(flows: list[Flow]) -> list[Flow]:
     """The flows added up by day, without the days that come to nothing.
 
     Such a day moves no rate, and years counted from one long before the money would let the value
-    fade at a high rate until it passed for zero.
+    fade at a high rate until it passed for zero. The sums are exact: what rounding left of such a
+    day would count as money.
     """
     days: dict[str, Decimal] = {}
-    for d, a in flows:
-        days[d] = days.get(d, Decimal(0)) + a
+    with localcontext(prec=120):
+        for d, a in flows:
+            days[d] = days.get(d, Decimal(0)) + a
     return [(d, a) for d, a in days.items() if a != 0]
 
 

@@ -409,6 +409,14 @@ describe('days that come to nothing', () => {
     }
     expect(xirr([...held, flow(5000, '0')]).value!.eq(alone.value!)).toBe(true);
   });
+  it('come to nothing to the last digit, however many digits the payments have', () => {
+    // Fifty digits before the point: a total rounded on the way kept 22.23 of them. The loss of 5.1%
+    // a year read as one of 9.0%, and a receipt with nothing paid for it as a gain of 67.8%.
+    const much = `${'7'.repeat(50)}.77`;
+    const settled = [flow(0, `-${much}`), flow(0, much)];
+    expect(xirr([...settled, ...held]).value!.eq(alone.value!)).toBe(true);
+    expect(xirr([...settled, flow(700, '60')]).reason).toBe('no_root');
+  });
   it('move no rate that only the halvings can find either', () => {
     // There the tolerance on the value decides, so the value is that on the first day with money.
     const steep = flat(1000, 3);

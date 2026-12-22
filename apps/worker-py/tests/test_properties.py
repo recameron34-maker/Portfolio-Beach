@@ -80,6 +80,14 @@ def test_a_zero_long_before_a_loss_makes_no_gain_of_it() -> None:
     assert r.value is not None and abs((1 + r.value) ** 2 - Decimal("0.9")) < Decimal("1e-9")
 
 
+def test_a_day_comes_to_nothing_to_the_last_digit_however_many_its_payments_have() -> None:
+    # Fifty digits before the point: a total rounded on the way would keep some of them as money.
+    much = "7" * 50 + ".77"
+    held: list[Flow] = [("2020-01-02", Decimal(-100)), ("2022-01-02", Decimal(90))]
+    settled: list[Flow] = [("2010-01-04", Decimal(f"-{much}")), ("2010-01-04", Decimal(much))]
+    assert xirr(settled + held).value == xirr(held).value
+
+
 def test_days_that_all_come_to_nothing_have_no_irr() -> None:
     settled: list[Flow] = [("2020-01-01", Decimal(-100)), ("2020-01-01", Decimal(100))]
     r = xirr([*settled, ("2022-01-01", Decimal(0))])

@@ -2,7 +2,7 @@ import type { CashFlow, DatedAmount } from './cashflows.js';
 import { normalizeFlows } from './cashflows.js';
 import { daysBetween, toDayNumber } from './dates.js';
 import type { Decimal } from './decimal.js';
-import { D, Decimal as Dec, ONE, ZERO, narrow } from './decimal.js';
+import { D, Decimal as Dec, ONE, ZERO, narrow, wide } from './decimal.js';
 import type { Crossing, Side } from './irr-search.js';
 import { crossings, zeroOf } from './irr-search.js';
 
@@ -66,12 +66,15 @@ interface DayNet {
   readonly net: Decimal;
 }
 
-/** The flows of each day added up, from the last day back to the first. */
+/**
+ * The flows of each day added up, from the last day back to the first. The sums are exact: what
+ * rounding left of a day that comes to nothing would count as money.
+ */
 function netByDay(flows: readonly DatedAmount[]): DayNet[] {
   const nets = new Map<number, Decimal>();
   for (const { date, amount } of flows) {
     const day = toDayNumber(date);
-    nets.set(day, (nets.get(day) ?? new Work(0)).plus(amount));
+    nets.set(day, (nets.get(day) ?? wide(ZERO)).plus(amount));
   }
   return [...nets].map(([day, net]) => ({ day, net })).sort((a, b) => b.day - a.day);
 }
