@@ -20,6 +20,8 @@ export interface AmountSaid {
   heading: { named: string; cell: string } | null;
   /** What its heading says instead when it names none, or more than one: "Cost (local currency)". */
   open?: Fact | undefined;
+  /** The column it is in, when that is in the currency of the report and not in the row's own. */
+  reported?: string | undefined;
   /** The sign its number format shows. */
   shown: string | null;
 }
@@ -45,6 +47,8 @@ export interface CurrencyInput {
   open?: Fact | undefined;
   /** The column gives the currency a fund reports in, which the amounts need not be in. */
   local: boolean;
+  /** The currency of the report, when the rows prove it. */
+  report?: Fact | null;
 }
 
 export interface CurrenciesSettled {
@@ -58,7 +62,8 @@ export interface CurrenciesSettled {
 }
 
 /** Where an amount's currency is said. */
-type Source = 'typed' | 'heading' | 'shown' | 'column' | 'sheet' | 'others' | 'beside' | 'book';
+type Source =
+  'typed' | 'heading' | 'shown' | 'column' | 'sheet' | 'report' | 'others' | 'beside' | 'book';
 /** The ones that speak for one row. */
 const OF_THE_ROW: ReadonlySet<Source> = new Set(['typed', 'shown', 'column'] as const);
 interface Statement {
@@ -74,7 +79,7 @@ const agree = (a: string, b: string): boolean =>
   a === b || (a === '$' && isDollar(b)) || (b === '$' && isDollar(a));
 /** What a cell shows until someone changes it: no sign, or a dollar's. Any other was chosen. */
 const isPlain = (shown: string | null): boolean => shown === null || shown === '$';
-const says = ({ named, where }: Statement): string => `${where} says ${named}`;
+const saysSo = ({ named, where }: Statement): string => `${where} says ${named}`;
 const namesNone = ({ value, from }: Fact): string =>
   `${from} says "${value}", and that names no one currency`;
 /** A row that waits for a person, and whether for the same reason as every row like it. */
@@ -82,6 +87,8 @@ interface Held {
   row: number;
   why: string;
   ofAll: boolean;
+  /** What to do where no answer can be right, because the row holds two currencies. */
+  instead?: string | undefined;
 }
 /**
  * The question for the whole sheet, or null when there is none. An answer stands above everything
@@ -91,6 +98,7 @@ interface Held {
 function questionOf(held: readonly Held[], stated: ReadonlyMap<string, number>): string | null {
   const first = held.find(({ ofAll }) => ofAll) ?? held[0];
   if (first === undefined || stated.size > 1) return null;
+  if (held.some(({ instead }) => instead !== undefined)) return null;
   const others = held.length - 1;
   const same = others === 0 ? '' : ` The same is so in ${counted(others, 'more row')}.`;
   const why = first.ofAll ? `${upper(first.why)}.` : `In row ${first.row} ${first.why}.${same}`;
@@ -122,13 +130,15 @@ function namedOn(
 
 /** Settles the currency of every row of a sheet. */
 export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
-  const { rows, bookCurrency, sheet } = input;
+  const { rows, bookCurrency, sheet, report = null } = input;
   const columnCodes = namedOn(rows, ({ column }) => [column?.code ?? null]);
   const elsewhere = namedOn(rows, ({ amounts }) =>
     amounts.map(({ typed, heading, shown }) => typed ?? heading?.named ?? shown),
   );
   const sheetSays: Statement[] =
     sheet === null ? [] : [{ named: sheet.value, where: sheet.from, source: 'sheet' }];
+  const reportSays: Statement[] =
+    report === null ? [] : [{ named: report.value, where: report.from, source: 'report' }];
   /** What a column overrules, by what it says: how many rows. */
   const overruled = new Map<string, number>();
   const formatted = new Map<string, number>();
@@ -142,8 +152,12 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
   const stated = new Map<string, number>();
 
   const settled = rows.map(({ row, amounts, column, beside }) => {
-    const hold = (why: string, ofAll = false): CurrenciesSettled['rows'][number] => {
-      held.push({ row, why, ofAll });
+    const hold = (
+      why: string,
+      ofAll = false,
+      instead?: string,
+    ): CurrenciesSettled['rows'][number] => {
+      held.push({ row, why, ofAll, instead });
       const cell = column?.cell ?? null;
       return { code: null, finding: say('currency_unsure', 'error', why, 'currency', cell) };
     };
@@ -168,13 +182,37 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
         ? []
         : [{ named: sign, where: `the format of cell ${cell}`, source: 'shown' }],
     );
+    const isBare = ({ typed, heading }: AmountSaid): boolean => typed === null && heading === null;
+    const reported = amounts.find((one) => one.reported !== undefined && isBare(one))?.reported;
+    if (column !== undefined && reported !== undefined) {
+      // The column says what the investment is in, and these amounts are in what the report is in.
+      const says = surest([...own, ...(sheetSays.length > 0 ? sheetSays : reportSays), ...shown]);
+      const code = says?.named ?? bookCurrency;
+      const isOwn = column.code !== null && agree(column.code, code);
+      const beside = amounts.some((one) => one.reported === undefined && isBare(one));
+      if (beside && column.code !== null && !isOwn)
+        return hold(
+          `the amounts in ${reported} are in the currency of the report, and others on the row are in ${column.code}, as cell ${column.cell} says`,
+          false,
+          'Leave one of the two out.',
+        );
+      const two = disagreement([...own, ...(sheetSays.length > 0 ? sheetSays : reportSays)]);
+      if (two !== null) return hold(`${saysSo(two[0])} and ${saysSo(two[1])}`);
+      if (says !== undefined) return take(says);
+      if (column.code === null ? columnCodes.every((one) => agree(one, bookCurrency)) : isOwn)
+        return take({ named: bookCurrency, where: '', source: 'column' });
+      return hold(
+        `the amounts in ${reported} are in the currency of the report, not in that of the investment, and nothing says which that is`,
+        true,
+      );
+    }
     const columnSays: Statement[] =
       column === undefined || column.code === null || (input.local && own.length > 0)
         ? []
         : [{ named: column.code, where: `cell ${column.cell}`, source: 'column' }];
 
     const two = disagreement([...columnSays, ...own]);
-    if (two !== null) return hold(`${says(two[0])} and ${says(two[1])}`);
+    if (two !== null) return hold(`${saysSo(two[0])} and ${saysSo(two[1])}`);
     const [byColumn] = columnSays;
     if (byColumn !== undefined) {
       if (sheetSays.some(({ named }) => !agree(named, byColumn.named)))
@@ -194,12 +232,12 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     // Amounts without a sign of their own are in what the sheet says, or in what they are shown as.
     const rest = own.length === amounts.length ? [] : sheetSays.length > 0 ? sheetSays : shown;
     const mixed = disagreement([...own, ...rest]);
-    if (mixed !== null) return hold(`${says(mixed[0])} and ${says(mixed[1])}`);
+    if (mixed !== null) return hold(`${saysSo(mixed[0])} and ${saysSo(mixed[1])}`);
     const [title] = sheetSays;
     if (title !== undefined && rest === sheetSays) {
       const other = shown.find(({ named }) => !agree(named, title.named));
       if (other !== undefined && !isPlain(other.named))
-        return hold(`${says(title)} and ${says(other)}`);
+        return hold(`${saysSo(title)} and ${saysSo(other)}`);
       if (other !== undefined) add(formatted, title.named);
     }
     const said = surest([...own, ...rest]);
@@ -254,6 +292,8 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
   const question = questionOf(held, stated);
   const next =
     question === null ? 'Write it in the file, and add the file again.' : 'Say which it is.';
+  const instead = new Map(held.map((one) => [one.row, one.instead]));
+  const nextFor = new Map(rows.map(({ row }, i) => [i, instead.get(row)]));
   const findings: BookFinding[] = [];
   if (sources.has('book'))
     findings.push(
@@ -293,11 +333,11 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     );
   findings.push(...ownCurrencies(rows, settled));
   return {
-    rows: settled.map(({ code: own, finding }) => ({
+    rows: settled.map(({ code: own, finding }, i) => ({
       code: own,
       finding:
         finding?.code === 'currency_unsure'
-          ? { ...finding, message: `${upper(finding.message)}. ${next}` }
+          ? { ...finding, message: `${upper(finding.message)}. ${nextFor.get(i) ?? next}` }
           : finding,
     })),
     fixed: one === undefined ? null : { value: one, from: fromWhere(input, sources) },
@@ -330,7 +370,7 @@ function ownCurrencies(
 }
 
 /** Where the one currency of a sheet is said, the plainest place first. */
-function fromWhere({ rows, sheet }: CurrencyInput, sources: ReadonlySet<Source>): string {
+function fromWhere({ rows, sheet, report }: CurrencyInput, sources: ReadonlySet<Source>): string {
   if (sources.has('heading')) {
     const headed = rows.flatMap(({ amounts }) =>
       amounts.flatMap(({ heading }) => heading?.cell ?? []),
@@ -339,6 +379,7 @@ function fromWhere({ rows, sheet }: CurrencyInput, sources: ReadonlySet<Source>)
   }
   if (sources.has('typed')) return 'the signs beside the amounts';
   if (sources.has('sheet')) return sheet?.from ?? '';
+  if (sources.has('report')) return report?.from ?? '';
   const beside = sources.has('beside') ? rows.find((row) => row.beside !== undefined) : undefined;
   if (beside !== undefined) return `the sheet "${beside.beside?.sheet ?? ''}"`;
   return sources.has('shown') ? 'the signs the amounts are shown with' : BOOK_CURRENCY;

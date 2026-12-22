@@ -442,6 +442,8 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
 
 export const WORKED_OUT = 'it is worked out from other figures';
 export const COUNTS_ROWS = 'it only counts the rows';
+export const EXCHANGE_RATE =
+  'it is an exchange rate, and amounts are kept in the currency they are given in';
 export const FORECAST = 'it is a forecast, not a figure on record';
 /** A total that grows down a ledger, whose lines are each recorded. */
 export const RUNNING = 'it adds up the lines so far, and each line is recorded';
@@ -457,6 +459,10 @@ const PLANNED = each(
 export const LEFT_OUT_EVERYWHERE: readonly (readonly [string, string])[] = [
   [CALCULATED, WORKED_OUT],
   [PLANNED, FORECAST],
+  [
+    'fx|fx rate|exchange rate|exch rate|foreign exchange rate|currency rate|conversion rate|fx conversion rate|spot rate|fx spot rate|spot fx|closing rate|fx closing rate|average rate|average fx rate|rate of exchange|rate to usd|fx to usd|fx rate to usd|fx rate used|historical fx rate|current fx rate|entry fx rate|fx rate at entry',
+    EXCHANGE_RATE,
+  ],
   [
     'row|row number|line|line number|item number|serial number|sequence|rank|sr number|s number',
     COUNTS_ROWS,

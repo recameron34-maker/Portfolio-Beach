@@ -190,6 +190,7 @@ export function readHeading(source: string): Heading {
   const beside: Beside = {};
   let left: string[] = [];
   const ledUp: string[] = [];
+  const flags = new Set<HeadingFlag>();
   const own = pieces.map(({ word }) => besideHeading(word));
   const inRupees = own.some((says) => says?.currency === 'INR');
   const said = own.map((says, i): Beside | null =>
@@ -212,11 +213,15 @@ export function readHeading(source: string): Heading {
       beside.unit = '1';
       return;
     }
+    // "Cost base" is a cost basis, and "Cost (base)" and "Value (book)" are in the report's currency.
+    if (inside && /^(?:base|book)$/.test(lower) && pieces[i + 1]?.inside !== true) {
+      flags.add('base');
+      return;
+    }
     left.push(word);
   });
   // "Amount (USD)" is an amount; only beside another word does it lead up to the unit.
   if (left.length === 0) left = ledUp.filter((word) => /^(?:amount|figure)/.test(word));
-  const flags = new Set<HeadingFlag>();
   // "USD / EUR" names no one currency, so it says as much as "local currency".
   if (namesTwo(said.flatMap((says) => says?.currency ?? []))) {
     delete beside.currency;

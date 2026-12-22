@@ -20,9 +20,11 @@ import {
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { isFundLike } from './contents.js';
+import { bookCurrencyOf } from './currencies.js';
 import { OF_THE_FIGURES } from './details.js';
 import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
+import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
@@ -45,6 +47,8 @@ import type { GridTable, TableColumn } from './table.js';
 import { labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { totalsOf } from './totals.js';
+import { reportCurrencyOf, twinOf } from './two-currencies.js';
+import type { ReportCurrency } from './two-currencies.js';
 import { LONGEST_TEXT, PLAIN_STYLE, isGap, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said } from './values.js';
 
@@ -732,6 +736,12 @@ class TableReader {
   ): RowSaid['amounts'][number] {
     const { heading, cell: at } = column.use.column;
     const typed = this.input.table.grid.rows[row]?.[column.index]?.kind === 'text';
+    // "Base currency" over a column of codes is the currency of the report itself.
+    const codes = this.fields.get('currency')?.[0]?.use.column.heading;
+    const isReported =
+      heading.currency === null &&
+      column.use.twin !== undefined &&
+      codes?.flags.has('base') === false;
     const named = reading?.currency ?? null;
     return {
       cell,
@@ -741,6 +751,7 @@ class TableReader {
         heading.currency === null && heading.flags.has('local')
           ? { value: heading.text, from: `the heading in ${at}` }
           : undefined,
+      reported: isReported ? `${placeOf(column.use.column)} ("${heading.text}")` : undefined,
       shown: typed ? null : named,
     };
   }
@@ -894,14 +905,22 @@ class TableReader {
     if (field === undefined) return codes;
     const column = this.fields.get('currency')?.[0]?.use.column.heading;
     const beside = column === undefined ? null : this.localBeside();
+    const { bookCurrency } = this.input.file;
+    const report = reportCurrencyOf(
+      this.input.table,
+      this.input.recognition.columns,
+      inMoney.map(({ index, said }) => ({ index, code: said.column?.code ?? null })),
+    );
     const { rows, fixed, question, findings } = settleCurrencies({
       rows: inMoney.map(({ said }) => said),
-      bookCurrency: this.input.file.bookCurrency,
+      bookCurrency,
       sheet: this.input.facts.currency,
       open: this.input.facts.unread.currency,
       local: beside !== null || (column?.flags.has('local') ?? false),
+      report,
     });
-    if (beside !== null) this.sayLocal(beside, inMoney, rows);
+    this.sayOwn(inMoney, rows, { local: beside, report });
+    this.sayRates(inMoney, rows);
     inMoney.forEach((draft, i) => {
       const { code = null, finding = null } = rows[i] ?? {};
       if (given !== undefined) {
@@ -912,8 +931,10 @@ class TableReader {
       }
       if (code !== null) codes.set(draft.record, code);
       if (finding !== null) draft.findings.push(finding);
-      const cell = draft.values.get('currency')?.cell ?? null;
-      draft.values.set('currency', { field, value: code, cell });
+      const { cell = null } = draft.values.get('currency') ?? {};
+      const own = draft.said.column?.code ?? null;
+      const isOwn = own === null || code === null || bookCurrencyOf(own, bookCurrency) === code;
+      draft.values.set('currency', { field, value: code, cell: isOwn ? cell : null });
     });
     if (given !== undefined) return codes;
     if (fixed !== null) this.taken = new Map([...this.taken, ['currency', fixed]]);
@@ -924,22 +945,44 @@ class TableReader {
 
   /** "Commitment (local)" beside "Commitment (USD)", which is the one read. */
   private localBeside(): TableColumn | null {
-    const { kind, recognition } = this.input;
-    const local = recognition.columns.find(({ field, second, column }) => {
-      const same = second === undefined ? undefined : bookField(kind, second.field);
-      const inOwn = same !== undefined && isMoney(same) && column.heading.flags.has('local');
-      return field === null && inOwn;
-    });
-    return local?.column ?? null;
+    const twins = this.input.recognition.columns.map(twinOf);
+    return twins.find((twin) => twin !== null) ?? null;
   }
 
-  /** Says that a currency column is of the local amounts, where the ones read are in another. */
-  private sayLocal(
-    local: TableColumn,
+  /** Says that amounts beside an exchange rate are taken as not converted, which nothing shows. */
+  private sayRates(drafts: readonly Draft[], settled: readonly { code: string | null }[]): void {
+    const { columns } = this.input.recognition;
+    const rates = columns.find(({ field, reason }) => field === null && reason === EXCHANGE_RATE);
+    if (rates === undefined || this.localBeside() !== null) return;
+    const isForeign = ({ said: { amounts, column } }: Draft, i: number): boolean => {
+      const code = settled[i]?.code ?? null;
+      const byColumn =
+        code !== null && code !== this.input.file.bookCurrency && column !== undefined;
+      return byColumn && amounts.some(({ typed, heading }) => typed === null && heading === null);
+    };
+    if (!drafts.some(isForeign)) return;
+    this.findings.push(
+      say(
+        'currency_rate',
+        'warning',
+        `${upper(columnWords(rates.column))} gives exchange rates. The amounts are read in the currency each row names, as not converted yet. If they are converted already, say which currency they are in.`,
+        'currency',
+        rates.column.cell,
+      ),
+    );
+  }
+
+  /** Says that a currency column is of the investments, where the amounts read are in another. */
+  private sayOwn(
     drafts: readonly Draft[],
     settled: readonly { code: string | null }[],
+    { local, report }: { local: TableColumn | null; report: ReportCurrency | null },
   ): void {
     const column = this.fields.get('currency')?.[0]?.use.column;
+    const isReported = drafts.some(({ said }) =>
+      said.amounts.some(({ reported }) => reported !== undefined),
+    );
+    if (local === null && !isReported) return;
     const others = drafts.flatMap(({ said }, i) => {
       const own = said.column?.code ?? null;
       const code = settled[i]?.code ?? null;
@@ -948,11 +991,21 @@ class TableReader {
     if (column === undefined || others.length === 0) return;
     const owns = listed([...new Set(others.map(({ own }) => own))]);
     const codes = listed([...new Set(others.map(({ code }) => code))]);
+    const title = this.input.facts.currency;
+    const of =
+      isReported || local === null
+        ? 'the investment itself'
+        : `${columnWords(local)} which is not read`;
+    const why = !isReported
+      ? 'as their headings say'
+      : title !== null
+        ? `as ${title.from} says`
+        : (report?.shown ?? 'as the cells show');
     this.findings.push(
       say(
         'currency_local',
         'warning',
-        `${upper(columnWords(column))} says ${owns} in ${counted(others.length, 'row')}. That is taken for the currency of ${columnWords(local)} which is not read: the amounts read are in ${codes}, as their headings say.`,
+        `${upper(columnWords(column))} says ${owns} in ${counted(others.length, 'row')}. That is taken for the currency of ${of}: the amounts read are in ${codes}, ${why}.`,
         'currency',
         column.cell,
       ),

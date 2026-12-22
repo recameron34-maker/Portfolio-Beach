@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
-import { placeOf } from './columns.js';
+import { isMoney, placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
 import type { Contents } from './contents.js';
@@ -26,6 +26,7 @@ import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
+import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { dateParts } from './values.js';
 
 /*
@@ -61,6 +62,11 @@ export interface ColumnUse {
   second?: { field: string; strength: Strength };
   /** It says which security a row is; 'mixed' when it does so among the names of the companies. */
   part?: 'own' | 'mixed';
+  /**
+   * Its amounts are in the currency of the report, whatever the investment of a row is in: the
+   * column that gives the same in the currency of the investment, or null when none does.
+   */
+  twin?: TableColumn | null;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -205,6 +211,8 @@ const NAMED_SO = 1;
 /** "Name" over a list says nothing of what is listed, so there the sheet's own name does. */
 const NAMED_SO_ALONE = 2.5;
 const [NAME, DATE] = [headingKey('Name'), headingKey('Date')];
+/** Even a misspelled heading on the side that is read goes before a sure one on the other. */
+const AFTER_THE_OTHER_SIDE = 5;
 /** Two kinds closer than this are not told apart by their headings. */
 const CLOSE = 0.5;
 
@@ -420,7 +428,46 @@ class Trial {
       }
     });
     this.preferByContents(kind, uses, claims);
-    return claims.sort((a, b) => a.rank - b.rank || a.yields - b.yields || a.at - b.at);
+    return this.onOneSide(kind, uses, claims).sort(
+      (a, b) => a.rank - b.rank || a.yields - b.yields || a.at - b.at,
+    );
+  }
+
+  /** Amounts in the currency of the investment and in that of the report are not read of one row. */
+  private onOneSide(kind: BookKind, uses: readonly ColumnUse[], claims: Claim[]): Claim[] {
+    const isOfMoney = (key: string): boolean => {
+      const field = bookField(kind, key);
+      return field !== undefined && isMoney(field);
+    };
+    const likeliest = new Map<number, Claim>();
+    for (const claim of claims)
+      if (isOfMoney(claim.match.field) && claim.rank < (likeliest.get(claim.at)?.rank ?? Infinity))
+        likeliest.set(claim.at, claim);
+    const sides = sidesOf(
+      uses.flatMap((use, at) => {
+        const field = use.strength === 'given' ? use.field : likeliest.get(at)?.match.field;
+        return field === undefined || field === null || !isOfMoney(field)
+          ? []
+          : [{ at, field, column: use.column }];
+      }),
+      this.context.bookCurrency,
+    );
+    if (sides === null) return claims;
+    uses.forEach((use, at) => {
+      if (sides.of.get(at) === 'report') use.twin = sides.twin(at);
+    });
+    return claims.filter((claim) => {
+      const { field } = claim.match;
+      const side = sides.of.get(claim.at);
+      if (side === undefined || side === sides.read || !isOfMoney(field)) return true;
+      if (sides.fields.has(field)) {
+        claim.rank += AFTER_THE_OTHER_SIDE;
+        return true;
+      }
+      const use = uses[claim.at];
+      if (use !== undefined) Object.assign(use, { reason: LEFT_FOR[sides.read], unknown: true });
+      return false;
+    });
   }
 
   /** The first column often holds the names and no heading, because everybody knows what they are. */
