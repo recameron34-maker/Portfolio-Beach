@@ -1,7 +1,7 @@
 {
   "id": "53_totals_stated_without_dates",
   "function": "stated_totals",
-  "note": "What a position has paid in and received when a source states totals and not the dates of the payments, by hand (docs/08 section 18). Most positions are read on 2023-12-22 against a statement and a mark of 2023-09-30. stated: 10,000,000.00 paid in, 2,000,000.00 received and a value of 12,000,000.00 give 1.4x with no payment on record; the IRR needs dates (undated_flows). The day before the statement nothing is known. cash_since: a call of 1,000,000.00, 750,000.00 received and a fee after the statement are added to its totals, never put in their place: 11,000,000.00 in, 2,750,000.00 back, 12,250,000.00 held, 15 / 11. on_record: one payment on record holds the stated total, so the record counts and the IRR is 20% (1.44 over 730 days). on_the_edge, over_the_edge: the record may fall short of what is stated by 2%: 0.98 x 10,204,081.63 = 9,999,999.9974 is held by 10,000,000.00, 0.98 x 10,204,081.64 = 10,000,000.0072 is not. fees_counted: a statement that counts fees as paid in is held by the contributions and the fees together; invested stays the contributions. call_due, distribution_due: a statement that counts a payment made within 30 days after it. Before that day its totals hold; from that day the record does, and a mark of the statement's own date is counted from the day of the payment, so neither the multiple nor the gain moves (1.4 and 1.44). The IRRs are (13 / 9)^(365 / 740) - 1 and 1.44^(365 / 735) - 1. two_calls_after: a later call that the statement does not count is added to the mark. receipts_not_on_record: one total the record does not hold is enough for the stated ones to count. distributions_not_stated: unknown, never 0: no multiple of what came back, and RVPI alone. at_cost: what is still invested at cost is what was paid in while nothing came back; after a return it is not (at_cost_after_a_return), and then nothing states what was paid in. value_alone, part_way, receipt_alone: a value, or money received, with no payment before it: the payments are missing, so neither invested nor any multiple is worked out (payments_missing), where counting the later 2,000,000.00 alone would read 6x. part_way_stated: the same with a statement: 8,000,000.00 + 2,000,000.00. realized, sold_since: nothing is held; what the statement says was received, and what is dated after it. nothing_called: nothing paid in, as stated, is 0 and not unknown; the first call follows. two_sources: on one date a capital account statement counts before a schedule; an earlier statement, one that states no total and one dated later do not count. value_behind: the last mark is of 2023-06-30 and the totals moved by 5,000,000.00 in and 1,000,000.00 back up to 2023-09-30 with no date on record: the difference between the two statements of one source moves the value (16,000,000.00) and the gain of 3,000,000.00 stays what it was on the day of the mark. With an earlier statement of another source only the dated payment since the mark does (17,000,000.00). first_call_too_small and the four after it: a mark was given for a first payment that follows within 30 days only when it lies between half and twice that payment; otherwise it rests on payments that are not on record. valued_at_closing: nothing paid in by the statement's date, and a mark given for the payment five days later. used_up: more came back than the mark could hold. not_marked: a Draft is no value. Pools: totals add, and one that is open leaves the pool's open, the missing value named first, then missing payments, then missing dates. coverage counts what is open and pools the rest: the multiples over the positions with a value, payments and distributions, and the IRR over those with a value and dated payments; it is null when nothing is open. Accounts (rule 13.2) of a commitment of 40,000,000.00: 31,500,000.00 called, 9,250,000.00 distributed of which 1,200,000.00 may be called again, 9,700,000.00 unfunded and 36,800,000.00 held: 46.05 / 31.5. Since then 2,000,000.00 called and 600,000.00 back, 500,000.00 of it to be called again: unfunded 9.7 - 2 + 0.5 = 8.2 million. Unfunded not stated: 40 - 31.5 + 1.2. Recallable not stated: open, and unfunded counts what is on record since (40 - 31.5 + 0.5). Unfunded alone stated: it holds (9.7 - 1) and the rest is open. Payments on record that hold the stated totals: ours count, unfunded among them (40 - 10 + 0.4), whatever the statement says; the IRR is solved by bisection over -10,000,000.00, 400,000.00 at 715 days and 14,000,000.00 at 730. Nothing called, as stated: 0 and the whole commitment. The day before the statement: nothing is known.",
+  "note": "What a position has paid in and received when a source states totals and not the dates of the payments, by hand (docs/08 section 18). Most positions are read on 2023-12-22 against a statement and a mark of 2023-09-30. stated: 10,000,000.00 paid in, 2,000,000.00 received and a value of 12,000,000.00 give 1.4x with no payment on record; the IRR needs dates (undated_flows). The day before the statement nothing is known. cash_since: a call of 1,000,000.00, 750,000.00 received and a fee after the statement are added to its totals, never put in their place: 11,000,000.00 in, 2,750,000.00 back, 12,250,000.00 held, 15 / 11. on_record: one payment on record holds the stated total, so the record counts and the IRR is 20% (1.44 over 730 days). on_the_edge, over_the_edge: the record may fall short of what is stated by 2%: 0.98 x 10,204,081.63 = 9,999,999.9974 is held by 10,000,000.00, 0.98 x 10,204,081.64 = 10,000,000.0072 is not. fees_counted: a statement that counts fees as paid in is held by the contributions and the fees together; invested stays the contributions. call_due, distribution_due: a statement that counts a payment made within 30 days after it. Before that day its totals hold; from that day the record does, and a mark of the statement's own date is counted from the day of the payment, so neither the multiple nor the gain moves (1.4 and 1.44). The IRRs are (13 / 9)^(365 / 740) - 1 and 1.44^(365 / 735) - 1. two_calls_after: a later call that the statement does not count is added to the mark. receipts_not_on_record: one total the record does not hold is enough for the stated ones to count. distributions_not_stated: unknown, never 0: no multiple of what came back, and RVPI alone. at_cost: what is still invested at cost is what was paid in while nothing came back; after a return it is not (at_cost_after_a_return), and then nothing states what was paid in. value_alone, part_way, receipt_alone: a value, or money received, with no payment before it: the payments are missing, so neither invested nor any multiple is worked out (payments_missing), where counting the later 2,000,000.00 alone would read 6x. part_way_stated: the same with a statement: 8,000,000.00 + 2,000,000.00. part_way_marked_since, received_before_paid, part_way_sold: a later mark, a later payment or an exit does not bring back what was paid before the first mark above zero or the first receipt, so 12,500,000.00 on a recorded 2,000,000.00 never reads 6.25x; stated totals do (part_way_stated_since, 12.5 / 10). zero_then_paid: a mark of zero before the first payment says that nothing was held yet. realized, sold_since: nothing is held; what the statement says was received, and what is dated after it. nothing_called: nothing paid in, as stated, is 0 and not unknown; the first call follows. two_sources: on one date a capital account statement counts before a schedule; an earlier statement, one that states no total and one dated later do not count. value_behind: the last mark is of 2023-06-30 and the totals moved by 5,000,000.00 in and 1,000,000.00 back up to 2023-09-30 with no date on record: the difference between the two statements of one source moves the value (16,000,000.00) and the gain of 3,000,000.00 stays what it was on the day of the mark. With an earlier statement of another source only the dated payment since the mark does (17,000,000.00). first_call_too_small and the four after it: a mark was given for a first payment that follows within 30 days only when it lies between half and twice that payment; otherwise it rests on payments that are not on record. valued_at_closing: nothing paid in by the statement's date, and a mark given for the payment five days later. used_up: more came back than the mark could hold. not_marked: a Draft is no value. Pools: totals add, and one that is open leaves the pool's open, the missing value named first, then missing payments, then missing dates. coverage counts what is open and pools the rest: the multiples over the positions with a value, payments and distributions, and the IRR over those with a value and dated payments; it is null when nothing is open. Accounts (rule 13.2) of a commitment of 40,000,000.00: 31,500,000.00 called, 9,250,000.00 distributed of which 1,200,000.00 may be called again, 9,700,000.00 unfunded and 36,800,000.00 held: 46.05 / 31.5. Since then 2,000,000.00 called and 600,000.00 back, 500,000.00 of it to be called again: unfunded 9.7 - 2 + 0.5 = 8.2 million. Unfunded not stated: 40 - 31.5 + 1.2. Recallable not stated: open, and unfunded counts what is on record since (40 - 31.5 + 0.5). Unfunded alone stated: it holds (9.7 - 1) and the rest is open. Payments on record that hold the stated totals: ours count, unfunded among them (40 - 10 + 0.4), whatever the statement says; the IRR is solved by bisection over -10,000,000.00, 400,000.00 at 715 days and 14,000,000.00 at 730. Nothing called, as stated: 0 and the whole commitment. The day before the statement: nothing is known.",
   "tolerance": "0",
   "input": {
     "positions": {
@@ -442,6 +442,131 @@
             "unfunded": null
           }
         ]
+      },
+      "part_way_marked_since": {
+        "isActive": true,
+        "flows": [
+          {
+            "date": "2023-08-15",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "10000000.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "12500000.00"
+          }
+        ],
+        "statements": []
+      },
+      "received_before_paid": {
+        "isActive": true,
+        "flows": [
+          {
+            "date": "2023-08-15",
+            "kind": "distribution",
+            "amount": "500000.00"
+          },
+          {
+            "date": "2023-08-31",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "2100000.00"
+          }
+        ],
+        "statements": []
+      },
+      "part_way_sold": {
+        "isActive": false,
+        "flows": [
+          {
+            "date": "2023-08-15",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          },
+          {
+            "date": "2023-11-30",
+            "kind": "distribution",
+            "amount": "15000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "10000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "part_way_stated_since": {
+        "isActive": true,
+        "flows": [
+          {
+            "date": "2023-08-15",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "10000000.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "12500000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "zero_then_paid": {
+        "isActive": true,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2021-06-30",
+            "state": "Locked",
+            "fairValue": "0.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "14400000.00"
+          }
+        ],
+        "statements": []
       },
       "receipt_alone": {
         "isActive": false,
@@ -944,6 +1069,26 @@
       },
       {
         "position": "part_way_stated",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "part_way_marked_since",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "received_before_paid",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "part_way_sold",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "part_way_stated_since",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "zero_then_paid",
         "asOf": "2023-12-22"
       },
       {
@@ -1805,6 +1950,114 @@
           "date": "2023-09-30",
           "countedFrom": "2023-09-30",
           "paidInSince": "2000000",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "12500000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "stated": null,
+        "reported": {
+          "amount": "12500000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "2100000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "stated": null,
+        "reported": {
+          "amount": "2100000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "12500000",
+        "dpi": "0",
+        "rvpi": "1.25",
+        "tvpi": "1.25",
+        "grossMoic": "1.25",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
+        },
+        "reported": {
+          "amount": "12500000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14400000",
+        "dpi": "0",
+        "rvpi": "1.44",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.2",
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null,
+        "reported": {
+          "amount": "14400000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
           "receivedSince": "0",
           "usedUp": false
         }

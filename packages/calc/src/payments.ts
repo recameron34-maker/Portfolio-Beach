@@ -36,8 +36,8 @@ export interface StatedTotals {
 
 /**
  * How the payments behind a position's figures are known: `dated`, every one on record with its
- * day; `stated`, as totals up to a date, with the payments dated since; `missing`, the position
- * holds a value or received money with no payment before it, on record or stated.
+ * day; `stated`, as totals up to a date, with the payments dated since; `missing`, a value was
+ * given or money received with no payment before it, on record or stated.
  */
 export type PaymentsBasis = 'dated' | 'stated' | 'missing';
 

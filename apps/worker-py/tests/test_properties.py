@@ -1201,6 +1201,26 @@ def test_a_value_with_no_payment_before_it_has_no_multiple_in_any_pool(
     assert on_date.coverage([known]) is None
 
 
+@settings(max_examples=60, deadline=None)
+@given(
+    cents(1, 40_000_000), st.booleans(), dated_flows(31, 80), cents(1, 90_000_000), st.booleans()
+)
+def test_nothing_later_brings_back_what_was_paid_before(
+    first: Decimal, by_value: bool, later: list[dict[str, str]], latest: Decimal, held: bool
+) -> None:
+    marks = [{"periodEnd": "2023-12-21", "state": "Locked", "fairValue": str(latest)}]
+    flows = list(later)
+    if by_value:
+        marks.append({"periodEnd": MARKED_ON, "state": "Locked", "fairValue": str(first)})
+    else:
+        flows.append({"date": MARKED_ON, "kind": "interest", "amount": str(first)})
+    inp = {"isActive": held, "flows": flows, "marks": marks, "asOf": READ_ON}
+    account = on_date.position_on_date(inp)
+    assert (account["payments"], account["paidIn"], account["received"]) == ("missing", None, None)
+    stated = {**inp, "statements": [said(MARKED_ON, first, "0")]}
+    assert on_date.position_on_date(stated)["payments"] != "missing"
+
+
 def test_every_flow_on_one_date_has_no_rate() -> None:
     for amounts in (("-100", "100"), ("-100", "120"), ("-100", "-20"), ("0", "0")):
         found = xirr([(MARKED_ON, Decimal(a)) for a in amounts])
@@ -1250,10 +1270,11 @@ def test_the_five_character_sums_add_up_to_what_was_distributed(rows: list[dict[
             "notSplitToDate",
         )
     ]
-    # Money received and no call on record: the payments into it are missing, and with them every
-    # figure they give (section 18).
-    kinds = {row["kind"] for row in rows}
-    if "contribution" not in kinds and kinds & set(payments.RECEIVED):
+    # Money received with no call on record before it: some payments into it are missing, and with
+    # them every figure they give (section 18).
+    calls = [row["date"] for row in rows if row["kind"] == "contribution"]
+    receipts = [row["date"] for row in rows if row["kind"] in payments.RECEIVED]
+    if receipts and (not calls or min(calls) > min(receipts)):
         assert account["payments"] == "missing"
         assert [*parts, account["distributed"], account["paidIn"]] == [None] * 7
     else:

@@ -176,21 +176,32 @@ export interface PositionOnDate {
 }
 
 /**
- * True when a position holds a value or received money and no payment into it is on record or
- * stated: nothing paid in up to the date its mark is counted from, where the mark is above zero or
- * money had come back by then; or nothing at all, where money came back.
+ * True when some payment into a position is neither on record nor stated: money was received, or a
+ * mark above zero given, that no payment on record came before. The first receipt and the first
+ * such mark decide it: what was paid before them is missing whatever is paid, marked or sold
+ * later, and a multiple of the payments that are on record alone is no multiple of ours.
  */
-function restsOnNothing(
+function startsPartWay(
   flows: readonly TypedCashFlow[],
+  marks: readonly ValuedMark[],
   payments: PaymentsOnDate,
-  reported: ReportedValue | null,
+  asOf: IsoDate,
 ): boolean {
   if (payments.statement !== null) return false;
-  if (payments.paidIn.isZero() && payments.received?.gt(ZERO) === true) return true;
-  if (reported === null) return false;
-  const then = summarizeFlows(flows.filter((f) => f.date <= reported.countedFrom));
-  if (!then.contributions.isZero()) return false;
-  return reported.amount.gt(ZERO) || then.distributions.gt(ZERO);
+  const sums = summarizeFlows(flows);
+  const nothingPaidBy = (day: IsoDate): boolean =>
+    summarizeFlows(flows.filter((f) => f.date <= day)).contributions.isZero();
+  if (sums.distributions.gt(ZERO)) {
+    const received = flows.filter((f) => summarizeFlows([f]).distributions.gt(ZERO));
+    const first = received.reduce((day, f) => (f.date < day ? f.date : day), asOf);
+    if (nothingPaidBy(first)) return true;
+  }
+  let first: ValuedMark | null = null;
+  for (const mark of marks) {
+    if (mark.state !== 'Locked' || mark.periodEnd > asOf || !D(mark.fairValue).gt(ZERO)) continue;
+    if (first === null || mark.periodEnd < first.periodEnd) first = mark;
+  }
+  return first !== null && nothingPaidBy(countedFrom(first, flows, payments));
 }
 
 export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
@@ -201,7 +212,7 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   const mark = input.isActive ? latestLocked(input.marks, asOf) : null;
   const held = mark === null ? null : valueFrom(mark, payments, record);
   const reported = held?.reported ?? null;
-  const missing = restsOnNothing(flows, payments, reported);
+  const missing = startsPartWay(flows, input.marks, payments, asOf);
   const dated = !missing && payments.basis === 'dated';
   return {
     payments: missing ? 'missing' : payments.basis,

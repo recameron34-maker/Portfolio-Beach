@@ -9,7 +9,6 @@ our own payments or what a source states of them (payments.py, section 18). The 
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any
@@ -86,15 +85,27 @@ def value_on_date(
     }
 
 
-def _payments_missing(flows: list[Row], reported: Row | None) -> bool:
-    """A value, or money back, that no payment on record came before."""
-    ours = payments.account(flows, date.max)
-    if ours.paid_in == 0 and ours.received > 0:
-        return True
-    if reported is None:
+def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> bool:
+    """The first money back, or the first value above zero, that no payment on record came before.
+
+    What was paid before either is missing from the record for good: no later payment, value or
+    sale puts it there. Only somebody who states the totals does.
+    """
+    if known["statement"] is not None:
         return False
-    before = payments.account(flows, _day(reported["countedFrom"]))
-    return before.paid_in == 0 and (reported["amount"] > 0 or before.received > 0)
+    begins = [_day(f["date"]) for f in flows if f["kind"] in RECEIVED and _size(f) > 0]
+    worth = [
+        m
+        for m in inp["marks"]
+        if m["state"] == "Locked"
+        and _day(m["periodEnd"]) <= _day(inp["asOf"])
+        and Fraction(m["fairValue"]) > 0
+    ]
+    days = [min(begins)] if begins else []
+    if worth:
+        earliest = min(worth, key=lambda m: _day(m["periodEnd"]))
+        days.append(_day(_opens_on(earliest, flows, known)))
+    return any(payments.account(flows, on).paid_in == 0 for on in days)
 
 
 def position_on_date(inp: Row) -> Row:
@@ -118,7 +129,7 @@ def position_on_date(inp: Row) -> Row:
         runs_over = [f for f in signed if _day(f[0]) <= _day(opens)]
         runs_over.append((opens, _decimal(reported["amount"])))
     known = payments.totals(flows, statements, inp["asOf"])
-    nobody_knows = known["statement"] is None and _payments_missing(flows, reported)
+    nobody_knows = _begins_part_way(inp, flows, known)
     return {
         "payments": "missing" if nobody_knows else known["basis"],
         "paidIn": None if nobody_knows else known["paidIn"],

@@ -337,6 +337,39 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     );
   });
 
+  it('a later payment, mark or exit does not bring back what was paid before; stated totals do', () => {
+    // A first mark, or a first receipt, that nothing on record came before.
+    const first = fc.oneof(
+      fc.record({ mark: cents(1, 40 * M) }),
+      fc.record({ received: cents(1, 40 * M) }),
+    );
+    fc.assert(
+      fc.property(
+        first,
+        payments(31, 80, 40 * M),
+        cents(1, 90 * M),
+        fc.boolean(),
+        cents(1, 90 * M),
+        (began, later, latest, isActive, paidIn) => {
+          const flows = 'received' in began ? [flow(STATED, 'distribution', began.received)] : [];
+          const marks = 'mark' in began ? [locked(began.mark)] : [];
+          const input = {
+            flows: [...later, ...flows],
+            marks: [...marks, locked(latest, '2023-12-21')],
+            isActive,
+          };
+          const p = at(input);
+          expect(p.payments).toBe('missing');
+          const { invested, distributions, tvpi, irrFlag } = pooledFigures(pooledOnDate([p]));
+          expect([invested, distributions, tvpi]).toEqual([null, null, null]);
+          expect(irrFlag).toBe('payments_missing');
+          expect(at({ ...input, statements: [says(paidIn, '0')] }).payments).not.toBe('missing');
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
   it('a position nobody paid into, marked or stated is not funded yet, and counts as nothing', () => {
     const unfunded = at({});
     expect(unfunded.payments).toBe('dated');
