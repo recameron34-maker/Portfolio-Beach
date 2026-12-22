@@ -86,6 +86,21 @@ describe('the names on a paper', () => {
       ]);
   });
 
+  it.each(['Portfolio Company Profile', 'Company Fact Sheet', 'Investment Tear Sheet'])(
+    'takes the title "%s" for the name of no company',
+    async (title) => {
+      const said = await names((p) => {
+        p.text('Trial Juniper Logistics, Inc.');
+        p.text(title);
+        p.text('As of September 30, 2026');
+        p.stops([left(72), right(440)]);
+        p.row('LTM revenue', '184.2');
+        p.row('Net debt', '122.5');
+      }, 'company_report');
+      expect(said.filter((name) => name.includes(title))).toEqual([]);
+    },
+  );
+
   it('keeps the end of a fund\u2019s name out of the title under it', async () => {
     for (const lines of [
       ['Example Ridge Buyout Fund V, LP', 'Statement of Capital Account'],
@@ -376,6 +391,18 @@ describe('the names on a paper', () => {
       'fund: Example Growth Partners III (Example Growth Partners III Capital Account Statement)',
       'investor: Sample Beach Co-Invest I (Sample Beach Co-Invest I)',
     ]);
+  });
+
+  it('names nobody from what a card says under its figure', async () => {
+    const stops = [center(110), center(260), center(410), center(530)];
+    expect(
+      await names((p) => {
+        p.text('Capital Account Statement as of September 30, 2026');
+        p.rowAt(stops, ['Commitment', 'Contributed', 'NAV', 'Unfunded'], { leading: 30 });
+        p.rowAt(stops, ['$25.0m', '$17.5m', '$21.9m', '$7.5m'], { size: 14 });
+        p.rowAt(stops, ['+15% vs PY', '+22% vs PY', '1.25x', '30%']);
+      }),
+    ).toEqual([]);
   });
 
   it('names nobody from the headings of two columns', async () => {

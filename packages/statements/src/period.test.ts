@@ -143,6 +143,35 @@ describe('periodOf', () => {
     expect(read.figures.period_start).toMatchObject({ value: '2026-04-01', quote: 'Apr-26' });
   });
 
+  it.each([
+    ['LTM Jun-26', '2026-06-30: LTM Jun-26'],
+    ['June 30, 2026', '2026-06-30: June 30, 2026'],
+    // A quarter over a column is counted as the one in the title is, whatever year they count by.
+    ['Q2-26', '2026-06-30 (not sure): Q2 2026'],
+    // The company's own second quarter ends in September.
+    ['LTM Sep-26', '2026-06-30 (not sure): Q2 2026'],
+  ])('settles a quarter in the title by "%s" over a column', async (over, expected) => {
+    const read = await period((p) => {
+      p.text('Quarterly company update');
+      p.text('Q2 2026');
+      p.row('', 'Q2-25', over);
+      p.row('Contributions', '1,000,000', '1,750,000');
+    });
+    expect(said(read)).toBe(expected);
+  });
+
+  it('settles a quarter in the title by the date of the report', async () => {
+    const told = async (date: string): Promise<string> =>
+      said(
+        await period((p) => {
+          p.text('Quarterly report, Q2 2026');
+          p.text(`Report date: ${date}`);
+        }),
+      );
+    expect(await told('June 30, 2026')).toBe('2026-06-30: Report date: June 30, 2026');
+    expect(await told('August 14, 2026')).toBe('2026-06-30 (not sure): Quarterly report, Q2 2026');
+  });
+
   it('reads a time over the columns that takes two lines, and quotes the line of each day', async () => {
     const read = await period((p) => {
       p.text('Capital Account Statement as at 30.06.2026');
@@ -245,6 +274,16 @@ describe('periodOf', () => {
       p.row('Unfunded commitment', '200,000', '400,000');
     });
     expect(said(read)).toBe('2026-06-30: June 30, 2026');
+  });
+
+  it('quotes a day over the columns whose year stands on the line below', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.row('', 'March 31,', 'June 30,');
+      p.row('', '2026', '2026');
+      p.row('Net asset value', '1,100,000', '1,200,000');
+    });
+    expect(said(read)).toBe('2026-06-30: June 30,');
   });
 
   it('is not sure when the paper says two days, and quotes both', async () => {

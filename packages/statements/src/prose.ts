@@ -249,6 +249,7 @@ function factOf(
     span,
     months: null,
     prior: null,
+    ownYear: null,
     basis: null,
     scope,
     fees: null,

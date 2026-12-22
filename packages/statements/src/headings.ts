@@ -211,8 +211,9 @@ const BASES: readonly (readonly [RegExp, Basis])[] = [
   ],
 ];
 const ACTUAL = /\bactuals?\b/gi;
-/** "2025A", "Q2-26E": a letter behind the year says whether it was or is hoped for. */
-const LETTERED = /\b((?:FY|Q[1-4]|H[12]|[A-Z][a-z]{2})?[-' ]?(?:20)?\d{2})([AEFPB])\b/;
+/** "2025A", "Q2-26E", "Q2-26 B": a letter behind the year says whether it was or is hoped for. */
+const LETTERED =
+  /\b((?:FY|Q[1-4]|H[12]|[A-Z][a-z]{2})?[-' ]?(?:20)?\d{2}|(?:Q[1-4][-' ]?(?:20)?|20)\d{2} )([AEFPB])\b/;
 
 /** Of those words, the ones that names are made with: "Sample Growth Equity II", "Example Pension Plan". */
 const IN_NAMES = /\b(?:plan|growth|change|target)\b/gi;

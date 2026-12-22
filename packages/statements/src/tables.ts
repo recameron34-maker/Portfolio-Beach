@@ -132,6 +132,8 @@ function streamsOf(lines: readonly ReadLine[], label: LabelReader): ReadLine[][]
   let { from, to } = edge;
   while (from > 0 && from > edge.from - 6 && parts(at(lines, from - 1))) from -= 1;
   while (to + 1 < lines.length && parts(at(lines, to + 1))) to += 1;
+  // Words between the two and a table under them are over that one, wherever they fall in two.
+  if (to + 1 < lines.length) while (!at(lines, to).figures) to -= 1;
   const side = (keep: (piece: Piece) => boolean): ReadLine[] =>
     lines.slice(from, to + 1).flatMap((line) => {
       const pieces = line.pieces.filter(keep);

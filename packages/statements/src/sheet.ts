@@ -5,6 +5,7 @@ import type { Fact, Unnamed } from './facts.js';
 import { titlesOf } from './kind.js';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
+import { lastMonthOf } from './own-year.js';
 import type { Paper } from './paper.js';
 import { withoutParts } from './parts.js';
 import { periodOf } from './period.js';
@@ -50,7 +51,10 @@ export function sheetOf(paper: Paper, vocabulary: Vocabulary, options: SheetOpti
   const found = tablesOf(lines, label, headsOf(paper, label));
   const period = periodOf(paper, lines, found, manner);
   const { unnamed, timeless } = options;
-  const clock = timeless === true ? { start: null, end: null } : period;
+  const clock =
+    timeless === true
+      ? { start: null, end: null }
+      : { ...period, lastMonth: lastMonthOf(lines, found, period.end) };
   const tables =
     timeless === true ? found : withoutStrays(found, (heading) => isOfNow(heading, clock));
   const all = factsOf({ paper, lines, tables, manner, clock, unnamed });

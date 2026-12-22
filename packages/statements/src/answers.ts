@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, dateWords } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import type { Scale } from './amounts.js';
 import { roomFor, unitOf, wholeUnits } from './facts.js';
@@ -117,6 +117,7 @@ export function figureOf(
   const money = kind === 'money';
   const { aside } = fact.label;
   const { named, rival } = fact.heading;
+  const { ownYear } = fact;
   const doubts = [
     conflict,
     doubt ?? null,
@@ -124,6 +125,9 @@ export function figureOf(
       ? null
       : `It stands between two names, "${named}" over it and "${rival}" under it.`,
     aside === null ? null : `Its label says more than is known here: "${aside}".`,
+    ownYear === null
+      ? null
+      : `The company counts in years of its own: "${ownYear.name}" is taken to end on ${dateWords(ownYear.end)}.`,
     money && fact.scale === null ? SCALE_UNKNOWN : null,
     money && fact.currency === null ? CURRENCY_UNKNOWN : null,
   ].filter((one) => one !== null);
