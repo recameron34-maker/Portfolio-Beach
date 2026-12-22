@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { commitmentAccount } from '@pb/calc';
-import type { FundMark, TypedCashFlow } from '@pb/calc';
+import type { FundMark, StatementSource, TypedCashFlow } from '@pb/calc';
 import type { FundCommitmentRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -82,6 +82,10 @@ const statedMarks = (statements: readonly StatementRow[]): FundMark[] =>
     value === null ? [] : [{ periodEnd: asOf, state: 'Locked', fairValue: value }],
   );
 
+/** What states the value such a mark was taken from: of one date the first listed, as the mark itself. */
+const statedBy = (statements: readonly StatementRow[], on: string | null): StatementSource | null =>
+  statements.find(({ asOf, value }) => asOf === on && value !== null)?.source ?? null;
+
 /** Every valuation version of a set of positions, by position: the marks rule 13.2 reads the latest Locked one from. */
 async function loadPositionMarks(
   tx: Tx,
@@ -110,6 +114,8 @@ async function loadPositionMarks(
 /** A commitment's row, and what stands behind it that no page of figures shows. */
 export interface LoadedCommitment {
   row: FundCommitmentRow;
+  /** The client whose own account it is; null for a commitment of a vehicle's pool. */
+  clientId: string | null;
   /** `stated` when somebody gave its date, `first_on_record` when it is only the first date known. */
   dateBasis: string;
   /** What its figures are worked out from; null where that is the record of its position. */
@@ -225,6 +231,7 @@ export async function loadCommitments(
         stated: account.stated,
         nav: account.nav,
         navDate: account.navDate,
+        navSource: clientsOwn ? statedBy(statements, account.navDate) : null,
         reported: account.reported,
         markReason:
           clientsOwn && account.markReason !== null
@@ -237,6 +244,7 @@ export async function loadCommitments(
       };
       return {
         row,
+        clientId,
         dateBasis,
         own: r.positionId === null ? { flows, statements, marks: valued ?? [] } : null,
       };

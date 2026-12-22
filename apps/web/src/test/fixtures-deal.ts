@@ -127,6 +127,7 @@ export function dealDetailFixture(overrides: Partial<InvestmentDetail> = {}): In
         ebitdaMargin: '0.3074919688',
       },
     },
+    statements: [],
     ...overrides,
   };
   return { ...row, reported: overrides.reported ?? markBehind(row) };

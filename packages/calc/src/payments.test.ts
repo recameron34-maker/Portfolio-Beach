@@ -5,6 +5,7 @@ import {
   ZERO,
   addDays,
   commitmentAccount,
+  isStatedTotal,
   poolCoverage,
   pooledFigures,
   pooledOnDate,
@@ -621,5 +622,16 @@ describe('our account in a fund commitment from stated totals (docs/08 section 1
       irrFlag: 'no_valuation',
       payments: 'stated',
     });
+  });
+});
+
+describe('a stated total beside a sum of payments (docs/08 rule 18.2)', () => {
+  it('is that sum within 2% of the total either way, to the cent', () => {
+    const total = '10000000.00';
+    const answers = ['9799999.99', '9800000.00', '10000000.00', '10200000.00', '10200000.01'].map(
+      (sum) => isStatedTotal(total, sum),
+    );
+    expect(answers).toEqual([false, true, true, true, false]);
+    expect([isStatedTotal('0', '0.00'), isStatedTotal('0', '0.01')]).toEqual([true, false]);
   });
 });

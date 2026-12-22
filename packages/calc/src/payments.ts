@@ -146,6 +146,9 @@ const holds = (total: Decimal, sum: Decimal): boolean =>
 /** True when it does not pass it by more than that either: the total is that sum. */
 const isThat = (total: Decimal, sum: Decimal): boolean =>
   holds(total, sum) && sum.lte(total.plus(total.times(SHORT_OF_STATED)));
+/** The same for a view that sets a stated total beside a sum of payments of its own. */
+export const isStatedTotal = (total: DecimalInput, sum: DecimalInput): boolean =>
+  isThat(D(total), D(sum));
 
 /**
  * The day on which the payments on record hold what a statement says, or null when some of them

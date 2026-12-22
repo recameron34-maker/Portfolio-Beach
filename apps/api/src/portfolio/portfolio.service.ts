@@ -12,12 +12,14 @@ import { DbService } from '../db/db.service.js';
 import {
   asOfStatus,
   enteredBy,
+  figuresInput,
   heldOn,
   loadInvestmentRows,
   loadPositionRecords,
   realizedBy,
   summarizeInvestment,
 } from './loaders.js';
+import { besideStatements } from './as-stated.js';
 import { creditView, operatingView } from './metrics.js';
 import {
   sponsorActiveInvestments,
@@ -190,6 +192,17 @@ export class PortfolioService {
           .where(eq(schema.opportunity.investmentId, row.id))
           .limit(1)
       )[0];
+      // What a fund position's account was committed for; none for a position in a deal.
+      const commitment =
+        row.commitmentId === null
+          ? undefined
+          : (
+              await tx
+                .select({ amount: schema.commitment.amount })
+                .from(schema.commitment)
+                .where(eq(schema.commitment.id, row.commitmentId))
+                .limit(1)
+            )[0];
       await audit({ action: 'investment.read', entity: 'core.investment', entityId: row.id });
       const latestPeriodEnd = credit?.latest?.periodEnd ?? operating?.periodEnd ?? null;
       return {
@@ -216,6 +229,11 @@ export class PortfolioService {
         })),
         credit,
         operating,
+        statements: besideStatements(
+          { ...figuresInput({ row, ...record }), statements: record.statements },
+          commitment?.amount ?? null,
+          asOf,
+        ),
       };
     });
   }

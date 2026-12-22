@@ -499,6 +499,7 @@ export function investmentFixture(
     valuations: [],
     credit: null,
     operating: null,
+    statements: [],
     ...overrides,
   };
 }
