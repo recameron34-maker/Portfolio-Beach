@@ -194,6 +194,44 @@ describe('the columns of a schedule', () => {
     ]);
   });
 
+  it('are not surely the fund\u2019s under a title that says they are a share', async () => {
+    const rows = [HEADS, 'Trial Cedar Holdings, Inc. | 1,530 | 2,370', 'Total | 1,530 | 2,370'];
+    for (const title of ['Your Share of Portfolio Investments', 'Look-through Schedule']) {
+      const why = `It stands under "${title}", and may not be the fund\u2019s own.`;
+      expect(await held([[title, ...rows]])).toEqual([
+        `Trial Cedar Holdings, Inc.: 1530 ? ${why}, 2370 ? ${why}`,
+        'Its one row is the total it prints: 1,530 of cost and 2,370 of value (in thousands).',
+      ]);
+    }
+  });
+
+  it('are those in the money of the paper before those in the money of each company', async () => {
+    const rows = [
+      'Trial Cedar Holdings B.V. | 52,000 | 61,200 | 94,800',
+      'Trial Birch Foods, LLC | 55,400 | 55,400 | 71,900',
+      'Total |  | 116,600 | 166,700',
+    ];
+    const cedar = 'Trial Cedar Holdings B.V.: 61200, 94800';
+    expect(
+      await held([
+        ['Portfolio', 'Company | Cost (Local) | Cost (USD) | Fair Value (USD)', ...rows],
+      ]),
+    ).toEqual([cedar, BOTH[1], ADDS]);
+    const LOCAL = 'The words over it say more than is known here: "Cost (Local Currency)".';
+    expect(
+      await held([
+        [
+          ...['Portfolio', 'Company | Cost (Local Currency) | Fair Value (USD)'],
+          'Trial Cedar Holdings B.V. | 52,000 | 94,800',
+          'Total |  | 94,800',
+        ],
+      ]),
+    ).toEqual([
+      `Trial Cedar Holdings B.V.: 52000 ? ${LOCAL}, 94800`,
+      'Its one row is the total it prints: 94,800 of value (in thousands).',
+    ]);
+  });
+
   it('leave open which of two costs is meant', async () => {
     const ALSO = 'The paper also has "Trial Cedar Holdings, Inc. 61,200 50,000".';
     expect(
@@ -227,6 +265,20 @@ describe('the columns of a schedule', () => {
         ],
       ]),
     ).toEqual(want);
+  });
+});
+
+describe('a schedule of another fund of the same manager', () => {
+  const other = ['Trial Fern Clinics, Inc. | 20,000 | 31,000', 'Total | 20,000 | 31,000'];
+  it.each([
+    [['Example Harbor Growth Fund I, L.P.'], ['Schedule of Investments', HEADS, ...other]],
+    [['Harbor Growth Fund III: Schedule of Investments'], [HEADS, ...other]],
+  ])('is said to be there, and none of it is this fund\u2019s: %s', async ([title = ''], list) => {
+    expect(await held([], [[title, ...list]], [[FUND, ...SCHEDULE]])).toEqual([
+      ...BOTH,
+      ADDS,
+      `The paper has a schedule of investments on page 2 that was seen and not read: it is of another fund, "${title}".`,
+    ]);
   });
 });
 
@@ -367,6 +419,28 @@ describe('several lists of companies in one report', () => {
 });
 
 describe('whom the rows of a schedule are about', () => {
+  it('is nobody for what a fund owes and has hedged', async () => {
+    const rows = [
+      'Subscription line of credit | (5,000) | (5,000)',
+      'Foreign currency forward contracts | 0 | 300',
+      'Total | 111,600 | 162,000',
+    ];
+    expect(await held([['Schedule of Investments', HEADS, CEDAR, BIRCH, ...rows]])).toEqual([
+      ...BOTH,
+      'The 4 rows add up to the totals it prints: 111,600 of cost and 162,000 of value (in thousands).',
+    ]);
+  });
+
+  it('is open where a schedule is one of funds', async () => {
+    const funds = [
+      'Example Growth Partners III, L.P. | 61,200 | 94,800',
+      'Total | 61,200 | 94,800',
+    ];
+    expect(await held([['Schedule of Investments', 'Fund | Cost | Fair Value', ...funds]])).toEqual(
+      [unread('nothing says that its rows are companies')],
+    );
+  });
+
   it('is told without the marks of the footnotes', async () => {
     const [cedar, birch] = [CEDAR.replace(' |', ' (1)(a) |'), BIRCH.replace(' |', '* |')];
     expect(await held([['Schedule of Investments', HEADS, cedar, birch, TOTAL]])).toEqual([

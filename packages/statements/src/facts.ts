@@ -221,9 +221,11 @@ const basisOf = ({ basis }: Section): Basis | null => (basis === 'actual' ? null
 
 /**
  * What stands over a column where it leaves open what the figures are: words that are not known and
- * are nobody's name (those are told apart elsewhere), or a balance before carried interest.
+ * are nobody's name (those are told apart elsewhere), beside a name or alone, or a balance before
+ * carried interest.
  */
-function asideOver({ name, text }: Heading): string | null {
+function asideOver({ name, named, aside, text }: Heading): string | null {
+  if (aside !== null) return named;
   const isStrange = name === null && strangersIn(text).length > 0 && !isName(text);
   return isStrange || readPhrase(text)?.carry === 'gross' ? text : null;
 }

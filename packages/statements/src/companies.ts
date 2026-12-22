@@ -35,7 +35,7 @@ const STANDINGS = setOf(
 /** "Investments by sector", "Portfolio diversification": the list is sorted into something. */
 const SORTED =
   /\bby (?:[a-z]+ ){0,2}(?:sector|industr|geograph|region|countr|location|vintage|year|quarter|stage|strateg|class|categor|type|currenc|status|size|fund\b|level)|\b(?:diversification|allocation|exposure|breakdown|composition|concentration|mix)\b/i;
-const OF_COMPANIES = /\bschedule of (?:[a-z]+ )?investments?\b|\bportfolio\b/i;
+const SCHEDULE = /\bschedule of (?:[a-z]+ )?investments?\b/i;
 
 /** What one line over some rows says they are, or null when it does not say. */
 function saidBy(text: string): 'companies' | 'others' | 'sorted' | null {
@@ -53,7 +53,7 @@ function saidBy(text: string): 'companies' | 'others' | 'sorted' | null {
       return 'others';
     if (COMPANIES.has(last)) return 'companies';
   }
-  return OF_COMPANIES.test(text) ? 'companies' : null;
+  return SCHEDULE.test(text) || /\bportfolio\b/i.test(text) ? 'companies' : null;
 }
 
 /** Words that make a line of text a company's: the line over the securities held in it. */
@@ -73,12 +73,13 @@ const SECURITY = setOf(
 /** What a fund has beside its companies, and what it calls some of them together. */
 const NO_COMPANY = setOf(
   'cash equivalent market treasury bill receivable payable asset liability investment realized ' +
-    'unrealized other all remaining miscellaneous hedge derivative adjustment reserve escrow',
+    'unrealized other all remaining miscellaneous hedge derivative adjustment reserve escrow ' +
+    'subscription borrowing currency',
 );
 const BESIDE_IT = setOf(
   'bank money deposit restricted temporary short term net due from to accrued prepaid expense ' +
     'income fee tax interest deferred working capital partner member shareholder excess less and or ' +
-    'us over hedging forward currency contract foreign exchange credit facility loan fund equity ' +
+    'us over hedging forward contract foreign exchange credit facility line loan fund equity ' +
     'debt rounding various small partially fully exited active current former held sold new ' +
     'existing written off portfolio company holding combined aggregate percent',
 );
@@ -138,15 +139,25 @@ export function isNamedIn(text: string, fund: string | null): boolean {
   return words.length > 0 && words.every((word) => own.includes(word));
 }
 
-/** "Fund III" beside "Fund IV": another fund of the same manager. */
+/** "Fund III" beside "Fund IV", alone or in the title of its schedule: another fund of the same manager. */
 export function isSisterOf(text: string, fund: string | null): boolean {
-  const [own, words] = [plainWords(text), plainWords(fund ?? '')];
+  const words = plainWords(fund ?? '');
+  const own = plainWords(withoutDates(text, datesIn(text, null))).filter(
+    (word) => words.includes(word) || !IN_TITLES.has(word),
+  );
+  const numbers = words.filter((word) => NUMERAL.test(word));
   return (
     /\b(?:fund|partners|l\.?p)\b/i.test(text) &&
     own.some((word) => NUMERAL.test(word) && !words.includes(word)) &&
-    own.every((word) => NUMERAL.test(word) || words.includes(word))
+    own.every((word) => NUMERAL.test(word) || words.includes(word)) &&
+    // "Funds III and IV" is of both.
+    (numbers.length === 0 || !numbers.every((word) => own.includes(word)))
   );
 }
+const IN_TITLES = setOf(
+  'schedule investment portfolio summary statement report quarterly annual condensed consolidated ' +
+    'unaudited audited continued company holding',
+);
 
 const TOTAL = /^(?:grand |sub-? ?)?totals?\b|\btotals?$/i;
 /** A row that sums the rows above it: it says so, has no words, or is named after the fund itself. */
@@ -189,7 +200,10 @@ export function kindOfList({
   goesOn,
 }: ListInput): 'companies' | 'others' | 'both' | 'open' {
   const said = over.map(saidBy).findLast((one) => one !== null);
-  if (said === 'others' || names.length === 0 || isFamily(rows, names, fund)) return 'others';
+  if (names.length === 0 || isFamily(rows, names, fund)) return 'others';
+  // A fund of funds lists funds under "Schedule of Investments", and a sector is none of them.
+  if (said === 'others')
+    return over.some((text) => SCHEDULE.test(text)) && !names.some(isSort) ? 'open' : 'others';
   const isNamed = names.some(hasLegalForm);
   if (said === 'sorted')
     return isNamed || new Set(rows.map(({ section }) => section.texts)).size > 1

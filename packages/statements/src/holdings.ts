@@ -1,66 +1,26 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { alsoSays, figureOf, sameFigure } from './answers.js';
-import {
-  hasLegalForm,
-  heldIn,
-  isNamedIn,
-  isShortOf,
-  isSisterOf,
-  isTotal,
-  kindOfList,
-  listsIn,
-} from './companies.js';
-import type { Before, Held } from './companies.js';
+import type { Held } from './companies.js';
 import { note } from './draft.js';
 import type { Draft } from './draft.js';
 import { halfPlaceOf, roomOf, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
-import { isName } from './headings.js';
-import type { Heading } from './headings.js';
 import { gap } from './reading.js';
 import type { ReadFigure } from './reading.js';
 import { shownFor } from './say.js';
+import { KEYS, listsOf } from './schedules.js';
+import type { Cell, Key, Line, List } from './schedules.js';
 import type { Sheet } from './sheet.js';
-import type { Row } from './tables.js';
 import { plainWords } from './words.js';
 
 /*
  * The schedule of investments of a fund's report: its companies with what each cost and what each
  * is worth. A schedule is nested, runs over pages and has several rows for one company, so it is
- * answered only when its rows add up to the total it prints, for the cost and for the value both.
- * Otherwise it was seen and not read, and the paper is the place to look.
+ * answered only when its rows add up to the total it prints. Otherwise it was seen and not read,
+ * and the paper is the place to look.
  */
-
-const CONCEPTS = { cost: 'fund_cost', value: 'fund_fair_value' } as const;
-type Key = keyof typeof CONCEPTS;
-const KEYS: readonly Key[] = ['cost', 'value'];
-
-/** Rows of one table that are one list. */
-interface List {
-  page: number;
-  /** The companies of its rows, one for each. */
-  names: string[];
-  lines: Line[];
-  /** What keeps it from being read, whatever its rows add up to. */
-  why: string | null;
-}
-
-/** One row: a company or one of its securities, a total, or what else the fund has. */
-interface Line {
-  list: List;
-  isTotal: boolean;
-  held: Held | null;
-  cells: Record<Key, Cell | null>;
-}
-
-/** A figure of a row, the one in another column that may be meant as well, and what is open about its column. */
-interface Cell {
-  fact: Fact;
-  also: Fact | null;
-  doubt: string | null;
-}
 
 /** Rows and the total they make, by the places of the first of them and of the total. */
 interface Run {
@@ -151,144 +111,6 @@ function noteUnread(draft: Draft, lists: readonly List[], read: ReadonlySet<List
       `The paper has a schedule of investments on page ${String(first.page)} that was seen and not read: ${why}.`,
     );
   });
-}
-
-// Its lists.
-
-function listsOf(sheet: Sheet, fund: string | null): List[] {
-  const { facts, tables } = sheet;
-  const lists: List[] = [];
-  let before: Before | null = null;
-  const money = facts.filter((fact) => fact.kind === 'plain' && keyOf(fact) !== null);
-  for (const [index, own] of groupedBy(money, ({ table }) => table)) {
-    const { rows, naming, page } = tables[index] ?? { rows: [], naming: null, page: 0 };
-    const byRow = groupedBy(own, ({ row }) => rows[row]);
-    const columns = { cost: columnsOf(own, 'cost', fund), value: columnsOf(own, 'value', fund) };
-    const missing = KEYS.filter((key) => columns[key].length === 0);
-    listsIn(rows.filter((row) => byRow.has(row))).forEach((some, place) => {
-      const list: List = { page, names: [], lines: [], why: whyUnread(own, missing) };
-      let last = before;
-      for (const row of some) {
-        const isSum = isTotal(row.label.text.trim(), fund);
-        const held = isSum ? 'nobody' : heldIn(row, last, fund);
-        if (held === 'unnamed') list.why ??= 'a row of it does not say whose security it is';
-        else if (held !== 'nobody') {
-          last = { company: held.company, section: row.section };
-          list.names.push(held.company);
-        }
-        const cellOf = (key: Key): Cell | null => cellIn(columns[key], byRow.get(row) ?? [], fund);
-        list.lines.push({
-          list,
-          isTotal: isSum,
-          held: typeof held === 'string' ? null : held,
-          cells: { cost: cellOf('cost'), value: cellOf('value') },
-        });
-      }
-      const above = lists.at(-1);
-      const kind = kindOfList({
-        rows: some,
-        over: [
-          ...(place === 0 ? titleOver(sheet, some[0]) : []),
-          ...(some[0]?.section.texts ?? []),
-          ...(place === 0 && naming !== null ? [naming] : []),
-        ],
-        names: list.names,
-        fund,
-        goesOn:
-          above !== undefined && page - above.page < 2 && above.lines.at(-1)?.isTotal === false,
-      });
-      list.why = NO_COMPANIES[kind] ?? list.why;
-      // One column alone may be of anything: only the names of companies make it a schedule.
-      const isNamed = kind === 'companies' && list.names.some(hasLegalForm);
-      if (kind === 'others' || (missing.length > 0 && !isNamed)) return;
-      before = last;
-      lists.push(list);
-    });
-  }
-  return lists;
-}
-
-const NO_COMPANIES: Partial<Record<ReturnType<typeof kindOfList>, string>> = {
-  open: 'nothing says that its rows are companies',
-  both: 'some of its rows are groups and no companies',
-};
-
-/** The lines of words right over a list, which its title is one of: its day and its unit may stand between. */
-function titleOver({ lines }: Sheet, row: Row | undefined): string[] {
-  const first = lines.findIndex(({ at }) => at === row?.at);
-  const over: string[] = [];
-  for (const { line, figures, prose, pieces } of lines.slice(0, Math.max(first, 0)).toReversed()) {
-    if (figures || prose || line.page !== lines[first]?.line.page) break;
-    over.unshift(...pieces.map(({ text }) => text));
-  }
-  return over;
-}
-
-/** What a column of cost or of value holds, by the name over it: a row may have a name of its own ("Cash"). */
-const keyOf = ({ heading }: Fact): Key | null =>
-  KEYS.find((key) => heading.name?.concept === CONCEPTS[key]) ?? null;
-
-const isOfOtherDay = ({ prior, heading }: Fact): boolean =>
-  prior !== null || heading.when === 'opening';
-
-/** Why a schedule cannot be read without some of its columns. */
-function whyUnread(facts: readonly Fact[], missing: readonly Key[]): string | null {
-  if (missing.length === 0) return null;
-  const isOld = missing.every((key) =>
-    facts.some((fact) => keyOf(fact) === key && isOfOtherDay(fact)),
-  );
-  return isOld
-    ? 'its figures are of another day than the paper'
-    : `no column is known to give the ${missing.join(' or the ')}`;
-}
-
-/**
- * The columns that may be the fund's cost, or its value, at the end of the paper's time. "Fund
- * cost" goes before "Cost", and both before the cost to somebody else.
- */
-function columnsOf(facts: readonly Fact[], key: Key, fund: string | null): number[] {
-  const own = facts.filter(
-    (fact) =>
-      keyOf(fact) === key &&
-      !isOfOtherDay(fact) &&
-      fact.basis === null &&
-      fact.heading.scope !== 'gp',
-  );
-  const ranks = groupedBy(
-    own,
-    ({ aside, heading }) => (aside === null ? 0 : 3) + rankOf(heading, fund),
-  );
-  const best = ranks.get(Math.min(...ranks.keys())) ?? [];
-  return [...new Set(best.map(({ column }) => column))].toSorted((a, b) => a - b);
-}
-
-/** Whose figures a column holds: the fund's, nobody's in particular, or somebody else's. */
-function rankOf(heading: Heading, fund: string | null): 0 | 1 | 2 {
-  const over = besideName(heading);
-  if (heading.scope === 'ours') return 2;
-  if (isShortOf(over, fund) || isNamedIn(over, fund)) return 0;
-  if (isSisterOf(over, fund) || isName(over)) return 2;
-  return heading.scope !== null || /\bfund\b/i.test(heading.named) ? 0 : 1;
-}
-/** What stands over a column beside "Cost" itself. */
-const besideName = ({ text, named }: Heading): string => text.replace(named, ' ').trim();
-
-/** The figure of a row in the first of some columns, with what differs from it in the others. */
-function cellIn(
-  columns: readonly number[],
-  facts: readonly Fact[],
-  fund: string | null,
-): Cell | null {
-  const [fact, ...others] = columns.map((column) => facts.find((one) => one.column === column));
-  if (fact === undefined) return null;
-  const also = others.find((other) => other !== undefined && !sameFigure(other, fact));
-  const over = besideName(fact.heading) || fact.heading.text;
-  const isOfOther = rankOf(fact.heading, fund) === 2;
-  return {
-    fact,
-    also: also ?? null,
-    doubt: isOfOther ? `It stands under "${over}", and may not be the fund\u2019s own.` : null,
-  };
 }
 
 // What its rows make.
