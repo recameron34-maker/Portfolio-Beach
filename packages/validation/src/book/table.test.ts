@@ -88,6 +88,25 @@ describe('the row of headings', () => {
       'Cost Basis',
       'Fair Value',
     ]);
+    // The last word of a stacked heading says nothing of the column after it, unless that needs a word.
+    const last = gridOf('Holdings', [
+      ['Portfolio', '', 'Fair', '% of', ''],
+      ['Company', 'Cost', 'Value', 'NAV', 'MOIC'],
+      ['Trial Cedar', '1', '2', '3', '4'],
+    ]);
+    expect(headings(last)).toEqual(['Portfolio Company', 'Cost', 'Fair Value', '% of NAV', 'MOIC']);
+    const needs = gridOf('Holdings', [
+      ['Portfolio', 'Invested', 'Fair value', '', 'Net'],
+      ['Company', 'Capital', '30 Sep 2026', '30 Jun 2026', 'IRR'],
+      ['Trial Cedar', '1', '2', '3', '4'],
+    ]);
+    expect(headings(needs)).toEqual([
+      'Portfolio Company',
+      'Invested Capital',
+      'Fair value 30 Sep 2026',
+      'Fair value 30 Jun 2026',
+      'Net IRR',
+    ]);
     const units = gridOf('Holdings', [HEAD, ['', '', '($000s)', '($000s)'], ...ROWS]);
     expect(headerOf(units)).toEqual([1, 2]);
     expect(tablesOf(units)[0]?.columns.map(({ heading }) => heading.unit)).toEqual([

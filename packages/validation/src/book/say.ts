@@ -1,0 +1,36 @@
+import type { BookFinding } from '@pb/contracts';
+
+/* How the file reader words what it found: one shape for a finding, and lists as a sentence has them. */
+
+export const say = (
+  code: string,
+  severity: BookFinding['severity'],
+  message: string,
+  field: string | null = null,
+  cell: string | null = null,
+): BookFinding => ({ code, severity, message, field, cell });
+
+/** "A", "A and B", "A, B and C". */
+export function listed(words: readonly string[], joint: 'and' | 'or' = 'and'): string {
+  const last = words.at(-1) ?? '';
+  return words.length < 2 ? last : `${words.slice(0, -1).join(', ')} ${joint} ${last}`;
+}
+
+/** Row numbers as a sentence has them: "4", "4 to 6 and 9". Long lists are cut. */
+export function spans(numbers: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const number of [...numbers].sort((a, b) => a - b)) {
+    const run = runs.at(-1);
+    if (run !== undefined && number <= run[1] + 1) run[1] = number;
+    else runs.push([number, number]);
+  }
+  const words = runs.flatMap(([from, to]) => {
+    if (from === to) return [String(from)];
+    return to === from + 1 ? [String(from), String(to)] : [`${from} to ${to}`];
+  });
+  return words.length > 6 ? `${words.slice(0, 5).join(', ')} and more` : listed(words);
+}
+
+/** "1 row", "12 rows". */
+export const counted = (count: number, one: string, many = `${one}s`): string =>
+  `${count} ${count === 1 ? one : many}`;

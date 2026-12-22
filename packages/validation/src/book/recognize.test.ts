@@ -567,6 +567,50 @@ describe('which column is what', () => {
     });
   });
 
+  it('leaves out the net of two columns, and what is part of another one', () => {
+    const ledger = seen(
+      table(
+        'Ledger',
+        'Date|Company|Contributions|Distributions|of which recallable|Net',
+        '2026-01-15|Trial Cedar|100|0|0|-100',
+      ),
+    );
+    expect(reading(ledger)).toEqual({
+      Date: 'date',
+      Company: 'company',
+      Contributions: 'contribution',
+      Distributions: 'distribution',
+      'of which recallable': null,
+      Net: null,
+    });
+    expect(ledger.columns.map(({ reason }) => reason).slice(-2)).toEqual([
+      'it is part of another column, which has it already',
+      'it is the net of the columns beside it',
+    ]);
+  });
+
+  it('takes the first column for the names when it has no heading', () => {
+    const found = seen(
+      gridOf('Holdings', [
+        ['', 'Vehicle', 'Cost', 'Fair value'],
+        ['Trial Cedar', 'Sample Beach I', '100', '150'],
+        ['Trial Oak', 'Sample Beach I', '200', '250'],
+      ]),
+    );
+    expect(found).toMatchObject({ kind: 'holding', confidence: 'likely', loose: ['company'] });
+    expect(found.columns[0]).toMatchObject({ field: 'company', strength: 'weak' });
+    // A column of numbers without a heading names nothing.
+    const counted = seen(
+      gridOf('Holdings', [
+        ['', 'Company', 'Vehicle', 'Cost', 'Fair value'],
+        ['1', 'Trial Cedar', 'Sample Beach I', '100', '150'],
+        ['2', 'Trial Oak', 'Sample Beach I', '200', '250'],
+      ]),
+    );
+    expect(counted.columns[0]).toMatchObject({ field: null, reason: 'it only counts the rows' });
+    expect(counted.columns[0]?.unknown).toBeUndefined();
+  });
+
   it('takes what a person says of the kind and of a column before anything a heading says', () => {
     const grid = table(
       'Holdings',

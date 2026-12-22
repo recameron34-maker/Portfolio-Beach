@@ -321,6 +321,8 @@ const WHAT_IT_IS = new Set(
     'capital statement|statement|pcap|nav|valuation|mark|financials|track record|summary|report|' +
     'reporting|tracker|book|workbook|list|register|overview|update|detail|data|file|export|' +
     'template|import|pipeline|contact|quarterly|monthly|annual|weekly|performance|activity|figures|' +
+    'history|log|record|journal|capital call|capital call and distribution|contribution|distribution|' +
+    'contribution and distribution|call|call and distribution|notice|quarterly figures|key figures|' +
     'analysis|model|master|final|draft|copy|confidential|private and confidential|' +
     'strictly private and confidential|unaudited|audited|estimated|preliminary|internal use only|' +
     'for internal use only|all|total|the|our|sheet|tab|table'

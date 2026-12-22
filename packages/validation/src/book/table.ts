@@ -189,21 +189,38 @@ interface Header {
   facts: boolean;
 }
 
-/** The text of a group over each column it stands for: its merged range, or up to the next group. */
-function spread(sheet: Sheet, row: number, last: number): string[] {
+/**
+ * The text of the upper row over each column it stands for: its merged range, or up to the next
+ * text. Without a merge the row can also be the first line of headings written on two lines, and
+ * then a word stands for its own column only: over most columns there is one, and the column
+ * after it says enough by itself.
+ */
+function spread(sheet: Sheet, upper: number, lower: number, last: number): string[] {
+  const above = sheet.row(upper);
+  const own = sheet.row(lower);
+  const tops = sheet.filled(upper).length;
+  const after = sheet
+    .filled(lower)
+    .filter(
+      (column) => column > (sheet.filled(upper)[0] ?? last) && !isFilled(above[column]),
+    ).length;
   const texts: string[] = [];
   let carried = '';
   let until = -1;
   for (let column = 0; column <= last; column += 1) {
-    const cell = sheet.row(row)[column];
+    const cell = above[column];
     if (isFilled(cell)) {
       const range = sheet.ranges.find(
-        ({ top, bottom, left }) => top <= row && row <= bottom && left === column,
+        ({ top, bottom, left }) => top <= upper && upper <= bottom && left === column,
       );
       carried = cell.text;
       until = range === undefined ? last : range.right;
+      texts[column] = carried;
+      continue;
     }
-    texts[column] = column <= until ? carried : '';
+    const merged = until < last;
+    const enough = sheet.read(own[column]?.text ?? '').known === 'certain';
+    texts[column] = column <= until && (merged || after >= tops || !enough) ? carried : '';
   }
   return texts;
 }
@@ -214,7 +231,7 @@ const lastColumn = (sheet: Sheet, ...rows: number[]): number =>
 /** The two rows as one row of headings, the upper one spread over the columns it stands for. */
 function paired(sheet: Sheet, upper: number, lower: number): Header {
   const last = lastColumn(sheet, upper, lower);
-  const groups = spread(sheet, upper, last);
+  const groups = spread(sheet, upper, lower, last);
   const columns: Header['columns'] = [];
   const cells: HeadingCell[] = [];
   for (let column = 0; column <= last; column += 1) {
@@ -254,7 +271,18 @@ function groupsColumns(sheet: Sheet, upper: number, own: RowLook, single: Header
     new Set(texts).size < texts.length ||
     own.cells.some(saysOnlyHow) ||
     look.cells.some(({ heading }) => heading.flags.size > 0);
-  return needsIt || paired(sheet, upper, upper + 1).score > single.score;
+  if (needsIt) return true;
+  const { score } = paired(sheet, upper, upper + 1);
+  // "Fair" over "Value" and "% of" over "NAV" say nothing by themselves and take nothing away.
+  const below = new Set(own.cells.map(({ column }) => column));
+  const fragments = look.cells.every(
+    ({ column, heading, known }) =>
+      known !== 'certain' &&
+      heading.unit === null &&
+      heading.currency === null &&
+      below.has(column),
+  );
+  return score > single.score || (fragments && score === single.score);
 }
 
 /** The headings that stand on or around one row, at their fullest. */

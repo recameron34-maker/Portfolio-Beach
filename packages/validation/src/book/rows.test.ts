@@ -33,7 +33,6 @@ const sorted = (
     table,
     kind,
     columns: uses,
-    bookCurrency: 'USD',
     scale: '1',
     stated: null,
     answers: { mark: null, order: null, share: null },

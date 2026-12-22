@@ -409,7 +409,7 @@ const SHARED: Readonly<Record<string, Words>> = {
   committed: [COMMITTED],
   paidIn: [PAID_IN],
   distributions: [DISTRIBUTED],
-  unfunded: [UNFUNDED, 'dry powder'],
+  unfunded: [UNFUNDED, 'dry powder|remaining|remaining balance|open|available'],
   value: [VALUE],
   statedMultiple: [MULTIPLE],
   statedIrr: [IRR],
@@ -714,7 +714,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
 /* ---- What is known and left out ---- */
 
 const WORKED_OUT = 'it is worked out from other figures';
-const COUNTS_ROWS = 'it only counts the rows';
+export const COUNTS_ROWS = 'it only counts the rows';
 const CALCULATED =
   'dpi|rvpi|total value|gain|gain loss|unrealized gain|unrealized gain loss|realized gain|realized gain loss|total gain|total gain loss|net gain|net gain loss|profit|percent of portfolio|percent of nav|percent of total|percent of total nav|percent of fund|percent of net assets|percent of cost|percent of total cost|percent of fair value|percent called|percent of commitment|percent of commitment called|percent funded|percent drawn|percent invested|percent contributed|percent unfunded|portfolio weight|weight|weighting|percent weight|holding period|hold period|years held|holding period years|age|realized multiple|unrealized multiple|value creation|appreciation|unrealized appreciation|unrealized appreciation depreciation|ebitda margin|margin|ev ebitda|ev ltm ebitda|net debt ebitda|net debt ltm ebitda|debt ebitda|total debt ebitda|leverage|net leverage|total leverage|leverage ratio|leverage multiple|valuation multiple|revenue growth|ebitda growth|growth|ev revenue|ev sales|interest coverage|loan to value|ltv|pme|percent gain|percent change|total return|cash yield|yield|running balance|running total|cumulative cash flow|cumulative net cash flow|net position|distributed to paid in|residual value to paid in|fv cost|fair value cost|total';
 const LEFT_OUT_EVERYWHERE: readonly (readonly [string, string])[] = [
@@ -964,3 +964,8 @@ export function kindOfSheetName(name: string): BookKind | null {
   }
   return null;
 }
+
+/** Headings that name an investment of either sort: a company, or a sponsor's fund. */
+export const EITHER_INVESTMENT: ReadonlySet<string> = new Set(
+  'investment|investment name|name|holding|asset|position|description'.split('|').map(headingKey),
+);

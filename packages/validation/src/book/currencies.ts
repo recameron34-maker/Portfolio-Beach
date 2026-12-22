@@ -77,8 +77,11 @@ export function currencyNamed(text: string): string | null {
   return Object.hasOwn(NAMES, key) ? (NAMES[key] ?? null) : null;
 }
 
+/** Whether a code is one a bare dollar sign can stand for. */
+export const isDollar = (code: string): boolean => DOLLAR_CURRENCIES.has(code);
+
 /** The code of a currency `currencyNamed` gave: "$" alone is the book's dollar, or the US one when the book has none. */
 export function bookCurrencyOf(named: string, bookCurrency: string): string {
   if (named !== DOLLAR) return named;
-  return DOLLAR_CURRENCIES.has(bookCurrency) ? bookCurrency : 'USD';
+  return isDollar(bookCurrency) ? bookCurrency : 'USD';
 }

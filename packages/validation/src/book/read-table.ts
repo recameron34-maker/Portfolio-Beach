@@ -1,0 +1,680 @@
+import { D } from '@pb/calc';
+import type {
+  BookColumn,
+  BookFinding,
+  BookKind,
+  BookScale,
+  BookSheet,
+  BookSheetChoice,
+} from '@pb/contracts';
+import { normalizeName } from '../linking.js';
+import { cellsUnder, columnWords, isMoney, readColumns, UNIT_WORDS } from './columns.js';
+import type { ColumnsRead, ReadColumn } from './columns.js';
+import { contentsOf, isFundLike } from './contents.js';
+import { EITHER_INVESTMENT } from './headings.js';
+import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import type { BookField } from './kinds.js';
+import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
+import type { BookQuestion } from './questions.js';
+import type { BookCell, BookReadRow } from './reading.js';
+import type { ColumnUse, Recognition } from './recognize.js';
+import { settleCurrencies } from './row-currency.js';
+import type { RowSaid } from './row-currency.js';
+import { sortRows } from './rows.js';
+import type { RecordRow, SortedRows } from './rows.js';
+import { counted, listed, say, spans } from './say.js';
+import { IDENTITY } from './sections.js';
+import type { Fact, SheetFacts } from './sheet-facts.js';
+import type { GridTable, TableColumn } from './table.js';
+import { labelOf, takeFacts, upper } from './table-facts.js';
+import type { FileContext } from './table-facts.js';
+import { totalsOf } from './totals.js';
+import { PLAIN_STYLE, readCell } from './values.js';
+import type { CellReading, ColumnStyle, Question, Said } from './values.js';
+
+/*
+ * One table to its rows and its entry on the page (decision 0041, D7). Everything read is shown
+ * with where it came from; everything left out is listed with the reason; what the file does not
+ * say and a record needs is asked once for the sheet, and until it is answered the rows it
+ * touches are held with that reason. What a person answered stands above all of it.
+ */
+
+export interface TableInput {
+  table: GridTable;
+  kind: BookKind;
+  recognition: Recognition;
+  facts: SheetFacts;
+  choice: BookSheetChoice | undefined;
+  file: FileContext;
+}
+
+export interface TableReading {
+  sheet: BookSheet;
+  rows: BookReadRow[];
+}
+
+/* ---- The entry of a sheet ---- */
+
+const LONGEST_SAMPLE = 80;
+/** A cell for the page, close to how a person sees it. */
+function sampleOf({ text, kind, percent }: BookCell): string {
+  if (kind === 'number' && percent) return `${D(text).times('100').toFixed()}%`;
+  const line = text.trim().replace(/\s+/g, ' ');
+  return line.length > LONGEST_SAMPLE ? `${line.slice(0, LONGEST_SAMPLE - 3)}...` : line;
+}
+
+/** The scales the page knows. Billions are read as such, and shown as whole amounts. */
+const pageScale = (unit: string): BookScale => (unit === '1000' || unit === '1000000' ? unit : '1');
+
+/** One column as the page shows it. */
+export function columnOf(table: GridTable, column: TableColumn, read?: ReadColumn): BookColumn {
+  const samples: string[] = [];
+  for (const cell of cellsUnder(table, column)) {
+    samples.push(sampleOf(cell));
+    if (samples.length === 3) break;
+  }
+  return {
+    letter: column.letter,
+    heading: column.heading.text,
+    field: read?.field.key ?? null,
+    scale: read !== undefined && isMoney(read.field) ? pageScale(read.style.unit) : '1',
+    samples,
+  };
+}
+
+/** What a workbook hides of a table. It is read like the rest, so a person must know it is there. */
+export function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
+  const { hidden } = grid;
+  if (hidden === undefined) return [];
+  const findings: BookFinding[] = [];
+  const hides = (code: string, what: string, many: boolean): void => {
+    const read = many ? 'They are' : 'It is';
+    findings.push(say(code, 'note', `The workbook hides ${what}. ${read} read like the others.`));
+  };
+  if (hidden.sheet) hides('hidden_sheet', 'this sheet', false);
+  const letters = columns.flatMap(({ letter }) =>
+    hidden.columns.includes(letter) ? [letter] : [],
+  );
+  if (letters.length === 1) hides('hidden_columns', `column ${listed(letters)}`, false);
+  if (letters.length > 1) hides('hidden_columns', `columns ${listed(letters)}`, true);
+  const rows = hidden.rows.filter((row) => row > top && row <= end);
+  if (rows.length === 1) hides('hidden_rows', `row ${spans(rows)}`, false);
+  if (rows.length > 1) hides('hidden_rows', `rows ${spans(rows)}`, true);
+  return findings;
+}
+
+/* ---- Questions about how a sheet is written ---- */
+
+const YOU = 'your answer';
+const ASKED: Readonly<Record<Question, { label: string; could: string }>> = {
+  dateOrder: {
+    label: 'Dates are written',
+    could: 'which could have the day or the month first',
+  },
+  decimalMark: {
+    label: 'The decimal mark is',
+    could: 'which could be a figure in the thousands or one with decimals',
+  },
+  percentStyle: {
+    label: 'Percentages are written',
+    could: 'which could be that many percent or that share of one',
+  },
+};
+
+/** One value of a row, with the cell it came from. */
+interface Filled {
+  field: BookField;
+  value: string | null;
+  cell: string | null;
+}
+
+/** A row being put together. */
+interface Draft {
+  row: number;
+  record: number;
+  values: Map<string, Filled>;
+  findings: BookFinding[];
+  said: RowSaid;
+}
+
+class TableReader {
+  private readonly fields = new Map<string, ReadColumn[]>();
+  private readonly findings: BookFinding[] = [];
+  private readonly needs: BookSheet['needs'] = [];
+  /** What the person said of every row. */
+  private readonly given = new Map<string, Fact>();
+  /** What the sheet says of every row, outside its table. */
+  private taken: ReadonlyMap<string, Fact> = new Map();
+  private readonly read: ColumnsRead;
+  private readonly readings: (CellReading | undefined)[][] = [];
+  /** What is true of many cells of a column, said once: by column, code and what is said. */
+  private readonly once = new Map<string, { said: Said; column: ReadColumn; count: number }>();
+  /** Questions about how the sheet is written, with the first cell that puts each. */
+  private readonly asked = new Map<Question, string>();
+  /** Answers a column says something else to, by field: how many rows. */
+  private readonly differs = new Map<string, number>();
+
+  constructor(private readonly input: TableInput) {
+    const { table, kind, recognition, facts, choice, file } = input;
+    const answers = {
+      mark: answerTo(choice, 'decimalMark') as ColumnStyle['mark'],
+      order: answerTo(choice, 'dateOrder') as ColumnStyle['order'],
+      share: answerTo(choice, 'percentStyle') as ColumnStyle['share'],
+    };
+    this.read = readColumns({
+      table,
+      kind,
+      columns: recognition.columns,
+      scale: scaleOf(choice),
+      stated: facts.unit?.unit ?? null,
+      answers,
+      file: file.writing,
+    });
+    for (const column of this.read.columns) {
+      const held = this.fields.get(column.field.key);
+      if (held === undefined) this.fields.set(column.field.key, [column]);
+      else held.push(column);
+    }
+    this.takeAnswers({ ...PLAIN_STYLE, ...answers });
+  }
+
+  run(): TableReading {
+    const { table, kind, recognition, choice, file } = this.input;
+    this.sayColumns();
+    this.sayUnit();
+    const sorted = sortRows({
+      table,
+      kind,
+      columns: this.read.columns,
+      uses: recognition.columns,
+      leaveOut: new Set(choice?.leaveOut ?? []),
+      known: (party, name) => file.names.has(party, name),
+      answer: answerTo(choice, 'sections'),
+      context: file,
+      exactOf: this.exactOf,
+    });
+    this.takeAround(sorted);
+    const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
+    const currencies = this.settleCurrency(drafts);
+    for (const draft of drafts) this.sayMissing(draft);
+    this.sayOnce();
+    this.sayDifferences();
+    this.askSections(sorted);
+    const { totals, findings } = totalsOf(
+      sorted,
+      this.read.columns,
+      this.exactOf,
+      (record) => currencies.get(record) ?? null,
+    );
+    const byColumn = new Map(this.read.columns.map((column) => [column.index, column]));
+    return {
+      sheet: {
+        name: table.name,
+        use: true,
+        kind,
+        confidence: this.confidence(),
+        headerRow: table.header + 1,
+        scale: pageScale(this.read.unit),
+        columns: table.columns.map((column) => columnOf(table, column, byColumn.get(column.index))),
+        fixed: [...this.given, ...this.taken].map(([field, fact]) => ({ field, ...fact })),
+        needs: this.needs,
+        skipped: sorted.skipped,
+        totals,
+        findings: [...hiddenIn(table), ...this.findings, ...sorted.findings, ...findings],
+        rowCount: sorted.records.length,
+      },
+      rows: drafts.map(({ row, values, findings: own }) => ({
+        sheet: table.name,
+        row,
+        kind,
+        values: Object.fromEntries([...values].map(([key, { value }]) => [key, value])),
+        cells: Object.fromEntries(
+          [...values].flatMap(([key, { cell }]) => (cell === null ? [] : [[key, cell]])),
+        ),
+        findings: own,
+      })),
+    };
+  }
+
+  /* ---- The person's answers ---- */
+
+  private takeAnswers(style: ColumnStyle): void {
+    const { kind, choice, file } = this.input;
+    for (const [key, text] of Object.entries(choice?.fixed ?? {})) {
+      if (Object.hasOwn(BOOK_ANSWERS, key)) {
+        const answer = answerTo(choice, key as BookQuestion);
+        if (answer !== null && key !== 'scale') this.given.set(key, { value: answer, from: YOU });
+        continue;
+      }
+      const field = bookField(kind, key);
+      if (field === undefined || text.trim() === '') continue;
+      const typed: BookCell = { text, kind: 'text', percent: false };
+      const { value, problem } = readCell(field, typed, style, file);
+      if (value !== null) {
+        this.given.set(key, { value, from: YOU });
+        continue;
+      }
+      const why = problem?.message ?? 'It could mean two things. Write a date as 30 Sep 2026.';
+      this.findings.push(
+        say(
+          'answer_unread',
+          'warning',
+          `Your answer for the ${labelOf(kind, key)} was not used. ${why}`,
+          key,
+        ),
+      );
+    }
+  }
+
+  /* ---- Columns ---- */
+
+  private sayColumns(): void {
+    const { table, recognition } = this.input;
+    const contents = contentsOf(table);
+    for (const use of recognition.columns) {
+      const finding =
+        use.field === null
+          ? this.leftOut(use, contents.get(use.column.index)?.filled ?? 0)
+          : this.looselyRead(use, use.field);
+      if (finding !== null) this.findings.push(finding);
+    }
+    this.findings.push(...this.read.findings);
+  }
+
+  /** Why a column is not read. What is lost with it is a warning, what stands elsewhere a note. */
+  private leftOut({ column, reason, unknown }: ColumnUse, filled: number): BookFinding {
+    const why = `${upper(columnWords(column))} is not read: ${reason ?? 'another column gives the same'}.`;
+    if (unknown !== true || filled === 0)
+      return say('column_left_out', 'note', why, null, column.cell);
+    const holds = `${why} It holds ${counted(filled, 'cell')}.`;
+    return say('column_unknown', 'warning', holds, null, column.cell);
+  }
+
+  private looselyRead({ column, strength }: ColumnUse, key: string): BookFinding | null {
+    if (strength !== 'weak' && strength !== 'near') return null;
+    const field = bookField(this.input.kind, key);
+    const matters = field !== undefined && (field.required === true || isMoney(field));
+    const slip = strength === 'near' ? ', as if it were misspelled' : '';
+    return say(
+      strength === 'near' ? 'heading_close' : 'heading_loose',
+      matters ? 'warning' : 'note',
+      `${upper(columnWords(column))} is read as the ${labelOf(this.input.kind, key)}${slip}. Check that this is right.`,
+      key,
+      column.cell,
+    );
+  }
+
+  private sayUnit(): void {
+    const { doubt, unit } = this.read;
+    if (doubt !== null) this.need('scale', 'Amounts are in', doubt);
+    const from = this.input.facts.unit?.from;
+    if (unit === '1' || from === undefined || scaleOf(this.input.choice) !== null) return;
+    this.findings.push(
+      say('unit_taken', 'note', `Amounts are read in ${UNIT_WORDS[unit]}, as ${from} says.`),
+    );
+  }
+
+  private need(field: string, label: string, reason: string): void {
+    if (!this.needs.some((need) => need.field === field)) this.needs.push({ field, label, reason });
+  }
+
+  /* ---- Facts of the sheet ---- */
+
+  private takeAround(sorted: SortedRows): void {
+    const { records } = sorted;
+    if (records.length === 0) return;
+    const inSections = new Set(
+      records.flatMap(({ sections }) => sections.map(({ field }) => field)),
+    );
+    const { taken, needs, findings } = takeFacts({
+      ...this.input,
+      hasColumn: (field) => this.fields.has(field),
+      gives: (field) => this.fields.has(field) || this.given.has(field) || inSections.has(field),
+    });
+    this.taken = taken;
+    this.needs.push(...needs);
+    this.findings.push(...findings);
+  }
+
+  /* ---- Rows ---- */
+
+  private readingAt(row: number, column: ReadColumn): CellReading | undefined {
+    const readings = (this.readings[row] ??= []);
+    const known = readings[column.index];
+    if (known !== undefined) return known;
+    const cell = this.input.table.grid.rows[row]?.[column.index];
+    if (cell === undefined || cell.kind === 'empty') return undefined;
+    const reading = readCell(column.field, cell, column.style, this.input.file);
+    readings[column.index] = reading;
+    return reading;
+  }
+  private readonly exactOf = (row: number, column: ReadColumn): string | null =>
+    this.readingAt(row, column)?.exact ?? null;
+
+  /** The records a row holds: one, and another for each further column of one sort of flow. */
+  private draftsOf(record: RecordRow, place: number): Draft[] {
+    const { columns } = this.read;
+    const shared = columns.filter(({ use }) => use.also !== 'row');
+    const drafts = [this.draftOf(record, place, shared)];
+    for (const extra of columns) {
+      if (extra.use.also !== 'row' || (this.readingAt(record.index, extra)?.value ?? null) === null)
+        continue;
+      const others = shared.filter(({ field }) => !isMoney(field));
+      drafts.push(this.draftOf(record, place, [...others, extra]));
+    }
+    return drafts;
+  }
+
+  private draftOf(record: RecordRow, place: number, columns: readonly ReadColumn[]): Draft {
+    const values = new Map<string, Filled>();
+    const findings: BookFinding[] = [];
+    const amounts: RowSaid['amounts'][number][] = [];
+    let currency: RowSaid['column'];
+    let unsettledUnit = false;
+    for (const column of columns) {
+      const { field, letter, index } = column;
+      const own = `${letter}${record.index + 1}`;
+      const carried = record.carried.get(index);
+      const at = carried?.at ?? own;
+      const reading =
+        carried === undefined
+          ? this.readingAt(record.index, column)
+          : readCell(field, carried.cell, column.style, this.input.file);
+      const value = reading?.value ?? null;
+      if (reading !== undefined) this.judge(reading, column, at, findings);
+      if (field.type === 'currency') currency = { code: value, cell: own };
+      if (value !== null && isMoney(field)) {
+        amounts.push(this.saidOf(column, record.index, at, reading));
+        unsettledUnit ||= this.read.doubt !== null;
+      }
+      this.fill(values, { field, value, cell: reading === undefined ? null : at });
+    }
+    for (const { field: key, text, cell } of record.sections) {
+      const field = bookField(this.input.kind, key);
+      if (field === undefined || this.fields.has(key)) continue;
+      const typed: BookCell = { text, kind: 'text', percent: false };
+      const { value } = readCell(field, typed, PLAIN_STYLE, this.input.file);
+      values.set(key, { field, value, cell });
+    }
+    for (const [key, { value }] of this.taken) this.fillFact(values, key, value);
+    for (const [key, { value }] of this.given) this.overrule(values, key, value);
+    this.route(values);
+    if (unsettledUnit)
+      findings.push(
+        say(
+          'unit_unsure',
+          'error',
+          'It is not settled whether the amounts are whole, in thousands or in millions.',
+          'scale',
+        ),
+      );
+    return {
+      row: record.index + 1,
+      record: place,
+      values,
+      findings,
+      said: { row: record.index + 1, amounts, column: currency },
+    };
+  }
+
+  /** What an amount says of its own currency. */
+  private saidOf(
+    column: ReadColumn,
+    row: number,
+    cell: string,
+    reading: CellReading | undefined,
+  ): RowSaid['amounts'][number] {
+    const { heading, cell: at } = column.use.column;
+    const typed = this.input.table.grid.rows[row]?.[column.index]?.kind === 'text';
+    const named = reading?.currency ?? null;
+    return {
+      cell,
+      typed: typed ? named : null,
+      heading: heading.currency === null ? null : { named: heading.currency, cell: at },
+      shown: typed ? null : named,
+    };
+  }
+
+  /** Files what reading a cell gave to say: with the row, once for the column, or as a question. */
+  private judge(
+    reading: CellReading,
+    column: ReadColumn,
+    cell: string,
+    findings: BookFinding[],
+  ): void {
+    const { field } = column;
+    const { problem, question, notes } = reading;
+    if (problem !== undefined)
+      findings.push(say(problem.code, this.weightOf(field), problem.message, field.key, cell));
+    if (question !== undefined) {
+      const { label, could } = ASKED[question];
+      const text = this.textAt(cell);
+      const reason = `Cell ${cell} says "${text}", ${could}, and nothing in the file settles it.`;
+      if (!this.asked.has(question)) {
+        this.asked.set(question, reason);
+        this.need(question, label, reason);
+      }
+      findings.push(
+        say('asked', 'error', `"${text}" ${could.replace(/^which /, '')}.`, field.key, cell),
+      );
+    }
+    for (const said of notes ?? []) {
+      if (said.once !== true) {
+        findings.push(say(said.code, 'note', said.message, field.key, cell));
+        continue;
+      }
+      // Each value read as another is said, whatever else the column says.
+      const key = `${column.letter}|${said.code}|${said.code === 'read_as' ? said.message : ''}`;
+      const seen = this.once.get(key);
+      if (seen === undefined) this.once.set(key, { said, column, count: 1 });
+      else seen.count += 1;
+    }
+  }
+
+  private textAt(cell: string): string {
+    const [, letters = '', row = ''] = /^([A-Z]+)(\d+)$/.exec(cell) ?? [];
+    const column = this.input.table.columns.find(({ letter }) => letter === letters);
+    return this.input.table.grid.rows[Number(row) - 1]?.[column?.index ?? -1]?.text.trim() ?? '';
+  }
+
+  /** A figure or a name the record needs holds the row; anything else is left empty and said. */
+  private weightOf(field: BookField): BookFinding['severity'] {
+    const typeOfFlow = field.key === 'flowType' && this.fields.has('amount');
+    return field.required === true || isMoney(field) || field.type === 'currency' || typeOfFlow
+      ? 'error'
+      : 'warning';
+  }
+
+  /** Puts a value in its place, or adds it to the one a column of the same sort gave. */
+  private fill(values: Map<string, Filled>, next: Filled): void {
+    const before = values.get(next.field.key);
+    if (before === undefined || before.value === null || next.value === null) {
+      if (before === undefined || next.value !== null) values.set(next.field.key, next);
+      return;
+    }
+    const value = isMoney(next.field)
+      ? D(before.value).plus(next.value).toFixed(2)
+      : `${before.value} ${next.value}`;
+    values.set(next.field.key, { ...before, value });
+  }
+
+  private fillFact(values: Map<string, Filled>, key: string, value: string): void {
+    const field = bookField(this.input.kind, key);
+    if (field !== undefined && !values.has(key)) values.set(key, { field, value, cell: null });
+  }
+
+  private overrule(values: Map<string, Filled>, key: string, value: string): void {
+    const field = bookField(this.input.kind, key);
+    if (field === undefined) return;
+    const before = values.get(key)?.value ?? null;
+    const same = (a: string, b: string): boolean =>
+      field.type === 'name' ? normalizeName(a) === normalizeName(b) : a === b;
+    if (before !== null && !same(before, value))
+      this.differs.set(key, (this.differs.get(key) ?? 0) + 1);
+    values.set(key, { field, value, cell: null });
+  }
+
+  /** "Investment" over companies and funds alike: each name goes where the file, or its form, puts it. */
+  private route(values: Map<string, Filled>): void {
+    const { kind, file } = this.input;
+    if (bookField(kind, 'company') === undefined || bookField(kind, 'fund') === undefined) return;
+    if (kind === 'holding' || kind === 'deal' || kind === 'fund_holding') return;
+    for (const [from, to, isOther] of [
+      ['company', 'fund', isFundLike],
+      ['fund', 'company', () => false],
+    ] as const) {
+      const [column] = this.fields.get(from) ?? [];
+      if (column === undefined || this.fields.has(to) || this.given.has(from)) continue;
+      const { strength, either, column: at } = column.use;
+      if (strength === 'given' || (either !== true && !EITHER_INVESTMENT.has(at.heading.key)))
+        continue;
+      const filled = values.get(from);
+      const name = filled?.value ?? null;
+      if (filled === undefined || name === null) continue;
+      const known = file.names.has(to, name);
+      if (!known && (file.names.has(from, name) || !isOther(name))) continue;
+      const field = bookField(kind, to);
+      if (field === undefined) continue;
+      values.delete(from);
+      values.set(to, { ...filled, field });
+      return;
+    }
+  }
+
+  /* ---- Currency ---- */
+
+  /** Gives every row with an amount its currency, and says what it was taken from. */
+  private settleCurrency(drafts: readonly Draft[]): ReadonlyMap<number, string> {
+    const codes = new Map<number, string>();
+    const field = bookField(this.input.kind, 'currency');
+    const given = this.given.get('currency');
+    const inMoney = drafts.filter(({ said }) => said.amounts.length > 0);
+    if (field === undefined) return codes;
+    const column = this.fields.get('currency')?.[0]?.use.column.heading;
+    const { rows, fixed, question, findings } = settleCurrencies({
+      rows: inMoney.map(({ said }) => said),
+      bookCurrency: this.input.file.bookCurrency,
+      sheet: this.input.facts.currency,
+      local: column?.flags.has('local') ?? false,
+    });
+    inMoney.forEach((draft, i) => {
+      const { code = null, finding = null } = rows[i] ?? {};
+      if (given !== undefined) {
+        codes.set(draft.record, given.value);
+        if (code !== null && code !== given.value && !this.fields.has('currency'))
+          this.differs.set('currency', (this.differs.get('currency') ?? 0) + 1);
+        return;
+      }
+      if (code !== null) codes.set(draft.record, code);
+      if (finding !== null) draft.findings.push(finding);
+      const cell = draft.values.get('currency')?.cell ?? null;
+      draft.values.set('currency', { field, value: code, cell });
+    });
+    if (given !== undefined) return codes;
+    if (fixed !== null) this.taken = new Map([...this.taken, ['currency', fixed]]);
+    if (question !== null) this.need('currency', field.label, question);
+    this.findings.push(...findings);
+    return codes;
+  }
+
+  /* ---- What a row lacks ---- */
+
+  private sayMissing({ row, values, findings }: Draft): void {
+    const { kind } = this.input;
+    const { fields, oneOf = [] } = BOOK_KIND_SPECS[kind];
+    const held = new Set(
+      findings.flatMap(({ severity, field }) => (severity === 'error' ? [field] : [])),
+    );
+    const lacks = (key: string): boolean => (values.get(key)?.value ?? null) === null;
+    const identity = IDENTITY[kind];
+    const [main = ''] = identity;
+    if (identity.every((key) => lacks(key) && !held.has(key))) {
+      const label = labelOf(kind, main);
+      findings.push(
+        say(
+          'names_nothing',
+          'error',
+          `Row ${row} has values and does not say which ${label} they are of.`,
+          main,
+        ),
+      );
+      held.add(main);
+    }
+    for (const { key, label, required } of fields) {
+      if (required !== true || !lacks(key) || held.has(key)) continue;
+      const [column] = this.fields.get(key) ?? [];
+      const cell = column === undefined ? null : `${column.letter}${row}`;
+      const where = cell === null ? 'Give it once for the sheet.' : `Cell ${cell} is empty.`;
+      findings.push(say('missing', 'error', `${label} is missing. ${where}`, key, cell));
+      held.add(key);
+    }
+    for (const group of oneOf) {
+      if (!group.every((key) => lacks(key) && !held.has(key)) || held.has(null)) continue;
+      const labels = group.map((key) => labelOf(kind, key));
+      findings.push(
+        say('missing', 'error', `Row ${row} gives none of these: ${listed(labels, 'or')}.`),
+      );
+      held.add(null);
+    }
+  }
+
+  /* ---- What is said once ---- */
+
+  private sayOnce(): void {
+    for (const { said, column, count } of this.once.values()) {
+      const more =
+        count === 1
+          ? ''
+          : ` ${counted(count - 1, 'more cell')} ${count === 2 ? 'is' : 'are'} like it.`;
+      this.findings.push(
+        say(
+          said.code,
+          'note',
+          `${upper(`column ${column.letter}`)}: ${said.message}${more}`,
+          column.field.key,
+        ),
+      );
+    }
+  }
+
+  private sayDifferences(): void {
+    for (const [key, count] of this.differs) {
+      const label = labelOf(this.input.kind, key);
+      this.findings.push(
+        say(
+          'answer_differs',
+          'warning',
+          `Your answer for the ${label} is used, and the file says something else in ${counted(count, 'row')}.`,
+          key,
+        ),
+      );
+    }
+  }
+
+  private askSections({ unnamed }: SortedRows): void {
+    if (unnamed.length === 0) return;
+    if (this.given.get('sections')?.value === 'none') return;
+    const names = unnamed.slice(0, 3).map(({ text }) => `"${text}"`);
+    const rows = unnamed.map(({ row }) => row);
+    this.need(
+      'sections',
+      'The headings over the rows name',
+      `${rows.length === 1 ? `Row ${spans(rows)} (${listed(names)}) stands` : `Rows ${spans(rows)} (${listed(names)}${unnamed.length > 3 ? ' and more' : ''}) stand`} over a group of rows, and nothing says what a name there is of.`,
+    );
+  }
+
+  /** How sure the reading is once everything around the table has been read. */
+  private confidence(): BookSheet['confidence'] {
+    const { recognition } = this.input;
+    const asked = this.needs.some(
+      ({ field }) => bookField(this.input.kind, field)?.required === true,
+    );
+    const near = [...this.taken.values()].some(({ from }) =>
+      /^the name of the (?:sheet|file)$/.test(from),
+    );
+    return recognition.loose.length > 0 || asked || near ? 'likely' : 'sure';
+  }
+}
+
+/** Reads one table as rows of a kind. */
+export const readTable = (input: TableInput): TableReading => new TableReader(input).run();

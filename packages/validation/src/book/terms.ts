@@ -159,3 +159,27 @@ export function termOf(text: string, words: TermWords): Term | null {
   if (first === undefined) return null;
   return others.every((term) => term?.code === first.code) ? first : null;
 }
+
+const MOST_WORDS = 3;
+/**
+ * The one value of a list that some of the words of a title name: "Capital calls 2026" names a
+ * capital call. Null when none does, or when they name more than one ("Calls and distributions").
+ */
+export function termIn(text: string, words: TermWords): Term | null {
+  const parts = termKey(text).split(' ');
+  const found = new Map<string, Term>();
+  for (let at = 0; at < parts.length; at += 1) {
+    for (let length = Math.min(MOST_WORDS, parts.length - at); length > 0; length -= 1) {
+      const some = parts.slice(at, at + length).join(' ');
+      const term =
+        words.get(some) ?? (some.endsWith('s') ? words.get(some.slice(0, -1)) : undefined);
+      if (term === undefined) continue;
+      found.set(term.code, term);
+      // What is inside "capital call notice" is not read again as something of its own.
+      at += length - 1;
+      break;
+    }
+  }
+  const [only] = found.values();
+  return found.size === 1 && only !== undefined ? only : null;
+}

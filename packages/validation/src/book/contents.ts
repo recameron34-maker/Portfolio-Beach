@@ -154,6 +154,9 @@ const COMPANY_FORM =
 const FUND_FORM =
   /\b(?:funds?|fonds|feeder|sicav|sicar|scsp|fcpr|fpci|l\.?p\.?|slp|partnership|buyout|buy-out|secondaries|opportunit(?:y|ies)|ventures?|private equity|credit partners|growth equity)\b/;
 
+/** Whether a name has the form of a company: "Trial Cedar Holdings", "Trial Oak Ltd". */
+export const isCompanyLike = (name: string): boolean => COMPANY_FORM.test(foldAccents(name));
+
 /** Whether a name has the form of a sponsor's fund: "Example Growth Partners III", "Sample Fund, L.P." */
 export function isFundLike(name: string): boolean {
   const plain = foldAccents(name).trim();
@@ -170,6 +173,11 @@ export function isVehicleLike(name: string): boolean {
   const plain = foldAccents(name).trim();
   return VEHICLE_FORM.test(plain) && /\p{L}{3}/u.test(plain.replace(VEHICLE_FORM, ''));
 }
+
+const OUR_FORM =
+  /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?)\b/;
+/** Whether a name can be one of our vehicles and hardly a sponsor's fund: "Sample Beach Co-Invest I, L.P." */
+export const isOurs = (name: string): boolean => OUR_FORM.test(foldAccents(name));
 
 /** Whether most of some names have a form. */
 export function mostAre(names: Iterable<string>, form: (name: string) => boolean): boolean {

@@ -1,5 +1,4 @@
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
-import { bookCurrencyOf } from './currencies.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
@@ -31,10 +30,6 @@ export interface ReadColumn {
   style: ColumnStyle;
   /** The unit its own heading states; null when it is the sheet's. */
   unit: Unit | null;
-  /** The currency its heading names, as a code. */
-  currency: string | null;
-  /** The currency its heading names is written as a bare sign, which any dollar can be. */
-  anyDollar: boolean;
 }
 
 export const isMoney = ({ type }: BookField): boolean => type === 'amount' || type === 'signed';
@@ -171,7 +166,6 @@ export interface ColumnsInput {
   table: GridTable;
   kind: BookKind;
   columns: readonly ColumnUse[];
-  bookCurrency: string;
   /** The unit a person gave; it holds for every amount. */
   scale: BookScale | null;
   /** The unit a title or the sheet's name states. */
@@ -264,7 +258,7 @@ function settle<T extends string>(
 
 /** Works out how every column that is read is written. */
 export function readColumns(input: ColumnsInput): ColumnsRead {
-  const { table, kind, bookCurrency, scale, stated, answers, file } = input;
+  const { table, kind, scale, stated, answers, file } = input;
   const findings: BookFinding[] = [];
   const sheet = writingOf(table, kind, input.columns);
   const sizes: number[] = [];
@@ -327,17 +321,7 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     };
     if (flip) style.flip = true;
     if (field.type === 'name' && marksTellApart(cells())) style.keepMarks = true;
-    const named = heading.currency;
-    columns.push({
-      use,
-      index,
-      letter,
-      field,
-      style,
-      unit: isMoney(field) ? heading.unit : null,
-      currency: named === null ? null : bookCurrencyOf(named, bookCurrency),
-      anyDollar: named === '$',
-    });
+    columns.push({ use, index, letter, field, style, unit: isMoney(field) ? heading.unit : null });
   }
 
   const doubt = scale !== null ? null : doubtOf(kind, large, sizes);

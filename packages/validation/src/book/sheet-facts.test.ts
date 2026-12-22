@@ -167,6 +167,8 @@ describe('names', () => {
     ]);
     expect(names('Holdings of Sample Beach I')).toEqual(['Sample Beach I']);
     expect(names('Confidential')).toEqual([]);
+    expect(names('Cash flow history')).toEqual([]);
+    expect(names('Capital calls and distributions log')).toEqual([]);
     expect(
       names('Please check every row of this schedule with the finance team before it is sent on'),
     ).toEqual([]);

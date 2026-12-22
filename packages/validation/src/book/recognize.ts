@@ -2,9 +2,18 @@ import type { BookFinding, BookKind } from '@pb/contracts';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
-import { fieldsOfHeading, headingKey, kindOfSheetName, knownHeading } from './headings.js';
+import {
+  COUNTS_ROWS,
+  EITHER_INVESTMENT,
+  fieldsOfHeading,
+  headingKey,
+  kindOfSheetName,
+  knownHeading,
+} from './headings.js';
 import type { HeadingMatch } from './headings.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { say } from './say.js';
+import { IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
 import { isGap } from './values.js';
@@ -32,6 +41,8 @@ export interface ColumnUse {
   also?: 'row' | 'add';
   /** The cells are values of the field, as far as they can be looked at. */
   bears?: boolean;
+  /** The names are taken for companies or funds one by one: no heading says which. */
+  either?: true;
 }
 
 export interface Recognition {
@@ -155,15 +166,11 @@ interface Try {
   whenNamed: boolean;
 }
 
+/** "of which recallable", "(included in distributions)". */
+const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b/i;
+
 /** The first word of a name, which a sponsor and its fund share. */
 const firstWord = (name: string): string => headingKey(name.split(/[\s,]+/)[0] ?? '');
-
-/** The words that name an investment of any sort, a company's or a fund's. */
-const ANY_INVESTMENT = new Set(
-  ['investment', 'investment name', 'name', 'holding', 'asset', 'position', 'description'].map(
-    headingKey,
-  ),
-);
 
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -243,16 +250,17 @@ class Trial {
         return;
       }
       const { heading } = use.column;
-      if (heading.text === '') {
-        use.reason = 'it has no heading';
-        use.unknown = true;
-        return;
-      }
-      const matches = fieldsOfHeading(kind, heading);
+      const matches = heading.text === '' ? [] : fieldsOfHeading(kind, heading);
       const [first] = matches;
       if (first === undefined) {
-        use.reason = `${withArticle(kind)} has no place for it`;
+        if (this.contentsOf(use.column).counting) {
+          use.reason = COUNTS_ROWS;
+          return;
+        }
         use.unknown = true;
+        use.reason =
+          heading.text === '' ? 'it has no heading' : `${withArticle(kind)} has no place for it`;
+        if (heading.text === '' && at === 0) claims.push(...this.namesWithoutHeading(kind, use));
         return;
       }
       if (first.field === null) {
@@ -268,7 +276,7 @@ class Trial {
         const certain = match.strength === 'strong';
         const fitting = fits(field, contents, certain, this.context);
         if (match.field === 'investmentNumber' && !certain && contents.counting) {
-          use.reason = 'it only counts the rows';
+          use.reason = COUNTS_ROWS;
           continue;
         }
         if (!fitting && !certain) {
@@ -285,6 +293,15 @@ class Trial {
     });
     this.preferByContents(kind, uses, claims);
     return claims.sort((a, b) => a.rank - b.rank || a.yields - b.yields || a.at - b.at);
+  }
+
+  /** The first column often holds the names and no heading, because everybody knows what they are. */
+  private namesWithoutHeading(kind: BookKind, { column }: ColumnUse): Claim[] {
+    const { filled, numbers, dates, texts } = this.contentsOf(column);
+    if (texts.size === 0 || numbers + dates > 0 || filled === 0) return [];
+    const [field] = IDENTITY[kind];
+    if (field === undefined) return [];
+    return [{ at: 0, match: { field, strength: 'weak' }, rank: RANK.near, yields: 0 }];
   }
 
   /** How much a column should give way to another that names the same field. */
@@ -333,7 +350,7 @@ class Trial {
       // "Investment" over the names of funds is the fund.
       for (const claim of claimsOf('fund')) {
         const rival = claims.find(({ at, match }) => at === claim.at && match.field === 'company');
-        const any = ANY_INVESTMENT.has(uses[claim.at]?.column.heading.key ?? '');
+        const any = EITHER_INVESTMENT.has(uses[claim.at]?.column.heading.key ?? '');
         if (rival !== undefined && any && mostAre(texts(claim.at), isFundLike)) claim.rank = -1;
       }
     }
@@ -351,8 +368,25 @@ class Trial {
         if (use !== undefined && !said && !has(total)) use.field = total;
       }
     }
+    if (kind === 'cash_flow') this.leaveParts(uses);
     if (kind === 'contact') this.joinNames(uses);
     this.keepLatest(uses);
+  }
+
+  /** An amount another column of the ledger has already is not read a second time. */
+  private leaveParts(uses: ColumnUse[]): void {
+    const has = (field: string): boolean => uses.some((use) => use.field === field);
+    const net = has('contribution') && has('distribution');
+    for (const use of uses) {
+      if (use.strength === 'given') continue;
+      if (use.field === 'amount' && net)
+        Object.assign(use, { field: null, reason: 'it is the net of the columns beside it' });
+      else if (use.field !== null && PART_OF.test(use.column.heading.text))
+        Object.assign(use, {
+          field: null,
+          reason: 'it is part of another column, which has it already',
+        });
+    }
   }
 
   /** First and last names in two columns are one name. */
@@ -684,14 +718,6 @@ function addedUpBy(holding: Try): string | null {
   const field = by.find((key) => has(holding, key));
   return field === undefined ? null : (bookField('holding', field)?.label.toLowerCase() ?? null);
 }
-
-const say = (code: string, severity: BookFinding['severity'], message: string): BookFinding => ({
-  code,
-  severity,
-  message,
-  field: null,
-  cell: null,
-});
 
 /** The day the figures are of, from the headings over the ones that are read. */
 function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
