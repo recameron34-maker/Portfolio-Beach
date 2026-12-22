@@ -15,6 +15,7 @@ import { bookCurrencyOf, currencyNamed } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
+import { moneyWords } from './say.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 
@@ -429,7 +430,7 @@ function readAmount(cell: BookCell, style: ColumnStyle, signed: boolean): CellRe
     reading.notes = [
       {
         code: 'rounded',
-        message: `${exact.toFixed()} has more decimals than money: read as ${cents.toFixed(2)}.`,
+        message: `${moneyWords(exact.toFixed())} has more decimals than money: read as ${moneyWords(cents.toFixed(2))}.`,
       },
     ];
   }

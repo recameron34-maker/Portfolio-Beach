@@ -153,6 +153,15 @@ describe('fieldOfHeading', () => {
       ['deal', 'Project Name', 'name'],
       ['deal', 'Equity Check', 'targetCommitment'],
       ['deal', 'Stage', null],
+      ['deal', 'Our Target ($mm)', 'targetCommitment'],
+      ['deal', 'Our share', 'targetCommitment'],
+      ['sponsor', 'HQ', 'geography'],
+      ['notice', 'Purpose', 'note'],
+      ['cash_flow', 'Purpose', 'note'],
+      // German and French headings.
+      ['holding', 'Fonds', 'vehicle'],
+      ['holding', 'Datum', 'entryDate'],
+      ['commitment', 'Fonds', 'fund'],
       ['fund', 'Fund Size ($bn)', 'sizeFinal'],
       ['fund', 'Hard Cap', 'sizeHardCap'],
       ['client_commitment', 'Limited Partner', 'client'],
@@ -212,6 +221,7 @@ describe('kindOfSheetName', () => {
       ['PCAPs', 'statement'],
       ['Capital calls', 'notice'],
       ['Managers', 'sponsor'],
+      ['Beteiligungen', 'holding'],
       ['Sheet1', null],
       ['Data', null],
     ];

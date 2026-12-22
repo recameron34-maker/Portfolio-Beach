@@ -1,6 +1,7 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
+import { isVehicleLike } from './contents.js';
 import {
   datesAmong,
   fieldsOfHeading,
@@ -334,7 +335,7 @@ const WHAT_IT_IS = new Set(
 const VERSION = /^(?:v\d+(?:\.\d+)*|\(\d+\)|(?:sheet|tab|table|book)\d+)$/i;
 const JOINS = /^(?:of|for|by|in|at|and|&)$/i;
 const LEADS_TO_DAY =
-  /^(?:as|of|at|for|the|on|per|dated|to|from|through|quarter|period|year|months?|half|ended|ending|end|-)$/i;
+  /^(?:as|of|at|for|the|on|per|dated|to|from|through|quarter|period|year|months?|half|ended|ending|end|-|stand|zum|vom|bis|au|du)$/i;
 const LONGEST_NAME = 80;
 const MOST_WORDS = 9;
 
@@ -420,8 +421,12 @@ interface Finding {
 const DAY_FIELDS = new Set(['asOf', 'periodEnd']);
 
 /** The field of a kind a label is for; null when it is for none. */
-function fieldOfLabel(kind: BookKind, heading: Heading): string | null {
-  return fieldsOfHeading(kind, heading).find(({ field }) => field !== null)?.field ?? null;
+function fieldOfLabel(kind: BookKind, heading: Heading, value: string): string | null {
+  const fields = fieldsOfHeading(kind, heading).flatMap(({ field }) => field ?? []);
+  // The investor of a fund is a client, or one of our vehicles when it is named like one.
+  if (fields.includes('client') && fields.includes('vehicle') && isVehicleLike(value))
+    return 'vehicle';
+  return fields[0] ?? null;
 }
 
 /** Whether a label says the day beside it is the one of the figures. */
@@ -467,7 +472,7 @@ export function factsAround(
     if (MADE_LABEL.test(label)) continue;
     const heading = readHeading(label);
     const line: Line = { text: value.text, from, cell, where: 'title' };
-    const field = fieldOfLabel(kind, heading);
+    const field = fieldOfLabel(kind, heading, value.text);
     if (UNIT_LABEL.test(label) || field === 'currency' || /\bcurrency\b/.test(heading.key)) {
       measure(measureIn(value.text), from);
       continue;

@@ -34,3 +34,12 @@ export function spans(numbers: readonly number[]): string {
 /** "1 row", "12 rows". */
 export const counted = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
+
+/** An amount with its thousands apart: "5,600,100.00". */
+export function moneyWords(amount: string): string {
+  const [, minus = '', whole = '', rest = ''] = /^(-?)(\d+)(.*)$/.exec(amount) ?? [];
+  let grouped = whole.slice(-3);
+  for (let end = whole.length - 3; end > 0; end -= 3)
+    grouped = `${whole.slice(Math.max(0, end - 3), end)},${grouped}`;
+  return `${minus}${grouped}${rest}`;
+}

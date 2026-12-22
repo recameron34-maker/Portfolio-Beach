@@ -1,6 +1,6 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { bookCurrencyOf } from './currencies.js';
-import { contentsOf, fits, isFundLike, mostAre } from './contents.js';
+import { contentsOf, fits, isFundLike, isVehicleLike, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
 import {
   COUNTS_ROWS,
@@ -345,6 +345,13 @@ class Trial {
       if (rival === undefined) continue;
       const same = texts(claim.at).length <= 1;
       claim.rank = same ? 1.9 : 2.5;
+    }
+    // The investor of a fund is a client, or one of our vehicles when it is named like one.
+    for (const claim of claimsOf('vehicle')) {
+      const isClient = claims.some(({ at, match }) => at === claim.at && match.field === 'client');
+      if (!isClient || !mostAre(texts(claim.at), isVehicleLike)) continue;
+      claim.rank = -1;
+      claim.match = { ...claim.match, strength: 'strong' };
     }
     if (kind === 'cash_flow' || kind === 'mark' || kind === 'statement' || kind === 'notice') {
       // "Investment" over the names of funds is the fund.

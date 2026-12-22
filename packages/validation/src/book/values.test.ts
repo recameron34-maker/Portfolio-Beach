@@ -170,7 +170,7 @@ describe('amounts', () => {
       notes: [
         {
           code: 'rounded',
-          message: '4700000.123456 has more decimals than money: read as 4700000.12.',
+          message: '4,700,000.123456 has more decimals than money: read as 4,700,000.12.',
         },
       ],
     });

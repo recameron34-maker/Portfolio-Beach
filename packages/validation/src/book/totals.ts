@@ -4,7 +4,7 @@ import { cellReference } from '@pb/xlsx';
 import { isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import type { SortedRows } from './rows.js';
-import { say } from './say.js';
+import { moneyWords, say } from './say.js';
 
 /*
  * A stated total against the rows it covers (decision 0041, D7): every amount column of it, as
@@ -46,7 +46,7 @@ export function totalsOf(
       compared.push({ row: index + 1, field: column.field.key, label, ...total, agrees });
       if (agrees) continue;
       const cell = cellReference({ row: index, column: column.index });
-      const what = `Cell ${cell} states ${total.stated} for the ${column.field.label.toLowerCase()}, and the ${covers.length} rows it covers add up to ${total.added}.`;
+      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${column.field.label.toLowerCase()}, and the ${covers.length} rows it covers add up to ${moneyWords(total.added)}.`;
       const key = column.field.key;
       if (currencies.size > 1)
         findings.push(

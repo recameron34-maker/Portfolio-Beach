@@ -151,6 +151,8 @@ class TableReader {
   private readonly once = new Map<string, { said: Said; column: ReadColumn; count: number }>();
   /** Questions about how the sheet is written, with the first cell that puts each. */
   private readonly asked = new Map<Question, string>();
+  /** Deals without a name of their own. */
+  private namedByCompany = 0;
   /** Answers a column says something else to, by field: how many rows. */
   private readonly differs = new Map<string, number>();
 
@@ -322,6 +324,7 @@ class TableReader {
 
   private takeAround(sorted: SortedRows): void {
     const { records } = sorted;
+    const { kind } = this.input;
     if (records.length === 0) return;
     const inSections = new Set(
       records.flatMap(({ sections }) => sections.map(({ field }) => field)),
@@ -329,7 +332,12 @@ class TableReader {
     const { taken, needs, findings } = takeFacts({
       ...this.input,
       hasColumn: (field) => this.fields.has(field),
-      gives: (field) => this.fields.has(field) || this.given.has(field) || inSections.has(field),
+      gives: (field) =>
+        this.fields.has(field) ||
+        this.given.has(field) ||
+        inSections.has(field) ||
+        // A deal without a name of its own is called what the company is.
+        (kind === 'deal' && field === 'name' && this.fields.has('company')),
     });
     this.taken = taken;
     this.needs.push(...needs);
@@ -399,6 +407,7 @@ class TableReader {
     for (const [key, { value }] of this.taken) this.fillFact(values, key, value);
     for (const [key, { value }] of this.given) this.overrule(values, key, value);
     this.route(values);
+    this.nameDeal(values);
     if (unsettledUnit)
       findings.push(
         say(
@@ -514,6 +523,17 @@ class TableReader {
     values.set(key, { field, value, cell: null });
   }
 
+  /** A deal most teams list by the company alone is called what the company is. */
+  private nameDeal(values: Map<string, Filled>): void {
+    const name = values.get('name');
+    const company = values.get('company');
+    if (this.input.kind !== 'deal' || (name?.value ?? null) !== null) return;
+    const field = bookField('deal', 'name');
+    if (field === undefined || (company?.value ?? null) === null || company === undefined) return;
+    values.set('name', { ...company, field });
+    this.namedByCompany += 1;
+  }
+
   /** "Investment" over companies and funds alike: each name goes where the file, or its form, puts it. */
   private route(values: Map<string, Filled>): void {
     const { kind, file } = this.input;
@@ -621,6 +641,14 @@ class TableReader {
   /* ---- What is said once ---- */
 
   private sayOnce(): void {
+    if (this.namedByCompany > 0) {
+      const which = this.fields.has('name')
+        ? `${counted(this.namedByCompany, 'deal')} without a name ${this.namedByCompany === 1 ? 'is' : 'are'}`
+        : 'No column names the deals, so each is';
+      this.findings.push(
+        say('name_from_company', 'note', `${which} named after the company.`, 'name'),
+      );
+    }
     for (const { said, column, count } of this.once.values()) {
       const more =
         count === 1

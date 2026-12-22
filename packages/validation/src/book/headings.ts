@@ -59,7 +59,9 @@ const SAME_WORD: Readonly<Record<string, string>> = {
   eop: 'end',
   geo: 'geography',
   gps: 'gp',
-  hq: 'headquarters',
+  datum: 'date',
+  fonds: 'fund',
+  hq: 'headquarter',
   inv: 'investment',
   invt: 'investment',
   lps: 'lp',
@@ -402,7 +404,7 @@ const SHARED: Readonly<Record<string, Words>> = {
   fund: [SPONSOR_FUND, 'fund|fund name'],
   client: [CLIENT, 'account|plan|plan name'],
   currency: [CURRENCY],
-  note: [NOTE, 'description|detail|status note'],
+  note: [NOTE, 'description|detail|status note|purpose|reason|use of proceed'],
   asOf: [AS_OF, 'date|quarter|period|snapshot date'],
   sector: [SECTOR],
   geography: [GEOGRAPHY, 'market|city|office'],
@@ -534,7 +536,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   statement: {
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
     company: [COMPANY],
-    vehicle: [VEHICLE, 'fund|portfolio|account'],
+    vehicle: [VEHICLE, 'fund|portfolio|account|investor'],
     asOf: [
       `${AS_OF}|end date|period ended|period ending|quarter ended`,
       'date|to|through|quarter|period',
@@ -578,7 +580,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   notice: {
     noticeType: [
       'type|notice type|type of notice|call type|call distribution|call or distribution|transaction type|notice category|event type|event|activity',
-      'notice|description|category|purpose',
+      'notice|description|category',
     ],
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
     vehicle: [VEHICLE, 'fund|portfolio|account|investor'],
@@ -695,7 +697,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       'date|created|added|entry date',
     ],
     targetCommitment: [
-      'target commitment|proposed commitment|expected commitment|potential commitment|anticipated commitment|indicative commitment|equity check|equity cheque|check size|cheque size|target check|target check size|ticket|ticket size|target investment|proposed investment|coinvest amount|coinvest size|coinvest available|target allocation|commitment|commitment amount|our commitment|proposed amount|target amount',
+      'target commitment|proposed commitment|expected commitment|potential commitment|anticipated commitment|indicative commitment|equity check|equity cheque|check size|cheque size|target check|target check size|ticket|ticket size|target investment|proposed investment|coinvest amount|coinvest size|coinvest available|target allocation|commitment|commitment amount|our commitment|proposed amount|target amount|our target|our size|our share|our ticket|our investment|our allocation|our amount|our check|target hold|hold size|target size',
       'amount|size|investment amount|allocation|equity|equity amount',
     ],
     source: [
@@ -904,7 +906,7 @@ export const fieldOfHeading = (kind: BookKind, heading: Heading): HeadingMatch |
 
 const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
   holding:
-    'holding|schedule of investments|investment schedule|soi|portfolio|position|investment|co investment|portfolio holding|investment summary|active investment|direct investment|current investment|investment detail|portfolio detail|track record|portfolio summary|portfolio schedule',
+    'holding|schedule of investments|investment schedule|soi|portfolio|position|investment|co investment|portfolio holding|investment summary|active investment|direct investment|current investment|investment detail|portfolio detail|track record|portfolio summary|portfolio schedule|beteiligungen|bestand',
   commitment:
     'fund commitment|commitment|fund investment|primary|primary fund|primary investment|fund portfolio|commitment tracker|commitment schedule|partnership investment|fund schedule|fund position',
   cash_flow:

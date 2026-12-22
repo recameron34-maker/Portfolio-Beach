@@ -150,6 +150,13 @@ describe('names', () => {
       'B3, beside "Sponsor"',
     ]);
     expect(value(facts.labelled.get('sector'))).toEqual(['Software', 'D3, beside "Sector"']);
+    // The investor of a fund is one of our vehicles when it is named like one.
+    const investor = (name: string): SheetFacts =>
+      around([[`Investor: ${name}`]], { kind: 'statement' });
+    expect(investor('Sample Beach Fund of Funds I').labelled.get('vehicle')?.value).toBe(
+      'Sample Beach Fund of Funds I',
+    );
+    expect(investor('Trial Endowment').labelled.get('client')?.value).toBe('Trial Endowment');
     // A holding has no client; a client's commitment does.
     expect(facts.labelled.has('client')).toBe(false);
     const client = around([['Client: Trial Endowment']], { kind: 'client_commitment' });
@@ -166,6 +173,7 @@ describe('names', () => {
       'Sample Beach I',
     ]);
     expect(names('Holdings of Sample Beach I')).toEqual(['Sample Beach I']);
+    expect(names('Trial Program, Stand 30.09.2026')).toEqual(['Trial Program']);
     expect(names('Confidential')).toEqual([]);
     expect(names('Cash flow history')).toEqual([]);
     expect(names('Capital calls and distributions log')).toEqual([]);

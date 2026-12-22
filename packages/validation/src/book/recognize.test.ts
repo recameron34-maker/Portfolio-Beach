@@ -487,6 +487,23 @@ describe('which column is what', () => {
     ).toMatchObject({ Fund: 'fund' });
   });
 
+  it('takes the investor for our vehicle when it is named like one, and for a client otherwise', () => {
+    const ledger = (investor: string): Recognition =>
+      seen(
+        table(
+          'Commitments',
+          'Fund|Investor|Commitment',
+          `Example Growth III|${investor}|1000000`,
+          `Example Buyout VII|${investor}|2000000`,
+        ),
+      );
+    expect(ledger('Sample Beach Fund of Funds I').columns[1]).toMatchObject({
+      field: 'vehicle',
+      strength: 'strong',
+    });
+    expect(ledger('Trial Endowment').columns[1]).toMatchObject({ field: 'client' });
+  });
+
   it('takes one date on every row for the day of the figures, and many for the days invested', () => {
     const same = seen(
       table(
