@@ -18,7 +18,7 @@ const BOOK_ROUTES: Record<string, string> = {
 };
 const FILE_ROUTE = /^\/files\/[0-9a-f]{64}$/;
 /** What a save may say about itself; nothing else of the browser's headers goes on. */
-const PASSED = ['x-pb-base', 'x-pb-note', 'content-length'];
+const PASSED = ['x-pb-base', 'x-pb-note', 'x-pb-seat', 'content-length'];
 
 /**
  * True for an address that leads into the private folder however it is written: the site's files

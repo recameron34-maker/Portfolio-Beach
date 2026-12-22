@@ -97,6 +97,8 @@ export interface OpenedBook {
 export class PrivateServer {
   private readonly area: string;
   private readonly send: typeof fetch;
+  /** Whose page this is: the first sign-in it saw. The store refuses its saves under another. */
+  private seat: string | undefined;
   /** `area` is the private area's address with its slash: the page itself is one step below it. */
   constructor(area: string, send: typeof fetch) {
     this.area = area;
@@ -146,8 +148,18 @@ export class PrivateServer {
     });
   }
 
+  /** What every save carries: the version it was made from, and whose page it comes from. */
+  private savedFrom(base: number): Record<string, string> {
+    return {
+      'x-pb-base': String(base),
+      ...(this.seat === undefined ? {} : { 'x-pb-seat': this.seat }),
+    };
+  }
+
   async state(): Promise<PortalState> {
-    return this.read(await this.ask('book/state'), portalState);
+    const state = await this.read(await this.ask('book/state'), portalState);
+    this.seat ??= state.seat.id;
+    return state;
   }
 
   /** The newest book, or null when nothing was ever saved. A named version is for people who may save. */
@@ -185,8 +197,8 @@ export class PrivateServer {
         method: 'POST',
         headers: {
           'content-type': 'application/octet-stream',
-          'x-pb-base': String(base),
           'x-pb-note': noteHeader(note),
+          ...this.savedFrom(base),
         },
         // The bytes are handed over as they are; the cast is for the typed-array generics alone.
         body: bytes as BodyInit,
@@ -199,7 +211,7 @@ export class PrivateServer {
   async restore(version: number, base: number): Promise<SaveAnswer> {
     const answer = await this.ask(
       `book/restore?version=${String(version)}`,
-      { method: 'POST', headers: { 'x-pb-base': String(base) } },
+      { method: 'POST', headers: this.savedFrom(base) },
       [200, 409],
     );
     return this.read(answer, saveAnswer);

@@ -162,6 +162,7 @@ describe('the book and the files', () => {
       headers: {
         'x-pb-base': '6',
         'x-pb-note': 'Added%20a%20file',
+        'x-pb-seat': 'seat-1',
         'x-pb-admin': 'forged',
         'x-pb-session': 'forged',
         cookie: 'a=b',
@@ -178,6 +179,7 @@ describe('the book and the files', () => {
     expect(Object.fromEntries(asked!.headers)).toMatchObject({
       'x-pb-base': '6',
       'x-pb-note': 'Added%20a%20file',
+      'x-pb-seat': 'seat-1',
       'x-pb-session': 'the-session',
       'x-pb-admin': 'the-digest',
     });

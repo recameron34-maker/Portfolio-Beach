@@ -148,6 +148,15 @@ function office() {
     });
   return { ask, form, post, signIn, owner, outside, line, close: () => sqlite.close() };
 }
+/** The page's calls as a browser sends them: with the sign-in it holds at that moment. */
+const pageOf = (at, browser) =>
+  new PrivateServer(site + '/secret/team/', (url, { method = 'GET', headers, body } = {}) =>
+    at.ask(method, new URL(url).pathname + new URL(url).search, {
+      cookie: browser.cookie,
+      headers,
+      body,
+    }),
+  );
 const book = (words) => gzipSync(words);
 const save = (at, cookie, base, words) =>
   at.ask('POST', '/secret/team/book', {
@@ -301,12 +310,7 @@ test('signing in again from a second tab carries the first one on and ends the o
 test('the page and the store understand each other, from opening to signing out', async (t) => {
   const at = office();
   t.after(at.close);
-  /** The page's calls the way a browser sends them for this person. */
-  const pageOf = (cookie) =>
-    new PrivateServer(site + '/secret/team/', (url, { method = 'GET', headers, body } = {}) =>
-      at.ask(method, new URL(url).pathname + new URL(url).search, { cookie, headers, body }),
-    );
-  const owner = pageOf((await at.signIn(at.owner)).cookie);
+  const owner = pageOf(at, await at.signIn(at.owner));
   const state = await owner.state();
   assert.equal(state.organization, 'Example Capital');
   assert.equal(state.seat.role, 'owner');
@@ -322,7 +326,7 @@ test('the page and the store understand each other, from opening to signing out'
 
   // Another person saves; the owner's page hears about it and goes on from there.
   const { code } = await owner.invite('Robin Sample', 'editor');
-  const robin = pageOf((await at.signIn(code)).cookie);
+  const robin = pageOf(at, await at.signIn(code));
   assert.equal((await robin.save(1, new Uint8Array(book('second')), '')).saved.version, 2);
   const late = await owner.save(1, new Uint8Array(book('late')), '');
   assert.equal(late.saved, null);
@@ -351,6 +355,26 @@ test('the page and the store understand each other, from opening to signing out'
   await assert.rejects(robin.state(), SignedOutError);
   await owner.signOut();
   await assert.rejects(owner.state(), SignedOutError);
+});
+
+test('a page saves as the person who opened it, or not at all', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const browser = await at.signIn(at.owner);
+  const page = pageOf(at, browser);
+  await page.state();
+  const { code } = await page.invite('Robin Sample', 'editor');
+  assert.equal((await page.save(0, new Uint8Array(book('first')), '')).saved.by, 'Owner');
+  // The owner tries the new code in a second tab: a browser holds one sign-in for all of them.
+  browser.cookie = (await at.signIn(code)).cookie;
+  await assert.rejects(page.save(1, new Uint8Array(book('second')), ''), SignedOutError);
+  await assert.rejects(page.restore(1, 1), SignedOutError);
+  // The page can still ask who is signed in now, and that person's own page saves.
+  const now = await page.state();
+  assert.deepEqual([now.seat.name, now.book.version], ['Robin Sample', 1]);
+  const robin = pageOf(at, browser);
+  await robin.state();
+  assert.equal((await robin.save(1, new Uint8Array(book('second')), '')).saved.by, 'Robin Sample');
 });
 
 test('what arrives after its sign-in ended is not kept', async (t) => {

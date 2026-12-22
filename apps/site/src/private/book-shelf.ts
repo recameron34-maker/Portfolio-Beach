@@ -333,6 +333,8 @@ export const SHELF_ORIGIN = 'https://book.internal';
 /** The headers a save travels with. */
 export const BASE_HEADER = 'x-pb-base';
 export const NOTE_HEADER = 'x-pb-note';
+/** The seat of the person whose page it is. */
+export const SEAT_HEADER = 'x-pb-seat';
 /** Which version an opened book is: its SavedBook as JSON, encoded for a header. */
 export const BOOK_HEADER = 'x-pb-book';
 
@@ -395,7 +397,8 @@ const mayChange = (seat: ShelfSeat): void => {
 
 /**
  * Answers one request about the book or a file. `who` checks the sign-in and names the person, or
- * throws; what takes time to arrive is kept only for someone who is still signed in by then.
+ * throws. It is asked again when a body has arrived: what took its time is kept only for someone
+ * who is still signed in by then.
  */
 export async function serveShelf(
   request: Request,
@@ -404,8 +407,16 @@ export async function serveShelf(
 ): Promise<Response> {
   const url = new URL(request.url);
   const asked = `${request.method} ${url.pathname}`;
-  const { seat, now } = who();
+  /** A browser holds one sign-in for all its tabs: it can be another person's than the page's. */
+  const person = (): ReturnType<typeof who> => {
+    const page = request.headers.get(SEAT_HEADER);
+    const found = who();
+    if (page !== null && page !== found.seat.id)
+      throw new ShelfError(401, 'Someone else is signed in from this browser now.');
+    return found;
+  };
   try {
+    const { seat } = person();
     if (asked === 'GET /state')
       return Response.json({
         seat: { id: seat.id, name: seat.name, role: seat.role },
@@ -435,7 +446,7 @@ export async function serveShelf(
         'The book is larger than the private store takes (40 MB). Nothing was saved.',
       );
       const sha = await sha256(body);
-      return saveAnswer(shelf.save({ base, body, sha, note, ...who() }));
+      return saveAnswer(shelf.save({ base, body, sha, note, ...person() }));
     }
     if (asked === 'GET /versions') {
       mayChange(seat);
@@ -452,8 +463,7 @@ export async function serveShelf(
         shelf.restore({
           version: whole(url.searchParams.get('version'), 'version to go back to'),
           base: whole(request.headers.get(BASE_HEADER), 'version it was made from'),
-          seat,
-          now,
+          ...person(),
         }),
       );
     }
@@ -474,7 +484,7 @@ export async function serveShelf(
         );
         if ((await sha256(body)) !== sha)
           throw new ShelfError(422, 'The file did not arrive whole. Try again.');
-        shelf.putFile({ sha, body, ...who() });
+        shelf.putFile({ sha, body, ...person() });
         return Response.json({ sha, bytes: body.length });
       }
     }
