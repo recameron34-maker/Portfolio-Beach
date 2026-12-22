@@ -497,6 +497,7 @@ describe('the markdown flag measures the change with the one value change rule',
     evaluateFlags(
       {
         flows: PAID,
+        statements: [],
         valuations: [lockedMark('2025-03-31', prior), lockedMark('2025-06-30', current)],
         operating: [],
         credit: null,
@@ -526,7 +527,7 @@ describe('the markdown flag measures the change with the one value change rule',
 
   const markdownsFor = (valuations: ValuationRow[]) =>
     evaluateFlags(
-      { flows: PAID, valuations, operating: [], credit: null },
+      { flows: PAID, statements: [], valuations, operating: [], credit: null },
       '2025-06-30',
       thresholds,
       new Map(),
@@ -562,7 +563,13 @@ describe('the markdown flag measures the change with the one value change rule',
       asOf = '2025-07-20',
     ): (string | null)[][] =>
       evaluateFlags(
-        { flows, valuations: [lockedMark('2025-06-30', fairValue)], operating: [], credit: null },
+        {
+          flows,
+          statements: [],
+          valuations: [lockedMark('2025-06-30', fairValue)],
+          operating: [],
+          credit: null,
+        },
         asOf,
         thresholds,
         new Map(),
@@ -607,7 +614,7 @@ describe('the markdown flag measures the change with the one value change rule',
         [
           'payments_missing',
           'bad',
-          'No payment is on record on or before the Locked valuation for Jun 30, 2025, so MOIC and IRR leave out what was paid for it: add the payments made up to then',
+          'No payment is on record on or before the Locked valuation for Jun 30, 2025, so what was paid in, MOIC and IRR are not shown: add the payments made up to then, or what was paid in and received in total',
           null,
           null,
         ],
@@ -638,7 +645,7 @@ describe('the markdown flag measures the change with the one value change rule',
       // has a payment before it, and 13.0M over the 2.0M on record still reads 6.50x.
       const partWay = (marks: ValuationRow[], flows: FlowRow[]): string[] =>
         evaluateFlags(
-          { flows, valuations: marks, operating: [], credit: null },
+          { flows, statements: [], valuations: marks, operating: [], credit: null },
           '2025-07-20',
           thresholds,
           new Map(),
@@ -651,7 +658,7 @@ describe('the markdown flag measures the change with the one value change rule',
         lockedMark('2025-06-30', '13000000.00'),
       ];
       expect(partWay(marks, [followOn])).toEqual([
-        'payments_missing: No payment is on record on or before the Locked valuation for Dec 31, 2023, so MOIC and IRR leave out what was paid for it: add the payments made up to then',
+        'payments_missing: No payment is on record on or before the Locked valuation for Dec 31, 2023, so what was paid in, MOIC and IRR are not shown: add the payments made up to then, or what was paid in and received in total',
       ]);
       // The payment the first mark above zero rests on, before it or within 30 days after it.
       expect(

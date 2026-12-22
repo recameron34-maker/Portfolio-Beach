@@ -89,10 +89,13 @@ def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> bool:
     """The first money back, or the first value above zero, that no payment on record came before.
 
     What was paid before either is missing from the record for good: no later payment, value or
-    sale puts it there. Only somebody who states the totals does.
+    sale puts it there. Only somebody who states the totals does; and somebody who first states
+    them on a later day may show that they are short on this one too.
     """
     if known["statement"] is not None:
         return False
+    if payments.next_falls_short(inp["flows"], inp.get("statements") or [], inp["asOf"]):
+        return True
     begins = [_day(f["date"]) for f in flows if f["kind"] in RECEIVED and _size(f) > 0]
     worth = [
         m

@@ -36,10 +36,12 @@ export interface StatedTotals {
 
 /**
  * How the payments behind a position's figures are known: `dated`, every one on record with its
- * day; `stated`, as totals up to a date, with the payments dated since; `missing`, a value was
- * given or money received with no payment before it, on record or stated.
+ * day; `stated`, as totals up to a date, with the payments dated since; `missing`, some are neither
+ * on record nor stated: a value was given or money received with no payment before it, or a later
+ * statement says that more was paid than the record holds.
  */
-export type PaymentsBasis = 'dated' | 'stated' | 'missing';
+export const PAYMENTS_BASES = ['dated', 'stated', 'missing'] as const;
+export type PaymentsBasis = (typeof PAYMENTS_BASES)[number];
 
 /** How the payments of a set of positions are known: as the least known of them. */
 export function leastKnown(bases: readonly PaymentsBasis[]): PaymentsBasis {
@@ -61,9 +63,12 @@ export interface StatementInForce {
 
 /** What the payments of a position are worked out from. */
 export interface PaymentRecord {
-  /** The approved flows; one dated after `asOf` is left out. */
+  /** The approved flows; one dated after `asOf` is left out of every sum. */
   flows: readonly TypedCashFlow[];
-  /** The approved statements; one dated after `asOf` is left out. */
+  /**
+   * The approved statements; one dated after `asOf` states nothing yet, and only shows whether the
+   * record before it is whole (`nextStatementNotHeld`, which reads the flows after `asOf` too).
+   */
   statements: readonly StatedTotals[];
   asOf: IsoDate;
 }
@@ -209,6 +214,25 @@ export function paymentsOnDate(record: PaymentRecord): PaymentsOnDate {
     statement,
     heldOn: null,
   };
+}
+
+/**
+ * The first statement dated after a date, when it says that payments up to its own are not on
+ * record; null when there is none or the record holds it. How much of what is missing came before
+ * the date nobody can say, so what was paid in by then is not known either, whatever is on record.
+ */
+export function nextStatementNotHeld({
+  flows,
+  statements,
+  asOf,
+}: PaymentRecord): StatementInForce | null {
+  let next: IsoDate | null = null;
+  for (const said of statements) {
+    if (said.asOf <= asOf || statedPaidIn(said) === null) continue;
+    if (next === null || said.asOf < next) next = said.asOf;
+  }
+  const statement = next === null ? null : statementInForce(statements, next);
+  return statement === null || heldOn(statement, flows) !== null ? null : statement;
 }
 
 /** What was paid in and received after a day and on or before another. */

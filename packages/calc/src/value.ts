@@ -11,7 +11,7 @@ import type {
   StatedTotals,
   StatementInForce,
 } from './payments.js';
-import { leastKnown, movedSince, paymentsOnDate } from './payments.js';
+import { leastKnown, movedSince, nextStatementNotHeld, paymentsOnDate } from './payments.js';
 import type { MarkRow } from './periods.js';
 import type { PooledFigures, PooledReturns } from './pooled.js';
 import { pooledFigures, pooledReturns, sumOfAll } from './pooled.js';
@@ -137,11 +137,14 @@ export function valueOnDate(
 }
 
 export interface PositionOnDateInput {
-  /** The approved flows; one dated after `asOf` is left out. */
+  /** The approved flows; one dated after `asOf` is left out of every figure. */
   flows: readonly TypedCashFlow[];
   /** The marks in any state; of two on one date list the one that counts first. */
   marks: readonly ValuedMark[];
-  /** The approved statements of what was paid in and received; none when left out. */
+  /**
+   * The approved statements of what was paid in and received; none when left out. Hand on those
+   * dated after `asOf` too, with the flows after it: they show whether the record is whole.
+   */
   statements?: readonly StatedTotals[];
   asOf: IsoDate;
   /** Held on the as-of date; a position realized by then holds nothing. */
@@ -164,6 +167,8 @@ export interface PositionTotals {
 export interface PositionOnDate {
   /** How the payments behind the totals are known (section 18). */
   payments: PaymentsBasis;
+  /** What shows that payments are missing; null unless `payments` says so. */
+  missing: MissingPayments | null;
   totals: PositionTotals;
   /** The statement in force, whether the totals rest on it or the record holds it; null with none. */
   stated: StatementInForce | null;
@@ -175,33 +180,47 @@ export interface PositionOnDate {
   signed: CashFlow[];
 }
 
+/** What shows that payments into a position are missing, and its day. */
+export interface MissingPayments {
+  /**
+   * `receipt`, money was received, or `mark`, a Locked mark above zero given, that no payment on
+   * record came before; `statement`, a later statement says that more was paid than is on record.
+   */
+  shownBy: 'receipt' | 'mark' | 'statement';
+  date: IsoDate;
+}
+
 /**
- * True when some payment into a position is neither on record nor stated: money was received, or a
- * mark above zero given, that no payment on record came before. The first receipt and the first
- * such mark decide it: what was paid before them is missing whatever is paid, marked or sold
- * later, and a multiple of the payments that are on record alone is no multiple of ours.
+ * What shows that some payment into a position is neither on record nor stated by the as-of date;
+ * null when nothing does. The first receipt and the first mark above zero decide it: what was paid
+ * before them is missing whatever is paid, marked or sold later, and a multiple of the payments
+ * that are on record alone is no multiple of ours. So does the first statement there is, when it
+ * comes later and says that more was paid.
  */
-function startsPartWay(
-  flows: readonly TypedCashFlow[],
-  marks: readonly ValuedMark[],
+function missingPayments(
+  { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
   payments: PaymentsOnDate,
-  asOf: IsoDate,
-): boolean {
-  if (payments.statement !== null) return false;
-  const sums = summarizeFlows(flows);
+): MissingPayments | null {
+  if (payments.statement !== null) return null;
+  const next = nextStatementNotHeld({ flows: all, statements, asOf });
+  if (next !== null) return { shownBy: 'statement', date: next.asOf };
+  const flows = all.filter((f) => f.date <= asOf);
   const nothingPaidBy = (day: IsoDate): boolean =>
     summarizeFlows(flows.filter((f) => f.date <= day)).contributions.isZero();
-  if (sums.distributions.gt(ZERO)) {
-    const received = flows.filter((f) => summarizeFlows([f]).distributions.gt(ZERO));
-    const first = received.reduce((day, f) => (f.date < day ? f.date : day), asOf);
-    if (nothingPaidBy(first)) return true;
+  let received: IsoDate | null = null;
+  for (const flow of flows) {
+    if (!summarizeFlows([flow]).distributions.gt(ZERO)) continue;
+    if (received === null || flow.date < received) received = flow.date;
   }
+  if (received !== null && nothingPaidBy(received)) return { shownBy: 'receipt', date: received };
   let first: ValuedMark | null = null;
   for (const mark of marks) {
     if (mark.state !== 'Locked' || mark.periodEnd > asOf || !D(mark.fairValue).gt(ZERO)) continue;
     if (first === null || mark.periodEnd < first.periodEnd) first = mark;
   }
-  return first !== null && nothingPaidBy(countedFrom(first, flows, payments));
+  return first !== null && nothingPaidBy(countedFrom(first, flows, payments))
+    ? { shownBy: 'mark', date: first.periodEnd }
+    : null;
 }
 
 export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
@@ -212,15 +231,17 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   const mark = input.isActive ? latestLocked(input.marks, asOf) : null;
   const held = mark === null ? null : valueFrom(mark, payments, record);
   const reported = held?.reported ?? null;
-  const missing = startsPartWay(flows, input.marks, payments, asOf);
-  const dated = !missing && payments.basis === 'dated';
+  const missing = missingPayments(input, payments);
+  const known = missing === null ? payments : null;
   return {
-    payments: missing ? 'missing' : payments.basis,
+    payments: known?.basis ?? 'missing',
+    missing,
     totals: {
-      contributions: missing ? null : payments.paidIn,
-      distributions: missing ? null : payments.received,
-      recallable: missing ? null : payments.recallable,
-      firstContributionDate: dated ? summarizeFlows(flows).firstContributionDate : null,
+      contributions: known?.paidIn ?? null,
+      distributions: known?.received ?? null,
+      recallable: known?.recallable ?? null,
+      firstContributionDate:
+        known?.basis === 'dated' ? summarizeFlows(flows).firstContributionDate : null,
     },
     stated: payments.statement,
     nav: input.isActive ? (held?.value ?? null) : ZERO,
@@ -260,7 +281,7 @@ export function pooledOnDate(positions: readonly PositionOnDate[]): PooledReturn
 export interface PoolCoverage {
   /** Positions held with no Locked mark. */
   withoutValue: number;
-  /** Positions with a value, or money received, and no payment on record or stated before it. */
+  /** Positions some payment into which is neither on record nor stated. */
   withoutPayments: number;
   /** Positions of which nobody states what was received. */
   withoutDistributions: number;

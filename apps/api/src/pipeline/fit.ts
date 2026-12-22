@@ -17,7 +17,8 @@ import type { Tx } from '@pb/db';
 import { configDecimal, configError } from '../common/definitions.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
-import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import type { LoadedPosition } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
 
 /*
@@ -145,7 +146,7 @@ export interface FitDeal {
  */
 export interface FitBook {
   asOf: string;
-  positions: Awaited<ReturnType<typeof loadInvestmentsWithMetrics>>;
+  positions: LoadedPosition[];
   /** Every pooled and separate commitment by the date, with its sponsor and fund. */
   commitments: Awaited<ReturnType<typeof loadCommitmentRows>>;
   /** The tier of each sponsor the caller may read. */
@@ -188,14 +189,7 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
 
   // The sponsor, as the sponsor page has it: every position with it, pooled, and its commitments.
   const withSponsor = positions.filter((p) => p.row.sponsorId === deal.sponsorId);
-  const sponsorMoic = pooledPositionMetrics(
-    withSponsor.map((p) => ({
-      flows: p.flows,
-      valuations: p.valuations,
-      isActive: p.row.isActive,
-    })),
-    asOf,
-  ).grossMoic;
+  const sponsorMoic = pooledPositionMetrics(withSponsor.map(figuresInput), asOf).grossMoic;
   const funds = new Set(
     book.commitments.filter((c) => c.sponsorId === deal.sponsorId).map((c) => c.sponsorFundId),
   );

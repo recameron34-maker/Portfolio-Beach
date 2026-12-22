@@ -20,7 +20,8 @@ import { CLIENT_REPORTS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
-import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import type { LoadedPosition } from '../portfolio/loaders.js';
 import { lockedNavSeries, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareText, sumCalculable } from '../common/order.js';
 import { vehicleLpCommitmentTotal } from '../common/subqueries.js';
@@ -32,7 +33,7 @@ interface Definitions {
   [key: string]: unknown;
 }
 
-type Position = Awaited<ReturnType<typeof loadInvestmentsWithMetrics>>[number];
+type Position = LoadedPosition;
 type LpCommitmentRow = NonNullable<VehicleDetail['lpCommitments']>[number];
 type ClientVehicleShare = ClientSummary['vehicles'][number];
 
@@ -54,12 +55,8 @@ const stringList = (value: unknown): string[] =>
  * program holds commitments rather than investments, so it pools no position and every figure is
  * not calculable (pooledPositionMetrics decides that for every view).
  */
-function pooled(positions: readonly Position[], asOf: string): PooledMetrics {
-  return pooledPositionMetrics(
-    positions.map((p) => ({ flows: p.flows, valuations: p.valuations, isActive: p.row.isActive })),
-    asOf,
-  );
-}
+const pooled = (positions: readonly Position[], asOf: string): PooledMetrics =>
+  pooledPositionMetrics(positions.map(figuresInput), asOf);
 
 /**
  * A client's share of a vehicle's pooled figures: position times lp_commitment.ownership_pct,
@@ -209,16 +206,10 @@ export class VehiclesService {
         positions: positions.map((p) => p.summary),
         fundCommitments,
         lpCommitments,
-        navSeries: lockedNavSeries(
-          positions.map((p) => ({
-            flows: p.flows,
-            valuations: p.valuations,
-            entryDate: p.row.entryDate,
-            exitDate: p.row.exitDate,
-          })),
-          asOf,
-          { quarters, toleranceDays },
-        ),
+        navSeries: lockedNavSeries(positions.map(figuresInput), asOf, {
+          quarters,
+          toleranceDays,
+        }),
         calcVersion: CALC_VERSION,
       };
     });

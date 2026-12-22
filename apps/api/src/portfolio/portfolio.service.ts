@@ -13,8 +13,8 @@ import {
   asOfStatus,
   enteredBy,
   heldOn,
-  loadFlowsAndValuations,
   loadInvestmentRows,
+  loadPositionRecords,
   realizedBy,
   summarizeInvestment,
 } from './loaders.js';
@@ -71,17 +71,12 @@ export class PortfolioService {
         limit: opts.limit + 1,
       });
       const page = rows.slice(0, opts.limit);
-      const { flows, valuations } = await loadFlowsAndValuations(
+      const recordOf = await loadPositionRecords(
         tx,
         page.map((r) => r.id),
       );
       const items = page.map((r) =>
-        summarizeInvestment(
-          asOfStatus(r, opts.asOf),
-          flows.get(r.id) ?? [],
-          valuations.get(r.id) ?? [],
-          opts.asOf,
-        ),
+        summarizeInvestment(asOfStatus(r, opts.asOf), recordOf(r.id), opts.asOf),
       );
       const last = page[page.length - 1];
       return {
@@ -126,13 +121,8 @@ export class PortfolioService {
           .where(eq(schema.portfolioCompany.id, row.companyId))
           .limit(1)
       )[0];
-      const { flows, valuations } = await loadFlowsAndValuations(tx, [row.id]);
-      const summary = summarizeInvestment(
-        row,
-        flows.get(row.id) ?? [],
-        valuations.get(row.id) ?? [],
-        asOf,
-      );
+      const record = (await loadPositionRecords(tx, [row.id]))(row.id);
+      const summary = summarizeInvestment(row, record, asOf);
 
       const operatingRows = await tx
         .select({
@@ -212,12 +202,12 @@ export class PortfolioService {
         closingId: closing?.id ?? null,
         companyDescription: description?.description ?? null,
         latestPeriodEnd,
-        cashFlows: (flows.get(row.id) ?? []).map((f) => ({
+        cashFlows: record.flows.map((f) => ({
           date: f.flowDate,
           flowType: f.flowType,
           amount: f.amount,
         })),
-        valuations: (valuations.get(row.id) ?? []).map((v) => ({
+        valuations: record.valuations.map((v) => ({
           periodEnd: v.periodEnd,
           version: v.version,
           state: v.state,

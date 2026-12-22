@@ -1221,6 +1221,29 @@ def test_nothing_later_brings_back_what_was_paid_before(
     assert on_date.position_on_date(stated)["payments"] != "missing"
 
 
+@settings(max_examples=100, deadline=None)
+@given(cents(1_000_000, 20_000_000), cents(1_000_000, 60_000_000), st.integers(0, 400))
+def test_before_the_first_statement_the_record_counts_only_where_it_holds_it(
+    paid: Decimal, value: Decimal, percent: int
+) -> None:
+    """A statement of a later day says the same of the payments on an earlier one."""
+    inp = {
+        "isActive": True,
+        "flows": [{"date": "2023-03-15", "kind": "contribution", "amount": str(-paid)}],
+        "marks": [{"periodEnd": "2023-06-30", "state": "Locked", "fairValue": str(value)}],
+    }
+    stated = (paid * percent / 100).quantize(Decimal("0.01"))
+    later = [said(MARKED_ON, stated, None)]
+    alone = on_date.position_on_date({**inp, "asOf": "2023-08-15"})
+    early = on_date.position_on_date({**inp, "asOf": "2023-08-15", "statements": later})
+    then = on_date.position_on_date({**inp, "asOf": MARKED_ON, "statements": later})
+    assert early["payments"] == ("dated" if then["payments"] == "dated" else "missing")
+    assert early["nav"] == alone["nav"]
+    assert early["stated"] is None
+    if early["payments"] == "dated":
+        assert early == alone
+
+
 def test_every_flow_on_one_date_has_no_rate() -> None:
     for amounts in (("-100", "100"), ("-100", "120"), ("-100", "-20"), ("0", "0")):
         found = xirr([(MARKED_ON, Decimal(a)) for a in amounts])

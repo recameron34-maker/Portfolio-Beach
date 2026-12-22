@@ -127,6 +127,22 @@ def holds_from(statement: Row, flows: list[Row]) -> str | None:
     return None
 
 
+def next_falls_short(flows: list[Row], statements: list[Row], as_of: str) -> bool:
+    """The first statement after a day says that more was paid by its own than we have on record.
+
+    When it was paid nobody knows, so our own reading on the earlier day may be short as well.
+    """
+    ahead = [
+        day(s["asOf"])
+        for s in statements
+        if paid_in_as_stated(s) is not None and day(s["asOf"]) > day(as_of)
+    ]
+    if not ahead:
+        return False
+    first = in_force(statements, min(ahead))
+    return first is not None and holds_from(first, flows) is None
+
+
 def totals(flows: list[Row], statements: list[Row], as_of: str) -> Row:
     """What was paid in and received by a day, and whose reading of the account that is."""
     until = day(as_of)

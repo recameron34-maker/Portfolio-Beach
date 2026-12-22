@@ -157,9 +157,12 @@ export type FundMark = ValuedMark;
 export interface CommitmentAccountInput {
   /** The commitment's amount. */
   commitment: DecimalInput;
-  /** The commitment's approved cash flows; one dated after `asOf` is left out. */
+  /** The commitment's approved cash flows; one dated after `asOf` is left out of every figure. */
   flows: readonly FundFlow[];
-  /** The approved statements of what was called and distributed; none when left out. */
+  /**
+   * The approved statements of what was called and distributed; none when left out. Those dated
+   * after `asOf`, with the flows after it, show whether the record is whole (docs/08 section 18).
+   */
   statements?: readonly StatedTotals[];
   asOf: IsoDate;
   /** The marks of the commitment's position, in any state; null when it has no position. */
@@ -275,7 +278,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
   const flows = input.flows.filter((flow) => flow.date <= asOf);
   const statements = input.statements ?? [];
   const held = positionOnDate({
-    flows,
+    flows: input.flows,
     // A commitment with no position is one with no mark, never a realized one.
     marks: input.marks ?? [],
     statements,

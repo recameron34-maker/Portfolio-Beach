@@ -231,6 +231,7 @@ export function underwritingInputsOf(
     flows: held.signed,
     invested,
     distributions,
+    payments: held.payments,
     reported: reportedAsItTravels(held.reported),
     grossMoic,
     grossIrr,

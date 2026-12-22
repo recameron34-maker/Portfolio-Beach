@@ -370,6 +370,67 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     );
   });
 
+  it('names what shows that payments are missing: the first receipt, the first mark or a later statement', () => {
+    const paid = flow('2023-08-15', 'contribution', '2000000.00');
+    const shown = (input: Partial<PositionOnDateInput>) => at(input).missing;
+    expect(shown({ flows: [paid], marks: [locked('10000000.00', '2023-06-30')] })).toEqual({
+      shownBy: 'mark',
+      date: '2023-06-30',
+    });
+    // Money received counts before the mark does, whichever came first.
+    expect(
+      shown({
+        flows: [flow('2023-08-01', 'interest', '1.00'), paid],
+        marks: [locked('10000000.00', '2023-06-30')],
+      }),
+    ).toEqual({ shownBy: 'receipt', date: '2023-08-01' });
+    expect(
+      shown({
+        flows: [flow('2023-03-15', 'contribution', '2000000.00')],
+        marks: [locked('10000000.00', '2023-06-30')],
+        statements: [{ ...says('10000000.00', '0'), asOf: '2024-03-31' }],
+      }),
+    ).toEqual({ shownBy: 'statement', date: '2024-03-31' });
+    // Nothing is missing where the record is whole, where totals are stated or before any payment.
+    expect(
+      shown({ flows: [flow('2023-03-15', 'contribution', '2000000.00')], marks: [locked('1')] }),
+    ).toBeNull();
+    expect(shown({ marks: [locked('1')], statements: [says('10000000.00', '0')] })).toBeNull();
+    expect(shown({})).toBeNull();
+  });
+
+  it('before the first statement the record counts only where it holds what that statement says', () => {
+    const early = '2023-08-15';
+    fc.assert(
+      fc.property(
+        cents(M, 20 * M),
+        cents(M, 60 * M),
+        fc.integer({ min: 0, max: 400 }),
+        (paid, value, percent) => {
+          const flows = [flow('2023-03-15', 'contribution', paid)];
+          const marks = [locked(value, '2023-06-30')];
+          const stated = D(paid).times(percent).div(100).toFixed(2);
+          const asked = (statements: StatedTotals[]) =>
+            positionOnDate({ flows, marks, statements, asOf: early, isActive: true });
+          const alone = asked([]);
+          const next = asked([says(stated, null)]);
+          // On its own date the statement is held, or its totals count: it says the same earlier.
+          const then = at({ flows, marks, statements: [says(stated, null)] });
+          expect(next.payments).toBe(then.payments === 'dated' ? 'dated' : 'missing');
+          expect(next.nav).toEqual(alone.nav);
+          expect(next.stated).toBeNull();
+          if (next.payments === 'dated') expect(next).toEqual(alone);
+          // One that says nothing of what was paid in shows nothing.
+          expect(asked([{ ...says(stated, null), paidIn: null }])).toEqual(alone);
+          // An earlier one the record holds vouches for the payments up to it.
+          const before = { ...says(paid, null), asOf: '2023-06-30' };
+          expect(asked([before, says(stated, null)]).payments).toBe('dated');
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
   it('a position nobody paid into, marked or stated is not funded yet, and counts as nothing', () => {
     const unfunded = at({});
     expect(unfunded.payments).toBe('dated');

@@ -13,10 +13,10 @@ import {
   latestPeriod,
   latestQuarterEndOnOrBefore,
   lockedNear,
+  positionOnDate,
   valueChange,
-  valueOnDate,
 } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
+import type { Decimal, MissingPayments, StatedTotals } from '@pb/calc';
 import type {
   AnalyticsSummary,
   ExposureBucket,
@@ -36,6 +36,7 @@ import { ProblemError } from '../common/problem.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import {
   enteredBy,
+  figuresInput,
   heldOn,
   loadInvestmentRows,
   loadInvestmentsWithMetrics,
@@ -114,6 +115,8 @@ export interface CreditInputs {
 export interface WatchInputs {
   /** The approved cash flows: what moved since the latest mark, and what the mark rests on. */
   flows: readonly FlowRow[];
+  /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
+  statements: readonly StatedTotals[];
   valuations: readonly ValuationRow[];
   operating: readonly OperatingRow[];
   credit: CreditInputs | null;
@@ -310,49 +313,51 @@ function topPositions(
     }));
 }
 
+/** What shows that payments into a position are missing (docs/08 section 18), in words. */
+const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string) => string> = {
+  receipt: (date) => `No payment is on record before the first money received, on ${date}`,
+  mark: (date) => `No payment is on record on or before the Locked valuation for ${date}`,
+  statement: (date) => `The statement of ${date} says that more was paid in than is on record`,
+};
+
 /**
  * What the cash says about the Locked marks of a position still held (docs/08 section 2, "Value on
- * a date"). More came back since the latest one than it holds: the position shows no value and is
- * waiting for its exit or a new mark. No payment on record stands before the first one above zero:
- * what was paid for it was never recorded, so no multiple or IRR can hold it, and a later payment
- * or a later mark does not change that.
+ * a date", and section 18). More came back since the latest one than it holds: the position shows
+ * no value and is waiting for its exit or a new mark. Payments into it are neither on record nor
+ * stated: it has no multiple and no IRR, and neither has a pool that holds it.
  */
 function cashFlags(
-  latest: ValuationRow,
-  marks: readonly ValuationRow[],
-  rows: readonly FlowRow[],
+  input: Pick<WatchInputs, 'flows' | 'statements' | 'valuations'>,
   asOf: string,
 ): WatchFlag[] {
-  const flows = typedFlows(rows);
+  const { reported, missing } = positionOnDate({
+    flows: typedFlows(input.flows),
+    statements: input.statements,
+    marks: input.valuations,
+    asOf,
+    isActive: true,
+  });
   const flags: WatchFlag[] = [];
-  const { reported } = valueOnDate(latest, flows, asOf);
-  if (reported.usedUp) {
+  if (reported?.usedUp === true) {
     const received = str(reported.receivedSince)!;
     const held = str(reported.amount.plus(reported.paidInSince))!;
     flags.push({
       code: 'value_used_up',
       severity: 'bad',
-      message: `Cash received since the Locked valuation for ${fmtDate(latest.periodEnd)} (${fmtMoneyM(received)}) is more than that value and what was paid in since (${fmtMoneyM(held)}), so no value is left: record the exit, or enter a new valuation`,
+      message: `Cash received since the Locked valuation for ${fmtDate(reported.date)} (${fmtMoneyM(received)}) is more than that value and what was paid in since (${fmtMoneyM(held)}), so no value is left: record the exit, or enter a new valuation`,
       value: received,
       threshold: held,
     });
   }
-  const first = marks
-    .filter((m) => m.state === 'Locked' && m.periodEnd <= asOf && D(m.fairValue).gt(ZERO))
-    .reduce<ValuationRow | null>(
-      (best, m) => (best === null || m.periodEnd < best.periodEnd ? m : best),
-      null,
-    );
-  if (first !== null) {
-    const { countedFrom } = valueOnDate(first, flows, asOf).reported;
-    if (!flows.some((f) => f.kind === 'contribution' && f.date <= countedFrom))
-      flags.push({
-        code: 'payments_missing',
-        severity: 'bad',
-        message: `No payment is on record on or before the Locked valuation for ${fmtDate(first.periodEnd)}, so MOIC and IRR leave out what was paid for it: add the payments made up to then`,
-        value: null,
-        threshold: null,
-      });
+  if (missing !== null) {
+    const shown = PAYMENTS_MISSING[missing.shownBy](fmtDate(missing.date));
+    flags.push({
+      code: 'payments_missing',
+      severity: 'bad',
+      message: `${shown}, so what was paid in, MOIC and IRR are not shown: add the payments made up to then, or what was paid in and received in total`,
+      value: null,
+      threshold: null,
+    });
   }
   return flags;
 }
@@ -390,7 +395,7 @@ export function evaluateFlags(
       threshold: null,
     });
   }
-  if (locked !== null) flags.push(...cashFlags(locked, input.valuations, input.flows, asOf));
+  flags.push(...cashFlags(input, asOf));
 
   const operating = operatingView(input.operating, asOf, t.priorYearToleranceDays);
   if (operating !== null) {
@@ -668,13 +673,6 @@ export class AnalyticsService {
       const active = positions.filter((p) => p.row.isActive);
       const realized = positions.filter((p) => !p.row.isActive);
       const activeNav = sumCalculable(active, navOf);
-      const input = (
-        p: Position,
-      ): { flows: FlowRow[]; valuations: ValuationRow[]; isActive: boolean } => ({
-        flows: p.flows,
-        valuations: p.valuations,
-        isActive: p.row.isActive,
-      });
       const taxonomy = taxonomyBucket(labels);
       const dealTypeOf = (p: Position): { key: string; label: string } => taxonomy(p.row.dealType);
       const dealTypes = exposures(active, activeNav, dealTypeOf);
@@ -683,9 +681,9 @@ export class AnalyticsService {
         asOf,
         activeInvestments: active.length,
         realizedInvestments: realized.length,
-        totals: pooledPositionMetrics(positions.map(input), asOf),
-        active: pooledPositionMetrics(active.map(input), asOf),
-        realized: pooledPositionMetrics(realized.map(input), asOf),
+        totals: pooledPositionMetrics(positions.map(figuresInput), asOf),
+        active: pooledPositionMetrics(active.map(figuresInput), asOf),
+        realized: pooledPositionMetrics(realized.map(figuresInput), asOf),
         exposures: {
           sector: companyExposures(active, activeNav, labels, 'sector'),
           geography: companyExposures(active, activeNav, labels, 'geography'),
@@ -706,16 +704,10 @@ export class AnalyticsService {
         },
         // Every position, not only those held today: a position exited since still held its
         // marks at the earlier quarter ends, as each vehicle's own series counts them.
-        navSeries: lockedNavSeries(
-          positions.map((p) => ({
-            flows: p.flows,
-            valuations: p.valuations,
-            entryDate: p.row.entryDate,
-            exitDate: p.row.exitDate,
-          })),
-          asOf,
-          { quarters, toleranceDays: tolerance },
-        ),
+        navSeries: lockedNavSeries(positions.map(figuresInput), asOf, {
+          quarters,
+          toleranceDays: tolerance,
+        }),
         flowsByYear: flowsByYear(positions, asOf),
         topPositions: topPositions(active, activeNav, top),
         calcVersion: CALC_VERSION,
@@ -860,6 +852,7 @@ export class AnalyticsService {
         const flags = evaluateFlags(
           {
             flows: p.flows,
+            statements: p.statements,
             valuations: p.valuations,
             operating: operating.get(p.row.id) ?? [],
             credit: credit.get(p.row.id) ?? null,

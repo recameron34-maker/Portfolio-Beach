@@ -1,4 +1,11 @@
-import { ISO_DATE, VALUE_CREATION_REASONS, isCalendarDate, isQuarterEnd } from '@pb/calc';
+import {
+  ISO_DATE,
+  PAYMENTS_BASES,
+  STATEMENT_SOURCES,
+  VALUE_CREATION_REASONS,
+  isCalendarDate,
+  isQuarterEnd,
+} from '@pb/calc';
 import { z } from 'zod';
 import {
   CSV_MEDIA_TYPE,
@@ -201,6 +208,28 @@ export const reportedValue = z
 export type ReportedValue = z.infer<typeof reportedValue>;
 
 /**
+ * How the payments behind a position's figures are known (docs/08 section 18): `dated`, every one
+ * is on record with its day; `stated`, a schedule or a capital account statement gives them as
+ * totals up to its date and the payments since are on record, so there is no IRR; `missing`, some
+ * are neither on record nor stated (a value was given or money received with no payment before it,
+ * or a later statement says more was paid), so what was paid in, what was received, every multiple
+ * and the IRR are not known.
+ */
+export const paymentsBasis = z.enum(PAYMENTS_BASES);
+
+/** What a source states of a position's payments, as totals up to its date (docs/08 section 18). */
+export const statedPayments = z
+  .object({
+    asOf: isoDate,
+    source: z.enum(STATEMENT_SOURCES),
+    paidIn: decimalString,
+    /** Null when the source does not say what was received: it is not known then, and not zero. */
+    distributions: decimalString.nullable(),
+  })
+  .strict();
+export type StatedPayments = z.infer<typeof statedPayments>;
+
+/**
  * One row of the portfolio grid (M9 metrics from packages/calc, null where not calculable). The
  * vehicle and sponsor ids let a page link a position to its vehicle and sponsor.
  */
@@ -225,11 +254,19 @@ export const investmentSummary = z.object({
   isActive: z.boolean(),
   /**
    * Years from the first contribution to the exit (realized) or the as-of date (held), in 365-day
-   * years (docs/08 section 2); null without a contribution on or before the as-of date.
+   * years (docs/08 section 2); null without a contribution on or before the as-of date. Where the
+   * payments are not all on record it runs from the entry date a person or a file gave.
    */
   holdingPeriodYears: decimalString.nullable(),
   invested: decimalString.nullable(),
   distributions: decimalString.nullable(),
+  /**
+   * How the payments behind these figures are known, and what a statement says of them: shown
+   * also where the payments on record hold it. Both take their defaults on parse so answers
+   * recorded before the fields existed still read.
+   */
+  payments: paymentsBasis.default('dated'),
+  stated: statedPayments.nullable().default(null),
   /** Our value on the as-of date: the latest Locked mark with the cash that moved since (`reported`). */
   nav: decimalString.nullable(),
   /** The date of that mark. */
@@ -241,7 +278,11 @@ export const investmentSummary = z.object({
   reported: reportedValue.nullable().default(null),
   grossMoic: decimalString.nullable(),
   grossIrr: decimalString.nullable(),
-  /** Why grossIrr is missing or not meaningful; no_valuation: something still held has no Locked mark. */
+  /**
+   * Why grossIrr is missing or not meaningful; no_valuation: something still held has no Locked
+   * mark; payments_missing and undated_flows: a payment is not on record, or is known only within
+   * a stated total (docs/08 section 18).
+   */
   irrFlag: z
     .enum([
       'short_period',
@@ -251,6 +292,8 @@ export const investmentSummary = z.object({
       'insufficient_flows',
       'no_convergence',
       'no_valuation',
+      'payments_missing',
+      'undated_flows',
     ])
     .nullable(),
   /**
@@ -409,8 +452,8 @@ export const dataDictionary = z.object({
 
 export const irrFlag = investmentSummary.shape.irrFlag;
 
-/** Pooled gross metrics over a set of positions: flows pooled, NAV summed, IRR over the pooled flows (docs/08). */
-export const pooledMetrics = z.object({
+/** The multiples of a set of positions and the sums they are worked out from (docs/08 section 2). */
+const pooledMultiples = z.object({
   count: z.number().int(),
   invested: decimalString.nullable(),
   distributions: decimalString.nullable(),
@@ -419,8 +462,43 @@ export const pooledMetrics = z.object({
   rvpi: decimalString.nullable(),
   tvpi: decimalString.nullable(),
   grossMoic: decimalString.nullable(),
+});
+
+/**
+ * What a set of positions leaves open and what the rest of it comes to (docs/08 section 18), so a
+ * page can put "38 of 40 positions" beside a figure the whole set does not have. The multiples
+ * are over the positions that have a value, what was paid in and what was received; the IRR over
+ * those that have a value and every payment on record. Each is null when that is every position
+ * or none.
+ */
+export const poolCoverage = z
+  .object({
+    /** Positions held with no Locked mark. */
+    withoutValue: z.number().int(),
+    /** Positions some payment into which is neither on record nor stated. */
+    withoutPayments: z.number().int(),
+    /** Positions of which nobody states what was received. */
+    withoutDistributions: z.number().int(),
+    /** Positions whose payments are stated as totals, so no IRR runs over them. */
+    withoutDates: z.number().int(),
+    multiplesOver: pooledMultiples.strict().nullable(),
+    irrOver: z
+      .object({ count: z.number().int(), grossIrr: decimalString.nullable(), irrFlag })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type PoolCoverage = z.infer<typeof poolCoverage>;
+
+/** Pooled gross metrics over a set of positions: flows pooled, NAV summed, IRR over the pooled flows (docs/08). */
+export const pooledMetrics = pooledMultiples.extend({
   grossIrr: decimalString.nullable(),
   irrFlag,
+  /**
+   * Null when every position has all of it. It defaults to null on parse so answers recorded
+   * before the field existed still read.
+   */
+  coverage: poolCoverage.nullable().default(null),
 });
 export type PooledMetrics = z.infer<typeof pooledMetrics>;
 
@@ -517,8 +595,8 @@ export type AnalyticsSummary = z.infer<typeof analyticsSummary>;
 
 /**
  * Why a commitment shows no value of ours: it has no position yet, it is a client's separate
- * account (no mark is kept for a client-directed commitment yet), or its position has no Locked
- * mark on or before the as-of date.
+ * account and no statement of it gives a value by the as-of date (no mark is kept for a
+ * client-directed commitment), or its position has no Locked mark on or before the as-of date.
  */
 export const commitmentMarkReason = z.enum(['no_position', 'client_directed', 'no_locked_mark']);
 export type CommitmentMarkReason = z.infer<typeof commitmentMarkReason>;
@@ -541,13 +619,18 @@ export const fundCommitmentRow = z.object({
   distributed: decimalString.nullable(),
   recallable: decimalString.nullable(),
   unfunded: decimalString.nullable(),
+  /** How the calls and distributions are known, and what a statement says of them (docs/08 section 18). */
+  payments: paymentsBasis.default('dated'),
+  stated: statedPayments.nullable().default(null),
   commitmentDate: isoDate,
   /**
    * The position that carries the commitment's mark (docs/03 section 2, decision 0027) with its
    * number, and our value in the fund as that position shows it: its latest Locked mark on or
-   * before the as-of date with the cash that moved since (docs/08 rule 13.2). Without a mark
-   * `markReason` says why, and the value is null, never 0. All six default to null on parse so
-   * answers recorded before the fields existed still read.
+   * before the as-of date with the cash that moved since (docs/08 rule 13.2). A client's separate
+   * account has no position: its value is the one its latest statement gives, brought to the date
+   * the same way, and it counts in no figure of the vehicle. Without a mark `markReason` says why,
+   * and the value is null, never 0. All six default to null on parse so answers recorded before
+   * the fields existed still read.
    */
   positionId: uuid.nullable().default(null),
   investmentNumber: z.string().nullable().default(null),
@@ -1235,7 +1318,8 @@ const weeklyReportV1 = z.object({
   preparedFor: z.string(),
   /** Every position the report names, by number: an issue lists them as its lines. */
   positions: z.array(weeklyPosition),
-  summary: pooledMetrics.extend({ activeInvestments: z.number().int() }),
+  /** Without `coverage`: an issue is read as it was kept, and a footnote says what is left open. */
+  summary: pooledMetrics.omit({ coverage: true }).extend({ activeInvestments: z.number().int() }),
   byVehicle: z.array(
     z.object({
       vehicleId: uuid,
@@ -3063,6 +3147,8 @@ export const valueCreationPosition = z
     /** Why there is no bridge; null when there is one. */
     notCalculable: bridgeReason.nullable(),
     invested: decimalString.nullable(),
+    /** How the payments behind our side are known (docs/08 section 18): a pool is known as its least known. */
+    payments: paymentsBasis.default('dated'),
     nav: decimalString.nullable(),
     /** The mark behind the NAV: a pooled IRR runs over `flows` up to its date and ends in it. */
     reported: reportedValue.nullable(),
@@ -3105,6 +3191,7 @@ export type ValueCreationPosition = z.infer<typeof valueCreationPosition>;
  * cohort (NOT_CALCULABLE_BAND, no bounds) holds the positions with no entry figure.
  */
 export const entryCohort = pooledMetrics
+  .omit({ coverage: true })
   .extend({
     key: z.string(),
     label: z.string(),
