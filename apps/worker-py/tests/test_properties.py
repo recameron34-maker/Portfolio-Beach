@@ -57,6 +57,85 @@ def test_npv_at_irr_is_zero(fs: list[Flow]) -> None:
         assert abs(npv(fs, r.value)) <= Decimal("1e-8")
 
 
+@settings(max_examples=40, deadline=None)
+@given(
+    flows(),
+    st.lists(st.tuples(st.integers(1, 7300), st.integers(0, 5_000_000)), min_size=1, max_size=3),
+)
+def test_days_that_come_to_nothing_move_no_irr(
+    fs: list[Flow], settled: list[tuple[int, int]]
+) -> None:
+    # A zero, or a payment out and back in one day, up to twenty years before the first money.
+    early: list[Flow] = []
+    for days, amount in settled:
+        day = (date(2015, 1, 1) - timedelta(days=days)).isoformat()
+        early += [(day, Decimal(-amount)), (day, Decimal(amount))]
+    alone, beside = xirr(fs), xirr([*early, *fs])
+    assert (beside.value, beside.reason) == (alone.value, alone.reason)
+
+
+def test_a_zero_long_before_a_loss_makes_no_gain_of_it() -> None:
+    held: list[Flow] = [("2020-01-01", Decimal(-100)), ("2021-12-31", Decimal(90))]
+    r = xirr([("2012-01-01", Decimal(0)), *held])
+    assert r.value is not None and abs((1 + r.value) ** 2 - Decimal("0.9")) < Decimal("1e-9")
+
+
+def test_an_irr_that_the_search_looks_at_is_found_and_not_the_next_one() -> None:
+    # At 20.01% these come to nothing to the last bit of a floating point number.
+    r = xirr(
+        [
+            ("2019-01-01", Decimal("-10000000000")),
+            ("2020-01-01", Decimal("3000000000")),
+            ("2020-12-31", Decimal("-2000000000")),
+            ("2021-12-31", Decimal("15363800330.01")),
+        ]
+    )
+    assert r.value is not None and abs(r.value - Decimal("0.2001")) < Decimal("1e-12")
+
+
+def _meeting(apart: int, *rates: str) -> list[Flow]:
+    """Flows so many days apart that come to nothing at each of the rates, and at no other."""
+    zero = Decimal(0)
+    with localcontext(prec=80):
+        # The product of (factor - factor at the rate), multiplied out by the powers of the factor.
+        powers = [Decimal(1_000_000)]
+        for rate in rates:
+            at = (1 + Decimal(rate)) ** (Decimal(-apart) / 365)
+            pairs = zip([zero, *powers], [*powers, zero], strict=True)
+            powers = [lower - at * own for lower, own in pairs]
+    first = date(2020, 1, 1)
+    return [((first + timedelta(days=i * apart)).isoformat(), x) for i, x in enumerate(powers)]
+
+
+def test_irrs_close_together_are_told_apart_and_one_alone_is_given_to_twelve_places() -> None:
+    # The value is so flat here that a float's last bit has its sign, and the tolerance its rate.
+    assert xirr(_meeting(1, "-0.02", "0.0005", "0.02")).reason == "multiple_irr"
+    assert xirr(_meeting(1, "0.1", "0.10015", "0.1012")).reason == "multiple_irr"
+    alone = xirr(_meeting(1, "0.8452", "0.8472", "0.8473"))
+    assert alone.value is not None and abs(alone.value - Decimal("0.8452")) < Decimal("1e-12")
+
+
+def test_an_irr_that_the_search_looks_at_has_no_sign_there_and_the_next_rate_decides() -> None:
+    # On either side of two rates the value has one sign, so neither is seen, wherever they lie.
+    for looked in range(-7999, 20_000, 1000):
+        for beside in (looked - 4, looked + 4):
+            assert xirr(_meeting(365, f"{looked}e-4", f"{beside}e-4")).reason == "no_root"
+
+
+def test_a_day_comes_to_nothing_to_the_last_digit_however_many_its_payments_have() -> None:
+    # Fifty digits before the point: a total rounded on the way would keep some of them as money.
+    much = "7" * 50 + ".77"
+    held: list[Flow] = [("2020-01-02", Decimal(-100)), ("2022-01-02", Decimal(90))]
+    settled: list[Flow] = [("2010-01-04", Decimal(f"-{much}")), ("2010-01-04", Decimal(much))]
+    assert xirr(settled + held).value == xirr(held).value
+
+
+def test_days_that_all_come_to_nothing_have_no_irr() -> None:
+    settled: list[Flow] = [("2020-01-01", Decimal(-100)), ("2020-01-01", Decimal(100))]
+    r = xirr([*settled, ("2022-01-01", Decimal(0))])
+    assert (r.value, r.reason) == (None, "no_root")
+
+
 @given(st.integers(1, 1_000_000), st.integers(0, 1_000_000), st.integers(0, 1_000_000))
 def test_tvpi_is_dpi_plus_rvpi(pi: int, dist: int, nav: int) -> None:
     t = multiples.tvpi(Decimal(dist), Decimal(nav), Decimal(pi))

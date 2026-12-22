@@ -15,7 +15,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov'],
       include: ['packages/*/src/**', 'apps/*/src/**', 'tools/*/src/**', 'infra/src/**'],
-      exclude: ['**/*.test.ts', '**/*.test.tsx', '**/fixtures/**'],
+      exclude: ['**/*.test.ts', '**/*.test.tsx', '**/fixtures/**', '**/test-kit/**'],
     },
   },
 });
