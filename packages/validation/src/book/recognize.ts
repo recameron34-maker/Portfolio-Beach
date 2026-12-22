@@ -7,8 +7,8 @@ import type { Contents } from './contents.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { DATED_KINDS } from './figures.js';
+import { COUNTS_ROWS } from './heading-words.js';
 import {
-  COUNTS_ROWS,
   EITHER_INVESTMENT,
   fieldsOfHeading,
   firstWord,

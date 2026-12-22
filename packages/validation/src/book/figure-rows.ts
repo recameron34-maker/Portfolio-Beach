@@ -18,14 +18,8 @@ import {
   keysOf,
   whyNotOnRecord,
 } from './figures.js';
-import {
-  WORKED_OUT,
-  fieldsOfHeading,
-  headingKey,
-  knownHeading,
-  readHeading,
-  wordsBeside,
-} from './headings.js';
+import { WORKED_OUT } from './heading-words.js';
+import { fieldsOfHeading, headingKey, knownHeading, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import type { FileNames } from './names.js';

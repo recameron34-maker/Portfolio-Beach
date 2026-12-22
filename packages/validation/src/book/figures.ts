@@ -1,14 +1,8 @@
 import type { BookKind } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
 import { isMoney } from './columns.js';
-import {
-  FLAG_REASONS,
-  datesAmong,
-  fieldsOfHeading,
-  headingKey,
-  piecesOf,
-  readHeading,
-} from './headings.js';
+import { FLAG_REASONS } from './heading-words.js';
+import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import { inSentence } from './say.js';

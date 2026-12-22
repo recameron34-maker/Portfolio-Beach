@@ -1,0 +1,466 @@
+import type { BookKind, BookParty } from '@pb/contracts';
+
+/*
+ * The words people put over a column, by kind and field, and what they call a sheet (decision
+ * 0041, D7). A heading is looked up here once it is taken apart (`headings.ts`), and nowhere else.
+ * A word may stand under two fields of one kind: "Fund" over a list of holdings is our own
+ * vehicle, unless another column already is.
+ */
+
+/* ---- The words, by kind and field ---- */
+
+/** The words that name a field for certain, and the ones that only do when nothing better is there. */
+export type Words = readonly [certain: string, loose?: string];
+
+const COMPANY =
+  'company|company name|portfolio company|portfolio company name|portfolio investment|investment|investment name|investment company|holding|holding name|issuer|issuer name|target|target company|asset|asset name|underlying company|underlying investment|investee|investee company|borrower|borrower name|obligor|position|position name|security|security name|name of company|gesellschaft|unternehmen|beteiligung|societe|participation|entreprise|sociedad|empresa';
+const VEHICLE =
+  'vehicle|vehicle name|investment vehicle|holding vehicle|our fund|our vehicle|investing entity|investing fund|investing vehicle|investment entity|holding entity|legal entity|entity|entity name|fund entity|held by|held through|held via|holding fund|owning entity|owner|spv|investor entity|co invest vehicle|coinvest fund|coinvest vehicle';
+/** What a team also calls its own vehicle, where nothing beside it is one of these. */
+const OUR_VEHICLE =
+  'fund|fund name|portfolio|portfolio name|account|account name|investor|investor name';
+const SPONSOR =
+  'sponsor|sponsor name|gp|gp name|manager|manager name|fund manager|lead sponsor|lead gp|gp sponsor|sponsor gp|investment manager|pe sponsor|private equity sponsor|private equity firm|asset manager|fund sponsor|deal sponsor|gp manager|managing gp|lead manager|lead investor|equity sponsor|financial sponsor';
+const SPONSOR_FUND =
+  'sponsor fund|sponsor fund name|manager fund|gp fund|gp fund name|underlying fund|underlying fund name|portfolio fund|target fund|investee fund|main fund|flagship fund|lead fund|source fund|partnership|partnership name|fund investment';
+const CLIENT =
+  'client|client name|investor|investor name|lp|lp name|end client|beneficial owner|client account|account holder|underlying investor|mandate';
+const NUMBER =
+  'investment number|investment id|investment code|investment ref|investment reference|holding id|holding number|holding code|position id|position number|position code|deal id|deal number|deal code|asset id|asset code|security id|company id|company code|internal id|internal code|portfolio id';
+const CURRENCY =
+  'currency|currency code|curr|cur|iso currency|local currency|base currency|reporting currency|fund currency|investment currency|deal currency|transaction currency|functional currency|denomination|waehrung|wahrung|devise|moneda|valuta|divisa';
+const NOTE =
+  'note|comment|remark|commentary|review note|additional comment|observation|memo|other information|anmerkung|bemerkung|commentaire|nota';
+const AS_OF =
+  'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|stichtag|date de valorisation';
+const SECTOR =
+  'sector|sector name|industry|industry sector|industry group|gics sector|gics industry|vertical|primary sector|industry vertical|sektor|branche|secteur|sector economico';
+const GEOGRAPHY =
+  'geography|region|country|location|geographic region|geographic focus|headquarters country|headquarters region|headquarters location|headquarters|country region|country headquarters|country of operation|geografie|geographie|land|pays|region geographique';
+const COMMITTED =
+  'commitment|commitment amount|committed|committed capital|capital commitment|capital committed|original commitment|commitment size|our commitment|amount committed|subscription|subscription amount|subscribed|subscribed capital|total capital commitment|zusage|kapitalzusage|engagement';
+const PAID_IN =
+  'paid in|paid in capital|capital paid in|contribution|contributed|contributed capital|capital contributed|capital contribution|called|called capital|capital called|drawn|drawn capital|capital drawn|drawdown|funded|funded amount|funded commitment|capital funded|funded capital|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment|cash invested|pic|eingezahltes kapital|capital appele|capital investi';
+const DISTRIBUTED =
+  'distribution|distributed|distributed capital|capital distributed|distribution received|proceeds|proceeds received|realized|realized value|realized proceeds|realization|cash distribution|cash received|capital returned|returned capital|gross proceeds|net proceeds|exit proceeds|ausschuettung|ausschuttung|distribution recue';
+const UNFUNDED =
+  'unfunded|unfunded commitment|unfunded capital|unfunded balance|remaining commitment|remaining capital commitment|commitment remaining|uncalled|uncalled capital|uncalled commitment|undrawn|undrawn capital|undrawn commitment|open commitment|outstanding commitment|available commitment|remaining unfunded|remaining unfunded commitment|remaining to fund|unpaid commitment|offene zusage|engagement non appele';
+const VALUE =
+  'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|estimated value|estimated nav|adjusted nav|valuation|mark|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable';
+const MULTIPLE =
+  'multiple|stated multiple|moic|net moic|gross moic|tvpi|net tvpi|gross tvpi|mom|net mom|gross mom|multiple of invested capital|multiple on invested capital|multiple of cost|multiple of money|money multiple|net multiple|gross multiple|investment multiple|equity multiple|total value multiple|total value to paid in|reported multiple|reported moic|reported tvpi|gp moic|tvm';
+const IRR =
+  'irr|stated irr|net irr|gross irr|internal rate of return|net internal rate of return|gross internal rate of return|reported irr|investment irr|gp irr|lp irr|net lp irr|irr since inception|net irr since inception|gross irr since inception';
+const DEAL_TYPE =
+  'deal type|investment type|transaction type|type of investment|type of deal|deal structure|transaction structure|investment structure';
+const ENTRY_DATE =
+  'investment date|entry date|date of investment|date invested|date of entry|initial investment date|original investment date|acquisition date|date acquired|date of acquisition|purchase date|closing date|deal closing|deal closing date|date closed|initial closing|initial closing date|inception date|funding date|initial funding date|first funding|first funding date|deal date|transaction date|start date|investitionsdatum|einstieg|einstiegsdatum|erwerbsdatum|date d investissement|date d acquisition';
+const VINTAGE = 'vintage|vintage year|fund vintage|year of vintage|vy|fund year|jahrgang|millesime';
+
+/** The parties a record is of or with, each known by its name. */
+export type NamedParty = Exclude<BookParty, 'investment' | 'commitment'>;
+/** Headings over the IDs that stand for the names of others, by whose they are. */
+export const ID_OF: Readonly<Record<NamedParty, string>> = {
+  vehicle:
+    'vehicle id|vehicle code|vehicle number|vehicle ref|vehicle identifier|entity id|entity code',
+  sponsor: 'sponsor id|sponsor code|gp id|gp code|manager id|manager code|gp number|sponsor number',
+  fund: 'sponsor fund id|sponsor fund code|fund id|fund code|fund number|underlying fund id|partnership id',
+  company: 'portfolio company id|portfolio company code|company id|company code',
+  client: 'client id|client code|client number|investor id|investor code|lp id|lp code',
+};
+
+/** Fields that go by the same words wherever they stand. */
+export const SHARED: Readonly<Record<string, Words>> = {
+  investmentNumber: [NUMBER, 'id|ref|reference|code|number|identifier|unique id'],
+  company: [COMPANY, 'name'],
+  vehicle: [VEHICLE, OUR_VEHICLE],
+  sponsor: [SPONSOR, 'firm|firm name|partner'],
+  fund: [SPONSOR_FUND, 'fund|fund name'],
+  client: [CLIENT, 'account|plan|plan name'],
+  currency: [CURRENCY],
+  note: [NOTE, 'description|detail|status note|purpose|reason|use of proceed'],
+  asOf: [AS_OF, 'date|quarter|period|snapshot date'],
+  sector: [SECTOR],
+  geography: [GEOGRAPHY, 'market|city|office'],
+  committed: [COMMITTED],
+  paidIn: [PAID_IN],
+  distributions: [DISTRIBUTED],
+  unfunded: [UNFUNDED, 'dry powder|remaining|remaining balance|open|available'],
+  value: [VALUE],
+  statedMultiple: [MULTIPLE],
+  statedIrr: [IRR],
+  dealType: [
+    DEAL_TYPE,
+    'type|structure|strategy|investment strategy|category|asset class|instrument',
+  ],
+  vintage: [VINTAGE, 'year'],
+  recallable: [
+    'recallable|recallable distribution|recallable capital|recallable amount|recallable return of capital|recallable proceeds|distribution recallable|of which recallable',
+  ],
+};
+
+/** What a kind says differently, or only it says. */
+export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
+  holding: {
+    value: [VALUE, 'balance'],
+    cost: [
+      'cost|cost basis|investment cost|cost of investment|book cost|remaining cost|remaining cost basis|current cost|current cost basis|unrealized cost|unrealized cost basis|invested cost|net cost|net invested|net invested capital|remaining invested capital|amortized cost|adjusted cost|adjusted cost basis|outstanding cost|carrying cost|at cost|cost value|total cost|total cost basis|original cost|original cost basis|acquisition cost|historical cost|gross cost|anschaffungskosten|kosten|cout|prix de revient|coste',
+    ],
+    // The whole cost since the start, when another column holds what remains of it.
+    paidIn: [
+      PAID_IN,
+      'total cost|original cost|original cost basis|acquisition cost|historical cost|gross cost|investment|equity',
+    ],
+    ownership: [
+      'ownership|percent ownership|ownership stake|ownership interest|stake|equity stake|percent owned|percent held|equity ownership|percent equity|percent interest|percent of company|share of equity|fully diluted ownership|percent fully diluted|fd ownership|diluted ownership|economic ownership|economic interest|equity interest|shareholding|own|percent stake',
+      'interest',
+    ],
+    entryDate: [ENTRY_DATE, 'closing|entry|date|invested|acquired'],
+    exitDate: [
+      'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|ausstieg|ausstiegsdatum|date de sortie',
+    ],
+  },
+  commitment: {
+    fund: [
+      `${SPONSOR_FUND}|fund|fund name|commitment name|name of fund|limited partnership|primary fund|fonds|nom du fonds`,
+      'investment|investment name|name|holding|asset|asset name',
+    ],
+    vehicle: [VEHICLE, `${OUR_VEHICLE}|program|programme`],
+    value: [VALUE, 'balance'],
+    committed: [COMMITTED, 'amount|size'],
+    commitmentDate: [
+      'commitment date|date of commitment|date committed|subscription date|date of subscription|signing date|date signed|admission date|closing date|initial closing|initial closing date|first closing|first closing date|date closed|closing',
+      'date|inception|inception date|effective date|start date|investment date',
+    ],
+    strategy: [
+      'strategy|fund strategy|investment strategy|sub strategy|substrategy|fund type|fund style|style|primary strategy|strategy type|strategie',
+      'asset class|sub asset class|type|category|investment type|sector|segment',
+    ],
+  },
+  cash_flow: {
+    date: [
+      'date|flow date|cash flow date|date of cash flow|transaction date|effective date|value date|settlement date|payment date|date paid|paid date|funding date|posting date|trade date|activity date|wire date|cf date|process date|datum|buchungsdatum|fecha',
+      'due date|call date|distribution date|notice date|period|quarter end|month end|as of date',
+    ],
+    company: [COMPANY, 'name'],
+    fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name|holding|asset'],
+    vehicle: [VEHICLE, OUR_VEHICLE],
+    flowType: [
+      'type|flow type|cash flow type|transaction type|transaction|activity|activity type|category|transaction category|cash flow category|flow category|movement type|type of transaction|type of cash flow|transaction description|event|event type|cf type|nature|entry type|transaction code|art|type de flux',
+      'description|detail|sub type|movement|item|comment|note|memo',
+    ],
+    amount: [
+      'amount|cash flow|net cash flow|cash flow amount|net amount|transaction amount|flow|flow amount|net flow|cash amount|cf|total cash flow|net cash|betrag|montant|importe',
+      'value|total|gross amount|net',
+    ],
+    contribution: [
+      'contribution|capital contribution|capital call|call|called|capital called|drawdown|drawn|paid in|paid in capital|cash out|outflow|cash outflow|funding|funded|amount called|amount invested|invested|einzahlung|appel de fonds',
+      'investment|investment amount|purchase|paid|cost',
+    ],
+    distribution: [
+      'distribution|capital distribution|distributed|proceeds|distribution received|cash in|inflow|cash inflow|cash distribution|realization|realized proceeds|auszahlung|ausschuettung|ausschuttung',
+      'received|return of capital|dividend|dividend income|interest|interest income|income|gain|realized gain|capital gain|sale proceeds',
+    ],
+    fee: ['fee|management fee|fee paid|fee and expense|management fee and expense'],
+    expense: [
+      'expense|partnership expense|fund expense|organizational expense|other expense|expense paid|cost and expense',
+    ],
+  },
+  quarter: {
+    periodEnd: [
+      `${AS_OF}|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial date|financials as of|quartal|trimestre`,
+      'date|month|month end|year end|fiscal year',
+    ],
+    revenueLtm: [
+      'ltm revenue|ltm net revenue|ltm sales|ltm net sales|ltm total revenue|ltm turnover',
+      'revenue|net revenue|total revenue|sales|net sales|turnover|umsatz|chiffre d affaires|ventes|ingresos',
+    ],
+    ebitdaLtm: [
+      'ltm ebitda|ltm adjusted ebitda|ltm pro forma ebitda|ltm pf ebitda|ltm pf adjusted ebitda|ltm pro forma adjusted ebitda|ltm run rate ebitda',
+      'ebitda|adjusted ebitda|pro forma ebitda|pf ebitda|pf adjusted ebitda|pro forma adjusted ebitda',
+    ],
+    ev: [
+      'enterprise value|ev|tev|total enterprise value|firm value|implied ev|implied enterprise value|unternehmenswert|valeur d entreprise',
+    ],
+    netDebt: [
+      'net debt|total net debt|net financial debt|net indebtedness|nettoverschuldung|nettofinanzverbindlichkeiten|dette nette|deuda neta',
+    ],
+    cash: [
+      'cash|cash balance|cash and cash equivalent|cash and equivalent|cash on hand|end cash|cash position|liquide mittel|tresorerie',
+    ],
+    totalEquity: [
+      'total equity value|total equity|equity value|implied equity value|equity value 100 percent|100 percent equity value',
+      'equity|equity fair value',
+    ],
+    commentary: [
+      `${NOTE}|highlight|update|quarterly update|management commentary|key development|business update|quarterly commentary|performance commentary|performance update|gp commentary|gp comment|gp update|sponsor commentary|sponsor comment|sponsor update|manager commentary|manager comment|company commentary|company update`,
+      'summary|discussion|description|detail',
+    ],
+  },
+  mark: {
+    fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
+    vehicle: [VEHICLE, OUR_VEHICLE],
+    method: [
+      'method|valuation method|methodology|valuation methodology|valuation approach|valuation technique|valuation basis|basis of valuation|mark source|source of value|value source|source of mark|mark type|approach',
+      'basis|source|type',
+    ],
+  },
+  statement: {
+    fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
+    company: [COMPANY],
+    vehicle: [VEHICLE, OUR_VEHICLE],
+    asOf: [
+      `${AS_OF}|end date|period ended|period ending|quarter ended`,
+      'date|to|through|quarter|period',
+    ],
+    periodStart: [
+      'period start|period start date|start of period|period begin|start date|begin date|period from',
+      'from|start|begin',
+    ],
+    opening: [
+      'opening balance|opening nav|opening value|opening capital|opening capital balance|begin balance|begin nav|begin value|begin capital|begin capital balance|begin capital account|begin capital account balance|balance begin period|nav begin period|prior balance|prior nav|prior quarter nav|prior quarter balance|prior period balance|start nav|starting balance|starting nav',
+      'opening|begin|start',
+    ],
+    contributionsInPeriod: [
+      'contribution|capital contribution|contribution in the period|period contribution|capital call|capital called|capital called in the period|call|quarterly contribution|contribution this period',
+      'called|drawdown',
+    ],
+    distributionsInPeriod: [
+      'distribution|capital distribution|distribution in the period|period distribution|quarterly distribution|distribution this period|proceeds',
+      'distributed',
+    ],
+    feesInPeriod: [
+      'fee and expense|management fee|management fee and expense|fee|expense|partnership expense|fee in the period|total fee and expense|net fee and expense|fee expense|management fee in the period|fee and expense in the period',
+    ],
+    gainInPeriod: [
+      'net gain|net gain loss|gain loss|net income|net income loss|income loss|net appreciation|appreciation|change in value|unrealized gain loss|net realized and unrealized gain|net realized and unrealized gain loss|realized and unrealized gain loss|net increase|net investment gain|net investment gain loss|investment gain loss|net profit loss|profit loss|valuation change|net appreciation depreciation|change in unrealized|net change in unrealized|change in fair value|net operating result|total gain loss',
+      'gain|profit|income',
+    ],
+    value: [
+      `${VALUE}|balance end period|nav end period|balance|end partner capital|end balance period`,
+    ],
+    paidIn: [
+      'paid in|paid in capital|contribution to date|capital contribution to date|total contribution|cumulative contribution|cumulative capital contribution|contributed capital|capital called to date|cumulative capital called|called to date|total capital called|total paid in|total paid in capital|contributed to date|invested to date',
+    ],
+    distributions: [
+      'distribution to date|total distribution|cumulative distribution|cumulative capital distribution|distributed to date|total distributed|capital distribution to date',
+    ],
+    recallable: [
+      'recallable|recallable distribution|recallable distribution to date|cumulative recallable distribution|recallable capital|recallable amount|total recallable',
+    ],
+  },
+  notice: {
+    noticeType: [
+      'type|notice type|type of notice|call type|call distribution|call or distribution|transaction type|notice category|event type|event|activity',
+      'notice|description|category',
+    ],
+    fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
+    vehicle: [VEHICLE, OUR_VEHICLE],
+    issueDate: [
+      'notice date|issue date|date issued|issued|date of notice|notice issued|notice received|letter date|announcement date|date received|date of letter',
+      'date|received|sent|call date',
+    ],
+    dueDate: [
+      'due date|date due|due|payment date|payment due|payment due date|funding date|funding due date|funding due|pay date|payable date|date payable|value date|settlement date|wire date',
+      'effective date',
+    ],
+    amount: [
+      'amount|call amount|amount called|notice amount|amount due|total due|our share|our amount|our portion|net amount|net amount due|total amount|payment amount|amount payable|amount requested|capital call|capital call amount|distribution amount|total call|pro rata amount',
+      'call|distribution|net|total|contribution',
+    ],
+  },
+  vehicle: {
+    vehicle: [
+      `name|${VEHICLE}|fund|fund name|legal name|account name|name of fund|name of vehicle`,
+      'account|portfolio|programme|program',
+    ],
+    vehicleType: [
+      'type|vehicle type|fund type|entity type|account type|type of vehicle|structure',
+      'strategy|category|kind',
+    ],
+    finalCloseDate: [
+      'final closing|final closing date|date of final closing|final closed',
+      'closing date|closing|date closed',
+    ],
+  },
+  sponsor: {
+    sponsor: [
+      `name|${SPONSOR}|firm|firm name|sponsor firm`,
+      'company|company name|organization|organization name|partner',
+    ],
+    tier: [
+      'tier|sponsor tier|relationship tier|coverage tier|relationship|relationship status',
+      'status|rating|priority|ranking|category',
+    ],
+    geography: [`${GEOGRAPHY}|headquarters geography`, 'office|city|market'],
+    description: [
+      'description|about|overview|background|profile|business description|investment focus',
+      `focus|summary|strategy|${NOTE}`,
+    ],
+  },
+  fund: {
+    fund: [
+      `name|${SPONSOR_FUND}|fund|fund name|legal name|fund legal name|name of fund`,
+      'product|vehicle|vehicle name',
+    ],
+    strategy: [
+      'strategy|fund strategy|investment strategy|sub strategy|substrategy|fund type|fund style|style|primary strategy',
+      'asset class|type|category|segment',
+    ],
+    sizeTarget: [
+      'target size|target|fund target|target fund size|target amount|target raise|fund size target|size target',
+    ],
+    sizeHardCap: ['hard cap|fund hard cap|hard cap size|hard cap amount|maximum size', 'cap'],
+    sizeFinal: [
+      'final size|fund size|size|final fund size|size final|fund size final|final closing size|final closing amount|raised|amount raised|capital raised|total commitment|fund commitment|total fund size',
+      'final closing|commitment',
+    ],
+  },
+  company: {
+    company: [`name|${COMPANY}|legal name`, 'target name'],
+    description: [
+      'description|business description|company description|about|overview|business|profile|what it does',
+      `summary|activity|${NOTE}`,
+    ],
+    alsoKnownAs: [
+      'aka|alias|former name|formerly|formerly known as|fka|other name|trade name|trading name|dba|short name|alternative name|alternate name|known as|name in files|previous name',
+    ],
+  },
+  client: { client: [`name|${CLIENT}|account name`, 'account|plan|plan name'] },
+  client_commitment: {
+    vehicle: [`${VEHICLE}|fund|fund name`, 'product|portfolio|account'],
+    committed: [COMMITTED, 'amount'],
+    commitmentDate: [
+      'commitment date|date of commitment|closing date|date closed|subscription date|admission date|date signed|signing date|date committed',
+      'date|effective date',
+    ],
+    closingNumber: ['closing|closing number|closing round|which closing', 'tranche|round'],
+    ownership: [
+      'share of the vehicle|share|ownership|percent ownership|ownership percent|percent of fund|percent of vehicle|pro rata|pro rata share|percent interest|lp percent|percent of commitment|percent of total commitment|percent commitment|fund ownership|lp share|percent share',
+      'percent|interest|allocation|percent allocation',
+    ],
+  },
+  contact: {
+    fullName: [
+      'name|full name|contact|contact name|contact person|person|person name|individual|name of contact',
+    ],
+    sponsor: [
+      `${SPONSOR}|firm|firm name|organization|organization name|company|company name|employer|institution|affiliation`,
+      'account|account name|business|partner',
+    ],
+    email: ['email|email address|work email|business email|primary email|email 1', 'mail|address'],
+    title: [
+      'title|job title|role|position|job|designation|job function|position title',
+      'function|seniority',
+    ],
+  },
+  deal: {
+    name: [
+      'deal name|deal|opportunity|opportunity name|project|project name|code name|project code name|transaction|transaction name|name of deal|investment opportunity',
+      'name|investment|investment name|prospect',
+    ],
+    company: [
+      'company|company name|target|target company|target name|portfolio company|underlying company|issuer|asset',
+      'business',
+    ],
+    fund: [SPONSOR_FUND, 'fund|fund name'],
+    receivedDate: [
+      'date received|received|received date|date added|date sourced|sourced date|sourcing date|intro date|date introduced|inbound date|date of receipt|intake date|date in|date logged|log date|first contact|first contact date|first seen|created date|date created|date of introduction',
+      'date|created|added|entry date',
+    ],
+    targetCommitment: [
+      'target commitment|proposed commitment|expected commitment|potential commitment|anticipated commitment|indicative commitment|equity check|equity cheque|check size|cheque size|target check|target check size|ticket|ticket size|target investment|proposed investment|coinvest amount|coinvest size|coinvest available|target allocation|commitment|commitment amount|our commitment|proposed amount|target amount|our target|our size|our share|our ticket|our investment|our allocation|our amount|our check|target hold|hold size|target size',
+      'amount|size|investment amount|allocation|equity|equity amount',
+    ],
+    source: [
+      'source|deal source|source of deal|lead source|sourced by|sourced from|introduced by|referral|referred by|intermediary|origination|originator|channel|adviser|advisor|placement agent|broker',
+    ],
+  },
+  fund_holding: {
+    fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
+    company: [`${COMPANY}|underlying holding|look through company`, 'name'],
+  },
+};
+
+/* ---- What is known and left out ---- */
+
+export const WORKED_OUT = 'it is worked out from other figures';
+export const COUNTS_ROWS = 'it only counts the rows';
+const CALCULATED =
+  'dpi|rvpi|total value|gain|gain loss|unrealized gain|unrealized gain loss|realized gain|realized gain loss|total gain|total gain loss|net gain|net gain loss|profit|percent of portfolio|percent of nav|percent of total|percent of total nav|percent of fund|percent of net assets|percent of cost|percent of total cost|percent of fair value|percent called|percent of commitment|percent of commitment called|percent funded|percent drawn|percent invested|percent contributed|percent unfunded|portfolio weight|weight|weighting|percent weight|holding period|hold period|years held|holding period years|age|realized multiple|unrealized multiple|value creation|appreciation|unrealized appreciation|unrealized appreciation depreciation|ebitda margin|margin|ev ebitda|ev ltm ebitda|net debt ebitda|net debt ltm ebitda|debt ebitda|total debt ebitda|leverage|net leverage|total leverage|leverage ratio|leverage multiple|valuation multiple|revenue growth|ebitda growth|growth|ev revenue|ev sales|interest coverage|loan to value|ltv|pme|percent gain|percent change|total return|cash yield|yield|running balance|running total|cumulative cash flow|cumulative net cash flow|net position|distributed to paid in|residual value to paid in|fv cost|fair value cost|total';
+export const LEFT_OUT_EVERYWHERE: readonly (readonly [string, string])[] = [
+  [CALCULATED, WORKED_OUT],
+  [
+    'row|row number|line|line number|item number|serial number|sequence|rank|sr number|s number',
+    COUNTS_ROWS,
+  ],
+  [
+    'canonical name|normalized name|search name|sort name|lookup name',
+    'it is the name again, in the form a computer compares names by',
+  ],
+];
+export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
+  deal: [
+    [
+      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
+      'a deal\u2019s stage is set in the pipeline, step by step',
+    ],
+    [
+      'deal size|transaction size|enterprise value|ev|total equity|ebitda|revenue',
+      'it is the size of the whole deal, not our part of it',
+    ],
+  ],
+  contact: [
+    [
+      'phone|phone number|telephone|telephone number|tel|tel number|mobile|mobile phone|mobile number|cell|cell phone|cell number|office phone|work phone|direct|direct line|direct dial|switchboard|fax|street|street address|city|state|zip|zip code|postal code|country|linkedin|linkedin url|website',
+      'the record keeps no phone numbers or addresses',
+    ],
+  ],
+};
+
+/** Why a column of a known figure is still not the figure on record. */
+export type HeadingFlag = 'earlier' | 'change' | 'entry' | 'forecast' | 'part year' | 'local';
+/** The same as a reason, to follow a colon. */
+export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local'>, string>> = {
+  earlier: 'it is of an earlier date',
+  change: 'it is a change, worked out from other figures',
+  entry: 'it is what it was at entry',
+  forecast: 'it is a forecast, not a figure on record',
+  'part year': 'it covers part of a year, and the record keeps the last twelve months',
+};
+
+/** Words that only fill a heading out. A statement's "total" and "to date" say something, so they stay there. */
+export const IGNORABLE = new Set(
+  'total amount name cumulative todate current latest inperiod reported figure curr'.split(' '),
+);
+export const IGNORABLE_ON_STATEMENTS = new Set('amount name reported figure curr'.split(' '));
+
+/* ---- What a sheet is called ---- */
+
+export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
+  holding:
+    'holding|schedule of investments|investment schedule|soi|portfolio|position|investment|co investment|portfolio holding|investment summary|active investment|direct investment|current investment|investment detail|portfolio detail|track record|portfolio summary|portfolio schedule|beteiligungen|bestand',
+  commitment:
+    'fund commitment|commitment|fund investment|primary|primary fund|primary investment|fund portfolio|commitment tracker|commitment schedule|partnership investment|fund schedule|fund position',
+  cash_flow:
+    'cash flow|cashflow|flow|transaction|ledger|cash ledger|cash flow ledger|capital activity|activity|contribution and distribution|transaction history|cf|transaction ledger|historical cash flow',
+  quarter:
+    'company quarter|financials|quarterly financials|company financials|portfolio company financials|operating metrics|operating data|kpi|company performance|quarterly performance|financial performance|company figures|quarterly figures|quarterly data|financial data',
+  mark: 'value|valuation|mark|nav|nav history|valuation history|fair value|quarterly value|quarterly valuation|nav by quarter|fair value history',
+  statement:
+    'capital account statement|capital account|pcap|capital statement|roll forward|rollforward|nav roll forward|nav rollforward|partner capital|partners capital account|capital account roll forward',
+  notice:
+    'capital notice|notice|capital call|capital call and distribution|call notice|distribution notice|call and distribution|upcoming call|capital call notice',
+  vehicle: 'vehicle|our fund|our vehicle|entity|our entity|investment vehicle|account',
+  sponsor: 'sponsor|manager|gp|gp list|manager list|sponsor list|general partner',
+  fund: 'sponsor fund|fund|fund list|manager fund|gp fund|fund universe',
+  company: 'company|portfolio company|company list|portfolio company list|company detail',
+  client: 'client|investor|lp|client list|investor list|limited partner',
+  client_commitment:
+    'client commitment|lp commitment|investor commitment|subscription|closing|commitment by client|commitment by investor|investor register',
+  contact:
+    'contact|contact list|people|gp contact|sponsor contact|manager contact|address book|directory',
+  deal: 'deal|pipeline|deal pipeline|deal log|deal flow|dealflow|opportunity|active deal|screening|deal list|deal tracker|pipeline tracker',
+  fund_holding:
+    'fund holding|look through|underlying holding|underlying company|fund portfolio company|fund company|underlying investment',
+};

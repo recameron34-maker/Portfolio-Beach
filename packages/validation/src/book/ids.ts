@@ -2,7 +2,7 @@ import type { BookKind, BookParty } from '@pb/contracts';
 import { columnWords, placeOf } from './columns.js';
 import { contentsOf, isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { headingKey, idsUnder } from './headings.js';
-import type { NamedParty } from './headings.js';
+import type { NamedParty } from './heading-words.js';
 import { bookField, bookFieldsOf } from './kinds.js';
 import type { FileNames, IdOf } from './names.js';
 import type { ColumnUse, Recognition } from './recognize.js';
