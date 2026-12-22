@@ -130,6 +130,16 @@ describe("the full portal's files", () => {
     expect(files).toEqual([]);
   });
 
+  it('say that the store does not answer when that is so, not that a sign-in would help', async () => {
+    const { ask, files } = around({ status: 503 });
+    for (const name of ['', 'assets/index-B1x_9zQk.js']) {
+      const answer = await ask('GET', `/app/${name}`);
+      expect(answer?.status).toBe(503);
+      expect(await answer?.text()).toMatch(/does not answer just now/);
+    }
+    expect(files).toEqual([]);
+  });
+
   it('answer 404 for one that is not there and never look outside the folder', async () => {
     const { ask, files } = around();
     expect((await ask('GET', '/app/assets/missing.js'))?.status).toBe(404);

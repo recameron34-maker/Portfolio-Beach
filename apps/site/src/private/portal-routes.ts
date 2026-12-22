@@ -106,18 +106,35 @@ async function askStore(input: PortalRequest, path: string): Promise<Response> {
   return input.store.fetch(STORE + path, init);
 }
 
+/** What the store says of the person's sign-in: 200, 401, or 503 when it does not answer. */
+async function signedIn(input: PortalRequest): Promise<number> {
+  try {
+    const state = await askStore({ ...input, request: new Request(STORE) }, '/state');
+    await state.body?.cancel();
+    return state.status;
+  } catch {
+    return 503;
+  }
+}
+
 /** The app's files, for a person signed in. */
 async function appFile(input: PortalRequest, name: string): Promise<Response> {
   const page = name === '';
   if (!page && !PLAIN_NAME.test(name)) return input.reply('Not found.', 404, 'text/plain');
-  const state = await askStore({ ...input, request: new Request(STORE) }, '/state');
-  await state.body?.cancel();
-  if (state.status === 401 && page) return input.signIn();
-  if (state.status !== 200)
+  const status = await signedIn(input);
+  if (status === 401)
+    return page
+      ? input.signIn()
+      : input.reply(
+          JSON.stringify({ error: 'Sign in to open the portal.' }),
+          401,
+          'application/json',
+        );
+  if (status !== 200)
     return input.reply(
-      JSON.stringify({ error: 'Sign in to open the portal.' }),
-      state.status === 401 ? 401 : 503,
-      'application/json',
+      'The private area does not answer just now. Try again in a minute.',
+      503,
+      'text/plain',
     );
   const address = new URL(`/${PRIVATE_FOLDER}/${name}`, input.request.url);
   const file = await input.files.fetch(new Request(address));

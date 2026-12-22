@@ -150,7 +150,9 @@ export async function serveTeam(
     });
     if (full) return full;
     if (post && route === '/logout') {
-      await call('logout');
+      // The browser forgets the sign-in even when the store does not answer: on a shared computer
+      // that is what counts. The store forgets it by itself within hours.
+      await call('logout').catch(() => undefined);
       return go('/app/');
     }
     if (post && (door >= 0 || route === '/verify' || route === '/shortcut')) {

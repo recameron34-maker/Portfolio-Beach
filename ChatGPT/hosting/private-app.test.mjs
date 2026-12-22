@@ -66,12 +66,19 @@ function office() {
   });
   const owner = randomBytes(32).toString('base64url');
   const outside = [];
+  /** Whether the store answers at all. */
+  const line = { down: false };
   const env = {
     PE_ADMIN_DIGEST: digest(owner),
     PE_TEAM: {
       getByName(name) {
         assert.equal(name, 'pe-office-v1');
-        return { fetch: (url, init) => store.fetch(new Request(url, init)) };
+        return {
+          async fetch(url, init) {
+            if (line.down) throw new Error('The store is being moved.');
+            return store.fetch(new Request(url, init));
+          },
+        };
       },
     },
     ASSETS: {
@@ -136,7 +143,7 @@ function office() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),
     });
-  return { ask, form, post, signIn, owner, outside, close: () => sqlite.close() };
+  return { ask, form, post, signIn, owner, outside, line, close: () => sqlite.close() };
 }
 const book = (words) => gzipSync(words);
 const save = (at, cookie, base, words) =>
@@ -183,6 +190,21 @@ test('the full portal opens after sign-in, and its files and data stay behind it
   assert.equal(out.headers.get('location'), '/secret/team/app/');
   assert.equal((await at.ask('GET', '/secret/team/app/', { cookie })).status, 401);
   assert.equal((await at.ask('GET', '/secret/team/book', { cookie })).status, 401);
+});
+
+test('while the store does not answer, signing out still clears the browser', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const { cookie } = await at.signIn(at.owner);
+  at.line.down = true;
+  // On a shared computer the next person would open the portal as this one.
+  const out = await at.form('/secret/team/logout', {}, cookie);
+  assert.equal(out.status, 303);
+  assert.match(out.headers.get('set-cookie'), /^__Secure-pb_pe_office=; .*; Max-Age=0$/);
+  // Nobody is told to sign in when that would not help.
+  const page = await at.ask('GET', '/secret/team/app/', { cookie });
+  assert.equal(page.status, 503);
+  assert.match(await page.text(), /does not answer just now/);
 });
 
 test('the site outside the private area has no page at the app folder, however it is asked for', async (t) => {
