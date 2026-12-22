@@ -2,7 +2,7 @@ import type { Transaction } from '@electric-sql/pglite';
 import { z } from 'zod';
 import { createDb, loadMigrations, migrate } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
-import { clientOf, endingOnFailure, letGo, whileRunning } from './database.js';
+import { asSaid, clientOf, endingOnFailure, letGo, whileRunning } from './database.js';
 import type { BookRefusalReason } from './protocol.js';
 
 /*
@@ -82,6 +82,9 @@ async function tablesOf(tx: Transaction): Promise<OwnTable[]> {
   return rows;
 }
 
+/** Text as it is: nothing at its start is taken for a mark of the file, and nothing is replaced. */
+const reader = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
+
 const linesIn = (copy: string): number => {
   let lines = 0;
   for (let at = copy.indexOf('\n'); at >= 0; at = copy.indexOf('\n', at + 1)) lines += 1;
@@ -99,9 +102,14 @@ export function readBook(db: DbHandle): Promise<BookEnvelope> {
     await tx.exec(PLAIN_TEXT);
     const tables: BookTable[] = [];
     for (const table of await tablesOf(tx)) {
-      const { blob } = await tx.query(`copy ${nameOf(table)} (${columnsOf(table)}) to '/dev/blob'`);
-      const copy = blob === undefined ? '' : await blob.text();
-      tables.push({ ...table, rows: linesIn(copy), copy });
+      const { blob, affectedRows } = await tx.query(
+        `copy ${nameOf(table)} (${columnsOf(table)}) to '/dev/blob'`,
+      );
+      const copy = blob === undefined ? '' : reader.decode(await blob.arrayBuffer());
+      const rows = linesIn(copy);
+      if (rows !== affectedRows)
+        throw new Error('The book was not saved: a part of it is not in the file. Try again.');
+      tables.push({ ...table, rows, copy });
     }
     const sequences = await tx.query<BookEnvelope['sequences'][number]>(
       `select schemaname as schema, sequencename as name, last_value::text as value
@@ -194,11 +202,16 @@ async function loadRows(db: DbHandle, book: BookEnvelope): Promise<void> {
       JSON.stringify(tables.map((t) => [nameOf(t), t.columns.toSorted()]).toSorted());
     if (shape(own) !== shape(book.tables)) throw damaged();
     await tx.exec(`truncate ${own.map(nameOf).join(', ')}`);
-    for (const table of book.tables)
-      if (table.rows > 0)
-        await tx.query(`copy ${nameOf(table)} (${columnsOf(table)}) from '/dev/blob'`, [], {
-          blob: new Blob([table.copy]),
-        });
+    for (const table of book.tables) {
+      if (table.rows === 0) continue;
+      const { affectedRows } = await tx.query(
+        `copy ${nameOf(table)} (${columnsOf(table)}) from '/dev/blob'`,
+        [],
+        { blob: new Blob([table.copy]) },
+      );
+      // A copy ends at a line that is only \\. and says nothing of the rows after it.
+      if (affectedRows !== table.rows) throw damaged();
+    }
     for (const { schema, name, value } of book.sequences)
       await tx.query(`select setval(format('%I.%I', $1::text, $2::text)::regclass, $3::bigint)`, [
         schema,
@@ -219,10 +232,15 @@ export interface OpenBookOptions {
 }
 
 /** Opens a saved book, or an empty one when there is none, at the last migration of this version. */
-export async function openBook(
+export const openBook = (
   bytes: Uint8Array | null,
   options: OpenBookOptions = {},
-): Promise<DbHandle> {
+): Promise<DbHandle> =>
+  opened(bytes, options).catch((error: unknown) => {
+    throw asSaid(error);
+  });
+
+async function opened(bytes: Uint8Array | null, options: OpenBookOptions): Promise<DbHandle> {
   const migrations = [...(options.migrations ?? loadMigrations())];
   const book = bytes === null ? null : await unpackBook(bytes);
   const steps = book === null ? migrations : stepsOf(book, migrations);

@@ -1,12 +1,13 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb, loadMigrations, loadSyntheticDataset, migrate } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { BookRefusal, openBook, writeBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
-import { clientOf } from './database.js';
+import { DatabaseStopped, clientOf } from './database.js';
 import { makeReadyMade, readyMadeOr } from './ready-made.js';
+import { loseCopies, noMoreMemory } from './test/failures.js';
 
 /*
  * A saved book is the whole record of the team, so what is written is read back exactly
@@ -31,6 +32,7 @@ const keep = <T extends DbHandle>(handle: T): T => {
   return handle;
 };
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const handle of open.splice(0)) await handle.close();
 });
 
@@ -136,10 +138,13 @@ describe('a saved book', () => {
         sql: `create table core.trial_value (
           n integer primary key, words text, blank text, list text[], whole jsonb,
           amount numeric(24, 6), moment timestamptz, day date, yes boolean, bytes bytea,
-          "Odd ""name""" text, doubled text generated always as (words || words) stored);`,
+          "Odd ""name""" text, doubled text generated always as (words || words) stored);
+          create table core.trial_word (word text);`,
       },
     ];
     await migrate(db, migrations);
+    // Unseen, and the first thing of its table: a reader of text may drop it there.
+    await db.query('insert into core.trial_word values ($1)', ['\ufeffTrial Harbor']);
     const words = [
       'Société Générale, Zürich, Łódź, Ελλάδα, 東京, \u{1d11e}',
       'line one\nline two\r\nline three\rline four',
@@ -175,6 +180,12 @@ describe('a saved book', () => {
       'select words, blank, doubled from core.trial_value order by n',
     );
     expect(rows).toEqual(words.map((w) => ({ words: w, blank: null, doubled: w + w })));
+  });
+
+  it('is not written when a row of the database did not get into it', async () => {
+    const db = keep(await openBook(null, ready));
+    loseCopies(db);
+    await expect(writeBook(db)).rejects.toThrow('not in the file');
   });
 
   it('opens one from an earlier version and brings it forward as an installation would', async () => {
@@ -255,6 +266,10 @@ describe('a book that cannot be opened', () => {
     const cut = structuredClone(envelope);
     const terms = cut.tables.find((t) => t.name === 'taxonomy_term')!;
     terms.copy = terms.copy.slice(0, terms.copy.lastIndexOf('\n', terms.copy.length - 2) + 1);
+    const ended = structuredClone(envelope);
+    const flags = ended.tables.find((t) => t.name === 'feature_flag')!;
+    flags.copy = flags.copy.replace('\n', '\n\\.\n');
+    flags.rows += 1;
     const strange = structuredClone(envelope);
     strange.tables[0]!.name = 'no_such_table';
     const column = structuredClone(envelope);
@@ -269,6 +284,7 @@ describe('a book that cannot be opened', () => {
       ['no object', packed('7')],
       ['no tables', packed({ format: 1, migration: latest })],
       ['a table with a row less', packed(cut)],
+      ['a table that ends before its rows do', packed(ended)],
       ['a table nobody knows', packed(strange)],
       ['a column nobody knows', packed(column)],
     ];
@@ -277,6 +293,31 @@ describe('a book that cannot be opened', () => {
       expect(refusal.reason, what).toBe('damaged');
       expect(refusal.message, what).toMatch(/damaged/);
     }
+  });
+
+  it('blames the memory, not the file, when there is too little of it', async () => {
+    const db = await fresh();
+    await db.exec(
+      `update core.taxonomy_term set label = repeat('long words ', 3000000) where code = 'deal_type.primary_fund'`,
+    );
+    const large = await writeBook(db);
+    await db.close();
+    const createDatabase = async (): Promise<DbHandle> => {
+      const made = await fresh();
+      noMoreMemory(made);
+      return made;
+    };
+    await expect(openBook(large, { createDatabase })).rejects.toBeInstanceOf(DatabaseStopped);
+    keep(await openBook(large, ready));
+    // Before there is a database: none can be made, or the file does not fit when it is unpacked.
+    const none = new RangeError('WebAssembly.Memory(): could not allocate memory');
+    await expect(
+      openBook(null, { createDatabase: () => Promise.reject(none) }),
+    ).rejects.toMatchObject({ name: 'DatabaseStopped', cause: none });
+    vi.spyOn(JSON, 'parse').mockImplementationOnce(() => {
+      throw new RangeError('Invalid string length');
+    });
+    await expect(openBook(large, ready)).rejects.toBeInstanceOf(DatabaseStopped);
   });
 
   it('says so when it was saved in a form, or by a version, this one does not know', async () => {

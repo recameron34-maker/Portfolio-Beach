@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import { ROUTES, problemDetails } from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
@@ -363,6 +363,14 @@ describe('the engine', () => {
       await engine.reopen(book);
       const sponsors = (await list()).json() as { items: unknown[] };
       expect(sponsors.items.length).toBeGreaterThan(0);
+    });
+
+    it('says the same when the browser has no memory to put the book together', async () => {
+      const engine = await start();
+      const reading = vi.spyOn(Blob.prototype, 'arrayBuffer');
+      reading.mockRejectedValueOnce(new RangeError('Array buffer allocation failed'));
+      await expect(engine.book()).rejects.toThrow(stopped);
+      reading.mockRestore();
     });
 
     it('gives no answer to the request it failed in, whatever the API made of that', async () => {
