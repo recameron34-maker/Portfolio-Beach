@@ -151,7 +151,7 @@ describe('a line under the headings that says how to fill them in', () => {
     const over = 'One row for each client. Records start in row 3.';
     const clients = { name: 'Clients', over, headings: ['Client'], rows };
     const reading = readSheets([...SENT_EXPLAINS, sentGrid(clients)]);
-    expect(reading.rows.map(({ row, values }) => [row, values['client']])).toEqual([
+    expect(reading.rows.map(({ row, values }) => [row, values.client])).toEqual([
       [4, names[0]],
       [5, names[1]],
     ]);
