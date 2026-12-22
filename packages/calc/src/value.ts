@@ -1,4 +1,4 @@
-import type { CashFlow, DatedAmount, FlowSummary, TypedCashFlow } from './cashflows.js';
+import type { CashFlow, FlowSummary, TypedCashFlow } from './cashflows.js';
 import { summarizeFlows, toSignedFlows } from './cashflows.js';
 import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
@@ -100,8 +100,6 @@ export interface PositionOnDate {
   nav: Decimal | null;
   /** The mark behind the value; null once realized and while unmarked. */
   reported: ReportedValue | null;
-  /** The value its IRR ends in, on the date that is counted from; null when the cash is the whole return, or there is no value. */
-  valued: DatedAmount | null;
   /** Its flows on or before the date, signed: fees and expenses paid out like a contribution. */
   signed: CashFlow[];
 }
@@ -110,33 +108,25 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   const flows = input.flows.filter((f) => f.date <= input.asOf);
   const totals = summarizeFlows(flows);
   const signed = toSignedFlows(flows);
-  if (!input.isActive) return { totals, nav: ZERO, reported: null, valued: null, signed };
+  if (!input.isActive) return { totals, nav: ZERO, reported: null, signed };
   const mark = latestLocked(input.marks, input.asOf);
-  if (mark === null) return { totals, nav: null, reported: null, valued: null, signed };
+  if (mark === null) return { totals, nav: null, reported: null, signed };
   const { value, reported } = valueOnDate(mark, flows, input.asOf);
-  return {
-    totals,
-    nav: value,
-    reported,
-    valued: reported.usedUp ? null : { date: reported.countedFrom, amount: reported.amount },
-    signed,
-  };
+  return { totals, nav: value, reported, signed };
 }
 
 /**
- * The flows an IRR runs over: those up to the date its value is counted from, and that value last;
- * every flow when there is none.
+ * The flows an IRR runs over: those up to the date the mark behind the value is counted from, and
+ * the mark last. With no mark behind it (a realized position) and with one the cash used up, the
+ * cash is the whole return: every flow, and no terminal value.
  */
 export function returnFlows(
   signed: readonly CashFlow[],
-  valued: CashFlow | null,
+  reported: Pick<ReportedValue | ReportedFacts, 'amount' | 'countedFrom' | 'usedUp'> | null,
 ): readonly CashFlow[] {
-  return valued === null
-    ? signed
-    : [
-        ...signed.filter((f) => f.date <= valued.date),
-        { date: valued.date, amount: valued.amount },
-      ];
+  if (reported === null || reported.usedUp) return signed;
+  const { countedFrom, amount } = reported;
+  return [...signed.filter((f) => f.date <= countedFrom), { date: countedFrom, amount }];
 }
 
 /** The pooled returns of a set of positions, each on the same date (docs/08 sections 2 and 3). */
@@ -149,7 +139,7 @@ export function pooledOnDate(positions: readonly PositionOnDate[]): PooledReturn
     distributions: sum((p) => p.totals.distributions),
     // One held position with no Locked mark leaves the NAV of the pool unknown: never a partial sum.
     nav: positions.some((p) => p.nav === null) ? null : sum((p) => p.nav ?? ZERO),
-    flows: positions.flatMap((p) => returnFlows(p.signed, p.valued)),
+    flows: positions.flatMap((p) => returnFlows(p.signed, p.reported)),
   });
 }
 

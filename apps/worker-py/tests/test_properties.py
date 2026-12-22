@@ -252,6 +252,18 @@ def test_bands_hold_every_value_exactly_once(tenths: list[int], hundredths: int)
         assert bridge.band_index(edge, edges) == i + 1
 
 
+def unmoved(day: str, amount: Decimal) -> dict[str, Any]:
+    """The mark behind a value as it travels, with no cash since."""
+    return {
+        "amount": str(amount),
+        "date": day,
+        "countedFrom": day,
+        "paidInSince": "0",
+        "receivedSince": "0",
+        "usedUp": False,
+    }
+
+
 @st.composite
 def rollup_row(draw: st.DrawFn) -> dict[str, Any]:
     """A position row as it travels: our figures, the parts of its gain and its signed flows."""
@@ -279,7 +291,7 @@ def rollup_row(draw: st.DrawFn) -> dict[str, Any]:
         "isActive": True,
         "invested": str(invested),
         "nav": None if nav is None else str(nav),
-        "valued": None if nav is None else {"date": "2024-06-30", "amount": str(nav)},
+        "reported": None if nav is None else unmoved("2024-06-30", nav),
         "distributions": str(distributions),
         "gain": None if gain is None else str(gain),
         "gainByDriver": split,
@@ -326,7 +338,7 @@ def test_a_cohort_pools_what_the_irr_of_each_row_runs_over(rows: list[dict[str, 
         return
     # A row's own mark ends its flows, on the mark's own day; nothing is added on any other day.
     pooled: list[Flow] = [(f["date"], Decimal(f["amount"])) for r in rows for f in r["flows"]]
-    pooled += [(r["valued"]["date"], Decimal(r["valued"]["amount"])) for r in rows]
+    pooled += [(r["reported"]["countedFrom"], Decimal(r["reported"]["amount"])) for r in rows]
     alone = xirr(pooled)
     assert (answer["grossIrr"], answer["irrFlag"]) == (alone.value, alone.reason)
 
@@ -441,7 +453,7 @@ def returns_of(
     moic = (Fraction(position["distributions"]) + Fraction(nav)) / Fraction(position["invested"])
     inp = {
         **position,
-        "valued": {"date": position["asOf"], "paidInSince": "0", "receivedSince": "0"},
+        "reported": unmoved(position["asOf"], nav),
         "isActive": True,
         "grossMoic": str(uw.travels(moic)),
         "grossIrr": None if irr is None else str(irr),
@@ -490,7 +502,7 @@ def test_a_higher_nav_never_lowers_the_moic_gap_nor_a_higher_irr_its_status(
     # After the planned repayment there is no path to stand on, whatever the mark.
     late = {**position, "asOf": (date.fromisoformat(position["asOf"]) + timedelta(1)).isoformat()}
     case = loan_against(position, rate)
-    unread = {"grossMoic": "1.2", "grossIrr": None, "irrFlag": None, "valued": None}
+    unread = {"grossMoic": "1.2", "grossIrr": None, "irrFlag": None, "reported": None}
     inp = {**late, "isActive": True, **unread}
     assert uw.returns(case, inp, Fraction(2, 100))["pathNotCalculable"] == "past_plan_end"
 
@@ -530,8 +542,8 @@ def test_cash_after_a_mark_on_the_path_leaves_both_gaps_closed(
             **after,
             "isActive": True,
             # Our IRR ends in the mark on its own day, so the path is read there too.
-            "valued": {
-                "date": position["asOf"],
+            "reported": {
+                **unmoved(position["asOf"], mark),
                 "paidInSince": str(paid_in),
                 "receivedSince": str(received),
             },

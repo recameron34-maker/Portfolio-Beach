@@ -7,6 +7,7 @@ import type { PooledFigures } from './pooled.js';
 import { pooledFigures, pooledReturns } from './pooled.js';
 import type { ValueCreationReason } from './terms.js';
 import { VALUE_CREATION_REASONS } from './terms.js';
+import type { ReportedFacts } from './value.js';
 import { returnFlows } from './value.js';
 
 /*
@@ -36,10 +37,10 @@ export interface RollupPosition {
   /** The value of a held position on the as-of date (null while it has no Locked mark); "0" once realized. */
   nav: string | null;
   /**
-   * The value its IRR ends in, on the date that is counted from (docs/08 section 2); null once
-   * realized, while unmarked, and where the cash used the last mark up.
+   * The mark behind that value and what moved since (docs/08 section 2), which is where the row's
+   * IRR ends; null once realized and while unmarked.
    */
-  valued: { date: IsoDate; amount: string } | null;
+  reported: ReportedFacts | null;
   distributions: string | null;
   gain: string | null;
   gainByDriver: RollupGainParts | null;
@@ -163,7 +164,7 @@ function cohortOf(band: CohortBand, members: readonly RollupPosition[]): RollupC
         contributions: sumOf(members, (p) => p.invested),
         distributions: received,
         nav: held.some((p) => p.nav === null) ? null : sumOf(held, (p) => p.nav),
-        flows: members.flatMap((p) => returnFlows(p.flows, p.valued)),
+        flows: members.flatMap((p) => returnFlows(p.flows, p.reported)),
       }),
     ),
     ebitdaGrowth: str(weightedAverage(weighted)),

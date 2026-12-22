@@ -107,9 +107,9 @@ def distribution_parts(notice_amount: str, funded_amount: str, parts: list[Row] 
 # ---- 13.2 ----
 
 
-def _irr(flows: list[Flow], valued: bool) -> tuple[Fraction | None, str | None]:
+def _irr(flows: list[Flow], worth_known: bool) -> tuple[Fraction | None, str | None]:
     """The IRR over the flows and its flag (docs/08 section 3); none without a value."""
-    if not valued:
+    if not worth_known:
         return None, "no_valuation"
     found = xirr(flows)
     if found.value is None:

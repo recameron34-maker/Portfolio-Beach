@@ -1,7 +1,7 @@
 {
   "id": "23_value_creation_rollup",
   "function": "value_creation_rollup",
-  "note": "The roll-up of the value creation views over position rows as they travel (decimal strings, signed dated flows), by hand, as of 2023-06-30. Each held row carries the value its IRR ends in and the date it is counted from (`valued`). Five positions in case 1: P1 and P2 held, P3 realized, P4 held with no bridge (no entry snapshot) and a fee beside its contribution, P5 held with no Locked valuation (no NAV, so no gain). Portfolio, over the three positions whose gain is split (P1, P2, P3): invested 1,000,000 + 1,000,000 + 500,000 = 2,500,000; NAV 1,300,000 + 920,000 + 0 = 2,220,000; distributions 0 + 200,000 + 720,000 = 920,000; value now 3,140,000; gain 300,000 + 120,000 + 220,000 = 640,000 = 3,140,000 - 2,500,000; EBITDA growth 200,000 + 150,000 + 100,000 = 450,000; multiple expansion 50,000 - 90,000 + 60,000 = 20,000; debt paydown 30,000 + 10,000 + 40,000 = 80,000; other 20,000 + 50,000 + 20,000 = 90,000; 450,000 + 20,000 + 80,000 + 90,000 = 640,000. P2 carries no revenue split, so the revenue and margin parts are not a total (never a partial sum). P4 and P5 are counted by reason. Cohorts by entry multiple (edges 10 and 12). Under 10.0x holds P1 and P2: invested 2,000,000, distributions 200,000, NAV 2,220,000, DPI 0.1, RVPI 1.11, MOIC (200,000 + 2,220,000) / 2,000,000 = 1.21; pooled flows -2,000,000 on 2021-06-30 and 200,000 + 2,220,000 on 2023-06-30, 730 days later, so (1 + r)^2 = 1.21 and the IRR is 0.1; EBITDA growth weighted by invested capital (1,000,000 x 0.25 + 1,000,000 x 0.1) / 2,000,000 = 0.175. 10.0x to 12.0x holds P3: -500,000 on 2020-06-30 and 720,000 on 2022-06-30 (730 days), MOIC 1.44, (1 + r)^2 = 1.44, IRR 0.2; a realized position holds no NAV, so no terminal flow. 12.0x and over holds P5: invested 600,000, DPI 0, and no NAV, MOIC or IRR while it has no Locked valuation (no_valuation). Not calculable holds P4: MOIC 880,000 / 800,000 = 1.1 (a fee is not invested capital), and the IRR counts the fee as an outflow: -808,000 on 2022-06-30 and 880,000 on 2023-06-30, 365 days, so r = 880,000 / 808,000 - 1 = 9 / 101 = 0.0891089109. Cohorts by entry net leverage (edge 4): Under 4.0x holds P1 and P2 (as above); 4.0x and over holds P3 and P5: invested 1,100,000, distributions 720,000, DPI 72 / 110 = 0.6545454545, no NAV (P5), EBITDA growth (500,000 x 0.4 + 600,000 x 0.05) / 1,100,000 = 23 / 110 = 0.2090909091. Case 2 is a filter that leaves P1 and P3: invested 1,500,000, NAV 1,300,000, distributions 720,000, gain 520,000 = 300,000 + 110,000 + 70,000 + 40,000, revenue 120,000 + 70,000 = 190,000 and margin 80,000 + 30,000 = 110,000 (both carry the split); P1 alone has (1 + r)^2 = 1.3, IRR sqrt(1.3) - 1 = 0.1401754251; the bands the filter empties keep their rows with a count of 0 and no figure. Case 3 is P3 with P6, a held position whose last mark, 1,440,000 at 2023-03-31, is older than the date and which received 240,000 on 2023-05-15: its NAV is 1,200,000, its MOIC (240,000 + 1,200,000) / 1,000,000 = 1.44 and its IRR ends in the mark on its own date, 730 days after 1,000,000 was paid in on 2021-03-31, so (1 + r)^2 = 1.44 and r = 0.2, whatever came back since. Together with P3, also 20%, the 10.0x to 12.0x cohort is invested 1,500,000, distributions 960,000, NAV 1,200,000, MOIC 1.44 and IRR 0.2. Case 4 is a filter that leaves nothing: no figure anywhere, never a zero.",
+  "note": "The roll-up of the value creation views over position rows as they travel (decimal strings, signed dated flows), by hand, as of 2023-06-30. Each held row with a Locked mark carries that mark and what moved since (`reported`), which is where its IRR ends. Five positions in case 1: P1 and P2 held, P3 realized, P4 held with no bridge (no entry snapshot) and a fee beside its contribution, P5 held with no Locked valuation (no NAV, so no gain). Portfolio, over the three positions whose gain is split (P1, P2, P3): invested 1,000,000 + 1,000,000 + 500,000 = 2,500,000; NAV 1,300,000 + 920,000 + 0 = 2,220,000; distributions 0 + 200,000 + 720,000 = 920,000; value now 3,140,000; gain 300,000 + 120,000 + 220,000 = 640,000 = 3,140,000 - 2,500,000; EBITDA growth 200,000 + 150,000 + 100,000 = 450,000; multiple expansion 50,000 - 90,000 + 60,000 = 20,000; debt paydown 30,000 + 10,000 + 40,000 = 80,000; other 20,000 + 50,000 + 20,000 = 90,000; 450,000 + 20,000 + 80,000 + 90,000 = 640,000. P2 carries no revenue split, so the revenue and margin parts are not a total (never a partial sum). P4 and P5 are counted by reason. Cohorts by entry multiple (edges 10 and 12). Under 10.0x holds P1 and P2: invested 2,000,000, distributions 200,000, NAV 2,220,000, DPI 0.1, RVPI 1.11, MOIC (200,000 + 2,220,000) / 2,000,000 = 1.21; pooled flows -2,000,000 on 2021-06-30 and 200,000 + 2,220,000 on 2023-06-30, 730 days later, so (1 + r)^2 = 1.21 and the IRR is 0.1; EBITDA growth weighted by invested capital (1,000,000 x 0.25 + 1,000,000 x 0.1) / 2,000,000 = 0.175. 10.0x to 12.0x holds P3: -500,000 on 2020-06-30 and 720,000 on 2022-06-30 (730 days), MOIC 1.44, (1 + r)^2 = 1.44, IRR 0.2; a realized position holds no NAV, so no terminal flow. 12.0x and over holds P5: invested 600,000, DPI 0, and no NAV, MOIC or IRR while it has no Locked valuation (no_valuation). Not calculable holds P4: MOIC 880,000 / 800,000 = 1.1 (a fee is not invested capital), and the IRR counts the fee as an outflow: -808,000 on 2022-06-30 and 880,000 on 2023-06-30, 365 days, so r = 880,000 / 808,000 - 1 = 9 / 101 = 0.0891089109. Cohorts by entry net leverage (edge 4): Under 4.0x holds P1 and P2 (as above); 4.0x and over holds P3 and P5: invested 1,100,000, distributions 720,000, DPI 72 / 110 = 0.6545454545, no NAV (P5), EBITDA growth (500,000 x 0.4 + 600,000 x 0.05) / 1,100,000 = 23 / 110 = 0.2090909091. Case 2 is a filter that leaves P1 and P3: invested 1,500,000, NAV 1,300,000, distributions 720,000, gain 520,000 = 300,000 + 110,000 + 70,000 + 40,000, revenue 120,000 + 70,000 = 190,000 and margin 80,000 + 30,000 = 110,000 (both carry the split); P1 alone has (1 + r)^2 = 1.3, IRR sqrt(1.3) - 1 = 0.1401754251; the bands the filter empties keep their rows with a count of 0 and no figure. Case 3 is P3 with P6, a held position whose last mark, 1,440,000 at 2023-03-31, is older than the date and which received 240,000 on 2023-05-15: its NAV is 1,200,000, its MOIC (240,000 + 1,200,000) / 1,000,000 = 1.44 and its IRR ends in the mark on its own date, 730 days after 1,000,000 was paid in on 2021-03-31, so (1 + r)^2 = 1.44 and r = 0.2, whatever came back since. Together with P3, also 20%, the 10.0x to 12.0x cohort is invested 1,500,000, distributions 960,000, NAV 1,200,000, MOIC 1.44 and IRR 0.2. Case 4 is a filter that leaves nothing: no figure anywhere, never a zero.",
   "input": {
     "asOf": "2023-06-30",
     "edges": {
@@ -14,9 +14,13 @@
         "isActive": true,
         "invested": "1000000",
         "nav": "1300000",
-        "valued": {
+        "reported": {
+          "amount": "1300000",
           "date": "2023-06-30",
-          "amount": "1300000"
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
         },
         "distributions": "0",
         "gain": "300000",
@@ -46,9 +50,13 @@
         "isActive": true,
         "invested": "1000000",
         "nav": "920000",
-        "valued": {
+        "reported": {
+          "amount": "920000",
           "date": "2023-06-30",
-          "amount": "920000"
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
         },
         "distributions": "200000",
         "gain": "120000",
@@ -82,7 +90,7 @@
         "isActive": false,
         "invested": "500000",
         "nav": "0",
-        "valued": null,
+        "reported": null,
         "distributions": "720000",
         "gain": "220000",
         "gainByDriver": {
@@ -115,9 +123,13 @@
         "isActive": true,
         "invested": "800000",
         "nav": "880000",
-        "valued": {
+        "reported": {
+          "amount": "880000",
           "date": "2023-06-30",
-          "amount": "880000"
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
         },
         "distributions": "0",
         "gain": "80000",
@@ -144,7 +156,7 @@
         "isActive": true,
         "invested": "600000",
         "nav": null,
-        "valued": null,
+        "reported": null,
         "distributions": "0",
         "gain": null,
         "gainByDriver": null,
@@ -166,9 +178,13 @@
         "isActive": true,
         "invested": "1000000",
         "nav": "1200000",
-        "valued": {
+        "reported": {
+          "amount": "1440000",
           "date": "2023-03-31",
-          "amount": "1440000"
+          "countedFrom": "2023-03-31",
+          "paidInSince": "0",
+          "receivedSince": "240000",
+          "usedUp": false
         },
         "distributions": "240000",
         "gain": "440000",

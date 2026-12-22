@@ -75,8 +75,17 @@ const position: fc.Arbitrary<RollupPosition> = fc
     const left = r.mark === null ? null : r.mark.minus(since);
     const usedUp = left?.lt(0) ?? false;
     const nav = r.isActive && !usedUp ? left : ZERO;
-    const valued =
-      r.isActive && r.mark !== null && !usedUp ? { date: r.markedOn, amount: s(r.mark) } : null;
+    const reported =
+      r.isActive && r.mark !== null
+        ? {
+            amount: s(r.mark),
+            date: r.markedOn,
+            countedFrom: r.markedOn,
+            paidInSince: '0',
+            receivedSince: s(since),
+            usedUp,
+          }
+        : null;
     const gain = nav === null ? null : distributions.plus(nav).minus(r.invested);
     const split = gain === null ? null : r.parts;
     const flows = [{ date: r.contributed, amount: s(r.invested.neg()) }];
@@ -86,7 +95,7 @@ const position: fc.Arbitrary<RollupPosition> = fc
       isActive: r.isActive,
       invested: s(r.invested),
       nav: nav === null ? null : s(nav),
-      valued,
+      reported,
       distributions: s(distributions),
       gain: gain === null ? null : s(gain),
       gainByDriver:
@@ -265,9 +274,12 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
         const same = rows.map((p) => ({ ...p, entryMultipleBand: 'band_1' }));
         const cohort = valueCreationRollup(same, BANDS).cohorts.byEntryMultiple[1]!;
         const flows = same.flatMap((p) =>
-          p.valued === null
+          p.reported === null || p.reported.usedUp
             ? [...p.flows]
-            : [...p.flows.filter((f) => f.date <= p.valued!.date), p.valued],
+            : [
+                ...p.flows.filter((f) => f.date <= p.reported!.countedFrom),
+                { date: p.reported.countedFrom, amount: p.reported.amount },
+              ],
         );
         const irr = xirr(flows);
         expect(cohort.grossIrr).toBe(toDecimalString(irr.value));
@@ -283,7 +295,7 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
       isActive: false,
       invested,
       nav: '0',
-      valued: null,
+      reported: null,
       distributions: '0',
       gain: null,
       gainByDriver: null,

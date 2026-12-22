@@ -98,10 +98,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "22500000",
             "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
@@ -180,10 +183,13 @@
           ],
           "invested": "10000000",
           "distributions": "1000000",
-          "valued": {
+          "reported": {
+            "amount": "12000000",
             "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "1.3",
           "grossIrr": "0.1401754251",
@@ -224,10 +230,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "10000000",
             "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "1.2",
           "grossIrr": "0.1",
@@ -268,10 +277,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "9000000",
             "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "1.1",
           "grossIrr": "0.0512492197",
@@ -362,10 +374,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "22500000",
             "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
@@ -456,7 +471,7 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": null,
+          "reported": null,
           "grossMoic": null,
           "grossIrr": null,
           "irrFlag": "no_valuation",
@@ -546,10 +561,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "22500000",
             "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
@@ -644,7 +662,7 @@
           ],
           "invested": "10000000",
           "distributions": "26000000",
-          "valued": null,
+          "reported": null,
           "grossMoic": "2.6",
           "grossIrr": "0.4742687072",
           "irrFlag": null,
@@ -729,10 +747,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "22500000",
             "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
@@ -823,10 +844,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "22500000",
             "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
@@ -886,7 +910,7 @@
           "flows": [],
           "invested": null,
           "distributions": null,
-          "valued": null,
+          "reported": null,
           "grossMoic": null,
           "grossIrr": null,
           "irrFlag": "insufficient_flows",
@@ -976,10 +1000,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "22500000",
             "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
@@ -1076,10 +1103,13 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
-          "valued": {
+          "reported": {
+            "amount": "22500000",
             "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
             "paidInSince": "0",
-            "receivedSince": "0"
+            "receivedSince": "0",
+            "usedUp": false
           },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
@@ -1158,10 +1188,13 @@
           ],
           "invested": "10000000",
           "distributions": "2400000",
-          "valued": {
+          "reported": {
+            "amount": "14400000",
             "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
             "paidInSince": "0",
-            "receivedSince": "2400000"
+            "receivedSince": "2400000",
+            "usedUp": false
           },
           "grossMoic": "1.44",
           "grossIrr": "0.2",
@@ -1244,10 +1277,13 @@
           ],
           "invested": "12000000",
           "distributions": "2400000",
-          "valued": {
+          "reported": {
+            "amount": "14400000",
             "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
             "paidInSince": "2000000",
-            "receivedSince": "2400000"
+            "receivedSince": "2400000",
+            "usedUp": false
           },
           "grossMoic": "1.3666666667",
           "grossIrr": "0.2",
@@ -1326,7 +1362,14 @@
           ],
           "invested": "10000000",
           "distributions": "14400000",
-          "valued": null,
+          "reported": {
+            "amount": "14000000",
+            "date": "2023-03-31",
+            "countedFrom": "2023-03-31",
+            "paidInSince": "0",
+            "receivedSince": "14400000",
+            "usedUp": true
+          },
           "grossMoic": "1.44",
           "grossIrr": "0.2",
           "irrFlag": null,

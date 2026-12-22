@@ -33,7 +33,7 @@ import type { FitInputs, FitThresholds } from '../fit.js';
 import { valueCreationRollup } from '../rollup.js';
 import { pooledFigures } from '../pooled.js';
 import { pooledOnDate, positionOnDate, reportedAsItTravels } from '../value.js';
-import type { PositionOnDateInput, ValuedMark } from '../value.js';
+import type { PositionOnDateInput, ReportedFacts, ValuedMark } from '../value.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
 import type {
   PlanFigures,
@@ -447,8 +447,17 @@ function run(seed: number, perKind: number): Case[] {
       const left = mark === null || receivedOn <= countedFrom ? mark : mark.minus(distributions);
       const usedUp = left?.lt(0) ?? false;
       const nav = isActive && !usedUp ? left : D('0');
-      const valued =
-        isActive && mark !== null && !usedUp ? { date: countedFrom, amount: wire(mark) } : null;
+      const reported: ReportedFacts | null =
+        isActive && mark !== null && left !== null
+          ? {
+              amount: wire(mark),
+              date: countedFrom,
+              countedFrom,
+              paidInSince: '0',
+              receivedSince: wire(mark.minus(left)),
+              usedUp,
+            }
+          : null;
       const gain = nav === null ? null : distributions.plus(nav).minus(invested);
       const split = gain !== null && rnd() < 0.8 ? [part(), part(), part()] : null;
       const [ebitda, multiple, debt] = split ?? [];
@@ -457,7 +466,7 @@ function run(seed: number, perKind: number): Case[] {
         isActive,
         invested: wire(invested),
         nav: nav === null ? null : wire(nav),
-        valued,
+        reported,
         distributions: wire(distributions),
         gain: gain === null ? null : wire(gain),
         gainByDriver:
@@ -727,9 +736,17 @@ function run(seed: number, perKind: number): Case[] {
       flows,
       invested: flows.length === 0 ? null : wire(invested),
       distributions: flows.length === 0 ? null : wire(distributions),
-      valued:
+      reported:
         isActive && rnd() < 0.85
-          ? { date: countedFrom, paidInSince: wire(since(false)), receivedSince: wire(since(true)) }
+          ? {
+              // The path never reads the mark itself: only where our IRR ends and what moved since.
+              amount: amount(0, 90_000_000),
+              date: countedFrom,
+              countedFrom,
+              paidInSince: wire(since(false)),
+              receivedSince: wire(since(true)),
+              usedUp: rnd() < 0.1,
+            }
           : null,
       grossMoic: rnd() < 0.1 ? null : rate(0, 45_000),
       grossIrr: flagged ? null : rate(-6_000, 9_000),

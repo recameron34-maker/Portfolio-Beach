@@ -24,6 +24,7 @@ import type {
   PlanStatus,
   UnderwritingForm,
 } from './terms.js';
+import type { ReportedFacts } from './value.js';
 
 /*
  * Performance against the sponsor's underwritten base case (docs/08 section 11, decision 0022):
@@ -296,11 +297,10 @@ export interface UnderwritingInputs {
   invested: DecimalInput | null;
   distributions: DecimalInput | null;
   /**
-   * Where our IRR ends in a value (docs/08 section 2): the date the last mark is counted from and
-   * what was paid in and received since. Null where it runs over the cash alone: once realized,
-   * with no Locked mark, and where the cash used the last mark up.
+   * The mark behind our NAV and what moved since (docs/08 section 2), which says where our IRR
+   * ends; null once realized and with no Locked mark.
    */
-  valued: { date: IsoDate; paidInSince: DecimalInput; receivedSince: DecimalInput } | null;
+  reported: ReportedFacts | null;
   grossMoic: DecimalInput | null;
   grossIrr: DecimalInput | null;
   irrFlag: IrrFlag;
@@ -424,12 +424,11 @@ export function pathValue(flows: readonly CashFlow[], rate: DecimalInput, date: 
  * mark itself is; where it runs over the cash alone, on the as-of date over every flow.
  */
 function pathOnDate(inputs: UnderwritingInputs, rate: Decimal): Decimal {
-  const { valued } = inputs;
-  if (valued === null) return pathValue(inputs.flows, rate, inputs.asOf);
-  const upToThen = inputs.flows.filter((flow) => flow.date <= valued.date);
-  return pathValue(upToThen, rate, valued.date)
-    .plus(D(valued.paidInSince))
-    .minus(D(valued.receivedSince));
+  const { reported, flows } = inputs;
+  if (reported === null || reported.usedUp) return pathValue(flows, rate, inputs.asOf);
+  const { countedFrom, paidInSince, receivedSince } = reported;
+  const upToThen = flows.filter((flow) => flow.date <= countedFrom);
+  return pathValue(upToThen, rate, countedFrom).plus(paidInSince).minus(receivedSince);
 }
 
 function returnsAgainstPlan(

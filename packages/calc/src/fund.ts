@@ -237,7 +237,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
   const { nav, reported } = held;
   const markReason: CommitmentMarkReason | null =
     nav !== null ? null : input.marks === null ? 'no_position' : 'no_locked_mark';
-  const { grossIrr, irrFlag } = flaggedIrr(returnFlows(held.signed, held.valued), nav !== null);
+  const { grossIrr, irrFlag } = flaggedIrr(returnFlows(held.signed, reported), nav !== null);
   const marked = {
     nav: travels(nav),
     navDate: reported?.date ?? null,

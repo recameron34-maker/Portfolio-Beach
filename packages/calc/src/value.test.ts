@@ -72,7 +72,8 @@ const at = (
   extra: Partial<PositionOnDateInput> = {},
 ) => positionOnDate({ flows, marks, asOf: AS_OF, isActive: true, ...extra });
 
-const irrOf = (p: ReturnType<typeof positionOnDate>) => xirr(returnFlows(p.signed, p.valued)).value;
+const irrOf = (p: ReturnType<typeof positionOnDate>) =>
+  xirr(returnFlows(p.signed, p.reported)).value;
 const gainOf = (p: ReturnType<typeof positionOnDate>): Decimal | null =>
   p.nav === null ? null : totalGain(p.totals.distributions, p.nav, p.totals.contributions);
 
@@ -107,7 +108,7 @@ describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
   it('is the mark plus what was paid in less what was received since, and never below zero', () => {
     fc.assert(
       fc.property(before, after, cents(0, 6_000_000), (early, late, mark) => {
-        const { nav, reported, valued } = at([...early, ...late], [locked(mark)]);
+        const { nav, reported, signed } = at([...early, ...late], [locked(mark)]);
         const sum = (kinds: readonly FlowKind[]): Decimal =>
           late
             .filter((f) => kinds.includes(f.kind))
@@ -120,7 +121,8 @@ describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
         expect(reported!.usedUp).toBe(left.lt(0));
         expect(nav!.eq(left.lt(0) ? ZERO : left)).toBe(true);
         // A used-up mark is no terminal value: the cash is the whole return.
-        expect(valued === null).toBe(left.lt(0));
+        const upTo = early.length + 1;
+        expect(returnFlows(signed, reported).length).toBe(left.lt(0) ? signed.length : upTo);
       }),
       { numRuns: 300 },
     );
@@ -184,13 +186,13 @@ describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
     ];
     const realized = at(flows, [locked('120.00')], { isActive: false });
     expect(realized.nav!.isZero()).toBe(true);
-    expect([realized.reported, realized.valued]).toEqual([null, null]);
-    expect(returnFlows(realized.signed, realized.valued).map((f) => String(f.amount))).toEqual([
+    expect(realized.reported).toBeNull();
+    expect(returnFlows(realized.signed, realized.reported).map((f) => String(f.amount))).toEqual([
       '-100',
       '130',
     ]);
     const unmarked = at(flows, [{ ...locked('120.00'), state: 'Approved' }]);
-    expect([unmarked.nav, unmarked.reported, unmarked.valued]).toEqual([null, null, null]);
+    expect([unmarked.nav, unmarked.reported]).toEqual([null, null]);
     expect(reportedAsItTravels(null)).toBeNull();
   });
 });
@@ -237,7 +239,7 @@ describe('pooledOnDate (docs/08 section 2, a set of positions)', () => {
         expect(pool.invested!.eq(sum((p) => p.totals.contributions))).toBe(true);
         expect(pool.distributions!.eq(sum((p) => p.totals.distributions))).toBe(true);
         const alone = pooledOnDate(positions.slice(0, 1));
-        const own = xirr(returnFlows(positions[0]!.signed, positions[0]!.valued));
+        const own = xirr(returnFlows(positions[0]!.signed, positions[0]!.reported));
         expect(alone.grossIrr?.toString()).toBe(own.value?.toString());
       }),
       { numRuns: 60 },

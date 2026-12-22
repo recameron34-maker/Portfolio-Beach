@@ -32,6 +32,7 @@ import type {
   PlanMetric,
   PlanMetricRow,
   PlanStatus,
+  ReportedFacts,
   UnderwritingCase,
   UnderwritingInputs,
   UnderwritingTolerances,
@@ -440,6 +441,21 @@ const LOAN: UnderwritingCase = {
 
 const QUARTER = point('2024-06-30', '260000000.00', '65000000.00', '120000000.00');
 
+/** The mark behind our NAV, with what moved since; nothing did unless a test says so. */
+const markOf = (
+  countedFrom: string,
+  amount: Decimal | string,
+  since: Partial<ReportedFacts> = {},
+): ReportedFacts => ({
+  amount: String(amount),
+  date: countedFrom,
+  countedFrom,
+  paidInSince: '0',
+  receivedSince: '0',
+  usedUp: false,
+  ...since,
+});
+
 /** Worked example 2 with the position of worked example 3 a year on. */
 const INPUTS: UnderwritingInputs = {
   asOf: '2024-06-30',
@@ -460,7 +476,7 @@ const INPUTS: UnderwritingInputs = {
   ],
   invested: '10000000',
   distributions: '2000000',
-  valued: { date: '2024-06-30', paidInSince: '0', receivedSince: '0' },
+  reported: markOf('2024-06-30', '22500000'),
   grossMoic: '2.45',
   grossIrr: '0.360867922',
   irrFlag: null,
@@ -480,7 +496,7 @@ const LOAN_INPUTS: UnderwritingInputs = {
     { date: '2023-06-30', amount: '1000000' },
   ],
   distributions: '2000000',
-  valued: { date: '2023-06-30', paidInSince: '0', receivedSince: '0' },
+  reported: markOf('2023-06-30', '9000000'),
   grossMoic: '1.1',
   grossIrr: '0.0512492197',
   yieldToMaturity: '0.14320',
@@ -704,7 +720,7 @@ describe('returns against plan (rule 5)', () => {
               flows,
               invested,
               distributions,
-              valued: { date: asOf, paidInSince: '0', receivedSince: '0' },
+              reported: markOf(asOf, nav),
               grossMoic,
               grossIrr: null,
             },
@@ -764,7 +780,10 @@ describe('returns against plan (rule 5)', () => {
               ],
               invested,
               distributions,
-              valued: { date: position.asOf, paidInSince, receivedSince },
+              reported: markOf(position.asOf, mark, {
+                paidInSince: String(paidInSince),
+                receivedSince: String(receivedSince),
+              }),
               grossMoic: toDecimalString(moic(distributions, nav, invested)),
               grossIrr: r,
             },
@@ -785,7 +804,7 @@ describe('returns against plan (rule 5)', () => {
         { date: '2023-06-30', amount: '14400000' },
       ],
       distributions: '14400000',
-      valued: null,
+      reported: markOf('2023-03-31', '14000000', { receivedSince: '14400000', usedUp: true }),
       grossMoic: '1.44',
       grossIrr: '0.2',
     };
@@ -814,7 +833,7 @@ describe('returns against plan (rule 5)', () => {
                 flows,
                 invested,
                 distributions,
-                valued: { date: asOf, paidInSince: '0', receivedSince: '0' },
+                reported: markOf(asOf, nav),
                 grossMoic: toDecimalString(moic(distributions, nav, invested)),
                 grossIrr: D(String(irrBp)).div(10000),
               },

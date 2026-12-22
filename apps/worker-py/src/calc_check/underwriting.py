@@ -168,12 +168,13 @@ def path_value(flows: list[dict[str, str]], rate: Decimal, as_of: str) -> Decima
 def _path_on_date(inp: dict[str, Any], rate: Decimal) -> Fraction:
     """The path where our own IRR is read: on the day our last mark is counted from, then moved by
     the cash since as that mark is; on the as-of date when our IRR runs over the cash alone."""
-    ends = inp["valued"]
-    if ends is None:
+    mark = inp["reported"]
+    if mark is None or mark["usedUp"]:
         return Fraction(path_value(inp["flows"], rate, inp["asOf"]))
-    before = [f for f in inp["flows"] if days_between(f["date"], ends["date"]) >= 0]
-    worth = Fraction(path_value(before, rate, ends["date"]))
-    return worth + Fraction(ends["paidInSince"]) - Fraction(ends["receivedSince"])
+    opens = mark["countedFrom"]
+    before = [f for f in inp["flows"] if days_between(f["date"], opens) >= 0]
+    worth = Fraction(path_value(before, rate, opens))
+    return worth + Fraction(mark["paidInSince"]) - Fraction(mark["receivedSince"])
 
 
 def returns(case: dict[str, Any], inp: dict[str, Any], irr_tolerance: Fraction) -> Row:
