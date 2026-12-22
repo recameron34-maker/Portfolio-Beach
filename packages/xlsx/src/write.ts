@@ -1,14 +1,15 @@
 /**
- * Two writers over one internal writer. `writeWorkbook` writes every cell as an inline string
+ * Three writers over one internal writer. `writeWorkbook` writes every cell as an inline string
  * (`t="inlineStr"`), so a number written as text comes back as exactly that text; nothing is
  * parsed, rounded or formatted. `writeStyledWorkbook` (decision 0031, D4) takes typed cells: text,
  * a number written from its canonical decimal string (never through a float), or nothing; a
- * style per cell from the closed list of `styles.ts`; column widths and frozen rows. Neither
- * writes a formula, a date serial, a merged cell, a fill, a border, an image or a chart. The
- * package holds the six kinds of part Excel needs to open a file (content types, root
- * relationships, the workbook, its relationships, one style sheet, one part per sheet) and
- * nothing else: no document properties, so no timestamp and no application name. Output is
- * deterministic: the same input gives the same bytes.
+ * style per cell from the closed list of `styles.ts`; column widths and frozen rows.
+ * `writeTableWorkbook` (decision 0041, D31) takes those and what a table that is taken away needs
+ * beside them: days, moments, years and multiples. None writes a formula, a merged cell, a fill, a
+ * border, an image or a chart. The package holds the six kinds of part Excel needs to open a file
+ * (content types, root relationships, the workbook, its relationships, one style sheet, one part
+ * per sheet) and nothing else: no document properties, so no timestamp and no application name.
+ * Output is deterministic: the same input gives the same bytes.
  */
 import { encodeUtf8 } from './bytes.js';
 import {
@@ -27,6 +28,7 @@ import {
   NUMBER_STYLES,
   STYLED_STYLES_XML,
   STYLE_NAMES,
+  TABLE_STYLES_XML,
   TEXT_ONLY_STYLES_XML,
   TEXT_STYLES,
   XML_DECLARATION,
@@ -34,6 +36,7 @@ import {
   isTextStyle,
   styleIndex,
   type NumberStyleName,
+  type TableStyleName,
   type TextStyleName,
 } from './styles.js';
 import { escapeAttribute, escapeText, isXmlChar } from './xml.js';
@@ -49,6 +52,23 @@ export type StyledCell =
   | { t: 'text'; v: string; style?: TextStyleName }
   | { t: 'number'; v: string; style: NumberStyleName }
   | { t: 'empty' };
+
+/** The styles of a table that a number takes; a day and a moment are cells of their own. */
+type TableNumberStyle = Exclude<TableStyleName, 'day' | 'moment'>;
+
+/**
+ * A cell of a table that is taken away (decision 0041, D31): a styled cell, a year or a multiple,
+ * a day as an ISO date ("2025-06-30") or a moment as an ISO time in UTC. The last two are written
+ * as the day number a spreadsheet counts and sorts by.
+ */
+export type TableCell =
+  | StyledCell
+  | { t: 'number'; v: string; style: TableNumberStyle }
+  | { t: 'day' | 'moment'; v: string };
+
+export interface TableSheetInput extends Omit<StyledSheetInput, 'rows'> {
+  rows: readonly (readonly TableCell[])[];
+}
 
 export interface StyledSheetInput {
   name: string;
@@ -184,8 +204,60 @@ const styledCell: CellWriter = (cell, position, sheet) => {
   return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
 };
 
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MOMENT = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/;
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const FEBRUARY = 2;
+const DAY_MS = 86_400_000;
+/** The number of 1970-01-01 in a workbook, whose day 61 is March 1, 1900. */
+const DAYS_TO_1970 = 25_569;
+/** Before that day a spreadsheet counts a day the calendar did not have. */
+const FIRST_SURE_DAY = 61;
+/** Enough for a thousandth of a second, of which a day has 86,400,000. */
+const MOMENT_DECIMALS = 10;
+
+const isLeap = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+const daysIn = (year: number, month: number): number =>
+  month === FEBRUARY && isLeap(year) ? 29 : (MONTH_DAYS[month - 1] ?? 0);
+
+/** The number a spreadsheet counts a day or a moment by, or why it has none, as `decimalProblem` says it. */
+function countedAs(kind: 'day' | 'moment', value: unknown): { v: string } | { problem: string } {
+  const text = typeof value === 'string' ? value : '';
+  const [year = 0, month = 0, day = 0] = ((kind === 'day' ? DAY : MOMENT).exec(text) ?? [])
+    .slice(1)
+    .map((digits) => Number.parseInt(digits, 10));
+  if (day < 1 || day > daysIn(year, month))
+    return {
+      problem: `is not a ${kind} of the calendar written as an ISO ${kind === 'day' ? 'date' : 'time in UTC'}`,
+    };
+  const days = Date.parse(text) / DAY_MS + DAYS_TO_1970;
+  if (days < FIRST_SURE_DAY)
+    return { problem: 'is before March 1, 1900, and a spreadsheet counts those days wrongly' };
+  return { v: kind === 'day' ? String(days) : days.toFixed(MOMENT_DECIMALS) };
+}
+
+const tableCell: CellWriter = (cell, position, sheet) => {
+  const { t, v, style } = (cell ?? {}) as { t?: unknown; v?: unknown; style?: unknown };
+  const reference = cellReference(position);
+  const refuse = (what: string): never => {
+    throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input', {
+      at: { sheet, cell: reference },
+    });
+  };
+  if (t === 'day' || t === 'moment') {
+    const counted = countedAs(t, v);
+    if ('problem' in counted) return refuse(counted.problem);
+    return `<c r="${reference}" s="${styleIndex(t)}"><v>${counted.v}</v></c>`;
+  }
+  if (t !== 'number' || (style !== 'year' && style !== 'multiple'))
+    return styledCell(cell, position, sheet);
+  const problem = decimalProblem(v);
+  if (problem !== null) return refuse(problem);
+  return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
+};
+
 /** What stands between the worksheet's opening tag and its cells: the frozen pane, then the column widths. */
-function sheetHead(sheet: StyledSheetInput): string {
+function sheetHead(sheet: Omit<StyledSheetInput, 'rows'>): string {
   const frozen = sheet.frozenRows ?? 0;
   if (!Number.isInteger(frozen) || frozen < 0 || frozen >= MAX_ROWS) {
     throw new WorkbookError(
@@ -322,6 +394,24 @@ export function writeStyledWorkbook(input: StyledWorkbookInput): Uint8Array {
     (i) => {
       const sheet = sheets[i] ?? { name: '', rows: [] };
       return sheetXml(sheet, styledCell, sheetHead(sheet));
+    },
+  );
+}
+
+/**
+ * Writes tables that are taken away (decision 0041, D31), as `writeStyledWorkbook` writes a
+ * report, with days, moments, years and multiples as what they are, so a spreadsheet sorts, filters
+ * and adds them. What it cannot write exactly it refuses, naming the cell.
+ */
+export function writeTableWorkbook(input: { sheets: readonly TableSheetInput[] }): Uint8Array {
+  const sheets = input.sheets;
+  return packageOf(
+    sheets.map((s) => s.name),
+    TABLE_STYLES_XML,
+    true,
+    (i) => {
+      const sheet = sheets[i] ?? { name: '', rows: [] };
+      return sheetXml(sheet, tableCell, sheetHead(sheet));
     },
   );
 }

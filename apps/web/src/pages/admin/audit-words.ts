@@ -43,6 +43,7 @@ const ABOUT: Record<string, string> = {
   'investment.underwriting': 'Base case of an investment',
   'investment.value_creation': 'Value creation of an investment',
   legal_term: 'Legal term',
+  list: 'List',
   lp_commitment: 'Client commitment',
   'monitoring.board': 'Monitoring board',
   opportunity: 'Deal',

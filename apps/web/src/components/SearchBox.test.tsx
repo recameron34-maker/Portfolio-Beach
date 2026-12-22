@@ -38,8 +38,15 @@ const FOUND: SearchAnswer = {
   ],
 };
 
-// jsdom draws nothing, so it has nowhere to scroll to.
+// jsdom draws nothing, so it has nowhere to scroll to, and takes every field for one out of sight:
+// a dialog, which gives the focus to the first field in sight, would find none.
 Element.prototype.scrollIntoView = () => undefined;
+Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.parentElement;
+  },
+});
 
 afterEach(() => {
   cleanup();
@@ -66,13 +73,15 @@ describe('the search of the shell', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await user.keyboard('{Control>}k{/Control}');
-    expect(await screen.findByRole('combobox', { name: 'Search' })).toBe(document.activeElement);
+    const first = await screen.findByRole('combobox', { name: 'Search' });
+    await waitFor(() => expect(first).toHaveFocus());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     (document.activeElement as HTMLElement | null)?.blur();
     await user.keyboard('/');
     const box = await screen.findByRole<HTMLInputElement>('combobox', { name: 'Search' });
+    await waitFor(() => expect(box).toHaveFocus());
     // The key that opened it is not typed into it.
     expect(box.value).toBe('');
     await user.keyboard('{Escape}');

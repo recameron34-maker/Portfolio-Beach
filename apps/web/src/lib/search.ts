@@ -54,7 +54,7 @@ export const KIND_WORDS: Readonly<Record<SearchKind, { one: string; many: string
 const page = (to: string, id: string): Place => ({ to: `${to}/$id`, params: { id } });
 /** The page of a kind of record, for those who may read it, in the builds that have it. */
 const recordList = (kind: string, q: string, roles: readonly string[]): Place | null =>
-  !previewMode && mayCall(roles, 'GET', '/api/v1/book/records/{kind}')
+  !previewMode && mayCall(roles, 'GET', '/book/records/{kind}')
     ? { to: '/data/records/$kind', params: { kind }, search: { q } }
     : null;
 

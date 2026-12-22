@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LISTS, listAddress } from './lists.js';
 import type { ListDefinition } from './lists.js';
+import { API_PREFIX } from './route.js';
 import { ROUTES } from './routes.js';
 
 const VEHICLE = '0a5bd4a6-6f0a-4b2e-9a55-0c4c5a4a3d11';
@@ -58,7 +59,7 @@ describe('the lists of the portal', () => {
   it('are each answered by a route that is read, and named once for each page', () => {
     for (const [name, { route }] of lists)
       expect(
-        ROUTES.some(({ method, path }) => method === 'GET' && path === route),
+        ROUTES.some(({ method, path }) => method === 'GET' && path === `${API_PREFIX}${route}`),
         name,
       ).toBe(true);
     const pages = lists.flatMap(([, { page }]) => (page === undefined ? [] : [page]));

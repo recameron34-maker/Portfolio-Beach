@@ -18,6 +18,7 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/disclosures', 'Disclosures'],
   ['/documents', 'Documents'],
   ['/expected-documents', 'Expected documents'],
+  ['/exports', 'Downloads'],
   ['/extraction', 'Figures read from documents'],
   ['/flags', 'Settings'],
   ['/intake', 'Data intake'],

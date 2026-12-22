@@ -1,11 +1,12 @@
+import { exportCommand, exportRecord } from './exports.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
 import { searchAnswer, searchQuery } from './search.js';
 
 /**
  * The routes that serve every list of the portal alike (decision 0041, D31): finding a record by
- * name in all of them at once. Each asks the lists themselves, as the person who asks, so it can
- * say nothing that a list of theirs does not.
+ * name in all of them at once, and the record of a list that is taken away. Each acts as the
+ * person who asks, so it can say nothing that a list of theirs does not.
  */
 export const LIST_ROUTES: readonly RouteDefinition[] = [
   {
@@ -18,5 +19,17 @@ export const LIST_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: searchQuery,
     response: searchAnswer,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/exports`,
+    summary:
+      'Records that a list is taken away as a file, by whom, with which filters and how many rows, before the page hands the file over; a list the caller may not read is refused, and one above the size in config needs a reason (SEC-5.5, SEC-11.1)',
+    tags: ['lists'],
+    roles: [],
+    auth: true,
+    body: exportCommand,
+    responseStatus: 201,
+    response: exportRecord,
   },
 ];

@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { BOOK_KINDS } from './book.js';
 import { filterText, isoDate, uuid } from './schemas.js';
 
 /*
@@ -37,12 +38,24 @@ export interface ListFilter {
 export interface ListDefinition {
   /** What the list is called: in the audit trail and on the first sheet of a file of it. */
   title: string;
-  /** The route that answers it. Who may ask that route may take the list away, and nobody else. */
+  /** The route that answers it, as `mayCall` takes one: who may ask it may take the list away. */
   route: string;
+  /** The kind of record it belongs to, as the audit trail names one, when it is a table of a record's page. */
+  of?: string;
   /** The page it is the main list of, which keeps its filters in the address and the views of it. */
   page?: string;
   filters?: Readonly<Record<string, ListFilter>>;
 }
+
+/** A table of the page of one record. */
+const of =
+  <const R extends string>(kind: string, route: R) =>
+  (title: string, from: string = route): ListDefinition & { of: string } => ({
+    title,
+    route: from,
+    of: kind,
+  });
+const ofInvestment = of('core.investment', '/investments/{id}');
 
 const search: ListFilter = { label: 'Search', kind: 'words' };
 const choice = <const V extends readonly string[]>(
@@ -81,7 +94,7 @@ export const POSITION_ORDERS = [
 export const LISTS = {
   positions: {
     title: 'Positions',
-    route: '/api/v1/investments',
+    route: '/investments',
     page: '/portfolio',
     filters: {
       q: search,
@@ -102,25 +115,25 @@ export const LISTS = {
   },
   vehicles: {
     title: 'Vehicles',
-    route: '/api/v1/vehicles',
+    route: '/vehicles',
     page: '/portfolio/vehicles',
     filters: { q: search },
   },
   clients: {
     title: 'Clients',
-    route: '/api/v1/clients',
+    route: '/clients',
     page: '/reporting/clients',
     filters: { q: search },
   },
   sponsors: {
     title: 'Sponsors',
-    route: '/api/v1/sponsors',
+    route: '/sponsors',
     page: '/sponsors',
     filters: { q: search },
   },
   deals: {
     title: 'Pipeline',
-    route: '/api/v1/opportunities',
+    route: '/opportunities',
     page: '/pipeline',
     filters: {
       q: search,
@@ -130,7 +143,7 @@ export const LISTS = {
   },
   notices: {
     title: 'Capital notices',
-    route: '/api/v1/capital-notices',
+    route: '/capital-notices',
     page: '/capital-activity',
     filters: {
       q: search,
@@ -143,7 +156,7 @@ export const LISTS = {
   },
   documents: {
     title: 'Documents',
-    route: '/api/v1/documents',
+    route: '/documents',
     page: '/documents',
     filters: {
       q: search,
@@ -154,12 +167,14 @@ export const LISTS = {
   },
   records: {
     title: 'Records',
-    route: '/api/v1/book/records/{kind}',
-    filters: { q: search },
+    route: '/book/records/{kind}',
+    filters: { kind: choice('Kind', BOOK_KINDS), q: search },
   },
+  'deal.valuations': ofInvestment('Valuation versions', '/valuations'),
 } as const satisfies Record<string, ListDefinition>;
 
 export type ListName = keyof typeof LISTS;
+export const LIST_NAMES = Object.keys(LISTS) as [ListName, ...ListName[]];
 type FiltersOf<L extends ListName> = (typeof LISTS)[L] extends { filters: infer F } ? F : never;
 
 /** The filters of a list as its address has them: only the ones that are set. */

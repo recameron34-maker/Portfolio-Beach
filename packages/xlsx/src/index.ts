@@ -16,6 +16,7 @@ export {
 export {
   writeWorkbook,
   writeStyledWorkbook,
+  writeTableWorkbook,
   validateSheetNames,
   sheetNameProblem,
   MAX_SHEET_NAME_LENGTH,
@@ -25,6 +26,8 @@ export {
   type StyledCell,
   type StyledSheetInput,
   type StyledWorkbookInput,
+  type TableCell,
+  type TableSheetInput,
 } from './write.js';
 export {
   STYLE_NAMES,
