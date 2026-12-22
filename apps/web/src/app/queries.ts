@@ -459,7 +459,8 @@ export function documentsOfInvestmentQuery(investmentId: string) {
   params.set('limit', String(LIST_LIMIT));
   params.set('investmentId', investmentId);
   return queryOptions({
-    queryKey: ['documents', { investmentId }],
+    // Not the key of documentsQuery, whose list is kept page by page (query-keys.test.ts).
+    queryKey: ['documents', 'of-investment', investmentId],
     queryFn: () => api(`/api/v1/documents?${params.toString()}`, documentPage),
     retry: retryUnlessUnavailable,
   });

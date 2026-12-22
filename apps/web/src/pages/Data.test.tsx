@@ -278,13 +278,28 @@ describe('Data dictionary', () => {
         .getAllByRole('heading', { level: 2 })
         .map((title) => title.firstElementChild?.textContent),
     ).toEqual(['How each figure is worked out', 'What a figure is judged by', 'Settings']);
-    expect(namesIn('figures-value')).toEqual(['NAV', 'Fair value', 'Still owed', 'Gain']);
+    expect(namesIn('figures-value')).toEqual([
+      'NAV',
+      'Fair value',
+      'Prior fair value',
+      'Change',
+      'Suggested mark',
+      'Current mark',
+      'Net of flows',
+      'Still owed',
+      'Gain',
+    ]);
     const nav = screen.getByTestId('figures-value').querySelector('dl > div');
     expect(nav).toHaveTextContent('Also Current NAV');
     expect(nav).toHaveTextContent('its last approved value');
-    expect(nav).toHaveTextContent('Left open: One of the investments has no approved value');
-    // The limits are the configured ones, in words.
-    expect(namesIn('limits')).toEqual(['Watchlist, leverage', 'Watchlist, EBITDA']);
+    expect(nav).toHaveTextContent('Left open: An investment has no approved value');
+    // The limits are the configured ones, in words, and the one the returns themselves keep.
+    expect(namesIn('limits')).toEqual([
+      'IRR of a short holding',
+      'Watchlist, leverage',
+      'Watchlist, EBITDA',
+      'A notice due soon',
+    ]);
     expect(screen.getByTestId('limits')).toHaveTextContent('Down 15.0% or more');
   });
 
