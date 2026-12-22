@@ -275,12 +275,9 @@ describe('analytics tabs', () => {
 
   it('exposure: says so when no active position has a Locked valuation', async () => {
     const base = analyticsFixture();
-    const sector = base.exposures.sector.map((b) => ({
-      ...b,
-      nav: null,
-      navShare: null,
-      withoutValue: b.count,
-    }));
+    const sector = base.exposures.sector
+      .slice(0, 1)
+      .map((b) => ({ ...b, nav: null, navShare: null, withoutValue: b.count }));
     mockApi({
       [ANALYTICS]: ok(
         analyticsFixture({ exposures: { ...base.exposures, sector, vehicleByDealType: [] } }),
@@ -293,7 +290,10 @@ describe('analytics tabs', () => {
     ).not.toBeInTheDocument();
     // No group is the largest of groups that have no value.
     expect(screen.getByTestId('exposure-nav')).toHaveTextContent(
-      `NAV by sector across ${sector.length} buckets; no active position has a Locked valuation.`,
+      'NAV by sector across 1 bucket; no active position has a Locked valuation.',
+    );
+    expect(screen.getByTestId('exposure-invested')).toHaveTextContent(
+      'Invested capital by sector across 1 bucket.',
     );
   });
 

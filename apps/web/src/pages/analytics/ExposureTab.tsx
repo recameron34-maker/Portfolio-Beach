@@ -207,7 +207,7 @@ export function ExposureTab(): ReactNode {
                   data={navBars}
                   kind="money"
                   valueColumn="NAV"
-                  summary={`NAV by ${label.toLowerCase()} across ${navBars.length} buckets; ${largestByNav(buckets)}.`}
+                  summary={`NAV by ${label.toLowerCase()} across ${plural(navBars.length, 'bucket')}; ${largestByNav(buckets)}.`}
                   testId="exposure-nav"
                 />
                 <HorizontalBars
@@ -216,7 +216,7 @@ export function ExposureTab(): ReactNode {
                   data={investedBars}
                   kind="money"
                   valueColumn="Invested"
-                  summary={`Invested capital by ${label.toLowerCase()} across ${investedBars.length} buckets.`}
+                  summary={`Invested capital by ${label.toLowerCase()} across ${plural(investedBars.length, 'bucket')}.`}
                   testId="exposure-invested"
                 />
               </SharedScale>

@@ -26,7 +26,7 @@ import {
 } from './ui.js';
 import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
 import { balanceTiles } from '../lib/tiles.js';
-import { coverageNotes } from '../lib/value-words.js';
+import { coverageNotes, notCalculable } from '../lib/value-words.js';
 
 const ENTITLED = `Client data is visible to ${WHO_READS_EVERY_CLIENT}, and to the investor relations users entitled to each client.`;
 
@@ -111,8 +111,7 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
           </thead>
           <tbody>
             {client.vehicles.map((v) => {
-              const reason = openShare(v);
-              const rowWhy = reason === null ? undefined : `Not calculable: ${reason}`;
+              const rowWhy = notCalculable(openShare(v));
               const shares = [
                 formatPct(v.ownershipPct),
                 formatMoneyM(v.invested),
