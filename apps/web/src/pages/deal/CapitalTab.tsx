@@ -18,7 +18,9 @@ import {
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { isFundPosition } from '../../lib/labels.js';
 import { dueLabel, dueTone, humanizeState, noticeTone } from '../../lib/states.js';
+import { openReasons, paymentsBasis } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
+import { CashFlowTable } from './CashFlowTable.js';
 import { ALERT_DAYS_BEFORE_DUE, isSettled, useDealDetail, useDealId } from './data.js';
 import './deal.css';
 
@@ -81,33 +83,7 @@ function RecordedCashFlows({ detail }: { detail: InvestmentDetail }): ReactNode 
   return (
     <Card testId="deal-cash-flows">
       <SectionHeader aside="Approved, newest first">Cash flows on record</SectionHeader>
-      {flows.length === 0 ? (
-        <EmptyState
-          title="No cash flows on record"
-          detail="Contributions and distributions appear here once they are approved."
-        />
-      ) : (
-        <TableWrap label="Cash flows">
-          <table className="pb-table" aria-label="Cash flows">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Type</th>
-                <th className="num">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {flows.map((f, i) => (
-                <tr key={`${f.date}-${i}`}>
-                  <td className="pb-nowrap">{formatDate(f.date)}</td>
-                  <td>{labelOf(f.flowType)}</td>
-                  <NumCell>{formatMoneyM(f.amount)}</NumCell>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      )}
+      <CashFlowTable flows={flows} />
     </Card>
   );
 }
@@ -137,18 +113,20 @@ export function CapitalTab(): ReactNode {
   // A fund's calls and distributions are noticed on its commitment; the list asked for by the
   // position carries them, and the words say whose they are.
   const isFund = isFundPosition(d);
+  const why = openReasons(d);
+  const basis = paymentsBasis(d, [d.invested, d.distributions]);
   return (
     <>
       <div className="pb-tiles pb-deal-tiles is-compact" data-testid="deal-capital-tiles">
         <StatTile
           label={isFund ? 'Called' : d.credit !== null ? 'Funded' : 'Invested capital'}
           value={formatMoneyM(d.invested)}
-          hint="Contributions to date"
+          hint={why.invested ?? basis ?? 'Contributions to date'}
         />
         <StatTile
           label="Distributions"
           value={formatMoneyM(d.distributions)}
-          hint="Received to date"
+          hint={why.distributions ?? basis ?? 'Received to date'}
         />
       </div>
       {q.isLoadingError ? (

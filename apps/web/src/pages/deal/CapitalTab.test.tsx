@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
+import type { InvestmentDetail } from '@pb/contracts';
 import { capitalNoticePageFixture, ID, noticeFixture } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import {
@@ -83,6 +84,54 @@ describe('capital activity tab', () => {
     renderWithQuery(<CapitalTab />);
     expect(await screen.findByRole('group', { name: 'Funded' })).toHaveTextContent('$9.9M');
     expect(await screen.findByText('No capital notices for this position')).toBeInTheDocument();
+  });
+
+  it('says what each figure rests on, and why an open one is open', async () => {
+    const stated = {
+      asOf: '2025-03-31',
+      source: 'schedule',
+      paidIn: '4000000',
+      distributions: '1000000',
+    } as const;
+    const costAlone = { ...stated, distributions: null };
+    const open = { invested: null, distributions: null } as const;
+    const totals = { payments: 'stated', invested: '4000000', distributions: '1000000' } as const;
+    // The two lines a reader sees, for each way the payments of a position can be known.
+    const lines: [Partial<InvestmentDetail>, string, string][] = [
+      [{}, 'Contributions to date', 'Received to date'],
+      [{ ...totals, stated }, 'Stated for Mar 31, 2025', 'Stated for Mar 31, 2025'],
+      [
+        { ...totals, stated, invested: '4500000' },
+        'Stated for Mar 31, 2025, with the payments since',
+        'Stated for Mar 31, 2025, with the payments since',
+      ],
+      [
+        { ...totals, stated: costAlone, distributions: null },
+        'Stated for Mar 31, 2025',
+        'What was received is not on record',
+      ],
+      [
+        { ...open, payments: 'missing' },
+        'Payments missing from the record',
+        'Payments missing from the record',
+      ],
+      [open, 'No payment on record', 'No payment on record'],
+    ];
+    for (const [position, invested, distributions] of lines) {
+      mockApi({
+        [DEAL_PATHS.detail]: ok(dealDetailFixture(position)),
+        [DEAL_PATHS.notices]: ok(capitalNoticePageFixture([])),
+      });
+      renderWithQuery(<CapitalTab />);
+      const tiles = await screen.findByTestId('deal-capital-tiles');
+      expect(within(tiles).getByRole('group', { name: 'Invested capital' })).toHaveTextContent(
+        new RegExp(`${invested}$`),
+      );
+      expect(within(tiles).getByRole('group', { name: 'Distributions' })).toHaveTextContent(
+        new RegExp(`${distributions}$`),
+      );
+      cleanup();
+    }
   });
 
   it('a fund position: Called, not Invested capital, and the notices of its commitment', async () => {

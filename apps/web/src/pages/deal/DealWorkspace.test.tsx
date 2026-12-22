@@ -630,6 +630,13 @@ describe('overview tab (the one-pager body)', () => {
     expect(screen.queryByTestId('deal-tiles')).not.toBeInTheDocument();
   });
 
+  it('says that no cash flow is on record, never a table with nothing in it', async () => {
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ cashFlows: [] })) });
+    renderWithQuery(<InvestmentDetailPage />);
+    expect(await screen.findByText('No cash flows on record')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Cash flows' })).not.toBeInTheDocument();
+  });
+
   it('shows a fund position with its fund, manager and strategy, and no company or loan section', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(fundDetailFixture()) });
     renderWithQuery(<InvestmentDetailPage />);

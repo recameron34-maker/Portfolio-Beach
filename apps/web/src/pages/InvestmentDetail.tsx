@@ -19,6 +19,7 @@ import {
 } from '../lib/format.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
+import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail } from './deal/data.js';
 
 function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
@@ -202,26 +203,7 @@ export function InvestmentDetailPage(): ReactNode {
       </Card>
       <Card>
         <SectionHeader>Cash flows</SectionHeader>
-        <TableWrap label="Cash flows">
-          <table className="pb-table" aria-label="Cash flows">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Type</th>
-                <th className="num">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.cashFlows.map((f, i) => (
-                <tr key={`${f.date}-${i}`}>
-                  <td className="pb-nowrap">{formatDate(f.date)}</td>
-                  <td>{labelOf(f.flowType)}</td>
-                  <NumCell>{formatMoneyM(f.amount)}</NumCell>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+        <CashFlowTable flows={d.cashFlows} />
       </Card>
     </>
   );
