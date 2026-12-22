@@ -4,10 +4,11 @@ import { cellReference } from '@pb/xlsx';
 import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
 import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
-import type { FigureRows } from './figure-rows.js';
+import type { FigureRows, OverRows } from './figure-rows.js';
 import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
-import { wordsBeside } from './headings.js';
+import { readHeading, wordsBeside } from './headings.js';
 import { bookField } from './kinds.js';
+import { fieldOfLabel } from './labels.js';
 import type { FileNames } from './names.js';
 import {
   NO_FIGURE_AT_ALL,
@@ -23,8 +24,9 @@ import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js
 import { REASONS, rowText } from './rows.js';
 import { say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
-import { factsAround } from './sheet-facts.js';
-import type { SheetFacts } from './sheet-facts.js';
+import { factsAround, isSaidIn } from './sheet-facts.js';
+import type { Fact, SheetFacts } from './sheet-facts.js';
+import { NOT_EVERY_GROUP } from './columns.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { labelOf } from './table-facts.js';
 import { isValue, unfold } from './unfold.js';
@@ -188,7 +190,7 @@ class ByFigure {
     if (use === undefined) {
       return IDENTITY[kind].find(isGiven) ?? null;
     }
-    let field = IDENTITY[kind][0] ?? null;
+    let field = this.fieldOfLabels(kind) ?? IDENTITY[kind][0] ?? null;
     if (IDENTITY[kind].some(isGiven)) {
       const texts = this.side.units.flatMap(({ name }) => name ?? []);
       const isVehicle = mostAre(
@@ -211,6 +213,16 @@ class ByFigure {
       ...either,
     });
     return field;
+  }
+
+  /** What the labels beside the names say they are of: "Fund: Example Growth Partners III". */
+  private fieldOfLabels(kind: BookKind): string | null {
+    for (const { name, label } of this.side.units) {
+      if (name === null || label === null) continue;
+      const field = fieldOfLabel(kind, readHeading(label), name);
+      if (field?.party !== undefined) return field.key;
+    }
+    return null;
   }
 
   /** The date over the figures or beside them is the day of the record. */
@@ -486,13 +498,49 @@ class ByFigure {
     const { heading, cell } = this.rows.label;
     const from = `the heading in ${cell}`;
     const name = wordsBeside(heading);
+    const facts = this.withGroups(around);
+    const currency = heading.currency === null ? null : { value: heading.currency, from };
     return {
-      ...around,
-      unit: heading.unit === null ? around.unit : { unit: heading.unit, from },
-      currency: heading.currency === null ? around.currency : { value: heading.currency, from },
-      names: isSomebody(name, this.names) ? [{ value: name, from }, ...around.names] : around.names,
+      ...facts,
+      unit: heading.unit === null ? facts.unit : { unit: heading.unit, from },
+      currency: currency ?? facts.currency,
+      currencies: currency === null ? facts.currencies : [currency, ...facts.currencies],
+      names: isSomebody(name, this.names) ? [{ value: name, from }, ...facts.names] : facts.names,
     };
   };
+
+  /**
+   * The facts without those of a title that is the name of the first group alone, and with what
+   * the names over groups say of a unit or a currency that not every group has, or nobody knows.
+   */
+  private withGroups(around: SheetFacts): SheetFacts {
+    const { title, lines } = this.rows;
+    const cells = title === null ? [] : [cellReference(title)];
+    const isOfAll = <T extends { from: string }>(fact: T | null): fact is T =>
+      fact !== null && !isSaidIn(fact, cells);
+    const currencies = around.currencies.filter(isOfAll);
+    const facts: SheetFacts = {
+      ...around,
+      names: around.names.filter(isOfAll),
+      unit: isOfAll(around.unit) ? around.unit : null,
+      currency: isOfAll(around.currency) ? around.currency : (currencies[0] ?? null),
+      currencies,
+      unread: { ...around.unread },
+    };
+    const factOf = ({ words, at }: OverRows): Fact => ({
+      value: words,
+      from: `the ${at === title ? 'title' : 'heading'} in ${cellReference(at)}`,
+    });
+    const overs = [...new Set(lines.flatMap(({ over }) => over ?? []))];
+    const oddUnit = overs.find(({ said }) => said.oddUnit !== null);
+    const noCurrency = overs.find(({ said }) => said.noCurrency !== null);
+    if (oddUnit !== undefined) facts.unread.unit ??= factOf(oddUnit);
+    if (noCurrency !== undefined) facts.unread.currency ??= factOf(noCurrency);
+    const measured = overs.find(({ said }) => said.unit !== null);
+    if (measured !== undefined && facts.unit === null)
+      facts.apart = { ...factOf(measured), against: NOT_EVERY_GROUP };
+    return facts;
+  }
 
   /* ---- The entry of the sheet ---- */
 

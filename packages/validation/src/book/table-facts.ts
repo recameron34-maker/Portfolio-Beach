@@ -14,7 +14,7 @@ import type { Recognition } from './recognize.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
-import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
+import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
 import type { Unlisted } from './unlisted.js';
@@ -224,7 +224,11 @@ class Taker {
       const labelled = facts.labelled.get(field.key);
       if (labelled === undefined || field.type === 'currency') continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
-      if (value !== null) this.out.taken.set(field.key, { value, from: labelled.from });
+      const { whole } = labelled;
+      const isListed =
+        whole !== undefined && field.party !== undefined && file.names.has(field.party, whole);
+      if (value !== null)
+        this.out.taken.set(field.key, { value: isListed ? whole : value, from: labelled.from });
       else if (problem?.code === 'unknown_term')
         file.unlisted.meet(field, labelled.value, table.name, labelled.from);
       else if (problem !== undefined)
@@ -235,7 +239,7 @@ class Taker {
   }
 
   /** The names nothing is taken from yet; what is only a shorter way to write a taken one is none. */
-  private free(): Fact[] {
+  private free(): NamedFact[] {
     const taken = [...this.out.taken].flatMap(([key, { value }]) =>
       bookField(this.input.kind, key)?.type === 'name' ? [value] : [],
     );
@@ -267,7 +271,14 @@ class Taker {
     // What the file lists as a vehicle or a fund is one wherever it is named.
     for (const { key, party } of this.open) {
       if (party === undefined || this.wants(key) === undefined) continue;
-      const known = onlyName(this.free().filter(({ value }) => file.names.has(party, value)));
+      const listed = this.free().flatMap(({ value, whole, from }): Fact[] =>
+        whole !== undefined && file.names.has(party, whole)
+          ? [{ value: whole, from }]
+          : file.names.has(party, value)
+            ? [{ value, from }]
+            : [],
+      );
+      const known = onlyName(listed);
       if (known !== undefined) this.out.taken.set(key, known);
     }
     const unnamed = !IDENTITY[kind].some((key) => gives(key) || this.out.taken.has(key));

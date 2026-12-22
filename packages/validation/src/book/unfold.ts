@@ -6,7 +6,7 @@ import type { Heading } from './headings.js';
 import type { BookCell } from './reading.js';
 import { spans } from './say.js';
 import { IN_THE_HEADINGS } from './table.js';
-import type { GridTable, Place, TableColumn } from './table.js';
+import type { GridTable, Place, SaidOver, TableColumn } from './table.js';
 import { isGap, isUnplaced } from './values.js';
 
 /*
@@ -23,6 +23,10 @@ export interface Unit {
   day: { cell: BookCell; ofAYear: boolean } | null;
   /** The name over its rows, or in the heading over its figures. */
   name: string | null;
+  /** What the name over its rows is said to be of: "Vehicle". */
+  label: string | null;
+  /** What that name, or a line under it, says of the currency. */
+  currency: SaidOver<string> | null;
   /** The column of the sheet its figures stand in. */
   value: TableColumn;
 }
@@ -62,6 +66,7 @@ interface Building {
   figures: Map<number, Place>;
   /** What the columns beside its figures say of it, by their index on the sheet. */
   says: Map<number, Place>;
+  currency: SaidOver<string> | null;
 }
 
 interface Own {
@@ -71,7 +76,10 @@ interface Own {
 }
 
 /** The name of a figure with what the heading over its amounts adds: "Q3 2026 ($mm)". */
-function measured(figure: Heading, { unit, currency }: Heading): Heading {
+function measured(
+  figure: Heading,
+  { unit, currency }: Pick<Heading, 'unit' | 'currency'>,
+): Heading {
   if (unit === null && currency === null) return figure;
   return { ...figure, unit: figure.unit ?? unit, currency: figure.currency ?? currency };
 }
@@ -147,7 +155,7 @@ class Unfolder {
     const key = [group.key, value.column.index, day?.cell.text ?? ''].join('\n');
     let unit = this.units.get(key);
     if (unit === undefined) {
-      unit = { group, value, day, figures: new Map(), says: new Map() };
+      unit = { group, value, day, figures: new Map(), says: new Map(), currency: null };
       this.units.set(key, unit);
       // A name written again on the first row of a record is the one that stands beside it.
       for (const { index: column } of this.rows.who)
@@ -164,10 +172,17 @@ class Unfolder {
   }
 
   /** A figure given twice for one date has a column for each time, so that one is chosen and said. */
-  private file({ row, heading }: Line, own: readonly Own[]): void {
+  private file({ row, heading, over }: Line, own: readonly Own[]): void {
     const bySize = new Map<string, { heading: Heading; own: Own[] }>();
     for (const one of own) {
-      const read = measured(heading, one.value.column.heading);
+      const { unit, value } = one;
+      const { unit: size = null, currency = null, noCurrency = null } = over?.said ?? {};
+      if (over !== null && (currency ?? noCurrency) !== null)
+        unit.currency ??= { named: currency, words: over.words, cell: cellReference(over.at) };
+      // Another currency than the one over the first of its figures is that of this one alone.
+      const own = currency === unit.currency?.named ? null : currency;
+      const headed = measured(heading, value.column.heading);
+      const read = measured(headed, { unit: size, currency: own });
       const key = [read.key, read.unit ?? '', read.currency ?? ''].join('\n');
       const some = bySize.get(key) ?? { heading: read, own: [] };
       bySize.set(key, some);
@@ -249,7 +264,7 @@ class Unfolder {
     const building = [...this.units.values()];
     const columns = this.columns(building);
     const { firstFigure, table, rows } = this;
-    const units = building.map(({ group, value, day, figures, says }): Unit => {
+    const units = building.map(({ group, value, day, figures, says, currency }): Unit => {
       const places = new Map<number, Place>();
       if (group.over !== null) places.set(NAMES_AT, group.over.at);
       else if (value.name !== null) places.set(NAMES_AT, this.placeOfHeading(value.column));
@@ -259,7 +274,8 @@ class Unfolder {
       }
       if (day !== null) places.set(firstFigure - 1, day.at);
       for (const [index, at] of figures) places.set(index, at);
-      return { places, day, name: group.over?.text ?? value.name, value: value.column };
+      const { text: name = value.name, label = null } = group.over ?? {};
+      return { places, day, name, label, currency, value: value.column };
     });
     /** Where a column of the table stands on the sheet, for a cell of it that is empty. */
     const standsAt = new Map([...columns.kept].map(([{ index }, own]) => [own.index, index]));
@@ -328,6 +344,7 @@ function sideBySide(
           row: rowOf(record),
           column: at.columnOf(index),
         },
+      currency: (record) => records[record - 1]?.unit.currency ?? null,
     },
   };
 }
