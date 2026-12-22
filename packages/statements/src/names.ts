@@ -126,6 +126,8 @@ const ROLES: ReadonlyMap<string, Role> = new Map(
 /** "Investment" is the company on a notice and on a company's report, and the fund on a statement. */
 const INVESTMENT = new Set(['investment', 'investment name', 'name of investment'].map(keyOf));
 
+type Piece = ReadLine['pieces'][number];
+
 interface NamesInput {
   sheet: Sheet;
   strips: readonly Strip[];
@@ -299,7 +301,7 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
           ? 'fund'
           : 'company'
         : (ROLES.get(key) ?? (run === null ? undefined : 'investor'));
-      if (role === undefined) return [];
+      if (role === undefined || endsNameAbove(lines[index - 1], piece)) return [];
       const rest = piece.text.slice(run === null ? colon + 1 : run.length).trim();
       const inside = (run !== null || colon !== -1) && rest !== '';
       const next = pieces[place + 1];
@@ -320,11 +322,19 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
   });
 }
 
+/** "Example Growth Partners III," with its "L.P." on the next line, which labels nothing. */
+const endsNameAbove = (above: ReadLine | undefined, { left, right, text }: Piece): boolean =>
+  LEGAL.test(text) &&
+  above?.pieces.some(
+    (piece) => piece.left < right && piece.right > left && piece.text.endsWith(','),
+  ) === true;
+const LEGAL = /^l\.?p\.?$/i;
+
 /** A label over its name, as cards and rows of fields have them. */
 function under(
   lines: readonly ReadLine[],
   index: number,
-  label: ReadLine['pieces'][number],
+  label: Piece,
   role: Role,
   sheet: Sheet,
 ): NameFound[] {

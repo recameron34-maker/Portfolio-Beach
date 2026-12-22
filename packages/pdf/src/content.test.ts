@@ -26,7 +26,8 @@ const OBJECTS: FixtureObject[] = [
     num: 3,
     body:
       '<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 4 0 R /F3 << /Type /Font /Subtype /Type0 /BaseFont /Mono /Encoding /Identity-H /DescendantFonts [<< /Subtype /CIDFontType2 /DW 1000 >>] >> >> ' +
-      '/XObject << /Fm1 5 0 R /Fm2 6 0 R /Im1 7 0 R /Loop 8 0 R >> >>',
+      '/XObject << /Fm1 5 0 R /Fm2 6 0 R /Im1 7 0 R /Loop 8 0 R >> ' +
+      '/Properties << /Said 9 0 R >> >>',
   },
   { num: 4, body: '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>' },
   {
@@ -42,6 +43,7 @@ const OBJECTS: FixtureObject[] = [
     num: 8,
     body: streamBody('/Type /XObject /Subtype /Form', '/Loop Do BT /F1 10 Tf (once) Tj ET'),
   },
+  { num: 9, body: '<< /ActualText (seven) >>' },
 ];
 
 async function interpret(
@@ -170,6 +172,64 @@ describe('interpretContent', () => {
       ['after', 'Helvetica', 0, 0],
       ['once', 'Helvetica', 0, 0],
     ]);
+  });
+
+  describe('a span that says what its glyphs stand for', () => {
+    const texts = async (operators: string): Promise<(string | true)[]> =>
+      (await interpret(`BT /F1 10 Tf ${operators} ET`)).map(
+        ({ text, undecodable }) => undecodable ?? text,
+      );
+
+    it('is one run of that text where the glyphs stood', async () => {
+      const runs = await interpret(
+        'BT /F1 10 Tf 50 100 Td (a) Tj /Span <</ActualText <FEFF00310038> >> BDC 5.56 0 Td (x) Tj 20 0 Td (y) Tj EMC (b) Tj ET',
+      );
+      expect(runs.map(({ text }) => text)).toEqual(['a', '18', 'b']);
+      expect(runs[1]).toMatchObject({ y: 100, size: 10, font: 'Helvetica' });
+      near(runs[1]?.x ?? 0, 55.56);
+      near(runs[1]?.width ?? 0, 25);
+    });
+
+    it('is told by name in the resources, and by the outer of two', async () => {
+      expect(await texts('/Span /Said BDC (7) Tj EMC')).toEqual(['seven']);
+      expect(await texts('/Span /Said BDC (x) Tj EMC')).toEqual(['seven']);
+      expect(
+        await texts(
+          '/Span <</ActualText (all)>> BDC (x) Tj /Span <</ActualText (part)>> BDC (y) Tj EMC (z) Tj EMC',
+        ),
+      ).toEqual(['all']);
+      expect(await texts('/P <</MCID 0>> BDC (kept) Tj /Q BMC (too) Tj EMC EMC')).toEqual([
+        'kept',
+        'too',
+      ]);
+    });
+
+    it('gives text to glyphs that have none, and takes it from glyphs that stand for nothing', async () => {
+      expect(await texts('/F3 10 Tf /Span <</ActualText (1)>> BDC <0041> Tj EMC')).toEqual(['1']);
+      expect(await texts('(a) Tj /Span <</ActualText ()>> BDC (-) Tj EMC (b) Tj')).toEqual([
+        'a',
+        'b',
+      ]);
+      expect(await texts('/Span <</ActualText (one\\r\\n two)>> BDC (x) Tj EMC')).toEqual([
+        'one two',
+      ]);
+    });
+
+    it('is not believed when the glyphs show another number', async () => {
+      expect(await texts('/Span <</ActualText (9,000)>> BDC (1,000) Tj EMC')).toEqual([true]);
+      expect(await texts('/Span <</ActualText (1,000)>> BDC (1) Tj (,000) Tj EMC')).toEqual([
+        '1,000',
+      ]);
+    });
+
+    it('leaves the glyphs alone when the span is damaged or never closed', async () => {
+      expect(await texts('/Span <</ActualText <FEFF00> >> BDC (a) Tj EMC EMC (b) Tj')).toEqual([
+        'a',
+        'b',
+      ]);
+      expect(await texts('/Span /None BDC (a) Tj EMC /Span BDC (b) Tj EMC')).toEqual(['a', 'b']);
+      expect(await texts('/Span <</ActualText (x)>> BDC (a) Tj')).toEqual(['a']);
+    });
   });
 
   it('skips inline image data up to EI', async () => {

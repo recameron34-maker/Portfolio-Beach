@@ -122,6 +122,21 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('does not take the end of a name on the next line for a label of its own', async () => {
+    expect(
+      await names((p) => {
+        p.stops([left(60), left(240), left(420)]);
+        p.row('FUND', 'INVESTOR', 'CURRENCY');
+        p.row('Example Growth Partners III,', 'Sample Beach Co-Invest I, L.P.', 'USD');
+        p.row('L.P.');
+        p.text('Capital account activity', { x: 60 });
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III (Example Growth Partners III)',
+      'investor: Sample Beach Co-Invest I, L.P. (Sample Beach Co-Invest I, L.P.)',
+    ]);
+  });
+
   it('is sure of a numbered fund that stands alone over its own report', async () => {
     const report = (p: Page): void => {
       p.text('Example Growth Partners III, L.P.');
