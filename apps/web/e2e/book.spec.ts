@@ -141,6 +141,51 @@ for (const width of [1280, 360]) {
       await look(page, 'a file that is not on record');
     });
 
+    test('papers are read, and what one does not say is given @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      const waiting = page.getByRole('list', { name: 'Files to add' });
+      const back = (): Promise<void> =>
+        page.getByRole('main').getByRole('link', { name: 'Add files' }).click();
+      const open = async (name: string): Promise<void> => {
+        await waiting.getByRole('button', { name: `Check and add, ${name}` }).click();
+        await page.getByTestId('add-bar').waitFor();
+        await page.evaluate(() => {
+          for (const fold of document.querySelectorAll('main details'))
+            fold.setAttribute('open', '');
+        });
+      };
+      await choose(page, [FILES.statement, FILES.doubtful, FILES.letter, FILES.report]);
+      await expect(waiting.getByText('Reading', { exact: true })).toHaveCount(0);
+      await look(page, 'papers read');
+
+      await open(FILES.doubtful);
+      await expect(page.getByTestId('to-settle')).toContainText('do not add up');
+      await look(page, 'a statement that does not add up');
+      await back();
+      await open(FILES.letter);
+      await expect(page.getByTestId('to-settle')).toContainText('This paper is');
+      await look(page, 'a paper that does not say what it is');
+      await back();
+      await open(FILES.report);
+      await page
+        .getByRole('button', { name: /held by Example Growth/ })
+        .first()
+        .click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a company of a fund report beside the page');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      await back();
+      await open(FILES.statement);
+      await page.getByRole('button', { name: 'Add to the book' }).click();
+      await expect(page.getByText('added to the book')).toBeVisible();
+      await look(page, 'a statement taken in');
+    });
+
     test('the records and their form @a11y', async ({ page }) => {
       test.setTimeout(180_000);
       const signIn = await openBook(page);
