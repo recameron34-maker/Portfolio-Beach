@@ -114,6 +114,11 @@ describe('a person who works every desk', () => {
     expect(whole.work[0]?.to).toBe('/data/add');
     for (const link of whole.work) expect(link.what, link.label).not.toMatch(/\.$/);
   });
+
+  it('leads with what completes the record, as the Data menu does', () => {
+    const menu = [...BOOK_LINKS, ...DATA_LINKS].slice(0, 3);
+    expect(whole.work.slice(0, 3).map(({ to, label }) => ({ to, label }))).toEqual(menu);
+  });
 });
 
 describe('navFor', () => {
