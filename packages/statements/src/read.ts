@@ -16,7 +16,7 @@ import { namesOf } from './names.js';
 import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
-import { NOT_FOUND, gap } from './reading.js';
+import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed } from './say.js';
@@ -99,7 +99,7 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   const draft = draftFor(kind, sheets, names);
   if (
     kind === 'capital_account' &&
-    names.investor.why === NOT_FOUND &&
+    names.investor.why === NOT_STATED &&
     OF_ALL.test(title?.text ?? '')
   )
     doubt(draft, BALANCE_KEYS, NOBODY_NAMED);
