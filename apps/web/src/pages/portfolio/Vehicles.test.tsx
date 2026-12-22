@@ -364,7 +364,7 @@ describe('vehicle detail', () => {
     expect(document.querySelector('.pb-vehicles-stamp text')).toBeNull();
     const tiles = screen.getByTestId('vehicle-tiles');
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
-      'NMNot meaningful: held for less than the minimum period',
+      'NMNot meaningful: the cash flows cover less than the minimum period',
     );
     expect(screen.getByTestId('client-commitments-empty')).toHaveTextContent(
       'No client commitments',

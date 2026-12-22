@@ -313,7 +313,9 @@ describe('deal workspace', () => {
     const tiles = await screen.findByTestId('deal-tiles');
     const irr = within(tiles).getByRole('group', { name: 'Gross IRR' });
     expect(irr).toHaveTextContent('NM');
-    expect(irr).toHaveTextContent('Not meaningful: held for less than the minimum period');
+    expect(irr).toHaveTextContent(
+      'Not meaningful: the cash flows cover less than the minimum period',
+    );
     expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
       '-No Locked valuation',
     );

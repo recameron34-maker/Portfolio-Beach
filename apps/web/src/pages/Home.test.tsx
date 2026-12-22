@@ -240,7 +240,9 @@ describe('home dashboard', () => {
     const tiles = await screen.findByTestId('home-tiles');
     const irr = within(tiles).getByRole('group', { name: 'Gross IRR' });
     expect(irr).toHaveTextContent('NM');
-    expect(irr).toHaveTextContent('Not meaningful: held for less than the minimum period');
+    expect(irr).toHaveTextContent(
+      'Not meaningful: the cash flows cover less than the minimum period',
+    );
   });
 
   it('keeps the rest of the dashboard when analytics is not visible to the role', async () => {

@@ -114,7 +114,7 @@ function liveStageAging(value: unknown): Record<string, number> {
 }
 
 const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
-  short_period: 'held under one year',
+  short_period: 'cash flows over less than one year',
   multiple_irr: 'more than one IRR root',
   no_root: 'no IRR root',
   same_sign: 'cash flows of one sign only',
@@ -152,8 +152,12 @@ function valueNotes(positions: readonly Position[], asOf: string): string[] {
       ? []
       : [`${name}: NAV is the ${mark}, with ${joinList(moved)} since.`];
   });
+  // The rate of a position the cash used up counts that cash alone, so it runs to no valuation.
   if (
-    positions.some(({ summary: { reported } }) => reported !== null && reported.countedFrom < asOf)
+    positions.some(
+      ({ summary: { reported } }) =>
+        reported !== null && !reported.usedUp && reported.countedFrom < asOf,
+    )
   )
     notes.push(
       `An IRR runs to the date of the latest Locked valuation behind it, not to ${fmtDate(asOf)}.`,
@@ -1040,7 +1044,9 @@ export class ReportsService {
     const first = [`${opening}${figures}${moic}`];
     if (s.distributions !== null)
       first.push(`Distributions to date total ${fmtMoneyM(s.distributions)}.`);
-    if (s.grossIrr !== null) first.push(`The pooled gross IRR is ${fmtPct(s.grossIrr)}.`);
+    // A flagged rate reads as a word in the tile, with its reason in a footnote: never a figure here.
+    if (s.grossIrr !== null && s.irrFlag === null)
+      first.push(`The pooled gross IRR is ${fmtPct(s.grossIrr)}.`);
 
     const vehicles =
       input.byVehicle.length === 0

@@ -173,6 +173,49 @@ describe('money that moves after the last mark (docs/08 section 2)', () => {
     expect((await footnotes(h.dataset.asOf)).filter((n) => n.startsWith('INV-0004 '))).toEqual([]);
   });
 
+  it('says how long the cash flows of an IRR run, not how long the position was held', async () => {
+    // First paid on 2024-06-13: held over a year by now, and under one at its March mark.
+    const at = `asOf=${BETWEEN_MARKS}`;
+    const page = investmentDetail.parse(await get(`/api/v1/investments/${idOf('INV-0015')}?${at}`));
+    expect(D(page.holdingPeriodYears!).gte(1)).toBe(true);
+    expect(page).toMatchObject({ navDate: '2025-03-31', irrFlag: 'short_period' });
+    const { footnotes } = weeklyReport.parse(await get(`/api/v1/reports/weekly?${at}`));
+    expect(footnotes.find((n) => n.startsWith('Gross IRR is shown as NM for '))).toContain(
+      'INV-0015 (cash flows over less than one year)',
+    );
+  });
+
+  /** The only position held on 2017-01-10: paid in on 2016-11-06, and valued here for the year end. */
+  const YOUNG = { number: 'INV-0018', asOf: '2017-01-10' };
+
+  it('says no pooled rate in the commentary where the report shows none', async () => {
+    const approvers = ['ops.two', 'deal.two', 'head.one'].map(
+      (externalId) => h.dataset.users.find((u) => u.externalId === externalId)!.id,
+    );
+    await h.runtime.db.query(
+      `insert into mon.valuation (investment_id, period_end, version, method, fair_value, state, lock_hash, prepared_by, deal_team_approved_by, approved_by, approved_at)
+       values ($1, '2016-12-31', 1, 'valuation_method.sponsor_mark', '16000000.00', 'Locked', 'hand-built-for-a-test', $2, $3, $4, now())`,
+      [idOf(YOUNG.number), ...approvers],
+    );
+    const report = weeklyReport.parse(await get(`/api/v1/reports/weekly?asOf=${YOUNG.asOf}`));
+    expect(report.summary).toMatchObject({ activeInvestments: 1, irrFlag: 'short_period' });
+    expect(report.footnotes).toContain(
+      'The portfolio gross IRR is shown as NM (cash flows over less than one year).',
+    );
+    expect(report.commentary.paragraphs.join(' ')).not.toContain('IRR');
+  });
+
+  it('dates no IRR by a valuation the cash used up: its rate counts the money alone', async () => {
+    await move(YOUNG.number, '2017-01-05', 'distribution', '20000000.00');
+    const { footnotes } = weeklyReport.parse(
+      await get(`/api/v1/reports/weekly?asOf=${YOUNG.asOf}`),
+    );
+    expect(footnotes.filter((n) => n.includes('more than it holds, so NAV is zero'))).toHaveLength(
+      1,
+    );
+    expect(footnotes.filter((n) => n.startsWith('An IRR runs to '))).toEqual([]);
+  });
+
   it("shows a fund's value alike on its position's page and on its commitment's row, whichever key a flow carries", async () => {
     const fund = await writeCreditFundCase(h, { marks: MARKS_BEFORE_AS_OF });
     const flow = (key: string, id: string, date: string, type: string, amount: string) =>

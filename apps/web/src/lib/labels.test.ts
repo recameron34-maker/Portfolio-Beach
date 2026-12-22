@@ -55,7 +55,7 @@ describe('labels', () => {
   it('explains an IRR flag in plain words', () => {
     expect(irrFlagHint(null)).toBeUndefined();
     expect(irrFlagHint('short_period')).toBe(
-      'Not meaningful: held for less than the minimum period',
+      'Not meaningful: the cash flows cover less than the minimum period',
     );
     expect(irrFlagHint('no_root')).toBe('Not calculable: no rate fits the cash flows');
     expect(irrFlagHint('other_flag')).toBe('Not calculable: other flag');
