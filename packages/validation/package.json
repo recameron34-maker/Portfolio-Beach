@@ -24,6 +24,7 @@
     "@pb/calc": "workspace:*",
     "@pb/contracts": "workspace:*",
     "@pb/workflows": "workspace:*",
+    "@pb/xlsx": "workspace:*",
     "zod": "4.6.7"
   }
 }

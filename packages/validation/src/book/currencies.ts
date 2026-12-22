@@ -1,0 +1,84 @@
+/*
+ * The currencies a file can name: by their code, by a sign and in words. The list is the one a
+ * private equity team meets and not every code there is: "IRR" is a currency code too, and in a
+ * holdings schedule it is a return.
+ */
+
+const CODES = new Set(
+  (
+    'USD EUR GBP CHF CAD AUD NZD JPY CNY HKD SGD SEK NOK DKK ISK PLN CZK HUF RON BGN ILS INR ' +
+    'KRW TWD THB IDR MYR PHP VND BRL MXN CLP COP PEN ARS UYU ZAR NGN KES EGP MAD TRY UAH KZT ' +
+    'AED SAR QAR KWD BHD OMR'
+  ).split(' '),
+);
+
+/** Which dollar a bare sign means is the book's to say. */
+const DOLLAR = '$';
+const DOLLAR_CURRENCIES = new Set(['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD']);
+
+/** Signs and words, in capitals; the signs are those the Unicode locale data gives for English. */
+const NAMES: Readonly<Record<string, string>> = {
+  $: DOLLAR,
+  DOLLAR,
+  DOLLARS: DOLLAR,
+  US$: 'USD',
+  $US: 'USD',
+  USD$: 'USD',
+  'U.S.$': 'USD',
+  'U.S. $': 'USD',
+  'US DOLLAR': 'USD',
+  'US DOLLARS': 'USD',
+  'U.S. DOLLAR': 'USD',
+  'U.S. DOLLARS': 'USD',
+  'UNITED STATES DOLLARS': 'USD',
+  CA$: 'CAD',
+  C$: 'CAD',
+  CAD$: 'CAD',
+  'CANADIAN DOLLARS': 'CAD',
+  A$: 'AUD',
+  AU$: 'AUD',
+  'AUSTRALIAN DOLLARS': 'AUD',
+  NZ$: 'NZD',
+  HK$: 'HKD',
+  S$: 'SGD',
+  R$: 'BRL',
+  MX$: 'MXN',
+  NT$: 'TWD',
+  '\u20ac': 'EUR',
+  EURO: 'EUR',
+  EUROS: 'EUR',
+  '\u00a3': 'GBP',
+  STERLING: 'GBP',
+  'POUND STERLING': 'GBP',
+  'POUNDS STERLING': 'GBP',
+  'BRITISH POUNDS': 'GBP',
+  '\u00a5': 'JPY',
+  YEN: 'JPY',
+  'JAPANESE YEN': 'JPY',
+  'CN\u00a5': 'CNY',
+  RMB: 'CNY',
+  CNH: 'CNY',
+  RENMINBI: 'CNY',
+  'SWISS FRANC': 'CHF',
+  'SWISS FRANCS': 'CHF',
+  SFR: 'CHF',
+  '\u20aa': 'ILS',
+  '\u20b9': 'INR',
+  '\u20a9': 'KRW',
+};
+
+/**
+ * The currency a sign, a code or a word names, or null when the text is none of them. A dollar
+ * sign alone comes back as '$', for `bookCurrencyOf` to settle.
+ */
+export function currencyNamed(text: string): string | null {
+  const key = text.trim().replace(/\s+/g, ' ').toUpperCase();
+  if (CODES.has(key)) return key;
+  return Object.hasOwn(NAMES, key) ? (NAMES[key] ?? null) : null;
+}
+
+/** The code of a currency `currencyNamed` gave: "$" alone is the book's dollar, or the US one when the book has none. */
+export function bookCurrencyOf(named: string, bookCurrency: string): string {
+  if (named !== DOLLAR) return named;
+  return DOLLAR_CURRENCIES.has(bookCurrency) ? bookCurrency : 'USD';
+}
