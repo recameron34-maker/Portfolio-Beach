@@ -10,6 +10,7 @@ import { createHandler } from './routes.mjs';
 import { timeCode } from './team/auth.mjs';
 import { TeamBook } from './team/store.mjs';
 import { APP_POLICY } from '../../apps/site/src/private/portal-routes.ts';
+import { handleRequest } from '../../apps/site/src/worker/handler.ts';
 // The page's own half, as the browser runs it.
 import { PrivateServer, RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
 
@@ -198,6 +199,16 @@ test('the site outside the private area has no page at the app folder, however i
   assert.deepEqual(new Set(at.outside), new Set(['/no-such-page']));
   await at.ask('GET', '/demo/index.html');
   assert.equal(at.outside.at(-1), '/demo/index.html');
+});
+
+test('over plain http the app folder is sent on to https like every other address', async () => {
+  // Sent anywhere else, it would tell an outsider that this name is a special one.
+  const handle = createHandler(handleRequest, files);
+  for (const path of ['/pb-private/', '/%70b-private/x.js', '/no/such/page', '/secret/team/app/']) {
+    const answer = await handle(new Request('http://cameroncastle.com' + path), {});
+    assert.equal(answer.status, 301);
+    assert.equal(answer.headers.get('location'), site + path);
+  }
 });
 
 test('the book is saved, read back and refused when someone saved in between', async (t) => {

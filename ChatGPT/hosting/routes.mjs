@@ -158,7 +158,9 @@ export function createHandler(publicFetch, files) {
   return async function handle(req, env, ctx) {
     const u = new URL(req.url),
       p = u.pathname;
-    if (u.protocol !== 'https:' || (p !== start && !p.startsWith(start + '/')))
+    // Plain http is sent on to the same address on https, this one like every other.
+    if (u.protocol !== 'https:') return publicFetch(req, env, ctx);
+    if (p !== start && !p.startsWith(start + '/'))
       // The full portal's files are in the site's folder. Asked for from outside, they are not
       // there: the answer is the site's own for an address that names no page.
       return publicFetch(
