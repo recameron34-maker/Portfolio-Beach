@@ -21,6 +21,19 @@ export type Typed = Readonly<Record<string, string>>;
  * for it nor sends it.
  */
 export type Facts = Readonly<Record<string, string | null>>;
+/**
+ * What a page about one holding settles for a record of it: the names given, and that there is no
+ * other. An investment's number names it alone; a commitment is named by its fund, its vehicle and
+ * the client whose own it is.
+ */
+export const heldBy = (kind: BookKind, named: Facts): Facts => ({
+  ...Object.fromEntries(
+    bookFieldsOf(kind)
+      .filter(({ key, party }) => party !== undefined || key === 'investmentNumber')
+      .map(({ key }) => [key, null]),
+  ),
+  ...named,
+});
 /** What the person said of a name that is close to one on record, by its nameKey: that record, or null for a new one. */
 export type SaidNames = Readonly<Record<string, string | null>>;
 
@@ -84,13 +97,18 @@ export function standingAt(
   };
 }
 
-/** What stands in the fields that nobody has typed in: the record as it stands, or nothing yet. */
-export function startOf(kind: BookKind, record: BookRecord | null): Record<string, string> {
+/**
+ * What stands in the fields that nobody has typed in: the record as it stands; for a new one what
+ * the page knows of it, as the record keeps it, or nothing yet.
+ */
+export function startOf(
+  kind: BookKind,
+  record: BookRecord | null,
+  given: Facts = {},
+): Record<string, string> {
+  const values = record === null ? given : record.values;
   return Object.fromEntries(
-    bookFieldsOf(kind).map((field) => [
-      field.key,
-      asTyped(field, record?.values[field.key] ?? null),
-    ]),
+    bookFieldsOf(kind).map((field) => [field.key, asTyped(field, values[field.key] ?? null)]),
   );
 }
 
@@ -116,6 +134,8 @@ export interface FormNow {
   /** The record it changes, or null for a new one. */
   record: BookRecord | null;
   fixed: Facts;
+  /** What a new one starts with. Unlike what is fixed, it is shown and may be typed over. */
+  given?: Facts | undefined;
   /** Only the fields that somebody typed in. */
   typed: Typed;
 }
@@ -129,16 +149,16 @@ export interface ReadForm {
 
 const NEEDED = 'This is needed.';
 
-export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadForm {
+export function readForm({ kind, record: opened, fixed, given, typed }: FormNow): ReadForm {
   const record = standingAt(kind, opened, typed);
-  const start = startOf(kind, record);
+  const start = startOf(kind, record, given);
   const shown = fieldsShown(kind, fixed, record);
   const needed = fieldsNeeded(kind, fixed, record);
   const values: Record<string, string | null> = Object.fromEntries(
     Object.entries(fixed).filter(([, value]) => value !== null),
   );
   const problems: Record<string, string> = {};
-  const given = new Set<string>();
+  const filled = new Set<string>();
   for (const field of shown) {
     const { key } = field;
     const text = typed[key] ?? start[key] ?? '';
@@ -148,17 +168,17 @@ export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadF
     const read = untouched ? { value: before } : readTyped(field, text);
     if ('problem' in read) {
       problems[key] = read.problem;
-      given.add(key);
+      filled.add(key);
       continue;
     }
-    if (read.value !== null) given.add(key);
+    if (read.value !== null) filled.add(key);
     else if (needed.has(key)) problems[key] = NEEDED;
     if (record === null ? read.value !== null : !isSame(field, read.value, before))
       values[key] = read.value;
   }
   for (const group of groupsOpen(kind, fixed, shown)) {
     const [first] = group;
-    if (first === undefined || group.length === 1 || group.some((key) => given.has(key))) continue;
+    if (first === undefined || group.length === 1 || group.some((key) => filled.has(key))) continue;
     if (group.every((key) => lacks(opened, key))) continue;
     problems[first] = atLeastOne(kind, group);
   }
