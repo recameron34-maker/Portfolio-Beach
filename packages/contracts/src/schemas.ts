@@ -546,10 +546,40 @@ export const dataHealth = z.object({
 });
 export type DataHealth = z.infer<typeof dataHealth>;
 
+/** What a value in a file is, which decides how a spreadsheet shows it (decision 0041, D31). */
+export const VALUE_KINDS = [
+  'text',
+  /** Dollars and cents. */
+  'money',
+  /** A rate as the API has it: 0.125 for 12.5 percent. */
+  'percent',
+  'multiple',
+  /** A decimal that is none of these, such as years held. */
+  'number',
+  'count',
+  'year',
+  /** An ISO date. */
+  'day',
+  /** An ISO time in UTC. */
+  'moment',
+] as const;
+export type ValueKind = (typeof VALUE_KINDS)[number];
+
+/** A sheet of "Everything, for your own models" (everything.ts): what a row is, and its columns in their order. */
+export const dataSheet = z.object({
+  name: z.string(),
+  says: z.string(),
+  columns: z.array(z.object({ name: z.string(), kind: z.enum(VALUE_KINDS), says: z.string() })),
+});
+export type DataSheet = z.infer<typeof dataSheet>;
+
 export const dataDictionary = z.object({
   source: z.literal('config/definitions.json'),
   definitions: z.record(z.string(), z.unknown()),
+  /** What each column of that file holds, and the version of its names. */
+  everything: z.object({ version: z.number().int().positive(), sheets: z.array(dataSheet) }),
 });
+export type DataDictionary = z.infer<typeof dataDictionary>;
 
 /* ------------------------------------------------------------------------------------------------
  * Shared pieces for the aggregate views (vehicles, sponsors, clients, analytics, reports).
@@ -1442,13 +1472,33 @@ export type Watchlist = z.infer<typeof watchlist>;
 
 /* ---- Audit, taxonomy, walls (SEC-11, SEC-5.3) ---- */
 
-export const auditQuery = pageQuery.extend({
+/** What the trail is asked for, whichever part of it is read. */
+export const auditFilters = z.object({
   entity: filterText.optional(),
   entityId: uuid.optional(),
   action: filterText.optional(),
+  /** Who did it. */
+  actorId: uuid.optional(),
+  /** Words of what the record is called, as the person who asks may read it. */
+  q: filterText.optional(),
+  /** The first and the last day, in UTC, both among them. */
+  from: isoDate.optional(),
+  to: isoDate.optional(),
   /** changes: without what was only opened, which the trail keeps as well (SEC-11.1). */
   show: z.enum(['changes']).optional(),
 });
+export type AuditFilters = z.infer<typeof auditFilters>;
+
+export const auditQuery = pageQuery
+  .extend({
+    ...auditFilters.shape,
+    /** The key of an event, for the ones after it; `cursor` gives the ones before. */
+    newer: pageQuery.shape.cursor,
+  })
+  .refine(({ cursor, newer }) => cursor === undefined || newer === undefined, {
+    message: 'Ask for the events before one or after one, not both',
+    path: ['newer'],
+  });
 
 /** A fact that was written over, or written for the first time (before: null). */
 export const auditChange = z.object({
@@ -1473,6 +1523,10 @@ export const auditEventRow = z.object({
   record: z.object({ name: z.string(), date: isoDate.nullable() }).nullable(),
   /** Old value and new, where the event keeps them; none without the record. */
   changes: z.array(auditChange),
+  /** Of a list that was taken away (SEC-5.5): which, how many rows, and the hash of an evidence file. */
+  taken: z
+    .object({ list: z.string(), rows: z.number().int(), sha256: z.string().nullable() })
+    .nullable(),
   reason: z.string().nullable(),
   requestId: z.string().nullable(),
 });
@@ -1480,7 +1534,9 @@ export type AuditEventRow = z.infer<typeof auditEventRow>;
 
 export const auditPage = z.object({
   items: z.array(auditEventRow),
+  /** The key the older events begin after, and the one the newer ones do; null where there are none. */
   nextCursor: z.string().nullable(),
+  previousCursor: z.string().nullable(),
 });
 export type AuditPage = z.infer<typeof auditPage>;
 

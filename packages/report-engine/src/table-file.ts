@@ -1,0 +1,151 @@
+import type { ExportRecord, ValueKind } from '@pb/contracts';
+import { D } from '@pb/calc';
+import { decimalProblem, writeTableWorkbook } from '@pb/xlsx';
+import type { TableCell, TableSheetInput } from '@pb/xlsx';
+
+/*
+ * The workbook a list, the whole book or the audit trail is taken away in (decision 0041, D31): a
+ * first sheet that says what the file is, then the rows, each figure in full. The pages and the
+ * API make theirs here, so every file the portal hands over says the same things in one place.
+ */
+
+export interface FileValue {
+  kind: ValueKind;
+  /** Null is a value that is not on record. Words in a column of figures stay words ("NM"). */
+  value: string | null;
+}
+export type FileLine = readonly FileValue[];
+export interface TableRows {
+  columns: readonly (readonly [heading: string, kind: ValueKind])[];
+  lines: readonly FileLine[];
+}
+
+/** What the first sheet says of a file. */
+export interface FileFacts {
+  title: string;
+  /** What a row of it is, in a sentence. */
+  what: string;
+  /** The record the table belongs to. */
+  record?: string | undefined;
+  /** What the rows are narrowed by, in words: "Vehicle", "Sample Beach Co-Invest I". Null for a file that is of no list. */
+  narrowed?: readonly (readonly [label: string, words: string])[] | null | undefined;
+  /** The date the figures are as of; left out where a list has none. */
+  asOf?: string | null | undefined;
+  rows: number;
+  reason?: string | undefined;
+  /** What else there is to say of this one: how its hash is worked out, the version of its columns. */
+  more?: readonly (readonly [label: string, words: string])[] | undefined;
+  /** What the trail answered when it was told. */
+  made: ExportRecord;
+}
+
+export const ABOUT_SHEET = 'About this file';
+const EMPTY_CELL = 'Not on record, or not calculable. It never means zero.';
+
+const text = (v: string): TableCell => ({ t: 'text', v });
+const label = (v: string): TableCell => ({ t: 'text', v, style: 'label' });
+
+/** The first sheet of every file the portal hands over (SEC-2.2, SEC-5.5). */
+export function aboutSheet(facts: FileFacts): TableSheetInput {
+  const { title, what, record, narrowed = [], asOf, rows, reason, more = [], made } = facts;
+  const lines: (readonly [string, TableCell] | null)[] = [
+    ['What it is', text(what)],
+    record === undefined ? null : ['Record', text(record)],
+    ...(narrowed?.length === 0
+      ? [['Filters', text('None: every row of the list')] as const]
+      : (narrowed ?? []).map(([name, words]) => [`Filter: ${name}`, text(words)] as const)),
+    asOf === undefined || asOf === null ? null : ['As of', { t: 'day', v: asOf }],
+    ['Currency', text(`${made.currency}, amounts in full`)],
+    ['Rows', { t: 'number', v: String(rows), style: 'integer' }],
+    ['Made by', text(made.by)],
+    ['Made at (UTC)', { t: 'moment', v: made.at }],
+    reason === undefined ? null : ['Reason', text(reason)],
+    ...more.map(([name, words]) => [name, text(words)] as const),
+    ['An empty cell', text(EMPTY_CELL)],
+  ];
+  return {
+    name: ABOUT_SHEET,
+    columnWidths: [26, 80],
+    rows: [
+      [{ t: 'text', v: title, style: 'title' }],
+      [text(made.classification)],
+      [],
+      ...lines.flatMap((line) => (line === null ? [] : [[label(line[0]), line[1]]])),
+    ],
+  };
+}
+
+const DIGITS_KEPT = 15;
+const CENTS = 2;
+const DECIMAL = /^-?\d+(?:\.\d+)?$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A figure of more digits than a spreadsheet keeps is rounded to those it does, far below the cent; one so large that its cents would go is written out. */
+function figureCell(
+  value: string,
+  style: 'money' | 'percent' | 'multiple' | 'integer' | 'year',
+): TableCell {
+  if (!DECIMAL.test(value)) return text(value);
+  if (decimalProblem(value) === null) return { t: 'number', v: value, style };
+  const figure = D(value);
+  const whole = figure.abs().lt(1) ? 0 : figure.abs().trunc().toFixed().length;
+  const places = DIGITS_KEPT - whole;
+  if (places < CENTS) return text(value);
+  return { t: 'number', v: figure.toDecimalPlaces(places).toFixed(), style };
+}
+
+function cellOf({ kind, value }: FileValue): TableCell {
+  if (value === null) return { t: 'empty' };
+  switch (kind) {
+    case 'text':
+      return text(value);
+    // A day that is written in no way a calendar has stays words, as the pages show it.
+    case 'day':
+      return DAY.test(value) ? { t: 'day', v: value } : text(value);
+    case 'moment':
+      return { t: 'moment', v: value };
+    case 'count':
+      return figureCell(value, 'integer');
+    case 'number':
+      return figureCell(value, 'money');
+    default:
+      return figureCell(value, kind);
+  }
+}
+
+const WIDTHS: Readonly<Record<Exclude<ValueKind, 'text'>, number>> = {
+  money: 20,
+  percent: 12,
+  multiple: 12,
+  number: 12,
+  count: 12,
+  year: 10,
+  day: 16,
+  moment: 20,
+};
+const NARROWEST = 8;
+const WIDEST = 60;
+/** Wide enough for each heading and for what stands under it, in characters. */
+function widthsOf({ columns, lines }: TableRows): number[] {
+  const longest = columns.map(([heading]) => Math.max(NARROWEST, heading.length));
+  for (const line of lines)
+    for (const [c, { kind, value }] of line.entries())
+      if (value !== null)
+        longest[c] = Math.max(longest[c] ?? 0, kind === 'text' ? value.length : WIDTHS[kind]);
+  return longest.map((width) => Math.min(WIDEST, width + 2));
+}
+
+/** The rows under their headings, which stay in view. */
+export const rowsSheet = (name: string, rows: TableRows): TableSheetInput => ({
+  name,
+  frozenRows: 1,
+  columnWidths: widthsOf(rows),
+  rows: [
+    rows.columns.map(([v]): TableCell => ({ t: 'text', v, style: 'header' })),
+    ...rows.lines.map((line) => line.map(cellOf)),
+  ],
+});
+
+/** A file of one table: what it is, then its rows on a sheet of its name. */
+export const tableWorkbook = (facts: FileFacts, rows: TableRows): Uint8Array =>
+  writeTableWorkbook({ sheets: [aboutSheet(facts), rowsSheet(facts.title, rows)] });

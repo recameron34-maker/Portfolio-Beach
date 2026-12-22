@@ -1,6 +1,8 @@
 import { inArray, sql } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { AuditChange, AuditEventRow } from '@pb/contracts';
 import type { Tx } from '@pb/db';
+import { namesHold } from '../common/text-search.js';
 
 /*
  * What the record of an event is called, so the trail reads "Trial Cedar Holdings in Vehicle A"
@@ -52,6 +54,11 @@ const RECORDS = sql`record as not materialized (
   union all select id, name, null from deal.opportunity
   union all select id, full_name, null from rel.contact
   union all select id, file_name, null from doc.document
+  union all select x.id, d.file_name, x.period_end
+    from doc.extraction_run x join doc.document d on d.id = x.document_id
+  union all select x.id, p.name || ' in ' || p.vehicle, x.period_end
+    from mon.valuation_suggestion x join place p on p.id = x.investment_id
+  union all select id, counterparty_name, null from mon.wire_instruction
   union all select id, file_name, null from stg.intake_file
   union all select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id
   union all select id, 'Weekly report', as_of from rpt.weekly_issue
@@ -70,6 +77,10 @@ export async function recordsOf(
   for (const { id: of, name, day } of rows) named.set(of, { name, date: day });
   return named;
 }
+
+/** Whether the record of an event has every word of a search in its name, for the person who asks. */
+export const recordHolds = (entityId: AnyColumn, search: string): SQL =>
+  sql`${entityId} in (with ${PLACES}, ${RECORDS} select id from record where ${namesHold([sql`record.name`], search)})`;
 
 const text = (value: unknown): string | null | undefined =>
   value === null
@@ -92,4 +103,13 @@ export function changesIn(details: unknown): AuditChange[] {
       changes.push({ field, before: was, after: is });
   }
   return changes;
+}
+
+/** Of a list that was taken away: which one, how many rows, and the hash of an evidence file. */
+export function takenIn(action: string, details: unknown): AuditEventRow['taken'] {
+  if (action !== 'list.export' || typeof details !== 'object' || details === null) return null;
+  const { list, rows, sha256 } = details as Record<string, unknown>;
+  return typeof list === 'string' && typeof rows === 'number'
+    ? { list, rows, sha256: typeof sha256 === 'string' ? sha256 : null }
+    : null;
 }

@@ -157,6 +157,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // system actor, the auditor and the platform admin included. The fixture holds one completed
   // key of operations and one pending key of the deal team.
   'ops.idempotency_key': row(0, 1, 1, 0, 0, 0, 0, 0, 0),
+  // The views that are kept (migration 0069): the one operations shares is everyone's to open, the
+  // deal team's own is its owner's alone, and so is which view a page shows a person first.
+  'ops.kept_view': row(1, 2, 1, 1, 1, 1, 1, 1, 1),
+  'ops.first_view': row(0, 1, 0, 0, 0, 0, 0, 0, 0),
   // Reporting packages and their QA findings (migration 0019, SEC-5.2): client data, and from
   // migration 0027 under the walls of the positions a package holds (SEC-5.3). Four packages:
   // client Alpha's and client Beta's, each holding the open position; a second of client Alpha
@@ -418,6 +422,43 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'delete the completed idempotency key of operations',
     sql: "delete from ops.idempotency_key where key = 'fixture-key-completed'",
     allowed: [],
+  },
+  // The views that are kept (migration 0069): shared or not, a view is changed by its owner alone.
+  {
+    name: 'keep a view that names the viewer as its owner',
+    sql: `insert into ops.kept_view (owner_id, page, name, filters) values ('${ids.users.viewer}', '/portfolio', 'Another', '{}')`,
+    allowed: ['viewer'],
+  },
+  {
+    name: 'rename the view that operations shares',
+    sql: `update ops.kept_view set name = 'Every position' where id = '${ids.viewShared}'`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'hand the view that operations shares to the deal team',
+    sql: `update ops.kept_view set owner_id = '${ids.users.dealTeam}' where id = '${ids.viewShared}'`,
+    allowed: [],
+  },
+  {
+    name: "remove the deal team's own view",
+    sql: `delete from ops.kept_view where id = '${ids.viewOwn}'`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'have a page show the shared view first',
+    sql: `insert into ops.first_view (user_id, page, view_id) values (pb.current_user_id(), '/portfolio', '${ids.viewShared}')`,
+    allowed: ACTOR_NAMES,
+  },
+  {
+    // Known by its id to someone who may not read it, a view is still refused.
+    name: "have a page show the deal team's own view first",
+    sql: `insert into ops.first_view (user_id, page, view_id) values (pb.current_user_id(), '/sponsors', '${ids.viewOwn}') on conflict (user_id, page) do update set view_id = excluded.view_id`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'choose the first view of a page for the viewer',
+    sql: `insert into ops.first_view (user_id, page, view_id) values ('${ids.users.viewer}', '/portfolio', '${ids.viewShared}')`,
+    allowed: ['viewer'],
   },
   {
     name: 'change the request an idempotency key was reserved for',

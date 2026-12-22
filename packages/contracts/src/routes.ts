@@ -1,4 +1,5 @@
 import { capitalNoticeControlDetail } from './controls.js';
+import { auditChoices, auditEvidence, auditEvidenceCommand } from './evidence.js';
 import { BOOK_ROUTES } from './routes-book.js';
 import { LIST_ROUTES } from './routes-lists.js';
 import { missingData } from './missing.js';
@@ -368,6 +369,27 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: s.auditQuery,
     response: s.auditPage,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/audit/choices`,
+    summary: 'The people on the audit trail and the actions it has, for the choices over it',
+    tags: ['admin'],
+    roles: ['operations', 'approver', 'auditor', 'platform_admin'],
+    auth: true,
+    response: auditChoices,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/audit/evidence`,
+    summary:
+      'Takes the audit trail away under the filters of its page: every event, the SHA-256 of the lines of the file, and one event on the trail that keeps both (SEC-5.5, SEC-11.1). 422 above 50,000 events, and for a large file without a reason',
+    tags: ['admin'],
+    roles: ['operations', 'approver', 'auditor', 'platform_admin'],
+    auth: true,
+    body: auditEvidenceCommand,
+    responseStatus: 201,
+    response: auditEvidence,
   },
   {
     method: 'GET',

@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EVIDENCE_COLUMNS,
+  auditAskedFor,
+  auditEvidenceCommand,
+  evidenceLines,
+  evidenceText,
+} from './evidence.js';
+import type { AuditEventRow } from './schemas.js';
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const EVENT: AuditEventRow = {
+  id: '7',
+  at: '2025-06-30T12:00:00.123Z',
+  actorName: 'Avery Example',
+  actorType: 'user',
+  action: 'cash_flow.update',
+  entity: 'mon.cash_flow',
+  entityId: ID,
+  record: { name: 'Trial Cedar Holdings in Example Vehicle', date: '2024-03-15' },
+  changes: [
+    { field: 'amount', before: '-1.00', after: '-2.00' },
+    { field: 'note', before: null, after: 'Agreed\twith\r\nthe bank' },
+  ],
+  taken: null,
+  reason: 'Corrected',
+  requestId: 'req-1',
+};
+
+describe('what the address of the trail asks for', () => {
+  it('is what was changed, unless what was only opened is asked for or named', () => {
+    expect(auditAskedFor({})).toEqual({ show: 'changes' });
+    expect(auditAskedFor({ opened: 'yes' })).toEqual({});
+    expect(auditAskedFor({ action: 'investment.read' })).toEqual({ action: 'investment.read' });
+    expect(
+      auditAskedFor({ person: ID, record: ID, q: 'cedar', from: '2025-01-01', to: '2025-06-30' }),
+    ).toEqual({
+      actorId: ID,
+      entityId: ID,
+      q: 'cedar',
+      from: '2025-01-01',
+      to: '2025-06-30',
+      show: 'changes',
+    });
+  });
+});
+
+describe('the lines of the evidence', () => {
+  it('are one for each fact an event keeps, with every cell in its column', () => {
+    const lines = evidenceLines(EVENT);
+    const about = [
+      '7',
+      '2025-06-30T12:00:00.123Z',
+      'Avery Example',
+      'cash_flow.update',
+      'mon.cash_flow',
+      'Trial Cedar Holdings in Example Vehicle',
+      '2024-03-15',
+      ID,
+    ];
+    expect(lines).toEqual([
+      [...about, 'amount', '-1.00', '-2.00', 'Corrected', 'req-1'],
+      [...about, 'note', '', 'Agreed with the bank', 'Corrected', 'req-1'],
+    ]);
+    for (const line of lines) expect(line).toHaveLength(EVIDENCE_COLUMNS.length);
+  });
+
+  it('are one for an event that keeps none, and name no record the reader may not open', () => {
+    const [line, ...more] = evidenceLines({
+      ...EVENT,
+      actorName: null,
+      actorType: 'system',
+      record: null,
+      changes: [],
+      reason: null,
+      requestId: null,
+    });
+    expect(more).toEqual([]);
+    expect(line).toEqual([
+      '7',
+      '2025-06-30T12:00:00.123Z',
+      'system',
+      'cash_flow.update',
+      'mon.cash_flow',
+      '',
+      '',
+      ID,
+      '',
+      '',
+      '',
+      '',
+      '',
+    ]);
+  });
+
+  it('say which list was taken away, how much of it and the hash of the file', () => {
+    const taken = { ...EVENT, changes: [], taken: { list: 'audit', rows: 3, sha256: 'ab' } };
+    expect(evidenceLines(taken).map((line) => line.slice(8, 11))).toEqual([
+      ['list', '', 'audit'],
+      ['rows', '', '3'],
+      ['sha256', '', 'ab'],
+    ]);
+  });
+
+  it('are hashed with a tab between cells and a line feed after each line', () => {
+    expect(
+      evidenceText([
+        ['a', '', 'b'],
+        ['c', 'd', ''],
+      ]),
+    ).toBe('a\t\tb\nc\td\t\n');
+    expect(evidenceText([])).toBe('');
+  });
+});
+
+it('is taken under the filters of its page, by the names the address has for them', () => {
+  const issues = (body: unknown): string[] =>
+    (auditEvidenceCommand.safeParse(body).error?.issues ?? []).map(({ path }) => path.join('.'));
+  expect(issues({ filters: { person: ID, opened: 'yes' }, reason: 'Year end' })).toEqual([]);
+  expect(issues({})).toEqual([]);
+  expect(issues({ filters: { actorId: ID } })).toEqual(['filters.actorId']);
+  expect(issues({ filters: { to: '2025-02-30' } })).toEqual(['filters.to']);
+  expect(issues({ filters: {}, rows: 3 })).toEqual(['']);
+});

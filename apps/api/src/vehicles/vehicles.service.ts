@@ -65,7 +65,7 @@ const pooled = (positions: readonly Position[], asOf: string): PooledMetrics =>
  * percentage is not set yet or the pooled figure is not calculable; `coverage` then says which
  * positions leave it open and what the client's share of the others comes to (docs/08 section 18).
  */
-function shareOf(
+export function shareOf(
   metrics: PooledMetrics,
   ownershipPct: string | null,
 ): Pick<

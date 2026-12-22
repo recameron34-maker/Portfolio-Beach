@@ -42,7 +42,8 @@ import type { AppRole } from '../roles.js';
  * what others state (migration 0055): two statements of one date on the open position, the later
  * one in force, and one each on the walled position, on the commitment whose position is walled
  * and on the separate account of client Beta; another name for the vehicle, for each sponsor and
- * for two clients.
+ * for two clients; two views that are kept (migration 0069): one of the deal team's own, which its
+ * page shows the deal team first, and one operations shares.
  * Loaded as the owner, outside RLS.
  */
 export const ids = {
@@ -57,6 +58,8 @@ export const ids = {
     wallMember: '10000000-0000-4000-8000-000000000008',
     operations2: '10000000-0000-4000-8000-000000000009',
   },
+  viewOwn: '11000000-0000-4000-8000-000000000001',
+  viewShared: '11000000-0000-4000-8000-000000000002',
   sponsor: '20000000-0000-4000-8000-000000000001',
   sponsorFund: '20000000-0000-4000-8000-000000000002',
   company1: '20000000-0000-4000-8000-000000000003',
@@ -587,6 +590,12 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into ops.idempotency_key (user_id, method, path, key, request_hash, response_status, response_body, response_etag) values
       ('${u.operations}', 'POST', '/api/v1/valuations/${ids.valuationLocked}/commands', 'fixture-key-completed', 'sealed-fixture-digest-1', 200, '{"id": "${ids.valuationLocked}", "state": "Locked"}', '"2"'),
       ('${u.dealTeam}', 'POST', '/api/v1/opportunities', 'fixture-key-pending', 'sealed-fixture-digest-2', null, null, null);
+  `);
+  await handle.exec(`
+    insert into ops.kept_view (id, owner_id, page, name, filters, is_shared) values
+      ('${ids.viewOwn}', '${u.dealTeam}', '/sponsors', 'Mine', '{"q": "sample"}', false),
+      ('${ids.viewShared}', '${u.operations}', '/portfolio', 'Everything ever held', '{"status": "all"}', true);
+    insert into ops.first_view (user_id, page, view_id) values ('${u.dealTeam}', '/sponsors', '${ids.viewOwn}');
   `);
   const enc = encryptBankDetails(fixtureCipher, FIXTURE_BANK_DETAILS);
   const masked = maskBankDetails(FIXTURE_BANK_DETAILS);

@@ -137,6 +137,17 @@ describe('POST /exports', () => {
     expect(await lastEvent()).toMatchObject({ entity: 'core.investment', entity_id: walled });
   });
 
+  it('keeps the counterparty whose wire instructions were taken', async () => {
+    const wire = h.dataset.wireInstructions?.[0];
+    const command = { list: 'wire.versions', record: wire?.id, rows: 1 };
+    await take('ops.one', command).expect(201);
+    expect(await lastEvent()).toMatchObject({
+      entity: 'mon.wire_instruction',
+      entity_id: wire?.id,
+    });
+    expect((await take('viewer.one', command)).status).toBe(403);
+  });
+
   it('refuses a list, a filter or a record it does not know', async () => {
     for (const command of [
       { list: 'everything', rows: 1 },

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { LIST_NAMES, LISTS, filterHolds, filtersOf } from './lists.js';
-import type { ListDefinition } from './lists.js';
+import type { ListDefinition, ListName } from './lists.js';
 import { trimmedText, uuid } from './schemas.js';
 
 /*
@@ -14,14 +14,36 @@ const LONGEST_VALUE = 200;
 const MOST_ROWS = 1_048_575;
 const SHORTEST_REASON = 3;
 
+/** Holds each filter a file was made under to the ones its list has. */
+export function checkFilters(
+  list: ListName,
+  filters: Readonly<Record<string, string>>,
+  ctx: z.core.$RefinementCtx,
+): void {
+  const known = filtersOf(list);
+  for (const [key, value] of Object.entries(filters)) {
+    const filter = Object.hasOwn(known, key) ? known[key] : undefined;
+    if (filter === undefined || !filterHolds(filter, value))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['filters', key],
+        message: filter === undefined ? 'The list has no such filter' : 'Not a value of the filter',
+      });
+  }
+}
+
+/** The filters of a list as its page has them, and what a large file is for. */
+export const filtersTaken = z.record(z.string(), z.string().max(LONGEST_VALUE)).default({});
+export const reasonGiven = trimmedText(500).min(SHORTEST_REASON).optional();
+
 export const exportCommand = z
   .strictObject({
     list: z.enum(LIST_NAMES),
     /** The record whose page holds the table; only for a list that belongs to one. */
     record: uuid.optional(),
-    filters: z.record(z.string(), z.string().max(LONGEST_VALUE)).default({}),
+    filters: filtersTaken,
     rows: z.number().int().min(0).max(MOST_ROWS),
-    reason: trimmedText(500).min(SHORTEST_REASON).optional(),
+    reason: reasonGiven,
   })
   .superRefine(({ list, record, filters }, ctx) => {
     const { of }: ListDefinition = LISTS[list];
@@ -34,17 +56,7 @@ export const exportCommand = z
             ? 'Say which record the list is of'
             : 'This list is of no one record',
       });
-    const known = filtersOf(list);
-    for (const [key, value] of Object.entries(filters)) {
-      const filter = Object.hasOwn(known, key) ? known[key] : undefined;
-      if (filter === undefined || !filterHolds(filter, value))
-        ctx.addIssue({
-          code: 'custom',
-          path: ['filters', key],
-          message:
-            filter === undefined ? 'The list has no such filter' : 'Not a value of the filter',
-        });
-    }
+    checkFilters(list, filters, ctx);
   });
 export type ExportCommand = z.input<typeof exportCommand>;
 

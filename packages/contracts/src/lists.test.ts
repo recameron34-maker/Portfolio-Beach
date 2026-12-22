@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LISTS, listAddress } from './lists.js';
-import type { ListDefinition } from './lists.js';
+import type { ListDefinition, ListFilter } from './lists.js';
 import { API_PREFIX } from './route.js';
 import { ROUTES } from './routes.js';
 
@@ -11,7 +11,7 @@ describe('what the address of a list keeps', () => {
     expect(
       listAddress('notices', {
         q: '  Trial Cedar ',
-        state: 'Issued',
+        state: 'Received',
         type: 'notice_type.capital_call',
         vehicle: VEHICLE,
         settled: 'no',
@@ -19,7 +19,7 @@ describe('what the address of a list keeps', () => {
       }),
     ).toEqual({
       q: 'Trial Cedar',
-      state: 'Issued',
+      state: 'Received',
       type: 'notice_type.capital_call',
       vehicle: VEHICLE,
       settled: 'no',
@@ -27,6 +27,7 @@ describe('what the address of a list keeps', () => {
     expect(
       listAddress('notices', {
         q: '   ',
+        state: 'Issued',
         type: 'capital call',
         vehicle: 'Sample Beach Co-Invest I',
         settled: 'maybe',
@@ -56,14 +57,23 @@ describe('what the address of a list keeps', () => {
 describe('the lists of the portal', () => {
   const lists = Object.entries<ListDefinition>(LISTS);
 
-  it('are each answered by a route that is read, and named once for each page', () => {
+  it('are each answered by a route that is read', () => {
     for (const [name, { route }] of lists)
       expect(
         ROUTES.some(({ method, path }) => method === 'GET' && path === `${API_PREFIX}${route}`),
         name,
       ).toBe(true);
-    const pages = lists.flatMap(([, { page }]) => (page === undefined ? [] : [page]));
-    expect(new Set(pages).size).toBe(pages.length);
+  });
+
+  it('share a filter of the address with another list of their page only when it is the same one', () => {
+    const seen = new Map<string, ListFilter>();
+    for (const [name, { page, filters = {} }] of lists)
+      for (const [key, filter] of Object.entries(filters)) {
+        if (page === undefined) continue;
+        const other = seen.get(`${page} ${key}`);
+        if (other !== undefined) expect(filter, `${name}.${key}`).toEqual(other);
+        seen.set(`${page} ${key}`, filter);
+      }
   });
 
   it('say what each filter is called, and the values of a choice', () => {
