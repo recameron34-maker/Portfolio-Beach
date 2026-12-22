@@ -15,6 +15,7 @@ import { loadMigrations } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { openBook, writeBook } from '../dist/book-file.js';
 import { Engine } from '../dist/engine.js';
+import { HostClock } from '../dist/host-clock.js';
 import { readyMadeOr } from '../dist/ready-made.js';
 import { configFolder } from '../dist/test/configured.js';
 import { addKeptDocument } from '../dist/test/kept-document.js';
@@ -50,6 +51,11 @@ for (const name of [manifest.worker, ...manifest.files])
     read('dist-browser', name),
   ]);
 
+// This process is the host. The computer in front of it, where the browser runs, is seven minutes
+// behind, and nothing on record may show that.
+const clock = new HostClock(7 * 60_000);
+Date.now = () => clock.nowMs();
+
 const server = createServer((request, response) => {
   if (request.url === '/forbidden')
     request.on('data', (report) => complaints.push(`forbidden: ${report}`));
@@ -58,6 +64,7 @@ const server = createServer((request, response) => {
     'content-type': type,
     'content-security-policy': POLICY,
     'x-content-type-options': 'nosniff',
+    date: new Date(clock.nowMs()).toUTCString(),
   });
   response.end(content);
 }).listen(0, '127.0.0.1');
@@ -151,6 +158,7 @@ const inNode = {
   migrations,
   createDatabase: readyMadeOr(new Blob([readyMade], { type: 'application/x-gzip' }), migrations),
   logger: createLogger('silent'),
+  clock,
 };
 
 try {
@@ -185,6 +193,13 @@ try {
   const files = await timed('the report files', () => makeReports(send, dataset));
   for (const file of files)
     say(`  ${file.name}: ${file.bytes.length} bytes, ${await openFile(file)}`);
+
+  // Every moment is the host's, whether the database wrote it down or the API did.
+  const newest = async (path) => (await ask(send, 'seat', 'GET', path, 200)).json().items[0];
+  const { at } = await newest('/api/v1/audit/events?limit=1');
+  const { issuedAt } = await newest('/api/v1/reports/weekly/issues?limit=1');
+  for (const moment of [at, issuedAt])
+    ok(Math.abs(Date.parse(moment) - Date.now()) < 60_000, `${moment} is not the host's time`);
 
   // Saved and opened again: nothing is lost, and Node makes the same of it.
   const saved = await timed('the book saved', book);

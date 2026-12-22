@@ -34,6 +34,7 @@ const answer = await engine.request({
 ## What the site has to do
 - Serve the files of `dist-browser` from one folder of its own origin. Every name but `manifest.json` carries a hash of the content, so they may be kept for good.
 - Send the policy with the worker's file too, not only with the page: a worker goes by the policy of its own response. It runs under `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'`.
+- Answer a `HEAD` for the worker's address, with the `Date` that hosts put on every answer. The engine goes by that clock, so that a computer whose own is wrong changes neither the audit trail nor what counts as the latest. Without it the computer's clock is used.
 - Answer `GET` and `PUT` at `<filesUrl>/<SHA-256 of the file>`: 404 for one that is not there, 401 when the session has ended, 413 for one that is too large. A refusal may bring its own sentence, as `{ "error": "..." }`: the person is shown that. The hash of what comes back is checked before it is shown. A file is given up on after two minutes, and one that is sent later the larger it is, because a save of the book waits for it.
 
 ## What differs from the API on a server
@@ -49,6 +50,7 @@ const answer = await engine.request({
 | `src/book-file.ts` | A saved book: every row of every table as `COPY` text, the migrations it was saved under, the sequences |
 | `src/ready-made.ts` | The empty database the build makes once, so that a start does not have to |
 | `src/database.ts` | The in-process database, and its end when its program fails |
+| `src/host-clock.ts` | One clock for the whole team: the host's, not each computer's |
 | `src/engine.ts`, `src/serve.ts`, `src/worker.ts` | The engine, the conversation with the page, the program of the worker |
 | `src/stand-ins/` | What the API uses of Node, for a browser. Each is tested against Node's own |
 
