@@ -169,6 +169,12 @@ async function sit(office, size, cookie) {
   page.on('request', (request) => open.add(request));
   page.on('requestfinished', (request) => open.delete(request));
   page.on('pageerror', (error) => complaints.push(`an error: ${error.message}`));
+  // Only Firefox writes to the console that the page's policy stopped something it can go without.
+  await page.addInitScript(() => {
+    globalThis.addEventListener('securitypolicyviolation', ({ violatedDirective, blockedURI }) =>
+      console.error(`stopped by the policy of the page: ${violatedDirective}, ${blockedURI}`),
+    );
+  });
   page.on('console', (message) => {
     // A request that failed is told below, with its address.
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
@@ -478,7 +484,9 @@ async function fullPortal() {
   const saved = page.waitForEvent('download');
   await main.getByRole('button', { name: 'Download' }).click();
   const file = await saved;
-  assert.equal(file.suggestedFilename(), name);
+  // WebKit as it is built for this check writes an underscore for each space.
+  const savedAs = file.suggestedFilename();
+  assert.equal(engine === 'webkit' ? savedAs.replaceAll('_', ' ') : savedAs, name);
   assert.ok(readFileSync(await file.path()).equals(Buffer.from(statement)), 'another file');
   await page.goBack();
   await main.getByRole('button', { name: 'Add 1 row' }).waitFor();
