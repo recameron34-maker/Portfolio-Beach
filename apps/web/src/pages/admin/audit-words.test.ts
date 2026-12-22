@@ -25,6 +25,7 @@ describe('what an audit event says was done', () => {
     ['valuation.dealTeamApprove', 'Valuation approved by the deal team'],
     ['intake.approve', 'File added to the book'],
     ['intake.import', 'File received'],
+    ['intake.totals', 'Totals of a file given, to hold it against'],
     ['document.file.read', 'Document file opened'],
     ['analytics.value_creation.read', 'Value creation opened'],
     ['report_package.file_download', 'Client package downloaded'],

@@ -1,7 +1,7 @@
 import type { BookSheet, BookTotalGiven } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { isMoney } from './columns.js';
-import { ROW_COUNT, readTotal } from './control-totals.js';
+import { ROW_COUNT, readTotal, totalKey } from './control-totals.js';
 import type { ControlTotals, SheetTotals } from './control-totals.js';
 import { countedBy } from './counted-by.js';
 import { currencyNamed, isDollar } from './currencies.js';
@@ -170,8 +170,7 @@ class ListReader {
   }
 
   private put(total: BookTotalGiven): void {
-    const { given: _given, ...place } = total;
-    this.given.set(JSON.stringify(Object.entries(place).sort()), total);
+    this.given.set(totalKey(total), total);
   }
 
   /** The heads of a line that stands under none: what each cell looks like. */

@@ -141,6 +141,7 @@ const WHOLE: Record<string, string> = {
   'intake.import': 'File received',
   'intake.reconcile': 'File compared with the book',
   'intake.revalidate': 'File checked again',
+  'intake.totals': 'Totals of a file given, to hold it against',
   'relationships.capture': 'Relationship activity taken in',
   'relationships.opt_in': 'Capture of relationship activity switched on',
   'relationships.opt_out': 'Capture of relationship activity switched off',

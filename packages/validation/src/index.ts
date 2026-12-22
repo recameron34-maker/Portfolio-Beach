@@ -37,7 +37,14 @@ export { BOOK_ANSWERS, answerTo, scaleOf } from './book/questions.js';
 export type { BookAnswer, BookQuestion } from './book/questions.js';
 export { askedOfList } from './book/terms.js';
 export { readBookFile } from './book/read-file.js';
-export { ControlTotals, ROW_COUNT, TOTAL_PARTS, readTotal } from './book/control-totals.js';
+export {
+  ControlTotals,
+  ROW_COUNT,
+  TOTAL_PARTS,
+  placeOfTotal,
+  readTotal,
+  totalKey,
+} from './book/control-totals.js';
 export type {
   ComparedTotal,
   CountedFile,

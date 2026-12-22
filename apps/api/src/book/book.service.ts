@@ -12,6 +12,7 @@ import type {
   BookReading,
   BookRecordList,
   BookSheet,
+  BookTotalsBody,
   BookUploadBody,
   IntakeFile,
   StagingState,
@@ -70,6 +71,8 @@ import {
   statusOf,
 } from './staged.js';
 import type { LoadedBookFile, StagedBookRow } from './staged.js';
+import { giveTotals, holdTotals, requireNumbers, saveTotals } from './totals.js';
+import type { HeldTotals } from './totals.js';
 import type { Approval } from './work.js';
 import { checkValues, legible, missingFrom } from './values.js';
 
@@ -220,9 +223,12 @@ export class BookService {
    * choices (stage.ts). The same file with other choices is another taking in, because its rows
    * read otherwise. Added again as it was, its rows with a problem are compared again: what they
    * lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
-   * day it is taken in: whoever approves its figures can open it (paper.ts).
+   * day it is taken in: whoever approves its figures can open it (paper.ts). What its totals should
+   * be is kept beside it, also when the file is there already (totals.ts).
    */
   async take(principal: Principal, requestId: string, body: BookUploadBody): Promise<BookFile> {
+    const { expected = [] } = body;
+    requireNumbers(expected, 'expected');
     const known = await this.known(principal, requestId);
     const bytes = Buffer.from(body.contentBase64, 'base64');
     const fileHash = contentHashOf(bytes);
@@ -295,9 +301,31 @@ export class BookService {
         },
       },
     );
-    const { book, duplicate, counts } = received;
-    if (!duplicate || counts.flagged === 0) return { ...book, duplicate };
-    return { ...(await this.compareAgain(principal, requestId, book.id)), duplicate };
+    const { duplicate, counts } = received;
+    let { book } = received;
+    // Given by whoever sees every row, or not at all: the page offers it to nobody else.
+    if (expected.length > 0 && book.rows.length === received.rowCount)
+      book = await this.totals(principal, requestId, book.id, { totals: expected });
+    if (duplicate && counts.flagged > 0)
+      book = await this.compareAgain(principal, requestId, book.id);
+    return { ...book, duplicate };
+  }
+
+  /** Keeps what totals of a file should be, for everyone who opens it. */
+  async totals(
+    principal: Principal,
+    requestId: string,
+    fileId: string,
+    { totals }: BookTotalsBody,
+  ): Promise<BookFile> {
+    requireUuid(fileId, NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      await lockBook(tx);
+      const loaded = await mustLoad(tx, fileId);
+      const at = new Date(this.adapters.clock.now());
+      await giveTotals(tx, audit, principal, loaded, totals, at);
+      return (await mustLoad(tx, fileId)).book;
+    });
   }
 
   /** A file taken in, with every row the caller may read. */
@@ -327,17 +355,17 @@ export class BookService {
         await lockBook(tx);
         const loaded = await mustLoad(tx, fileId);
         const at = new Date(this.adapters.clock.now());
-        const rows =
+        const { rows, details = {} } =
           body.command === 'approve'
             ? await this.approve(tx, audit, principal, loaded, body, at)
-            : await rejectRows(tx, principal, loaded.rows, body, at);
+            : { rows: await rejectRows(tx, principal, loaded.rows, body, at) };
         if (rows > 0) await refreshStatus(tx, principal, fileId);
         await audit({
           action: `intake.${body.command}`,
           entity: 'stg.intake_file',
           entityId: fileId,
           ...(body.reason === undefined ? {} : { reason: body.reason }),
-          details: { fileName: loaded.book.fileName, rows },
+          details: { fileName: loaded.book.fileName, rows, ...details },
         });
         return (await mustLoad(tx, fileId)).book;
       });
@@ -354,7 +382,7 @@ export class BookService {
     loaded: LoadedBookFile,
     body: BookCommandBody,
     at: Date,
-  ): Promise<number> {
+  ): Promise<{ rows: number; details?: HeldTotals['details'] }> {
     const approver = principal.roles.includes('approver');
     const taking = rowsFor(
       loaded.rows,
@@ -363,7 +391,8 @@ export class BookService {
         // "All" is every row that waits for this person: a locked value waits for an approver.
         row.status === 'validated' && (approver || !row.payload.needsApprover),
     );
-    if (taking.length === 0) return 0;
+    if (taking.length === 0) return { rows: 0 };
+    const held = holdTotals(loaded, body.reason, principal, at);
     const { fileHash } = loaded;
     const documentId = fileHash === null ? null : await this.documents.holding(tx, fileHash);
     const file = { ...loaded.header.file, documentId };
@@ -388,7 +417,8 @@ export class BookService {
           intakeFileId: file.id,
         });
     }
-    return taking.length;
+    if (held.totals !== null) await saveTotals(tx, principal, file.id, held.totals);
+    return { rows: taking.length, details: held.details };
   }
 
   /**

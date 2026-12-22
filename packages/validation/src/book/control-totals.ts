@@ -31,6 +31,26 @@ export type TotalsCut = 'date' | 'vehicle';
 /** Which rows a line is of. What is not there is not told apart; an empty text is for the rows that give none. */
 export type TotalPlace = Omit<BookTotalGiven, 'given'>;
 
+/** Where a total stands, without what else is said of it. */
+export const placeOfTotal = ({
+  sheet,
+  measure,
+  currency,
+  type,
+  date,
+  vehicle,
+}: Readonly<TotalPlace>): TotalPlace => ({
+  sheet,
+  measure,
+  ...(currency === undefined ? {} : { currency }),
+  ...(type === undefined ? {} : { type }),
+  ...(date === undefined ? {} : { date }),
+  ...(vehicle === undefined ? {} : { vehicle }),
+});
+/** One text for one line, whatever else is said of it. */
+export const totalKey = (total: Readonly<TotalPlace>): string =>
+  JSON.stringify(placeOfTotal(total));
+
 export interface TotalLine {
   place: TotalPlace;
   /** All of it, what of it goes into the book, and by what becomes of its rows. */
@@ -372,7 +392,8 @@ export class ControlTotals {
 
   /** Holds what a person gave against what of that line goes into the book. */
   compare(given: BookTotalGiven): ComparedTotal {
-    const { given: text, ...place } = given;
+    const { given: text } = given;
+    const place = placeOfTotal(given);
     const rows = this.rowsOf(place);
     const { all, inBook } = this.line(rows, place);
     const read = readTotal(text);
@@ -399,8 +420,8 @@ export class ControlTotals {
 
   /** What could explain that a total differs, the surest first. Empty when nothing on the sheet does. */
   whyApart({ given, value, inBook, apart: by }: ComparedTotal): TotalReason[] {
-    const { given: text, ...place } = given;
-    const step = readTotal(text)?.step ?? null;
+    const place = placeOfTotal(given);
+    const step = readTotal(given.given)?.step ?? null;
     if (value === null || step === null) return [];
     const rows = this.rowsOf(place);
     const apart = D(by);

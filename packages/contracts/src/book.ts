@@ -121,7 +121,34 @@ const totalPlace = {
 /** What a line should be, from the person's own source, as they typed it: "412m", "412,000,000". */
 export const bookTotalGiven = z.object({ ...totalPlace, given: words(60) }).strict();
 export type BookTotalGiven = z.infer<typeof bookTotalGiven>;
-export const bookTotalsGiven = z.array(bookTotalGiven).max(1000);
+/** The most lines that are held against something: more than an entry workbook has by date and vehicle. */
+const MOST_TOTALS = 1000;
+export const bookTotalsGiven = z.array(bookTotalGiven).max(MOST_TOTALS);
+
+/** What lines of a file taken in should be. What is not named stays; null takes what was given away. */
+export const bookTotalsBody = z
+  .object({
+    totals: z
+      .array(z.object({ ...totalPlace, given: words(60).nullable() }).strict())
+      .min(1)
+      .max(MOST_TOTALS),
+  })
+  .strict();
+export type BookTotalsBody = z.infer<typeof bookTotalsBody>;
+
+/** What a line should be, as the file keeps it for everyone who opens it. */
+export const bookTotalKept = z.object({
+  ...totalPlace,
+  given: z.string(),
+  /** Who gave it, and when. */
+  by: z.string().nullable(),
+  at: z.string(),
+  /** Why rows were approved although it differs, and the sum it was said of. */
+  reason: z
+    .object({ text: z.string(), by: z.string().nullable(), at: z.string(), inBook: z.string() })
+    .nullable(),
+});
+export type BookTotalKept = z.infer<typeof bookTotalKept>;
 
 /** A file and what the person said about it. The limit is config, so the body is built with it. */
 export function bookUploadBody(maxBase64Chars?: number): z.ZodObject<{
@@ -296,6 +323,8 @@ export const bookFile = z.object({
   duplicate: z.boolean(),
   /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
   documentId: uuid.optional(),
+  /** What its totals should be, for a reader of every row of it. */
+  expected: z.array(bookTotalKept).optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 
@@ -304,7 +333,7 @@ export const bookCommandBody = z
     command: z.enum(['approve', 'reject']),
     /** The rows it is for; every row that can take the command when left out. */
     rowIds: z.array(uuid).min(1).max(10_000).optional(),
-    /** Required to reject, and to change a figure that is locked. */
+    /** Required to reject, to change a figure that is locked, and while a total given differs. */
     reason: words(500).optional(),
   })
   .strict();

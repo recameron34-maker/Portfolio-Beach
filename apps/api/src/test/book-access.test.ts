@@ -117,6 +117,16 @@ describe('each route by each role', () => {
             .set('authorization', h.as(only(role)))
         ).status,
     },
+    'POST /book/files/:id/totals': {
+      roles: ['operations', 'deal_team', 'approver'],
+      ok: 200,
+      call: async (who) =>
+        (
+          await who.post(`files/${await waiting()}/totals`, {
+            totals: [{ sheet: 'Sheet 1', measure: 'rows', given: '1' }],
+          })
+        ).status,
+    },
     'POST /book/files/:id/commands, turning rows down': {
       roles: ['operations', 'deal_team', 'approver'],
       ok: 200,

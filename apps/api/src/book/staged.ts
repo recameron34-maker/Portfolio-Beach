@@ -8,6 +8,7 @@ import {
   bookLink,
   bookNameChoice,
   bookSheet,
+  bookTotalKept,
   bookValues,
 } from '@pb/contracts';
 import type {
@@ -19,6 +20,7 @@ import type {
   BookNameChoice,
   BookRow,
   BookSheet,
+  BookTotalKept,
   IntakeFinding,
   StagingState,
 } from '@pb/contracts';
@@ -32,6 +34,7 @@ import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
 import { pageOf } from './paper.js';
+import { withNames } from './totals.js';
 
 /*
  * A row of the book in the staging tables: what it says, what it is linked to and what it would
@@ -258,6 +261,8 @@ const readingShape = z.object({
   fileHash: z.string().optional(),
   sheets: z.array(bookSheet),
   findings: z.array(bookFinding),
+  /** What its totals should be; the people by their ids. */
+  expected: z.array(bookTotalKept).optional(),
 });
 export type StoredReading = z.infer<typeof readingShape>;
 
@@ -266,8 +271,11 @@ export interface LoadedBookFile {
   source: BookSource;
   /** SHA-256 of the file as it was sent; null for a form. */
   fileHash: Text;
-  /** The rows the caller may read. */
+  /** The rows the caller may read, and how many of the file they may not. */
   rows: StagedBookRow[];
+  hidden: number;
+  /** What its totals should be, as stored; answered to a reader of every row alone. */
+  totals: BookTotalKept[];
   book: BookFile;
 }
 
@@ -313,11 +321,15 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
   const fileHash = kept.fileHash ?? null;
   const documentId = await documentKeeping(tx, fileHash);
+  const totals = kept.expected ?? [];
+  const expected = hidden > 0 ? [] : await withNames(tx, totals);
   return {
     header,
     source,
     fileHash,
     rows,
+    hidden,
+    totals,
     book: {
       id: header.file.id,
       source,
@@ -344,6 +356,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
       ...(documentId === null ? {} : { documentId }),
+      ...(expected.length === 0 ? {} : { expected }),
     },
   };
 }
