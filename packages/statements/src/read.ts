@@ -235,7 +235,9 @@ function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[])
   const plain = facts.filter(
     ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
   );
-  if (least === undefined || plain.length === 0 || !plain.every(({ sized }) => sized)) return;
+  const some = plain.some(({ sized }) => sized);
+  const named = plain.some(({ sized, scale }) => !sized && scale !== null);
+  if (least === undefined || !some || named) return;
   const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
     amount === null ? [] : [{ key, amount: D(amount).abs() }],
   );

@@ -114,6 +114,10 @@ const WAYS: readonly {
     read: (part) => day(dayOf(yearOf(part(3)), monthOf(part(1)) ?? 0, Number(part(2)))),
   },
   {
+    pattern: /\b([A-Za-z]{3,9})[-/](\d{1,2})[-/](\d{4}|\d{2})\b/g,
+    read: (part) => day(dayOf(yearOf(part(3)), monthOf(part(1)) ?? 0, Number(part(2)))),
+  },
+  {
     pattern:
       /\b(\d{1,2})(?:st|nd|rd|th)?[-\s./]{1,2}([A-Za-z]{3,9})\.?,?[-\s./]{1,2}(\d{4}|\d{2})\b/g,
     read: (part) => day(dayOf(yearOf(part(3)), monthOf(part(2)) ?? 0, Number(part(1)))),
@@ -220,6 +224,8 @@ const COUNTS: Readonly<Record<string, number>> = {
 };
 const STRETCH =
   /\b(?:(quarter|year|half[- ]year|month)|(one|three|six|nine|twelve|1|3|6|9|12)[- ]months?)[- ](?:period )?(?:ended|ending|to)\b/i;
+/** "QE June 30, 2026", "Q/E 06/30/2026". */
+const QUARTER_END = /\bq\/?e[\s:]*$/i;
 const JOINED = /^[\s)]*(?:to|through|thru|until|till|[-\u2010-\u2014])[\s(]*$/i;
 const MONTH_DAY =
   /\b((?:([A-Za-z]{3,9})\.? (\d{1,2})|(\d{1,2}) ([A-Za-z]{3,9}))(?:st|nd|rd|th)?),? ?(?:to|through|thru|until|[-\u2010-\u2014]) ?$/i;
@@ -235,6 +241,11 @@ export function periodIn(text: string, order: DayOrder | null): FoundPeriod | nu
   if (last === undefined) return null;
   const { iso: end, exact, other } = last;
   const before = dates[dates.length - 2];
+  // "June 30, 2026 (Q2 2026)" says one time in two ways, and the day says it best.
+  if (before?.iso === end && before.exact && !exact) {
+    const days = periodIn(text.slice(0, last.from), order);
+    if (days !== null) return { ...days, start: days.start ?? last.start };
+  }
   if (before !== undefined && JOINED.test(text.slice(before.end, last.from)) && before.iso < end) {
     const start = before.start ?? before.iso;
     const whole = exact || (isMonth(before) && isMonth(last));
@@ -269,7 +280,9 @@ export function periodIn(text: string, order: DayOrder | null): FoundPeriod | nu
     const from = named.index;
     return { start: startOf(end, months), end, exact, other, from, to: last.end, first: null };
   }
-  return { start: last.start, end, exact, other, from: last.from, to: last.end, first: null };
+  const quarter = QUARTER_END.test(text.slice(0, last.from)) ? startOf(end, 3) : null;
+  const start = last.start ?? (before?.iso === end ? before.start : null) ?? quarter;
+  return { start, end, exact, other, from: last.from, to: last.end, first: null };
 }
 
 /** A text with its dates taken out, for the words of a label alone. */
@@ -287,7 +300,11 @@ export function withoutDates(text: string, dates: readonly Place[]): string {
 export function placesOf(dates: readonly FoundDate[], period: FoundPeriod | null): Place[] {
   if (period?.first === null || period === null) return [...dates];
   const whole = { from: period.first.from, end: period.to };
-  return [...dates.filter(({ from }) => from < whole.from), whole];
+  return [
+    ...dates.filter(({ from }) => from < whole.from),
+    whole,
+    ...dates.filter(({ from }) => from >= whole.end),
+  ];
 }
 
 /** The day before one: what an opening balance stands at when the period starts on the day given. */

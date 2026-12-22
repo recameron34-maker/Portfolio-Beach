@@ -497,6 +497,25 @@ describe('a paper that never says what unit its amounts are in', () => {
     ]);
   });
 
+  it('is no surer for a nought that stands apart from the other amounts', async () => {
+    const read = await figures((p) => {
+      p.rowAt(three, ['$182,140', '$275,000', '$199,408']);
+      p.rowAt(three, ['Net asset value', 'Total commitments', 'Contributions to date'], {
+        size: 8,
+      });
+      p.skip(12);
+      p.rowAt(three, ['$0', '8.6%', '6.1%']);
+      p.rowAt(three, ['Distributions to date', 'Gross IRR', 'Net IRR'], { size: 8 });
+    });
+    const why =
+      'The paper does not name the unit of its amounts, and in whole units the largest would be only 275,000: they may be in thousands.';
+    expect(read.slice(1, 4)).toEqual([
+      `net_asset_value ?= 182140 USD, p1 "$182,140". ${why}`,
+      `total_commitments ?= 275000 USD, p1 "$275,000". ${why}`,
+      `called_to_date ?= 199408 USD, p1 "$199,408". ${why}`,
+    ]);
+  });
+
   it('is sure of amounts printed in full', async () => {
     expect((await figures(summary('$1,250,000,000', '$533,204,000'))).slice(1, 3)).toEqual([
       'net_asset_value = 533204000 USD, p1 "Net asset value $533,204,000"',

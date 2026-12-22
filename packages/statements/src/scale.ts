@@ -55,6 +55,10 @@ function currenciesIn(text: string): CurrencyMention[] {
     const code = match[1] ?? '';
     if (CURRENCY_CODES.has(code)) found.push({ from: match.index, end: match.index + 3, code });
   }
+  for (const match of text.matchAll(/\b[TKMkm]([A-Z]{3})\b/g)) {
+    const [code = '', from] = [match[1], match.index + 1];
+    if (CURRENCY_CODES.has(code)) found.push({ from, end: from + 3, code });
+  }
   for (let at = 0; at < text.length; at += 1) {
     const sign = currencyAt(text, at);
     if (sign === null) continue;
@@ -68,10 +72,10 @@ function currenciesIn(text: string): CurrencyMention[] {
   return found.sort((a, b) => a.from - b.from);
 }
 
-/** "000", "'000", "000s", "000's" at a place, where no figure stands before or goes on: "000 123 456". */
+/** "000", "'000", "000s", "(000's)" at a place, where no figure stands before or goes on: "000 123 456". */
 function thousandsAt(text: string, at: number): number | null {
-  const match = /^[ ]?['\u2019]?000(?:['\u2019]?s)?(?![\d.,]*\d)(?! \d)(?![A-Za-z])/.exec(
-    text.slice(at, at + 9),
+  const match = /^[ ]?\(?['\u2019]?000(?:['\u2019]?s)?(?![\d.,]*\d)(?! \d)(?![A-Za-z])/.exec(
+    text.slice(at, at + 10),
   );
   return match === null ? null : at + match[0].length;
 }
@@ -108,6 +112,13 @@ function scalesIn(text: string, currencies: readonly CurrencyMention[]): ScaleMe
     const end = thousandsAt(text, from);
     if (end !== null) found.push({ from, end, scale: 'thousands', sure: true });
   }
+  for (const { from, end } of currencies) {
+    // "TEUR", "kUSD" and "M\u20ac": thousands and millions as a letter before the currency.
+    const letter = /(?:^|[^A-Za-z])([TKM])$/i.exec(text.slice(Math.max(0, from - 2), from))?.[1];
+    if (letter === undefined) continue;
+    const scale = letter.toLowerCase() === 'm' ? 'millions' : 'thousands';
+    found.push({ from: from - 1, end, scale, sure: true });
+  }
   for (const match of text.matchAll(/\bin (mm|bn)\b/gi)) {
     const scale = LETTERS[(match[1] ?? '').toLowerCase()];
     if (scale !== undefined)
@@ -118,12 +129,13 @@ function scalesIn(text: string, currencies: readonly CurrencyMention[]): ScaleMe
 
 /** Words a note is made of besides its currency and its scale. */
 const FILLER =
-  /\b(?:all|amounts?|figures?|values?|are|is|in|of|the|stated|expressed|reported|presented|shown|denominated|reporting|base|fund|currency|omitted|unless|otherwise|noted)\b|[(){}[\]:;,.*-]/gi;
+  /\b(?:all|amounts?|figures?|values?|are|is|in|of|to|the|stated|expressed|reported|presented|shown|rounded|nearest|whole|denominated|reporting|base|fund|currency|ccy|curr|units?|scale|omitted|unless|otherwise|noted)\b|[(){}[\]:;,.*|-]/gi;
 /** Words of the time a note may stand beside: "As of 30 June 2026, EUR in millions". */
 const TIME =
   /\b(?:as|at|for|quarter|year|months?|period|ended|ending|three|six|nine|twelve|unaudited|audited)\b|\|/gi;
 /** Words that declare what follows as the unit of the figures. */
-const DECLARES = /(?:\bin(?: the)?|\bcurrency(?: is| of)?|\bdenominated)[ :(]*$/i;
+const DECLARES =
+  /(?:\bin(?: the| whole)?|\bcurrency(?: is| of)?|\bccy|\bcurr\.?|\bdenominated)[ :(]*$/i;
 
 /** The note a text makes of what its amounts are in, or null when it makes none. */
 export function moneyNote(text: string): MoneyNote | null {
@@ -133,7 +145,7 @@ export function moneyNote(text: string): MoneyNote | null {
   for (const scale of scales) {
     const near = currencies
       .map((currency) => ({ currency, away: distance(currency, scale) }))
-      .filter(({ currency, away }) => away <= 6 && !brokenBetween(text, currency, scale))
+      .filter(({ currency, away }) => away <= 12 && !brokenBetween(text, currency, scale))
       .sort((a, b) => a.away - b.away)[0]?.currency;
     const from = Math.min(scale.from, near?.from ?? scale.from);
     const end = Math.max(scale.end, near?.end ?? scale.end);
@@ -156,11 +168,14 @@ function brokenBetween(text: string, a: Mention, b: Mention): boolean {
   return text.slice(first.end, second.from).replace(FILLER, '').trim() !== '';
 }
 
+/** What a note leaves out: "Dollar amounts in millions, except per unit data". */
+const EXCEPT = /^[ ,;]*(?:except|excluding|other than)\b/i;
+
 function declared(text: string, from: number, end: number): boolean {
   const before = text.slice(0, from);
   const after = text.slice(end);
   if (insideBrackets(before, after) || DECLARES.test(before)) return true;
-  const rest = `${before} ${after}`;
+  const rest = EXCEPT.test(after) ? before : `${before} ${after}`;
   const words = withoutDates(rest, datesIn(rest, null)).replace(TIME, '');
   return words.replace(FILLER, '').trim() === '';
 }

@@ -37,6 +37,19 @@ describe('datedLabels', () => {
     ]);
   });
 
+  it.each([
+    ['Funding deadline: July 15, 2026', 'due 2026-07-15'],
+    ['Payment deadline: July 15, 2026', 'due 2026-07-15'],
+    ['Notice dated July 1, 2026', 'notice 2026-07-01'],
+    ['Date of letter: July 1, 2026', 'notice 2026-07-01'],
+    ['Date sent: July 1, 2026', 'notice 2026-07-01'],
+    ['Announcement date: July 1, 2026', 'notice 2026-07-01'],
+    ['As of date: June 30, 2026', 'period_end 2026-06-30'],
+    ['Date: June 30, 2026', 'statement 2026-06-30'],
+  ])('knows "%s"', async (text, expected) => {
+    expect(await dates((p) => p.text(text))).toEqual([`${expected}: ${text}`]);
+  });
+
   it('takes the latest of several dates as the time of the paper, when their label asks for one', async () => {
     const read = await dates((p) => {
       p.row('Valuation', "Q2'25", "Q2'26");
