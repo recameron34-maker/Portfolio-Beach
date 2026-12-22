@@ -1,20 +1,29 @@
 /**
  * Reads the layout of a workbook back from its bytes (decision 0031, D4 and D8): sheet order and
- * names, column widths, the frozen pane, and each written cell with the style and number format
- * its cell format gives. It reads what the file holds, so a format outside the closed list is no
- * style, and a width is the text the file stores, never a float. The cells' text is
- * `readWorkbook`'s to read.
+ * names, column widths, the frozen pane, what is hidden and what is merged, and each written cell
+ * with the style and number format its cell format gives. It reads what the file holds, so a
+ * format outside the closed list is no style, and a width is the text the file stores, never a
+ * float. The cells' text is `readWorkbook`'s to read; `readWorkbookAndLayout` gives both.
  */
-import { MAX_COLUMNS, parseCellReference } from './cells.js';
+import { MAX_COLUMNS, parseCellReference, type CellPosition } from './cells.js';
 import { WorkbookError } from './errors.js';
-import { openWorkbook, resolvePartPath, type ReadWorkbookOptions } from './read.js';
+import {
+  openWorkbook,
+  placedCells,
+  placedRows,
+  resolvePartPath,
+  textReader,
+  type OpenWorkbook,
+  type ReadWorkbookOptions,
+  type Workbook,
+} from './read.js';
 import {
   BUILTIN_NUMBER_FORMATS,
   styleOfFormat,
   type CellFormat,
   type StyleName,
 } from './styles.js';
-import { attribute, childElements, firstChild, localName, type XmlElement } from './xml.js';
+import { attribute, childElements, firstChild, localName, textOf, type XmlElement } from './xml.js';
 
 export interface LayoutCell {
   /** Where the cell is, in A1 form. */
@@ -25,6 +34,12 @@ export interface LayoutCell {
   style: StyleName | null;
   /** The number format code of the cell's format; `General` when it has none. */
   numberFormat: string;
+  /**
+   * True for a formula whose result the file does not hold, as a program that writes formulas
+   * without working them out leaves one: no value, an empty one, or a nought on a sheet with no
+   * other result, in a workbook that asks to be worked out on opening. Absent for every other cell.
+   */
+  unsaved?: true;
 }
 
 export interface LayoutSheet {
@@ -35,6 +50,10 @@ export interface LayoutSheet {
   frozen: { rows: number; columns: number } | null;
   /** Every cell the sheet writes, row by row. */
   cells: LayoutCell[];
+  /** What the workbook hides: the sheet itself, and rows and columns by zero-based place. Absent when nothing is. */
+  hidden?: { sheet: boolean; rows: number[]; columns: number[] };
+  /** The merged ranges, each by its first and its last cell. Absent when there are none. */
+  merged?: { from: CellPosition; to: CellPosition }[];
 }
 
 export interface WorkbookLayout {
@@ -48,9 +67,10 @@ export interface WorkbookLayout {
   date1904: boolean;
 }
 
-interface ReadStyles {
-  formats: CellFormat[];
-  codes: Map<number, string>;
+/** What a cell format says of a cell, worked out once for the format and not again for each cell. */
+interface ReadFormat {
+  style: StyleName | null;
+  numberFormat: string;
 }
 
 const isTrue = (value: string | undefined): boolean => value === '1' || value === 'true';
@@ -76,9 +96,10 @@ function switchedOn(font: XmlElement, name: string): boolean {
   );
 }
 
-function readStyles(root: XmlElement | null): ReadStyles {
+/** The cell formats of the styles part, in the order cells point at them. */
+function readStyles(root: XmlElement | null): ReadFormat[] {
+  if (!root) return [];
   const codes = new Map<number, string>();
-  if (!root) return { formats: [], codes };
   const part = 'The styles part';
   const list = (parent: string, child: string): XmlElement[] => {
     const element = firstChild(root, parent);
@@ -95,23 +116,37 @@ function readStyles(root: XmlElement | null): ReadStyles {
       size: (size && attribute(size, 'val')) ?? '',
     };
   });
-  const formats = list('cellXfs', 'xf').map((xf): CellFormat => {
+  return list('cellXfs', 'xf').map((xf): ReadFormat => {
     const font = fonts[integerOf(xf, 'fontId', 0, part)];
     const alignment = firstChild(xf, 'alignment');
-    return {
-      numberFormatId: integerOf(xf, 'numFmtId', 0, part),
+    const numberFormatId = integerOf(xf, 'numFmtId', 0, part);
+    const format: CellFormat = {
+      numberFormatId,
       bold: font?.bold ?? false,
       italic: font?.italic ?? false,
       size: font?.size ?? '',
       wrap: alignment !== null && isTrue(attribute(alignment, 'wrapText')),
     };
+    return {
+      style: styleOfFormat(format),
+      numberFormat:
+        codes.get(numberFormatId) ??
+        BUILTIN_NUMBER_FORMATS[numberFormatId] ??
+        `numFmtId ${numberFormatId}`,
+    };
   });
-  return { formats, codes };
 }
 
-function readColumnWidths(root: XmlElement, sheet: string): LayoutSheet['columnWidths'] {
+/** A cell that points at no format is plain: no style of the list, and the General format. */
+const NO_FORMAT: ReadFormat = { style: null, numberFormat: BUILTIN_NUMBER_FORMATS[0] ?? 'General' };
+
+function readColumns(
+  root: XmlElement,
+  sheet: string,
+): { widths: LayoutSheet['columnWidths']; hidden: number[] } {
   const cols = firstChild(root, 'cols');
   const widths: LayoutSheet['columnWidths'] = [];
+  const hidden: number[] = [];
   for (const col of cols ? childElements(cols, 'col') : []) {
     const width = attribute(col, 'width');
     const min = integerOf(col, 'min', 0, `Sheet ${sheet}`);
@@ -122,13 +157,36 @@ function readColumnWidths(root: XmlElement, sheet: string): LayoutSheet['columnW
         'malformed',
       );
     }
+    if (isTrue(attribute(col, 'hidden')) && hidden.length + max - min < MAX_COLUMNS)
+      for (let column = min - 1; column < max; column += 1) hidden.push(column);
     if (width === undefined) continue;
     for (let column = min - 1; column < max; column += 1) widths.push({ column, width });
     if (widths.length > MAX_COLUMNS) {
       throw new WorkbookError(`Sheet ${sheet} gives a width to a column twice`, 'malformed');
     }
   }
-  return widths.sort((a, b) => a.column - b.column);
+  return {
+    widths: widths.sort((a, b) => a.column - b.column),
+    hidden: hidden.sort((a, b) => a - b),
+  };
+}
+
+/** The merged ranges a sheet lists, `A1:C1` or a cell alone. */
+function readMerged(root: XmlElement, sheet: string): { from: CellPosition; to: CellPosition }[] {
+  const list = firstChild(root, 'mergeCells');
+  return (list ? childElements(list, 'mergeCell') : []).map((element) => {
+    const ref = attribute(element, 'ref') ?? '';
+    const [first = '', last = first, ...rest] = ref.split(':');
+    const from = parseCellReference(first);
+    const to = parseCellReference(last);
+    if (from === null || to === null || rest.length > 0) {
+      throw new WorkbookError(
+        `Sheet ${sheet} merges "${ref.slice(0, 40)}", which is not a range of cells`,
+        'malformed',
+      );
+    }
+    return { from, to };
+  });
 }
 
 function readFrozenPane(root: XmlElement, sheet: string): LayoutSheet['frozen'] {
@@ -145,68 +203,117 @@ function readFrozenPane(root: XmlElement, sheet: string): LayoutSheet['frozen'] 
 
 const TEXT_TYPES = new Set(['inlineStr', 's', 'str']);
 
-function readCells(root: XmlElement, sheet: string, styles: ReadStyles): LayoutCell[] {
-  const data = firstChild(root, 'sheetData');
+/** The cells of a sheet, and the rows it hides. */
+function readCells(
+  root: XmlElement,
+  sheet: string,
+  formats: readonly ReadFormat[],
+  { limits, awaitsResults }: OpenWorkbook,
+): { cells: LayoutCell[]; hiddenRows: number[] } {
   const cells: LayoutCell[] = [];
-  for (const row of data ? childElements(data, 'row') : []) {
-    for (const cell of childElements(row, 'c')) {
-      const reference = attribute(cell, 'r');
-      if (reference === undefined || parseCellReference(reference) === null) {
-        throw new WorkbookError(
-          `Sheet ${sheet} holds a cell without a reference Excel accepts; the layout reader needs one on every cell`,
-          'malformed',
-        );
-      }
-      const type = attribute(cell, 't') ?? 'n';
-      const format = styles.formats[integerOf(cell, 's', 0, `Cell ${reference} on sheet ${sheet}`)];
+  const hiddenRows: number[] = [];
+  /** The formulas whose result is a nought, and whether any has another one. */
+  const noughts: LayoutCell[] = [];
+  let hasResults = false;
+  for (const row of placedRows(root, sheet, limits.maxCells)) {
+    if (isTrue(attribute(row.element, 'hidden'))) hiddenRows.push(row.index);
+    for (const { reference, element } of placedCells(row, sheet)) {
+      const type = attribute(element, 't') ?? 'n';
+      const format =
+        formats[integerOf(element, 's', 0, `Cell ${reference} on sheet ${sheet}`)] ?? NO_FORMAT;
+      const value = firstChild(element, 'v');
+      const held = value === null ? '' : textOf(value);
       let kind: LayoutCell['kind'] = 'other';
       if (TEXT_TYPES.has(type)) kind = 'text';
-      else if (type === 'n') kind = firstChild(cell, 'v') ? 'number' : 'empty';
-      const id = format?.numberFormatId ?? 0;
-      cells.push({
+      else if (type === 'n') kind = held === '' ? 'empty' : 'number';
+      const cell: LayoutCell = {
         reference,
         kind,
-        style: format ? styleOfFormat(format) : null,
-        numberFormat: styles.codes.get(id) ?? BUILTIN_NUMBER_FORMATS[id] ?? `numFmtId ${id}`,
-      });
+        style: format.style,
+        numberFormat: format.numberFormat,
+      };
+      if (firstChild(element, 'f')) {
+        // Of type "str" an empty value is a result: the formula gives an empty text.
+        if (held === '' && (value === null || type !== 'str')) cell.unsaved = true;
+        else if (held === '0') noughts.push(cell);
+        else hasResults = true;
+      }
+      cells.push(cell);
     }
   }
-  return cells;
+  if (awaitsResults && !hasResults) for (const cell of noughts) cell.unsaved = true;
+  return { cells, hiddenRows: hiddenRows.sort((a, b) => a - b) };
 }
 
-/**
- * Reads the layout of an .xlsx. Refuses what `readWorkbook` refuses, under the same limits, and
- * a cell that does not carry its reference.
- */
-export async function readLayout(
-  bytes: Uint8Array,
-  options: ReadWorkbookOptions,
-): Promise<WorkbookLayout> {
-  const { readPart, baseDir, related, sheetElements, date1904, openSheet } = await openWorkbook(
-    bytes,
-    options,
-  );
+/** What reads the layout of the sheets of an opened workbook, one after another. */
+async function layoutReader(
+  opened: OpenWorkbook,
+): Promise<(element: XmlElement, name: string, root: XmlElement) => LayoutSheet> {
+  const { readPart, baseDir, related } = opened;
   const stylesRelationship = related.find((r) => r.type.endsWith('/styles'));
-  const styles = readStyles(
+  const formats = readStyles(
     await readPart(
       stylesRelationship
         ? resolvePartPath(baseDir, stylesRelationship.target)
         : `${baseDir}styles.xml`,
     ),
   );
-  const sheets: LayoutSheet[] = [];
-  for (const element of sheetElements) {
-    const { name, root } = await openSheet(element);
+  return (element, name, root) => {
+    const state = attribute(element, 'state');
+    const hiddenSheet = state === 'hidden' || state === 'veryHidden';
+    const hidden = { sheet: hiddenSheet, rows: [] as number[], columns: [] as number[] };
     if (localName(root.name) !== 'worksheet') {
-      sheets.push({ name, columnWidths: [], frozen: null, cells: [] });
-      continue;
+      const chart: LayoutSheet = { name, columnWidths: [], frozen: null, cells: [] };
+      return hiddenSheet ? { ...chart, hidden } : chart;
     }
-    sheets.push({
+    const columns = readColumns(root, name);
+    const { cells, hiddenRows } = readCells(root, name, formats, opened);
+    const sheet: LayoutSheet = {
       name,
-      columnWidths: readColumnWidths(root, name),
+      columnWidths: columns.widths,
       frozen: readFrozenPane(root, name),
-      cells: readCells(root, name, styles),
-    });
+      cells,
+    };
+    if (hiddenSheet || hiddenRows.length > 0 || columns.hidden.length > 0)
+      sheet.hidden = { ...hidden, rows: hiddenRows, columns: columns.hidden };
+    const merged = readMerged(root, name);
+    if (merged.length > 0) sheet.merged = merged;
+    return sheet;
+  };
+}
+
+/** Reads the layout of an .xlsx. Refuses what `readWorkbook` refuses, under the same limits. */
+export async function readLayout(
+  bytes: Uint8Array,
+  options: ReadWorkbookOptions,
+): Promise<WorkbookLayout> {
+  const opened = await openWorkbook(bytes, options);
+  const layoutOfSheet = await layoutReader(opened);
+  const sheets: LayoutSheet[] = [];
+  for (const element of opened.sheetElements) {
+    const { name, root } = await opened.openSheet(element);
+    sheets.push(layoutOfSheet(element, name, root));
   }
-  return { sheets, date1904 };
+  return { sheets, date1904: opened.date1904 };
+}
+
+/**
+ * What `readWorkbook` and `readLayout` give, for a caller that needs both: each part of the file
+ * is inflated and parsed once, which halves the time a large sheet takes.
+ */
+export async function readWorkbookAndLayout(
+  bytes: Uint8Array,
+  options: ReadWorkbookOptions,
+): Promise<{ workbook: Workbook; layout: WorkbookLayout }> {
+  const opened = await openWorkbook(bytes, options);
+  const textOfSheet = await textReader(opened);
+  const layoutOfSheet = await layoutReader(opened);
+  const workbook: Workbook = { sheets: [] };
+  const layout: WorkbookLayout = { sheets: [], date1904: opened.date1904 };
+  for (const element of opened.sheetElements) {
+    const { name, root } = await opened.openSheet(element);
+    workbook.sheets.push(textOfSheet(name, root));
+    layout.sheets.push(layoutOfSheet(element, name, root));
+  }
+  return { workbook, layout };
 }

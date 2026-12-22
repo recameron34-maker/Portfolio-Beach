@@ -36,7 +36,13 @@ export {
   type TextStyleName,
   type NumberStyleName,
 } from './styles.js';
-export { readLayout, type LayoutCell, type LayoutSheet, type WorkbookLayout } from './layout.js';
+export {
+  readLayout,
+  readWorkbookAndLayout,
+  type LayoutCell,
+  type LayoutSheet,
+  type WorkbookLayout,
+} from './layout.js';
 export {
   templateKey,
   TEMPLATE_RECORD_SEPARATOR,
