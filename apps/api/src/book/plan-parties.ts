@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName, placeOf } from '@pb/validation';
+import { dealEntryRefusal, dealStageCode, dealStageMachine, isDealEntryStage } from '@pb/workflows';
+import type { DealStage } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtShare, joinList } from '../common/format.js';
 import { factNow, finding, labelOf, mention } from './model.js';
@@ -14,6 +16,7 @@ import type {
   FundHolding,
   Party,
   PartyKind,
+  Text,
 } from './model.js';
 import type { KindPlanner, Plan } from './plan.js';
 
@@ -454,7 +457,7 @@ function linkContact(plan: Plan, row: DraftRow): void {
   facts(plan, row, contact, ['fullName', 'email', 'title']);
 }
 
-/** A deal is known by its name and its sponsor. A file adds what it knows of one; its stage is moved in the pipeline. */
+/** A deal is known by its name and its sponsor. A file adds what it knows of one, and never moves it. */
 function linkDeal(plan: Plan, row: DraftRow): void {
   plan.currency(row);
   plan.notYet(row, 'receivedDate');
@@ -493,10 +496,7 @@ function linkDeal(plan: Plan, row: DraftRow): void {
   }
   const again = plan.newPairs.get(key);
   const deal =
-    found ??
-    (again?.kind === 'deal'
-      ? again
-      : opened<Deal>(row, { kind: 'deal', sponsor, fund, stage: null }));
+    found ?? (again?.kind === 'deal' ? again : opened<Deal>(row, { kind: 'deal', sponsor, fund }));
   if (!deal.onRecord) {
     row.opens.add(deal);
     plan.newPairs.set(key, deal);
@@ -514,7 +514,9 @@ function linkDeal(plan: Plan, row: DraftRow): void {
   ]);
   if (fund !== null || (deal.onRecord && plan.speaks(row, 'fund')))
     plan.fact(row, deal, 'fund', { after: fund?.name ?? null, points: fund });
-  if (!deal.onRecord) {
+  if (deal.onRecord) staysAtItsStage(row, deal);
+  else {
+    entersPipeline(plan, row, deal);
     if ((row.values.receivedDate ?? null) === null)
       finding(
         row,
@@ -532,4 +534,35 @@ function linkDeal(plan: Plan, row: DraftRow): void {
         'dealType',
       );
   }
+}
+
+const STAGES = new Map(dealStageMachine.states.map((stage) => [dealStageCode(stage), stage]));
+/** A stage as the pipeline names it: "Diligence". */
+const stageOf = (code: Text): DealStage | null => STAGES.get(code ?? '') ?? null;
+
+/** Where a new deal starts (docs/18 section 4): at the stage it stands at, unless that takes a decision made here. */
+function entersPipeline(plan: Plan, row: DraftRow, deal: Deal): void {
+  const stage = stageOf(row.values.stage ?? null);
+  if (stage !== null && !isDealEntryStage(stage))
+    finding(row, 'error', 'decided_here', dealEntryRefusal(stage), 'stage');
+  facts(plan, row, deal, ['stage', 'note']);
+}
+
+/** What a file says of the stage of a deal on record: it is told where the deal is, and nothing moves. */
+function staysAtItsStage(row: DraftRow, deal: Deal): void {
+  const [here, there] = [stageOf(deal.facts.stage ?? null), stageOf(row.values.stage ?? null)];
+  if (here !== null && there !== null && here !== there) {
+    const message = `This deal is at ${here} here, and only the pipeline moves it. If it has reached ${there}, take it there on its page.`;
+    finding(row, 'warning', 'stage_not_moved', message, 'stage');
+    return;
+  }
+  const note = row.values.note ?? null;
+  if (note !== null && note !== (deal.facts.note ?? null))
+    finding(
+      row,
+      'note',
+      'note_not_taken',
+      'The note is not kept: it goes with the step that brought the deal to its stage, and the deal has not moved.',
+      'note',
+    );
 }

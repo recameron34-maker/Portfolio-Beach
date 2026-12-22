@@ -9,6 +9,7 @@ import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
+import { sayable } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons, AnswerChoice } from './AnswerButtons.js';
 import { answersOfList, answersTo, listAsked, mayBeEmpty, saidAnswer } from './answers.js';
@@ -288,7 +289,7 @@ function NeedQuestion({
   const column = saidColumn(choices, item.sheet, item.field);
   const domain = listAsked(item.field);
   const taxonomy = useQuery({ ...taxonomyQuery, enabled: domain !== null });
-  const terms = domain === null ? [] : termsOf(taxonomy.data, domain);
+  const terms = domain === null ? [] : sayable(termsOf(taxonomy.data, domain));
   const written =
     domain === null || terms.length === 0 ? answersTo(item.field) : answersOfList(domain, terms);
   const known = sheet.kind === null ? undefined : bookField(sheet.kind, item.field);

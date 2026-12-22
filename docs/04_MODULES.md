@@ -84,7 +84,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 ## M5. Pipeline and Deal Management
 **Purpose:** front-office record from first look to close.
 **Features**
-- Pipeline board and grid by stage (Sourced, Screening, Prescreen, Diligence, IC, Approved, Closing, Closed, Passed); stage history.
+- Pipeline board and grid by stage (Sourced, Screening, Prescreen, Diligence, IC, Approved, Closing, Closed, Passed); stage history. A deal already under way is recorded at the stage it stands at, up to IC, or as Passed (`docs/18` section 4, decision 0041, D22).
 - Required pass reason code + note; searchable pass history (the pass log: deal or company name, sponsor, reason code and the day of the pass, decision 0033).
 - Allocation tracking: requested vs. received by vehicle and client.
 - Fund-fit flag when the sponsor has no fund commitment from the firm: on the board's cards, with the other fit measures config gives a floor (`docs/08` section 8, decision 0033), a draft measure.

@@ -738,14 +738,29 @@ describe('overview tab (the one-pager body)', () => {
   });
 
   it('keeps the company rows and the financial performance of an equity position', async () => {
-    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    const hq = {
+      city: 'Leeds',
+      country: null,
+      latitude: null,
+      longitude: null,
+      unplaced: 'no_country' as const,
+    };
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ hq })) });
     renderWithQuery(<InvestmentDetailPage />);
     const details = await screen.findByRole('table', { name: 'Deal details' });
     expect(
       within(details)
         .getAllByRole('rowheader')
         .map((th) => th.textContent),
-    ).toEqual(['Sponsor', 'Sponsor fund', 'Sector', 'Geography', 'Investment number']);
+    ).toEqual([
+      'Sponsor',
+      'Sponsor fund',
+      'Sector',
+      'Geography',
+      'Head office',
+      'Investment number',
+    ]);
+    expect(within(details).getByRole('row', { name: /Head office/ })).toHaveTextContent('Leeds');
     expect(screen.getByRole('table', { name: 'Financial performance' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
   });

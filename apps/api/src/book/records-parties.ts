@@ -4,6 +4,7 @@ import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { stageCode, stageNote } from '../pipeline/rows.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import { NOT_STATED, namedSponsor } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
@@ -251,6 +252,8 @@ export const PARTY_RECORDS = {
         targetCommitment: o.targetCommitment,
         currency: o.currency,
         source: o.source,
+        stage: stageCode,
+        note: stageNote,
       })
       .from(o)
       .innerJoin(s, eq(s.id, o.sponsorId))

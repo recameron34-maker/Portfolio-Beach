@@ -6,6 +6,7 @@ import type { Tx } from '@pb/db';
 import { bookField } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { stageCode, stageNote } from '../pipeline/rows.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import type { NameGuard } from './names.js';
 import { positionOf } from './model.js';
@@ -516,7 +517,6 @@ async function loadDeals(tx: Tx, find: Find): Promise<Deal[]> {
         id: o.id,
         sponsorId: o.sponsorId,
         fundId: o.sponsorFundId,
-        stage: o.stage,
         name: o.name,
         company: o.companyName,
         dealType: o.dealType,
@@ -526,15 +526,16 @@ async function loadDeals(tx: Tx, find: Find): Promise<Deal[]> {
         targetCommitment: o.targetCommitment,
         currency: o.currency,
         source: o.source,
+        stage: stageCode,
+        note: stageNote,
       })
       .from(o)
       .orderBy(asc(o.id))
-  ).map(({ id, sponsorId, fundId, stage, ...facts }) => ({
+  ).map(({ id, sponsorId, fundId, ...facts }) => ({
     kind: 'deal' as const,
     id,
     sponsor: known(find.sponsor, sponsorId, 'sponsor'),
     fund: fundId === null ? null : known(find.fund, fundId, 'fund'),
-    stage,
     ...kept(facts),
   }));
 }

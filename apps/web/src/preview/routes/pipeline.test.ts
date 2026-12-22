@@ -381,6 +381,62 @@ describe('portfolio fit (docs/08 section 8): the answer of the API, never worked
   });
 });
 
+describe('a deal that is under way when it is recorded', () => {
+  const body = {
+    name: 'Project Lantern',
+    companyName: 'Lantern Logistics Co',
+    sponsorId: IDS.sponsor,
+    dealType: CO_INVEST,
+    receivedDate: AS_OF,
+  };
+
+  it('starts at the stage it stands at, and has the tasks of Diligence when that is the one', async () => {
+    const { f } = setup();
+    const create = async (more: object): Promise<Answer> =>
+      send(f, USERS.deal.externalId, 'POST', '/api/v1/opportunities', { ...body, ...more });
+    const diligence = opportunityDetail.parse(
+      (await create({ stage: 'Diligence', note: 'From the tracker' })).json,
+    );
+    expect(diligence).toMatchObject({ stage: 'Diligence', broughtIn: true, passNote: null });
+    expect(diligence.diligenceTasks.length).toBeGreaterThan(0);
+    expect(diligence.stageHistory).toEqual([
+      expect.objectContaining({
+        fromStage: null,
+        toStage: 'Diligence',
+        reason: 'From the tracker',
+      }),
+    ]);
+
+    const passed = opportunityDetail.parse((await create({ stage: 'Passed' })).json);
+    expect(passed).toMatchObject({
+      stage: 'Passed',
+      broughtIn: true,
+      passReasonCode: 'pass_reason.other',
+      passNote: 'Passed before it was recorded here',
+      diligenceTasks: [],
+    });
+
+    // From then on the commands move it, and it has come to its stage here.
+    const moved = detailOf(
+      await send(f, USERS.deal.externalId, 'POST', commands(passed.id), {
+        command: 'reopen',
+        reason: 'The sponsor came back to us',
+      }),
+    );
+    expect(moved).toMatchObject({ stage: 'Screening', broughtIn: false });
+  });
+
+  it.each(['Approved', 'Closing', 'Closed'])('cannot start at %s', async (stage) => {
+    const { f } = setup();
+    const answer = await send(f, USERS.deal.externalId, 'POST', '/api/v1/opportunities', {
+      ...body,
+      stage,
+    });
+    expect(answer.status).toBe(422);
+    expect(problemOf(answer).detail).toContain('Bring it in at IC and approve it here');
+  });
+});
+
 describe('journey 6: Sourced to Closed through the gates', () => {
   it('moves a deal from Sourced to Closed and converts it into a position the portfolio shows', async () => {
     const { f, state } = setup();

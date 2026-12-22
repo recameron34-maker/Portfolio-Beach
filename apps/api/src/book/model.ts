@@ -107,8 +107,6 @@ export interface Deal extends Kept {
   readonly kind: 'deal';
   sponsor: Party;
   fund: Party | null;
-  /** Its stage: a deal that is closed or passed is not opened again by a file. */
-  readonly stage: Text;
 }
 
 /** Where money flows, a statement or a value belongs. */

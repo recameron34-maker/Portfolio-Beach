@@ -13,6 +13,7 @@ import type {
   BookRecordList,
   BookSheet,
   BookUploadBody,
+  DiligenceTemplates,
   IntakeFile,
   StagingState,
 } from '@pb/contracts';
@@ -23,7 +24,7 @@ import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
-import { ADAPTERS, BOOK_READER, DEFINITIONS } from '../common/tokens.js';
+import { ADAPTERS, BOOK_READER, DEFINITIONS, DILIGENCE_TEMPLATES } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
@@ -105,6 +106,7 @@ export class BookService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: BookDefinitions,
     @Inject(BOOK_READER) private readonly reader: BookFileReader,
+    @Inject(DILIGENCE_TEMPLATES) private readonly templates: DiligenceTemplates,
     private readonly suggestions: SuggestionDerivationService,
     private readonly documents: DocumentsService,
   ) {}
@@ -375,6 +377,7 @@ export class BookService {
       at,
       suggestions: this.suggestions,
       settlement: this.settings().settlement,
+      templates: this.templates,
       against: this.against(await whatReaderSees(tx)),
     });
     // A paper may be for a position its own rows open: it belongs to that one from now on.
@@ -497,6 +500,7 @@ export class BookService {
           at: new Date(this.adapters.clock.now()),
           suggestions: this.suggestions,
           settlement: this.settings().settlement,
+          templates: this.templates,
           planned,
           against,
         });

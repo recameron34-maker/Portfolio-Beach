@@ -31,7 +31,6 @@ const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
 const LATER: Readonly<Record<string, readonly string[]>> = {
   'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  Deals: ['Stage'],
 };
 const LATER_SHEETS = [
   'Base cases',
@@ -131,11 +130,18 @@ describe('the entry workbook', () => {
     expect(saidLines(sheetOf(reading, 'Companies'))).toEqual([]);
   });
 
+  it('reads the stage a deal is at', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Deals')[0]).toMatch(/stage deal_stage\.diligence L3$/);
+    expect(saidLines(sheetOf(reading, 'Deals'))).toEqual([]);
+  });
+
   it('says of a column it has no place for yet what it holds, and nothing of an empty one', () => {
-    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Deals'));
-    expect(said).toEqual([
-      'warning L2: Column L, "Stage", is not read: this portal does not keep it yet. It holds 1 cell.',
-    ]);
+    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Fund holdings'));
+    expect(said).toContain(
+      'warning F2: Column F, "As of", is not read: this portal does not keep it yet. It holds 2 cells.',
+    );
+    expect(said).toHaveLength(5);
   });
 
   it('leaves out what it has no place for yet by name, and never takes it for something else', () => {

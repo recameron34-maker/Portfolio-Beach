@@ -169,7 +169,9 @@ describe('fieldOfHeading', () => {
       ['contact', 'Phone', null],
       ['deal', 'Project Name', 'name'],
       ['deal', 'Equity Check', 'targetCommitment'],
-      ['deal', 'Stage', null],
+      ['deal', 'Stage', 'stage'],
+      ['deal', 'Pipeline status', 'stage'],
+      ['deal', 'Reason passed', 'note'],
       ['deal', 'Our Target ($mm)', 'targetCommitment'],
       ['deal', 'Our share', 'targetCommitment'],
       ['sponsor', 'HQ', 'geography'],
@@ -244,7 +246,9 @@ describe('fieldOfHeading', () => {
     expect(fieldOfHeading('holding', readHeading('Prior quarter NAV'))?.reason).toBe(
       'it is of an earlier date',
     );
-    expect(fieldOfHeading('deal', readHeading('Stage'))?.reason).toMatch(/step by step/);
+    expect(fieldOfHeading('deal', readHeading('Next step'))?.reason).toBe(
+      'the pipeline keeps the stage a deal is at, not what may come next',
+    );
     // A heading that says nothing but that is told by it.
     for (const text of ['Change', 'Variance', 'QoQ', 'Change vs. prior quarter', '\u0394 QoQ'])
       expect(fieldOfHeading('mark', readHeading(text))?.reason, text).toBe(

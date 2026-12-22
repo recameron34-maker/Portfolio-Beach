@@ -150,6 +150,23 @@ describe('a field that holds one of a list', () => {
     expect(held()).toMatch(/^\{"value":"deal_type\./);
   });
 
+  it('offers of the stages of a deal only those it can be brought in at', async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<Alone kind="deal" field="stage" />);
+    const list = screen.getByRole('combobox', { name: 'Stage' });
+    await waitFor(() => expect(list.textContent).toBe('Choose from the list'));
+    await user.click(list);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Not given',
+      'Sourced',
+      'Screening',
+      'Prescreen',
+      'Diligence',
+      'IC',
+      'Passed',
+    ]);
+  });
+
   it('offers the usual currencies by code and name, and takes any other code', async () => {
     const user = userEvent.setup();
     renderWithQuery(<Alone kind="holding" field="currency" />);

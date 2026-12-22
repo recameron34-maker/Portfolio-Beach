@@ -476,6 +476,19 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'targetCommitment', label: 'Target commitment', type: 'amount' },
       currency,
       { key: 'source', label: 'Source', type: 'text' },
+      {
+        key: 'stage',
+        label: 'Stage',
+        type: 'term',
+        domain: 'deal_stage',
+        help: 'Where the deal stands when it is brought in. From there it moves in the pipeline.',
+      },
+      {
+        key: 'note',
+        label: 'Note',
+        type: 'text',
+        help: 'Kept with that stage. For a deal that was passed, say why.',
+      },
     ],
   },
   fund_holding: {

@@ -482,7 +482,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   client: [],
   client_commitment: ['committed', 'commitmentDate'],
   contact: ['title', 'sponsor', 'email'],
-  deal: ['sponsor', 'dealType', 'targetCommitment'],
+  deal: ['sponsor', 'dealType', 'stage', 'targetCommitment'],
   fund_holding: ['fund', 'sector'],
 };
 

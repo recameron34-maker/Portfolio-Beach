@@ -53,8 +53,10 @@ function cellOf(field: BookField, value: string | null): StyledCell {
  */
 const LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
   fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  deal: ['Stage'],
 };
+
+/** Fields that workbook has no column for. A sheet gets one where a record of it holds such a field. */
+const NOT_ASKED: Readonly<Partial<Record<BookKind, readonly string[]>>> = { deal: ['note'] };
 
 const NARROWEST = 16;
 /** Wide enough for its heading, in characters. */
@@ -103,7 +105,13 @@ function sheetOf(
   };
 }
 const columnsOf = (kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] =>
-  fieldsUsed(kind, records).map((field) => headed(kind, field));
+  fieldsUsed(kind, records)
+    .filter(
+      ({ key }) =>
+        NOT_ASKED[kind]?.includes(key) !== true ||
+        records.some(({ values }) => (values[key] ?? null) !== null),
+    )
+    .map((field) => headed(kind, field));
 
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
   BOOK_KIND_ORDER.map((kind) => {

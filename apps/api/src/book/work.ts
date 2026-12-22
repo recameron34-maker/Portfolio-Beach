@@ -1,5 +1,5 @@
 import type { Principal } from '@pb/adapters';
-import type { IntakeFile } from '@pb/contracts';
+import type { DiligenceTemplates, IntakeFile } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import type { SettlementRule } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
@@ -49,6 +49,7 @@ export interface Approval {
   clientIds: readonly string[];
   suggestions: SuggestionDerivationService;
   settlement: SettlementRule;
+  templates: DiligenceTemplates;
   rows: readonly ApprovedRow[];
 }
 

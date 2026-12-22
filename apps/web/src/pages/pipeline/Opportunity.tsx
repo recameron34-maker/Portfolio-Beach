@@ -21,14 +21,7 @@ import {
 } from '../../components/ui.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
-import {
-  formatDate,
-  formatDateTime,
-  formatMoneyM,
-  labelOf,
-  MISSING,
-  plural,
-} from '../../lib/format.js';
+import { formatDate, formatDateTime, formatMoneyM, labelOf, MISSING } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
@@ -41,6 +34,8 @@ import { DiligenceTasksCard } from './DiligenceTasks.js';
 import { IcDecisionsCard } from './IcDecisions.js';
 import {
   agingHint,
+  broughtInHint,
+  daysWords,
   allocationsLock,
   gateLines,
   isAging,
@@ -75,14 +70,16 @@ function StageStrip({ stage }: { stage: DealStage }): ReactNode {
 export function StageWord({
   stage,
   daysInStage,
+  broughtIn = false,
 }: {
   stage: DealStage;
   daysInStage: number;
+  broughtIn?: boolean;
 }): ReactNode {
   const settled = stage === 'Closed' || stage === 'Passed';
   const word = settled
     ? humanizeState(stage)
-    : `${humanizeState(stage)}, ${plural(daysInStage, 'day')}`;
+    : `${humanizeState(stage)}, ${daysWords({ daysInStage, broughtIn })}`;
   const hint = agingHint(stage, daysInStage);
   return (
     <span className="pb-pipe-stage" title={hint ?? undefined}>
@@ -250,7 +247,11 @@ function Body({
         }
         actions={
           <span className="pb-pipe-head-actions">
-            <StageWord stage={detail.stage} daysInStage={detail.daysInStage} />
+            <StageWord
+              stage={detail.stage}
+              daysInStage={detail.daysInStage}
+              broughtIn={detail.broughtIn}
+            />
             <StageActions detail={detail} roles={roles} log={log} />
             {/* A closed deal lives on in its positions, and one that was passed is history. */}
             {detail.stage === 'Closed' || detail.stage === 'Passed' ? null : (
@@ -270,8 +271,8 @@ function Body({
         />
         <StatTile
           label="Days in stage"
-          value={String(detail.daysInStage)}
-          hint={agingNote ?? undefined}
+          value={`${detail.daysInStage}${detail.broughtIn ? '+' : ''}`}
+          hint={agingNote ?? broughtInHint(detail) ?? undefined}
           tone={agingNote === null ? undefined : 'watch'}
         />
         <StatTile

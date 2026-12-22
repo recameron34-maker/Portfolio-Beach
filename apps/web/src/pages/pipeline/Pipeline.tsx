@@ -37,6 +37,8 @@ import { opportunitiesQuery } from './api.js';
 import { PassLog } from './PassLog.js';
 import {
   agingHint,
+  broughtInHint,
+  daysWords,
   agingTone,
   dealTypeOptions,
   filterOpportunities,
@@ -86,12 +88,17 @@ function Target({ value }: { value: string | null }): ReactNode {
 function DaysInStage({ row }: { row: OpportunityRow }): ReactNode {
   const words = (
     <>
-      {plural(row.daysInStage, 'day')}
+      {daysWords(row)}
       <span className="pb-visually-hidden"> in stage</span>
     </>
   );
   const hint = agingHint(row.stage, row.daysInStage);
-  if (hint === null) return <span className="pb-pipe-days">{words}</span>;
+  if (hint === null)
+    return (
+      <span className="pb-pipe-days" title={broughtInHint(row) ?? undefined}>
+        {words}
+      </span>
+    );
   return (
     <span className="pb-pipe-days" title={hint}>
       <Badge tone="watch">{words}</Badge>

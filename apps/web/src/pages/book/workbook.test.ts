@@ -35,8 +35,11 @@ const rowsOf = async (
 beforeEach(() => registerTaxonomyLabels(bookTaxonomy().domains.flatMap((domain) => domain.terms)));
 afterEach(clearTaxonomyLabels);
 
-/** The columns a ledger may have in the place of a type and an amount. */
-const BY_TYPE = ['contribution', 'distribution', 'recallable', 'fee', 'expense'];
+/** Fields with no column of their own: a ledger's, in the place of a type and an amount, and a deal's note. */
+const NO_COLUMN: Partial<Record<BookKind, readonly string[]>> = {
+  cash_flow: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
+  deal: ['note'],
+};
 
 describe('the blank workbook', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
@@ -67,7 +70,7 @@ describe('the blank workbook', () => {
     for (const [kind, [, headings = [], ...rest]] of await rowsOf({})) {
       const fields = bookFieldsOf(kind)
         .map(({ key }) => key)
-        .filter((key) => kind !== 'cash_flow' || !BY_TYPE.includes(key));
+        .filter((key) => NO_COLUMN[kind]?.includes(key) !== true);
       const stand = headings.map((heading) => fieldOf(kind, heading));
       expect(stand.slice(0, fields.length)).toEqual(fields.map((key) => [key]));
       // Behind them stands only what no field takes yet.
@@ -160,6 +163,14 @@ describe('the workbook of everything on record', () => {
       (await rowsOf({ cash_flow: [flow] })).get('cash_flow') ?? [];
     expect(row[headings.indexOf('Contribution')]).toBe('-250000');
     expect(headings).not.toContain('Fee');
+  });
+
+  it('keeps the note of a deal that has one, beside the stage it is at', async () => {
+    const deal = { name: 'Trial Larch', stage: 'deal_stage.passed', note: 'Priced too high' };
+    const [, headings = [], row = []] =
+      (await rowsOf({ deal: [record(deal, 'deal')] })).get('deal') ?? [];
+    expect(headings.slice(-2)).toEqual(['Stage', 'Note']);
+    expect(row.slice(-2)).toEqual(['Passed', 'Priced too high']);
   });
 
   it('holds every record of the book, each under the headings of the blank workbook', async () => {

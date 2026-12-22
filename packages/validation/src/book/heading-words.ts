@@ -464,6 +464,15 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'source|deal source|source of deal|lead source|sourced by|sourced from|introduced by|referral|referred by|intermediary|origination|originator|channel|adviser|advisor|placement agent|broker|sourcing|origination source|source type|sourcing channel|how sourced|contact source|source referral|sell side adviser|sell side advisor|sell side|deal sourcing|sourced through',
       'banker|bank|investment bank|agent|finder',
     ],
+    // "Status" says "Hot" or "Active" as often as it names a stage, so its cells decide.
+    stage: [
+      'stage|deal stage|deal status|pipeline stage|pipeline status|current stage|stage of deal|deal phase|process stage',
+      'status|current status|phase',
+    ],
+    note: [
+      `${NOTE}|reason passed|reason for passing|pass reason|passed reason|why passed|reason declined|reason for decline|reason dead|reason for pass`,
+      'reason|feedback|detail|summary|status note',
+    ],
   },
   fund_holding: {
     fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
@@ -515,8 +524,8 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
   commitment: [OF_THE_WHOLE_FUND],
   deal: [
     [
-      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
-      'a deal\u2019s stage is set in the pipeline, step by step',
+      'next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
+      'the pipeline keeps the stage a deal is at, not what may come next',
     ],
     [
       'deal size|transaction size|enterprise value|ev|total equity|ebitda|revenue',

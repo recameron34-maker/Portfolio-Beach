@@ -600,6 +600,11 @@ export const opportunityRow = z.object({
    * deal, the day it was passed.
    */
   stageEnteredOn: s.isoDate,
+  /**
+   * The deal was brought in at this stage and has not moved since, so it entered it on that day or
+   * before: when, nobody told us.
+   */
+  broughtIn: z.boolean().default(false),
   /** Days since the stage was entered, against config pipeline.stageAgingDays. */
   daysInStage: z.number().int(),
   passReasonCode: passReasonCode.nullable(),
@@ -785,6 +790,10 @@ export const opportunityCreateBody = z
     receivedDate: s.isoDate,
     targetCommitment: positiveDecimal.optional(),
     source: s.plainText(500).optional(),
+    /** Where the deal stands already; Sourced when not given. Approved and after are refused (docs/18 section 4). */
+    stage: dealStage.optional(),
+    /** Kept with that first stage: for a deal that was passed, why. */
+    note: s.plainText(2000).optional(),
   })
   .strict();
 export type OpportunityCreateBody = z.infer<typeof opportunityCreateBody>;

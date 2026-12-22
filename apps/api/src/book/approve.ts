@@ -1,5 +1,5 @@
 import type { Principal } from '@pb/adapters';
-import type { BookLink, BookNameChoice } from '@pb/contracts';
+import type { BookLink, BookNameChoice, DiligenceTemplates } from '@pb/contracts';
 import { SYSTEM_USER_ID } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { attempt, stagingMachine } from '@pb/workflows';
@@ -41,6 +41,8 @@ export interface ApproveInput {
   suggestions: SuggestionDerivationService;
   /** Which payment on record answers a capital notice. */
   settlement: SettlementRule;
+  /** The tasks a deal at Diligence starts with. */
+  templates: DiligenceTemplates;
   /** The comparison, when it was made a moment ago in the same transaction. */
   planned?: Planned;
 }
@@ -135,6 +137,7 @@ export async function approveRows(
       clientIds: against.sees.clientIds,
       suggestions: input.suggestions,
       settlement: input.settlement,
+      templates: input.templates,
       // As they are written, not as the file has them: a record is opened by the row that is about it.
       rows: inFillOrder(approvedRows),
     });

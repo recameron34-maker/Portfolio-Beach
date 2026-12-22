@@ -21,7 +21,6 @@ const EXPLAINS = ['Read me', 'Field guide', 'Lists'];
 /** Columns of the workbook given out on 2026-12-22 that no kind has a field for yet. */
 const LATER_COLUMNS: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
   fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  deal: ['Stage'],
 };
 const INVESTMENT = 'Investment number|Company|Vehicle';
 /** Its sheets that no kind stands for yet, with their headings. */
