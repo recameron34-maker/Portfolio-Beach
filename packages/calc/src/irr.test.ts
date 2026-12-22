@@ -138,8 +138,8 @@ const SHAPES: Record<string, Shape> = {
     sets: 160,
     flows: fc
       .tuple(growth, growth, growth, fc.boolean())
-      // Never three together: there the value lies flat along zero, and either solver stops where
-      // it is within the tolerance and not where the rate is (tested on its own below).
+      // Never three together: there the value lies flat along zero, and the solver before stopped
+      // where it is within the tolerance and not where the rate is (tested on its own below).
       .filter(([a, b, c]) => Math.max(a, b, c) - Math.min(a, b, c) > 0.2)
       .map(([a, b, c, turned]) =>
         yearly(1_000_000, turned, [-1, a + b + c, -(a * b + b * c + c * a), a * b * c]),
@@ -372,12 +372,12 @@ describe('what a rate costs, counted and not timed', () => {
   });
   it('is a dozen passes at most, and then halvings, where the value lies flat along zero', () => {
     const { value, iterations } = xirr(flat(1e10, 1.2));
-    expect(value!.minus('0.2').abs().toNumber()).toBeLessThan(1e-6);
+    expect(value!.minus('0.2').abs().toNumber()).toBeLessThan(1e-12);
     expect(iterations).toBeGreaterThan(12);
     expect(iterations).toBeLessThan(100);
     // Here the first step would leave the bracket: the slope says nothing at such a root.
     const left = xirr(flat(1_000_000, 0.9));
-    expect(left.value!.plus('0.1').abs().toNumber()).toBeLessThan(1e-4);
+    expect(left.value!.plus('0.1').abs().toNumber()).toBeLessThan(1e-12);
     expect(left.iterations).toBeLessThan(100);
   });
 });
@@ -430,10 +430,10 @@ describe('days that come to nothing', () => {
     expect(xirr([...settled, flow(700, '60')]).reason).toBe('no_root');
   });
   it('move no rate that only the halvings can find either', () => {
-    // There the tolerance on the value decides, so the value is that on the first day with money.
+    // They set the value on the first day with money against the tolerance, not that on an earlier.
     const steep = flat(1000, 3);
     const { value } = xirr(steep);
-    expect(value!.minus(2).abs().toNumber()).toBeLessThan(1e-3);
+    expect(value!.minus(2).abs().toNumber()).toBeLessThan(1e-12);
     expect(xirr([flow(-5475, '0'), ...steep]).value!.eq(value!)).toBe(true);
   });
   it('leave no root when nothing goes out on any other day, or nothing comes in', () => {
