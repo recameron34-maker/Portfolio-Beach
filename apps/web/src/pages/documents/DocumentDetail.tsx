@@ -36,6 +36,7 @@ import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { opportunitiesQuery } from '../pipeline/api.js';
 import {
   candidatesText,
   CLASSIFY_READ_ONLY,
@@ -91,7 +92,7 @@ function readableEvidence(
 /** Where a document's page sits: under the hub. */
 const CRUMBS = [{ label: 'Documents', to: '/documents' }];
 
-/** The position or the fund the document is linked to, as links where the reader may follow them. */
+/** The deal, the position or the fund the document is linked to, as links where the reader may follow them. */
 function Links({ doc }: { doc: DocumentDetail }): ReactNode {
   const subject = subjectOf(doc);
   const fund =
@@ -325,22 +326,26 @@ const KEEP_LINK = privateMode ? 'Keep the one it has' : "Keep the classifier's";
 /**
  * Deal team and operations: name the type and the links of a NeedsReview document (docs/18
  * section 6). A link left blank keeps what the classifier found; the sponsor fund is picked
- * through its sponsor. The reason goes to the audit trail.
+ * through its sponsor. A document belongs to a deal or to a position or a fund, so naming one
+ * clears the other. The reason goes to the audit trail.
  */
 function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): ReactNode {
   const typeId = useId();
+  const dealId = useId();
   const investmentId = useId();
   const sponsorId = useId();
   const fundId = useId();
   const periodId = useId();
   const reasonId = useId();
   const taxonomy = useQuery(taxonomyQuery);
+  const deals = useQuery(opportunitiesQuery());
   const investments = useQuery(investmentsQuery({ limit: 200 }));
   const sponsors = useQuery(sponsorsQuery);
   const [sponsor, setSponsor] = useState(doc.sponsorId ?? '');
   const sponsorDetail = useQuery({ ...sponsorQuery(sponsor), enabled: sponsor !== '' });
   const [form, setForm] = useState<ClassifyForm>({
     docType: '',
+    opportunityId: '',
     investmentId: '',
     sponsorFundId: '',
     periodEnd: '',
@@ -355,6 +360,9 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
     a.investmentNumber.localeCompare(b.investmentNumber),
   );
   const funds = sponsorDetail.data?.funds ?? [];
+  const openDeals = (deals.data?.items ?? [])
+    .filter((o) => o.stage !== 'Passed')
+    .sort((a, b) => a.name.localeCompare(b.name));
   const investmentLabel = (id: string): string => {
     const p = positions.find((i) => i.id === id);
     return p === undefined ? '' : `${p.investmentNumber} ${p.companyName}`;
@@ -382,9 +390,10 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
       )}
       <p className="pb-meta">
         {hold === null ? `${whyAskedLine(doc)} ` : null}
-        Name the type, and the position or the sponsor fund and the period the document is about; a
-        link left blank keeps {privateMode ? 'the one it has now' : 'what the classifier found'}.
-        The decision is audited with your reason.
+        Name the type, what the document is about (a deal, or a position or a sponsor fund) and its
+        period; a link left blank keeps{' '}
+        {privateMode ? 'the one it has now' : 'what the classifier found'}. The decision is audited
+        with your reason.
       </p>
       <form
         className="pb-documents-form"
@@ -414,6 +423,32 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
           </Dropdown>
         </div>
         <div className="pb-field">
+          <Label htmlFor={dealId}>Deal</Label>
+          <Dropdown
+            id={dealId}
+            className="pb-documents-search"
+            placeholder={KEEP_LINK}
+            value={openDeals.find((o) => o.id === form.opportunityId)?.name ?? ''}
+            selectedOptions={[form.opportunityId]}
+            disabled={busy}
+            onOptionSelect={(_e, d) =>
+              setForm({
+                ...form,
+                opportunityId: d.optionValue ?? '',
+                investmentId: '',
+                sponsorFundId: '',
+              })
+            }
+          >
+            <Option value="">{KEEP_LINK}</Option>
+            {openDeals.map((o) => (
+              <Option key={o.id} value={o.id}>
+                {o.name}
+              </Option>
+            ))}
+          </Dropdown>
+        </div>
+        <div className="pb-field">
           <Label htmlFor={investmentId}>Investment</Label>
           <Dropdown
             id={investmentId}
@@ -422,7 +457,9 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
             value={investmentLabel(form.investmentId)}
             selectedOptions={[form.investmentId]}
             disabled={busy}
-            onOptionSelect={(_e, d) => setForm({ ...form, investmentId: d.optionValue ?? '' })}
+            onOptionSelect={(_e, d) =>
+              setForm({ ...form, investmentId: d.optionValue ?? '', opportunityId: '' })
+            }
           >
             <Option value="">{KEEP_LINK}</Option>
             {positions.map((p) => (
@@ -463,7 +500,9 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
             value={funds.find((f) => f.id === form.sponsorFundId)?.name ?? ''}
             selectedOptions={[form.sponsorFundId]}
             disabled={busy || sponsor === ''}
-            onOptionSelect={(_e, d) => setForm({ ...form, sponsorFundId: d.optionValue ?? '' })}
+            onOptionSelect={(_e, d) =>
+              setForm({ ...form, sponsorFundId: d.optionValue ?? '', opportunityId: '' })
+            }
           >
             <Option value="">{KEEP_LINK}</Option>
             {funds.map((f) => (

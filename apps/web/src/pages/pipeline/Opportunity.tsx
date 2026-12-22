@@ -33,6 +33,7 @@ import { humanizeState } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { EditRecordButton } from '../book/RecordButton.js';
+import { DocumentsCard } from '../documents/DocumentsCard.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
 import { DealFitCard } from './DealFit.js';
@@ -206,6 +207,14 @@ function ClosingSummaryCard({ detail }: { detail: OpportunityDetail }): ReactNod
   );
 }
 
+/** What the deal's documents say while there is none. */
+const noPapers = (adds: boolean): { title: string; detail: string } => ({
+  title: 'No documents for this deal',
+  detail: adds
+    ? 'Add what the deal is judged on: the investment memo, reports, letters and drafts. When it closes they are found from its position too.'
+    : 'What the deal is judged on is kept here once it is added, and is found from its position too when it closes.',
+});
+
 /**
  * The record facts after who and when: where the deal came from, its sector, geography and
  * currency. A fact the record lacks keeps its name and shows the missing placeholder (docs/06).
@@ -299,6 +308,11 @@ function Body({
       </div>
       <DealPositionsCard detail={detail} onSaid={log.record} />
       <GatesCard detail={detail} />
+      <DocumentsCard
+        home={{ opportunityId: detail.id }}
+        empty={noPapers}
+        testId="opportunity-documents"
+      />
       <DiligenceTasksCard
         opportunityId={detail.id}
         tasks={detail.diligenceTasks}
@@ -337,9 +351,9 @@ function Body({
 /**
  * One opportunity (docs/04 M5): the stage and its commands of docs/18 section 4 in the header, the
  * stage strip and figures, the positions a closed deal became, the gates the commands check (the
- * operations confirmation of the closing among them), the diligence tasks, IC decisions beside the allocations (read only while
- * the closing is confirmed), the portfolio fit, stage history and the closing summary with the
- * way to the closing page.
+ * operations confirmation of the closing among them), the deal's documents, the diligence tasks,
+ * IC decisions beside the allocations (read only while the closing is confirmed), the portfolio
+ * fit, stage history and the closing summary with the way to the closing page.
  */
 export function OpportunityPage(): ReactNode {
   const { id } = useParams({ from: '/app/pipeline/$id' });

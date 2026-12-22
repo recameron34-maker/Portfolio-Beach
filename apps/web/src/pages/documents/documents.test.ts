@@ -45,9 +45,11 @@ import {
 } from './documents.js';
 import {
   CONTENT_HASH,
+  DEAL,
   docTypeTaxonomyFixture,
   documentFixture,
   expectedDocumentFixture,
+  memoFixture,
   scanFixture,
   statementFixture,
 } from './fixtures.js';
@@ -86,7 +88,11 @@ describe('documents helpers', () => {
     ]);
   });
 
-  it('names what a document is about: the position, else the fund, else nothing', () => {
+  it('names what a document is about: the deal, the position, else the fund, else nothing', () => {
+    expect(subjectOf(memoFixture())).toEqual({
+      text: DEAL.name,
+      link: { to: '/pipeline/$id', params: { id: DEAL.id } },
+    });
     expect(subjectOf(documentFixture())).toEqual({
       text: 'Meridian Data Partners',
       link: { to: '/portfolio/$id', params: { id: documentFixture().investmentId } },
@@ -222,6 +228,7 @@ describe('documents helpers', () => {
   it('refuses a classify form without a type or with a period that is not a date', () => {
     const form = {
       docType: '',
+      opportunityId: '',
       investmentId: '',
       sponsorFundId: '',
       periodEnd: '',
@@ -240,6 +247,7 @@ describe('documents helpers', () => {
   it('builds the strict command body, leaving out what was left blank', () => {
     const minimal = classifyBody({
       docType: 'doc_type.other',
+      opportunityId: '',
       investmentId: '',
       sponsorFundId: '',
       periodEnd: '',
@@ -249,6 +257,7 @@ describe('documents helpers', () => {
     expect(() => documentCommandBody.parse(minimal)).not.toThrow();
     const full = classifyBody({
       docType: 'doc_type.quarterly_financials',
+      opportunityId: '',
       investmentId: documentFixture().investmentId ?? '',
       sponsorFundId: documentFixture().sponsorFundId ?? '',
       periodEnd: ' 2025-06-30 ',
@@ -263,6 +272,20 @@ describe('documents helpers', () => {
       reason: 'The letterhead names the company',
     });
     expect(() => documentCommandBody.parse(full)).not.toThrow();
+    const ofDeal = classifyBody({
+      docType: 'doc_type.other',
+      opportunityId: DEAL.id,
+      investmentId: '',
+      sponsorFundId: '',
+      periodEnd: '',
+      reason: '',
+    });
+    expect(ofDeal).toEqual({
+      command: 'classify',
+      docType: 'doc_type.other',
+      opportunityId: DEAL.id,
+    });
+    expect(() => documentCommandBody.parse(ofDeal)).not.toThrow();
   });
 
   it('defaults the quarter to generate to the latest quarter end on or before the record', () => {

@@ -36,7 +36,7 @@ vi.mock('@tanstack/react-router', async () => ({
 }));
 
 const TIMEOUT = { timeout: 15_000 };
-const HUB = '/api/v1/documents?limit=200';
+const HUB = '/api/v1/documents';
 
 /**
  * The record the GET answers; a command replaces it, so the page shows the API's answer after the

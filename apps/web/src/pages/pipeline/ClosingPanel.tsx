@@ -170,13 +170,13 @@ const CLOSING_PAPER = 'doc_type.closing_set';
 
 /** Marks an item received with the document that shows it. */
 function ReceiveDialog({
+  opportunityId,
   item,
-  investmentId,
   onCancel,
   onSubmit,
 }: {
+  opportunityId: string;
   item: ClosingItem;
-  investmentId: string | null;
   onCancel: () => void;
   onSubmit: (documentId: string) => void;
 }): ReactNode {
@@ -207,7 +207,7 @@ function ReceiveDialog({
                 required
                 value={document}
                 onChange={setDocument}
-                investmentId={investmentId}
+                opportunityId={opportunityId}
                 fileType={CLOSING_PAPER}
               />
             </DialogContent>
@@ -391,8 +391,8 @@ function ItemsCard({
       )}
       {pending?.kind === 'receive' ? (
         <ReceiveDialog
+          opportunityId={closing.opportunityId}
           item={pending.item}
-          investmentId={closing.investmentId}
           onCancel={close}
           onSubmit={(documentId) => {
             issue(pending.item, { command: 'receive', documentId });
@@ -750,7 +750,7 @@ function LegalTermForm({
         hint="The document the term is read from."
         value={source}
         onChange={setSource}
-        investmentId={closing.investmentId}
+        opportunityId={closing.opportunityId}
       />
       {fields.map((f, i) => (
         <Fragment key={i}>

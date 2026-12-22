@@ -15,21 +15,22 @@ import {
   Option,
 } from '@fluentui/react-components';
 import { taxonomyQuery } from '../../app/queries.js';
+import type { DocumentHome } from '../../app/queries.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 import { AddFile } from './AddFile.js';
 import type { FileSaid } from './AddFile.js';
 import { addedLine, docTypeLabel, docTypeOptions } from './documents.js';
 
 /**
- * Adds a file to the documents of one position, with what it is and the date it is about. Both
- * the wall of the position and its Documents tab reach the file through the link written here, so
- * the type is always asked: a file is filed for a position only with one (docs/18 section 6).
+ * Adds a file to the documents of one position or one deal, with what it is and the date it is
+ * about. The wall of that record and its list of documents reach the file through the link written
+ * here (docs/18 section 6).
  */
 export function AddDocument({
-  investmentId,
+  home,
   onSaid,
 }: {
-  investmentId: string;
+  home: DocumentHome;
   onSaid: (words: string) => void;
 }): ReactNode {
   const taxonomy = useQuery(taxonomyQuery);
@@ -90,7 +91,7 @@ export function AddDocument({
                 disabled={docType === ''}
                 facts={{
                   docType,
-                  investmentId,
+                  ...home,
                   ...(periodEnd === '' ? {} : { periodEnd }),
                 }}
                 onSaid={setSaid}

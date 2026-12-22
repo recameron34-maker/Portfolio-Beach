@@ -113,18 +113,35 @@ export function docTypeOptions(taxonomy: Taxonomy | undefined): DocTypeOption[] 
 }
 
 export interface Subject {
-  /** The company, else the sponsor fund, else the missing placeholder. */
+  /** The deal, the company or the sponsor fund, else the missing placeholder. */
   text: string;
-  link: { to: '/portfolio/$id' | '/sponsors/$id'; params: { id: string } } | null;
+  link: {
+    to: '/pipeline/$id' | '/portfolio/$id' | '/sponsors/$id';
+    params: { id: string };
+  } | null;
 }
 
 /**
- * What a document is about: the position it is linked to (a link to the deal workspace), else
- * the sponsor fund (a link to the sponsor, who lists the fund), else nothing yet.
+ * What a document is about: the deal it is kept with, the position it is linked to (a link to the
+ * deal workspace) or the sponsor fund (a link to the sponsor, who lists the fund), else nothing yet.
  */
 export function subjectOf(
-  doc: Pick<DocumentSummary, 'investmentId' | 'companyName' | 'sponsorId' | 'sponsorFundName'>,
+  doc: Pick<
+    DocumentSummary,
+    | 'opportunityId'
+    | 'opportunityName'
+    | 'investmentId'
+    | 'companyName'
+    | 'sponsorId'
+    | 'sponsorFundName'
+  >,
 ): Subject {
+  if (doc.opportunityId !== null && doc.opportunityName !== null) {
+    return {
+      text: doc.opportunityName,
+      link: { to: '/pipeline/$id', params: { id: doc.opportunityId } },
+    };
+  }
   if (doc.investmentId !== null && doc.companyName !== null) {
     return {
       text: doc.companyName,
@@ -287,6 +304,7 @@ export function classifyOffered(
 
 export interface ClassifyForm {
   docType: string;
+  opportunityId: string;
   investmentId: string;
   sponsorFundId: string;
   periodEnd: string;
@@ -308,6 +326,7 @@ export function classifyBody(form: ClassifyForm): DocumentCommandBody {
   return {
     command: 'classify',
     docType: form.docType,
+    ...(form.opportunityId === '' ? {} : { opportunityId: form.opportunityId }),
     ...(form.investmentId === '' ? {} : { investmentId: form.investmentId }),
     ...(form.sponsorFundId === '' ? {} : { sponsorFundId: form.sponsorFundId }),
     ...(period === '' ? {} : { periodEnd: period }),

@@ -3,9 +3,9 @@ import type { ReactNode } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Combobox, Field, Option } from '@fluentui/react-components';
 import type { DocumentAddResult, DocumentSummary } from '@pb/contracts';
-import { previewMode, privateMode } from '../../app/env.js';
+import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
-import { documentsQuery, meQuery } from '../../app/queries.js';
+import { documentsOfQuery, documentsQuery, meQuery } from '../../app/queries.js';
 import { formatDate } from '../../lib/format.js';
 import { AddFile } from './AddFile.js';
 import type { FileSaid } from './AddFile.js';
@@ -48,9 +48,10 @@ const asChosen = ({ id, title }: ChosenDocument): ChosenDocument => ({ id, title
 type Said = FileSaid | { tone: 'success'; words: string };
 
 /**
- * A document chosen by its title or by words in it, the one way every form asks for one: nobody
- * types an id. Where the person may add documents, a file is added here too and is then the one
- * chosen, so a closing is not left to go and file its papers first.
+ * A document of a deal chosen by its title or by words in it, the one way every form asks for one:
+ * nobody types an id. Where the person may add documents, a file is added here too and is then the
+ * one chosen, so a closing is not left to go and file its papers first. It is kept with the deal,
+ * whose wall it takes (SEC-5.3).
  */
 export function DocumentField({
   label,
@@ -58,7 +59,7 @@ export function DocumentField({
   required = false,
   value,
   onChange,
-  investmentId = null,
+  opportunityId,
   fileType,
 }: {
   label: string;
@@ -66,8 +67,8 @@ export function DocumentField({
   required?: boolean;
   value: ChosenDocument | null;
   onChange: (value: ChosenDocument | null) => void;
-  /** The position it is about: its own documents come first, every other one by its words. */
-  investmentId?: string | null;
+  /** The deal it is for: its own papers come first, every document of no deal by its words. */
+  opportunityId: string;
   /** What a file added here is, where the place says so. Left out, its own text is asked. */
   fileType?: string;
 }): ReactNode {
@@ -78,22 +79,22 @@ export function DocumentField({
   const [said, setSaid] = useState<Said | null>(null);
   const words = useRested(typed?.trim() ?? '');
 
-  const first = investmentId !== null && words === '';
-  const ofPosition = useInfiniteQuery({
-    ...documentsQuery({ investmentId: investmentId ?? undefined }),
-    enabled: open && first,
-  });
-  const has = (list: typeof ofPosition): boolean => (list.data?.pages[0]?.items.length ?? 0) > 0;
-  const showsPosition = first && (!ofPosition.isSuccess || has(ofPosition));
+  const first = words === '';
+  const ofDeal = useQuery({ ...documentsOfQuery({ opportunityId }), enabled: open && first });
+  const showsDeal = first && (!ofDeal.isSuccess || ofDeal.data.items.length > 0);
   const hub = useInfiniteQuery({
-    ...documentsQuery(words === '' ? {} : { q: words }),
-    enabled: open && !showsPosition,
+    ...documentsQuery(first ? {} : { q: words }),
+    enabled: open && !showsDeal,
     placeholderData: keepPreviousData,
   });
-  const list = showsPosition ? ofPosition : hub;
-  // A copy is left out: the document it repeats is on the list.
-  const documents = (list.data?.pages[0]?.items ?? []).filter(
-    (doc) => doc.reviewStatus !== 'Duplicate',
+  const list = showsDeal ? ofDeal : hub;
+  const items = showsDeal ? ofDeal.data?.items : hub.data?.pages[0]?.items;
+  // Two are left out: a copy, as the document it repeats is on the list, and the paper of another
+  // deal, which this one may not name.
+  const documents = (items ?? []).filter(
+    (doc) =>
+      doc.reviewStatus !== 'Duplicate' &&
+      (doc.opportunityId === null || doc.opportunityId === opportunityId),
   );
 
   const choose = (doc: ChosenDocument | null): void => {
@@ -126,9 +127,6 @@ export function DocumentField({
         }
       : null;
   const line = (typed === null ? said : null) ?? listed;
-  // A wall reaches a document through its position (SEC-5.3), so where walls exist a file is
-  // taken only with one. The private portal has none.
-  const takes = privateMode || (fileType !== undefined && investmentId !== null);
   return (
     <div className="pb-document-field">
       <Field
@@ -177,14 +175,10 @@ export function DocumentField({
           ))}
         </Combobox>
       </Field>
-      {!previewMode && takes && mayAdd(me.data?.roles ?? []) ? (
+      {!previewMode && mayAdd(me.data?.roles ?? []) ? (
         <AddFile
           label="Add a file"
-          {...(fileType === undefined
-            ? {}
-            : {
-                facts: { docType: fileType, ...(investmentId === null ? {} : { investmentId }) },
-              })}
+          facts={{ opportunityId, ...(fileType === undefined ? {} : { docType: fileType }) }}
           onAdded={added}
           onSaid={setSaid}
         />

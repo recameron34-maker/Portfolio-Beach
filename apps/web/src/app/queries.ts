@@ -453,13 +453,18 @@ export async function fetchDocumentFile(
 
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
-/** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */
-export function documentsOfInvestmentQuery(investmentId: string) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  params.set('investmentId', investmentId);
+/** What a document is kept with: a position, or a deal that may become one. */
+export type DocumentHome = { investmentId: string } | { opportunityId: string };
+
+/**
+ * The documents of a position, those of the deal it came from among them, or of a deal, newest
+ * first (SEC-8.5: only what the caller may see).
+ */
+export function documentsOfQuery(home: DocumentHome) {
+  const params = new URLSearchParams({ limit: String(LIST_LIMIT), ...home });
   return queryOptions({
-    queryKey: ['documents', { investmentId }],
+    // Apart from the hub's list of the same filters, which is kept page by page.
+    queryKey: ['documents', 'of', home],
     queryFn: () => api(`/api/v1/documents?${params.toString()}`, documentPage),
     retry: retryUnlessUnavailable,
   });

@@ -72,6 +72,7 @@ function open(
     [PIPE_PATHS.taxonomy]: ok(taxonomyFixture()),
     [PIPE_PATHS.vehicles]: ok(vehicleListFixture()),
     [PIPE_PATHS.clients]: ok(clientListFixture()),
+    '/api/v1/documents': ok(dealDocumentPageFixture([])),
     ...extra,
   });
   renderWithQuery(<OpportunityPage />);
