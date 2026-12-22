@@ -98,22 +98,21 @@ export class TeamBook {
     const adminDigest = request.headers.get('x-pb-admin') ?? '';
     const session = request.headers.get('x-pb-session');
     ensure(/^[0-9a-f]{64}$/.test(adminDigest), 503, 'The PE access service is not configured.');
-    const now = Date.now();
     const digest = valid(session) ? await hash(session) : null;
-    const actor = this.signedIn(digest, adminDigest, now);
-    ensure(actor, 401, 'Your session ended. Sign in again.');
-    return serveShelf(
-      request,
-      this.shelf,
-      {
+    // Asked once more when a body has arrived: an upload takes a while, and a sign-in can end.
+    return serveShelf(request, this.shelf, () => {
+      const now = Date.now();
+      const actor = this.signedIn(digest, adminDigest, now);
+      ensure(actor, 401, 'Your session ended. Sign in again.');
+      const seat = {
         id: actor.id,
         name: actor.alias,
         role: actor.role,
         organization: this.organization() ?? null,
         remaining: actor.expires - now,
-      },
-      now,
-    );
+      };
+      return { seat, now };
+    });
   }
   removeSeat(id) {
     this.sql.exec('DELETE FROM sessions WHERE seat=?', id);

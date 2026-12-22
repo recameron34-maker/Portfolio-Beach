@@ -100,7 +100,7 @@ function office() {
           ...(cookie ? { cookie } : {}),
           ...headers,
         },
-        ...(body === undefined ? {} : { body }),
+        ...(body === undefined ? {} : { body, duplex: 'half' }),
       }),
       env,
     );
@@ -315,6 +315,67 @@ test('the page and the store understand each other, from opening to signing out'
   await assert.rejects(robin.state(), SignedOutError);
   await owner.signOut();
   await assert.rejects(owner.state(), SignedOutError);
+});
+
+test('what arrives after its sign-in ended is not kept', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const at = office();
+  t.after(at.close);
+  let owner = await at.signIn(at.owner);
+  await save(at, owner.cookie, 0, 'first');
+  /** The owner signs in again, half a minute later: an authenticator's code works once. */
+  const signInAgain = async () => {
+    t.mock.timers.tick(30000);
+    owner = await at.signIn(at.owner, { seed: owner.key });
+  };
+  /** A body of which half has arrived when `meanwhile` happens. */
+  const slowly = (bytes, meanwhile) => {
+    const middle = bytes.length / 2;
+    const halves = [bytes.subarray(0, middle), bytes.subarray(middle)];
+    return new ReadableStream({
+      async pull(controller) {
+        if (halves.length === 1) await meanwhile();
+        controller.enqueue(new Uint8Array(halves.shift()));
+        if (halves.length === 0) controller.close();
+      },
+    });
+  };
+  /** Each answers who sends, and what ends their sign-in. */
+  const ways = {
+    removed: async () => {
+      const invited = { alias: 'Alex Example', role: 'editor' };
+      const { code } = await (await at.post('invite', invited, owner.cookie)).json();
+      const { cookie } = await at.signIn(code);
+      const { members } = await (
+        await at.ask('GET', '/secret/team/members', { cookie: owner.cookie })
+      ).json();
+      return [cookie, () => at.post('revoke', { id: members[0].id }, owner.cookie)];
+    },
+    'signed in elsewhere': () => [owner.cookie, signInAgain],
+    'run out': () => [owner.cookie, () => t.mock.timers.tick(8 * 3600000)],
+  };
+  const pdf = randomBytes(5000);
+  const address = '/secret/team/files/' + digest(pdf);
+  for (const [way, someone] of Object.entries(ways))
+    for (const [method, path, bytes] of [
+      ['POST', '/secret/team/book', book('second')],
+      ['PUT', address, pdf],
+    ]) {
+      const [cookie, meanwhile] = await someone();
+      const answer = await at.ask(method, path, {
+        cookie,
+        headers: { 'x-pb-base': '1' },
+        body: slowly(bytes, meanwhile),
+      });
+      assert.equal(answer.status, 401, `${method}, ${way}`);
+      await signInAgain();
+    }
+  const { cookie } = owner;
+  assert.equal(
+    (await (await at.ask('GET', '/secret/team/book/state', { cookie })).json()).book.version,
+    1,
+  );
+  assert.equal((await at.ask('GET', address, { cookie })).status, 404);
 });
 
 test('each role reads or saves as its access says, and access can be extended and removed', async (t) => {

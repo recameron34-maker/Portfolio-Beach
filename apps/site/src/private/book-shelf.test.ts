@@ -79,8 +79,7 @@ function asker(
         ...(init.body === undefined ? {} : { body: init.body as Uint8Array<ArrayBuffer> }),
       }),
       shelf,
-      who,
-      init.now ?? NOW,
+      () => ({ seat: who, now: init.now ?? NOW }),
     );
 }
 const save = (

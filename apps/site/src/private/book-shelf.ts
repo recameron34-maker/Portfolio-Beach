@@ -368,15 +368,18 @@ const mayChange = (seat: ShelfSeat): void => {
   if (seat.role === 'reader') throw new ShelfError(403, 'Your access is to read only.');
 };
 
-/** Answers one request about the book or a file for a person whose sign-in was just checked. */
+/**
+ * Answers one request about the book or a file. `who` checks the sign-in and names the person, or
+ * throws; what takes time to arrive is kept only for someone who is still signed in by then.
+ */
 export async function serveShelf(
   request: Request,
   shelf: BookShelf,
-  seat: ShelfSeat,
-  now: number,
+  who: () => { seat: ShelfSeat; now: number },
 ): Promise<Response> {
   const url = new URL(request.url);
   const asked = `${request.method} ${url.pathname}`;
+  const { seat, now } = who();
   try {
     if (asked === 'GET /state')
       return Response.json({
@@ -406,7 +409,8 @@ export async function serveShelf(
         BOOK_LIMIT,
         'The book is larger than the private store takes (40 MB). Nothing was saved.',
       );
-      return saveAnswer(shelf.save({ base, body, sha: await sha256(body), note, seat, now }));
+      const sha = await sha256(body);
+      return saveAnswer(shelf.save({ base, body, sha, note, ...who() }));
     }
     if (asked === 'GET /versions') {
       mayChange(seat);
@@ -445,7 +449,7 @@ export async function serveShelf(
         );
         if ((await sha256(body)) !== sha)
           throw new ShelfError(422, 'The file did not arrive whole. Try again.');
-        shelf.putFile({ sha, body, seat, now });
+        shelf.putFile({ sha, body, ...who() });
         return Response.json({ sha, bytes: body.length });
       }
     }
