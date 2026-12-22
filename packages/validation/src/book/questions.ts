@@ -1,0 +1,64 @@
+import type { BookScale, BookSheetChoice } from '@pb/contracts';
+import { unitNamed } from './values.js';
+
+/*
+ * What a sheet can be asked that is no field of its kind (decision 0041, D7): how its amounts and
+ * dates are written, and what the headings over its groups name. A question stands in the sheet's
+ * `needs` under one of these keys, and its answer comes back in the choice's `fixed` under the
+ * same key, as one of the values listed here. The page draws the answers from this list.
+ */
+
+export interface BookAnswer {
+  value: string;
+  words: string;
+}
+
+const answers = (list: string): BookAnswer[] =>
+  list.split('|').map((one) => {
+    const [value = '', words = ''] = one.split('=');
+    return { value, words };
+  });
+
+export const BOOK_ANSWERS = {
+  scale: answers('1=Whole amounts|1000=Thousands|1000000=Millions'),
+  dateOrder: answers('day first=Day first: 31/12/2026|month first=Month first: 12/31/2026'),
+  decimalMark: answers('point=A point: 1,250.50|comma=A comma: 1.250,50'),
+  percentStyle: answers('points=12.5 means 12.5%|fraction=0.125 means 12.5%'),
+  /** Of a figure over time whose heading does not say how much time: the record keeps twelve months. */
+  months: answers('twelve=The last twelve months|quarter=One quarter'),
+  /** What the headings over groups of rows name. */
+  sections: answers(
+    'vehicle=The vehicle|sponsor=The sponsor|fund=The sponsor fund|client=The client|company=The company|' +
+      'strategy=The strategy|sector=The sector|geography=The geography|dealType=The deal type|none=Nothing to record',
+  ),
+  /** Which figure a sheet with a column for each quarter gives. */
+  figure: answers(
+    'revenueLtm=Revenue, last twelve months|ebitdaLtm=EBITDA, last twelve months|ev=Enterprise value|' +
+      'netDebt=Net debt|cash=Cash|totalEquity=Total equity|value=Value (NAV)',
+  ),
+} as const satisfies Readonly<Record<string, readonly BookAnswer[]>>;
+export type BookQuestion = keyof typeof BOOK_ANSWERS;
+
+/** What a person answered to a question, or null when they did not or the words are none of the answers. */
+export function answerTo(
+  choice: BookSheetChoice | undefined,
+  question: BookQuestion,
+): string | null {
+  const said = choice?.fixed?.[question]?.trim().toLowerCase();
+  if (said === undefined) return null;
+  const list: readonly BookAnswer[] = BOOK_ANSWERS[question];
+  return (
+    list.find(({ value, words }) => value.toLowerCase() === said || words.toLowerCase() === said)
+      ?.value ?? null
+  );
+}
+
+/** The unit a person gave for the amounts of a sheet, as a choice or as the answer to the question. */
+export function scaleOf(choice: BookSheetChoice | undefined): BookScale | null {
+  if (choice?.scale !== undefined) return choice.scale;
+  const said = choice?.fixed?.scale?.trim();
+  if (said === undefined) return null;
+  const answer =
+    answerTo(choice, 'scale') ?? unitNamed(said) ?? (/^whole/i.test(said) ? '1' : null);
+  return answer === '1' || answer === '1000' || answer === '1000000' ? answer : null;
+}

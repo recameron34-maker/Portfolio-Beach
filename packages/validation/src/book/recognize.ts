@@ -1,11 +1,12 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, mostAre } from './contents.js';
-import type { Contents, TermLists } from './contents.js';
+import type { Contents } from './contents.js';
 import { fieldsOfHeading, headingKey, kindOfSheetName, knownHeading } from './headings.js';
 import type { HeadingMatch } from './headings.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { GridTable, TableColumn } from './table.js';
+import type { TermLists } from './terms.js';
 import { isGap } from './values.js';
 
 /*

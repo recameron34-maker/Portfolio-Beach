@@ -14,9 +14,9 @@ import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '..
 import { bookCurrencyOf, currencyNamed } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
-import type { BookCell, BookLists } from './reading.js';
-import { termOf, termWords } from './terms.js';
-import type { TermWords } from './terms.js';
+import type { BookCell } from './reading.js';
+import { termOf, wordsOfList } from './terms.js';
+import type { TermLists } from './terms.js';
 
 /*
  * One cell to one canonical value, by the type of its field (decision 0041, D7). Nothing is
@@ -72,11 +72,8 @@ export interface CellReading {
   exact?: string;
 }
 
-export interface ValueContext {
-  lists: BookLists;
+export interface ValueContext extends TermLists {
   bookCurrency: string;
-  /** The words of each list, kept here so they are built once for a file. */
-  terms: Map<string, TermWords>;
 }
 
 const GAP: CellReading = Object.freeze({ value: null });
@@ -922,12 +919,7 @@ function readTerm(field: BookField, { text, kind }: BookCell, context: ValueCont
   if (kind === 'error') return errorCell(text);
   if (isGap(text)) return GAP;
   const domain = field.domain ?? '';
-  let words = context.terms.get(domain);
-  if (words === undefined) {
-    words = termWords(context.lists, domain);
-    context.terms.set(domain, words);
-  }
-  const term = termOf(text, words);
+  const term = termOf(text, wordsOfList(context, domain));
   const list = context.lists.get(domain) ?? [];
   if (term === null) {
     const has =

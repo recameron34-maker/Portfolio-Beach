@@ -1,10 +1,10 @@
 import { currencyNamed } from './currencies.js';
 import { foldAccents } from '../linking.js';
 import type { BookField } from './kinds.js';
-import type { BookCell, BookLists } from './reading.js';
+import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
-import { termOf, termWords } from './terms.js';
-import type { TermWords } from './terms.js';
+import { termOf, wordsOfList } from './terms.js';
+import type { TermLists } from './terms.js';
 import { dateParts, isGap, numberParts } from './values.js';
 
 /*
@@ -93,21 +93,6 @@ function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
   }
   const counting = counted >= 2 && counted >= found.numbers * 0.8 && counted >= found.filled * 0.8;
   return { ...found, counting, texts };
-}
-
-/** The lists a coded value comes from, with their words kept once for a file. */
-export interface TermLists {
-  lists: BookLists;
-  terms: Map<string, TermWords>;
-}
-
-export function wordsOfList({ lists, terms }: TermLists, domain: string): TermWords {
-  let words = terms.get(domain);
-  if (words === undefined) {
-    words = termWords(lists, domain);
-    terms.set(domain, words);
-  }
-  return words;
 }
 
 /** How many of some texts name a value of a list. */

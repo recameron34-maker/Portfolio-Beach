@@ -130,6 +130,22 @@ export function termWords(lists: BookLists, domain: string): TermWords {
   return words;
 }
 
+/** The lists a coded value comes from, with their words kept once for a file. */
+export interface TermLists {
+  lists: BookLists;
+  terms: Map<string, TermWords>;
+}
+
+/** The words of one list, worked out on first use. */
+export function wordsOfList({ lists, terms }: TermLists, domain: string): TermWords {
+  let words = terms.get(domain);
+  if (words === undefined) {
+    words = termWords(lists, domain);
+    terms.set(domain, words);
+  }
+  return words;
+}
+
 /**
  * The value a cell names, or null. A cell of several words apart by a slash, a comma, a colon or
  * a dash ("Technology / Software") is read only when every part names the same value.
