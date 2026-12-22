@@ -29,6 +29,7 @@ const answer = await engine.request({
 - `book()` gives the whole record as a file, once everything asked before it is answered. The same book gives the same bytes, so a page can tell that there is nothing to save. Reading is recorded too: a book saved only after writes leaves out who read what since then.
 - `reopen(book)` puts another version in place of the open one. One that is refused changes nothing.
 - An error carries the worker's own words, and `reason` when a book was refused: `damaged`, `format`, `newer`, `different` or `upgrade`. After such a refusal `start` can be called again. A worker that fails rejects everything that waits for it, and nothing more can be asked of it: open another one with the last saved book, or reload the page.
+- A request is rejected only when the engine cannot go on; a refusal of the API is an answer. That is so when the database itself failed, mostly for want of memory: no request is answered from then on and no book is written, because either could be wrong. Open another worker with the last saved book.
 
 ## What the site has to do
 - Serve the files of `dist-browser` from one folder of its own origin. Every name but `manifest.json` carries a hash of the content, so they may be kept for good.
@@ -47,6 +48,7 @@ const answer = await engine.request({
 | `src/page-adapter.ts`, `src/page-router.ts` | Nest's HTTP adapter without a server; `api-parity.test.ts` holds it to Express, answer by answer |
 | `src/book-file.ts` | A saved book: every row of every table as `COPY` text, the migrations it was saved under, the sequences |
 | `src/ready-made.ts` | The empty database the build makes once, so that a start does not have to |
+| `src/database.ts` | The in-process database, and its end when its program fails |
 | `src/engine.ts`, `src/serve.ts`, `src/worker.ts` | The engine, the conversation with the page, the program of the worker |
 | `src/stand-ins/` | What the API uses of Node, for a browser. Each is tested against Node's own |
 

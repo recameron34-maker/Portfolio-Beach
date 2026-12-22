@@ -11,6 +11,7 @@ import { openBook, packBook, readBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
 import { connectionsOf, filesAt } from './connections.js';
 import type { FilePort } from './connections.js';
+import { letGo, whileRunning } from './database.js';
 import { Lane } from './lane.js';
 import { loadMadeUp } from './made-up.js';
 import { privateModule, ROUTES_OFF } from './off-here.js';
@@ -67,11 +68,13 @@ export class Engine {
     ): Promise<OpenedBook> => {
       const db = await openBook(book, { ...parts, migrations });
       try {
-        await prepare?.(db);
-        await takeSeat(db, seat);
-        return { db, app: await appOver(db, seat, { ...parts, files, logger }) };
+        return await whileRunning(db, async () => {
+          await prepare?.(db);
+          await takeSeat(db, seat);
+          return { db, app: await appOver(db, seat, { ...parts, files, logger }) };
+        });
       } catch (error) {
-        await db.close();
+        await letGo(db);
         throw error;
       }
     };
@@ -83,8 +86,12 @@ export class Engine {
     return new Engine(opened, open, logger, migrations.at(-1)?.id ?? '');
   }
 
+  /** Rejects only when there is no answer: the database stopped, and with it this engine's book. */
   request(input: EngineRequest): Promise<EngineResponse> {
-    return this.#lane.together(() => this.#opened.app.handle(input));
+    return this.#lane.together(() => {
+      const { app, db } = this.#opened;
+      return whileRunning(db, () => app.handle(input));
+    });
   }
 
   /**

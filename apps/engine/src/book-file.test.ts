@@ -3,8 +3,9 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, loadMigrations, loadSyntheticDataset, migrate } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
-import { BookRefusal, clientOf, openBook, writeBook } from './book-file.js';
+import { BookRefusal, openBook, writeBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
+import { clientOf } from './database.js';
 import { makeReadyMade, readyMadeOr } from './ready-made.js';
 
 /*

@@ -1,7 +1,8 @@
-import type { PGlite, Transaction } from '@electric-sql/pglite';
+import type { Transaction } from '@electric-sql/pglite';
 import { z } from 'zod';
 import { createDb, loadMigrations, migrate } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
+import { clientOf, endingOnFailure, letGo, whileRunning } from './database.js';
 import type { BookRefusalReason } from './protocol.js';
 
 /*
@@ -56,12 +57,6 @@ const bookEnvelope = z.object({
 export type BookEnvelope = z.infer<typeof bookEnvelope>;
 type BookTable = z.infer<typeof bookTable>;
 type OwnTable = Omit<BookTable, 'rows' | 'copy'>;
-
-/** COPY and reading the database as a whole are PGlite's own, which the shared handle does not offer. */
-export function clientOf(db: DbHandle): PGlite {
-  if (db.kind !== 'pglite') throw new Error('A book is written from an in-process database only.');
-  return (db.db as unknown as { $client: PGlite }).$client;
-}
 
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 const nameOf = (table: { schema: string; name: string }): string =>
@@ -231,10 +226,13 @@ export async function openBook(
   const migrations = [...(options.migrations ?? loadMigrations())];
   const book = bytes === null ? null : await unpackBook(bytes);
   const steps = book === null ? migrations : stepsOf(book, migrations);
-  const db = await (options.createDatabase?.(steps) ?? createDb({ kind: 'pglite' }));
+  const db = endingOnFailure(
+    await (options.createDatabase?.(steps) ?? createDb({ kind: 'pglite' })),
+  );
   try {
-    await migrate(db, steps);
-    if (book !== null) {
+    await whileRunning(db, async () => {
+      await migrate(db, steps);
+      if (book === null) return;
       await loadRows(db, book).catch((error: unknown) => {
         throw error instanceof BookRefusal ? error : damaged(error);
       });
@@ -245,10 +243,10 @@ export async function openBook(
           { cause: error },
         );
       });
-    }
+    });
     return db;
   } catch (error) {
-    await db.close();
+    await letGo(db);
     throw error;
   }
 }

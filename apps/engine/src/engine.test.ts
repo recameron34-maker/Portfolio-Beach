@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import { ROUTES, problemDetails } from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
-import type { SyntheticDataset } from '@pb/db';
+import type { DbHandle, SyntheticDataset } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { openBook, readBook } from './book-file.js';
 import type { FilePort } from './connections.js';
@@ -11,6 +11,7 @@ import type { EngineParts } from './engine.js';
 import type { EngineResponse, EngineStart, SeatRole } from './protocol.js';
 import { makeReadyMade, readyMadeOr } from './ready-made.js';
 import { configFolder } from './test/configured.js';
+import { noMemoryFrom, useUpTheStack } from './test/failures.js';
 import { jsonOf, textOf } from './test/over-http.js';
 import { LISTS, ask, makeReports, openFile, readLists } from './test/walk.js';
 
@@ -46,7 +47,10 @@ describe('the engine', () => {
     removeConfig();
   });
 
-  const start = async (over: Partial<EngineStart> & { role?: SeatRole } = {}): Promise<Engine> => {
+  const start = async (
+    over: Partial<EngineStart> & { role?: SeatRole } = {},
+    from = parts,
+  ): Promise<Engine> => {
     const { role = 'owner', ...input } = over;
     const engine = await Engine.start(
       {
@@ -56,7 +60,7 @@ describe('the engine', () => {
         filesUrl: '/files',
         ...input,
       },
-      parts,
+      from,
     );
     running.push(engine);
     return engine;
@@ -335,6 +339,42 @@ describe('the engine', () => {
       expect(me).toMatchObject({ displayName: 'Alex Example' });
       await engine.reopen(book);
       expect((await sponsorsOf(engine)).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('when its database fails', () => {
+    /** An engine over a book with records, and the database it has open. */
+    const startWatched = async () => {
+      let db: DbHandle | undefined;
+      const createDatabase: EngineParts['createDatabase'] = async (steps) =>
+        (db = await parts.createDatabase!(steps));
+      const engine = await start({ dataset }, { ...parts, createDatabase });
+      return { engine, database: () => db! };
+    };
+    const stopped = 'The portal stopped working in this page: its database failed';
+
+    it('gives no answer and no book any more, and goes on with a book that was saved', async () => {
+      const { engine, database } = await startWatched();
+      const book = await engine.book();
+      await useUpTheStack(database()).catch(() => undefined);
+      const list = () => ask(sending(engine), 'seat', 'GET', '/api/v1/sponsors', 200);
+      await expect(list()).rejects.toThrow(stopped);
+      await expect(engine.book()).rejects.toThrow(stopped);
+      await engine.reopen(book);
+      const sponsors = (await list()).json() as { items: unknown[] };
+      expect(sponsors.items.length).toBeGreaterThan(0);
+    });
+
+    it('gives no answer to the request it failed in, whatever the API made of that', async () => {
+      for (const write of [1, 3, 5]) {
+        const { engine, database } = await startWatched();
+        const [sponsor] = await database().query<{ id: string }>('select id from core.sponsor');
+        noMemoryFrom(database(), write);
+        const body = opportunity(sponsor?.id ?? '', 'Trial Harbor, never written');
+        const answer = post(engine, '/api/v1/opportunities', body, `failed-000${write}`);
+        await expect(answer, `write ${write}`).rejects.toThrow(stopped);
+        await expect(engine.book()).rejects.toThrow(stopped);
+      }
     });
   });
 

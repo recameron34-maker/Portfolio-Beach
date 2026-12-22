@@ -1,7 +1,7 @@
 import type { PGliteOptions } from '@electric-sql/pglite';
 import { createDb, loadMigrations, migrate } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
-import { clientOf } from './book-file.js';
+import { clientOf } from './database.js';
 
 /*
  * An empty database made beforehand. Most of a start is Postgres making itself and the
