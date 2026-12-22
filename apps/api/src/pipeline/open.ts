@@ -1,6 +1,7 @@
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import type { AuditEntry, AuditWriter } from '../db/db.service.js';
+import { inChunks } from '../common/batch.js';
+import type { AuditWriter } from '../db/db.service.js';
 import { ENTITY } from './rows.js';
 
 /*
@@ -26,16 +27,13 @@ export interface NewOpportunity {
   details?: Record<string, unknown>;
 }
 
-const AT_ONCE = 500;
-
 export async function openOpportunities(
   tx: Tx,
   audit: AuditWriter,
   deals: readonly NewOpportunity[],
   actorId: string,
 ): Promise<void> {
-  for (let i = 0; i < deals.length; i += AT_ONCE) {
-    const batch = deals.slice(i, i + AT_ONCE);
+  for (const batch of inChunks(deals)) {
     await tx.insert(schema.opportunity).values(
       batch.map(({ details: _details, ...deal }) => ({
         ...deal,
@@ -55,22 +53,22 @@ export async function openOpportunities(
       })),
     );
   }
-  const events = deals.map((deal): AuditEntry => ({
-    action: 'opportunity.create',
-    entity: ENTITY,
-    entityId: deal.id,
-    details: {
-      name: deal.name,
-      companyName: deal.companyName,
-      sponsorId: deal.sponsorId,
-      sponsorFundId: deal.sponsorFundId,
-      dealType: deal.dealType,
-      stage: 'Sourced',
-      receivedDate: deal.receivedDate,
-      targetCommitment: deal.targetCommitment,
-      ...deal.details,
-    },
-  }));
-  const only = events.length === 1 ? events[0] : undefined;
-  await audit(only ?? events);
+  await audit(
+    deals.map((deal) => ({
+      action: 'opportunity.create',
+      entity: ENTITY,
+      entityId: deal.id,
+      details: {
+        name: deal.name,
+        companyName: deal.companyName,
+        sponsorId: deal.sponsorId,
+        sponsorFundId: deal.sponsorFundId,
+        dealType: deal.dealType,
+        stage: 'Sourced',
+        receivedDate: deal.receivedDate,
+        targetCommitment: deal.targetCommitment,
+        ...deal.details,
+      },
+    })),
+  );
 }
