@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appRole, commitmentList, investmentPage } from '@pb/contracts';
+import { appRole, commitmentList, investmentPage, problemDetails } from '@pb/contracts';
 import type { AppRole, BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
 import {
   CLIENT_FUND,
@@ -314,6 +314,19 @@ describe('a wall around investments', () => {
     expect(asked.rows[0]?.findings.map((f) => f.code)).toContain('near_name');
   });
 
+  it('is not given away by a name that is taken: it says no more than that it cannot be used', async () => {
+    const form = {
+      kind: 'company' as const,
+      values: { company: 'Sample Harbor Foods', alsoKnownAs: CEDAR },
+    };
+    const told = problemDetails.parse((await outside.post('entries', form).expect(400)).body);
+    expect(told.errors?.map((e) => e.message)).toEqual([
+      `The name "${CEDAR}" cannot be used here. Leave it out.`,
+    ]);
+    const asked = problemDetails.parse((await inside.post('entries', form).expect(400)).body);
+    expect(asked.errors?.[0]?.message).toContain(`is the name of ${CEDAR}`);
+  });
+
   it('leaves out the vehicle behind it when a company is held by two, and says nothing of it', async () => {
     const row = quarter({ company: FERN, periodEnd: '2025-03-31', revenueLtm: '80000000.00' });
     const reading = await outside.read([row]);
@@ -394,6 +407,29 @@ describe('a wall around investments', () => {
     const again = await outside.take(questions.map(([, row]) => row));
     expect(again).toMatchObject({ id: asked.id, duplicate: true, rows: [] });
     expect((await inside.file(asked.id)).rows).toEqual(asked.rows);
+  });
+
+  it('is not given away by a question whose every answer is behind it: the row waits for whoever is inside', async () => {
+    const values = { company: FERN, vehicle: CO_INVEST_TWO, asOf: '2024-12-31' };
+    const second: GivenRow = {
+      kind: 'holding',
+      values: { ...values, investmentNumber: 'SB-014', cost: '1.00' },
+    };
+    const notShown = async (row: GivenRow): Promise<void> => {
+      const told = await outside.read([row]);
+      expect(told.rows).toEqual([]);
+      expect(told.findings.map((f) => f.code)).toContain('rows_not_shown');
+    };
+    await notShown(second);
+    await takeAndApprove(inside, [second], {
+      names: [{ party: 'investment', name: 'SB-014', recordId: null }],
+    });
+    await wall('Project Jetty', 'investment', [await idOf('SB-014')]);
+    const which = mark({ ...values, value: '2.00' });
+    expect((await inside.read([which])).rows[0]?.findings[0]?.message).toContain(
+      'SB-004 and SB-014',
+    );
+    await notShown(which);
   });
 
   it('is not given away by the investment that proves how a ledger writes its signs', async () => {
@@ -634,6 +670,26 @@ describe('a wall around a sponsor', () => {
     expect(seen.rows).toEqual([]);
     silent(seen);
   });
+
+  it('is not given away by the address of a person at a sponsor behind it', async () => {
+    const other = 'Example Growth Partners';
+    await takeAndApprove(outside, [
+      {
+        kind: 'contact',
+        values: { sponsor: other, fullName: 'Bo Trial', email: 'bo@example.test' },
+      },
+    ]);
+    const [bo] = (await outside.records('contact', '?q=trial')).items;
+    const form = {
+      kind: 'contact' as const,
+      recordId: bo?.id ?? '',
+      values: { email: 'ada@example.test' },
+    };
+    const said = async (who: BookAs): Promise<string | undefined> =>
+      problemDetails.parse((await who.post('entries', form).expect(400)).body).errors?.[0]?.message;
+    expect(await said(outside)).toBe('This email address cannot be used here.');
+    expect(await said(inside)).toBe('Another contact on record has this email address.');
+  });
 });
 
 describe('a wall put up around what a file has opened', () => {
@@ -710,6 +766,40 @@ describe('a wall put up around what a file has opened', () => {
     );
     expect(await kindsSeen()).toEqual(['sponsor']);
     expect((await inside.file(fileId)).rows).toHaveLength(rows.length);
+  });
+
+  it('leaves out a sheet none of whose rows may be read, and what stood for a whole sheet', async () => {
+    const [heath, moor] = ['Trial Heath Dental', 'Trial Moor Freight'].map(
+      (company, i): GivenRow => ({
+        kind: 'holding',
+        // Many books keep a sheet for each company, by its name.
+        sheet: company,
+        values: {
+          investmentNumber: `SB-09${i}`,
+          company,
+          vehicle: CO_INVEST,
+          sponsor: 'Sample Heath Partners',
+          dealType: 'deal_type.co_invest_equity',
+          entryDate: '2024-01-31',
+          asOf: '2025-03-31',
+          cost: '3.00',
+        },
+      }),
+    ) as [GivenRow, GivenRow];
+    const fixed = [{ field: 'company', value: 'Trial Heath Dental', from: 'cell A1' }];
+    const { id } = await outside.take({ rows: [heath, moor], fixed });
+    await outside.command(id, { command: 'approve' });
+    const sheetsFor = async (who: BookAs) =>
+      (await who.file(id)).sheets.map((sheet) => [sheet.name, sheet.fixed]);
+    const whole = [
+      [heath.sheet, fixed],
+      [moor.sheet, fixed],
+    ];
+    expect(await sheetsFor(outside)).toEqual(whole);
+    await wall('Project Lagoon', 'investment', [await idOf('SB-090')]);
+    expect(await sheetsFor(outside)).toEqual([[moor.sheet, []]]);
+    expect(JSON.stringify(await outside.file(id))).not.toContain('Heath Dental');
+    expect(await sheetsFor(inside)).toEqual(whole);
   });
 
   it('leaves no cell of the file in what its sheets were read as', async () => {

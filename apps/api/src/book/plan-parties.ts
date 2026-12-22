@@ -151,7 +151,9 @@ function otherNames(plan: Plan, row: DraftRow, company: Party): void {
         row,
         'error',
         'name_taken',
-        `"${name}" is the name of ${mayName ? other.name : 'another company'}, so it cannot be another name of ${company.name}.`,
+        mayName
+          ? `"${name}" is the name of ${other.name}, so it cannot be another name of ${company.name}.`
+          : `The name "${name}" cannot be used here. Leave it out.`,
         'alsoKnownAs',
       );
       continue;
@@ -298,30 +300,21 @@ function linkContact(plan: Plan, row: DraftRow): void {
   const all = plan.input.record.contacts;
   const byEmail = all.find((c) => c.facts.email === email);
   const found = row.recordId === null ? byEmail : all.find((c) => c.id === row.recordId);
-  if (byEmail !== undefined && found !== byEmail) {
-    finding(
-      row,
-      'error',
-      'email_taken',
-      'Another contact on record has this email address.',
-      'email',
-    );
-    return;
-  }
-  if (found !== undefined && found.sponsor !== sponsor) {
-    const mayName = plan.parties.mayName(found.sponsor);
-    if (mayName) mention(row, found.sponsor);
-    finding(
-      row,
-      'error',
+  /** Who has the address, as far as the reader may know. */
+  const taken = (code: string, by: Contact, message: string): void => {
+    const mayName = plan.parties.mayName(by.sponsor);
+    if (mayName) mention(row, by.sponsor);
+    const said = mayName ? message : 'This email address cannot be used here.';
+    finding(row, 'error', code, said, 'email');
+  };
+  if (byEmail !== undefined && found !== byEmail)
+    return taken('email_taken', byEmail, 'Another contact on record has this email address.');
+  if (found !== undefined && found.sponsor !== sponsor)
+    return taken(
       'contact_of_another',
-      mayName
-        ? `The person with this email address is on record at ${found.sponsor.name}. A person who moves is added with a new address.`
-        : 'This email address cannot be used here.',
-      'email',
+      found,
+      `The person with this email address is on record at ${found.sponsor.name}. A person who moves is added with a new address.`,
     );
-    return;
-  }
   const again = plan.newPairs.get(email);
   if (again?.kind === 'contact' && again.sponsor !== sponsor) {
     mention(row, again.sponsor);

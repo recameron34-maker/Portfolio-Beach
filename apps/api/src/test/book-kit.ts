@@ -36,6 +36,7 @@ interface GivenFile {
   rows: GivenRow[];
   findings?: BookFinding[];
   totals?: BookSheet['totals'];
+  fixed?: BookSheet['fixed'];
 }
 
 const FIRST_ROW = 2;
@@ -78,7 +79,7 @@ export const rowsReader: BookFileReader = {
           columns: [
             { letter: 'A', heading: 'Name', field: 'company', scale: '1', samples: ['a sample'] },
           ],
-          fixed: [],
+          fixed: given.fixed ?? [],
           needs: [],
           skipped: [{ row: 1, reason: 'A heading', text: 'the text of it' }],
           totals: given.totals ?? [],

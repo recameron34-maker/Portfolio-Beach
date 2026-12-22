@@ -321,7 +321,7 @@ export class PositionLinks {
     held: readonly Position[],
     mayOpen: boolean,
   ): Position | null {
-    const named = held.filter(this.named);
+    const named = this.toChooseFrom(held);
     const only = named.length === 1 ? named[0] : undefined;
     if (only !== undefined && only.number !== null) {
       row.values.investmentNumber = only.number;
@@ -336,6 +336,15 @@ export class PositionLinks {
       'investmentNumber',
     );
     return null;
+  }
+
+  /**
+   * What a question about these offers: the ones the reader may know of. With none of them the
+   * question itself would give them away, so it names them all and the row is not the reader's.
+   */
+  private toChooseFrom(held: readonly Position[]): readonly Position[] {
+    const named = held.filter(this.named);
+    return named.length > 0 ? named : held;
   }
 
   private endedBefore(position: Position, at: Text): boolean {
@@ -514,7 +523,7 @@ export class PositionLinks {
       if (!chosen.onRecord) chosen.facts.investmentNumber = chosen.number = number;
       return this.use(row, chosen, true);
     }
-    const offered = free.filter(this.named);
+    const offered = this.toChooseFrom(free);
     mention(row, ...offered);
     row.links.push({
       party: 'investment',
