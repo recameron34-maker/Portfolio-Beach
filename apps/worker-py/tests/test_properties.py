@@ -93,20 +93,33 @@ def test_an_irr_that_the_search_looks_at_is_found_and_not_the_next_one() -> None
     assert r.value is not None and abs(r.value - Decimal("0.2001")) < Decimal("1e-12")
 
 
-def _meeting_a_day_apart(*rates: str) -> list[Flow]:
-    """Four flows a day apart that come to nothing at three rates, multiplied out by the factor."""
+def _meeting(apart: int, *rates: str) -> list[Flow]:
+    """Flows so many days apart that come to nothing at each of the rates, and at no other."""
+    zero = Decimal(0)
     with localcontext(prec=80):
-        a, b, c = ((1 + Decimal(r)) ** (Decimal(-1) / 365) for r in rates)
-        amounts = (-a * b * c, a * b + b * c + c * a, -(a + b + c), Decimal(1))
-        return [(f"2020-01-0{i + 1}", 1_000_000 * x) for i, x in enumerate(amounts)]
+        # The product of (factor - factor at the rate), multiplied out by the powers of the factor.
+        powers = [Decimal(1_000_000)]
+        for rate in rates:
+            at = (1 + Decimal(rate)) ** (Decimal(-apart) / 365)
+            pairs = zip([zero, *powers], [*powers, zero], strict=True)
+            powers = [lower - at * own for lower, own in pairs]
+    first = date(2020, 1, 1)
+    return [((first + timedelta(days=i * apart)).isoformat(), x) for i, x in enumerate(powers)]
 
 
 def test_irrs_close_together_are_told_apart_and_one_alone_is_given_to_twelve_places() -> None:
     # The value is so flat here that a float's last bit has its sign, and the tolerance its rate.
-    assert xirr(_meeting_a_day_apart("-0.02", "0.0005", "0.02")).reason == "multiple_irr"
-    assert xirr(_meeting_a_day_apart("0.1", "0.10015", "0.1012")).reason == "multiple_irr"
-    alone = xirr(_meeting_a_day_apart("0.8452", "0.8472", "0.8473"))
+    assert xirr(_meeting(1, "-0.02", "0.0005", "0.02")).reason == "multiple_irr"
+    assert xirr(_meeting(1, "0.1", "0.10015", "0.1012")).reason == "multiple_irr"
+    alone = xirr(_meeting(1, "0.8452", "0.8472", "0.8473"))
     assert alone.value is not None and abs(alone.value - Decimal("0.8452")) < Decimal("1e-12")
+
+
+def test_an_irr_that_the_search_looks_at_has_no_sign_there_and_the_next_rate_decides() -> None:
+    # On either side of two rates the value has one sign, so neither is seen, wherever they lie.
+    for looked in range(-7999, 20_000, 1000):
+        for beside in (looked - 4, looked + 4):
+            assert xirr(_meeting(365, f"{looked}e-4", f"{beside}e-4")).reason == "no_root"
 
 
 def test_a_day_comes_to_nothing_to_the_last_digit_however_many_its_payments_have() -> None:

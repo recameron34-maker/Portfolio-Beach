@@ -138,8 +138,8 @@ const SHAPES: Record<string, Shape> = {
     sets: 160,
     flows: fc
       .tuple(growth, growth, growth, fc.boolean())
-      // Never three together: there the value lies flat along zero, and either solver stops where
-      // it is within the tolerance and not where the rate is (tested on its own below).
+      // Never three together: there the value lies flat along zero, and the solver before stopped
+      // where it is within the tolerance and not where the rate is (tested on its own below).
       .filter(([a, b, c]) => Math.max(a, b, c) - Math.min(a, b, c) > 0.2)
       .map(([a, b, c, turned]) =>
         yearly(1_000_000, turned, [-1, a + b + c, -(a * b + b * c + c * a), a * b * c]),
@@ -316,6 +316,25 @@ describe('the digits of a rate', () => {
     expect(xirrBefore(flows).value!.toFixed(4)).toBe('0.2011');
     expect(xirr(flows).value!.toString()).toBe('0.2001');
   });
+  it('are right to the last when the rate is nearer to one looked at than floating point tells', () => {
+    // A cent on a hundred million billion: seventeen nines or zeros, and then a one.
+    for (const looked of [
+      '-0.8999',
+      '-0.0999',
+      '0.1001',
+      '0.2001',
+      '0.4001',
+      '1.6001',
+      '2.5',
+      '7.75',
+    ]) {
+      for (const cent of ['-0.01', '0.01']) {
+        const back = D(looked).plus(1).times('1e17').plus(cent);
+        const { value } = xirr([flow(0, '-1e17'), flow(365, back.toFixed(2))]);
+        expect(value!.toString()).toBe(D(looked).plus(D(cent).times('1e-17')).toString());
+      }
+    }
+  });
 });
 
 /** One rate at which the value is zero three times over, so that it barely moves on either side. */
@@ -372,12 +391,12 @@ describe('what a rate costs, counted and not timed', () => {
   });
   it('is a dozen passes at most, and then halvings, where the value lies flat along zero', () => {
     const { value, iterations } = xirr(flat(1e10, 1.2));
-    expect(value!.minus('0.2').abs().toNumber()).toBeLessThan(1e-6);
+    expect(value!.minus('0.2').abs().toNumber()).toBeLessThan(1e-12);
     expect(iterations).toBeGreaterThan(12);
     expect(iterations).toBeLessThan(100);
     // Here the first step would leave the bracket: the slope says nothing at such a root.
     const left = xirr(flat(1_000_000, 0.9));
-    expect(left.value!.plus('0.1').abs().toNumber()).toBeLessThan(1e-4);
+    expect(left.value!.plus('0.1').abs().toNumber()).toBeLessThan(1e-12);
     expect(left.iterations).toBeLessThan(100);
   });
 });
@@ -430,10 +449,10 @@ describe('days that come to nothing', () => {
     expect(xirr([...settled, flow(700, '60')]).reason).toBe('no_root');
   });
   it('move no rate that only the halvings can find either', () => {
-    // There the tolerance on the value decides, so the value is that on the first day with money.
+    // They set the value on the first day with money against the tolerance, not that on an earlier.
     const steep = flat(1000, 3);
     const { value } = xirr(steep);
-    expect(value!.minus(2).abs().toNumber()).toBeLessThan(1e-3);
+    expect(value!.minus(2).abs().toNumber()).toBeLessThan(1e-12);
     expect(xirr([flow(-5475, '0'), ...steep]).value!.eq(value!)).toBe(true);
   });
   it('leave no root when nothing goes out on any other day, or nothing comes in', () => {
@@ -481,6 +500,20 @@ describe('rates close together', () => {
     const flows = meeting(apart, rates);
     expect(xirrBefore(flows).reason).toBe('multiple_irr');
     expect(xirr(flows).reason).toBe('multiple_irr');
+  });
+  it('leave no sign where one of them is itself looked at, whatever rounding makes of it', () => {
+    // Nothing is left at -79.99%, -75.99% and so on, so the rates looked at on either side decide.
+    // They have the same sign, as they have around any two rates between them: neither is seen.
+    for (let looked = -7999; looked < 20_000; looked += 400) {
+      for (const beside of [looked - 4, looked + 4]) {
+        const two = [`${looked}e-4`, `${beside}e-4`];
+        for (const apart of [1, 365]) {
+          expect(xirr(meeting(apart, two)).reason).toBe('no_root');
+          const { value } = xirr(meeting(apart, [...two, '-0.85']));
+          expect(value!.plus('0.85').abs().toNumber()).toBeLessThan(1e-12);
+        }
+      }
+    }
   });
   it('give one that stands alone to twelve places, however flat the value lies there', () => {
     // The other two lie between the same two rates looked at, and are not seen. The middle of a
@@ -587,6 +620,13 @@ describe('the search for where a rate lies', () => {
     return above.flatMap((now, i) => (i > 0 && now !== above[i - 1] ? [rates[i]!] : []));
   };
 
+  it('finds a rate that is itself looked at: nothing left there is no sign, and the next look has one', () => {
+    // Four times the money in a year is 300%, which is one of the rates.
+    const found = crossings(sideOf([[365, 4]]), sideOf([[0, 1]]), 365, () => 0);
+    expect(found).toHaveLength(1);
+    expect(Math.expm1(found[0]!.from * 365)).toBeLessThan(2.999);
+    expect(Math.expm1(found[0]!.to * 365)).toBeCloseTo(3.25, 10);
+  });
   it('passes over no change of sign that a look at every rate would see', () => {
     const day = fc.integer({ min: 0, max: 4000 });
     const side = fc
