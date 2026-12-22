@@ -38,6 +38,7 @@ const hubDocument: SimDocument = {
   sponsorId: null,
   sponsorFundId: null,
   investmentId: null,
+  opportunityId: null,
   periodEnd: null,
   contentHash: 'b'.repeat(64),
   sizeBytes: 100,

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AdapterSet, DocumentRef, Principal } from '@pb/adapters';
 import {
@@ -50,8 +50,9 @@ import { DbService } from '../db/db.service.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
 import { EXCEPTION_SEVERITY } from '../intake/stage.js';
+import { loadDealOf } from '../pipeline/deal-positions.js';
 import { matchExpectedDocument } from './expected.service.js';
-import { documentDirectory, linkDocument } from './link.js';
+import { UNLINKED, documentDirectory, linkDocument } from './link.js';
 import type { DocumentDirectory, DocumentLinks, RecordLinks } from './link.js';
 import {
   excerptOf,
@@ -140,7 +141,14 @@ interface Classifiable {
   fromName: DocumentFileName | null;
   contentHash: string;
   pageCount: number;
+  /** It belongs to a deal, and stays there: its words say what it is, not whose it is. */
+  ofDeal: boolean;
 }
+
+/** What a person says a document is, its type among it: that settles it. */
+type SaidType = DocumentFacts & { docType: string };
+
+const saysType = (facts: DocumentFacts | null): facts is SaidType => facts?.docType !== undefined;
 
 /** What a paper the book has read is filed as (apps/api/src/book/paper.ts). */
 export interface PaperFiling {
@@ -169,8 +177,6 @@ interface Reading {
   filedAs: DocumentFacts | null;
 }
 
-const UNLINKED: RecordLinks = { investmentId: null, sponsorFundId: null, sponsorId: null };
-
 /**
  * The links the file name alone resolves, before any model runs: `<period> <Fund> - <Type> -
  * <Company>.pdf` names the position exactly or not at all (never fuzzy), so a report of a walled
@@ -194,28 +200,28 @@ function linksFromName(
 interface Incoming {
   row: Omit<typeof d.$inferInsert, 'title'>;
   fromName: DocumentFileName | null;
-  /** What the file name alone names. */
-  named: DocumentLinks;
+  /** The records it is written with: those its file name alone names, or those already known. */
+  links: RecordLinks;
+  /** What nearly matched, by reason only. */
+  candidates: DocumentLinks['candidates'];
 }
 
 /** An item with the links its file name resolves. */
 function incoming(ref: DocumentRef, directory: DocumentDirectory): Incoming {
   const fromName = parseDocumentFileName(ref.name);
-  return incomingWith(ref, linksFromName(fromName, directory), fromName);
+  const { candidates, ...named } = linksFromName(fromName, directory);
+  return { ...incomingWith(ref, { ...UNLINKED, ...named }), fromName, candidates };
 }
 
 /**
- * The links are written with the row on every path, so the wall of the position named holds
- * whether or not a model ever reads the document (SEC-5.3).
+ * The links are written with the row on every path, so the wall of the position or the deal named
+ * holds whether or not a model ever reads the document (SEC-5.3).
  */
-function incomingWith(
-  ref: DocumentRef,
-  named: DocumentLinks,
-  fromName: DocumentFileName | null = null,
-): Incoming {
+function incomingWith(ref: DocumentRef, links: RecordLinks): Incoming {
   return {
-    fromName,
-    named,
+    fromName: null,
+    links,
+    candidates: [],
     row: {
       sourceSystem: SOURCE_SYSTEM,
       sourceItemId: ref.id,
@@ -224,9 +230,7 @@ function incomingWith(
       contentHash: ref.contentHash,
       sizeBytes: ref.sizeBytes,
       receivedAt: new Date(ref.modifiedAt),
-      investmentId: named.investmentId,
-      sponsorFundId: named.sponsorFundId,
-      sponsorId: named.sponsorId,
+      ...links,
     },
   };
 }
@@ -241,12 +245,32 @@ type Original = Pick<
   | 'investmentId'
   | 'sponsorFundId'
   | 'sponsorId'
+  | 'opportunityId'
   | 'periodEnd'
 >;
 
-/** The document on record with this content: the earliest that is not itself a copy. */
-async function originalOf(stx: Tx, contentHash: string): Promise<Original | null> {
-  const rows = await stx
+/**
+ * The documents of one deal, or with null those of no deal. The same content is one document
+ * within each (migration 0064): somebody outside the wall of a deal who adds the file the deal has
+ * is given a document of their own, and is not told that the deal has it.
+ */
+const keptFor = (opportunityId: string | null): SQL =>
+  opportunityId === null ? isNull(d.opportunityId) : eq(d.opportunityId, opportunityId);
+
+/** One that nobody has said anything of yet: it takes the home the next person gives it. */
+const WAITING = and(
+  keptFor(null),
+  eq(d.reviewStatus, 'NeedsReview'),
+  isNull(d.investmentId),
+  isNull(d.sponsorFundId),
+);
+
+/**
+ * The document on record with this content, among those `within` when it is given: the earliest
+ * that is not itself a copy, and one of no deal before a deal's.
+ */
+async function originalOf(tx: Tx, contentHash: string, within?: SQL): Promise<Original | null> {
+  const rows = await tx
     .select({
       id: d.id,
       title: d.title,
@@ -256,12 +280,14 @@ async function originalOf(stx: Tx, contentHash: string): Promise<Original | null
       investmentId: d.investmentId,
       sponsorFundId: d.sponsorFundId,
       sponsorId: d.sponsorId,
+      opportunityId: d.opportunityId,
       periodEnd: d.periodEnd,
     })
     .from(d)
-    .where(eq(d.contentHash, contentHash))
+    .where(and(eq(d.contentHash, contentHash), within))
     .orderBy(
       asc(sql`case when ${d.reviewStatus} = 'Duplicate' then 1 else 0 end`),
+      asc(sql`${d.opportunityId} is not null`),
       asc(d.indexedAt),
       asc(d.id),
     )
@@ -331,14 +357,25 @@ const conflict = (): ProblemError =>
 
 /**
  * The documents of a position. The one that carries a fund commitment stands for our account in
- * the fund, whose statements and notices are the fund's and name no position (decision 0023).
+ * the fund, whose statements and notices are the fund's and name no position (decision 0023). The
+ * papers of the deal it came from are its own from the day the deal closes, without a copy
+ * (decision 0041, D24); the deal is found as the caller may read it.
  */
-const ofPosition = (investmentId: string): SQL | undefined =>
-  or(
+async function ofPosition(tx: Tx, investmentId: string): Promise<SQL | undefined> {
+  const { opportunityId } = await loadDealOf(tx, investmentId);
+  return or(
     eq(d.investmentId, investmentId),
     sql`${d.investmentId} is null and ${d.sponsorFundId} in (
       select k.sponsor_fund_id from core.commitment k where k.position_id = ${investmentId}::uuid)`,
+    opportunityId === null ? undefined : eq(d.opportunityId, opportunityId),
   );
+}
+
+/** Whether the caller may open a position. */
+async function opensPosition(tx: Tx, investmentId: string): Promise<boolean> {
+  const i = schema.investment;
+  return (await tx.select({ id: i.id }).from(i).where(eq(i.id, investmentId)))[0] !== undefined;
+}
 
 @Injectable()
 export class DocumentsService {
@@ -430,8 +467,8 @@ export class DocumentsService {
       });
       if (!marked.ok) throw workflowProblem(marked);
       // The duplicate carries the original's links (not its type: it is not classified), so the
-      // wall on the original is the wall on the copy from the start; the classify command keeps
-      // them aligned afterwards.
+      // wall on the original is the wall on the copy from the start, a deal's too; the classify
+      // command keeps them aligned afterwards.
       const id = await insertDocument(stx, {
         ...item.row,
         title: original.title,
@@ -441,6 +478,7 @@ export class DocumentsService {
         investmentId: original.investmentId,
         sponsorFundId: original.sponsorFundId,
         sponsorId: original.sponsorId,
+        opportunityId: original.opportunityId,
         periodEnd: original.periodEnd,
       });
       if (id === null) return { kind: 'unchanged' };
@@ -457,7 +495,7 @@ export class DocumentsService {
    */
   private async takeIn(
     stx: Tx,
-    { row, fromName, named }: Incoming,
+    { row, fromName, candidates: near }: Incoming,
     bytes: Uint8Array,
     reading: Reading,
   ): Promise<IndexOutcome> {
@@ -482,12 +520,12 @@ export class DocumentsService {
       textExcerpt: doc === null ? null : excerptOf(pageTexts),
     });
     if (id === null) return { kind: 'unchanged' };
-    const said = filedAs === null ? [] : [{ reason: 'the person who added it said what it is' }];
+    const said = saysType(filedAs) ? [{ reason: 'the person who added it said what it is' }] : [];
     if (refused !== null) {
       const reason = `unreadable (${refused})`;
       this.logger.warn({ document_id: id, code: refused }, 'indexed item is unreadable');
       // Someone who says what it is needs nothing read, so there is nothing to look into.
-      if (filedAs === null)
+      if (!saysType(filedAs))
         await stx.insert(schema.dataException).values({
           source: EXCEPTION_SOURCE,
           entity: ENTITY,
@@ -500,14 +538,14 @@ export class DocumentsService {
           candidates: [],
         });
       return this.leaveForReview(stx, id, reason, {
-        candidates: [...said, { reason }, ...named.candidates],
+        candidates: [...said, { reason }, ...near],
         reason: 'unreadable',
         code: refused,
       });
     }
-    if (filedAs !== null)
+    if (saysType(filedAs))
       return this.leaveForReview(stx, id, 'filed by hand', {
-        candidates: [...said, ...named.candidates],
+        candidates: [...said, ...near],
         reason: 'filed by hand',
       });
     // The kill switch is a graceful degradation (docs/17 section 5): the item queues for a
@@ -516,7 +554,7 @@ export class DocumentsService {
     const unasked = doc === null ? 'only a PDF is read' : 'classifier off';
     if (doc === null || !reading.classifierOn)
       return this.leaveForReview(stx, id, unasked, {
-        candidates: doc === null ? [{ reason: unasked }, ...named.candidates] : named.candidates,
+        candidates: doc === null ? [{ reason: unasked }, ...near] : near,
         reason: unasked,
       });
     return this.classify(
@@ -527,6 +565,7 @@ export class DocumentsService {
         fromName,
         contentHash: row.contentHash,
         pageCount: doc.pageCount,
+        ofDeal: (row.opportunityId ?? null) !== null,
       },
       pageTexts,
       reading,
@@ -621,27 +660,26 @@ export class DocumentsService {
       });
 
     const { fromName } = row;
-    const links = linkDocument(
-      {
-        investmentNumber: output.investmentNumber ?? null,
-        companyName: fromName?.companyName ?? null,
-        sponsorFundName: output.sponsorFundName ?? fromName?.sponsorFundName ?? null,
-      },
-      directory,
-    );
+    const position = {
+      investmentNumber: output.investmentNumber ?? null,
+      companyName: fromName?.companyName ?? null,
+    };
+    const linked = row.ofDeal
+      ? null
+      : linkDocument(
+          {
+            ...position,
+            sponsorFundName: output.sponsorFundName ?? fromName?.sponsorFundName ?? null,
+          },
+          directory,
+        );
+    const { candidates: near = [], ...links } = linked ?? {};
     const confident = D(output.confidence).gte(threshold);
     // The review rule of a statement (docs/18 section 6): the links stay as the document names
     // them, so the wall of a position it names still holds; only a person classifies it.
     const hold =
-      output.docType === EXPECTED_DOC_TYPES.capitalAccountStatement
-        ? statementHold(
-            {
-              investmentNumber: output.investmentNumber ?? null,
-              companyName: fromName?.companyName ?? null,
-            },
-            directory.investments,
-            directory.guards,
-          )
+      linked !== null && output.docType === EXPECTED_DOC_TYPES.capitalAccountStatement
+        ? statementHold(position, directory.investments, directory.guards)
         : null;
     const classified = confident && hold === null;
     const command: DocumentCommand = classified ? 'autoClassify' : 'flagForReview';
@@ -651,9 +689,9 @@ export class DocumentsService {
     });
     if (!result.ok) throw workflowProblem(result);
     const candidates = classified
-      ? links.candidates
+      ? near
       : [
-          ...links.candidates,
+          ...near,
           ...(hold === null ? [] : [{ reason: hold }]),
           { reason: `classifier suggestion: ${output.docType}` },
         ];
@@ -664,9 +702,7 @@ export class DocumentsService {
       .set({
         reviewStatus: result.to,
         docType: classified ? output.docType : null,
-        investmentId: links.investmentId,
-        sponsorFundId: links.sponsorFundId,
-        sponsorId: links.sponsorId,
+        ...links,
         periodEnd,
         classificationConfidence: output.confidence,
         classifierEvidence: {
@@ -678,13 +714,12 @@ export class DocumentsService {
         classifiedAt: classified ? now : null,
       })
       .where(eq(d.id, row.id));
-    if (classified)
+    if (classified && linked !== null)
       await matchExpectedDocument(stx, {
         id: row.id,
         docType: output.docType,
         periodEnd,
-        investmentId: links.investmentId,
-        sponsorFundId: links.sponsorFundId,
+        ...linked,
       });
     return {
       kind: 'indexed',
@@ -707,14 +742,14 @@ export class DocumentsService {
     body: DocumentAddBody,
   ): Promise<DocumentAddResult> {
     const filedAs = body.filedAs ?? null;
-    const file = receivedFile(body);
+    const file = await receivedFile(body);
     const known = await this.db.run(principal, requestId, async (tx, audit) => {
       if (filedAs !== null) await this.checkLinks(tx, filedAs, UNLINKED, 'filedAs.');
       return this.onRecord(tx, audit, principal, file, filedAs);
     });
     if (known !== null) return known;
     const ref = await this.keep(file);
-    const classifierOn = filedAs === null && (await this.flags.isEnabled(CLASSIFIER_SWITCH));
+    const classifierOn = !saysType(filedAs) && (await this.flags.isEnabled(CLASSIFIER_SWITCH));
     return this.db.run(principal, requestId, (tx, audit) =>
       this.fileKept(tx, audit, principal, file, ref, filedAs, classifierOn),
     );
@@ -740,17 +775,39 @@ export class DocumentsService {
   }
 
   /**
+   * The document that has this content already, as far as the one who adds it may be told. The
+   * papers of a deal are looked through for the deal they name and for the deal a position came
+   * from, and nobody else hears of them. One kept for anything else is the document of this
+   * content whoever may open it (decision 0041, D20 and D24).
+   */
+  private async already(
+    tx: Tx,
+    contentHash: string,
+    filedAs: DocumentFacts | null,
+  ): Promise<Original | null> {
+    const mine = (within?: SQL): Promise<Original | null> => originalOf(tx, contentHash, within);
+    if (filedAs?.opportunityId !== undefined)
+      return (await mine(keptFor(filedAs.opportunityId))) ?? (await mine(WAITING));
+    let own: Original | null = null;
+    if (filedAs?.investmentId !== undefined) {
+      const { opportunityId } = await loadDealOf(tx, filedAs.investmentId);
+      if (opportunityId !== null) own = await mine(keptFor(opportunityId));
+    } else if (filedAs?.sponsorFundId === undefined) own = await mine();
+    return own ?? asSystemActor(tx, (stx) => originalOf(stx, contentHash, keptFor(null)));
+  }
+
+  /**
    * The document on record with this content, or null. One that still waits for a person takes
    * what this person says it is. One the caller may not open is answered as there and not shown.
    */
   private async onRecord(
     tx: Tx,
-    audit: (entry: AuditEntry) => Promise<void>,
+    audit: AuditWriter,
     principal: Principal,
     file: ReceivedFile,
     filedAs: DocumentFacts | null,
   ): Promise<DocumentAddResult | null> {
-    const original = await asSystemActor(tx, (stx) => originalOf(stx, file.contentHash));
+    const original = await this.already(tx, file.contentHash, filedAs);
     if (original === null) return null;
     await audit({
       action: 'document.add',
@@ -758,20 +815,28 @@ export class DocumentsService {
       entityId: original.id,
       details: { fileName: file.name, alreadyHere: true },
     });
+    // One that waits takes the deal named for it whether or not its type is said with it.
+    const deal = saysType(filedAs) ? null : await this.dealNamed(tx, filedAs);
+    if (deal !== null && original.opportunityId === null)
+      await this.moveTo(tx, audit, original, deal, { fileName: file.name });
     const document = await loadDetail(tx, original.id);
     return {
       document:
-        document !== null && filedAs !== null && document.reviewStatus === 'NeedsReview'
+        document !== null && saysType(filedAs) && document.reviewStatus === 'NeedsReview'
           ? await this.classifyByHand(tx, audit, principal, document.id, filedAs)
           : document,
       alreadyHere: true,
     };
   }
 
-  /** Files a kept file as a document, in the caller's transaction. */
-  async fileKept(
+  /**
+   * Files a kept file as a document, in the caller's transaction. One for a deal is the deal's from
+   * its first write. A name that is that of a position they may not open comes first even so: its
+   * wall holds, and they are told that the file is kept and no more.
+   */
+  private async fileKept(
     tx: Tx,
-    audit: (entry: AuditEntry) => Promise<void>,
+    audit: AuditWriter,
     principal: Principal,
     file: ReceivedFile,
     ref: DocumentRef,
@@ -786,12 +851,17 @@ export class DocumentsService {
       classifierOn,
       filedAs,
     };
-    const outcome = await asSystemActor(tx, (stx) =>
-      this.takeIn(stx, incoming(ref, reading.directory), file.bytes, reading),
-    );
+    const named = incoming(ref, reading.directory);
+    const deal = await this.dealNamed(tx, filedAs);
+    const forDeal =
+      deal !== null &&
+      (named.links.investmentId === null || (await opensPosition(tx, named.links.investmentId)));
+    const item = forDeal ? incomingWith(ref, deal) : named;
+    const outcome = await asSystemActor(tx, (stx) => this.takeIn(stx, item, file.bytes, reading));
     if (outcome.kind !== 'indexed') {
       // Someone else added the same file between the look and the write: theirs is the document.
-      const known = await this.onRecord(tx, audit, principal, file, filedAs);
+      const facts = deal === null || forDeal ? filedAs : null;
+      const known = await this.onRecord(tx, audit, principal, file, facts);
       if (known === null) throw conflict();
       return known;
     }
@@ -799,16 +869,35 @@ export class DocumentsService {
     const added = await loadDetail(tx, outcome.id);
     return {
       document:
-        added === null || filedAs === null
+        added === null || !saysType(filedAs)
           ? added
           : await this.classifyByHand(tx, audit, principal, added.id, filedAs),
       alreadyHere: false,
     };
   }
 
-  /** The document that keeps a file with this content, whoever may read it; null when none does. */
+  /** The links of a document of the deal somebody names, or null when they name none. */
+  private async dealNamed(tx: Tx, facts: DocumentFacts | null): Promise<RecordLinks | null> {
+    if (facts?.opportunityId === undefined) return null;
+    const o = schema.opportunity;
+    const deal = (
+      await tx.select({ sponsorId: o.sponsorId }).from(o).where(eq(o.id, facts.opportunityId))
+    )[0];
+    return deal === undefined
+      ? null
+      : { ...UNLINKED, opportunityId: facts.opportunityId, sponsorId: deal.sponsorId };
+  }
+
+  /**
+   * The document that keeps a paper of the book with this content, whoever may read it; null when
+   * none does. What a deal keeps is the deal's own: the book is not told of it.
+   */
   async holding(tx: Tx, contentHash: string): Promise<string | null> {
-    return (await asSystemActor(tx, (stx) => originalOf(stx, contentHash)))?.id ?? null;
+    return (await this.paperOf(tx, contentHash))?.id ?? null;
+  }
+
+  private paperOf(tx: Tx, contentHash: string): Promise<Original | null> {
+    return asSystemActor(tx, (stx) => originalOf(stx, contentHash, keptFor(null)));
   }
 
   /**
@@ -838,7 +927,7 @@ export class DocumentsService {
         filedAs: facts,
       };
       const added = await asSystemActor(tx, (stx) =>
-        this.takeIn(stx, incomingWith(ref, { ...links, candidates: [] }), file.bytes, reading),
+        this.takeIn(stx, incomingWith(ref, links), file.bytes, reading),
       );
       if (added.kind === 'indexed') {
         await audit(newDocumentEvent('document.add', file.name, added, from));
@@ -846,7 +935,7 @@ export class DocumentsService {
         return;
       }
     }
-    const original = await asSystemActor(tx, (stx) => originalOf(stx, file.contentHash));
+    const original = await this.paperOf(tx, file.contentHash);
     if (original === null) throw conflict();
     await audit({
       action: 'document.add',
@@ -869,7 +958,7 @@ export class DocumentsService {
     links: RecordLinks,
     from: Record<string, unknown>,
   ): Promise<void> {
-    const original = await asSystemActor(tx, (stx) => originalOf(stx, contentHash));
+    const original = await this.paperOf(tx, contentHash);
     if (original !== null) await this.completeLinks(tx, audit, original, links, from);
   }
 
@@ -880,7 +969,6 @@ export class DocumentsService {
     links: RecordLinks,
     from: Record<string, unknown>,
   ): Promise<void> {
-    const { id, docType, periodEnd, reviewStatus } = original;
     const said = original.investmentId ?? original.sponsorFundId;
     const missing =
       links.investmentId !== null
@@ -888,10 +976,23 @@ export class DocumentsService {
         : links.sponsorFundId !== null && said === null;
     if (!missing) return;
     const after: RecordLinks = {
+      ...UNLINKED,
       investmentId: links.investmentId,
       sponsorFundId: links.sponsorFundId ?? original.sponsorFundId,
       sponsorId: links.sponsorId ?? original.sponsorId,
     };
+    await this.moveTo(tx, audit, original, after, from);
+  }
+
+  /** Writes what a document and its copies belong to, which nobody had said of it before. */
+  private async moveTo(
+    tx: Tx,
+    audit: AuditWriter,
+    original: Original,
+    after: RecordLinks,
+    from: Record<string, unknown>,
+  ): Promise<void> {
+    const { id, docType, periodEnd, reviewStatus } = original;
     await asSystemActor(tx, async (stx) => {
       await stx
         .update(d)
@@ -900,16 +1001,16 @@ export class DocumentsService {
       if (reviewStatus === 'Classified')
         await matchExpectedDocument(stx, { id, docType, periodEnd, ...after });
     });
-    const { investmentId, sponsorFundId } = original;
+    const homes = (links: RecordLinks): Partial<RecordLinks> => ({
+      investmentId: links.investmentId,
+      sponsorFundId: links.sponsorFundId,
+      opportunityId: links.opportunityId,
+    });
     await audit({
       action: 'document.link',
       entity: ENTITY,
       entityId: id,
-      details: {
-        before: { investmentId, sponsorFundId },
-        after: { investmentId: after.investmentId, sponsorFundId: after.sponsorFundId },
-        ...from,
-      },
+      details: { before: homes(original), after: homes(after), ...from },
     });
   }
 
@@ -923,10 +1024,14 @@ export class DocumentsService {
     if (opts.q !== undefined) conditions.push(holdsWords(d.searchText, opts.q));
     if (opts.docType !== undefined) conditions.push(eq(d.docType, opts.docType));
     if (opts.reviewStatus !== undefined) conditions.push(eq(d.reviewStatus, opts.reviewStatus));
-    if (opts.investmentId !== undefined) conditions.push(ofPosition(opts.investmentId));
     if (opts.sponsorFundId !== undefined) conditions.push(eq(d.sponsorFundId, opts.sponsorFundId));
+    if (opts.opportunityId !== undefined) conditions.push(eq(d.opportunityId, opts.opportunityId));
     if (opts.periodEnd !== undefined) conditions.push(eq(d.periodEnd, opts.periodEnd));
-    return this.db.run(principal, requestId, (tx) => this.page(tx, opts, conditions));
+    const { investmentId } = opts;
+    return this.db.run(principal, requestId, async (tx) => {
+      if (investmentId !== undefined) conditions.push(await ofPosition(tx, investmentId));
+      return this.page(tx, opts, conditions);
+    });
   }
 
   /** The review queue: documents the classifier was not sure about, newest first. */
@@ -1052,21 +1157,23 @@ export class DocumentsService {
 
   private async classifyByHand(
     tx: Tx,
-    audit: (entry: AuditEntry) => Promise<void>,
+    audit: AuditWriter,
     principal: Principal,
     id: string,
-    body: DocumentFacts,
+    body: SaidType,
   ): Promise<DocumentDetail> {
     const locked = (
       await tx
         .select({
           id: d.id,
           fileName: d.fileName,
+          contentHash: d.contentHash,
           reviewStatus: d.reviewStatus,
           docType: d.docType,
           investmentId: d.investmentId,
           sponsorFundId: d.sponsorFundId,
           sponsorId: d.sponsorId,
+          opportunityId: d.opportunityId,
           periodEnd: d.periodEnd,
           rowVersion: d.rowVersion,
         })
@@ -1084,12 +1191,12 @@ export class DocumentsService {
       record: {},
     });
     if (!result.ok) throw workflowProblem(result);
+    if (links.opportunityId !== locked.opportunityId)
+      await this.requireFreeHome(tx, locked, links.opportunityId);
     const after = {
       reviewStatus: result.to,
       docType: body.docType,
-      investmentId: links.investmentId,
-      sponsorFundId: links.sponsorFundId,
-      sponsorId: links.sponsorId,
+      ...links,
       periodEnd: body.periodEnd ?? locked.periodEnd,
     };
     const claimed = await tx
@@ -1105,12 +1212,7 @@ export class DocumentsService {
     await asSystemActor(tx, async (stx) => {
       await stx
         .update(d)
-        .set({
-          investmentId: after.investmentId,
-          sponsorFundId: after.sponsorFundId,
-          sponsorId: after.sponsorId,
-          periodEnd: after.periodEnd,
-        })
+        .set({ ...links, periodEnd: after.periodEnd })
         .where(eq(d.duplicateOfId, id));
       await matchExpectedDocument(stx, { id, ...after });
     });
@@ -1127,6 +1229,7 @@ export class DocumentsService {
           docType: locked.docType,
           investmentId: locked.investmentId,
           sponsorFundId: locked.sponsorFundId,
+          opportunityId: locked.opportunityId,
           periodEnd: locked.periodEnd,
         },
         after: {
@@ -1134,6 +1237,7 @@ export class DocumentsService {
           docType: after.docType,
           investmentId: after.investmentId,
           sponsorFundId: after.sponsorFundId,
+          opportunityId: after.opportunityId,
           periodEnd: after.periodEnd,
         },
       },
@@ -1143,11 +1247,41 @@ export class DocumentsService {
     return detail;
   }
 
+  /** Whether the taxonomy holds this type of document, and still uses it. */
+  private async isType(tx: Tx, docType: string): Promise<boolean> {
+    const t = schema.taxonomyTerm;
+    const term = await tx
+      .select({ code: t.code })
+      .from(t)
+      .where(and(eq(t.code, docType), eq(t.domain, 'doc_type'), eq(t.active, true)));
+    return term[0] !== undefined;
+  }
+
+  /** The same content is one document of a deal, so one that is there already is not moved to it. */
+  private async requireFreeHome(
+    tx: Tx,
+    moving: { id: string; contentHash: string },
+    opportunityId: string | null,
+  ): Promise<void> {
+    const there = await asSystemActor(tx, (stx) =>
+      originalOf(stx, moving.contentHash, and(keptFor(opportunityId), ne(d.id, moving.id))),
+    );
+    if (there !== null)
+      throw new ProblemError(
+        409,
+        'conflict',
+        opportunityId === null
+          ? 'This file is kept already as a document of its own.'
+          : 'This deal has this file already. Open the deal to find it among its documents.',
+      );
+  }
+
   /**
    * The type and the links of a classify command, each checked under the caller's own row-level
-   * security: an unknown type, or an investment or fund the caller cannot open, is a 400 naming
-   * the field, so nothing reveals whether a hidden record exists beyond "not one you may name".
-   * `within` is where the fields are in the body that was sent.
+   * security: an unknown type, or an investment, a fund or a deal the caller cannot open, is a 400
+   * naming the field, so nothing reveals whether a hidden record exists beyond "not one you may
+   * name". A document belongs to a deal or to a position or a fund, never to both: naming one takes
+   * it out of the other. `within` is where the fields are in the body that was sent.
    */
   private async checkLinks(
     tx: Tx,
@@ -1156,23 +1290,20 @@ export class DocumentsService {
     within: '' | 'filedAs.' = '',
   ): Promise<RecordLinks> {
     const errors: { path: string; message: string }[] = [];
-    const term = (
-      await tx
-        .select({ code: schema.taxonomyTerm.code })
-        .from(schema.taxonomyTerm)
-        .where(
-          and(
-            eq(schema.taxonomyTerm.code, body.docType),
-            eq(schema.taxonomyTerm.domain, 'doc_type'),
-            eq(schema.taxonomyTerm.active, true),
-          ),
-        )
-    )[0];
-    if (term === undefined)
+    if (body.docType !== undefined && !(await this.isType(tx, body.docType)))
       errors.push({ path: `${within}docType`, message: 'Unknown document type' });
-    let investmentId = locked.investmentId;
-    let sponsorFundId = locked.sponsorFundId;
-    let sponsorId = locked.sponsorId;
+    let { investmentId, sponsorFundId, sponsorId, opportunityId } = locked;
+    if (body.opportunityId !== undefined) {
+      const deal = await this.dealNamed(tx, body);
+      if (body.investmentId !== undefined || body.sponsorFundId !== undefined)
+        errors.push({
+          path: `${within}opportunityId`,
+          message: 'A document belongs to a deal, or to a position or a fund. Name one of them.',
+        });
+      else if (deal === null)
+        errors.push({ path: `${within}opportunityId`, message: 'Unknown deal' });
+      else ({ investmentId, sponsorFundId, sponsorId, opportunityId } = deal);
+    }
     if (body.investmentId !== undefined) {
       const investment = (
         await tx
@@ -1190,6 +1321,7 @@ export class DocumentsService {
         investmentId = investment.id;
         sponsorId = investment.sponsorId;
         sponsorFundId = investment.sponsorFundId;
+        opportunityId = null;
       }
     }
     if (body.sponsorFundId !== undefined) {
@@ -1204,10 +1336,11 @@ export class DocumentsService {
       else {
         sponsorFundId = fund.id;
         if (body.investmentId === undefined) sponsorId = fund.sponsorId;
+        opportunityId = null;
       }
     }
     if (errors.length > 0)
       throw new ProblemError(400, 'validation', 'Invalid classification', errors);
-    return { investmentId, sponsorFundId, sponsorId };
+    return { investmentId, sponsorFundId, sponsorId, opportunityId };
   }
 }

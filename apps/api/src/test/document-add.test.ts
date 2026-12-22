@@ -18,6 +18,7 @@ import { FILE_BODY_LIMIT_BYTES } from '../common/request-rules.js';
 import { UNREADABLE_RULE } from '../documents/documents.service.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
+import { MACRO_WORD_MAIN, deckFile, wordFile, workbookFile } from './office-files.js';
 
 /*
  * A document a person adds by hand (docs/04 M3, decision 0041) and its file, opened again: what
@@ -31,8 +32,6 @@ const NO_SUCH_ID = '00000000-0000-4000-8000-00000000abcd';
 
 const base64 = (bytes: Uint8Array | string): string => Buffer.from(bytes).toString('base64');
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
-/** The start of every file of the current Office formats; nothing after it is looked at. */
-const office = (text: string): Uint8Array => Buffer.from(`PK\x03\x04 ${text}`, 'latin1');
 const page = (text: string): Uint8Array =>
   writePdf({
     title: text,
@@ -182,7 +181,7 @@ describe('a document added by hand (docs/04 M3)', () => {
       'deal.one',
       {
         fileName: 'Letter from the sponsor.docx',
-        contentBase64: base64(office('a letter')),
+        contentBase64: base64(wordFile(['A letter'])),
         filedAs: {
           docType: LETTER,
           investmentId: about.investmentId!,
@@ -216,7 +215,7 @@ describe('a document added by hand (docs/04 M3)', () => {
     const before = [await documents(), kept().length];
     const refused = await post('deal.one', {
       fileName: 'Letter.docx',
-      contentBase64: base64(office('another letter')),
+      contentBase64: base64(wordFile(['Another letter'])),
       filedAs: { docType: 'doc_type.nope', investmentId: walledId(), sponsorFundId: NO_SUCH_ID },
     }).expect(400);
     expect(
@@ -229,7 +228,7 @@ describe('a document added by hand (docs/04 M3)', () => {
     // A link says nothing by itself: what the document is comes first.
     const bare = await post('deal.one', {
       fileName: 'Letter.docx',
-      contentBase64: base64(office('another letter')),
+      contentBase64: base64(wordFile(['Another letter'])),
       filedAs: { investmentId: openReport().truth.investmentId },
     }).expect(400);
     expect(problemDetails.parse(bare.body).errors?.map((e) => e.path)).toEqual(['filedAs.docType']);
@@ -299,8 +298,8 @@ describe('a document added by hand (docs/04 M3)', () => {
 
   it('takes a workbook, a deck and a text file, and leaves each for a person', async () => {
     const files: Record<string, Uint8Array> = {
-      'Quarterly Report June.xlsx': office('a workbook'),
-      'Notes.PPTX': office('a deck'),
+      'Quarterly Report June.xlsx': workbookFile(),
+      'Notes.PPTX': deckFile([{ title: 'A deck' }]),
       'cash flows.csv': Buffer.from('date,amount\n2026-06-30,100\n'),
       'umlauts.csv': Buffer.from([0xff, 0xfe, 0x61, 0x00, 0x2c, 0x00]),
     };
@@ -332,7 +331,14 @@ describe('a document added by hand (docs/04 M3)', () => {
       ['no ending', '%PDF-1.7', 'Add a PDF'],
       ['.pdf/', '%PDF-1.7', 'Add a PDF'],
       ['report.pdf', 'not a pdf', 'its content is something else'],
-      ['report.pdf', office('a workbook'), 'its content is something else'],
+      ['report.pdf', workbookFile(), 'its content is something else'],
+      ['notes.docx', deckFile([{ title: 'A deck' }]), 'its content is something else'],
+      ['notes.docx', Buffer.from('PK\x03\x04 and no more'), 'is damaged'],
+      [
+        'notes.docx',
+        wordFile(['A letter'], { type: MACRO_WORD_MAIN }),
+        'a file with macros is not kept',
+      ],
       ['book.xlsx', page('a pdf'), 'its content is something else'],
       [
         'book.xlsx',

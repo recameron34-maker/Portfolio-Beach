@@ -43,8 +43,9 @@ import { ensureUnderwritingCases } from '../state.js';
 import {
   byText,
   canOpen,
+  canOpenDocument,
+  dealOfPosition,
   defineSimRoute,
-  documentVisible,
   personOf,
   recordActivity,
   staleIfMatch,
@@ -497,9 +498,12 @@ function refusedBody(
     return { refused: precondition(UNDERWRITING_REFUSALS.caseDate, instance) };
   if (body.sourceDocumentId === undefined) return { refused: null, documentName: null };
   const document = ctx.state.documents.get(body.sourceDocumentId);
+  const deal = dealOfPosition(ctx, input.investmentId);
   if (
-    document?.investmentId !== input.investmentId ||
-    !documentVisible(ctx, credential, document.id)
+    document === undefined ||
+    (document.investmentId !== input.investmentId &&
+      (deal === null || document.opportunityId !== deal)) ||
+    !canOpenDocument(ctx, credential, document)
   )
     return { refused: precondition(UNDERWRITING_REFUSALS.sourceDocument, instance) };
   return { refused: null, documentName: document.title };

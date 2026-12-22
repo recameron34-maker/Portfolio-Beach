@@ -77,9 +77,10 @@ import {
 } from './closings.js';
 import {
   NOT_VISIBLE,
+  canOpenDeal,
   decodeCursor,
   defineSimRoute,
-  documentVisible,
+  documentRefusal,
   encodeCursor,
   knownCode,
   personOf,
@@ -148,11 +149,7 @@ export function opportunityVisibleTo(
   credential: string,
   sim: SimOpportunity,
 ): boolean {
-  return (
-    sim.origin === 'created' ||
-    ctx.recordings.status(credential, `/api/v1/opportunities/${encodeURIComponent(sim.row.id)}`) ===
-      200
-  );
+  return canOpenDeal(ctx, credential, sim.row.id);
 }
 
 /** The stage history with the session's order key of each row, as the gate rules read it. */
@@ -877,11 +874,8 @@ export const diligenceTaskCommandRoute = defineSimRoute({
         { instance, simulated: true },
       );
     if (body.command === 'complete' && body.evidenceDocumentId !== undefined) {
-      if (!documentVisible(ctx, req.credential, body.evidenceDocumentId))
-        return precondition(
-          instance,
-          'evidenceDocumentId: the document is not in the hub or not visible to you',
-        );
+      const refusal = documentRefusal(ctx, req.credential, body.evidenceDocumentId, sim.row.id);
+      if (refusal !== null) return precondition(instance, `evidenceDocumentId: ${refusal}`);
       task.evidenceDocumentId = body.evidenceDocumentId;
     }
     const before = task.status;
@@ -930,12 +924,17 @@ export const icDecisionRoute = defineSimRoute({
         'a decision is already recorded for that date; a decision on another date supersedes it',
         { instance, simulated: true },
       );
+    if (body.memoDocumentId !== undefined) {
+      const refusal = documentRefusal(ctx, req.credential, body.memoDocumentId, sim.row.id);
+      if (refusal !== null) return precondition(instance, `memoDocumentId: ${refusal}`);
+    }
     const decision = {
       id: ctx.env.newId(),
       decisionDate: body.decisionDate,
       decision: body.decision,
       amount: body.amount ?? null,
       conditions: body.conditions,
+      memoDocumentId: body.memoDocumentId ?? null,
       recordedBy: personOf(req.actor),
     };
     // Latest first: the newest decision date leads, and among one date the one recorded last.

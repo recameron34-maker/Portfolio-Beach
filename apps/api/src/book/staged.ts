@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import {
   bookChange,
   bookEffect,
@@ -348,7 +348,10 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
   };
 }
 
-/** The document that keeps a file, for a reader who may open it: the same content is the same document. */
+/**
+ * The document that keeps a file, for a reader who may open it: the same content is the same
+ * document. One a deal keeps for itself comes after the book's own (decision 0041, D24).
+ */
 async function documentKeeping(tx: Tx, fileHash: Text): Promise<Text> {
   if (fileHash === null) return null;
   const d = schema.document;
@@ -356,7 +359,7 @@ async function documentKeeping(tx: Tx, fileHash: Text): Promise<Text> {
     .select({ id: d.id })
     .from(d)
     .where(and(eq(d.contentHash, fileHash), ne(d.reviewStatus, 'Duplicate')))
-    .orderBy(asc(d.indexedAt), asc(d.id))
+    .orderBy(asc(sql`${d.opportunityId} is not null`), asc(d.indexedAt), asc(d.id))
     .limit(1);
   return found?.id ?? null;
 }

@@ -8,6 +8,7 @@ import { configError } from '../common/definitions.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { createTask } from './diligence.js';
+import { requireVisibleDocument } from './refs.js';
 import { instantOf, loadStageMoves, requireMoney } from './rows.js';
 
 /*
@@ -67,6 +68,7 @@ export function icConditionTaskConfigOf(definitions: {
  * audited as a task created and moves by the task table like any other. Which conditions make a
  * task, and that each does once only, is the shared rule icConditionTasks. A condition is not
  * required for IC (the committee has sat) and takes no due date, since the decision records none.
+ * The paper the committee had before it is named when it is in the hub (decision 0041, D24).
  */
 export async function recordDecision(
   tx: Tx,
@@ -83,6 +85,8 @@ export async function recordDecision(
       'an IC decision is recorded while the deal is at IC (docs/18 section 4)',
     );
   requireMoney(body.amount, 'amount');
+  if (body.memoDocumentId !== undefined)
+    await requireVisibleDocument(tx, body.memoDocumentId, 'memoDocumentId', opportunity.id);
   const sameDay = await tx
     .select({ id: decision.id })
     .from(decision)
@@ -105,6 +109,7 @@ export async function recordDecision(
       amount: body.amount ?? null,
       currency: opportunity.currency,
       conditions: body.conditions,
+      memoDocumentId: body.memoDocumentId ?? null,
       recordedBy: actorId,
     })
     .returning();
@@ -130,6 +135,7 @@ export async function recordDecision(
       amount: body.amount ?? null,
       conditions: body.conditions.length,
       conditionTasks: tasks.length,
+      ...(body.memoDocumentId === undefined ? {} : { memoDocumentId: body.memoDocumentId }),
     },
   });
   for (const made of tasks)

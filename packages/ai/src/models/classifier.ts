@@ -59,6 +59,16 @@ export const DOC_TYPE_SIGNATURES: readonly DocTypeSignature[] = [
     docType: 'doc_type.agm_materials',
     phrases: ['agm materials', 'annual meeting', 'annual general meeting'],
   },
+  {
+    docType: 'doc_type.investment_memo',
+    phrases: [
+      'investment memo',
+      'investment memorandum',
+      'investment committee memo',
+      'investment committee paper',
+      'ic memo',
+    ],
+  },
 ];
 
 /** The confidence answered per evidence tier, as decimal text (definitions.classifierConfidenceThreshold decides review). */
@@ -85,6 +95,22 @@ function distinctEvidence(phrases: readonly string[]): string[] {
 }
 
 const TIER_RANK: Record<EvidenceTier, number> = { title: 3, body: 2, fileName: 1, none: 0 };
+
+/** A letter or a digit: next to a phrase it makes another word of it. */
+const IN_A_WORD = /[\p{L}\p{N}]/u;
+
+/** Whether a text says a phrase, or several of them: "cim" is no part of "decimal" or "Cimarron". */
+function says(text: string, phrase: string): boolean {
+  for (let at = text.indexOf(phrase); at !== -1; at = text.indexOf(phrase, at + 1)) {
+    const after = at + phrase.length;
+    const end = text[after] === 's' ? after + 1 : after;
+    if (!IN_A_WORD.test(text[at - 1] ?? '') && !IN_A_WORD.test(text[end] ?? '')) return true;
+  }
+  return false;
+}
+
+/** A file name often has a stroke where a title has a space. */
+const spaced = (name: string): string => name.replace(/[-_]/g, ' ');
 
 export interface DocumentFileName {
   periodEnd: string;
@@ -144,7 +170,7 @@ export function keywordClassifier(input: string): ClassifierOutput {
   const lines = pageOne.split('\n').filter((line) => line.trim() !== '');
   const title = lines.slice(0, TITLE_LINES).join('\n').toLowerCase();
   const body = lines.slice(TITLE_LINES).join('\n').toLowerCase();
-  const name = fileName.toLowerCase();
+  const name = spaced(fileName.toLowerCase());
 
   let best: { docType: DocTypeCode; tier: EvidenceTier; evidence: string[] } | null = null;
   for (const signature of DOC_TYPE_SIGNATURES) {
@@ -153,9 +179,9 @@ export function keywordClassifier(input: string): ClassifierOutput {
     for (const phrase of signature.phrases) {
       const key = phrase.toLowerCase();
       let found: EvidenceTier = 'none';
-      if (title.includes(key)) found = 'title';
-      else if (body.includes(key)) found = 'body';
-      else if (name.includes(key)) found = 'fileName';
+      if (says(title, key)) found = 'title';
+      else if (says(body, key)) found = 'body';
+      else if (says(name, spaced(key))) found = 'fileName';
       if (found === 'none') continue;
       evidence.push(phrase);
       if (TIER_RANK[found] > TIER_RANK[tier]) tier = found;

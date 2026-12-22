@@ -8,7 +8,8 @@
 -- checks and one key are made again, and each says from where.
 --
 -- Rollback note: delete the documents of deals and the interactions written by hand with their
--- tasks and attendees; drop the policies deal_wall and follows_document on doc.document,
+-- tasks and attendees; give the documents typed doc_type.investment_memo the type doc_type.other,
+-- delete that term and give doc_type.other the sort order 16 again; drop the policies deal_wall and follows_document on doc.document,
 -- doc.extraction_run and stg.extracted_value, about_wall and write_by_hand on rel.interaction and
 -- note_wall on ops.task; drop rel.interaction_history and the trigger record_history of
 -- rel.interaction; create rel.guard_interaction() as migration 0026 wrote it; drop the checks
@@ -31,6 +32,11 @@ alter table doc.document
 create index document_opportunity_idx on doc.document (opportunity_id);
 comment on column doc.document.opportunity_id is
   'The deal the paper belongs to. Its wall is the wall of that deal, before and after the deal closes.';
+
+-- The paper a deal is judged on had no type of its own (docs/04 M3).
+insert into core.taxonomy_term (domain, code, label, sort_order) values
+  ('doc_type', 'doc_type.investment_memo', 'Investment memo', 16);
+update core.taxonomy_term set sort_order = 17 where code = 'doc_type.other';
 
 -- The same content is one document for each deal, and one for everything else. With one for all,
 -- somebody outside the wall of a deal who adds the same file would be told it is there.

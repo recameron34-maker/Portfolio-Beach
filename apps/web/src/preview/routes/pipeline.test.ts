@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   closingDetail,
   diligenceTemplateFor,
+  documentDetail,
+  documentPage,
   investmentDetail,
   investmentPage,
   opportunityDetail,
@@ -57,6 +59,7 @@ const hubDocument: SimDocument = {
   sponsorId: null,
   sponsorFundId: null,
   investmentId: null,
+  opportunityId: null,
   periodEnd: null,
   contentHash: 'a'.repeat(64),
   sizeBytes: 100,
@@ -138,6 +141,67 @@ describe('reads', () => {
       (await send(f, USERS.viewer.externalId, 'GET', '/api/v1/opportunities?cursor=bm9wZQ')).status,
     ).toBe(400);
     expect((await send(f, USERS.admin.externalId, 'GET', LIST)).status).toBe(403);
+  });
+
+  it('keeps the papers of a deal behind its wall, and lets no other deal name them (decision 0041, D24)', async () => {
+    const { f, state } = setup();
+    const { walled, sourced, closed } = IDS.opportunity;
+    const paperOf = (n: number, opportunityId: string): SimDocument => {
+      const id = `58000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+      const paper = { ...hubDocument, id, opportunityId };
+      state.documents.set(id, paper);
+      return paper;
+    };
+    const hidden = paperOf(1, walled);
+    const ours = paperOf(2, sourced);
+    const listed = async (who: string, search: string): Promise<string[]> => {
+      const answer = await send(f, who, 'GET', `/api/v1/documents?limit=200&${search}`);
+      return documentPage.parse(answer.json).items.map((d) => d.id);
+    };
+    expect(await listed(USERS.dealWall.externalId, `opportunityId=${walled}`)).toEqual([hidden.id]);
+    expect(await listed(USERS.deal.externalId, `opportunityId=${walled}`)).toEqual([]);
+    expect(await listed(USERS.deal.externalId, 'q=closing')).not.toContain(hidden.id);
+    const read = (who: string, id: string): Promise<Answer> =>
+      send(f, who, 'GET', `/api/v1/documents/${id}`);
+    expect((await read(USERS.deal.externalId, hidden.id)).status).toBe(404);
+    const shown = documentDetail.parse((await read(USERS.dealWall.externalId, hidden.id)).json);
+    expect(shown.opportunityId).toBe(walled);
+    expect(shown.opportunityName).not.toBeNull();
+
+    // A document of another deal is no evidence for this one, even for somebody who can open it.
+    const task = detailOf(
+      await send(f, USERS.dealWall.externalId, 'GET', path(sourced)),
+    ).diligenceTasks.find((t) => t.status === 'open');
+    const complete = (evidenceDocumentId: string): Promise<Answer> =>
+      send(
+        f,
+        USERS.dealWall.externalId,
+        'POST',
+        `${path(sourced)}/diligence-tasks/${task?.id ?? ''}/commands`,
+        { command: 'complete', evidenceDocumentId },
+      );
+    expect(problemOf(await complete(hidden.id)).detail).toBe(
+      'evidenceDocumentId: the document belongs to another deal',
+    );
+    expect((await complete(ours.id)).status).toBe(200);
+
+    // Named from the queue, a paper is the deal's, and it is found from the position it became.
+    const waiting = { ...hubDocument, reviewStatus: 'NeedsReview' as const, docType: null };
+    state.documents.set(waiting.id, waiting);
+    const file = (facts: object): Promise<Answer> =>
+      send(f, USERS.deal.externalId, 'POST', `/api/v1/documents/${waiting.id}/commands`, {
+        command: 'classify',
+        docType: 'doc_type.other',
+        ...facts,
+      });
+    const { positions } = detailOf(await send(f, USERS.deal.externalId, 'GET', path(closed)));
+    const position = positions[0]?.investmentId ?? '';
+    expect(problemDetails.parse((await file({ opportunityId: walled })).json).errors).toEqual([
+      { path: 'opportunityId', message: 'Unknown deal' },
+    ]);
+    expect((await file({ opportunityId: closed, investmentId: position })).status).toBe(400);
+    expect((await file({ opportunityId: closed })).status).toBe(200);
+    expect(await listed(USERS.deal.externalId, `investmentId=${position}`)).toEqual([waiting.id]);
   });
 
   it('answers each reader the fund-fit flag the API answered that reader, and none for a settled deal or one made here', async () => {

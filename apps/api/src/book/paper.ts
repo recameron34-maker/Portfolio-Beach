@@ -1,6 +1,7 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { EXPECTED_DOC_TYPES, bookField } from '@pb/validation';
 import type { PaperFiling } from '../documents/documents.service.js';
+import { UNLINKED } from '../documents/link.js';
 import type { RecordLinks } from '../documents/link.js';
 import type { DraftRow, Entity, Party, Position, Text } from './model.js';
 
@@ -47,8 +48,6 @@ const PERIOD_OF: Readonly<Partial<Record<BookKind, string>>> = {
 /** What everything in a list has in common; null when it differs. */
 const shared = <T>(all: readonly T[]): T | null =>
   new Set(all).size === 1 ? (all[0] ?? null) : null;
-
-const NOWHERE: RecordLinks = { investmentId: null, sponsorFundId: null, sponsorId: null };
 
 /** The records behind walls that rows are about, each with the position it is, if it is one. */
 type BehindWalls = ReadonlyMap<string, Position | null>;
@@ -98,6 +97,7 @@ function linksOf(
   const idOf = (record: Party | null): Text =>
     record !== null && there(record) ? record.id : null;
   const ofPosition = (position: Position): RecordLinks => ({
+    ...UNLINKED,
     investmentId: position.id,
     sponsorFundId: idOf(position.fund),
     sponsorId: idOf(position.sponsor),
@@ -117,15 +117,15 @@ function linksOf(
   if (funds.length > 0) {
     const fund = positions.length === 0 ? shared(funds) : null;
     return fund === null
-      ? NOWHERE
-      : { investmentId: null, sponsorFundId: idOf(fund), sponsorId: idOf(fund.sponsor) };
+      ? UNLINKED
+      : { ...UNLINKED, sponsorFundId: idOf(fund), sponsorId: idOf(fund.sponsor) };
   }
   // A company several of our vehicles hold has one report: it is filed for the first of them.
-  if (shared(positions.map((position) => position.company)) === null) return NOWHERE;
+  if (shared(positions.map((position) => position.company)) === null) return UNLINKED;
   const [first] = positions
     .filter(there)
     .toSorted((a, b) => ((a.number ?? '') < (b.number ?? '') ? -1 : 1));
-  return first === undefined ? NOWHERE : ofPosition(first);
+  return first === undefined ? UNLINKED : ofPosition(first);
 }
 
 /* ---- Where on the paper ---- */

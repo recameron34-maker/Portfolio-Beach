@@ -1,4 +1,5 @@
 import { inArray, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import type { AuditChange, AuditEventRow } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 
@@ -23,39 +24,47 @@ const PLACES = sql`place as not materialized (
     join core.vehicle v on v.id = k.vehicle_id
 )`;
 
-const RECORDS = sql`record as not materialized (
-  select id, concat_ws(' ', number, name) as name, null::date as day from place where number is not null
-  union all select id, name || ' in ' || vehicle, null from place where number is null
-  union all select id, name, null from core.vehicle
-  union all select id, name, null from core.sponsor
-  union all select id, name, null from core.sponsor_fund
-  union all select id, name, null from core.portfolio_company
-  union all select id, name, null from core.client
-  union all select l.id, c.name || ' in ' || v.name, l.commitment_date
-    from core.lp_commitment l join core.client c on c.id = l.client_id join core.vehicle v on v.id = l.vehicle_id
-  union all select h.id, c.name || ' in ' || f.name, null
+/** What a record is called, and its day where records share a name, by the entity its events name. */
+const NAMES: Readonly<Record<string, SQL>> = {
+  'core.investment': sql`select id, concat_ws(' ', number, name) as name, null::date as day from place where number is not null`,
+  'core.commitment': sql`select id, name || ' in ' || vehicle, null from place where number is null`,
+  'core.vehicle': sql`select id, name, null from core.vehicle`,
+  'core.sponsor': sql`select id, name, null from core.sponsor`,
+  'core.sponsor_fund': sql`select id, name, null from core.sponsor_fund`,
+  'core.portfolio_company': sql`select id, name, null from core.portfolio_company`,
+  'core.client': sql`select id, name, null from core.client`,
+  'core.lp_commitment': sql`select l.id, c.name || ' in ' || v.name, l.commitment_date
+    from core.lp_commitment l join core.client c on c.id = l.client_id join core.vehicle v on v.id = l.vehicle_id`,
+  'core.fund_holding': sql`select h.id, c.name || ' in ' || f.name, null
     from core.fund_holding h
     join core.portfolio_company c on c.id = h.portfolio_company_id
-    join core.sponsor_fund f on f.id = h.sponsor_fund_id
-  union all select x.id, p.name || ' in ' || p.vehicle, x.flow_date
-    from mon.cash_flow x join place p on p.id = coalesce(x.commitment_id, x.investment_id)
-  union all select x.id, p.name || ' in ' || p.vehicle, x.as_of
-    from mon.position_statement x join place p on p.id = coalesce(x.commitment_id, x.investment_id)
-  union all select x.id, p.name || ' in ' || p.vehicle, x.due_date
-    from mon.capital_notice x join place p on p.id = coalesce(x.commitment_id, x.investment_id)
-  union all select x.id, p.name || ' in ' || p.vehicle, x.period_end
-    from mon.valuation x join place p on p.id = x.investment_id
-  union all select x.id, p.name || ' in ' || p.vehicle, x.period_end
-    from mon.quarterly_performance x join place p on p.id = x.investment_id
-  union all select x.id, p.name || ' in ' || p.vehicle, x.case_date
-    from mon.underwriting_case x join place p on p.id = x.investment_id
-  union all select id, name, null from deal.opportunity
-  union all select id, full_name, null from rel.contact
-  union all select id, file_name, null from doc.document
-  union all select id, file_name, null from stg.intake_file
-  union all select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id
-  union all select id, 'Weekly report', as_of from rpt.weekly_issue
-)`;
+    join core.sponsor_fund f on f.id = h.sponsor_fund_id`,
+  'mon.cash_flow': sql`select x.id, p.name || ' in ' || p.vehicle, x.flow_date
+    from mon.cash_flow x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
+  'mon.position_statement': sql`select x.id, p.name || ' in ' || p.vehicle, x.as_of
+    from mon.position_statement x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
+  'mon.capital_notice': sql`select x.id, p.name || ' in ' || p.vehicle, x.due_date
+    from mon.capital_notice x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
+  'mon.valuation': sql`select x.id, p.name || ' in ' || p.vehicle, x.period_end
+    from mon.valuation x join place p on p.id = x.investment_id`,
+  'mon.quarterly_performance': sql`select x.id, p.name || ' in ' || p.vehicle, x.period_end
+    from mon.quarterly_performance x join place p on p.id = x.investment_id`,
+  'mon.underwriting_case': sql`select x.id, p.name || ' in ' || p.vehicle, x.case_date
+    from mon.underwriting_case x join place p on p.id = x.investment_id`,
+  'deal.opportunity': sql`select id, name, null from deal.opportunity`,
+  'rel.contact': sql`select id, full_name, null from rel.contact`,
+  'rel.interaction': sql`select x.id, initcap(x.type) || ' with ' || s.name, (x.occurred_at at time zone 'UTC')::date
+    from rel.interaction x join core.sponsor s on s.id = x.sponsor_id`,
+  'doc.document': sql`select id, file_name, null from doc.document`,
+  'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
+  'rpt.package': sql`select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id`,
+  weekly_issue: sql`select id, 'Weekly report', as_of from rpt.weekly_issue`,
+};
+
+const RECORDS = sql`record as not materialized (${sql.join(Object.values(NAMES), sql` union all `)})`;
+
+/** Whether an event about this entity can be said to be of a record by its name. */
+export const isNamed = (entity: string): boolean => Object.hasOwn(NAMES, entity);
 
 export async function recordsOf(
   tx: Tx,

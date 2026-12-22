@@ -2536,6 +2536,12 @@ export const documentSummary = z.object({
   investmentId: uuid.nullable(),
   investmentNumber: z.string().nullable(),
   companyName: z.string().nullable(),
+  /**
+   * The deal the paper belongs to (decision 0041, D24). It then names no position and no fund, and
+   * whoever may not open the deal is not shown it.
+   */
+  opportunityId: uuid.nullable().default(null),
+  opportunityName: z.string().nullable().default(null),
   periodEnd: isoDate.nullable(),
   confidentiality: documentConfidentiality,
   /** SHA-256 of the bytes, hex: the duplicate key. */
@@ -2587,7 +2593,8 @@ export type DocumentPage = z.infer<typeof documentPage>;
 
 /**
  * Newest first (indexedAt, id). `q` is a full-text query over title, file name and text excerpt:
- * every word of it, each found by how it begins.
+ * every word of it, each found by how it begins. The documents of a position (`investmentId`) are
+ * its own, its fund's where it stands for our account there, and those of the deal it came from.
  */
 export const documentListQuery = pageQuery.extend({
   q: filterText.optional(),
@@ -2595,6 +2602,7 @@ export const documentListQuery = pageQuery.extend({
   reviewStatus: documentReviewStatus.optional(),
   investmentId: uuid.optional(),
   sponsorFundId: uuid.optional(),
+  opportunityId: uuid.optional(),
   periodEnd: isoDate.optional(),
 });
 
@@ -2618,12 +2626,23 @@ const documentClassifyCommand = z
     docType: docTypeCode,
     investmentId: uuid.optional(),
     sponsorFundId: uuid.optional(),
+    /** The deal it belongs to, instead of a position or a fund. */
+    opportunityId: uuid.optional(),
     periodEnd: isoDate.optional(),
     reason: plainText(500).optional(),
   })
   .strict();
-/** What a person says a document is: the type, and the links the type needs. */
-export const documentFacts = documentClassifyCommand.omit({ command: true });
+/**
+ * What a person says a document is: the type, and the links the type needs. One added to a deal may
+ * leave its type to its own words, and waits for a person when they do not say.
+ */
+export const documentFacts = documentClassifyCommand
+  .omit({ command: true })
+  .partial({ docType: true })
+  .refine((facts) => facts.docType !== undefined || facts.opportunityId !== undefined, {
+    path: ['docType'],
+    message: 'Say what kind of document it is.',
+  });
 export type DocumentFacts = z.infer<typeof documentFacts>;
 export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;

@@ -16,10 +16,11 @@ import { EXACT_AT_FORMAT } from '../common/cursor.js';
 
 /*
  * How the hub reads a document for a caller: one select with the names its links carry (the
- * fund, the investment number and company, the person who classified it), each joined under the
- * caller's own row-level security, so a document attached to a position past their walls is not
- * there at all (migration 0011, SEC-5.3), and the latest extraction run per document read the
- * same way. The list, the review queue, the detail and the commands share these.
+ * fund, the investment number and company, the deal, the person who classified it), each joined
+ * under the caller's own row-level security, so a document attached to a position or a deal past
+ * their walls is not there at all (migrations 0011 and 0064, SEC-5.3), and the latest extraction
+ * run per document read the same way. The list, the review queue, the detail and the commands
+ * share these.
  */
 
 export const NOT_FOUND = 'Document not found';
@@ -49,6 +50,8 @@ export const documentColumns = {
   investmentId: d.investmentId,
   investmentNumber: schema.investment.investmentNumber,
   companyName: schema.portfolioCompany.name,
+  opportunityId: d.opportunityId,
+  opportunityName: schema.opportunity.name,
   periodEnd: d.periodEnd,
   confidentiality: d.confidentiality,
   contentHash: d.contentHash,
@@ -79,6 +82,8 @@ export interface LoadedDocument {
   investmentId: string | null;
   investmentNumber: string | null;
   companyName: string | null;
+  opportunityId: string | null;
+  opportunityName: string | null;
   periodEnd: string | null;
   confidentiality: string;
   contentHash: string;
@@ -108,6 +113,7 @@ export function loadDocuments(
       schema.portfolioCompany,
       eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
     )
+    .leftJoin(schema.opportunity, eq(schema.opportunity.id, d.opportunityId))
     .leftJoin(classifier, eq(classifier.id, d.classifiedBy))
     .where(options.where)
     .orderBy(desc(d.indexedAt), desc(d.id))
@@ -152,6 +158,8 @@ export function toSummary(r: LoadedDocument, latestRun: LatestRun): DocumentSumm
     investmentId: r.investmentId,
     investmentNumber: r.investmentNumber,
     companyName: r.companyName,
+    opportunityId: r.opportunityId,
+    opportunityName: r.opportunityName,
     periodEnd: r.periodEnd !== null && isCalendarDate(r.periodEnd) ? r.periodEnd : null,
     confidentiality: documentConfidentialityOf(r.confidentiality),
     contentHash: r.contentHash,

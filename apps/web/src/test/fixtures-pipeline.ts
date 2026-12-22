@@ -271,6 +271,7 @@ export function icDecisionFixture(overrides: Partial<IcDecision> = {}): IcDecisi
     decision: 'approved',
     amount: '20000000.00',
     conditions: ['Key person clause confirmed', 'Side letter MFN election'],
+    memoDocumentId: null,
     recordedBy: HEAD,
     ...overrides,
   };

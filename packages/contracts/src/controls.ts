@@ -503,6 +503,8 @@ export const icDecision = z.object({
   decision: icDecisionOutcome,
   amount: s.decimalString.nullable(),
   conditions: z.array(z.string()),
+  /** The paper the committee decided on. */
+  memoDocumentId: s.uuid.nullable().default(null),
   recordedBy: person,
 });
 export type IcDecision = z.infer<typeof icDecision>;
@@ -852,6 +854,8 @@ export const icDecisionBody = z
     decision: icDecisionOutcome,
     amount: positiveDecimal.optional(),
     conditions: z.array(s.plainText(500).min(1)).max(50),
+    /** The paper the committee decided on: one of the deal's, or one that is no deal's. */
+    memoDocumentId: s.uuid.optional(),
   })
   .strict();
 export type IcDecisionBody = z.infer<typeof icDecisionBody>;

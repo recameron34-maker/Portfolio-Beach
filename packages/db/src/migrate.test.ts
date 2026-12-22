@@ -165,6 +165,8 @@ describe('migrations', () => {
       'doc_type.closing_set',
       'doc_type.valuation_support',
       'doc_type.agm_materials',
+      // Migration 0064 (decision 0041, D24).
+      'doc_type.investment_memo',
       'doc_type.other',
     ]);
     expect(terms.find((t) => t.code === 'doc_type.k1')?.label).toBe('K-1');
