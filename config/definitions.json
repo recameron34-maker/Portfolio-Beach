@@ -167,7 +167,7 @@
     "workbookMaxPartBytes": 16777216
   },
   "book": {
-    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about: a ledger that comes back with a date put right would otherwise count the money twice.",
+    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice.",
     "currency": "USD",
     "sameFlowDays": 7,
     "maxRowsPerFile": 10000
