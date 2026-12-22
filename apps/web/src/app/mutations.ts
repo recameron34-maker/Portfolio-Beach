@@ -51,6 +51,7 @@ import { MACHINES } from '@pb/workflows';
 import { base64Of, bytesOf } from '../lib/file-bytes.js';
 import { commandLabel, humanizeState } from '../lib/states.js';
 import { withoutReferences } from '../lib/references.js';
+import { whyFailed } from '../lib/unavailable.js';
 
 /**
  * Workflow writes (docs/18). The API serves them (packages/contracts/src/routes-controls.ts); the
@@ -319,8 +320,7 @@ export function describeActionError(
   error: unknown,
   label?: (path: string) => string | null,
 ): string {
-  if (!(error instanceof ApiError))
-    return error instanceof Error ? error.message : 'The action failed.';
+  if (!(error instanceof ApiError)) return whyFailed(error) ?? 'The action failed.';
   const { problem } = error;
   if (error.code === IDEMPOTENCY_KEY_IN_PROGRESS.code) return STILL_RUNNING;
   if (error.code === IDEMPOTENCY_KEY_REUSE.code) return KEY_REUSED;

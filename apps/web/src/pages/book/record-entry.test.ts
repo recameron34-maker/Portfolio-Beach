@@ -403,7 +403,9 @@ describe('a refusal', () => {
     expect(refusalOf(refused(403, 'This needs one of: operations'), shown).rest).toEqual([
       'Your role cannot do this. This needs one of: operations',
     ]);
-    expect(refusalOf(new Error('Failed to fetch'), shown).rest).toEqual(['Failed to fetch']);
+    expect(refusalOf(new TypeError('Failed to fetch'), shown).rest).toEqual([
+      'The portal did not answer. Check your connection, then try again.',
+    ]);
     const odd = refused(400, 'Invalid body', [
       { path: 'names.0.recordId', message: 'Invalid UUID' },
     ]);

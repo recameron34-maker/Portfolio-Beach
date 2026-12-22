@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setCredential } from '../../app/session.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
@@ -7,7 +15,8 @@ import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { navigate } from '../../test/router-mock.js';
 import { AddFilesPage } from './AddFiles.js';
-import { forgetHeldFiles, holdFiles } from './held-files.js';
+import { forgetHeldFiles, holdFiles, say, useHeldFiles } from './held-files.js';
+import type { HeldFile } from './held-files.js';
 import { STAND_IN_FILES } from './test-api.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -21,6 +30,12 @@ const line = async (name: string): Promise<HTMLElement> => {
     .closest('li');
   if (item === null) throw new Error(`${name} has a line`);
   return item;
+};
+/** The one file these tests hold. */
+const heldFile = (): HeldFile => {
+  const [file] = renderHook(() => useHeldFiles()).result.current;
+  if (file === undefined) throw new Error('a file is held');
+  return file;
 };
 const input = (): HTMLInputElement => {
   const found = document.querySelector<HTMLInputElement>('input[type="file"]');
@@ -157,10 +172,51 @@ describe('Add files', () => {
     await screen.findByRole('button', { name: 'Choose files' });
     act(() => holdFiles([fileNamed(STAND_IN_FILES.flows)]));
     const flows = await line(STAND_IN_FILES.flows);
-    await waitFor(() => expect(flows).toHaveTextContent('Cannot be read'));
+    await waitFor(() => expect(flows).toHaveTextContent('Not read yet'));
     expect(flows).toHaveTextContent('Something went wrong while the file was read. Try again.');
     await userEvent.click(within(flows).getByRole('button', { name: /^Read again/ }));
     await waitFor(() => expect(flows).toHaveTextContent('1 thing to settle'));
+  });
+
+  it('leads with the first file that has something to add or to settle', async () => {
+    mockBookApi();
+    renderWithQuery(<AddFilesPage />);
+    await screen.findByRole('button', { name: 'Choose files' });
+    const names = [STAND_IN_FILES.takenIn, STAND_IN_FILES.values, STAND_IN_FILES.flows];
+    act(() => holdFiles(names.map((name) => fileNamed(name))));
+    const buttons = await Promise.all(
+      names.map(async (name) =>
+        within(await line(name)).findByRole('button', { name: /^(?:See the rows|Check and add)/ }),
+      ),
+    );
+    const [onRecord, first, second] = buttons.map((button) => button.className);
+    // All of the first file is on record: its button looks as one the page does not lead with.
+    expect(onRecord).toBe(second);
+    expect(first).not.toBe(second);
+  });
+
+  it('leads back to a file that cannot be read with what was said of it, where that is taken back', async () => {
+    const api = mockBookApi();
+    renderWithQuery(<AddFilesPage />);
+    await screen.findByRole('button', { name: 'Choose files' });
+    act(() => holdFiles([fileNamed(STAND_IN_FILES.flows)]));
+    const flows = await line(STAND_IN_FILES.flows);
+    await within(flows).findByRole('button', { name: /^Check and add/ });
+    api.once(/\/book\/readings$/, () => ({
+      status: 422,
+      body: {
+        type: 'about:blank',
+        title: 'Not accepted',
+        status: 422,
+        detail: 'A choice names a sheet the file does not have.',
+        request_id: 'r',
+      },
+    }));
+    const { key } = heldFile();
+    act(() => say(key, () => ({ sheets: [{ sheet: 'gone', use: false }] })));
+    await waitFor(() => expect(flows).toHaveTextContent('Cannot be read'), { timeout: 3000 });
+    await userEvent.click(within(flows).getByRole('button', { name: /^See what was read/ }));
+    expect(navigate).toHaveBeenCalledWith({ to: '/data/add/$key', params: { key } });
   });
 
   it('says that a file was taken in before, with a link to it, and lists those taken in, newest first', async () => {
@@ -178,7 +234,7 @@ describe('Add files', () => {
     const item = await line(STAND_IN_FILES.takenIn);
     await waitFor(() => expect(item).toHaveTextContent('Already taken in'));
     expect(item).toHaveTextContent('all of them are on record already');
-    expect(within(item).getByRole('link', { name: 'See what was added' })).toHaveAttribute(
+    expect(within(item).getByRole('link', { name: 'See what became of it' })).toHaveAttribute(
       'href',
       link.getAttribute('href'),
     );

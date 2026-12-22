@@ -5,21 +5,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import type { BookReading, BookRow } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
-import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
 import {
   Card,
   EmptyLine,
   Notice,
   PageHeader,
-  PageSkeleton,
   RowsSkeleton,
   SectionHeader,
 } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
-import { bookFileQuery, useBookWrite } from './api.js';
+import { bookFileQuery, useBookWrite, whyNotDone } from './api.js';
 import { arriveWith } from './arrival.js';
 import {
   addable,
@@ -39,10 +37,22 @@ import {
   whyNoRows,
 } from './book.js';
 import { sayRowLeftOut, saySheetUsed } from './choices.js';
+import { UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
-import { bodyOf, markTaken, say, startAgain, useHeldFile, useReading } from './held-files.js';
-import type { HeldFile } from './held-files.js';
+import {
+  bodyOf,
+  failTaking,
+  markTaken,
+  say,
+  startAgain,
+  startTaking,
+  TAKING_WORDS,
+  useHeldFile,
+  useReading,
+} from './held-files.js';
+import type { HeldFile, ReadingNow } from './held-files.js';
 import { HowReadSection } from './HowRead.js';
+import { useIsHere } from './is-here.js';
 import { KeepPlace } from './KeepPlace.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
@@ -51,7 +61,7 @@ import { RecordResult } from './RecordButton.js';
 import { EFFECT_VIEWS, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
-import { takeIn, whatIsLeft } from './take-in.js';
+import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
 import './book.css';
 
 const CRUMBS = [{ label: 'Add files', to: '/data/add' }];
@@ -100,71 +110,103 @@ function OpensSection({ opens }: { opens: BookReading['opens'] }): ReactNode {
 
 /** Why nothing can be added now, in words that say what to do, or null when something can. */
 function whyBlocked(
-  reading: BookReading,
+  file: HeldFile,
+  { reading, settled, problem, before }: Current,
   roles: readonly string[],
-  settled: boolean,
-  isAsked: boolean,
 ): string | null {
   if (!canUse(roles, 'take')) return blockedTitle({ allowed: false, roles: BOOK_ROLES.take });
-  const { rows, forApprover, toSettle } = addable(reading.rows, roles);
+  if (file.taking !== null) return TAKING_WORDS[file.taking];
+  if (problem !== null) return 'Nothing can be added until it is read again.';
   if (!settled) return 'Reading the file again with your answers.';
+  if (before === null) return 'Looking up what was added from this file before.';
+  const { rows, forApprover, toSettle } = addable(reading.rows, roles);
   if (rows.length > 0) return null;
   if (forApprover.length > 0)
     return 'It only changes values that are locked. Send it for review: an approver adds it.';
-  if (isAsked || toSettle.length > 0) return 'Settle what is below first.';
+  if (thingsToSettle(reading, file.choices) > 0 || toSettle.length > 0)
+    return 'Settle what is below first.';
   return reading.rows.length === 0
     ? 'There is nothing in it to add.'
     : 'Everything in it is on record already.';
 }
 
+/** What is known of a file that has been read at least once. */
+interface Current extends Pick<ReadingNow, 'settled' | 'problem'> {
+  reading: BookReading;
+  before: Before;
+}
+
+/**
+ * How many of its new rows are in the book already, as the file was read when it was taken in
+ * before: null until that has been looked up, and unknown when it cannot be.
+ */
+type Before = number | null | 'unknown';
+
+function useBefore(reading: BookReading | null, roles: readonly string[]): Before {
+  const isAsked =
+    reading !== null && reading.fileId !== null && reading.counts.new > 0 && canUse(roles, 'open');
+  const file = useQuery({ ...bookFileQuery(reading?.fileId ?? ''), enabled: isAsked });
+  if (!isAsked) return 0;
+  if (file.data !== undefined) return addedBefore(reading.rows, file.data.rows);
+  return file.isError ? 'unknown' : null;
+}
+
 function AddBar({
   file,
-  reading,
-  settled,
+  now,
   roles,
 }: {
   file: HeldFile;
-  reading: BookReading;
-  settled: boolean;
+  now: Current;
   roles: readonly string[];
 }): ReactNode {
+  const { reading, before } = now;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const log = useActionLog();
   const [asking, setAsking] = useState(false);
   const take = useBookWrite(takeIn);
+  const isHere = useIsHere();
   const { rows, forApprover } = addable(reading.rows, roles);
   const left = whatIsLeft(reading, roles);
-  const isAsked = thingsToSettle(reading, file.choices) > 0;
-  const blocked = whyBlocked(reading, roles, settled, isAsked);
+  const blocked = whyBlocked(file, now, roles);
   const mayTake = canUse(roles, 'take');
   // Someone who may take a file in and not add its rows sends it to those who may.
   const mayAdd = mayTake && canUse(roles, 'decide');
   const ready = rows.length + forApprover.length;
+  const current = now.settled && now.problem === null && file.taking === null && before !== null;
   const issue = (review: boolean, reason?: string): void => {
     const body = bodyOf(file, file.choices);
     if (body === null) return;
     setAsking(false);
-    take.mutate(
-      { body, shown: reading.rows, roles, review, ...(reason === undefined ? {} : { reason }) },
-      {
-        onSuccess: (taken) => {
-          const { fileId } = taken.arrival;
-          // The file's own page opens with what is known of it already.
-          queryClient.setQueryData(bookFileQuery(fileId).queryKey, taken.file);
-          arriveWith(taken.arrival);
-          markTaken(file.key, { fileId, words: taken.words }, taken.leftToSettle);
-          void navigate({ to: '/data/files/$id', params: { id: fileId } });
-        },
-        onError: (error) => log.record('bad', `Nothing was added. ${describeActionError(error)}`),
+    startTaking(file.key, review ? 'review' : 'add');
+    const request = { body, shown: reading.rows, roles, review };
+    // What came of it is kept with the file, wherever the person is by then.
+    take.mutateAsync(reason === undefined ? request : { ...request, reason }).then(
+      (taken) => {
+        const { fileId } = taken.arrival;
+        const stayed = isHere.current;
+        // The file's own page opens with what is known of it already.
+        queryClient.setQueryData(bookFileQuery(fileId).queryKey, taken.file);
+        arriveWith(taken.arrival);
+        markTaken(file.key, taken.file);
+        if (stayed) void navigate({ to: '/data/files/$id', params: { id: fileId } });
       },
+      (error: unknown) =>
+        failTaking(
+          file.key,
+          whyNotDone(error, review ? 'It was not sent for review.' : 'Nothing was added.'),
+        ),
     );
   };
-  const nothingToDo = settled && mayTake && ready === 0 && left === null && !isAsked;
-  const addWords = left === null ? 'Add to the book' : `Add ${rowsText(rows.length)}`;
+  const isAsked = thingsToSettle(reading, file.choices) > 0;
+  const nothingToDo = current && mayTake && ready === 0 && left === null && !isAsked;
+  const again = before === rows.length ? ' again' : '';
+  const addWords =
+    left === null && again === '' ? 'Add to the book' : `Add ${rowsText(rows.length)}${again}`;
+  const open = whatStaysOpen(reading, file.choices);
   const note = (
     <span id="book-bar-note" className="pb-meta pb-book-bar-note" aria-live="polite">
-      {blocked ?? left}
+      {blocked ?? [left, open].filter((words) => words !== null).join(' ')}
     </span>
   );
   // On a phone only the buttons stay in sight: the note would take a fifth of the window with them.
@@ -177,24 +219,28 @@ function AddBar({
             {mayAdd || !mayTake ? (
               <Button
                 appearance="primary"
-                aria-describedby="book-bar-note"
-                disabledFocusable={blocked !== null || take.isPending}
+                aria-describedby={`book-bar-note ${TAKEN_BEFORE_ID}`}
+                disabledFocusable={blocked !== null}
                 onClick={() => {
                   if (rows.some(changesLocked)) setAsking(true);
                   else issue(false);
                 }}
               >
-                {take.isPending ? 'Adding' : rows.length === 0 ? 'Add to the book' : addWords}
+                {file.taking === 'add'
+                  ? 'Adding'
+                  : rows.length === 0
+                    ? 'Add to the book'
+                    : addWords}
               </Button>
             ) : null}
             {mayTake ? (
               <Button
                 appearance={mayAdd ? 'secondary' : 'primary'}
-                disabledFocusable={!settled || ready === 0 || take.isPending}
+                disabledFocusable={!current || ready === 0}
                 title="Its rows wait for someone else to check and add them."
                 onClick={() => issue(true)}
               >
-                Send for review
+                {file.taking === 'review' ? 'Sending' : 'Send for review'}
               </Button>
             ) : null}
           </span>
@@ -202,7 +248,10 @@ function AddBar({
         {narrow ? null : note}
       </div>
       {narrow ? note : null}
-      <ActionStatus latest={log.latest} testId="reading-status" />
+      <ActionStatus
+        latest={file.notTaken === null ? null : { id: 0, tone: 'bad', text: file.notTaken }}
+        testId="reading-status"
+      />
       {asking ? (
         <ReasonDialog
           title={addWords}
@@ -216,6 +265,44 @@ function AddBar({
         />
       ) : null}
     </>
+  );
+}
+
+const TAKEN_BEFORE_ID = 'taken-before';
+
+/** That a file was taken in before, and that adding a row again would put it in the book twice. */
+function TakenBefore({
+  file,
+  reading,
+  before,
+  roles,
+}: {
+  file: HeldFile;
+  reading: BookReading;
+  before: Before;
+  roles: readonly string[];
+}): ReactNode {
+  const fileId = file.taken?.fileId ?? reading.fileId;
+  if (fileId === null) return null;
+  const isTwice = typeof before === 'number' && before > 0;
+  return (
+    <div id={TAKEN_BEFORE_ID}>
+      <Notice tone={isTwice || before === 'unknown' ? 'watch' : 'info'} testId="taken-before">
+        {file.taken === null
+          ? 'This file was taken in before.'
+          : `You took this file in: ${file.taken.words}. What you settle here is added to the book.`}{' '}
+        {isTwice
+          ? `${rowsText(before)} ${before === 1 ? 'is' : 'are'} in the book already, as the file was read then: added again, ${before === 1 ? 'it' : 'they'} would be there twice. `
+          : before === 'unknown'
+            ? 'What was added then could not be looked up: see that its rows are not in the book already. '
+            : null}
+        {canUse(roles, 'open') ? (
+          <Link to="/data/files/$id" params={{ id: fileId }}>
+            See what became of it
+          </Link>
+        ) : null}
+      </Notice>
+    </div>
   );
 }
 
@@ -273,6 +360,7 @@ function LeaveOutButton({
 
 function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[] }): ReactNode {
   const { reading, settled, problem, again } = useReading(file);
+  const before = useBefore(reading, roles);
   const [view, setView] = useState('all');
   const showRows = useShowRows();
   /** What came of a record that was added here, for a paper that lacked it. */
@@ -288,15 +376,16 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
       meta={reading === null || isAsked ? undefined : readingSentence(reading)}
     />
   );
+  const isSaid = Object.keys(file.choices).length > 0;
   const failed =
     problem === null ? null : (
-      <Notice tone="bad" testId="not-read">
+      <Notice tone={problem.help === 'again' ? 'watch' : 'bad'} testId="not-read">
         {problem.words}{' '}
-        {problem.canRetry ? (
+        {problem.help === 'again' ? (
           <button type="button" className="pb-btn-quiet pb-notice-action" onClick={again}>
             Read again
           </button>
-        ) : reading === null ? null : (
+        ) : problem.help === 'over' && isSaid ? (
           <button
             type="button"
             className="pb-btn-quiet pb-notice-action"
@@ -304,7 +393,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
           >
             Start over without my answers
           </button>
-        )}
+        ) : null}
       </Notice>
     );
   if (reading === null)
@@ -334,26 +423,10 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
     <>
       {header}
       {failed}
-      <AddBar file={file} reading={reading} settled={settled && problem === null} roles={roles} />
+      <AddBar file={file} now={{ reading, settled, problem, before }} roles={roles} />
       <RecordResult log={added} />
       <KeepPlace>
-        {file.taken !== null ? (
-          <Notice testId="taken-before">
-            You took this file in: {file.taken.words}. What you settle here is added to it.{' '}
-            <Link to="/data/files/$id" params={{ id: file.taken.fileId }}>
-              See what was added
-            </Link>
-          </Notice>
-        ) : reading.fileId !== null ? (
-          <Notice testId="taken-before">
-            This file was taken in before.{' '}
-            {canUse(roles, 'open') ? (
-              <Link to="/data/files/$id" params={{ id: reading.fileId }}>
-                See what was added
-              </Link>
-            ) : null}
-          </Notice>
-        ) : null}
+        <TakenBefore file={file} reading={reading} before={before} roles={roles} />
         {notes}
         <TotalsNotice apart={totalsApart(reading.sheets)} />
         <SettleSection
@@ -403,18 +476,30 @@ function Reading(): ReactNode {
   const { key } = useParams({ from: '/app/data/add/$key' });
   const me = useQuery(meQuery);
   const file = useHeldFile(key);
-  if (me.isPending) return <PageSkeleton rows={6} />;
-  const roles = me.data?.roles ?? [];
+  if (me.data === undefined) return <UntilKnown me={me} rows={6} />;
+  const { roles } = me.data;
+  if (file?.status === 'taken' && file.taken !== null)
+    return (
+      <>
+        <PageHeader crumbs={CRUMBS} title={<span className="pb-book-title">{file.name}</span>} />
+        <EmptyLine
+          title="This file was taken in"
+          detail={`${file.taken.words}.`}
+          testId="file-gone"
+        />
+        <p>
+          <Link to="/data/files/$id" params={{ id: file.taken.fileId }}>
+            See what became of it
+          </Link>
+        </p>
+      </>
+    );
   if (file?.status !== 'held')
     return (
       <>
         <PageHeader crumbs={CRUMBS} title="What was read" />
         <EmptyLine
-          title={
-            file?.status === 'taken'
-              ? 'This file is in the book'
-              : 'This file is no longer on the page'
-          }
+          title="This file is no longer on the page"
           detail="Files wait on Add files until the tab is closed. Add it again to read it."
           testId="file-gone"
         />

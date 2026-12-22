@@ -49,24 +49,25 @@ function saidOfName(reading: BookReading, { party, name }: NameItem): string | u
 
 /**
  * The questions a file has asked that still stand, and those answered. One that another answer made
- * needless is gone. `settled` is whether the reading holds every answer: until it does, an answer
- * counts, and once it does, a question asked again was not answered by it.
+ * needless is gone. `readWith` is what had been said when the file was read so: an answer given
+ * since counts until it is read, one taken back since is asked for again at once, and a question
+ * that is asked although its answer was read was not settled by it.
  */
 export function questionsNow(
   asked: readonly SettleItem[],
   choices: BookChoices,
   reading: BookReading,
-  settled: boolean,
+  readWith: BookChoices,
 ): QuestionNow[] {
   const open = new Set(askedBy(reading).map((item) => item.key));
   const read = new Set(reading.sheets.filter((sheet) => sheet.use).map((sheet) => sheet.name));
   return asked.flatMap((item): QuestionNow[] => {
     const said = isSaid(item, choices);
     if (item.is === 'need' && !read.has(item.sheet)) return [];
-    if (!open.has(item.key) && !said) return [];
+    if (!open.has(item.key) && !said && !isSaid(item, readWith)) return [];
     // A sheet left out is settled, whatever the reader still makes of it.
     const leftOut = item.is === 'kind' && isSheetLeftOut(choices, item.sheet);
-    const again = said && settled && open.has(item.key);
+    const again = said && readWith === choices && open.has(item.key);
     const notTaken = again && item.is === 'name' ? saidOfName(reading, item) : undefined;
     return [
       {

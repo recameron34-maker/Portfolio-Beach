@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BookKind, BookValues, Principal } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
+import type { BookApi } from '../../test/book-api.js';
 import { investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
 import { commitmentListFixture, noticePageFixture } from '../../test/fixtures-capital.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
@@ -132,9 +133,10 @@ const open = (
   page: Pick<ListPage, 'Page' | 'path'>,
   body: unknown,
   roles: Principal['roles'] = ['operations'],
-): void => {
-  mockBookApi({ roles, others: { [page.path]: body } });
+): BookApi => {
+  const api = mockBookApi({ roles, others: { [page.path]: body } });
   renderWithQuery(<page.Page />);
+  return api;
 };
 /** Until who is signed in is known: before that no page offers anything. */
 const settled = async (): Promise<void> => {
@@ -179,6 +181,39 @@ describe('one more record from the page that lists them', () => {
       ]);
       await waitFor(() => expect(asked()).toBeGreaterThan(before));
       await waitFor(() => expect(screen.getByRole('button', { name: page.add })).toHaveFocus());
+    },
+  );
+
+  it.each(LISTS.map((page) => [page.name, page] as const))(
+    '%s keeps the form and what was typed in it when nothing answers any more',
+    async (_name, page) => {
+      const api = open(page, page.listed);
+      await userEvent.click(await screen.findByRole('button', { name: page.add }));
+      const dialog = await screen.findByRole('dialog');
+      const typed = Object.entries(page.given).filter(
+        ([label]) => input(dialog, label).tagName === 'INPUT',
+      );
+      for (const [label, value] of Object.entries(page.given)) {
+        const control = input(dialog, label);
+        if (control.getAttribute('role') === 'combobox' && control.tagName === 'BUTTON') {
+          await userEvent.click(control);
+          await userEvent.click(await screen.findByRole('option', { name: value }));
+        } else fireEvent.change(control, { target: { value } });
+      }
+      api.connect(false);
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Add / }));
+      await waitFor(() =>
+        expect(screen.getByTestId('panel-refusal')).toHaveTextContent(
+          'The portal did not answer. Check your connection, then try again.',
+        ),
+      );
+      // Whatever the page asks for again meanwhile fails as well, a second time after a second.
+      await act(() => new Promise((done) => setTimeout(done, 1300)));
+      for (const [label, value] of typed)
+        expect(input(screen.getByRole('dialog'), label)).toHaveValue(value);
+      api.connect(true);
+      await userEvent.click(screen.getByRole('button', { name: /^Add .*/, hidden: false }));
+      await waitFor(() => expect(screen.getByTestId('record-status')).toHaveTextContent(page.said));
     },
   );
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { bookReading } from '@pb/contracts';
-import type { BookFinding, BookReading, BookUploadBody } from '@pb/contracts';
+import type { BookFile, BookFinding, BookReading, BookUploadBody } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -460,6 +460,111 @@ describe('What was read', () => {
     );
   });
 
+  it('says what holds the button when the answers could not be sent, and reads again', async () => {
+    await open(STAND_IN_FILES.holdings);
+    api.connect(false);
+    await userEvent.click(within(card('to-settle')).getByRole('button', { name: 'A new one' }));
+    const notice = await screen.findByTestId('not-read', {}, { timeout: 3000 });
+    expect(notice).toHaveTextContent(
+      'The portal did not answer. Check your connection, then try again.',
+    );
+    expect(bar()).toHaveTextContent('Nothing can be added until it is read again.');
+    expect(within(bar()).getByRole('button', { name: 'Send for review' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    api.connect(true);
+    await userEvent.click(within(notice).getByRole('button', { name: 'Read again' }));
+    await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
+    expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+  });
+
+  /** Takes a file in and adds its rows, as a colleague would before it is opened here. */
+  const addFirst = (fileName: string, command: 'approve' | 'reject' = 'approve'): void => {
+    const body = { fileName, contentBase64: 'AAAA' };
+    const file = api.answer('POST', '/api/v1/book/files', body)?.body as BookFile;
+    const reason = command === 'reject' ? { reason: 'Sent by mistake' } : {};
+    api.answer('POST', `/api/v1/book/files/${file.id}/commands`, { command, ...reason });
+  };
+
+  it('warns before the rows of a file are added a second time, because it is read another way', async () => {
+    addFirst(STAND_IN_FILES.flows);
+    await open(STAND_IN_FILES.flows);
+    const before = screen.getByTestId('taken-before');
+    expect(before).toHaveTextContent('This file was taken in before. See what became of it');
+    // As it was read then, all of it is on record: there is nothing to add twice.
+    expect(within(bar()).queryByRole('button', { name: /again/ })).toBeNull();
+    const how = card('how-read');
+    await userEvent.click(within(how).getByText(/^Read as cash flows/));
+    await userEvent.click(within(how).getByRole('combobox', { name: 'Amounts are' }));
+    const looked = api.hold(/\/book\/files\/[^/]+$/);
+    await userEvent.click(await screen.findByRole('option', { name: 'In thousands' }));
+    // Until it is known what was added then, nothing is added on top of it.
+    await waitFor(
+      () => expect(bar()).toHaveTextContent('Looking up what was added from this file before.'),
+      { timeout: 3000 },
+    );
+    expect(within(bar()).getByRole('button', { name: 'Send for review' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await act(looked);
+    const add = await within(bar()).findByRole('button', { name: 'Add 198 rows again' });
+    expect(add).toBeEnabled();
+    expect(before).toHaveTextContent(
+      '198 rows are in the book already, as the file was read then: added again, they would be there twice.',
+    );
+    expect(add).toHaveAccessibleDescription(/they would be there twice/);
+  });
+
+  it('says so when it cannot be looked up what was added from a file before', async () => {
+    addFirst(STAND_IN_FILES.flows);
+    readAs(STAND_IN_FILES.flows, (reading) => ({
+      ...reading,
+      counts: { ...reading.counts, new: 1, unchanged: reading.counts.unchanged - 1 },
+      rows: reading.rows.map((row, at) => (at === 0 ? { ...row, effect: 'new' } : row)),
+    }));
+    api.fail(/\/book\/files\/[^/]+$/, 'The service is down');
+    await open(STAND_IN_FILES.flows);
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('taken-before')).toHaveTextContent(
+          'What was added then could not be looked up: see that its rows are not in the book already.',
+        ),
+      { timeout: 3000 },
+    );
+    expect(within(bar()).getByRole('button', { name: /^Add/ })).toBeEnabled();
+  });
+
+  it('says how many questions are still open when nothing waits for them', async () => {
+    readAs(STAND_IN_FILES.flows, (reading) => ({
+      ...reading,
+      rows: reading.rows
+        .filter((row) => row.effect !== 'problem')
+        .map((row, at) =>
+          at > 0
+            ? row
+            : {
+                ...row,
+                findings: [
+                  {
+                    code: 'near_in_file',
+                    severity: 'warning' as const,
+                    message: '"Trial Reef" is close to "Trial Reef Co" in row 9.',
+                    field: 'company',
+                    cell: null,
+                  },
+                ],
+              },
+        ),
+    }));
+    await open(STAND_IN_FILES.flows);
+    expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+    expect(bar()).toHaveTextContent(
+      '1 question below is still open. What is added now is added without its answer.',
+    );
+  });
+
   it('does not call a file without a row on record', async () => {
     await open(STAND_IN_FILES.charts);
     expect(bar()).toHaveTextContent('There is nothing in it to add.');
@@ -755,6 +860,48 @@ describe('What was read of a PDF', () => {
         ]),
       { timeout: 3000 },
     );
+  });
+
+  it('takes an answer back once what stands in its field cannot be read any more', async () => {
+    await open(STAND_IN_FILES.letter);
+    const asked = card('to-settle');
+    await userEvent.click(within(asked).getByRole('combobox', { name: 'This paper is' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Capital account statement' }));
+    await waitFor(() => expect(asked).toHaveTextContent('Closing balance'), { timeout: 3000 });
+    const balance = within(asked).getByRole('textbox', { name: 'Closing balance' });
+    const question = balance.closest('li');
+    await userEvent.type(balance, '12500000');
+    fireEvent.blur(balance);
+    expect(balance).toHaveValue('12,500,000');
+    await settled();
+    await waitFor(() => expect(question).toHaveTextContent('Settled'));
+    await userEvent.clear(balance);
+    expect(balance).toHaveFocus();
+    await userEvent.type(balance, '12,500,00');
+    fireEvent.blur(balance);
+    expect(question).toHaveTextContent('Type the whole amount in digits, such as 12,500,000.');
+    expect(question).not.toHaveTextContent('Settled');
+    // Read again without it, the file still asks.
+    await settled();
+    expect(question).not.toHaveTextContent('Settled');
+    expect(balance).toHaveValue('12,500,00');
+  });
+
+  it('shows one answer in both places a fact can be given', async () => {
+    await open(STAND_IN_FILES.tracker);
+    const asked = within(card('to-settle'));
+    const [day] = asked.getAllByLabelText('As of');
+    if (day === undefined) throw new Error('a sheet asks for its day');
+    fireEvent.change(day, { target: { value: '2026-09-30' } });
+    fireEvent.blur(day);
+    await settled();
+    const how = within(card('how-read'));
+    await userEvent.click(how.getByText(/^Read as fund commitments/));
+    const taken = await how.findByLabelText('As of');
+    expect(taken).toHaveValue('2026-09-30');
+    fireEvent.change(taken, { target: { value: '2026-06-30' } });
+    fireEvent.blur(taken);
+    expect(day).toHaveValue('2026-06-30');
   });
 
   it('leaves one paper of several out as a whole, and says so', async () => {

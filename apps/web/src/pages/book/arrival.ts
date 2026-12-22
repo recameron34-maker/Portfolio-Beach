@@ -21,9 +21,10 @@ export function useArrival(fileId: string): Arrival | null {
   const [arrival] = useState(() => (waiting?.fileId === fileId ? waiting : null));
   useEffect(
     () => () => {
-      waiting = null;
+      // Said once. What waits by now for another file, or for this one again, is not said yet.
+      if (waiting === arrival) waiting = null;
     },
-    [],
+    [arrival],
   );
   return arrival;
 }

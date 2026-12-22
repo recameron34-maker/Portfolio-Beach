@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { unavailable } from '../lib/unavailable.js';
+import { unavailable, whyFailed } from '../lib/unavailable.js';
 import type { UnavailableReason } from '../lib/unavailable.js';
 import { Card, EmptyState, ErrorState } from './ui.js';
 
@@ -34,7 +34,7 @@ export function UnavailableState({
     const empty = <EmptyState title={why.title} detail={why.detail} testId={testId} />;
     return card ? <Card>{empty}</Card> : empty;
   }
-  const detail = error instanceof Error ? error.message : undefined;
+  const detail = whyFailed(error);
   if (inline) {
     return (
       <p className="pb-notice pb-notice-bad" data-testid={testId}>

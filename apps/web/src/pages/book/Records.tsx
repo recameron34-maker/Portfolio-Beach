@@ -6,13 +6,15 @@ import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
-import { EmptyLine, PageHeader, PageSkeleton, TableWrap } from '../../components/ui.js';
+import { EmptyLine, PageHeader, TableWrap } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { whyFailed } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { everyRecordQuery } from './api.js';
 import { canUse, count } from './book.js';
+import { UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
 import { downloadEverything } from './downloads.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
@@ -35,7 +37,7 @@ function CountCell({ records }: { records: UseQueryResult<BookRecord[]> }): Reac
     return (
       <td className="num is-missing">
         Not counted
-        <span className="pb-cell-sub">{records.error.message}</span>
+        <span className="pb-cell-sub">{whyFailed(records.error)}</span>
       </td>
     );
   return <td className="num">{records.isPending ? null : count(records.data.length)}</td>;
@@ -124,8 +126,8 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
 function Records(): ReactNode {
   const me = useQuery(meQuery);
   const log = useActionLog();
-  if (me.isPending) return <PageSkeleton rows={8} />;
-  if (canUse(me.data?.roles ?? [], 'records')) return <Kinds log={log} />;
+  if (me.data === undefined) return <UntilKnown me={me} rows={8} />;
+  if (canUse(me.data.roles, 'records')) return <Kinds log={log} />;
   return (
     <>
       <PageHeader title="Records" />

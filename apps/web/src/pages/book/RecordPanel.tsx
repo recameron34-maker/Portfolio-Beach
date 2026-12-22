@@ -9,6 +9,7 @@ import { formatDate } from '../../lib/format.js';
 import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
 import { oneRecordQuery, useEnterRecord } from './api.js';
 import { lowerFirst, nameKey } from './book.js';
+import { useIsHere } from './is-here.js';
 import { usePanelClose } from './panel-close.js';
 import {
   enteredWords,
@@ -135,13 +136,7 @@ export function RecordPanel({
   const [refused, setRefused] = useState<{ refusal: Refusal; typed: Typed } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const cameFrom = useRef<Element | null>(null);
-  const isOpen = useRef(false);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
+  const isOpen = useIsHere();
 
   const spec = BOOK_KIND_SPECS[kind];
   const what = lowerFirst(spec.label);
