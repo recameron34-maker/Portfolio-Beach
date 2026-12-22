@@ -2,7 +2,7 @@
   "name": "@pb/dependency-check",
   "version": "0.1.0",
   "private": true,
-  "description": "The licence deny list for installed dependencies, and the exceptions of the Python audit (decision 0016). Runs on a private repository; reads what pnpm and pip-audit report.",
+  "description": "The licence deny list for installed dependencies, and the exceptions of the Python audit (decision 0016). Runs on a private repository; reads what pnpm and pip-audit report. Its tests also cover how the repository is linted in parts (scripts/lint-parts.mjs).",
   "type": "module",
   "scripts": {
     "test": "vitest run",
