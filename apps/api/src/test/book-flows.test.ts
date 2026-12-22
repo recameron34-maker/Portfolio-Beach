@@ -920,7 +920,7 @@ describe('a ledger that comes back corrected', () => {
     ]);
     expect(rows.map(codesOf)).toEqual([[], [], [], [LEFT], []]);
     expect(saysOf(rows[3], LEFT)).toBe(
-      `The record has 2 flows of ${reef} that this sheet does not give: fee, 20,000, Jul 31, 2023; contribution, 750,000, Nov 29, 2024. They still count. If the ledger was corrected, correct them in their form, or set their amount to zero to take them out.`,
+      `The record has 2 flows of ${reef} that this sheet does not give: fee, 20,000, Jul 31, 2023; contribution, 750,000, Nov 29, 2024. They still count, which is right if this sheet only adds what was missing. If the ledger was corrected, correct them in their form, or set their amount to zero to take them out.`,
     );
     // A ledger of one quarter, or of calls alone, says nothing of the others.
     const later = await ops.read([

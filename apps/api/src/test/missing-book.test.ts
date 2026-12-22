@@ -696,6 +696,13 @@ describe('the records that close them', () => {
             return { kind: record.kind, values: given(values) };
           }),
     );
+    // The payments that were there already are not on the sheet: they are to stay as they are.
+    const besides = (await ops.read(rows)).rows
+      .flatMap(({ findings }) => findings)
+      .filter(({ code }) => code === 'left_out_of_sheet');
+    expect(besides).toHaveLength(4);
+    for (const { message } of besides)
+      expect(message).toContain('still counts, which is right if this sheet only adds');
     await takeAndApprove(ops, rows);
     const now = await missing();
     expect(itemsOf(now).map(({ need, item }) => [need, item.name])).toEqual(
