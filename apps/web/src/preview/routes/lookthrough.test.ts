@@ -90,12 +90,17 @@ describe('simulated look-through reconcile (docs/04 M2) over the bundled extract
   it('sets a position sold by the date against what a mark says is still owed, and against 0 without one', () => {
     const sold = book.investments.find((i) => i.exitDate !== null && i.exitDate < '2025-03-31')!;
     const exitDate = sold.exitDate ?? '';
-    const navWith = (marks: { periodEnd: string; fairValue: string }[]) =>
+    const locked = (periodEnd: string, fairValue: string) => ({
+      periodEnd,
+      fairValue,
+      state: 'Locked' as const,
+    });
+    const navWith = (...marks: ReturnType<typeof locked>[]) =>
       recordAt({ ...book, lockedMarks: { [sold.id]: marks } }, sold.id, book.asOf)?.exposureAtNav;
-    const before = { periodEnd: sold.entryDate, fairValue: '14000000.00' };
+    const before = locked(sold.entryDate, '14000000.00');
     expect(sold.entryDate < exitDate).toBe(true);
-    expect(navWith([before])).toBe('0');
-    expect(navWith([before, { periodEnd: '2025-03-31', fairValue: '1400000.00' }])).toBe('1400000');
+    expect(navWith(before)).toBe('0');
+    expect(navWith(before, locked('2025-03-31', '1400000.00'))).toBe('1400000');
   });
 
   it('reconciles the defects extract for the as-of date: links, maps and compares every row, opening an exception per difference, unmapped label and unresolved link', async () => {

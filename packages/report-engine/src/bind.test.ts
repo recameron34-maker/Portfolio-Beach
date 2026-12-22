@@ -94,6 +94,19 @@ describe('bindTemplate', () => {
     expect(rows[2]?.[5]).toEqual(money('0'));
   });
 
+  it('writes the placeholder for what was paid in and received when nothing says it (docs/08 section 7)', () => {
+    const [first, ...rest] = FIXED_CONTENT.lines;
+    const unknown = { ...first!, contributions: null, distributions: null, gainLoss: null };
+    const row = sheet('Positions', { ...FIXED_CONTENT, lines: [unknown, ...rest] }).rows[1];
+    expect(row?.slice(4, 9)).toEqual([
+      money('12450950.25'),
+      text(MISSING, 'text'),
+      text(MISSING, 'text'),
+      text(MISSING, 'text'),
+      money('14011450.00'),
+    ]);
+  });
+
   it('numbers the notes of the lines in line order, and prints each line its marks', () => {
     expect(fileNotes(FIXED_CONTENT, MISSING)).toEqual([
       {

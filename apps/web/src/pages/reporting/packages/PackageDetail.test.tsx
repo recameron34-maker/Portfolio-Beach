@@ -27,6 +27,7 @@ import {
   NET_NOTICE,
   NEXT_STEP_WORDS,
   NO_END_MARK,
+  NO_PAYMENTS,
   NO_START_MARK,
   REVIEW_COPIES_NOTE,
   REVIEW_COPY_WORDS,
@@ -736,6 +737,31 @@ describe('the cards of a reporting package', () => {
       '-',
       '-',
     ]);
+  });
+
+  it('shows the placeholder for what was paid in and received when the package does not know it, never $0.0M', async () => {
+    const [held, ...rest] = packageContentFixture().lines;
+    const content = packageContentFixture({
+      lines: [{ ...held!, contributions: null, distributions: null, gainLoss: null }, ...rest],
+    });
+    open(generatedDetailFixture({ label: 'preliminary' }, content));
+    await screen.findByTestId('package-positions');
+    // Both ends are on record, so only the payments between them are said to be missing, once.
+    const unknown = `-a ${NO_PAYMENTS}`;
+    expect(cellsOf('Positions')[0]).toEqual([
+      'INV-0001',
+      '$11.9M',
+      unknown,
+      unknown,
+      unknown,
+      '$12.5M',
+      'Quarter end',
+    ]);
+    expect(
+      within(screen.getByTestId('package-positions-notes'))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([`a. ${NO_PAYMENTS}`]);
   });
 
   it('names a position by its company when the reader can list it, and by its number alone when not', async () => {
