@@ -762,10 +762,13 @@ const NOBODY = new Set(
 /** All that stands over a column but the unit of its figures. */
 export const wordsOver = ({ text }: Heading): string => unitIn(text).rest.trim();
 
+/** "Sample Beach Co-Invest I, L.P." over "Amount": the one is a name, the other is what each column has. */
+const BESIDE_NAME = /^(?:amounts?|actuals?) | (?:amounts?|actuals?|balances?|figures?)$/gi;
+
 /** The name over a column that says nothing else: "Sample Beach Co-Invest I". */
 export function nameIn(heading: Heading): string | null {
   if (kindsOf(heading).some((kind) => kind !== 'note')) return null;
-  const text = wordsOver(heading);
+  const text = wordsOver(heading).replace(BESIDE_NAME, '');
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.every((word) => NOBODY.has(word))) return null;
   return isPart(text) ? null : text;

@@ -7,6 +7,7 @@ import { withoutComments } from './comments.js';
 import { datesIn, withoutDates } from './dates.js';
 import {
   FLUSH,
+  NO_HEADING,
   covers,
   feesOf,
   basisOver,
@@ -337,6 +338,12 @@ function headingsBefore(
   return (page === over.page || isOnNext) && areMoved(columns, over.columns) ? over.headings : null;
 }
 
+/** A heading of the table before with what stands over the column anew. */
+const withOwn = (heading: Heading, own = NO_HEADING): Heading =>
+  own.text === ''
+    ? heading
+    : { ...overlaid(own, heading), text: `${heading.text} ${own.text}`.trim() };
+
 /** A table of one row whose names may as well be those under it. */
 function withRivals(table: Table, rivals: ReadonlyMap<number, readonly string[]>): Table {
   const [row, second] = table.rows;
@@ -655,8 +662,10 @@ function tableOf(
   const placed = (index: number): Piece[] =>
     at(stream, index).pieces.filter((piece) => standsOver(piece, region));
   const own = headingsOver(over.map(placed), columns, label);
-  const isBareOfAll = own.every(({ text }) => text === '');
-  const above = (isBareOfAll ? headingsBefore(before, stream, stretch) : null) ?? own;
+  // "EUR | EUR" and no words at all do not say which column is which.
+  const areAlike = own.every(({ text, name }) => name === null && text === own[0]?.text);
+  const others = areAlike ? headingsBefore(before, stream, stretch) : null;
+  const above = others?.map((heading, index) => withOwn(heading, own[index])) ?? own;
   const { headings, taken } = above.every((heading) => heading.name === null)
     ? namesBelow(stream, stretch, above, label)
     : { headings: above, taken: 0 };

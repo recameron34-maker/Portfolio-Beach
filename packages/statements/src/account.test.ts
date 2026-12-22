@@ -1513,6 +1513,42 @@ describe('a statement that leaves something open', () => {
     expect(figures.filter((figure) => figure.includes(WORDS))).toHaveLength(4);
   });
 
+  it.each([
+    ['Local Currency', 'USD'],
+    ['USD', 'Local Currency'],
+    ['Tax Basis', 'Amount'],
+  ])('takes a column under words it knows before one beside it: "%s | %s"', async (...over) => {
+    const known = over.findIndex((words) => ['USD', 'Amount'].includes(words));
+    const row = (name: string, ours: string, others: string): string[] =>
+      known === 0 ? [name, ours, others] : [name, others, ours];
+    const { figures, notes } = await told([
+      page((p) => {
+        p.text('Example Granite Fund II, L.P.');
+        p.text('Capital Account Statement');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('For the quarter ended June 30, 2026 (in U.S. dollars)');
+        p.stops([left(72), right(400), right(520)]);
+        p.row('', ...over);
+        p.row(...row('Beginning balance', '18,420,000', '16,000,000'));
+        p.row(...row('Contributions', '2,000,000', '1,740,000'));
+        p.row(...row('Net gain', '520,000', '450,000'));
+        p.row(...row('Ending balance', '20,940,000', '18,190,000'));
+        p.row(...row('Total commitment', '50,000,000', '43,500,000'));
+      }),
+    ]);
+    const answered = figures.flatMap(
+      (figure) => /^(\w+) (\??= \d+ USD)/.exec(figure)?.slice(1) ?? [],
+    );
+    expect(answered).toEqual([
+      ...['total_commitment', '= 50000000 USD'],
+      ...['beginning_capital_balance', '= 18420000 USD'],
+      ...['contributions_in_period', '= 2000000 USD'],
+      ...['net_gain_loss', '= 520000 USD'],
+      ...['ending_capital_balance', '= 20940000 USD'],
+    ]);
+    expect(notes).toEqual([]);
+  });
+
   it('is not sure of an account under a line that calls it an estimate', async () => {
     const { figures } = await told([
       slipOf(

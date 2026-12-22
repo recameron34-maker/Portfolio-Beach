@@ -578,6 +578,10 @@ describe('readHeading', () => {
     const named = (text: string): string | null => nameIn(readHeading(text, label));
     expect(named('Sample Beach Co-Invest I, L.P. (USD)')).toBe('Sample Beach Co-Invest I, L.P.');
     expect(named('Sample Beach Co-Invest I in EUR')).toBe('Sample Beach Co-Invest I');
+    expect(named('Sample Beach Co-Invest I, L.P. Amount (EUR)')).toBe(
+      'Sample Beach Co-Invest I, L.P.',
+    );
+    expect(named('Amount Sample Beach Co-Invest I')).toBe('Sample Beach Co-Invest I');
     expect(named('Class A (USD)')).toBeNull();
     expect(named('Amounts in USD')).toBeNull();
     expect(named('(in thousands)')).toBeNull();
