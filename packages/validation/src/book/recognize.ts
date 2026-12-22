@@ -1,6 +1,8 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
-import { isMoney, placeOf } from './columns.js';
+import { settleLines } from './account-lines.js';
+import type { CountedAs } from './account-lines.js';
+import { OF_A_PERIOD, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
 import type { Contents } from './contents.js';
@@ -60,6 +62,8 @@ export interface ColumnUse {
   undated?: true;
   /** Of a column of IDs: the name each stands for, or null when the file does not say. */
   stands?: (id: string) => string | null;
+  /** Its amounts are less than nothing, or taken off the others, whichever sign they are written with. */
+  counts?: CountedAs;
   /** What it would be read as if another column did not give that already. */
   second?: { field: string; strength: Strength };
   /** The first row, as the spreadsheet counts, on which that other column has another amount. */
@@ -192,16 +196,6 @@ const FLOWS: ReadonlySet<string> = new Set([
   'fee',
   'expense',
 ]);
-/**
- * Of a figure whose parts have a column each, the ones that have several of them, by what is in
- * them: "Total fees" and "Realized and unrealized gain". Both are the words in their shared form.
- */
-const COVERS: readonly (readonly [RegExp, RegExp])[] = [
-  [/\brealized unrealized\b/, /\b(?:realized|unrealized|appreciation|change|valuation)\b/],
-  [/\bfee total\b/, /\bfee\b/],
-  [/\bexpense total\b/, /\b(?:expense|cost)\b/],
-];
-
 const WEIGHT: Readonly<Record<HeadingMatch['strength'], number>> = {
   strong: 1,
   weak: 0.6,
@@ -262,11 +256,6 @@ const afterPayday = (key: string): number =>
 /** "of which recallable", "(included in distributions)", "Fees included". */
 const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b|^[^(]*\bincluded\b/i;
 
-const namedAt = (column: TableColumn): string => `${placeOf(column)} (${quoted(column)})`;
-/** Why a column is not read whose field another one gives. */
-export const givenAlready = (kind: BookKind, by: TableColumn, field: string): string =>
-  `${namedAt(by)} gives the ${inSentence(bookField(kind, field)?.label ?? field)} already`;
-
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
 
@@ -301,17 +290,17 @@ class Trial {
       const holders = taken.get(field) ?? [];
       const [first] = holders;
       const also = first === undefined ? null : this.furtherOf(kind, { use, match }, holders);
-      if (first === undefined || also === 'row' || also === 'add') {
+      if (first === undefined || also !== null) {
         taken.set(field, [...holders, { use, match }]);
         Object.assign(use, also === null ? read : { ...read, also });
         return;
       }
       use.field = null;
       use.second ??= { field, strength };
-      use.reason ??=
-        also === null
-          ? givenAlready(kind, first.use.column, field)
-          : `it is part of ${namedAt(also.column)}, which has it already`;
+      const { column } = first.use;
+      use.reason ??= this.isSaidAgain(column, use.column)
+        ? `it gives the same as ${placeOf(column)}`
+        : givenAlready(kind, column, field);
     };
     // What a person said comes before anything a heading says.
     for (const use of uses)
@@ -321,19 +310,34 @@ class Trial {
       const use = uses[at];
       if (use?.field === null && use.strength !== 'given') hold(use, match, match.strength);
     }
-    const notes = this.settleFields(kind, uses);
+    const notes = this.settleFields(kind, uses, taken);
     return { ...this.weigh(kind, uses), notes };
   }
 
+  /** Whether a column has the heading of another one and the same in every cell. */
+  private isSaidAgain(first: TableColumn, again: TableColumn): boolean {
+    const { grid, header, end } = this.table;
+    if (first.heading.key !== again.heading.key || this.contentsOf(again).filled === 0)
+      return false;
+    for (let row = header + 1; row < end; row += 1) {
+      const [one, other] = [first, again].map(({ index }) => {
+        const cell = grid.rows[row]?.[index];
+        return amountIn(cell) ?? cell?.text.trim() ?? '';
+      });
+      if (one !== other) return false;
+    }
+    return true;
+  }
+
   /**
-   * What a further column of a field is: a row of its own, more of the same to be added, part of
-   * a column that is read, or null when it only says the same again.
+   * What a further column of a field is: a row of its own, more of the same to be added, or null
+   * when it only says the same again.
    */
   private furtherOf(
     kind: BookKind,
     { use, match }: Holder,
     holders: readonly Holder[],
-  ): 'row' | 'add' | ColumnUse | null {
+  ): 'row' | 'add' | null {
     const { field } = match;
     const keyOf = (one: ColumnUse): string => one.column.heading.key;
     const all = [use, ...holders.map((holder) => holder.use)];
@@ -346,15 +350,9 @@ class Trial {
       return [{ match }, ...holders].every(({ match: { strength } }) => strength === 'strong')
         ? 'add'
         : null;
-    if (field !== 'feesInPeriod' && field !== 'gainInPeriod') return null;
-    if (match.strength === 'near') return null;
-    // "Income" beside the gains is a part like them.
-    const isPart = (one: HeadingMatch): boolean => one.part === true || one.strength === 'weak';
-    const covers = (holder: Holder): boolean =>
-      !isPart(holder.match) ||
-      COVERS.some(([whole, part]) => whole.test(keyOf(holder.use)) && part.test(keyOf(use)));
-    const over = isPart(match) ? holders.find(covers) : undefined;
-    return over?.use ?? (isPart(match) ? 'add' : null);
+    // Which of the fees and the gains have others in them is settled once all are known.
+    const isLine = field === 'feesInPeriod' || field === 'gainInPeriod';
+    return isLine && match.strength !== 'near' ? 'add' : null;
   }
 
   /** Every field every column could be, the likeliest first. */
@@ -419,9 +417,8 @@ class Trial {
           continue;
         }
         const unfit = fitting ? 0 : oneFits ? 2.5 : 1;
-        // The column that gives all of a figure goes before its parts, and one with several before each.
-        const covers = COVERS.some(([whole]) => whole.test(heading.key));
-        const ofPart = match.part === true ? (covers ? 0.2 : 0.4) : 0;
+        // The column that gives all of a figure goes before its parts.
+        const ofPart = match.part === true ? 0.4 : 0;
         claims.push({
           at,
           match,
@@ -578,8 +575,24 @@ class Trial {
   }
 
   /** What only the columns together tell, and what to say of it. */
-  private settleFields(kind: BookKind, uses: ColumnUse[]): BookFinding[] {
-    const notes = kind === 'statement' ? this.settlePeriods(uses) : [];
+  private settleFields(
+    kind: BookKind,
+    uses: ColumnUse[],
+    taken: ReadonlyMap<string, readonly Holder[]>,
+  ): BookFinding[] {
+    const notes: BookFinding[] = [];
+    if (kind === 'statement') {
+      notes.push(...this.settlePeriods(uses));
+      for (const field of ['feesInPeriod', 'gainInPeriod'] as const) {
+        const lines = (taken.get(field) ?? []).map(({ use, match }) => ({
+          use,
+          isWhole: match.part !== true && match.strength === 'strong',
+        }));
+        // In the order of the sheet: a total stands next to its parts.
+        lines.sort((a, b) => uses.indexOf(a.use) - uses.indexOf(b.use));
+        notes.push(...settleLines(this.table, kind, field, lines));
+      }
+    }
     if (kind === 'cash_flow') {
       this.leaveParts(uses);
       this.goByTypes(uses);
@@ -711,7 +724,7 @@ class Trial {
       const { field, strength, column } = use;
       if (field === null || !FLOWS.has(field) || strength === 'given') continue;
       if (!standTogether(this.table, [amount.column.index], [column.index])) continue;
-      const where = `${placeOf(amount.column)} (${quoted(amount.column)})`;
+      const where = namedAt(amount.column);
       Object.assign(use, {
         field: null,
         unknown: true,
@@ -777,7 +790,7 @@ class Trial {
         (other) => other.field !== null && other.column.heading.core === core && core !== '',
       );
       if (later !== undefined && (later.column.heading.period ?? '') > period)
-        use.reason = `it is of an earlier date than column ${later.column.letter}`;
+        use.reason = `it is of an earlier date than ${placeOf(later.column)}`;
     }
   }
 
@@ -839,8 +852,6 @@ class Trial {
     return names.some(isFundLike) ? -0.4 : -2;
   }
 }
-
-const quoted = (column: TableColumn | undefined): string => `"${column?.heading.text ?? ''}"`;
 
 /** "a holding", "an entity", in the middle of a sentence. */
 const withArticle = (kind: BookKind): string => `a ${BOOK_KIND_SPECS[kind].label.toLowerCase()}`;
@@ -955,13 +966,7 @@ interface Around {
 /** The kind of the two it is, 'ask' when only a person can say, or null to let the headings decide. */
 type Rule = (first: Try, second: Try, around: Around) => BookKind | 'ask' | null;
 
-const SAYS_OF_A_PERIOD = [
-  'opening',
-  'contributionsInPeriod',
-  'distributionsInPeriod',
-  'gainInPeriod',
-  'feesInPeriod',
-];
+const SAYS_OF_A_PERIOD = ['opening', ...OF_A_PERIOD];
 /** An account's movements over a period. A lone "Prior quarter NAV" is no more than a column to compare with. */
 const isAccount = (statement: Try): boolean =>
   SAYS_OF_A_PERIOD.filter((field) => has(statement, field)).length >= 2;

@@ -38,9 +38,10 @@ export {
   onlyDay,
   piecesOf,
   readHeading,
+  timeAmong,
   wordsBeside,
 } from './heading-text.js';
-export type { DateAmong, DayNamed, Heading } from './heading-text.js';
+export type { DateAmong, DayNamed, Heading, TimeAmong } from './heading-text.js';
 
 /* ---- Whose IDs ---- */
 
@@ -313,6 +314,9 @@ export function knownHeading(heading: Heading): Certainty {
   return known;
 }
 function howKnown(heading: Heading): Certainty {
+  // "At entry" over figures says when they are of. That a field has the name too makes no row of
+  // headings of it: where it is one, others that are known stand beside it.
+  if (heading.core === '' && heading.flags.has('entry')) return null;
   const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
   for (const core of [heading.key, ...coresOf(heading)]) {
@@ -358,6 +362,28 @@ export function describesRow(heading: Heading): boolean {
     named.length > 0 && named.every(({ key, type }) => !OF_A_DAY.has(type) && !REMARKS.has(key))
   );
 }
+
+/** Headings over the names of figures. */
+const OVER_FIGURES: ReadonlySet<string> = new Set(
+  (
+    'metric|measure|line item|item|line|kpi|figure|data point|account|description|financial metric|' +
+    'financials|caption|category|type|field|indicator|key figure|key metric|name|particulars|value type|' +
+    'amount type|ltm|last twelve months'
+  )
+    .split('|')
+    .map(headingKey),
+);
+/** Whether a heading is over the names of figures: "Metric", "Line item", or nothing but their unit. */
+export const isOverFigures = ({ core }: Heading): boolean => core === '' || OVER_FIGURES.has(core);
+
+/** Whether a heading is over the names of those the rows are of: "Company", "Fund", "Client". */
+export const isOverParties = (heading: Heading): boolean =>
+  BOOK_KIND_ORDER.some((kind) =>
+    fieldsOfHeading(kind, heading).some(
+      ({ field, strength }) =>
+        strength === 'strong' && bookField(kind, field ?? '')?.party !== undefined,
+    ),
+  );
 
 /** A heading two rows deep, or three: the words of a group over the heading of its column. */
 export function headingUnder(group: string, under: Heading): Heading {

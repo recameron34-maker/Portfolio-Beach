@@ -20,6 +20,10 @@ const AFTER_COSTS = 'The paper gives it after fees and costs.';
 const FEES_IN_PARTS = 'The paper gives fees and expenses on lines of their own and no total.';
 const TWO_ACCOUNTS =
   'The statement lists 2 accounts, Sample Beach Co-Invest I, L.P. and Sample Beach Co-Invest II, L.P., and does not say which is ours.';
+const PLURAL =
+  'The title is the one of a whole vehicle\u2019s account, and nothing on the paper says which investor it is for.';
+const UNTITLED =
+  'No title says that this is the account of one investor, and the paper names none.';
 const WHOLE_ONLY =
   'The balances are those of the whole vehicle, and the paper gives neither our share nor our own account.';
 const NO_SUM = 'The lines between the two balances do not add up.';
@@ -347,6 +351,100 @@ describe('a capital account statement', () => {
       ],
       notes: [],
     });
+  });
+
+  it('reads the commitment under the account by the columns of the account, ours behind the whole fund\u2019s', async () => {
+    const paper = page(
+      (p) => {
+        p.text('Example Meridian Partners V, L.P.');
+        p.text('Partner\u2019s Capital Account Statement');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('For the quarter ended September 30, 2026 (in US dollars)');
+        p.rowAt(
+          [left(72), center(330), center(610)],
+          ['', 'Total Fund', 'Investor\u2019s Allocation'],
+        );
+        p.row('', 'QTD', 'YTD', 'Since Inception', 'QTD', 'YTD', 'Since Inception');
+        const accounts = [
+          ['Beginning NAV', '412,600,000', '390,100,000', '-', '20,630,000', '19,505,000', '-'],
+          [
+            'Contributions',
+            '18,000,000',
+            '42,000,000',
+            '356,000,000',
+            '900,000',
+            '2,100,000',
+            '17,800,000',
+          ],
+          [
+            'Distributions',
+            '(6,000,000)',
+            '(6,000,000)',
+            '(6,000,000)',
+            '(300,000)',
+            '(300,000)',
+            '(300,000)',
+          ],
+          ['Net gain', '5,400,000', '3,900,000', '80,000,000', '270,000', '195,000', '4,000,000'],
+          [
+            'Ending NAV',
+            ...Array<string>(3).fill('430,000,000'),
+            ...Array<string>(3).fill('21,500,000'),
+          ],
+        ];
+        for (const cells of accounts) p.row(...cells);
+        p.skip(12);
+        p.stops([left(72), ...[300, 390, 480, 570, 650, 730].map(right)]);
+        const commitments = [
+          [
+            'Total Commitment',
+            ...Array<string>(3).fill('500,000,000'),
+            ...Array<string>(3).fill('25,000,000'),
+          ],
+          [
+            '(Less Contributions)',
+            '(18,000,000)',
+            '(42,000,000)',
+            '(356,000,000)',
+            '(900,000)',
+            '(2,100,000)',
+            '(17,800,000)',
+          ],
+          [
+            'Plus Recallable Distributions',
+            '6,000,000',
+            '6,000,000',
+            '6,000,000',
+            '300,000',
+            '300,000',
+            '300,000',
+          ],
+          [
+            'Ending Unfunded Commitment',
+            ...Array<string>(3).fill('150,000,000'),
+            ...Array<string>(3).fill('7,500,000'),
+          ],
+        ];
+        for (const cells of commitments) p.row(...cells);
+      },
+      {
+        width: 792,
+        height: 612,
+        size: 8,
+        stops: [left(72), ...[270, 360, 450, 550, 640, 730].map(right)],
+      },
+    );
+    const { figures, checks } = await told([paper]);
+    expect(figures.filter((figure) => /_(?:to_date|commitment) /.test(figure))).toEqual([
+      'total_commitment = 25000000 USD, p1 "Total Commitment 500,000,000 500,000,000 500,000,000 25,000,000"',
+      'contributions_to_date = 17800000 USD, p1 "Contributions 18,000,000 42,000,000 356,000,000 900,000 2,100,000 17,800,000"',
+      'distributions_to_date = 300000 USD, p1 "Distributions (6,000,000) (6,000,000) (6,000,000) (300,000) (300,000) (300,000)"',
+      'unfunded_commitment = 7500000 USD, p1 "Ending Unfunded Commitment 150,000,000 150,000,000 150,000,000 7,500,000"',
+      'recallable_to_date = 300000 USD, p1 "Plus Recallable Distributions 6,000,000 6,000,000 6,000,000 300,000 300,000 300,000"',
+    ]);
+    expect(checks.at(-1)).toBe(
+      'yes Commitment less contributions: 25,000,000 committed - 17,800,000 paid in + 300,000 that may be called again = 7,500,000, as the unfunded commitment says.',
+    );
   });
 
   it('reads labels set over two lines', async () => {
@@ -1299,8 +1397,6 @@ describe('a statement that leaves something open', () => {
   });
 
   it('is not sure of an account titled in the plural that names no investor', async () => {
-    const PLURAL =
-      'The title is the one of a whole vehicle\u2019s account, and the paper names no investor.';
     const { names, figures, checks } = await told([
       slipOf(
         [
@@ -1362,6 +1458,29 @@ describe('a statement that leaves something open', () => {
     ]);
   });
 
+  it.each([
+    ['is one of a whole vehicle', 'Statement of Changes in Net Assets', PLURAL],
+    ['is one of all members', 'Statement of Changes in Members\u2019 Equity', PLURAL],
+    ['is not known', 'Condensed Interim Accounts', UNTITLED],
+  ])('is sure of no amount where the title %s and nobody is named', async (_how, title, why) => {
+    const { figures } = await told([
+      slipOf(
+        ['Example Growth Partners III, L.P.', title, 'For the quarter ended June 30, 2026'],
+        [
+          ['Total commitments', '$850,000,000'],
+          ['Balance, beginning of period', '$420,000,000'],
+          ['Contributions', '$15,000,000'],
+          ['Management fees', '($4,000,000)'],
+          ['Net income', '$12,000,000'],
+          ['Balance, end of period', '$443,000,000'],
+        ],
+      ),
+    ]);
+    const money = figures.filter((figure) => figure.includes(' USD,'));
+    expect(money.length).toBeGreaterThan(4);
+    for (const figure of money) expect(figure).toMatch(new RegExp(`^\\w+ \\?= .* ${why}$`));
+  });
+
   it('does not take the whole vehicle for our own account', async () => {
     expect(await told(STATEMENTS.wholeVehicle())).toEqual({
       kind: 'capital_account in USD: STATEMENT OF CHANGES IN PARTNERS\u2019 CAPITAL',
@@ -1381,6 +1500,39 @@ describe('a statement that leaves something open', () => {
       notes: [WHOLE_ONLY],
     });
   });
+});
+
+describe('the unit of a statement', () => {
+  const figures = async (unit: string, ...amounts: string[]): Promise<string[]> => {
+    const names = ['Total commitment', 'Contributions since inception', 'Ending capital balance'];
+    const { figures } = await told([
+      slipOf(
+        ['Capital Account Statement', 'As of June 30, 2026', unit],
+        names.map((name, index) => [name, amounts[index] ?? '']),
+      ),
+    ]);
+    return figures.slice(1);
+  };
+
+  it('is the one over its amounts, with the quote a word processor sets there', async () => {
+    expect(await figures('(EUR \u2018000)', '15,000', '11,650', '12,400')).toEqual([
+      'total_commitment = 15000 (15000000), p1 "Total commitment 15,000"',
+      'contributions_to_date = 11650 (11650000), p1 "Contributions since inception 11,650"',
+      'ending_capital_balance = 12400 (12400000), p1 "Ending capital balance 12,400"',
+    ]);
+  });
+
+  it.each(['EUR', 'All amounts in EUR'])(
+    'is not taken for whole euros where "%s" stands over amounts too small for an account',
+    async (line) => {
+      const [commitment] = await figures(line, '15,000', '11,650', '12,400');
+      expect(commitment).toBe(
+        'total_commitment ?= 15000 (15000), p1 "Total commitment 15,000". The paper does not name the unit of its amounts, and in whole units the largest would be only 15,000: they may be in thousands.',
+      );
+      const [small] = await figures(line, '650,000', '420,000', '455,300');
+      expect(small).toBe('total_commitment = 650000 (650000), p1 "Total commitment 650,000"');
+    },
+  );
 });
 
 describe('a statement that gives the whole fund and our part of it in one column', () => {

@@ -61,10 +61,13 @@ export interface PaperReading {
 }
 
 /** No more than is known: the paper may give it under a name that is not on the lists. */
-export const NOT_FOUND = 'It was not found on the paper.';
+export const NOT_STATED = 'It was not found on the paper.';
 
 /** A gap: nothing is answered, and why. */
-export const gap = (why: string = NOT_FOUND, at?: { page: number; quote: string }): ReadFigure => ({
+export const gap = (
+  why: string = NOT_STATED,
+  at?: { page: number; quote: string },
+): ReadFigure => ({
   value: null,
   unit: null,
   page: at?.page ?? null,

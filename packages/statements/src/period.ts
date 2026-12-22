@@ -9,6 +9,7 @@ import { titlesOf } from './kind.js';
 import { readPhrase } from './labels.js';
 import type { Manner, Piece, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
+import type { Words } from './quotes.js';
 import { dateFigure, foundAt, gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
 import { moneyNote } from './scale.js';
@@ -95,7 +96,15 @@ export function periodOf(
     const cited = plain === undefined ? first : ofLabel(paper, plain);
     // "As of June 30, 2026" says no more, and "(Apr-26 - Jun-26)" stands over the columns.
     const stretch = longest ?? stretchTo(first.period.end);
-    return answer(paper, first.period.end, cited, why, stretch, dated);
+    // The first day of a "quarter ended" is worked out, and may be printed over the columns.
+    const printed = over.find(
+      (one) =>
+        stretch?.first === null &&
+        one.first !== null &&
+        one.period.end === first.period.end &&
+        one.period.start === stretch.period.start,
+    );
+    return answer(paper, first.period.end, cited, why, printed ?? stretch, dated);
   }
   const closing = closingDay(paper, lines, tables);
   if (closing !== null) {
@@ -166,21 +175,57 @@ function ofLabel(paper: Paper, one: DatedLabel): Said {
   };
 }
 
-/** The stretches of time over the columns: "(Apr-26 - Jun-26)". */
+/** The stretches of time over the columns: "(Apr-26 - Jun-26)", in one line or in two. */
 function overColumns(paper: Paper, lines: readonly ReadLine[], manner: Manner): Said[] {
-  return lines.flatMap((line) => {
+  return lines.flatMap((line, index) => {
     if (line.figures || line.prose) return [];
     return line.pieces.flatMap((piece): Said[] => {
-      const dates = datesIn(piece.text, manner.order);
-      const period = periodIn(piece.text, manner.order);
-      if (period?.exact !== true || period.start === null) return [];
-      if (readPhrase(withoutDates(piece.text, placesOf(dates, period))) === null) return [];
-      const at = (from: number, end: number): Found =>
-        foundAt(paper.lines, [], line.at, { from: piece.from + from, end: piece.from + end });
-      const { first } = period;
-      return [{ ...at(0, piece.text.length), period, first: first && at(first.from, first.end) }];
+      const upper = { at: line.at, text: piece.text, from: piece.from };
+      const said =
+        stretchOver(paper, upper, null, manner) ??
+        stretchOver(paper, upper, wordsUnder(lines, index, piece), manner);
+      return said === null ? [] : [said];
     });
   });
+}
+
+/** The words of the next line under some words, when they are the only ones there. */
+function wordsUnder(
+  lines: readonly ReadLine[],
+  index: number,
+  { left, right }: Piece,
+): Words | null {
+  const next = lines[index + 1];
+  if (next === undefined || next.figures || next.line.page !== lines[index]?.line.page) return null;
+  const [only, second] = next.pieces.filter((piece) => piece.left < right && piece.right > left);
+  if (only === undefined || second !== undefined) return null;
+  return { at: next.at, text: only.text, from: only.from };
+}
+
+function stretchOver(paper: Paper, upper: Words, lower: Words | null, manner: Manner): Said | null {
+  const text = lower === null ? upper.text : `${upper.text} ${lower.text}`;
+  const dates = datesIn(text, manner.order);
+  const period = periodIn(text, manner.order);
+  if (period?.exact !== true || period.start === null) return null;
+  if (readPhrase(withoutDates(text, placesOf(dates, period))) === null) return null;
+  const { length } = upper.text;
+  // "QTD" over "(Apr-26 - Jun-26)": the lower line says it by itself.
+  if (lower !== null && (period.first === null || period.first.from > length)) return null;
+  // A day whose year stands on the second line is looked up where it begins.
+  const at = ({ from, end }: { from: number; end: number }): Found => {
+    const [words, shift] = lower !== null && from > length ? [lower, length + 1] : [upper, 0];
+    const place = { from: from - shift, end: Math.min(end - shift, words.text.length) };
+    return foundAt(paper.lines, [], words.at, {
+      from: words.from + place.from,
+      end: words.from + place.end,
+    });
+  };
+  const last = lower === null ? undefined : dates[dates.length - 1];
+  return {
+    ...at(last ?? { from: 0, end: text.length }),
+    period,
+    first: period.first && at(period.first),
+  };
 }
 
 /** The stretch over the columns that ends with a time and starts with it, or else the shortest. */
@@ -232,7 +277,7 @@ const LEADS =
   /\b(?:as (?:of|at)|close of business(?: on)?|ended|ending|q\/?e|(?:year|quarter)[ -]to[ -]date|[yq]td|for the (?:period|quarter|month|year)(?: from)?|through)[\s:]*$/i;
 /** The words a title is made of beside its date. */
 const TITLES =
-  /\b(?:statements?|reports?|reporting|summary|review|update|letter|financials?|quarterly|valuation|nav)\b/i;
+  /\b(?:statements?|reports?|reporting|summary|review|update|letter|financials?|quarterly|valuation|nav|overview|snapshot|(?:fact|tear) ?sheet|highlights|schedule|presentation|profile|results|commentary)\b/i;
 /** Words that make a date the date of something else. */
 const ELSEWHERE =
   /\b(?:agreement|dated|inception|formed|formation|commenced|commencement|closing|commitment (?:date|period)|investment (?:date|period)|term|since|prior|previous|due|payable|prepared|issued|printed|generated|page|amended)\b/i;

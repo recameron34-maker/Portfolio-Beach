@@ -132,15 +132,25 @@ const heldSince = (p: DatedPosition, held: PositionOnDate): string | null =>
 
 /**
  * The day a position was bought (docs/08 rule 18.8): as a person or a file gave it, otherwise the
- * day of the first contribution, which the record shows only while every payment is on it.
+ * day of the first payment, which the record shows only while every payment is on it. A fee may
+ * have been paid before the first contribution.
  */
 function entryOf(
   p: DatedPosition,
   held: PositionOnDate,
 ): Pick<PositionMetrics, 'entryDate' | 'entryDateKnown'> {
-  const known = p.entryDateBasis === 'stated' ? p.entryDate : held.totals.firstContributionDate;
+  const paid = held.totals.firstContributionDate;
+  const first =
+    paid === null
+      ? null
+      : p.flows.reduce((day, { flowDate }) => (flowDate < day ? flowDate : day), paid);
+  const known = p.entryDateBasis === 'stated' ? p.entryDate : first;
   return { entryDate: known ?? p.entryDate, entryDateKnown: known !== null };
 }
+
+/** Whether the record, as it is on a date, says when a position was bought. */
+export const isEntryDateKnown = (p: DatedPosition, asOf: string): boolean =>
+  p.entryDateBasis === 'stated' || entryOf(p, onDate(p, asOf)).entryDateKnown;
 
 /**
  * Gross deal-level metrics from what was paid in and received and the latest Locked valuation
@@ -357,7 +367,7 @@ export function lockedNavSeries(
   const last = latestQuarterEndOnOrBefore(asOf);
   const marked = positions.map((p) => ({
     p,
-    entryDateKnown: entryOf(p, onDate(p, asOf)).entryDateKnown,
+    entryDateKnown: isEntryDateKnown(p, asOf),
     flows: typedFlows(p.flows),
     marks: p.valuations
       .filter((v) => v.state === 'Locked' && v.periodEnd <= asOf)

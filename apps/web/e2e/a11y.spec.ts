@@ -149,6 +149,38 @@ test('the phone bar and its navigation drawer @a11y', async ({ page }) => {
   await expect(page.getByRole('table', { name: 'Sponsors' })).toBeVisible();
 });
 
+/** The fields in view whose text is under 16 pixels: an iPhone zooms the page in on each it is given. */
+const fieldsThatZoom = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        'input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select',
+      ),
+    ]
+      .filter((field) => field.getClientRects().length > 0)
+      .map(
+        (field) =>
+          `${field.getAttribute('aria-label') ?? field.id}: ${getComputedStyle(field).fontSize}`,
+      )
+      .filter((field) => Number.parseFloat(field.slice(field.lastIndexOf(' '))) < 16),
+  );
+
+test('a phone does not zoom the page in on a field that is tapped', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs(page, 'ops.one', d);
+  await page.goto('/documents');
+  await page.getByRole('searchbox').or(page.getByLabel('Search')).first().waitFor();
+  expect(await fieldsThatZoom(page), 'the filters of a list').toEqual([]);
+  // A form beside the page: words, a date, a number, a list that is typed into and a long note.
+  await page.goto('/portfolio');
+  await page.getByTestId('portfolio-count').waitFor();
+  await page.getByRole('button', { name: 'Add holding' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByRole('button', { name: 'Add holding' }).waitFor();
+  expect(await form.getByRole('textbox').count()).toBeGreaterThan(3);
+  expect(await fieldsThatZoom(page), 'a form').toEqual([]);
+});
+
 /** The animation each element a locator finds would run, as the browser computes it. */
 async function animationNames(locator: Locator): Promise<string[]> {
   return locator.evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName));

@@ -42,7 +42,7 @@ describe('weekly report page', () => {
     render(withQueries(<WeeklyReportPage />));
     const tiles = await screen.findByTestId('weekly-tiles');
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
-      'Not calculable: what was paid in is known only as a total, without dates',
+      'Not calculable: payments are known only as totals, without their dates',
     );
   });
 
@@ -410,6 +410,52 @@ describe('clients page and client look-through', () => {
     render(withQueries(<ClientLookThrough />));
     await screen.findByRole('table', { name: 'Client Alpha Pension vehicles' });
     expect(screen.queryByText('Own commitments')).not.toBeInTheDocument();
+  });
+
+  it('goes on in the same sentence where the one position of a vehicle leaves a share open', async () => {
+    const list = clientListFixture();
+    const [client] = list.items;
+    const [first] = client?.vehicles ?? [];
+    if (client === undefined || first === undefined) throw new Error('the fixture has a vehicle');
+    const open = { invested: null, distributions: null, grossMoic: null };
+    mockApi({
+      '/api/v1/clients': {
+        body: {
+          ...list,
+          items: [
+            {
+              ...client,
+              totals: { ...client.totals, ...open, nav: '9930000' },
+              vehicles: [
+                {
+                  ...first,
+                  ...open,
+                  positions: 1,
+                  coverage: {
+                    withoutValue: 0,
+                    withoutPayments: 1,
+                    withoutDistributions: 0,
+                    withoutDates: 0,
+                    multiplesOver: null,
+                    irrOver: null,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    render(withQueries(<ClientsPage />));
+    const card = await screen.findByTestId('client-10000000-0000-4000-8000-000000000051');
+    const [, row] = within(card).getAllByRole('row');
+    expect(within(row!).getAllByRole('cell')[4]).toHaveTextContent(
+      '- Not calculable: the one position has payments missing from the record.',
+    );
+    // Under the strip the reason begins its own sentence.
+    expect(within(card).getByRole('group', { name: 'Invested share' })).toHaveAccessibleDescription(
+      'Invested share, distributions share and gross MOIC not calculable. Beach Co-Invest Fund I: The one position has payments missing from the record.',
+    );
   });
 
   it('says who can see client data when the list is empty', async () => {

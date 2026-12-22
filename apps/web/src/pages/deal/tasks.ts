@@ -17,6 +17,7 @@ import type { Machine } from '@pb/workflows';
 import { privateMode } from '../../app/env.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { isSettled, paymentNote } from '../../lib/notices.js';
+import type { PaymentsBeside } from '../../lib/notices.js';
 import { rolesLabel } from '../../lib/states.js';
 import { BOOK_ROLES } from '../book/book.js';
 import { isStepHere } from '../capital/notices.js';
@@ -52,7 +53,7 @@ export interface OpenItem {
   dueDate: string | null;
   /** Days from the as-of date to the due date, for a notice that is not settled yet. */
   daysToDue: number | null;
-  /** What is known of the payment of a notice that is overdue or waits for a person to confirm it. */
+  /** What is known of the payment of a notice that is overdue, or has one on record to look at. */
   payment: string | null;
   /** Who the step ahead is with: the roles the table names, or the task's owner. Null when nobody is named. */
   nextWith: string | null;
@@ -65,8 +66,8 @@ export interface OpenWorkInput {
   /** Empty for a role that does not read suggestions: none is asked for. */
   suggestions: readonly ValuationSuggestionRow[];
   notices: readonly CapitalNoticeRow[];
-  /** The notices among them that a payment on record could answer, for a person to say. */
-  toConfirm: readonly string[];
+  /** What is on record of their payments. */
+  payments: PaymentsBeside;
   requests: readonly ChangeRequestRow[];
   /** The opportunity the position came from; null when it predates the pipeline. */
   opportunityId: string | null;
@@ -164,7 +165,7 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
     });
   }
   for (const n of input.notices) {
-    const roles = noticeRoles(n.state, input.toConfirm.includes(n.id));
+    const roles = noticeRoles(n.state, input.payments.toConfirm.includes(n.id));
     if (roles.length === 0) continue;
     items.push({
       key: `notice-${n.id}`,
@@ -174,7 +175,7 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
       state: n.state,
       dueDate: n.dueDate,
       daysToDue: isSettled(n.state) ? null : n.daysToDue,
-      payment: paymentNote(n, input.toConfirm),
+      payment: paymentNote(n, input.payments),
       ...nextStep(roles, reader),
     });
   }

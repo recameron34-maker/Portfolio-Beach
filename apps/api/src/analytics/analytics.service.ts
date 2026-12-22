@@ -16,7 +16,7 @@ import {
   valueChange,
   yearOf,
 } from '@pb/calc';
-import type { Decimal, MissingPayments, PeriodRow, StatedTotals } from '@pb/calc';
+import type { DayOfEach, Decimal, MissingPayments, PeriodRow, StatedTotals } from '@pb/calc';
 import type {
   AnalyticsSummary,
   ExposureBucket,
@@ -367,12 +367,26 @@ function topPositions(
     }));
 }
 
-/** What shows that payments into a position are missing (docs/08 section 18), in words. */
-export const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string) => string> = {
-  receipt: (date) => `No payment is on record before the first money received, on ${date}`,
-  mark: (date) => `No payment is on record on or before the Locked valuation for ${date}`,
-  statement: (date) => `The statement of ${date} says that more was paid in than is on record`,
-};
+/** What shows that payments are missing (docs/08 section 18), in words; `more`: what of is stated. */
+const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string, more: string) => string> =
+  {
+    receipt: (date) => `No payment is on record before the first money received, on ${date}`,
+    mark: (date) => `No payment is on record on or before the Locked valuation for ${date}`,
+    statement: (date, more) =>
+      `The statement of ${date} says that more was ${more} than is on record`,
+  };
+
+/** The same of a position: a statement gives more of what was paid in, of what was received or of both. */
+export function paymentsMissing(
+  { shownBy, date }: MissingPayments,
+  { paidIn, received }: DayOfEach,
+): string {
+  const more = [
+    ...(paidIn === date ? ['paid in'] : []),
+    ...(received === date ? ['received'] : []),
+  ];
+  return PAYMENTS_MISSING[shownBy](fmtDate(date), more.join(' and '));
+}
 
 /**
  * What the cash says about the Locked marks of a position still held (docs/08 section 2, "Value on
@@ -384,7 +398,7 @@ function cashFlags(
   input: Pick<WatchInputs, 'flows' | 'statements' | 'valuations'>,
   asOf: string,
 ): WatchFlag[] {
-  const { reported, missing } = positionOnDate({
+  const { reported, missing, shortOf } = positionOnDate({
     flows: typedFlows(input.flows),
     statements: input.statements,
     marks: input.valuations,
@@ -404,11 +418,10 @@ function cashFlags(
     });
   }
   if (missing !== null) {
-    const shown = PAYMENTS_MISSING[missing.shownBy](fmtDate(missing.date));
     flags.push({
       code: 'payments_missing',
       severity: 'bad',
-      message: `${shown}, so what was paid in, MOIC and IRR are not shown: add the payments made up to then, or what was paid in and received in total`,
+      message: `${paymentsMissing(missing, shortOf)}, so what was paid in, MOIC and IRR are not shown: add the payments made up to then, or what was paid in and received in total`,
       value: null,
       threshold: null,
     });

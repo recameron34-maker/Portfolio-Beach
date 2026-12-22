@@ -1,21 +1,27 @@
 import { and, asc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import type { CapitalNoticeRow, NoticePayment } from '@pb/contracts';
+import type {
+  CapitalNoticeDetail,
+  CapitalNoticePage,
+  CapitalNoticeRow,
+  NoticePayment,
+} from '@pb/contracts';
 import { schema, SYSTEM_USER_ID } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
   attempt,
   capitalNoticeMachine,
-  clearAnswers,
   maySettle,
+  movesAfter,
+  otherAmountsFor,
   paymentOf,
   paymentsFor,
-  settlementsOf,
-  stillAnswers,
 } from '@pb/workflows';
 import type {
   NoticePayment as Payment,
   NoticeToAnswer,
+  OnRecord,
+  OpenedAgain,
   PaymentFlow,
   Settlement,
   SettlementRule,
@@ -34,10 +40,14 @@ import type { LockedTicket } from './tickets.js';
  * drafted is withdrawn. No amount and no date is written, so what reads the flows reads what it
  * read before, and no money is released (SEC-12.2, SEC-12.3).
  *
- * The system takes these steps inside the transaction of the approval or the command that brought
- * the second of the two (book/write-settlements.ts, capital.service.ts), under the lock of the book
- * (book/lock.ts). Each writer below answers what the caller puts in the audit trail, beside where
- * the change came from.
+ * Who said so is kept as well, since the rule does not overrule a person: `funded_by` with no
+ * `funded_at` is the person who was the last to say whether a payment on record is the notice's,
+ * and empty when the system was.
+ *
+ * The system takes its steps inside the transaction of the approval or the command that changed the
+ * record (book/write-settlements.ts, capital.service.ts), under the lock of the book
+ * (book/lock.ts): `recordAt` before the change, `followChange` after it. Each step says what the
+ * caller puts in the audit trail, beside where the change came from.
  */
 
 const notice = schema.capitalNotice;
@@ -50,6 +60,8 @@ const SYSTEM = { actorId: SYSTEM_USER_ID, actorRoles: ['service'] };
 export const PAID_ELSEWHERE = 'The payment is on record as a cash flow';
 /** Why the system opens a notice again. */
 export const NO_LONGER_ANSWERS = 'Its payment was corrected and does not answer it any more';
+export const NOT_CLEAR_ANY_MORE =
+  'With what is on record now, it is not clear that this was its payment';
 
 /** What config/definitions.json says of the rule (rule 9). */
 export function settlementRuleOf(definitions: { capitalActivity?: unknown }): SettlementRule {
@@ -97,7 +109,6 @@ const FLOW = {
   investmentId: flow.investmentId,
   commitmentId: flow.commitmentId,
 };
-type NoticeAt = NoticeToAnswer & Held;
 type FlowAt = PaymentFlow & Held;
 
 /** The approved flows that answer no notice yet, by the place they belong to. */
@@ -113,30 +124,42 @@ async function looseAt(tx: Tx, places: readonly string[]): Promise<Map<string, F
   return at;
 }
 
-/** What is open at one place: the notices without a payment, and the flows that could be one. */
-interface OpenAt {
-  notices: NoticeAt[];
-  flows: FlowAt[];
-}
+/**
+ * Whether the portal funded a notice itself, through its trade ticket. What was funded here stays
+ * finished, whatever is said of its cash flow later.
+ */
+export const FUNDED_HERE = sql<boolean>`(mon.capital_notice.funded_at is not null or exists (
+  select 1 from mon.trade_ticket t
+   where t.capital_notice_id = mon.capital_notice.id and t.state = 'Funded'))`;
 
-async function openAt(tx: Tx, places: readonly string[]): Promise<OpenAt[]> {
-  if (places.length === 0) return [];
+/**
+ * What the rule reads of these places: the notices that are open, or were settled by a payment
+ * made elsewhere, and every approved flow beside them. An open notice that a flow names has its
+ * payment, and is not asked about.
+ */
+export async function recordAt(tx: Tx, places: readonly string[]): Promise<OnRecord> {
+  if (places.length === 0) return { notices: [], flows: [] };
   const answered = tx
     .select({ id: flow.id })
     .from(flow)
     .where(and(eq(flow.sourceNoticeId, notice.id), eq(flow.status, APPROVED)));
+  const open = and(ne(notice.state, 'Reconciled'), notExists(answered));
+  const settled = and(eq(notice.state, 'Reconciled'), sql`not ${FUNDED_HERE}`);
+  const said = sql<boolean>`${notice.fundedBy} is not null`;
   const notices = await tx
-    .select(NOTICE)
+    .select({ ...NOTICE, said })
     .from(notice)
-    .where(and(near(notice, places), ne(notice.state, 'Reconciled'), notExists(answered)));
-  const at = new Map(
-    [...(await looseAt(tx, places))].map(([place, flows]): [string, OpenAt] => [
-      place,
-      { notices: [], flows },
-    ]),
-  );
-  for (const one of notices) at.get(placeOf(one))?.notices.push(one);
-  return [...at.values()].filter((open) => open.notices.length > 0 && open.flows.length > 0);
+    .where(and(near(notice, places), or(open, settled)));
+  // Most places have no notice at all, and then none of their flows is read.
+  const asked = new Set(notices.map(placeOf).filter((place) => places.includes(place)));
+  if (asked.size === 0) return { notices: [], flows: [] };
+  const flows = await tx
+    .select({ ...FLOW, answers: flow.sourceNoticeId })
+    .from(flow)
+    .where(and(near(flow, [...asked]), eq(flow.status, APPROVED)));
+  const here = <T extends Held>(rows: readonly T[]): (T & { place: string })[] =>
+    rows.map((row) => ({ ...row, place: placeOf(row) })).filter(({ place }) => asked.has(place));
+  return { notices: here(notices), flows: here(flows) };
 }
 
 /** A payment with its flows, as the notice's page and the audit trail show it. */
@@ -154,24 +177,42 @@ function shown(payment: Payment, flows: readonly PaymentFlow[]): NoticePayment {
 const waits = ({ state, settledAmount }: CapitalNoticeRow): boolean =>
   maySettle(state) && settledAmount === null;
 
-/** The payments on record a person may say this notice was paid by, the nearest first. */
-export async function paymentsOnRecord(tx: Tx, of: CapitalNoticeRow): Promise<NoticePayment[]> {
-  if (!waits(of)) return [];
+/** What is on record beside a notice that is not settled: what may have paid it, and what falls short. */
+export async function paymentsOnRecord(
+  tx: Tx,
+  rule: SettlementRule,
+  of: CapitalNoticeRow,
+): Promise<Pick<CapitalNoticeDetail, 'payments' | 'otherAmounts'>> {
+  if (!waits(of)) return { payments: [], otherAmounts: [] };
   const place = placeOf(of);
   const here = (await looseAt(tx, [place])).get(place) ?? [];
-  return paymentsFor(of, here).map((payment) => shown(payment, here));
+  return {
+    payments: paymentsFor(of, here, rule).map((payment) => ({
+      ...shown(payment, here),
+      cameBackOn: payment.cameBackOn,
+    })),
+    otherAmounts: otherAmountsFor(of, here, rule).map((other) => ({
+      ...shown(other, here),
+      difference: other.difference,
+    })),
+  };
 }
 
-/** Those of these notices whose page offers such a payment, by their ids. */
-export async function noticesToConfirm(
+/** The same of many notices, by their ids: those whose page offers a payment, and those of the rest with another amount. */
+export async function noticesWithPayments(
   tx: Tx,
+  rule: SettlementRule,
   rows: readonly CapitalNoticeRow[],
-): Promise<string[]> {
+): Promise<Pick<CapitalNoticePage, 'toConfirm' | 'otherAmounts'>> {
   const waiting = new Map(rows.filter(waits).map((of) => [of.id, of]));
   const flows = await looseAt(tx, [...new Set([...waiting.values()].map(placeOf))]);
-  return [...waiting.values()]
-    .filter((of) => paymentsFor(of, flows.get(placeOf(of)) ?? []).length > 0)
-    .map(({ id }) => id);
+  const [toConfirm, otherAmounts]: [string[], string[]] = [[], []];
+  for (const of of waiting.values()) {
+    const here = flows.get(placeOf(of)) ?? [];
+    if (paymentsFor(of, here, rule).length > 0) toConfirm.push(of.id);
+    else if (otherAmountsFor(of, here, rule).length > 0) otherAmounts.push(of.id);
+  }
+  return { toConfirm, otherAmounts };
 }
 
 /**
@@ -234,7 +275,7 @@ export async function unlinkPayments(
     .select({ noticeId: flow.sourceNoticeId, one: { id, date, flowType, amount, currency } })
     .from(flow)
     .where(theirs)
-    .orderBy(asc(flow.flowDate), asc(flow.id));
+    .orderBy(asc(flow.flowDate), asc(flow.flowType), asc(flow.id));
   for (const { noticeId, one } of rows) if (noticeId !== null) out.get(noticeId)?.push(one);
   await tx.update(flow).set({ sourceNoticeId: null }).where(theirs);
   return out;
@@ -251,13 +292,33 @@ export const withdrawDraft = async (
 
 /* ---- The steps the system takes ---- */
 
-/** A notice the system moved, and what its audit event says of it. */
-export interface MovedNotice {
+/** A step the system took on a notice, and what its audit event says of it. */
+export interface SystemStep {
+  action: 'capital_notice.settle' | 'capital_notice.reopen';
   noticeId: string;
+  /** Where the notice belongs, and the flows the step is about: what brought it is found by them. */
   place: string;
   cashFlowIds: string[];
+  reason?: string;
   details: Record<string, unknown>;
 }
+
+/** What the rule makes of a change at these places, given the record as it was before it. */
+export async function followChange(
+  tx: Tx,
+  rule: SettlementRule,
+  places: readonly string[],
+  before: OnRecord,
+): Promise<SystemStep[]> {
+  const now = await recordAt(tx, places);
+  const { opened, settled } = movesAfter(before, now, rule);
+  const at = new Map(now.notices.map(({ id, place }) => [id, place]));
+  // A payment is free for another notice once its own is open again.
+  const steps = [...(await openAgain(tx, opened)), ...(await settleBy(tx, settled, now))];
+  return steps.map((step) => ({ ...step, place: at.get(step.noticeId) ?? '' }));
+}
+
+type Taken = Omit<SystemStep, 'place'>;
 
 /** Each notice from the state it was read in to the next; one that moved meanwhile stops them all. */
 async function moveNotices(
@@ -268,7 +329,7 @@ async function moveNotices(
     tx,
     (list) => sql`
       update mon.capital_notice n
-         set state = x.after::mon.capital_notice_state
+         set state = x.after::mon.capital_notice_state, funded_by = null
         from jsonb_to_recordset(${list}) as x(id uuid, before text, after text)
        where n.id = x.id and n.state::text = x.before
       returning n.id`,
@@ -277,46 +338,59 @@ async function moveNotices(
   if (moved !== moves.length) throw conflict('capital_notice');
 }
 
-/** The answers that are clear before anything is written: a person left these open. */
-export async function clearNow(
-  tx: Tx,
-  rule: SettlementRule,
-  places: readonly string[],
-): Promise<Settlement[]> {
-  return (await openAt(tx, places)).flatMap(({ notices, flows }) =>
-    clearAnswers(notices, flows, rule),
+/** Opens these notices again; the flows that named them stay on record and name them no more. */
+async function openAgain(tx: Tx, opened: readonly OpenedAgain[]): Promise<Taken[]> {
+  if (opened.length === 0) return [];
+  const theirs = await unlinkPayments(
+    tx,
+    opened.map(({ noticeId }) => noticeId),
   );
+  const steps = opened.map(({ noticeId, corrected }) => {
+    const reason = corrected ? NO_LONGER_ANSWERS : NOT_CLEAR_ANY_MORE;
+    const step = attempt(capitalNoticeMachine, 'Reconciled', 'reopen', {
+      ...SYSTEM,
+      reason,
+      record: { fundedHere: false },
+    });
+    if (!step.ok) throw workflowProblem(step);
+    return { noticeId, reason, after: step.to, cashFlows: theirs.get(noticeId) ?? [] };
+  });
+  await moveNotices(
+    tx,
+    steps.map(({ noticeId, after }) => ({ id: noticeId, before: 'Reconciled', after })),
+  );
+  return steps.map(({ noticeId, reason, after, cashFlows }) => ({
+    action: 'capital_notice.reopen',
+    noticeId,
+    cashFlowIds: cashFlows.map(({ id }) => id),
+    reason,
+    details: { by: 'system', state: { before: 'Reconciled', after }, payment: { cashFlows } },
+  }));
 }
 
-/** Settles every notice at these places whose answer has become clear, those in `left` aside. */
-export async function settleClear(
+/** Settles these notices, each by its payment. */
+async function settleBy(
   tx: Tx,
-  rule: SettlementRule,
-  places: readonly string[],
-  left: readonly Settlement[],
-): Promise<MovedNotice[]> {
-  const found = new Map<string, { place: string; payment: NoticePayment }>();
-  for (const { notices, flows } of await openAt(tx, places)) {
-    const placed = new Map(notices.map((one) => [one.id, placeOf(one)]));
-    for (const { noticeId, payment } of settlementsOf(notices, flows, rule, left))
-      found.set(noticeId, { place: placed.get(noticeId) ?? '', payment: shown(payment, flows) });
-  }
-  if (found.size === 0) return [];
+  settled: readonly Settlement[],
+  { flows }: OnRecord,
+): Promise<Taken[]> {
+  if (settled.length === 0) return [];
+  const answers = new Map(settled.map(({ noticeId, payment }) => [noticeId, payment]));
   // Read again under the lock: a notice whose ticket was approved meanwhile goes on with it.
   const locked = await tx
     .select({ id: notice.id, state: notice.state })
     .from(notice)
-    .where(inArray(notice.id, [...found.keys()]))
+    .where(inArray(notice.id, [...answers.keys()]))
     .orderBy(asc(notice.id))
     .for('update');
   const moves = locked.flatMap(({ id, state }) => {
-    const answer = found.get(id);
+    const answer = answers.get(id);
     const step = attempt(capitalNoticeMachine, state, 'settle', {
       ...SYSTEM,
       record: { paymentOnRecord: true },
     });
     return answer !== undefined && step.ok
-      ? [{ ...answer, noticeId: id, before: state, after: step.to }]
+      ? [{ noticeId: id, payment: shown(answer, flows), before: state, after: step.to }]
       : [];
   });
   const tickets = await lockTickets(
@@ -328,116 +402,21 @@ export async function settleClear(
     tx,
     moves.map(({ noticeId, before, after }) => ({ id: noticeId, before, after })),
   );
-  const settled: MovedNotice[] = [];
-  for (const { noticeId, place, payment, before, after } of moves) {
+  const steps: Taken[] = [];
+  for (const { noticeId, payment, before, after } of moves) {
     const ticket = tickets.get(noticeId) ?? null;
-    settled.push({
+    const withdrawn = await withdrawDraft(tx, ticket);
+    steps.push({
+      action: 'capital_notice.settle',
       noticeId,
-      place,
       cashFlowIds: payment.cashFlows.map(({ id }) => id),
       details: {
         by: 'system',
         state: { before, after },
         payment,
-        ticket: {
-          before: ticketImage(ticket),
-          after: ticketImage(await withdrawDraft(tx, ticket)),
-        },
+        ticket: { before: ticketImage(ticket), after: ticketImage(withdrawn) },
       },
     });
   }
-  return settled;
-}
-
-/** A notice that is settled by the flows that name it, and the day they are dated. */
-export interface PaidNotice {
-  of: NoticeAt;
-  date: string;
-}
-
-/**
- * Whether the portal funded a notice itself, through its trade ticket. What was funded here stays
- * finished, whatever is said of its cash flow later.
- */
-export const FUNDED_HERE = sql<boolean>`(mon.capital_notice.funded_at is not null or exists (
-  select 1 from mon.trade_ticket t
-   where t.capital_notice_id = mon.capital_notice.id and t.state = 'Funded'))`;
-
-/** Those of these notices that are settled because the flows that name them answer them. */
-export async function paidNow(tx: Tx, noticeIds: readonly string[]): Promise<PaidNotice[]> {
-  if (noticeIds.length === 0) return [];
-  const settled = and(eq(notice.state, 'Reconciled'), sql`not ${FUNDED_HERE}`);
-  const notices = await tx
-    .select(NOTICE)
-    .from(notice)
-    .where(and(inArray(notice.id, [...noticeIds]), settled));
-  const flows = await flowsNaming(tx, notices);
-  return notices.flatMap((of) => {
-    const payment = paymentOf(of, flows.get(of.id) ?? []);
-    return payment === null ? [] : [{ of, date: payment.date }];
-  });
-}
-
-/** The approved flows that name each notice; none when one of them belongs to another position. */
-async function flowsNaming(
-  tx: Tx,
-  notices: readonly NoticeAt[],
-): Promise<Map<string, PaymentFlow[]>> {
-  const out = new Map(notices.map((of): [string, PaymentFlow[]] => [of.id, []]));
-  if (notices.length === 0) return out;
-  const rows = await tx
-    .select({ ...FLOW, answers: flow.sourceNoticeId })
-    .from(flow)
-    .where(and(inArray(flow.sourceNoticeId, [...out.keys()]), eq(flow.status, APPROVED)));
-  const places = new Map(notices.map((of) => [of.id, placeOf(of)]));
-  const elsewhere = new Set<string>();
-  for (const { answers, ...one } of rows) {
-    if (answers === null) continue;
-    out.get(answers)?.push(one);
-    if (placeOf(one) !== places.get(answers)) elsewhere.add(answers);
-  }
-  for (const id of elsewhere) out.set(id, []);
-  return out;
-}
-
-/** Opens the notices again whose payment was corrected and does not answer them any more. */
-export async function reopenUnanswered(
-  tx: Tx,
-  rule: SettlementRule,
-  paid: readonly PaidNotice[],
-): Promise<MovedNotice[]> {
-  const flows = await flowsNaming(
-    tx,
-    paid.map(({ of }) => of),
-  );
-  const unanswered = paid.filter(
-    ({ of, date }) => !stillAnswers(of, flows.get(of.id) ?? [], date, rule),
-  );
-  if (unanswered.length === 0) return [];
-  const step = attempt(capitalNoticeMachine, 'Reconciled', 'reopen', {
-    ...SYSTEM,
-    reason: NO_LONGER_ANSWERS,
-    record: { fundedHere: false },
-  });
-  if (!step.ok) throw workflowProblem(step);
-  const { to } = step;
-  const ids = unanswered.map(({ of }) => of.id);
-  const theirs = await unlinkPayments(tx, ids);
-  await moveNotices(
-    tx,
-    ids.map((id) => ({ id, before: 'Reconciled', after: to })),
-  );
-  return unanswered.map(({ of }) => {
-    const cashFlows = theirs.get(of.id) ?? [];
-    return {
-      noticeId: of.id,
-      place: placeOf(of),
-      cashFlowIds: cashFlows.map(({ id }) => id),
-      details: {
-        by: 'system',
-        state: { before: 'Reconciled', after: to },
-        payment: { cashFlows },
-      },
-    };
-  });
+  return steps;
 }

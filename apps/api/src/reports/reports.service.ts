@@ -194,9 +194,9 @@ function paymentNotes(
   // A schedule that names a cost alone says nothing of what came back.
   const costAlone = numbers((m) => m.payments === 'stated' && m.distributions === null);
   if (costAlone.length > 0) {
-    const [is, it, its] = costAlone.length === 1 ? ['is', 'it', 'its'] : ['are', 'them', 'their'];
+    const [it, its] = costAlone.length === 1 ? ['it', 'its'] : ['them', 'their'];
     notes.push(
-      `What was invested in ${joinList(costAlone)} ${is} the total of the latest schedule or capital account statement, with the payments recorded since. What was received from ${it} is not on record, so ${its} distributions and ${its} gross MOIC are not calculable this quarter.`,
+      `What was invested in ${joinList(costAlone)} is the total of the latest schedule or capital account statement, with the payments recorded since. What was received from ${it} is not on record, so ${its} distributions and ${its} gross MOIC are not calculable this quarter.`,
     );
   }
   const missing = numbers((m) => m.payments === 'missing');
@@ -1152,7 +1152,7 @@ export class ReportsService {
             input.capitalActivity.length === 1 ? 'is' : 'are'
           } open or due within ${input.windowDays} days of ${fmtDate(input.asOf)}, of which ${open} ${
             open === 1 ? 'is' : 'are'
-          } not yet Reconciled.`;
+          } still open.`;
 
     return [first.join(' '), vehicles, movers, stale, capital];
   }

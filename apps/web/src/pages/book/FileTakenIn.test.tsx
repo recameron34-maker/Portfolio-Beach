@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookFile, BookRow } from '@pb/contracts';
+import type { BookChoices, BookFile, BookRow } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
-import { sentPosts } from '../../test/fixtures-valuations.js';
+import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { arriveWith } from './arrival.js';
+import { changesLocked } from './book.js';
 import { FileTakenInPage } from './FileTakenIn.js';
 import { STAND_IN_FILES } from './test-api.js';
 
@@ -296,6 +297,52 @@ describe('A file taken in', () => {
     ).toBeInTheDocument();
   });
 
+  it('goes to what a command did when that took its button away', async () => {
+    await open(STAND_IN_FILES.holdings);
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(status()).toHaveTextContent('41 rows added to the book.'));
+    // One is left to settle, so there is a command still, though not the one that had the focus.
+    expect(buttons()).toEqual(['Turn down 1 row']);
+    expect(status()).toHaveFocus();
+  });
+
+  it('goes back to the button that asked for a reason, in the panel of a row too', async () => {
+    const { rows } = await open(STAND_IN_FILES.values, { as: ['approver', 'deal_team'] });
+    const locked = rows.find(changesLocked);
+    if (locked === undefined) throw new Error('a row changes a value that is locked');
+    const leaves = async (name: string): Promise<void> => {
+      const button = await screen.findByRole('button', { name });
+      await userEvent.click(button);
+      await screen.findByText(/^At least 3 characters/);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(button, name).toHaveFocus());
+    };
+    await leaves('Add 3 rows');
+    await leaves('Turn down 3 rows');
+    await userEvent.click(await screen.findByRole('button', { name: locked.title }));
+    await leaves('Add this row');
+    await leaves('Turn it down');
+  });
+
+  it('leaves the person in the row they opened while the file was being added', async () => {
+    const { rows } = await open(STAND_IN_FILES.values, { as: ['approver', 'deal_team'] });
+    const [first] = rows;
+    if (first === undefined) throw new Error('the file has rows');
+    const answer = api.hold(/\/commands$/);
+    await userEvent.click(screen.getByRole('button', { name: 'Add 3 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 3 rows' }));
+    const name = await screen.findByRole('button', { name: first.title });
+    await userEvent.click(name);
+    const panel = await screen.findByRole('dialog');
+    await act(answer);
+    await waitFor(() => expect(status()).toHaveTextContent('3 rows added to the book.'));
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(name).toHaveFocus());
+  });
+
   it('says what came of a command the next time the file is opened, when the page was left', async () => {
     await open(STAND_IN_FILES.holdings);
     refuse('A row no longer matches the record.');
@@ -355,6 +402,75 @@ describe('A file taken in', () => {
     expect(screen.queryByText(/taken in later/)).toBeNull();
   });
 
+  /** A file as it is taken in after the first time, with its answers. */
+  const takeAgain = (fileName: string, choices: BookChoices): BookFile =>
+    api.answer('POST', '/api/v1/book/files', { fileName, contentBase64: 'AAAA', choices })
+      ?.body as BookFile;
+
+  it('tells who checks the rows that they were added from another file of this name', async () => {
+    const first = takeAgain(STAND_IN_FILES.flows, {});
+    approveAll(first);
+    // The same file, read in thousands this time: a cash flow is known by its own amount.
+    const again = takeAgain(STAND_IN_FILES.flows, {
+      sheets: [{ sheet: STAND_IN_FILES.flows, use: true, scale: '1000' }],
+    });
+    at.id = again.id;
+    api.signIn(['approver']);
+    renderWithQuery(<FileTakenInPage />);
+    const said = await screen.findByTestId('added-from-another');
+    expect(said).toHaveTextContent(
+      'Another file of this name was taken in on Dec 21, 2026. If this is the same file, read another way, 198 of the rows here are in the book already: added again, they would be there twice.',
+    );
+    expect(within(said).getByRole('link', { name: 'Open the other one' })).toHaveAttribute(
+      'href',
+      `/data/files/${first.id}`,
+    );
+    cleanup();
+    api.fail(new RegExp(`/book/files/${first.id}$`), 'The service is down');
+    renderWithQuery(<FileTakenInPage />);
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('added-from-another')).toHaveTextContent(
+          'Whether its rows are the ones here could not be looked up: compare the two before you add them.',
+        ),
+      { timeout: 3000 },
+    );
+  });
+
+  it('tells who checks the rows of a total they do not add up to, for as long as any wait', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const file = await open(STAND_IN_FILES.tracker, { as: ['approver'] });
+    const said = screen.getByTestId('totals-apart');
+    expect(said).toHaveTextContent('A total in the file is not what its rows add up to.');
+    await userEvent.click(within(said).getByRole('button', { name: 'See it under Left out' }));
+    expect(document.activeElement).toContainElement(
+      screen.getByRole('list', { name: 'Totals in the file' }),
+    );
+    cleanup();
+    approveAll(file);
+    renderWithQuery(<FileTakenInPage />);
+    await screen.findByTestId('rows');
+    expect(screen.queryByTestId('totals-apart')).toBeNull();
+    expect(screen.getByTestId('left-out')).toHaveTextContent('1,000,000 apart');
+  });
+
+  it('says nothing of another file of this name when its rows are not the ones that wait', async () => {
+    const first = takeAgain(STAND_IN_FILES.holdings, {});
+    approveAll(first);
+    // The one row that was left to settle then is what waits now.
+    const again = takeAgain(STAND_IN_FILES.holdings, {
+      names: [{ party: 'fund', name: 'Example Growth Prtnrs III', recordId: null }],
+    });
+    at.id = again.id;
+    renderWithQuery(<FileTakenInPage />);
+    await screen.findByRole('button', { name: 'Add 1 row' });
+    await waitFor(() =>
+      expect(sentRequests().map(([path]) => path)).toContain(`/api/v1/book/files/${first.id}`),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByTestId('added-from-another')).toBeNull();
+  });
+
   it('keeps its rows in sight when it cannot be brought up to date, and says so', async () => {
     await open(STAND_IN_FILES.holdings);
     api.fail(/\/book\/files\/[^/]+$/, 'The service is down');
@@ -391,5 +507,10 @@ describe('A file taken in', () => {
     api.signIn(['investor_relations']);
     renderWithQuery(<FileTakenInPage />);
     expect(await screen.findByText('You cannot open this file')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Files taken in are read by operations, the deal team, approvers and auditors.',
+      ),
+    ).toBeInTheDocument();
   });
 });

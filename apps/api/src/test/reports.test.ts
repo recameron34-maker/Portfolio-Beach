@@ -198,8 +198,9 @@ describe('weekly report (M12)', () => {
       (c) => c.scenarioTag === 'credit_amortization' && c.state === 'Reconciled',
     );
     expect(amortization?.settledAmount).not.toBeNull();
+    // "Reconciled" is a state's own name, and the private portal calls it "Paid".
     expect(report.commentary.paragraphs[4]).toMatch(
-      /^Capital activity: \d+ notices are open or due within 30 days of Jun 30, 2025, of which \d+ are not yet Reconciled\.$/,
+      /^Capital activity: \d+ notices are open or due within 30 days of Jun 30, 2025, of which \d+ are still open\.$/,
     );
   });
 

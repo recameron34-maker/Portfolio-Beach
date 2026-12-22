@@ -14,6 +14,14 @@ export function bucketBars(
   }));
 }
 
+/** How the words over NAV by group end: the API lists the largest first, and one with no value last. */
+export function largestByNav(buckets: readonly ExposureBucket[]): string {
+  const first = buckets[0];
+  return first === undefined || first.nav === null
+    ? 'no active position has a Locked valuation'
+    : `the largest is ${first.label} at ${formatMoneyM(first.nav)}`;
+}
+
 export interface VehicleDealTypeStack {
   data: StackDatum[];
   segmentNames: string[];

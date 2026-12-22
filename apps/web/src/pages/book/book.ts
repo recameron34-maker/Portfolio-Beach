@@ -21,6 +21,7 @@ import { D } from '@pb/calc';
 import {
   BOOK_KIND_ORDER,
   BOOK_KIND_SPECS,
+  SECOND_WAY,
   bookField,
   bookFieldsOf,
   countsOf,
@@ -495,14 +496,9 @@ export const isFigure = (field: Pick<BookField, 'type'>): boolean =>
   ['amount', 'signed', 'percent', 'multiple', 'count'].includes(field.type);
 
 /**
- * A flow is a type and an amount, or an amount under the heading of its type. Beside each other
- * the two read as twice the money, so the second way stands only where a record uses it.
+ * The fields a form, a list or a sheet of these records has a place for. The second way to write a
+ * flow stands only where a record uses it.
  */
-const SECOND_WAY: Partial<Record<BookKind, readonly string[]>> = {
-  cash_flow: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
-};
-
-/** The fields a form, a list or a sheet of these records has a place for. */
 export const fieldsUsed = (
   kind: BookKind,
   records: readonly Pick<BookRecord, 'values'>[],
@@ -932,9 +928,9 @@ export const openAnyway = (reading: BookReading, choices: BookChoices): number =
 export const changesLocked = (row: Pick<BookRow, 'effect' | 'findings'>): boolean =>
   row.effect === 'changed' && row.findings.some((finding) => finding.code.includes('locked'));
 
-/** What a changed value was, in words and not by its place alone. */
+/** What a changed value was, said after what it becomes. */
 export const wasWords = (before: string): string =>
-  `was ${before === MISSING ? 'not given' : before}`;
+  before === MISSING ? 'not on record before' : `was ${before}`;
 
 /** As many locked values as a question names one by one; the rows behind it show the rest. */
 const MOST_NAMED = 3;

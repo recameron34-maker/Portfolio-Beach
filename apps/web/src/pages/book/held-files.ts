@@ -316,8 +316,10 @@ export interface ReadingNow {
   reading: BookReading | null;
   /** The reading holds everything the person has said, so what it shows is what would be taken in. */
   settled: boolean;
-  /** Why the last attempt gave no reading. */
+  /** Why the last attempt gave no reading. It stands until the file has been read again. */
   problem: NotRead | null;
+  /** The person asked to have it read again, and no answer is there yet. */
+  isAgain: boolean;
   again: () => void;
 }
 
@@ -341,12 +343,20 @@ export function whyNotRead(error: unknown, name = ''): NotRead {
 export function useReading(file: HeldFile): ReadingNow {
   const choices = usePaused(file.choices, PAUSE_MS);
   const query = useQuery({ ...readingQuery(file, choices), placeholderData: keepPreviousData });
+  const problem = query.isError && !query.isFetching ? whyNotRead(query.error, file.name) : null;
+  const [asked, setAsked] = useState<{ choices: BookChoices; problem: NotRead | null }>();
+  // What was pressed stays, and the words with it: gone for a moment, they would take the focus.
+  const isAgain = query.isFetching && asked?.choices === choices && choices === file.choices;
   return {
     reading: query.data ?? file.reading,
     settled:
       query.isSuccess && !query.isPlaceholderData && !query.isFetching && choices === file.choices,
-    problem: query.isError && !query.isFetching ? whyNotRead(query.error, file.name) : null,
-    again: () => void query.refetch(),
+    problem: isAgain ? asked.problem : problem,
+    isAgain,
+    again: () => {
+      setAsked({ choices, problem });
+      void query.refetch();
+    },
   };
 }
 

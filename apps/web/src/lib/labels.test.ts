@@ -66,7 +66,7 @@ describe('labels', () => {
       'Not calculable: payments are missing from the record',
     );
     expect(irrFlagHint('undated_flows')).toBe(
-      'Not calculable: what was paid in is known only as a total, without dates',
+      'Not calculable: payments are known only as totals, without their dates',
     );
     expect(irrFlagHint('other_flag')).toBe('Not calculable: other flag');
   });

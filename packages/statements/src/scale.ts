@@ -1,6 +1,7 @@
 import { CURRENCY_CODES, currencyAt } from './amounts.js';
 import type { Scale } from './amounts.js';
 import { datesIn, withoutDates } from './dates.js';
+import { withPlainQuotes } from './words.js';
 
 /*
  * How a paper says what its amounts are in: "(in thousands)", "US$ millions", "$000s", "Amounts
@@ -51,13 +52,13 @@ function currenciesIn(text: string): CurrencyMention[] {
       if (!found.some((other) => overlaps(other, mention))) found.push(mention);
     }
   }
-  for (const match of text.matchAll(/\b([A-Z]{3})(?=(?:k|m|mm|mn|bn)\b)/g)) {
+  for (const match of text.matchAll(/\b([A-Z]{3})(?=(?:[Kk]|[Mm]{1,2}|MN|mn|BN|bn)\b)/g)) {
     const code = match[1] ?? '';
     if (CURRENCY_CODES.has(code)) found.push({ from: match.index, end: match.index + 3, code });
   }
-  for (const match of text.matchAll(/\b[TKMkm]([A-Z]{3})\b/g)) {
-    const [code = '', from] = [match[1], match.index + 1];
-    if (CURRENCY_CODES.has(code)) found.push({ from, end: from + 3, code });
+  for (const match of text.matchAll(/\b(?:[TKk]|[Mm]{1,2})([A-Z]{3})\b/g)) {
+    const [code = '', end] = [match[1], match.index + match[0].length];
+    if (CURRENCY_CODES.has(code)) found.push({ from: end - 3, end, code });
   }
   for (let at = 0; at < text.length; at += 1) {
     const sign = currencyAt(text, at);
@@ -65,30 +66,46 @@ function currenciesIn(text: string): CurrencyMention[] {
     const mention = { from: at, end: sign.end, code: sign.code };
     const figure =
       /^[ ]?[(\-\u2010-\u2014\u2212]?\d/.test(text.slice(sign.end)) && !thousandsAt(text, sign.end);
-    const behind = /\d[ ]?$/.test(text.slice(0, at));
+    const before = text.slice(0, at);
+    // "('000 USD)" is a unit, and "10 000 USD" and "1'000 USD" are amounts.
+    const behind = /\d[ ]?$/.test(before) && !/(?:(?:^|\(|\bin )'?|\s')000[ ]?$/i.test(before);
     if (!figure && !behind && !found.some((other) => overlaps(other, mention))) found.push(mention);
     at = sign.end - 1;
   }
   return found.sort((a, b) => a.from - b.from);
 }
 
-/** "000", "'000", "000s", "(000's)" at a place, where no figure stands before or goes on: "000 123 456". */
+/** "000", "'000", "000s", "(000's)" and "1,000s" at a place, where no figure stands before or goes on: "000 123 456". */
 function thousandsAt(text: string, at: number): number | null {
-  const match = /^[ ]?\(?['\u2019]?000(?:['\u2019]?s)?(?![\d.,]*\d)(?! \d)(?![A-Za-z])/.exec(
-    text.slice(at, at + 10),
+  const match = /^,?[ ]?\(?'?(?:000(?:'?s)?|1[,.]?000'?s)(?![\d.,]*\d)(?! \d)(?![A-Za-z])/.exec(
+    text.slice(at, at + 12),
   );
   return match === null ? null : at + match[0].length;
 }
 
-const LETTERS: Readonly<Record<string, Scale>> = {
+/** Units as they are cut short, beside a currency or after "in". */
+const SHORT: Readonly<Record<string, Scale>> = {
+  // Only before a currency: "TEUR", "in T EUR".
+  t: 'thousands',
   k: 'thousands',
+  ths: 'thousands',
+  thsd: 'thousands',
+  tsd: 'thousands',
+  thou: 'thousands',
   m: 'millions',
   mm: 'millions',
   mn: 'millions',
   mio: 'millions',
+  mln: 'millions',
+  mil: 'millions',
   bn: 'billions',
+  bln: 'billions',
   b: 'billions',
 };
+const shortOf = (letters: string | undefined): Scale | undefined =>
+  SHORT[letters?.toLowerCase() ?? ''];
+const BEHIND = /^[ ]?(k|thsd?|tsd|thou|mm?|mn|mio|mln|mil|bn?|bln)\b/i;
+const BEFORE = /(?:^|[^A-Za-z])((t|k|thsd?|tsd|thou|mm?|mn|mio|mln|mil|bn|bln)(\.? )?)$/i;
 
 function scalesIn(text: string, currencies: readonly CurrencyMention[]): ScaleMention[] {
   const found: ScaleMention[] = [];
@@ -100,27 +117,31 @@ function scalesIn(text: string, currencies: readonly CurrencyMention[]): ScaleMe
   }
   for (const { end } of currencies) {
     const thousands = thousandsAt(text, end);
-    if (thousands !== null)
-      found.push({ from: end, end: thousands, scale: 'thousands', sure: true });
-    const letters = /^[ ]?(k|m|mm|mn|mio|bn|b)\b/i.exec(text.slice(end, end + 5));
-    const scale = LETTERS[letters?.[1]?.toLowerCase() ?? ''];
+    // "$1,000s" may as well be money: it has to be declared, as a letter has.
+    if (thousands !== null) {
+      const sure = !text.slice(end, thousands).includes('1');
+      found.push({ from: end, end: thousands, scale: 'thousands', sure });
+    }
+    const letters = BEHIND.exec(text.slice(end, end + 7));
+    const scale = shortOf(letters?.[1]);
     if (letters !== null && scale !== undefined)
       found.push({ from: end, end: end + letters[0].length, scale, sure: false });
   }
-  for (const match of text.matchAll(/(?:^|\(|\bin )(?=['\u2019]?000)/gi)) {
+  for (const match of text.matchAll(/(?:^|\(|\bin )(?='?000)/gi)) {
     const from = match.index + match[0].length;
     const end = thousandsAt(text, from);
     if (end !== null) found.push({ from, end, scale: 'thousands', sure: true });
   }
   for (const { from, end } of currencies) {
-    // "TEUR", "kUSD" and "M\u20ac": thousands and millions as a letter before the currency.
-    const letter = /(?:^|[^A-Za-z])([TKM])$/i.exec(text.slice(Math.max(0, from - 2), from))?.[1];
-    if (letter === undefined) continue;
-    const scale = letter.toLowerCase() === 'm' ? 'millions' : 'thousands';
-    found.push({ from: from - 1, end, scale, sure: true });
+    // "TEUR", "kUSD" and "M\u20ac" say it as one word, and "M USD" may be a class of units.
+    const letters = BEFORE.exec(text.slice(Math.max(0, from - 7), from));
+    const scale = shortOf(letters?.[2]);
+    if (letters === null || scale === undefined) continue;
+    const sure = letters[3] === undefined;
+    found.push({ from: from - (letters[1]?.length ?? 0), end, scale, sure });
   }
-  for (const match of text.matchAll(/\bin (mm|bn)\b/gi)) {
-    const scale = LETTERS[(match[1] ?? '').toLowerCase()];
+  for (const match of text.matchAll(/\bin (mm|mio|mln|mil|bn|bln|thsd?|tsd)\b/gi)) {
+    const scale = shortOf(match[1]);
     if (scale !== undefined)
       found.push({ from: match.index + 3, end: match.index + match[0].length, scale, sure: true });
   }
@@ -138,8 +159,9 @@ const DECLARES =
   /(?:\bin(?: the| whole)?|\bcurrency(?: is| of)?|\bccy|\bcurr\.?|\bdenominated)[ :(]*$/i;
 
 /** The note a text makes of what its amounts are in, or null when it makes none. */
-export function moneyNote(text: string): MoneyNote | null {
-  if (text.length > 400 || !/[$\u20ac\u00a3\u00a5]|[A-Za-z]{3}|000/.test(text)) return null;
+export function moneyNote(printed: string): MoneyNote | null {
+  if (printed.length > 400 || !/[$\u20ac\u00a3\u00a5]|[A-Za-z]{3}|000/.test(printed)) return null;
+  const text = withPlainQuotes(printed);
   const currencies = currenciesIn(text);
   const scales = scalesIn(text, currencies);
   for (const scale of scales) {

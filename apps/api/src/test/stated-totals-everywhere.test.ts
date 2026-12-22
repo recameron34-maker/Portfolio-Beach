@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   analyticsSummary,
+  approvedStatistic,
   clientList,
   commitmentList,
   investmentDetail,
@@ -42,7 +43,8 @@ import type { Harness } from './harness.js';
  *     EV-009  its cost alone          7.0 in                    no value
  *   Trial Beach Primary Program
  *     a pooled commitment of 40.0, by statement: 31.5 called, 9.25 back, 9.7 unfunded, 36.8
- *     a client's own of 10.0, paid 5.0 on 2023-01-15 and 3.0 on 2023-11-15, and stated since
+ *     a client's own of 10.0, of no given date, paid 5.0 on 2023-01-15 and 3.0 on 2023-11-15,
+ *     and stated since
  */
 
 const ONE = 'Sample Beach Co-Invest I';
@@ -193,7 +195,6 @@ const book: readonly GivenRow[] = [
       sponsor: 'Sample Harvest Partners',
       client: PENSION,
       committed: '10000000.00',
-      commitmentDate: '2022-12-31',
     },
   },
   ...(
@@ -477,6 +478,42 @@ describe('a position whose investment date nobody gave', () => {
       'valuation: the investment was not yet held at this period end',
     );
   });
+
+  it('goes for a commitment too: its first day on record is not the day it was made', async () => {
+    const { items } = commitmentList.parse(await get('/commitments'));
+    const dated = (fund: string) => {
+      const { commitmentDate, commitmentDateKnown } = items.find(
+        (c) => c.sponsorFundName === fund,
+      )!;
+      return { commitmentDate, commitmentDateKnown };
+    };
+    expect(dated(FUND)).toEqual({ commitmentDate: '2022-02-15', commitmentDateKnown: true });
+    // Of the client's own nobody gave the date: 2023-01-15 is the day of its first call.
+    expect(dated(CLIENT_FUND)).toEqual({
+      commitmentDate: '2023-01-15',
+      commitmentDateKnown: false,
+    });
+  });
+
+  it('leaves the number of co-investments completed open at a day it may have been bought by', async () => {
+    const propose = (asOf: string) =>
+      h
+        .http()
+        .post('/api/v1/approved-statistics')
+        .set('authorization', h.as('ir.one'))
+        .set('idempotency-key', randomUUID())
+        .send({ name: 'co_investments_completed', asOf, expiresAt: '2026-12-31' });
+    // Five were bought by the end of 2024: EV-002, EV-003, EV-004, EV-006 and EV-007. EV-009 was
+    // bought after it, EV-001 and EV-008 are each on a wall and never count, and of EV-005
+    // nobody says.
+    const { body } = await propose('2024-12-31').expect(422);
+    expect(problemDetails.parse(body).detail).toBe(
+      'Co-investments completed as of Dec 31, 2024 cannot be stated: 5 are on record by that date, and it would be 6 if every position with no investment date on record had been bought by then. Give those dates first.',
+    );
+    // At the end of March the record holds them all, whenever they were bought.
+    const stated = approvedStatistic.parse((await propose(Q1).expect(201)).body);
+    expect(stated).toMatchObject({ value: '7', state: 'Proposed' });
+  });
 });
 
 describe('a pool read from outside a wall', () => {
@@ -697,5 +734,24 @@ describe("a deal's fit with the portfolio", () => {
       comparableMissing: 1,
       withoutValue: 1,
     });
+  });
+});
+
+describe('two positions of which nobody says what was received', () => {
+  it('are named together in one footnote of the weekly report', async () => {
+    // A later schedule of EV-003 gives what was paid in and leaves out what came back.
+    await takeAndApprove(bookAs(h, OUTSIDE), [
+      holding({
+        investmentNumber: 'EV-003',
+        company: 'Trial Cedar Logistics',
+        vehicle: ONE,
+        asOf: AS_OF,
+        paidIn: '6500000.00',
+      }),
+    ]);
+    const { footnotes } = weeklyReport.parse(await get('/reports/weekly'));
+    expect(footnotes).toContain(
+      'What was invested in EV-003 and EV-004 is the total of the latest schedule or capital account statement, with the payments recorded since. What was received from them is not on record, so their distributions and their gross MOIC are not calculable this quarter.',
+    );
   });
 });

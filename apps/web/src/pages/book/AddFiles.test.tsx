@@ -192,8 +192,15 @@ describe('Add files', () => {
     const flows = await line(STAND_IN_FILES.flows);
     await waitFor(() => expect(flows).toHaveTextContent('Not read yet'));
     expect(flows).toHaveTextContent('Something went wrong while the file was read. Try again.');
+    const answer = api.hold(/\/book\/readings$/);
     await userEvent.click(within(flows).getByRole('button', { name: /^Read again/ }));
+    // The button stays while the file is read, so that the focus does, and then opens the file.
+    const again = within(flows).getByRole('button', { name: /^Read again/ });
+    expect(again).toHaveFocus();
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    await answer();
     await waitFor(() => expect(flows).toHaveTextContent('1 thing to settle'));
+    expect(within(flows).getByRole('button', { name: /^Check and add/ })).toHaveFocus();
   });
 
   it('leads with the first file that has something to add or to settle', async () => {

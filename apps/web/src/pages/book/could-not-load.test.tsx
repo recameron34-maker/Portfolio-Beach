@@ -110,15 +110,17 @@ describe('what a page of the book could not load', () => {
     await waitFor(() => expect(screen.queryByTestId('may-be-behind')).toBeNull());
   });
 
-  it('is not told in the words of the browser, where it is a count of records', async () => {
+  it('is not told in the words of the browser, where it is the counts of the records', async () => {
     const lost = (): never => {
       throw new TypeError('Failed to fetch');
     };
     // It is asked for once more by itself.
-    api.once(/\/book\/records\/cash_flow/, lost);
-    api.once(/\/book\/records\/cash_flow/, lost);
+    api.once(/\/book\/records$/, lost);
+    api.once(/\/book\/records$/, lost);
     open(<RecordsPage />);
-    expect(await screen.findByText(/^The portal did not answer\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^The number of records could not load/)).toHaveTextContent(
+      'The portal did not answer.',
+    );
     expect(document.body).not.toHaveTextContent('Failed to fetch');
   });
 });

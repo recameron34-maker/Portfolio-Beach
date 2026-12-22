@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import { useActionLog } from '../../lib/workflow.js';
 import { FileActions } from '../documents/FileActions.js';
 import { dayOf } from '../intake/intake.js';
 import { bookFileQuery, takenInQuery, useFileCommand, wantsReason, whyNotDone } from './api.js';
+import type { TakenInFile as FileInList } from './api.js';
 import { arriveWith, useArrival } from './arrival.js';
 import type { Arrival } from './arrival.js';
 import {
@@ -25,6 +26,7 @@ import {
   BOOK_ROLES,
   canUse,
   changesLocked,
+  count,
   isPaper,
   isWaiting,
   lockedSubject,
@@ -39,12 +41,13 @@ import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import { useHeldFiles } from './held-files.js';
 import { useIsHere } from './is-here.js';
-import { LeftOutSection } from './LeftOut.js';
+import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { FILE_VIEWS } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
+import { addedBefore } from './take-in.js';
 import './book.css';
 
 const STATUS_ID = 'book-file-status';
@@ -114,17 +117,6 @@ function FileCommands({
 }): ReactNode {
   const [asking, setAsking] = useState<'add' | 'turn down' | null>(null);
   const { pending, issue } = useCommands(file);
-  const turnDown = useRef<HTMLButtonElement | null>(null);
-  const captureTurnDown = useCallback((el: HTMLButtonElement | null): void => {
-    turnDown.current = el;
-  }, []);
-  const returnFocus = useRef(false);
-  // The dialog has no trigger of its own: when it closes, focus goes back to what opened it.
-  useEffect(() => {
-    if (asking !== null || !returnFocus.current) return;
-    returnFocus.current = false;
-    turnDown.current?.focus();
-  }, [asking]);
   const { rows } = addable(file.rows.filter(isWaiting), roles);
   const down = turnedDownBy(file.rows, roles);
   const mayAdd = canUse(roles, 'decide') && rows.length > 0;
@@ -149,14 +141,7 @@ function FileCommands({
           </Button>
         ) : null}
         {down.length === 0 ? null : (
-          <Button
-            ref={captureTurnDown}
-            disabledFocusable={pending}
-            onClick={() => {
-              returnFocus.current = true;
-              setAsking('turn down');
-            }}
-          >
+          <Button disabledFocusable={pending} onClick={() => setAsking('turn down')}>
             {downWords}
           </Button>
         )}
@@ -278,6 +263,47 @@ function RowCommands({
   );
 }
 
+/* ---- Other files of the same name ---- */
+
+/** The other files of this name that were taken in, the newest first. */
+function useOthersOfThisName(file: BookFile, isAsked: boolean): readonly FileInList[] {
+  const files = useQuery({ ...takenInQuery, enabled: isAsked });
+  return (files.data?.items ?? []).filter(
+    ({ id, fileName }) => fileName === file.fileName && id !== file.id,
+  );
+}
+
+/**
+ * That rows which wait here as new were added from another file of this name. A file read another
+ * way adds its cash flows beside themselves, and who checks the rows did not see it being read.
+ */
+function AddedFromAnother({
+  file,
+  roles,
+}: {
+  file: BookFile;
+  roles: readonly string[];
+}): ReactNode {
+  const waiting = file.rows.filter(isWaiting);
+  const isAsked = waiting.some(({ effect }) => effect === 'new') && canUse(roles, 'list');
+  const other = useOthersOfThisName(file, isAsked).find(({ counts }) => counts.promoted > 0);
+  const then = useQuery({ ...bookFileQuery(other?.id ?? ''), enabled: other !== undefined });
+  if (other === undefined || then.isPending) return null;
+  const twice = then.data === undefined ? null : addedBefore(waiting, then.data.rows);
+  if (twice === 0) return null;
+  return (
+    <Notice tone="watch" testId="added-from-another">
+      Another file of this name was taken in on {dayOf(other.receivedAt)}.{' '}
+      {twice === null
+        ? 'Whether its rows are the ones here could not be looked up: compare the two before you add them.'
+        : `If this is the same file, read another way, ${count(twice)} of the rows here ${twice === 1 ? 'is' : 'are'} in the book already: added again, ${twice === 1 ? 'it' : 'they'} would be there twice.`}{' '}
+      <Link to="/data/files/$id" params={{ id: other.id }}>
+        Open the other one
+      </Link>
+    </Notice>
+  );
+}
+
 /* ---- What is left ---- */
 
 /** What still waits in the file and what moves it on, for the person who is reading. */
@@ -287,12 +313,8 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
   const toSettle = file.rows.filter((row) => row.status === 'flagged').length;
   const one = toSettle === 1;
   // What is settled is added from the file as it is taken in then: the rows here stay as they were.
-  const files = useQuery({
-    ...takenInQuery,
-    enabled: toSettle > 0 && canUse(roles, 'list'),
-  });
-  const later = files.data?.items.find(
-    ({ fileName, receivedAt }) => fileName === file.fileName && receivedAt > file.receivedAt,
+  const later = useOthersOfThisName(file, toSettle > 0 && canUse(roles, 'list')).find(
+    ({ receivedAt }) => receivedAt > file.receivedAt,
   );
   return (
     <>
@@ -364,13 +386,13 @@ function TakenInFile({
     record(arrival.tone, arrival.words);
     document.getElementById(STATUS_ID)?.focus();
   }, [arrival, record]);
-  const open = file.rows.some((row) => isWaiting(row) || row.status === 'flagged');
-  // The last command took the buttons with it: focus goes to what it did.
+  // A command takes its own button with it when nothing is left for it: focus goes to what it did. A
+  // person who opened a row while it was on its way stays there.
   useEffect(() => {
-    if (open || !acted.current) return;
+    if (!acted.current) return;
     acted.current = false;
-    document.getElementById(STATUS_ID)?.focus();
-  }, [open]);
+    if (document.activeElement === document.body) document.getElementById(STATUS_ID)?.focus();
+  }, [file]);
   const isHere = useIsHere();
   /** Said here, or when the page is opened again if the person has left it meanwhile. */
   const say = (tone: Arrival['tone'], words: string): void => {
@@ -422,7 +444,9 @@ function TakenInFile({
           otherwise by now.
         </MayBeBehind>
       )}
+      <AddedFromAnother file={file} roles={roles} />
       <WhatIsLeft file={file} roles={roles} />
+      {file.rows.some(isWaiting) ? <TotalsNotice sheets={file.sheets} /> : null}
       {file.findings.map((finding, at) => (
         <Notice key={at} tone={noticeTone(finding)}>
           {finding.message}
@@ -492,7 +516,8 @@ function FileTakenIn(): ReactNode {
             subject="File"
             forbidden={{
               title: 'You cannot open this file',
-              detail: `Files taken in are read by ${rolesLabel(BOOK_ROLES.open)}.`,
+              detail:
+                'Files taken in are read by operations, the deal team, approvers and auditors.',
             }}
           />
         )}

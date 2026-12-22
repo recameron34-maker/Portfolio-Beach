@@ -18,13 +18,12 @@ import {
   formatMoneyMIn,
   irrDisplay,
   labelOf,
-  lowerFirst,
   MISSING,
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { humanizeState } from '../../lib/states.js';
-import { PAYMENTS_MISSING, RECEIVED_NOT_ON_RECORD } from '../../lib/value-words.js';
+import { notCalculable, PAYMENTS_MISSING, RECEIVED_NOT_ON_RECORD } from '../../lib/value-words.js';
 import { allLines, openMultiple, openSum } from './weekly-open.js';
 
 /*
@@ -272,8 +271,6 @@ function noPayments(line: Line): string {
   // The flag names a missing valuation first, so of such a line it does not say which it is.
   return line.irrFlag === 'no_valuation' ? PAID_IN_NOT_ON_RECORD : NO_CONTRIBUTION;
 }
-
-const notCalculable = (why: string): string => `Not calculable: ${lowerFirst(why)}`;
 
 /**
  * Why a held position's figure is missing, said only where the calculation proves it: no

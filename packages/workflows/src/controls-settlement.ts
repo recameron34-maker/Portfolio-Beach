@@ -13,13 +13,19 @@ import type { CapitalNoticeState } from './machines.js';
  * the day of the notice to `daysAfterDue` days after its due date. One flow, or the flows of one
  * day together: one of each type (a call and its fees), or everything that moved that way that day.
  *
- * Which answer counts: the one nearest to the due date, when it is nearer by at least `clearDays`
- * days than every other answer to the notice, and than every other notice that one of its flows
- * could answer. Otherwise nothing is settled and a person says which it is. What is settled is
- * taken out and the rest is looked at again, until nothing is clear any more.
+ * Which answer counts: the one nearest to the due date, when all of this holds.
+ * - It is nearer by at least `clearDays` days than every other answer to the notice, and than every
+ *   other notice that one of its flows could answer.
+ * - It passes no notice over. Of two equal calls a month apart, a payment that comes late for the
+ *   first comes near the day of the second, so the days alone would give it to the second.
+ * - It did not come back: the same amount the other way, soon after it, may have undone it.
+ * Otherwise nothing is settled and a person says which it is. What is settled is taken out and the
+ * rest is looked at again, until nothing is clear any more. Two clear answers never want the same
+ * notice or the same flow (each would have to be nearer than the other), so the order the records
+ * are read in changes nothing.
  *
- * Two clear answers never want the same notice or the same flow (each would have to be nearer than
- * the other), so the order the records are read in changes nothing.
+ * Nor does the order they come in: with every change the rule looks at the whole record of the
+ * position again, at what it settled itself as well (`movesAfter`). What a person said stands.
  */
 
 /** The cash flow a notice becomes, signed from the investor's side: money out is negative. */
@@ -79,6 +85,18 @@ export interface NoticePayment {
   daysFromDue: number;
 }
 
+/** A payment a person may choose, with what they should know of it. */
+export interface OfferedPayment extends NoticePayment {
+  /** The first day the same amount went back the other way, soon after it; null when none did. */
+  cameBackOn: string | null;
+}
+
+/** Flows of one day that went the way of a notice and do not come to its whole amount. */
+export interface OtherAmount extends NoticePayment {
+  /** What they come to less the amount of the notice, both without a sign: below zero when short. */
+  difference: string;
+}
+
 export interface Settlement {
   noticeId: string;
   payment: NoticePayment;
@@ -110,9 +128,16 @@ function addTo<T>(lists: Map<string, T[]>, key: string, one: T): void {
   else list.push(one);
 }
 
-/** Dated from the day of the notice to the set number of days after its due date. */
-const inTime = (notice: NoticeToAnswer, date: string, rule: SettlementRule): boolean =>
-  date >= notice.issueDate && date <= addDays(notice.dueDate, rule.daysAfterDue);
+/** The days a payment of a notice may have: from its own day to the set number after its due date. */
+interface Days {
+  from: string;
+  to: string;
+}
+const timeOf = (notice: NoticeToAnswer, rule: SettlementRule): Days => ({
+  from: notice.issueDate,
+  to: addDays(notice.dueDate, rule.daysAfterDue),
+});
+const isIn = ({ from, to }: Days, date: string): boolean => date >= from && date <= to;
 
 const asPaymentOf = (notice: NoticeToAnswer, { flowIds, date }: Together): NoticePayment => ({
   flowIds: [...flowIds].sort(byText),
@@ -159,18 +184,41 @@ function paymentsByMoney(flows: readonly PaymentFlow[]): Map<string, Together[]>
   return out;
 }
 
+type Payments = ReadonlyMap<string, readonly Together[]>;
+
+/** The amount of a notice as its payment is signed; null for a kind that no cash flow answers. */
+function signedAmount({ noticeType, amount }: NoticeToAnswer): DecimalValue | null {
+  const kind = FLOW_OF_NOTICE[noticeType];
+  return kind === undefined ? null : D(amount).times(kind.sign);
+}
+
 /** What the payments hold for one notice: those of its whole amount, the way its type goes. */
-function ofTheAmount(
+function ofTheAmount(notice: NoticeToAnswer, payments: Payments): readonly Together[] {
+  const amount = signedAmount(notice);
+  return amount === null ? [] : (payments.get(moneyKey(notice.currency, amount)) ?? []);
+}
+
+/**
+ * The first day the whole amount of a notice went the other way, from the day of a payment on and
+ * within the time a payment has. Money that has a notice of its own is out of the payments by then.
+ */
+function cameBackOn(
   notice: NoticeToAnswer,
-  payments: ReadonlyMap<string, readonly Together[]>,
-): NoticePayment[] {
-  const kind = FLOW_OF_NOTICE[notice.noticeType];
-  if (kind === undefined) return [];
-  const key = moneyKey(notice.currency, D(notice.amount).times(kind.sign));
-  return (payments.get(key) ?? []).map((together) => asPaymentOf(notice, together));
+  date: string,
+  payments: Payments,
+  rule: SettlementRule,
+): string | null {
+  const amount = signedAmount(notice);
+  const back = amount && payments.get(moneyKey(notice.currency, amount.negated()));
+  if (!back) return null;
+  const soon = { from: date, to: addDays(date, rule.daysAfterDue) };
+  const days = back.map((payment) => payment.date).filter((day) => isIn(soon, day));
+  return days.sort(byText)[0] ?? null;
 }
 
 const awayOf = (payment: NoticePayment): number => Math.abs(payment.daysFromDue);
+/** The flows of a payment as one text: what tells it from every other. */
+const flowsOf = (payment: NoticePayment): string => payment.flowIds.join(' ');
 
 /** The most payments a person is offered for one notice. */
 const MOST_OFFERED = 5;
@@ -183,15 +231,68 @@ const MOST_OFFERED = 5;
 export function paymentsFor(
   notice: NoticeToAnswer,
   flows: readonly PaymentFlow[],
-): NoticePayment[] {
-  return ofTheAmount(notice, paymentsByMoney(flows))
+  rule: SettlementRule,
+): OfferedPayment[] {
+  const payments = paymentsByMoney(flows);
+  return ofTheAmount(notice, payments)
     .filter(({ date }) => date >= notice.issueDate)
+    .map((together) => asPaymentOf(notice, together))
     .sort(
-      (a, b) =>
-        awayOf(a) - awayOf(b) ||
-        byText(a.date, b.date) ||
-        byText(a.flowIds.join(' '), b.flowIds.join(' ')),
+      (a, b) => awayOf(a) - awayOf(b) || byText(a.date, b.date) || byText(flowsOf(a), flowsOf(b)),
     )
+    .slice(0, MOST_OFFERED)
+    .map((payment) => ({
+      ...payment,
+      cameBackOn: cameBackOn(notice, payment.date, payments, rule),
+    }));
+}
+
+/** The kind a cash flow is of: a distribution that can be called again is one as well. */
+const kindOf = (flowType: string): string =>
+  flowType === 'flow_type.recallable' ? 'flow_type.distribution' : flowType;
+
+/** The nearest to the amount of the notice first, and of two as near the earlier. */
+const byDifference = (a: OtherAmount, b: OtherAmount): number =>
+  D(a.difference).abs().comparedTo(D(b.difference).abs()) ||
+  byText(a.date, b.date) ||
+  byText(flowsOf(a), flowsOf(b));
+
+/**
+ * The money on record that may be a payment of the notice and is not its whole amount: one short
+ * by the bank's fee, or a part of it. It settles nothing as it stands. A person who is told only
+ * that no payment is on record would enter the whole amount beside it, and have it paid twice. Of
+ * each day in the notice's time it is the flows that come nearest to the amount, one of the
+ * notice's own kind among them.
+ */
+export function otherAmountsFor(
+  notice: NoticeToAnswer,
+  flows: readonly PaymentFlow[],
+  rule: SettlementRule,
+): OtherAmount[] {
+  const kind = FLOW_OF_NOTICE[notice.noticeType];
+  if (kind === undefined) return [];
+  const time = timeOf(notice, rule);
+  const days = new Map<string, PaymentFlow[]>();
+  for (const flow of flows)
+    if (
+      flow.currency === notice.currency &&
+      isIn(time, flow.date) &&
+      D(flow.amount).times(kind.sign).greaterThan(ZERO)
+    )
+      addTo(days, flow.date, flow);
+  const nearestOf = ([date, day]: [string, PaymentFlow[]]): OtherAmount[] =>
+    [...day.map((flow) => [flow]), ...waysOf(day)]
+      .filter((way) => way.some(({ flowType }) => kindOf(flowType) === kindOf(kind.flowType)))
+      .map((way) => ({
+        ...asPaymentOf(notice, { flowIds: way.map(({ id }) => id), date }),
+        difference: sumOf(way).times(kind.sign).minus(D(notice.amount)).toFixed(2),
+      }))
+      .sort(byDifference)
+      .slice(0, 1);
+  return [...days]
+    .flatMap(nearestOf)
+    .filter(({ difference }) => !D(difference).isZero())
+    .sort(byDifference)
     .slice(0, MOST_OFFERED);
 }
 
@@ -217,23 +318,26 @@ export function paymentOf(
 }
 
 /**
- * Whether a settled notice still has its payment once a flow of it was corrected. The time it was
- * due in is asked only when the payment was in it before: a person may have named a late one.
+ * Whether a payment that was corrected is still in the time of its notice. It is asked only when it
+ * was in it before: a person may have named a late one.
  */
-export function stillAnswers(
+function stillInTime(
   notice: NoticeToAnswer,
-  flows: readonly PaymentFlow[],
-  dateBefore: string,
+  { date }: NoticePayment,
+  before: NoticePayment,
   rule: SettlementRule,
 ): boolean {
-  const payment = paymentOf(notice, flows);
-  if (payment === null) return false;
-  return inTime(notice, payment.date, rule) || !inTime(notice, dateBefore, rule);
+  const time = timeOf(notice, rule);
+  return isIn(time, date) || !isIn(time, before.date);
 }
 
 /* ---- Which answer counts ---- */
 
-interface Claim extends Settlement {
+interface Claim {
+  notice: NoticeToAnswer;
+  payment: NoticePayment;
+  /** The payment as one text, and its days from the due date without a sign. */
+  key: string;
   away: number;
 }
 
@@ -248,10 +352,35 @@ function clearOf(claims: readonly Claim[], margin: number): Claim | null {
 }
 
 /**
+ * Whose each payment is when notices of one amount are paid in turn: the payments in the order of
+ * their days, each to the notice due first that it could answer and that has none yet. A notice
+ * whose ticket is approved waits for none of them: its own release books its cash flow.
+ */
+function inTurn(claims: readonly Claim[]): ReadonlyMap<string, NoticeToAnswer> {
+  const turns = new Map<string, NoticeToAnswer>();
+  const served = new Set<string>();
+  const inOrder = claims
+    .filter(({ notice }) => maySettle(notice.state))
+    .sort(
+      (a, b) =>
+        byText(a.payment.date, b.payment.date) ||
+        byText(a.notice.dueDate, b.notice.dueDate) ||
+        byText(a.notice.id, b.notice.id) ||
+        byText(a.key, b.key),
+    );
+  for (const { notice, key } of inOrder) {
+    if (served.has(notice.id) || turns.has(key)) continue;
+    served.add(notice.id);
+    turns.set(key, notice);
+  }
+  return turns;
+}
+
+/**
  * The notices whose answer is clear as the records stand. A notice whose ticket is approved is
  * not settled here, and still counts as what a payment may be for.
  */
-export function clearAnswers(
+function clearAnswers(
   notices: readonly NoticeToAnswer[],
   flows: readonly PaymentFlow[],
   rule: SettlementRule,
@@ -259,45 +388,49 @@ export function clearAnswers(
   // A tie is never clear, whatever the setting says.
   const margin = Math.max(1, rule.clearDays);
   const payments = paymentsByMoney(flows);
-  const ofNotice = new Map<NoticeToAnswer, Claim[]>();
+  const claims = notices.flatMap((notice) => {
+    const time = timeOf(notice, rule);
+    return ofTheAmount(notice, payments)
+      .filter(({ date }) => isIn(time, date) && cameBackOn(notice, date, payments, rule) === null)
+      .map((together): Claim => {
+        const payment = asPaymentOf(notice, together);
+        return { notice, payment, key: flowsOf(payment), away: awayOf(payment) };
+      });
+  });
+  const ofNotice = new Map<string, Claim[]>();
   const onFlow = new Map<string, Claim[]>();
-  for (const notice of notices) {
-    const claims = ofTheAmount(notice, payments)
-      .filter(({ date }) => inTime(notice, date, rule))
-      .map((payment) => ({ noticeId: notice.id, payment, away: awayOf(payment) }));
-    ofNotice.set(notice, claims);
-    for (const claim of claims) for (const id of claim.payment.flowIds) addTo(onFlow, id, claim);
+  for (const claim of claims) {
+    addTo(ofNotice, claim.notice.id, claim);
+    for (const id of claim.payment.flowIds) addTo(onFlow, id, claim);
   }
+  const turns = inTurn(claims);
   const clear: Settlement[] = [];
-  for (const [notice, claims] of ofNotice) {
-    const answer = maySettle(notice.state) ? clearOf(claims, margin) : null;
-    if (answer === null) continue;
-    const { noticeId, payment } = answer;
+  for (const own of ofNotice.values()) {
+    const answer = clearOf(own, margin);
+    if (answer === null || !maySettle(answer.notice.state)) continue;
+    const { notice, payment, key } = answer;
+    if ((turns.get(key) ?? notice).dueDate < notice.dueDate) continue;
     if (payment.flowIds.every((id) => clearOf(onFlow.get(id) ?? [], margin) === answer))
-      clear.push({ noticeId, payment });
+      clear.push({ noticeId: notice.id, payment });
   }
   return clear;
 }
 
-const nameOf = ({ noticeId, payment }: Settlement): string =>
-  [noticeId, ...payment.flowIds].join(' ');
-
 /**
  * What the rule settles: every clear answer, then those that are clear once these are taken out,
- * and so on. An answer in `left` was clear before the records changed and a person left it open:
- * it stays open, and counts beside the others as any other does.
+ * and so on. An answer that `may` refuses stays open, and counts beside the others as any other
+ * does.
  */
 export function settlementsOf(
   notices: readonly NoticeToAnswer[],
   flows: readonly PaymentFlow[],
   rule: SettlementRule,
-  left: readonly Settlement[] = [],
+  may: (answer: Settlement) => boolean = () => true,
 ): Settlement[] {
-  const leave = new Set(left.map(nameOf));
   const settled: Settlement[] = [];
   let [open, loose] = [notices, flows];
   for (;;) {
-    const found = clearAnswers(open, loose, rule).filter((answer) => !leave.has(nameOf(answer)));
+    const found = clearAnswers(open, loose, rule).filter(may);
     if (found.length === 0) return settled;
     settled.push(...found);
     const done = new Set(found.map(({ noticeId }) => noticeId));
@@ -305,4 +438,140 @@ export function settlementsOf(
     open = open.filter(({ id }) => !done.has(id));
     loose = loose.filter(({ id }) => !used.has(id));
   }
+}
+
+/* ---- What a change of the record does ---- */
+
+/** A notice as it is kept: open, or Reconciled by the cash flows that name it. */
+export interface NoticeOnRecord extends NoticeToAnswer {
+  /** The investment or the commitment it belongs to. */
+  place: string;
+  /** A person was the last to say whether it is paid. */
+  said: boolean;
+}
+
+export interface FlowOnRecord extends PaymentFlow {
+  place: string;
+  /** The notice it is the payment of. */
+  answers: string | null;
+}
+
+/** Every approved cash flow of some positions, and their notices that the rule may be asked about. */
+export interface OnRecord {
+  notices: readonly NoticeOnRecord[];
+  flows: readonly FlowOnRecord[];
+}
+
+export interface OpenedAgain {
+  noticeId: string;
+  /** Its payment was corrected and does not answer it. If not, whose the payment is is not clear any more. */
+  corrected: boolean;
+}
+
+/** What is to be done, in this order: a payment is free once its notice is open again. */
+export interface Moves {
+  opened: OpenedAgain[];
+  settled: Settlement[];
+}
+
+const isPaid = ({ state }: NoticeToAnswer): boolean => state === 'Reconciled';
+const idsOf = (list: readonly { id: string }[]): Set<string> => new Set(list.map(({ id }) => id));
+
+/** The payment each paid notice has: its flows, none of them at another position. Null when they are not one. */
+function paymentsHeld({ notices, flows }: OnRecord): Map<string, NoticePayment | null> {
+  const paid = new Map(notices.filter(isPaid).map((notice) => [notice.id, notice]));
+  const named = new Map<string, FlowOnRecord[]>();
+  for (const flow of flows)
+    if (flow.answers !== null && paid.get(flow.answers)?.place === flow.place)
+      addTo(named, flow.answers, flow);
+  return new Map(
+    [...paid.values()].map((notice) => [notice.id, paymentOf(notice, named.get(notice.id) ?? [])]),
+  );
+}
+
+/** What the rule says of each position when everything but what `stands` is still to be settled. */
+function answersTo(
+  { notices, flows }: OnRecord,
+  rule: SettlementRule,
+  stands: ReadonlySet<string>,
+  may: (answer: Settlement) => boolean,
+): Settlement[] {
+  const open = notices.filter(({ id }) => !stands.has(id));
+  const asked = idsOf(open);
+  const at = new Map<string, { notices: NoticeToAnswer[]; flows: PaymentFlow[] }>();
+  for (const { place } of open) at.set(place, { notices: [], flows: [] });
+  for (const notice of open)
+    at.get(notice.place)?.notices.push(isPaid(notice) ? { ...notice, state: 'Extracted' } : notice);
+  for (const flow of flows)
+    if (flow.answers === null || asked.has(flow.answers)) at.get(flow.place)?.flows.push(flow);
+  return [...at.values()].flatMap((here) => settlementsOf(here.notices, here.flows, rule, may));
+}
+
+const samePayment = (a: NoticePayment | null | undefined, b: NoticePayment): boolean =>
+  a !== null && a !== undefined && flowsOf(a) === flowsOf(b);
+
+/**
+ * The notices the rule settled itself, and may open again: nobody said so, and the rule gives the
+ * record the same answer. Any other was settled by a person, or before there was a rule.
+ */
+function settledByRule(record: OnRecord, rule: SettlementRule): Set<string> {
+  const held = paymentsHeld(record);
+  const said = idsOf(record.notices.filter((notice) => notice.said));
+  const stands = new Set(
+    [...held].flatMap(([id, has]) => (has === null || said.has(id) ? id : [])),
+  );
+  const answers = answersTo(record, rule, stands, ({ noticeId }) => !said.has(noticeId));
+  return new Set(
+    answers
+      .filter(({ noticeId, payment }) => samePayment(held.get(noticeId), payment))
+      .map(({ noticeId }) => noticeId),
+  );
+}
+
+/** What the rule reads of a cash flow: one that differs in none of it says nothing new. */
+const FACTS = ['place', 'date', 'flowType', 'amount', 'currency'] as const;
+
+/**
+ * What the rule makes of a change: of the record as it was and as it is now. It looks at the whole
+ * record again, so what is paid at the end does not depend on what came first.
+ *
+ * - What a person said stands. A notice they settled keeps its payment, and one they opened is
+ *   settled by the rule only through a payment that came, or was corrected, with this change.
+ * - What the rule settled itself is asked again, and is open when it is not clear any more.
+ * - Whoever settled it, a notice whose payment was corrected and does not answer it is open again.
+ */
+export function movesAfter(before: OnRecord, now: OnRecord, rule: SettlementRule): Moves {
+  const [had, has] = [paymentsHeld(before), paymentsHeld(now)];
+  const byRule = settledByRule(before, rule);
+  const paid = now.notices.filter(isPaid);
+  const corrected = idsOf(
+    paid.filter((notice) => {
+      const [was, is] = [had.get(notice.id) ?? null, has.get(notice.id) ?? null];
+      return was !== null && !(is !== null && stillInTime(notice, is, was, rule));
+    }),
+  );
+  const stands = idsOf(paid.filter(({ id }) => !corrected.has(id) && !byRule.has(id)));
+
+  const known = new Map(before.flows.map((flow) => [flow.id, flow]));
+  const isNew = idsOf(
+    now.flows.filter((flow) => FACTS.some((fact) => known.get(flow.id)?.[fact] !== flow[fact])),
+  );
+  const said = idsOf(now.notices.filter((notice) => notice.said && !corrected.has(notice.id)));
+  const answers = answersTo(
+    now,
+    rule,
+    stands,
+    ({ noticeId, payment }) => !said.has(noticeId) || payment.flowIds.some((id) => isNew.has(id)),
+  );
+  const kept = new Set(
+    answers
+      .filter(({ noticeId, payment }) => samePayment(has.get(noticeId), payment))
+      .map(({ noticeId }) => noticeId),
+  );
+  return {
+    opened: paid
+      .filter(({ id }) => !stands.has(id) && !kept.has(id))
+      .map(({ id }) => ({ noticeId: id, corrected: corrected.has(id) })),
+    settled: answers.filter(({ noticeId }) => !kept.has(noticeId)),
+  };
 }

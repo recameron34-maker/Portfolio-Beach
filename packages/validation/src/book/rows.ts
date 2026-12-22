@@ -109,6 +109,7 @@ export const REASONS = {
   workedOut: 'It is worked out from other rows.',
   note: 'It is a note, not a row.',
   open: 'It is not filled in yet: it gives no date and no figure.',
+  hints: 'It says how to fill in the columns.',
   title: 'It stands over the table.',
   valueAtDate: 'It gives a value at a date, which is no cash flow.',
   commitment: 'It gives a commitment, which is no cash flow.',
@@ -141,6 +142,9 @@ const TOTAL =
 /** Lines of figures that are worked out from the rows and are no sum of them. */
 const WORKED_OUT =
   /^(?:(?:simple |weighted |wtd\.? )?(?:average|avg\.?|mean)|(?:gross |net )?(?:irr|xirr|moic|tvpi|dpi|rvpi)|median|min(?:imum)?|max(?:imum)?|count|check|control|difference|diff|variance|rounding|(?:% |percent |percentage )of (?:the )?(?:total|nav|portfolio|cost|fund|commitments?)|(?:number|no\.?|#) of [a-z -]+)\s?:?$/i;
+/** What a template says under a heading: whether the column is needed, or how to write in it. */
+const HINT =
+  /^\(?(?:required|optional|mandatory|needed|not required|if (?:any|known|applicable|available)|(?:free )?text|string|number|numeric|integer|decimal|date|currency|percent|percentage|multiple|amount|yes ?\/ ?no|true ?\/ ?false|y ?\/ ?n|(?:choose |pick )?from (?:the )?list|see (?:the )?lists?|list|yyyy-mm-dd|dd\/mm\/yyyy|mm\/dd\/yyyy|0(?:\.0{1,4})?[%x]|#,##0(?:\.0{1,4})?)\)?$/i;
 /** "12 investments", under a list. */
 const COUNT_OF_ROWS =
   /^\d{1,5} (?:rows?|records?|items?|entries|names|investments?|companies|company|funds?|managers?|sponsors?|gps?|positions?|holdings?|vehicles?|clients?|deals?|projects?|contacts?|people|persons|transactions?|cash flows?)$/i;
@@ -413,6 +417,12 @@ class Sorter {
     const status = this.status === null ? undefined : this.cell(row, this.status)?.text.trim();
     if (status !== undefined && SET_ASIDE.test(status))
       return { is: 'skip', reason: `Its status is "${status}".` };
+    // One such word alone says it right under the headings, and is a name anywhere else.
+    if (
+      (filled.length > 1 || row === table.header + 1) &&
+      filled.every((column) => HINT.test(this.textOf(row, column)))
+    )
+      return { is: 'skip', reason: REASONS.hints };
     if (this.flowType !== null && VALUE_AT_DATE.test(this.textOf(row, this.flowType)))
       return { is: 'skip', reason: REASONS.valueAtDate };
     if (this.input.plain) {

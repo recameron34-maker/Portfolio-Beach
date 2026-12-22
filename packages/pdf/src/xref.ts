@@ -9,8 +9,10 @@
  * table that does not parse, an object that is not where the table says, no /Root), the reader
  * falls back to a linear scan of the file for `N G obj` and `trailer` occurrences, the last
  * occurrence of each object number winning, as every mainstream reader does. The fallback is
- * reported on the file (`reconstructed`) so a caller can log it; it never applies to encryption,
- * limits or unsupported features, which are refused outright.
+ * reported on the file (`reconstructed`) so a caller can log it; it never applies to limits or
+ * unsupported features, which are refused outright. A file that is locked and opens without a
+ * password is unlocked before anything is fetched from it (`crypt.ts`); one that needs a password
+ * is refused.
  */
 import {
   bytesAt,
@@ -21,18 +23,21 @@ import {
   lastIndexOfBytes,
   latin1,
 } from './bytes.js';
+import { unlock, type Unlocked } from './crypt.js';
 import { PdfError } from './errors.js';
 import { DEFAULT_DECODE_PARMS, applyFilter, type DecodeParms, type Inflate } from './filters.js';
 import type { ReadLimits } from './limits.js';
 import {
   Lexer,
   Parser,
+  dict,
   isArray,
   isDict,
   isName,
   isNumber,
   isRef,
   isStream,
+  isString,
   readObjectHeader,
   type PdfDict,
   type PdfObject,
@@ -77,6 +82,10 @@ export class PdfFile {
   /** Every `endstream` position per byte array (the file, an object stream's data), built on first need. */
   private readonly endstreams = new WeakMap<Uint8Array, Uint32Array>();
   private readonly resolving = new Set<number>();
+  /** How what is locked is opened, in a file that is; null in every other. */
+  private lock: Unlocked | null = null;
+  /** The streams whose bytes are locked, each with the object it is: it is part of their key. */
+  private readonly locked = new WeakMap<PdfStream, PdfRef>();
   private totalStreamBytes = 0;
   private fetched = 0;
 
@@ -120,7 +129,10 @@ export class PdfFile {
     try {
       const start = this.findStartXref();
       if (start === null) damaged = true;
-      else await this.readChain(start);
+      else {
+        await this.readChain(start);
+        await this.openLock(this.trailer.map);
+      }
     } catch (error) {
       if (error instanceof PdfError && error.code === 'corrupt') damaged = true;
       else throw error;
@@ -130,13 +142,59 @@ export class PdfFile {
     this.checkTrailer();
   }
 
+  /** Opens the lock the trailer names, if it names one. What was fetched before is read again. */
+  private async openLock(trailer: ReadonlyMap<string, PdfObject>): Promise<void> {
+    this.lock = null;
+    const named = trailer.get('Encrypt') ?? null;
+    if (named === null) return;
+    const ids = await this.resolve(trailer.get('ID') ?? null);
+    const id = isArray(ids) ? await this.resolve(ids.items[0] ?? null) : null;
+    this.lock = await unlock(
+      isRef(named) ? this.lockAt(named) : isDict(named) ? named : dict(),
+      isString(id) ? id.bytes : new Uint8Array(0),
+      (dictionary, key) => this.get(dictionary, key),
+    );
+    this.cache.clear();
+  }
+
+  /** The encryption dictionary, read where it stands: it is itself never locked, nor packed in a stream. */
+  private lockAt(named: PdfRef): PdfDict {
+    const entry = this.table.get(named.num);
+    const header = entry?.kind === 'offset' ? readObjectHeader(this.bytes, entry.offset) : null;
+    const object =
+      header?.num === named.num
+        ? new Parser(this.bytes, this.parseOptions(), header.after).parse()
+        : undefined;
+    if (isDict(object)) return object;
+    // Where it is not where the index says, the scan of the whole file looks for it once more.
+    throw new PdfError(
+      'The document is locked, and how it is locked cannot be read',
+      this.reconstructed ? 'encrypted' : 'corrupt',
+    );
+  }
+
+  /** An object as it was before it was locked: its strings now, a stream's bytes once they are asked for. */
+  private async opened(object: PdfObject, place: PdfRef): Promise<PdfObject> {
+    const { lock } = this;
+    if (lock === null || object === null || typeof object !== 'object') return object;
+    const within = async (held: PdfObject): Promise<PdfObject> => {
+      if (isString(held))
+        return { kind: 'string', bytes: await lock.string(held.bytes, place.num, place.gen) };
+      if (isArray(held)) {
+        for (const [at, item] of held.items.entries()) held.items[at] = await within(item);
+      } else if (isDict(held))
+        for (const [key, value] of held.map) held.map.set(key, await within(value));
+      return held;
+    };
+    if (!isStream(object)) return within(object);
+    // A cross-reference stream is what the lock is found through, so it is not locked itself.
+    if (isName(object.dict.map.get('Type'), 'XRef')) return object;
+    await within(object.dict);
+    this.locked.set(object, place);
+    return object;
+  }
+
   private checkTrailer(): void {
-    if (this.trailer.map.has('Encrypt') && this.trailer.map.get('Encrypt') !== null) {
-      throw new PdfError(
-        'The document is encrypted; the reader does not open encrypted documents',
-        'encrypted',
-      );
-    }
     const size = this.trailer.map.get('Size');
     if (typeof size === 'number' && size > this.limits.maxObjects) {
       throw new PdfError(
@@ -361,6 +419,7 @@ export class PdfFile {
    */
   private async reconstruct(): Promise<void> {
     this.reconstructed = true;
+    this.lock = null;
     this.table.clear();
     this.cache.clear();
     this.objectStreams.clear();
@@ -448,6 +507,7 @@ export class PdfFile {
         catalog = { kind: 'ref', num, gen: header.gen };
       }
     }
+    await this.openLock(trailer);
     for (const num of streams) {
       let indexed: ObjectStreamIndex;
       try {
@@ -578,7 +638,9 @@ export class PdfFile {
       const parser = new Parser(this.bytes, this.parseOptions(), header.after);
       const object = parser.parse();
       if (object === undefined) return null;
-      if (isStream(object) || isDict(object) || isArray(object)) return object;
+      const place: PdfRef = { kind: 'ref', num: header.num, gen: header.gen };
+      if (isStream(object) || isDict(object) || isArray(object) || isString(object))
+        return this.opened(object, place);
       // A bare `endobj` after the header means an empty object.
       return typeof object === 'object' && object !== null && object.kind === 'op' ? null : object;
     }
@@ -681,7 +743,11 @@ export class PdfFile {
       );
     }
     const filters = await this.filtersOf(stream.dict);
-    let data = stream.raw;
+    const place = this.locked.get(stream);
+    let data =
+      place === undefined || this.lock === null
+        ? stream.raw
+        : await this.lock.stream(stream.raw, place.num, place.gen);
     for (const { filter, parms } of filters) {
       data = await applyFilter(filter, data, parms, this.inflate, { maxStreamBytes });
     }

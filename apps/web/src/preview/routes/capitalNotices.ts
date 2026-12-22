@@ -13,7 +13,7 @@ import {
   counterpartyOfNotice,
   noticeFlagsOf,
   openNoticesOf,
-  paymentsOnOffer,
+  paymentsBeside,
   readNoticeDetail,
   recordedFlagsOf,
   registerOf,
@@ -79,7 +79,7 @@ export function runNoticeCommand(
   const live = ticket !== undefined && ticket.state !== 'Withdrawn';
   const { row } = sim;
   const named = new Set(body.command === 'settle' ? body.cashFlowIds : []);
-  const payment = paymentsOnOffer(ctx, recorded, sim).find(
+  const payment = paymentsBeside(ctx, recorded, sim).payments.find(
     ({ cashFlows }) =>
       cashFlows.length === named.size && cashFlows.every(({ id }) => named.has(id)),
   );

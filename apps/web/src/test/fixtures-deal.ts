@@ -148,8 +148,7 @@ export const statedFixture = ({
   source: 'schedule',
   currency: 'USD',
   payments: 'stated',
-  heldOn: null,
-  apart: [{ figure: 'paid_in', by: '2000000', onRecord: 'less' }],
+  apart: [{ figure: 'paid_in', by: '2000000', onRecord: 'less', heldOn: null }],
   note: null,
   ...over,
   stated: {

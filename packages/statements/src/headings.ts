@@ -1,9 +1,10 @@
 import type { IsoDate } from '@pb/calc';
+import { datesIn } from './dates.js';
 import type { LabelReader } from './lines.js';
 import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
-import { plainWords } from './words.js';
+import { plainWords, withPlainQuotes } from './words.js';
 
 /*
  * What stands over the columns. A heading may take two lines ("Inception" over "to date"), or
@@ -81,7 +82,7 @@ const YEAR = /^(?:19|20)\d{2}$/;
 const OPEN_DATES: readonly RegExp[] = [
   /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,?$/i,
   /\b\d{1,2}(?:st|nd|rd|th)?[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?$/i,
-  /\b(?:q[1-4]|[1-4]q|h[12]|fy|(?:first|second|third|fourth|1st|2nd|3rd|4th) quarter),?$/i,
+  /\b(?:q[1-4]|[1-4]q|h[12]|[12]h|fy|(?:first|second) half|(?:first|second|third|fourth|1st|2nd|3rd|4th) quarter),?$/i,
   /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)$/i,
   /\b(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?$/i,
 ];
@@ -138,9 +139,8 @@ export function scopeOf(text: string): Scope | null {
   const owner = ownerIn(text);
   if (owner !== null) return /\b(?:gp|general partner)\b/i.test(owner) ? 'gp' : 'ours';
   // "Partnership (gross)" is the partnership's: which of its returns are meant is said apart.
-  const small = text
+  const small = withPlainQuotes(text)
     .toLowerCase()
-    .replace(/\u2019/g, "'")
     .replace(/[ ,(-]{1,3}(?:net|gross)\)?$/, '');
   const words = small.match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.some((word) => !WHOSE_WORDS.has(word))) return null;
@@ -263,7 +263,7 @@ export function readHeading(text: string, label: LabelReader): Heading {
   if (whole.name !== null) return whole;
   const { rest, basis } = basisIn(text);
   const year = YEAR_IN.exec(rest);
-  if (year !== null && !DATED.test(rest)) {
+  if (year !== null && !DATED.test(rest) && datesIn(rest, null).length === 0) {
     const other = readWords(rest.replace(YEAR_IN, ' ').trim(), label);
     if (other.asOf === null) return { ...other, text, year: Number(year[0]), basis };
   }
@@ -344,13 +344,15 @@ export const overlap = (a: Place, b: Place): number =>
   Math.min(a.right, b.right) - Math.max(a.left, b.left);
 /** How much of the narrower of two one has to cover to stand over the other, and not to hang over its edge. */
 const COVERS = 0.4;
+const coverOf = (text: Place, column: Place): number =>
+  overlap(text, column) / Math.min(text.right - text.left, column.right - column.left);
+export const covers = (text: Place, column: Place): boolean => coverOf(text, column) >= COVERS;
 /** The columns a heading stands over: those it covers well, or else the one it touches most. */
 function columnsUnder(text: Place, columns: readonly Place[]): Place[] {
-  const cover = (column: Place): number =>
-    overlap(text, column) / Math.min(text.right - text.left, column.right - column.left);
   const touched = columns.filter((column) => overlap(text, column) > 0);
-  const covered = touched.filter((column) => cover(column) >= COVERS);
-  return covered.length > 0 ? covered : touched.toSorted((a, b) => cover(b) - cover(a)).slice(0, 1);
+  const covered = touched.filter((column) => covers(text, column));
+  const most = touched.toSorted((a, b) => coverOf(text, b) - coverOf(text, a));
+  return covered.length > 0 ? covered : most.slice(0, 1);
 }
 const middle = (place: Place): number => (place.left + place.right) / 2;
 /**
@@ -630,6 +632,9 @@ interface Over {
 }
 type IsOver = (block: Block, column: Place) => boolean;
 
+/** "Beginning" and "Ending": the day of one balance. */
+const isMoment = ({ when }: Heading): boolean => when === 'opening' || when === 'closing';
+
 /** The block that speaks for each column. */
 function layOn(
   blocks: readonly Block[],
@@ -645,11 +650,15 @@ function layOn(
   if ((OWN_COLUMN.has(kind) && !shared) || over.every((block) => block !== null)) return over;
   // A heading higher up that stands over others of its kind is a title of theirs, not one more,
   // and what is said in a field's name ("Contributions to date") or under it is said of that field.
+  // So is "Beginning" over "Capital": what moved between two balances is of neither day.
   const rows = blocks.filter(
     (block) =>
       block.heading.name === null &&
       !blocks.some((other) => other.top > block.bottom && overlap(other, block) > 0) &&
-      !fields.some((field) => field.bottom < block.top && overlap(field, block) > 0),
+      !fields.some(
+        (field) =>
+          (field.bottom < block.top || isMoment(block.heading)) && overlap(field, block) > 0,
+      ),
   );
   // "For the quarter ended June 30, 2026" across the page gives the time of every column.
   const [title] = rows;

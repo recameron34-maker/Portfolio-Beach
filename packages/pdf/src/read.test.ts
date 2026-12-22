@@ -1,9 +1,10 @@
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { concatBytes, encodeUtf8, latin1Bytes } from './bytes.js';
+import { concatBytes, encodeUtf8, lastIndexOfBytes, latin1Bytes } from './bytes.js';
 import { PdfError } from './errors.js';
 import { assemble, content, onePage, streamBody, type FixtureObject } from './fixtures.js';
 import type { ReadLimits } from './limits.js';
+import { LOCKED } from './locked-fixtures.js';
 import { nodeInflate } from './node.js';
 import { readPdf, type PdfDocument } from './read.js';
 import { writePdf } from './write.js';
@@ -25,6 +26,10 @@ async function refusal(run: () => Promise<unknown>): Promise<PdfError> {
 }
 
 const text = (document: PdfDocument, page = 0): string => document.pages[page]?.text ?? '';
+
+/** A made-up file locked by another program; a copy each time, so a test may damage it. */
+const locked = (name: string): Uint8Array =>
+  new Uint8Array(Buffer.from(LOCKED[name] ?? '', 'base64'));
 
 describe('readPdf', () => {
   it('reads a one-page file: version, size, runs, lines and text', async () => {
@@ -375,6 +380,34 @@ describe('readPdf', () => {
     expect(document.info.title).toBe('Round trip');
   });
 
+  describe('a file that is locked against changes and opens without a password', () => {
+    const OPEN = Object.keys(LOCKED).filter((name) => !name.endsWith('_password'));
+
+    it.each(OPEN)('is read as any other: %s', async (name) => {
+      const document = await read(locked(name));
+      expect(document.reconstructed).toBe(false);
+      expect(document.pages.map((page) => page.text)).toEqual([
+        'Capital account statement\nEnding balance (net): 12,345,678',
+      ]);
+      expect(document.info.title).toBe('Example Harbor Fund III (Statement)');
+    });
+
+    it.each(['rc4_128', 'aes_128_packed', 'aes_256_packed'])(
+      'is read when its index is damaged too: %s',
+      async (name) => {
+        const bytes = locked(name);
+        const at = lastIndexOfBytes(bytes, 'startxref') + 'startxref\n'.length;
+        bytes.set(encodeUtf8('7'), at);
+        const document = await read(bytes);
+        expect(document.reconstructed).toBe(true);
+        expect(document.pages.map((page) => page.text)).toEqual([
+          'Capital account statement\nEnding balance (net): 12,345,678',
+        ]);
+        expect(document.info.title).toBe('Example Harbor Fund III (Statement)');
+      },
+    );
+  });
+
   describe('refusals', () => {
     it('not_pdf', async () => {
       expect((await refusal(() => read(encodeUtf8('hello')))).code).toBe('not_pdf');
@@ -386,7 +419,12 @@ describe('readPdf', () => {
       );
     });
 
-    it('encrypted', async () => {
+    it('encrypted: one that opens only with a password, and one locked in a way it does not know', async () => {
+      for (const name of ['rc4_128_password', 'aes_256_password'])
+        expect(await refusal(() => read(locked(name)))).toMatchObject({
+          code: 'encrypted',
+          message: 'The document opens only with a password',
+        });
       const objects = [...onePage(''), { num: 5, body: '<< /Filter /Standard >>' }];
       expect(
         (await refusal(() => read(assemble(objects, { trailer: '/Root 1 0 R /Encrypt 5 0 R' }))))

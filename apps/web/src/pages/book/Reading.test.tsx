@@ -110,6 +110,8 @@ describe('What was read', () => {
     if (more === undefined) throw new Error('there are more names');
     await userEvent.click(more);
     expect(within(opens).getAllByRole('button', { name: 'and 26 more' })).toHaveLength(1);
+    // The button is gone: the names it showed have the focus, and not the top of the page.
+    expect(document.activeElement?.textContent.split(', ')).toHaveLength(38);
   });
 
   it('shows what a changed row was, and filters and finds rows', async () => {
@@ -160,18 +162,25 @@ describe('What was read', () => {
   it('moves on to the next row when the one that was left out is gone', async () => {
     await open(STAND_IN_FILES.holdings);
     const names = (): HTMLElement[] =>
-      within(card('rows')).getAllByRole('button', { name: / in (?:Sample|Trial) / });
-    const [, row, next] = names();
-    if (row === undefined || next === undefined) throw new Error('there are three rows');
-    await userEvent.click(row);
-    await userEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
-        name: 'Leave this row out',
-      }),
-    );
-    await waitFor(() => expect(row).toHaveFocus());
-    await waitFor(() => expect(row).not.toBeInTheDocument(), { timeout: 3000 });
-    expect(next).toHaveFocus();
+      within(card('rows')).getAllByRole('button', { name: / in / });
+    const leaveOut = async (row: HTMLElement | undefined): Promise<void> => {
+      if (row === undefined) throw new Error('there are more rows than this');
+      await userEvent.click(row);
+      await userEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Leave this row out',
+        }),
+      );
+      await waitFor(() => expect(row).toHaveFocus());
+      await waitFor(() => expect(row).not.toBeInTheDocument(), { timeout: 3000 });
+    };
+    const [, second, third] = names();
+    await leaveOut(second);
+    expect(third).toHaveFocus();
+    // After the last of them the one before it stands nearest, and not what follows the rows.
+    const [beforeLast, last] = names().slice(-2);
+    await leaveOut(last);
+    expect(beforeLast).toHaveFocus();
   });
 
   it('asks once for what a sheet does not say, and the rows only name it', async () => {
@@ -324,6 +333,66 @@ describe('What was read', () => {
       'A total in the file is not what its rows add up to.',
     );
     expect(card('left-out')).toHaveTextContent('1,000,000 apart');
+  });
+
+  it('goes on from the first of what a long list shows when asked for the rest', async () => {
+    const words = Array.from({ length: 15 }, (_, at) => `Trial word ${at + 1}`);
+    readAs(STAND_IN_FILES.words, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.slice(0, 1).map((sheet) => ({
+        ...sheet,
+        needs: words.map((word) => ({
+          field: `sector:${word.toLowerCase()}`,
+          label: `Sector "${word}"`,
+          reason: 'It is not on the list.',
+        })),
+        skipped: words.map((text, at) => ({ row: 40 + at, reason: 'It is a note.', text })),
+      })),
+    }));
+    await open(STAND_IN_FILES.words);
+    for (const [section, more, first] of [
+      ['to-settle', 'Show 3 more', 'Trial word 13'],
+      ['left-out', 'Show 5 more', 'Trial word 11'],
+    ] as const) {
+      await userEvent.click(within(card(section)).getByRole('button', { name: more }));
+      expect(document.activeElement, section).not.toBe(document.body);
+      expect(document.activeElement, section).toHaveTextContent(first);
+      expect(document.activeElement?.tagName, section).toBe('LI');
+    }
+  });
+
+  it('leads to the totals that do not add up, before the ones that do', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    // More totals than the list shows at first, and the one to look at is the last of them.
+    readAs(STAND_IN_FILES.tracker, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        totals: sheet.totals.flatMap((total) => [
+          ...Array.from({ length: 12 }, (_, at) => ({
+            ...total,
+            row: total.row + 1 + at,
+            added: total.stated,
+            agrees: true,
+          })),
+          total,
+        ]),
+      })),
+    }));
+    await open(STAND_IN_FILES.tracker);
+    await userEvent.click(
+      within(card('totals-apart')).getByRole('button', { name: 'See it under Left out' }),
+    );
+    expect(scrolled).toHaveBeenCalledWith({ block: 'start' });
+    const totals = screen.getByRole('list', { name: 'Totals in the file' });
+    expect(within(totals).getAllByRole('listitem')[0]).toHaveTextContent('1,000,000 apart');
+    // The keyboard goes on from there, and not from the button far above.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toContainElement(totals);
+    expect(document.activeElement).not.toContainElement(
+      screen.getByRole('list', { name: 'Left out' }),
+    );
   });
 
   it('shows the rows with a problem of their own when asked', async () => {
@@ -527,6 +596,7 @@ describe('What was read', () => {
     );
     await userEvent.click(within(notice).getByRole('button', { name: /Start over/ }));
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
+    expect(bar()).toHaveFocus();
     expect(within(bar()).getByRole('button', { name: 'Add 41 rows' })).not.toHaveAttribute(
       'aria-disabled',
       'true',
@@ -546,9 +616,23 @@ describe('What was read', () => {
       'aria-disabled',
       'true',
     );
+    const again = within(notice).getByRole('button', { name: 'Read again' });
+    // It stays for as long as nothing comes of it, so that it can be pressed once more.
+    const asked = sentPosts().length;
+    await userEvent.click(again);
+    await waitFor(() => expect(sentPosts()).toHaveLength(asked + 1));
+    await waitFor(() => expect(again).toHaveTextContent('Read again'));
+    expect(again).toHaveFocus();
     api.connect(true);
-    await userEvent.click(within(notice).getByRole('button', { name: 'Read again' }));
+    const answer = api.hold(/\/book\/readings$/);
+    await userEvent.click(again);
+    expect(again).toHaveTextContent('Reading');
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    expect(again).toHaveFocus();
+    await act(answer);
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
+    // The bar and not its first button: a second press where the first one was adds nothing.
+    expect(bar()).toHaveFocus();
     expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
   });
 

@@ -112,6 +112,8 @@ describe('the form for a new record', () => {
       expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
         `Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
       );
+      // What the list of fields says of a file's columns is nothing to a person at a form.
+      expect(dialog).not.toHaveTextContent(/column/i);
       const shown = fieldsShown(kind, {}, null);
       const needed = fieldsNeeded(kind, {}, null);
       const sent: Record<string, string> = {};
@@ -535,6 +537,26 @@ describe('what becomes of what was typed', () => {
     await waitFor(() => expect(onClosed).toHaveBeenCalled());
     expect(entries()).toEqual([]);
   });
+
+  it.each([
+    ['Value', '4400000', '4,400,000'],
+    ['Currency', 'eur', 'EUR'],
+  ])(
+    'goes on asking when the field it was asked from is tidied: %s',
+    async (label, typed, tidy) => {
+      await open({ kind: 'mark' });
+      await userEvent.type(input(label), typed);
+      await userEvent.keyboard('{Escape}');
+      // A list that is open takes the first Escape.
+      if (screen.queryByRole('button', { name: 'Keep typing' }) === null)
+        await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('button', { name: 'Keep typing' })).toHaveFocus();
+      await press('Keep typing');
+      expect(input(label)).toHaveFocus();
+      expect(input(label)).toHaveValue(tidy);
+      expect(onClosed).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps it when no answer comes back, and does not say that nothing was saved', async () => {
     const UNKNOWN =

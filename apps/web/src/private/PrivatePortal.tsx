@@ -8,6 +8,7 @@ import { plural } from '../lib/format.js';
 import { CHECK_MS, isLocked } from './desk.js';
 import type { BookDesk, DeskStep, Trouble } from './desk.js';
 import { DeskContext, useDesk, useDeskView } from './desk-context.js';
+import { NotOpened } from './NotOpened.js';
 import type { PortalStart } from './start.js';
 import { versionLine } from './words.js';
 import './private.css';
@@ -281,16 +282,18 @@ export function PrivatePortal({
     start.begin();
   }, [start]);
   if (view.phase === 'starting') return <Starting step={view.step} />;
-  if (view.phase === 'failed')
-    return (
-      <Failed
-        signedOut={view.signedOut}
-        message={view.message}
-        onAgain={() => {
-          start.again();
-        }}
-      />
+  if (view.phase === 'failed') {
+    const again = (): void => {
+      start.again();
+    };
+    return view.rescue === null ? (
+      <Failed signedOut={view.signedOut} message={view.message} onAgain={again} />
+    ) : (
+      <Frame title="The portal did not open">
+        <NotOpened rescue={view.rescue} onAgain={again} />
+      </Frame>
     );
+  }
   return (
     <DeskContext.Provider value={view.desk}>
       <Open>{children}</Open>

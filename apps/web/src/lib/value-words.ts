@@ -55,6 +55,9 @@ export const entryDay = ({
 }: Pick<InvestmentSummary, 'entryDate' | 'entryDateKnown'>): string | null =>
   entryDateKnown ? entryDate : null;
 
+/** In place of the day a commitment was made, where nobody gave it: its first call does not show it. */
+export const NO_COMMITMENT_DATE = 'No commitment date on record';
+
 /** Money as a page shows it, or null when it would show as nothing. */
 const shown = (value: string): string | null => {
   const text = formatMoneyM(value);
@@ -190,11 +193,11 @@ export function rowNotes(p: InvestmentSummary): string {
   return [...new Set(notes)].map((note, i) => (i === 0 ? note : lowerFirst(note))).join('; ');
 }
 
+const hasOrHave = (n: number): string => (n === 1 ? 'has' : 'have');
+
 /** "2 of 40 positions have", and for a set of one position "The one position has". */
 const have = (open: number, all: number): string =>
-  all === 1
-    ? 'The one position has'
-    : `${open} of ${plural(all, 'position')} ${open === 1 ? 'has' : 'have'}`;
+  all === 1 ? 'The one position has' : `${open} of ${plural(all, 'position')} ${hasOrHave(open)}`;
 
 /**
  * Which positions of a set have nothing to go into a figure, by what each lacks: "1 of 4 positions
@@ -206,12 +209,16 @@ export function openNote(
 ): string | null {
   const open = lacks.filter((o) => o.n > 0);
   if (open.length === 0) return null;
+  // Everything the one position of a set lacks goes in one breath.
+  const next = (n: number): string => (count === 1 ? '' : `${n} ${hasOrHave(n)} `);
   return joinList(
-    open.map((o, i) =>
-      i === 0 ? `${have(o.n, count)} ${o.what}` : `${o.n} ${o.n === 1 ? 'has' : 'have'} ${o.what}`,
-    ),
+    open.map(({ n, what }, i) => `${i === 0 ? `${have(n, count)} ` : next(n)}${what}`),
   );
 }
+
+/** The same as the reason in the cell of a total they leave open; undefined where nothing does. */
+export const notCalculable = (note: string | null): string | undefined =>
+  note === null ? undefined : `Not calculable: ${lowerFirst(note)}`;
 
 /**
  * What sums by group leave out, for the line under them (docs/08 section 18): a position with no
@@ -236,7 +243,7 @@ export function leftOutNote(
     .filter(({ n }) => n > 0)
     .map(
       ({ n, what, from }) =>
-        `${plural(n, 'active position')} ${n === 1 ? 'has' : 'have'} ${what}, so ${n === 1 ? 'it is' : 'they are'} in ${from} here.`,
+        `${plural(n, 'active position')} ${hasOrHave(n)} ${what}, so ${n === 1 ? 'it is' : 'they are'} in ${from} here.`,
     );
   return notes.length === 0 ? null : notes.join(' ');
 }
@@ -251,10 +258,8 @@ export function openTotals({
   irrFlag,
 }: Pick<PooledMetrics, 'count' | 'coverage' | 'irrFlag'>): ReturnType<typeof openReasons> {
   const { value, payments, received } = lacks(coverage);
-  const why = (...of: { n: number; what: string }[]): string | undefined => {
-    const note = openNote(count, of);
-    return note === null ? undefined : `Not calculable: ${note}`;
-  };
+  const why = (...of: { n: number; what: string }[]): string | undefined =>
+    notCalculable(openNote(count, of));
   return {
     invested: why(payments),
     distributions: why(payments, received),
@@ -282,6 +287,19 @@ function rateOf(over: PoolCoverage['irrOver']): string | null {
 /** "The other 35", and "the other one" for a single position. */
 const numberOrOne = (n: number): string => (n === 1 ? 'one' : String(n));
 
+/** What the positions that have all of it come to: each figure there is, or that nothing was paid. */
+function othersCome(over: NonNullable<PoolCoverage['multiplesOver']>, rate: string | null): string {
+  const others = `The other ${numberOrOne(over.count)}`;
+  if (over.invested === null) return `${others} ${hasOrHave(over.count)} no payment on record.`;
+  return `${others}: ${joinList([
+    `${formatMoneyM(over.invested)} invested`,
+    `${formatMoneyM(over.distributions)} distributed`,
+    `NAV of ${formatMoneyM(over.nav)}`,
+    ...(over.grossMoic === null ? [] : [`gross MOIC of ${formatMoic(over.grossMoic)}`]),
+    ...(rate === null ? [] : [`gross IRR of ${rate}`]),
+  ])}.`;
+}
+
 /**
  * What a set of positions leaves open and what the rest of it comes to, one sentence or two each,
  * for the line under its figures (docs/08 section 18): a figure the whole set does not have shows
@@ -299,26 +317,17 @@ export function coverageNotes(
   const { value, payments, received } = lacks(coverage);
   const missing = openNote(count, [value, payments, received]);
   if (missing !== null) {
-    const rest =
-      multiplesOver === null
-        ? ''
-        : ` The other ${numberOrOne(multiplesOver.count)}: ${joinList([
-            `${formatMoneyM(multiplesOver.invested)} invested`,
-            `${formatMoneyM(multiplesOver.distributions)} distributed`,
-            `NAV of ${formatMoneyM(multiplesOver.nav)}`,
-            `gross MOIC of ${formatMoic(multiplesOver.grossMoic)}`,
-            ...(rate !== null && irrOver?.count === multiplesOver.count
-              ? [`gross IRR of ${rate}`]
-              : []),
-          ])}.`;
+    const same = irrOver?.count === multiplesOver?.count;
+    const rest = multiplesOver === null ? '' : ` ${othersCome(multiplesOver, same ? rate : null)}`;
     notes.push(`${missing}.${rest}`);
   }
   if (!irr) return notes;
-  if (coverage.withoutDates === count)
+  if (coverage.withoutDates === count) {
+    const values = coverage.withoutValue === 0 ? '' : ' and a Locked valuation of each position';
     notes.push(
-      'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows would give one.',
+      `What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows${values} would give one.`,
     );
-  else if (coverage.withoutDates > 0) {
+  } else if (coverage.withoutDates > 0) {
     const over =
       rate === null || irrOver === null
         ? ''

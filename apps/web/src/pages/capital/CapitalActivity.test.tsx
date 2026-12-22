@@ -96,13 +96,16 @@ describe('capital activity board', () => {
   it('says beside the due date what is on record of the payment', async () => {
     // One overdue, one not due yet: a payment on record may answer each, and a person says so.
     const toConfirm = [NOTICE_ID.reviewed, NOTICE_ID.extracted];
-    mockApi({ [NOTICES]: ok({ ...noticePageFixture(), toConfirm }) });
+    const page = noticePageFixture();
+    const soon = page.items.find(({ dueDate }) => dueDate === '2025-07-02');
+    const otherAmounts = soon === undefined ? [] : [soon.id];
+    mockApi({ [NOTICES]: ok({ ...page, toConfirm, otherAmounts }) });
     renderWithQuery(<CapitalActivityPage />);
     const table = await screen.findByRole('table', { name: 'Capital notices' });
     expect(firstColumn(table)).toEqual([
       'Jul 20, 2025Due in 20 days',
       'Jul 12, 2025Due in 12 daysPayment to confirm',
-      'Jul 2, 2025Due in 2 days',
+      'Jul 2, 2025Due in 2 daysAnother amount on record',
       'Jun 27, 2025Overdue by 3 daysPayment to confirm',
       'Jun 25, 2025',
       'Jan 15, 2025',
@@ -287,7 +290,7 @@ describe('commitments and unfunded', () => {
     expect(within(total).getByText('$120.0M')).toBeInTheDocument();
     expect(within(total).getByText('$6.1M')).toBeInTheDocument();
     expect(screen.getByTestId('commitments-note')).toHaveTextContent(
-      "Totals add the commitments whose figures are known; one with no recorded cash flow shows -. TVPI and IRR are our own account in each fund, after its manager's fees and carry. Figures use calculation rules version 0.1.0.",
+      "Totals add the commitments whose figures are known; one with no cash flow and no statement on record shows -. TVPI and IRR are our own account in each fund, after its manager's fees and carry. Figures use calculation rules version 0.1.0.",
     );
   });
 
@@ -447,7 +450,7 @@ describe('commitments and unfunded', () => {
     expect(stated[3]).toHaveTextContent(/^\$32\.4MStated for Mar 31, 2025$/);
     expect(stated[7]).toHaveTextContent(/^0\.96x/);
     expect(stated[8]).toHaveTextContent(
-      /^- Not calculable: what was paid in is known only as a total, without dates$/,
+      /^- Not calculable: payments are known only as totals, without their dates$/,
     );
     const missing = cells('Skerry Fund I');
     for (const i of [3, 4, 5, 7])
@@ -503,6 +506,54 @@ describe('commitments and unfunded', () => {
     );
   });
 
+  it('says that what came back is not on record where a statement gives only what was paid in', async () => {
+    const list = commitmentListFixture();
+    const paidIn = '20000000';
+    list.items = list.items.map((row) => ({
+      ...row,
+      payments: 'stated' as const,
+      stated: {
+        asOf: '2025-03-31',
+        source: 'capital_account' as const,
+        paidIn,
+        distributions: null,
+      },
+      called: paidIn,
+      distributed: null,
+      recallable: null,
+      unfunded: '11000000',
+      tvpi: null,
+      irrFlag: 'undated_flows' as const,
+    }));
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const oysterbed = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
+    const open = /^- What was received is not on record$/;
+    const cells = within(oysterbed).getAllByRole('cell');
+    expect(cells[3]).toHaveTextContent(/^\$20\.0MStated for Mar 31, 2025$/);
+    expect(cells[4]).toHaveTextContent(open);
+    expect(cells[7]).toHaveTextContent(open);
+  });
+
+  it('says what an unfunded figure needs while no commitment has one, whatever else is on record', async () => {
+    // A statement may give a value and nothing of what was called.
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) => ({
+      ...row,
+      payments: 'missing' as const,
+      called: null,
+      distributed: null,
+      recallable: null,
+      unfunded: null,
+    }));
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    expect(await screen.findByTestId('unfunded-card')).toHaveTextContent(
+      'No unfunded figures yet. Unfunded is known once what was called from a commitment is on record: each call by its date, or the total its capital account statement gives.',
+    );
+  });
+
   it('shows the missing placeholder for a vintage or strategy the record lacks, and no client line for a pooled vehicle', async () => {
     const list = commitmentListFixture();
     const first = list.items[0];
@@ -530,6 +581,23 @@ describe('commitments and unfunded', () => {
     // vehicle stands alone, with no second line.
     const vehicle = within(fund.closest('tr')!).getByText(first.vehicleName).closest('td')!;
     expect(vehicle.querySelector('.pb-cell-sub')).toBeNull();
+  });
+
+  it('says of a commitment nobody dated that no date is on record, not the first day there is', async () => {
+    const list = commitmentListFixture();
+    const items = list.items.map((c) => ({
+      ...c,
+      commitmentDateKnown: c.sponsorFundName !== 'Oysterbed Credit Fund I',
+    }));
+    mockApi({ [COMMITMENTS]: ok({ ...list, items }) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const committed = (fund: string): HTMLElement =>
+      within(within(table).getByText(fund).closest('tr')!).getAllByRole('cell')[2]!;
+    expect(committed('Oysterbed Credit Fund I')).toHaveTextContent(
+      /^\$31\.0MNo commitment date on record$/,
+    );
+    expect(committed('Kelpwood Fund I')).toHaveTextContent(/^\$25\.0MMar 31, 2015$/);
   });
 
   it('filters by vehicle, dropping the client column and the all-vehicle total', async () => {

@@ -1,6 +1,7 @@
 import type { DeskView, News } from './desk.js';
 import type { SeatRole } from './engine.js';
 import type { LostChange } from './replay.js';
+import { SignedOutError } from './server.js';
 import type { SavedBook } from './server.js';
 import { formatDate, plural } from '../lib/format.js';
 
@@ -11,6 +12,16 @@ export const SEAT_WORDS: Readonly<Record<SeatRole, { name: string; does: string 
   reviewer: { name: 'Reviewer', does: 'Reads everything and approves what others prepared' },
   reader: { name: 'Viewer', does: 'Reads only' },
 };
+
+/** What a failed action came to, in words. */
+export function wordsOf(error: unknown): string {
+  // Read after the next sign-in: until then the page is covered.
+  if (error instanceof SignedOutError)
+    return 'Your sign-in had ended, so this was not done. Try it again.';
+  return error instanceof Error && error.message !== ''
+    ? error.message
+    : 'This did not work. Try again.';
+}
 
 /** "Robin Sample, viewer": who an entry of the activity is about, as this page names the roles. */
 export const activityDetail = (detail: string): string =>

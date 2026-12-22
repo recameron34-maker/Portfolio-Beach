@@ -711,6 +711,16 @@ describe('valuation board', () => {
     expect(screen.getByText('Every active position has a version for Jun 30, 2025')).toBeVisible();
   });
 
+  it('says that there is nothing to value yet when no position is held', async () => {
+    mockApi(routes({ [ACTIVE]: ok(investmentPageFixture([])) }));
+    renderWithQuery(<ValuationsPage />);
+    const start = await screen.findByRole('button', { name: 'New valuation' });
+    await waitFor(() =>
+      expect(start).toHaveAccessibleDescription('No active position to value yet'),
+    );
+    expect(start).toBeDisabled();
+  });
+
   it('never shows an em dash', async () => {
     mockApi(routes());
     const { container } = renderWithQuery(<ValuationsPage />);

@@ -1,10 +1,16 @@
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import type { BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
+import type {
+  BookKind,
+  BookRecord,
+  BookRecordCounts,
+  BookRecordList,
+  BookValues,
+} from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { FIGURE_RECORDS } from './records-figures.js';
@@ -107,6 +113,27 @@ export async function loadRecords(
     nextCursor:
       rows.length > page.limit && last !== undefined ? encodeCursor([last.sort, last.id]) : null,
   };
+}
+
+/** Asks a kind's list for one row that says how many it would have, in place of what it is sorted by. */
+const counted: Ask = ({ id }) => ({
+  sort: sql<string>`(count(*) over ())::text`,
+  where: undefined,
+  orderBy: [sql`${id}`],
+  limit: 1,
+});
+
+/**
+ * How many records of each kind are on record. Each is counted by the query of its own list, so a
+ * count can say no more than the list does: a record past a wall is in neither.
+ */
+export async function countRecords(tx: Tx): Promise<BookRecordCounts> {
+  const kinds: BookRecordCounts['kinds'] = [];
+  for (const kind of BOOK_KIND_ORDER) {
+    const [row] = await rowsOf(tx, kind, counted);
+    kinds.push({ kind, count: row === undefined ? 0 : Number(row.sort) });
+  }
+  return { kinds };
 }
 
 /** One record by its id, or null when there is none the person may see. */

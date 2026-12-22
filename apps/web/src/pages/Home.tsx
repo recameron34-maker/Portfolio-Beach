@@ -50,6 +50,7 @@ import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js'
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
+import { largestByNav } from './analytics/helpers.js';
 import { NextToAdd } from './book/NextToAdd.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { StartHere } from './book/StartHere.js';
@@ -301,7 +302,7 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
           </thead>
           <tbody>
             {rows.map((n) => (
-              <NoticeRow key={n.id} notice={n} known={paymentNote(n, page.toConfirm)} />
+              <NoticeRow key={n.id} notice={n} known={paymentNote(n, page)} />
             ))}
           </tbody>
         </table>
@@ -349,13 +350,12 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
     value: Number(b.nav ?? '0'),
     display: formatMoneyM(b.nav),
   }));
-  const largest = vehicles[0];
   const leftOut = leftOutNote(summary.exposures.vehicle, false);
   // Each chart's title is its section's heading: no second heading over it.
   return (
     <div className="pb-two-col">
       <Card>
-        {largest === undefined ? (
+        {vehicles.length === 0 ? (
           <>
             <SectionHeader>Exposure by vehicle</SectionHeader>
             <EmptyState
@@ -372,7 +372,7 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
               data={vehicles}
               kind="money"
               valueColumn="NAV"
-              summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; the largest is ${largest.label} at ${largest.display}.`}
+              summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; ${largestByNav(summary.exposures.vehicle)}.`}
               testId="home-exposure"
             />
             {leftOut !== null ? (
@@ -421,9 +421,7 @@ function WorkList({ links, label }: { links: readonly WorkLink[]; label: string 
       {links.map((link) => (
         <li key={link.to}>
           <Link to={link.to}>{link.label}</Link>
-          <span className="pb-home-work-what" title={link.what}>
-            {link.what}
-          </span>
+          <span className="pb-home-work-what">{link.what}</span>
         </li>
       ))}
     </ul>

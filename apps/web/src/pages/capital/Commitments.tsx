@@ -69,7 +69,7 @@ function UnfundedCard({ list, noted }: { list: CommitmentList; noted: number }):
       {largest === undefined ? (
         <EmptyLine
           title="No unfunded figures yet"
-          detail="Unfunded is known once a cash flow or a capital account statement of a commitment is on record; none is yet."
+          detail="Unfunded is known once what was called from a commitment is on record: each call by its date, or the total its capital account statement gives."
         />
       ) : (
         <>
@@ -333,8 +333,9 @@ export function CommitmentsPage(): ReactNode {
           </p>
         )}
         <p className="pb-meta" data-testid="commitments-note">
-          Totals add the commitments whose figures are known; one with no recorded cash flow shows{' '}
-          {MISSING}. {COMMITMENT_RETURNS} Figures use calculation rules version {list.calcVersion}.
+          Totals add the commitments whose figures are known; one with no cash flow and no statement
+          on record shows {MISSING}. {COMMITMENT_RETURNS} Figures use calculation rules version{' '}
+          {list.calcVersion}.
         </p>
       </Card>
     </>

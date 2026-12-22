@@ -5,8 +5,8 @@ import { formatDate, formatMoic, formatMoneyM, irrDisplay } from '../../lib/form
 import { irrFlagHint, noMarkTitle } from '../../lib/labels.js';
 import { statedValueBasis } from '../../lib/stated-words.js';
 import {
+  NO_COMMITMENT_DATE,
   noMoicReason,
-  PAYMENTS_MISSING,
   paymentsBasis,
   valueBasis,
 } from '../../lib/value-words.js';
@@ -59,33 +59,39 @@ function UnfundedCell({
  * section 2). A client's own commitment has no position: its value is what a statement states, and
  * the line says which and when (rule 18.9). The multiple and the IRR are our account's own (docs/08 rule 13.2). A figure that is
  * not there shows the placeholder, never a zero, and says why where there is more to say than that
- * nothing was called yet: payments are missing, it has no position, its position has no Locked
- * mark, or no statement of a client's own commitment gives a value.
+ * nothing was called yet: payments are missing (all of them, or only what came back), it has no
+ * position, its position has no Locked mark, or no statement of a client's own commitment gives a
+ * value.
  */
 export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNode {
-  const noCalls = row.payments === 'missing' ? PAYMENTS_MISSING : undefined;
   const noValue = noMarkTitle(row.markReason) ?? 'No value on record.';
-  const noMultiple = noMoicReason({
-    payments: row.payments,
-    invested: row.called,
-    distributions: row.distributed,
-    grossMoic: row.tvpi,
-  });
+  // One reason for every figure that needs the payments: what was called, what came back, what is
+  // left to call (some of what came back may be called again) and the multiple.
+  const noPayments =
+    noMoicReason({
+      payments: row.payments,
+      invested: row.called,
+      distributions: row.distributed,
+      grossMoic: row.tvpi,
+    }) ?? undefined;
   const again = row.recallable === null || Number(row.recallable) === 0 ? null : row.recallable;
   return (
     <>
-      <ReasonCell text={formatMoneyM(row.amount)} sub={formatDate(row.commitmentDate)} />
+      <ReasonCell
+        text={formatMoneyM(row.amount)}
+        sub={row.commitmentDateKnown ? formatDate(row.commitmentDate) : NO_COMMITMENT_DATE}
+      />
       <ReasonCell
         text={formatMoneyM(row.called)}
-        why={noCalls}
+        why={noPayments}
         sub={paymentsBasis(row, [row.called, row.distributed]) ?? undefined}
       />
       <ReasonCell
         text={formatMoneyM(row.distributed)}
-        why={noCalls}
+        why={noPayments}
         sub={again === null ? undefined : `${formatMoneyM(again)} recallable`}
       />
-      <UnfundedCell row={row} why={noCalls} />
+      <UnfundedCell row={row} why={noPayments} />
       <ReasonCell
         text={formatMoneyM(row.nav)}
         why={noValue}
@@ -99,7 +105,7 @@ export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNod
       />
       <ReasonCell
         text={formatMoic(row.tvpi)}
-        why={row.nav === null ? noValue : (noMultiple ?? undefined)}
+        why={row.nav === null ? noValue : noPayments}
         sub={row.dpi === null ? undefined : `${formatMoic(row.dpi)} DPI`}
       />
       <ReasonCell

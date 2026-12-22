@@ -17,7 +17,7 @@ const nothing: OpenWorkInput = {
   valuations: [],
   suggestions: [],
   notices: [],
-  toConfirm: [],
+  payments: { toConfirm: [], otherAmounts: [] },
   requests: [],
   opportunityId: null,
   diligenceTasks: [],
@@ -50,7 +50,7 @@ function world(): OpenWorkInput {
       }),
       noticeFixture({ state: 'Received' }),
     ],
-    toConfirm: [],
+    payments: { toConfirm: [], otherAmounts: [] },
     requests: [
       changeRequestRowFixture(),
       changeRequestRowFixture({ id: CR_ID.applied, state: 'Applied' }),
@@ -157,9 +157,17 @@ describe('open work on a position', () => {
       null,
     ]);
     // A payment on record that may be its own is told apart by operations, before any other step.
-    expect(itemOf({ notices: [overdue], toConfirm: [overdue.id] })).toEqual([
+    const page = { toConfirm: [overdue.id], otherAmounts: [] };
+    expect(itemOf({ notices: [overdue], payments: page })).toEqual([
       'Payment to confirm',
       'Operations',
+      null,
+    ]);
+    // One of another amount may have nothing to do with it: the notice keeps its own next step.
+    const another = { toConfirm: [], otherAmounts: [overdue.id] };
+    expect(itemOf({ notices: [overdue], payments: another })).toEqual([
+      'Another amount on record',
+      'Approver or operations',
       null,
     ]);
     expect(itemOf({ notices: [noticeFixture({ daysToDue: 4 })] })).toEqual([
@@ -232,7 +240,8 @@ describe('open work on a position', () => {
       env.privateMode = true;
       const withWhom = (state: 'Extracted' | 'Reviewed' | 'Reconciled', toConfirm = false) => {
         const notice = noticeFixture({ state });
-        const input = { ...nothing, notices: [notice], toConfirm: toConfirm ? [notice.id] : [] };
+        const payments = { toConfirm: toConfirm ? [notice.id] : [], otherAmounts: [] };
+        const input = { ...nothing, notices: [notice], payments };
         return openItems(input, DEAL_TEAM).map((i) => [i.nextWith, i.yours]);
       };
       expect(withWhom('Extracted')).toEqual([['Operations', null]]);

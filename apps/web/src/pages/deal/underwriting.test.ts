@@ -107,7 +107,7 @@ describe('base case card: figures in words', () => {
     expect(irrReasonText('no_valuation')).toBe('No locked valuation yet.');
     expect(irrReasonText('payments_missing')).toBe('Payments are missing from the record.');
     expect(irrReasonText('undated_flows')).toBe(
-      'What was paid in is known only as a total, without dates.',
+      'Payments are known only as totals, without their dates.',
     );
     for (const flag of ['multiple_irr', 'no_root', 'same_sign', 'no_convergence'] as const)
       expect(irrReasonText(flag)).toBe('The cash flows give no single IRR.');
@@ -277,7 +277,7 @@ describe('base case card: the tiles', () => {
     ).toEqual({
       label: 'Gross MOIC',
       value: '1.14x',
-      hint: 'No figure on the underwritten path: What was paid in is known only as a total, without dates. Underwritten 2.50x at exit.',
+      hint: 'No figure on the underwritten path: Payments are known only as totals, without their dates. Underwritten 2.50x at exit.',
       status: null,
     });
     // A statement that leaves out what was received gives no MOIC, and that is what is said.
@@ -293,7 +293,7 @@ describe('base case card: the tiles', () => {
         '2.5',
       ).hint,
     ).toBe(
-      'What was received is not on record. No figure on the underwritten path: What was paid in is known only as a total, without dates. Underwritten 2.50x at exit.',
+      'What was received is not on record. No figure on the underwritten path: Payments are known only as totals, without their dates. Underwritten 2.50x at exit.',
     );
     // Payments missing from the record: the path gives that reason, so it is said once; past the
     // end of the plan the path has another, and both are said.

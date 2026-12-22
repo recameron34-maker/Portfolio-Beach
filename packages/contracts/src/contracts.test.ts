@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
+import { BOOK_RECORDS_AT_ONCE, bookRecordQuery } from './book.js';
 import { buildOpenApi } from './openapi.js';
 import { ROUTES } from './routes.js';
 import {
@@ -85,6 +86,12 @@ describe('contracts', () => {
     expect(investmentListQuery.safeParse({ limit: '500' }).success).toBe(false);
     expect(investmentListQuery.safeParse({ limit: '50', extra: 1 }).success).toBe(false);
     expect(investmentListQuery.parse({}).limit).toBe(50);
+  });
+
+  it('answers a whole list of the book at once, up to a limit', () => {
+    expect(bookRecordQuery.parse({}).limit).toBe(100);
+    expect(bookRecordQuery.parse({ limit: String(BOOK_RECORDS_AT_ONCE) }).limit).toBe(2000);
+    expect(bookRecordQuery.safeParse({ limit: '2001' }).success).toBe(false);
   });
 
   it('keeps money as decimal strings and uses null for not calculable', () => {

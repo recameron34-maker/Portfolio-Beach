@@ -2,6 +2,7 @@ import { API_PREFIX } from '@pb/contracts';
 import type { Engine, EngineRequest, EngineResponse, Seat } from './engine.js';
 import { decidesOn, jsonOf, putOnTop, replaces, requestNow, withNewIds, worked } from './replay.js';
 import type { Change, Ids, LostChange, Records } from './replay.js';
+import { NotOpenedError } from './rescue.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PortalState, PrivateServer, SavedBook } from './server.js';
 import { noteOf, subjectOf } from './what.js';
@@ -177,12 +178,17 @@ export class BookDesk {
       onStep({ step: 'starting', state });
       const engine = await making;
       const organization = state.organization ?? '';
-      await engine.start({
+      const starting = engine.start({
         seat: state.seat,
         organization,
         book: opened?.bytes ?? null,
         filesUrl: options.server.filesUrl,
       });
+      await (opened === null
+        ? starting
+        : starting.catch((error: unknown) => {
+            throw new NotOpenedError(state, opened.book, error);
+          }));
       return new BookDesk(
         options,
         engine,

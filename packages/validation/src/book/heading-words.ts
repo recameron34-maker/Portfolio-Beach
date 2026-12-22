@@ -72,6 +72,33 @@ const VALUE =
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
+/** A gain by what it came from, and what an account adds to say of what: "on investments". */
+const REALIZED =
+  'realized|net realized|unrealized|net unrealized|realized and unrealized|net realized and unrealized';
+const OF_WHAT =
+  'investment|portfolio investment|investment in portfolio company|investment transaction|portfolio company|foreign currency|foreign currency transaction|foreign exchange|fx';
+const EITHER_WAY =
+  `${each(REALIZED, 'gain|gain loss|loss')}|` +
+  each(
+    'unrealized|net unrealized|change in unrealized|net change in unrealized',
+    'appreciation|appreciation depreciation|gain|gain loss',
+  );
+/** What an account earned before its gains, each way it is written. */
+const INCOME =
+  'interest income|dividend income|interest and dividend income|dividend and interest income|interest and other income|fee income|other income|other income expense|other income loss|miscellaneous income|income from investment|investment income|total investment income|total income|net investment income|net investment income loss|net investment loss|operating income|net operating income|net operating income loss|net operating income expense|net operating loss|total operating income|total net operating income|total net operating income expense|total net operating income loss';
+/** All that an account made: "Net increase in partners' capital resulting from operations". */
+const FROM_OPERATIONS = each(
+  'net increase|net decrease|net increase decrease|increase|decrease|increase decrease|net change|change',
+  each(
+    'net asset|partner capital|member capital|partner equity|capital|net asset value',
+    'from operation|resulting from operation',
+  ),
+);
+/** What is taken off the fees: the manager gives it up, or the companies paid it already. */
+const TAKEN_OFF_FEES =
+  `${each('management fee|fee|expense|fee and expense|partnership expense', 'offset|waiver|waived|rebate|reduction|credit|reimbursement')}|` +
+  `${each('advisory fee|monitoring fee|transaction fee|director fee|broken deal fee|break up fee|consulting fee|capital market fee', 'offset')}|` +
+  'offset|total offset|total fee offset|total management fee offset|offset to management fee|offset to fee and expense|total offset to fee and expense|total offset to management fee';
 const MULTIPLE =
   'multiple|stated multiple|moic|net moic|gross moic|tvpi|net tvpi|gross tvpi|mom|net mom|gross mom|multiple of invested capital|multiple on invested capital|multiple of cost|multiple of money|money multiple|net multiple|gross multiple|investment multiple|equity multiple|total value multiple|total value to paid in|reported multiple|reported moic|reported tvpi|gp moic|tvm';
 const IRR =
@@ -283,13 +310,16 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     feesInPeriod: [
       'fee and expense|total fee and expense|net fee and expense|fee expense|fee and expense in the period',
       undefined,
-      'fee|expense|total fee|total expense|management fee|management fee in the period|management fee and expense|management fee and exp|fee in the period|partnership expense|fund expense|other expense|other fee|other fee and expense|operating expense|professional fee|admin fee|administrative fee|administration fee|admin expense|administrative expense|organizational cost|organizational expense|audit fee|legal fee|incentive fee|performance fee',
+      'fee|expense|total fee|total expense|management fee|management fee in the period|management fee and expense|management fee and exp|fee in the period|partnership expense|fund expense|other expense|other fee|other fee and expense|operating expense|professional fee|admin fee|administrative fee|administration fee|admin expense|administrative expense|organizational cost|organizational expense|audit fee|legal fee|incentive fee|performance fee|' +
+        'total management fee|total partnership expense|total fund expense|total operating expense|total other expense|total net expense|net expense|interest expense|placement fee|custody fee|bank fee|tax expense|audit and tax fee|legal and professional fee|legal expense|broken deal expense|general and administrative expense|' +
+        TAKEN_OFF_FEES,
     ],
     gainInPeriod: [
-      'net gain|net gain loss|gain loss|net income|net income loss|income loss|net increase|net investment gain|net investment gain loss|investment gain loss|net profit loss|profit loss|net operating result|total gain loss|total gain',
+      `net gain|net gain loss|gain loss|net income|net income loss|income loss|net increase|net investment gain|net investment gain loss|investment gain loss|net profit loss|profit loss|net operating result|total gain loss|total gain|net loss|net increase decrease|${FROM_OPERATIONS}`,
       'gain|profit|income',
-      'net appreciation|appreciation|change in value|valuation change|change in fair value|net appreciation depreciation|change in unrealized|net change in unrealized|unrealized gain loss|net realized and unrealized gain|net realized and unrealized gain loss|realized and unrealized gain|realized and unrealized gain loss|realized gain|realized gain loss|net realized gain|net realized gain loss|unrealized gain|net unrealized gain|net unrealized gain loss|unrealized appreciation|unrealized appreciation depreciation|net unrealized appreciation|change in unrealized appreciation|net change in unrealized appreciation|change in unrealized appreciation depreciation|net change in unrealized appreciation depreciation|change in unrealized gain|change in unrealized gain loss|net change in unrealized gain|net change in unrealized gain loss|investment income|net investment income|investment income loss|net investment income loss',
+      `net appreciation|appreciation|change in value|valuation change|change in fair value|net appreciation depreciation|change in unrealized|net change in unrealized|investment income loss|${EITHER_WAY}|${each(EITHER_WAY, OF_WHAT)}|${INCOME}`,
     ],
+    committed: [`${COMMITTED}|total commitment`],
     value: [
       `${VALUE}|${each('end|closing', ACCOUNT)}|balance end period|nav end period|balance|end balance period`,
       'end|unrealized|book value',
@@ -494,6 +524,26 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
       'it is the size of the whole deal, not our part of it',
     ],
   ],
+  statement: [
+    [
+      each(
+        'begin|opening|start|starting|prior|previous',
+        'unfunded|unfunded commitment|unfunded balance|uncalled|uncalled capital|uncalled commitment|undrawn|undrawn commitment|remaining commitment',
+      ),
+      'it is of the start of the period',
+    ],
+    [
+      'cash flow|total cash flow|net cash flow|capital activity|net capital activity|total capital activity|net capital transaction|total capital transaction|net contribution distribution|net contribution and distribution|contribution and distribution|contribution distribution|total contribution and distribution|contribution net of distribution|contribution less distribution',
+      'it is worked out from the contributions and the distributions',
+    ],
+    [
+      `carry|${each(
+        'carried interest|incentive allocation|performance allocation|carry',
+        'allocation|to gp|allocation to gp|allocated to gp|paid|paid in the period|accrued|accrued to gp|change|accrued change|change in accrual|accrued periodic change|accrued end period balance|accrued end balance|accrued begin balance|accrual|expense|reallocation|reallocation to gp|reversal',
+      )}|carried interest|incentive allocation|performance allocation|special allocation|special allocation to gp`,
+      'it is the sponsor\u2019s share of the gains, which the record does not keep apart',
+    ],
+  ],
   contact: [
     [
       'phone|phone number|telephone|telephone number|tel|tel number|mobile|mobile phone|mobile number|cell|cell phone|cell number|office phone|work phone|direct|direct line|direct dial|switchboard|fax|street|street address|city|state|zip|zip code|postal code|country|linkedin|linkedin url|website',
@@ -514,6 +564,10 @@ export type HeadingFlag =
   | 'local'
   /** In the currency the book or a report is kept in, which no column beside it names. */
   | 'base';
+/** Why figures over a period that is no year are not a company's revenue or EBITDA on record. */
+export const ONE_QUARTER = 'it covers one quarter, and the record keeps the last twelve months';
+export const PART_OF_A_YEAR =
+  'it covers part of a year, and the record keeps the last twelve months';
 /** The same as a reason, to follow a colon. */
 export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'>, string>> = {
   earlier: 'it is of an earlier date',
@@ -521,7 +575,7 @@ export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'
   entry: 'it is what it was at entry',
   forecast: FORECAST,
   estimate: FORECAST,
-  'part year': 'it covers part of a year, and the record keeps the last twelve months',
+  'part year': PART_OF_A_YEAR,
 };
 
 /** Words that only fill a heading out. A statement's "total" and "to date" say something, so they stay there. */
@@ -567,7 +621,10 @@ export const NARROWED_BY: Readonly<Record<string, readonly [sure: string, check?
   // What moved, on a statement and in a ledger.
   contributionsInPeriod: ['lp capital inperiod period quarter current', 'net gross cash'],
   distributionsInPeriod: ['lp capital inperiod period quarter current', 'net gross cash'],
-  feesInPeriod: ['lp inperiod period quarter current', 'net gross'],
+  feesInPeriod: [
+    'lp inperiod period quarter current applied accounting administration it audit tax preparatory preparation legal other professional bank custody insurance organizational',
+    'net gross',
+  ],
   gainInPeriod: ['lp inperiod period quarter current', 'gross'],
   contribution: ['lp capital inperiod period', 'net gross cash'],
   distribution: ['lp capital inperiod period', 'net gross cash'],

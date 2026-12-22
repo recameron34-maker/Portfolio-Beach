@@ -220,6 +220,9 @@ describe('why each figure of a row is open', () => {
         'Not calculable: 2 of 40 positions have no Locked valuation, 1 has payments missing from the record and 3 have no figure for what was received',
       grossIrr: 'Not calculable: a position still held has no Locked valuation',
     });
+    expect(openTotals({ count: 1, coverage, irrFlag: 'no_valuation' }).invested).toBe(
+      'Not calculable: the one position has payments missing from the record',
+    );
   });
 });
 
@@ -269,6 +272,29 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
     );
   });
 
+  it('names in one sentence all that the one position of a set lacks', () => {
+    expect(notes(1, { withoutValue: 1, withoutDistributions: 1 })).toEqual([
+      'The one position has no Locked valuation and no figure for what was received.',
+    ]);
+  });
+
+  it('gives of the others only the figures there are', () => {
+    // Sold, with nothing on record of what was paid in or received.
+    const multiples = { dpi: null, rvpi: null, tvpi: null, grossMoic: null };
+    const nothing = { count: 1, invested: null, distributions: null, nav: '0', ...multiples };
+    expect(notes(6, { withoutPayments: 5, multiplesOver: nothing })).toEqual([
+      '5 of 6 positions have payments missing from the record. The other one has no payment on record.',
+    ]);
+    expect(notes(7, { withoutPayments: 5, multiplesOver: { ...nothing, count: 2 } })).toEqual([
+      '5 of 7 positions have payments missing from the record. The other 2 have no payment on record.',
+    ]);
+    // Bought, and nothing paid in yet: there is no multiple, and the rest is known.
+    const unpaid = { ...nothing, invested: '0', distributions: '0' };
+    expect(notes(6, { withoutPayments: 5, multiplesOver: unpaid })).toEqual([
+      '5 of 6 positions have payments missing from the record. The other one: $0.0M invested, $0.0M distributed and NAV of $0.0M.',
+    ]);
+  });
+
   it('says why no IRR covers positions whose payments have no dates, and what it is over the rest', () => {
     expect(
       notes(40, { withoutDates: 30, irrOver: { count: 10, grossIrr: '0.182', irrFlag: null } }),
@@ -278,6 +304,10 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
     expect(notes(40, { withoutDates: 40 })).toEqual([
       'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows would give one.',
     ]);
+    // An IRR needs a value of each position too.
+    expect(notes(6, { withoutDates: 6, withoutValue: 5, withoutDistributions: 6 })[1]).toBe(
+      'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows and a Locked valuation of each position would give one.',
+    );
     expect(
       notes(2, { withoutDates: 1, irrOver: { count: 1, grossIrr: '0.1', irrFlag: null } })[0],
     ).toMatch(/ Over the one with dated payments it is 10\.0%\.$/);

@@ -113,7 +113,7 @@ const fileIdOf = ({ taken, reading }: HeldFile): string | null =>
 /** What a file is and what it needs, from where its reading stands. */
 function lineOf(
   file: HeldFile,
-  { reading, problem }: ReadingNow,
+  { reading, problem, isAgain }: ReadingNow,
   listed: TakenInFile | undefined,
   roles: readonly string[],
 ): Line {
@@ -149,7 +149,7 @@ function lineOf(
     return line('neutral', file.taking === 'add' ? 'Adding' : 'Sending', TAKING_WORDS[file.taking]);
   const look = canUse(roles, 'take') ? 'Check and add' : 'See what was read';
   if (file.notTaken !== null) return line('bad', 'Not added', file.notTaken, { open: look });
-  if (problem !== null) {
+  if (problem !== null && !isAgain) {
     const again = problem.help === 'again';
     const state = !again ? 'Cannot be read' : reading === null ? 'Not read yet' : 'Not read again';
     return line(again ? 'watch' : 'bad', state, problem.words, {
@@ -175,6 +175,25 @@ function lineOf(
   return line('good', 'Ready', words, { open });
 }
 
+/** A button on a file's line, named with the file for whoever does not see the line. */
+function LineButton({
+  words,
+  file,
+  ...button
+}: {
+  words: string;
+  file: HeldFile;
+  appearance?: 'primary' | 'outline' | 'subtle';
+  disabledFocusable?: boolean;
+  onClick: () => void;
+}): ReactNode {
+  return (
+    <Button size="small" appearance="outline" aria-label={`${words}, ${file.name}`} {...button}>
+      {words}
+    </Button>
+  );
+}
+
 function FileLine({
   file,
   listed,
@@ -193,6 +212,7 @@ function FileLine({
   const navigate = useNavigate();
   const now = useReading(file);
   const line = lineOf(file, now, listed, roles);
+  const open = (): void => void navigate({ to: '/data/add/$key', params: { key: file.key } });
   return (
     <li className="pb-book-file">
       <div className="pb-book-file-what">
@@ -212,39 +232,36 @@ function FileLine({
         <Badge tone={line.tone}>{line.state}</Badge>
       </span>
       <span className="pb-actions">
-        {line.open === null ? null : (
-          // A button and not a link: the file is held on this page, and a new tab would not have it.
-          <Button
-            size="small"
-            appearance={lead ? 'primary' : 'outline'}
-            aria-label={`${line.open}, ${file.name}`}
-            onClick={() => void navigate({ to: '/data/add/$key', params: { key: file.key } })}
-          >
-            {line.open}
-          </Button>
-        )}
-        {line.canRetry ? (
-          <Button
-            size="small"
-            appearance="outline"
-            aria-label={`Read again, ${file.name}`}
+        {/* What reads the file again is the button that then opens it: another would not have the
+            focus. Buttons and no links: the file is held here, and a new tab would not have it. */}
+        {line.canRetry || now.isAgain ? (
+          <LineButton
+            words="Read again"
+            file={file}
+            disabledFocusable={now.isAgain}
             onClick={now.again}
-          >
-            Read again
-          </Button>
+          />
+        ) : line.open === null ? null : (
+          <LineButton
+            words={line.open}
+            file={file}
+            appearance={lead ? 'primary' : 'outline'}
+            onClick={open}
+          />
+        )}
+        {line.canRetry && line.open !== null ? (
+          <LineButton words={line.open} file={file} onClick={open} />
         ) : null}
-        <Button
-          size="small"
+        <LineButton
+          words="Remove"
+          file={file}
           appearance="subtle"
-          aria-label={`Remove, ${file.name}`}
           disabledFocusable={file.taking !== null}
           onClick={() => {
             letGo(file.key);
             onGone();
           }}
-        >
-          Remove
-        </Button>
+        />
       </span>
     </li>
   );

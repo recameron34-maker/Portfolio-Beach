@@ -40,7 +40,7 @@ import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
 import { rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
-import { positionsOf } from './positions.js';
+import { cellsOf, positionsOf } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -232,6 +232,12 @@ interface Place {
   at: string;
   text: string;
   row: number;
+}
+
+/** What one of several columns gives of a figure on a row. */
+interface Part extends Filled {
+  column: ReadColumn;
+  text: string;
 }
 
 /** A row being put together. */
@@ -772,6 +778,7 @@ class TableReader {
     let currency: RowSaid['column'];
     let unsettledUnit = false;
     let part = this.securityOf(record.index);
+    const parts = new Map<BookField, Part[]>();
     for (const column of columns) {
       const { field, index } = column;
       const own = cellAt(table, record.index, index);
@@ -792,8 +799,13 @@ class TableReader {
         amounts.push(this.saidOf(column, record.index, at, reading));
         unsettledUnit ||= this.read.doubt !== null;
       }
-      this.fill(values, { field, value, cell: reading === undefined ? null : at }, findings);
+      const filled = { field, value, cell: reading === undefined ? null : at };
+      if (this.isAddedUp(column)) {
+        if (!parts.has(field)) values.set(field.key, filled);
+        parts.set(field, [...(parts.get(field) ?? []), { ...filled, column, text }]);
+      } else this.fill(values, filled, findings);
     }
+    for (const [field, own] of parts) values.set(field.key, this.sumOf(field, own));
     if (dated !== undefined) values.set(dated.field.key, dated);
     for (const { field: key, text, cell } of record.sections) {
       const field = bookField(this.input.kind, key);
@@ -959,7 +971,7 @@ class TableReader {
     cell: string,
     reading: CellReading | undefined,
   ): RowSaid['amounts'][number] {
-    const { heading, cell: at } = column.use.column;
+    const { heading, cell: at, currencyCell = at } = column.use.column;
     const typed = this.input.table.grid.rows[row]?.[column.index]?.kind === 'text';
     // "Base currency" over a column of codes is the currency of the report itself.
     const codes = this.fields.get('currency')?.[0]?.use.column.heading;
@@ -971,7 +983,7 @@ class TableReader {
     return {
       cell,
       typed: typed ? named : null,
-      heading: heading.currency === null ? null : { named: heading.currency, cell: at },
+      heading: heading.currency === null ? null : { named: heading.currency, cell: currencyCell },
       open:
         heading.currency === null && heading.flags.has('local')
           ? { value: heading.text, from: `the heading in ${at}` }
@@ -1023,17 +1035,18 @@ class TableReader {
         say('asked', 'error', `"${text}" ${could.replace(/^which /, '')}.`, field.key, cell),
       );
     }
-    for (const said of notes ?? []) {
-      if (said.once !== true) {
-        findings.push(say(said.code, 'note', said.message, field.key, cell));
-        continue;
-      }
-      // Each value read as another is said, whatever else the column says.
-      const key = `${column.index}|${said.code}|${said.code === 'read_as' ? said.message : ''}`;
-      const seen = this.once.get(key);
-      if (seen === undefined) this.once.set(key, { said, column, cells: new Set([cell]) });
-      else seen.cells.add(cell);
-    }
+    for (const said of notes ?? [])
+      if (said.once === true) this.noteOnce(said, column, cell);
+      else findings.push(say(said.code, 'note', said.message, field.key, cell));
+  }
+
+  /** What is said of a column with its first cell, however many are like it. */
+  private noteOnce(said: Said, column: ReadColumn, cell: string): void {
+    // Each value read as another is said, whatever else the column says.
+    const key = `${column.index}|${said.code}|${said.code === 'read_as' ? said.message : ''}`;
+    const seen = this.once.get(key);
+    if (seen === undefined) this.once.set(key, { said, column, cells: new Set([cell]) });
+    else seen.cells.add(cell);
   }
 
   /** A figure or a name the record needs holds the row; anything else is left empty and said. */
@@ -1046,6 +1059,46 @@ class TableReader {
       : 'warning';
   }
 
+  /** Whether a column gives one amount of several, or one that counts otherwise than it is written. */
+  private isAddedUp({ field, use }: ReadColumn): boolean {
+    if (!isMoney(field)) return false;
+    return use.counts !== undefined || (this.fields.get(field.key)?.length ?? 0) > 1;
+  }
+
+  /** What the columns of one figure come to, each as it counts, with the cells they stand in. */
+  private sumOf(field: BookField, parts: readonly Part[]): Filled {
+    const given = parts.flatMap((part) =>
+      part.value === null ? [] : [{ ...part, amount: D(part.value) }],
+    );
+    const [first] = given;
+    if (first === undefined) return parts[0] ?? { field, value: null, cell: null };
+    const nought = D('0');
+    let sum = nought;
+    for (const { column, cell, text, amount } of given) {
+      const { counts, column: at } = column.use;
+      if (counts === 'taken off') continue;
+      const isLoss = counts === 'a loss' && amount.gt(nought);
+      sum = isLoss ? sum.minus(amount) : sum.plus(amount);
+      const message = `"${text}" is read as a loss, because it is called "${at.heading.text}".`;
+      if (isLoss) this.noteOnce({ code: 'read_as_loss', message, once: true }, column, cell ?? '');
+    }
+    // What is taken off is so whichever sign it has: the one of the fees tells which that is.
+    const isBelow = sum.lt(nought);
+    const isAlone = sum.isZero();
+    for (const { column, cell, text, amount } of given) {
+      if (column.use.counts !== 'taken off') continue;
+      const isTurned = !isAlone && !amount.isZero() && amount.lt(nought) === isBelow;
+      sum = isTurned ? sum.minus(amount) : sum.plus(amount);
+      const message = `"${text}" is taken off the ${inSentence(field.label)}, because it is called "${column.use.column.heading.text}".`;
+      if (isTurned) this.noteOnce({ code: 'taken_off', message, once: true }, column, cell ?? '');
+    }
+    const cells = given.flatMap(({ amount, cell }) =>
+      amount.isZero() || cell === null ? [] : [cell],
+    );
+    const cell = cells.length === 0 ? first.cell : cellsOf(cells);
+    return { field, value: sum.toFixed(2), cell };
+  }
+
   /** Puts a value in its place, or adds it to the one a column of the same sort gave. */
   private fill(values: Map<string, Filled>, next: Filled, findings: BookFinding[]): void {
     const { field, cell } = next;
@@ -1056,9 +1109,7 @@ class TableReader {
     }
     // Two remarks are two sentences, and a first and a last name are one name.
     const between = field.type !== 'text' ? ' ' : /[.!?;:]$/.test(before.value) ? ' ' : '; ';
-    const value = isMoney(field)
-      ? D(before.value).plus(next.value).toFixed(2)
-      : `${before.value}${between}${next.value}`;
+    const value = `${before.value}${between}${next.value}`;
     if (value.length <= LONGEST_TEXT) values.set(field.key, { ...before, value });
     else
       findings.push(

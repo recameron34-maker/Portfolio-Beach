@@ -126,6 +126,23 @@ describe('opening the portal', () => {
     expect(await screen.findByText('The pages')).toBeInTheDocument();
   });
 
+  it('names the version that does not open, with what can be done about it', async () => {
+    const book = { version: 7, base: 6, at: 1, by: 'Robin Sample', note: '', bytes: 2 };
+    const { start } = starting((path) =>
+      path === 'book'
+        ? new Response('[]', { headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book)) } })
+        : Response.json({ ...state, book }),
+    );
+    vi.spyOn(SmallEngine.prototype, 'start').mockRejectedValue(new Error('This book is damaged.'));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PrivatePortal start={start}>pages</PrivatePortal>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId('start-failed')).toHaveTextContent('This book is damaged.');
+    expect(screen.getByText(/^Version 7, saved by Robin Sample on /)).toBeVisible();
+  });
+
   it('asks to sign in when there is no session', async () => {
     const { start } = starting(() => Response.json({ error: 'x' }, { status: 401 }));
     render(<PrivatePortal start={start}>pages</PrivatePortal>);

@@ -23,7 +23,7 @@ import type { FigureKind, PaperKind } from './figures.js';
 import { titlesOf } from './kind.js';
 import type { Paper } from './paper.js';
 import { blankNotes, papersIn, readPaper } from './read.js';
-import { NOT_FOUND, gap } from './reading.js';
+import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { grouped, listed } from './say.js';
 import { plainWords } from './words.js';
@@ -537,7 +537,7 @@ class PaperSheet {
       const { field, figure } = fact;
       const { value, why, quote } = figure;
       const isGap = field !== null && value === null && why !== null;
-      return isGap && (why !== NOT_FOUND || quote !== null) ? [{ fact, why }] : [];
+      return isGap && (why !== NOT_STATED || quote !== null) ? [{ fact, why }] : [];
     });
     for (const [why, ones] of byReason(gaps)) {
       if (ones.every(({ field }) => asked.has(field ?? ''))) continue;
@@ -556,7 +556,7 @@ class PaperSheet {
       const { figure } = this.facts.find((fact) => fact.field === field) ?? { figure: gap() };
       // An amount whose unit is open is there, and the unit is what is asked.
       if (figure.value !== null && doubtsOf(figure.why).unit !== null) return;
-      this.need(field, bookField(this.kind, field)?.label ?? field, figure.why ?? NOT_FOUND);
+      this.need(field, bookField(this.kind, field)?.label ?? field, figure.why ?? NOT_STATED);
     };
     for (const { key, required } of fields) if (required === true && !values.has(key)) ask(key);
     for (const group of oneOf ?? []) {

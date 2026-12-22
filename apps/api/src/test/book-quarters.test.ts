@@ -758,6 +758,35 @@ describe('the figures at entry', () => {
     expect(reading.rows[1]).toMatchObject({ effect: 'new' });
   });
 
+  it('are asked about when they are of a quarter after the one the investment was made in', async () => {
+    const asked = async (...rows: GivenRow[]): Promise<string[]> =>
+      (await ops.read(rows)).rows
+        .flatMap(({ findings }) => findings)
+        .flatMap(({ code, message }) => (code === 'entry_is_late' ? [message] : []));
+    // Made on Jan 31, 2022: what the company did until Dec 31, 2024 would be in no growth since entry.
+    const aspen = { investmentNumber: 'SB-009', ebitdaLtm: '6000000.00' };
+    expect(await asked(atEntry({ ...aspen, periodEnd: '2024-12-31' }))).toEqual([
+      'Dec 31, 2024 is after the quarter in which this investment was made, on Jan 31, 2022. Growth since entry would leave out what came before. Check the two dates.',
+    ]);
+    // That quarter, or the last figures known before it, are what it is measured from.
+    for (const periodEnd of ['2021-09-30', '2021-12-31', '2022-03-31'])
+      expect(await asked(atEntry({ ...aspen, periodEnd })), periodEnd).toEqual([]);
+    expect(await asked(quarter({ ...aspen, periodEnd: '2024-12-31' }))).toEqual([]);
+    // A file may say when it was made beside it. While nobody has, there is nothing to hold it against.
+    const alder = (entryDate: string | null): Promise<string[]> => {
+      const company = 'Trial Alder Metals';
+      const terms = { vehicle: CO_INVEST, sponsor: 'Placeholder Capital', asOf: '2025-03-31' };
+      return asked(
+        { kind: 'holding', values: { company, ...terms, entryDate, cost: '1000000.00' } },
+        atEntry({ company, periodEnd: '2023-09-30', ebitdaLtm: '1000000.00' }),
+      );
+    };
+    expect(await alder('2023-06-30')).toEqual([
+      expect.stringContaining('this investment was made, on Jun 30, 2023'),
+    ]);
+    expect(await alder(null)).toEqual([]);
+  });
+
   it('are checked once more when they are approved', async () => {
     const aspen = { investmentNumber: 'SB-009', ev: '40000000.00' };
     const first = await ops.take([atEntry({ ...aspen, periodEnd: '2021-12-31' })]);

@@ -23,6 +23,7 @@ export * from './book/kinds.js';
 export * from './book/reading.js';
 export * from './book/currencies.js';
 export * from './book/grids.js';
+export { SECOND_WAY } from './book/entry-workbook.js';
 export { typedAnswer } from './book/answer.js';
 export type { TypedAnswer } from './book/answer.js';
 export { BOOK_ANSWERS, answerTo, scaleOf } from './book/questions.js';

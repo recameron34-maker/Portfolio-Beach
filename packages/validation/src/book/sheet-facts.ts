@@ -21,6 +21,7 @@ import {
   kindOfSheetName,
   oneDay,
   readHeading,
+  timeAmong,
 } from './headings.js';
 import type { DayNamed, Heading } from './headings.js';
 import { MADE_LABEL } from './heading-words.js';
@@ -251,7 +252,6 @@ const NOT_OF_FIGURES =
 /** What says a day is the one the figures are of. */
 const OF_FIGURES =
   /\b(?:as (?:of|at)|end(?:ed|ing|s)?|per|through|thru|until|quarter|period|months?|year|reporting date|valuation date|nav date|balance|valued)\b/i;
-const BETWEEN_DAYS = /^(?:to|through|thru|until|till|and|-|\u2013|\u2014|bis)$/i;
 
 /** A whole year, and no end of one: "FY26", "fiscal year 2026". */
 const WHOLE_YEAR = /^(?:fy|cy|year)\W?\d+$/i;
@@ -259,20 +259,17 @@ const WHOLE_YEAR = /^(?:fy|cy|year)\W?\d+$/i;
 /** Files what the days of a line are: the figures' own, or some other. */
 function readDays(line: Line, kind: BookKind, lead: string, found: Finding): void {
   const { dates, words } = datesIn(line.text);
-  const [first, second] = dates;
   const { from } = line;
-  if (first === undefined) {
+  if (dates.length === 0) {
     readPartOfDay(line, lead, found);
     return;
   }
-  if (second !== undefined && line.where === 'title') {
-    const between = words.slice(first.at + first.length, second.at);
-    const [start, end] = [oneDay(first.parts), oneDay(second.parts)];
-    if (between.every((word) => BETWEEN_DAYS.test(word)) && start !== null && end !== null) {
-      found.start ??= { value: start, from };
-      found.stated.push({ value: end, from });
-      return;
-    }
+  const time = line.where === 'title' ? timeAmong(words) : null;
+  const end = time === null ? null : oneDay(time.last.parts);
+  if (time !== null && end !== null) {
+    if (time.start !== null) found.start ??= { value: time.start, from };
+    found.stated.push({ value: end, from });
+    return;
   }
   for (const { at, text, parts } of dates) {
     const before = [lead, ...words.slice(Math.max(0, at - 4), at)].join(' ');
@@ -403,9 +400,14 @@ const MOST_WORDS = 9;
 function namesIn(line: Line): string[] {
   let text = line.where === 'title' ? line.text : line.text.replace(/_+/g, ' ');
   text = text.replace(/[([][^()[\]]*[)\]]/g, (inside) => (/^.\d+.$/.test(inside) ? '' : ' - '));
-  for (const { text: date } of datesIn(text).dates) {
+  const words = wordsIn(text);
+  const time = timeAmong(words);
+  const dated = datesIn(text).dates.map((date) => date.text.split(' '));
+  if (time !== null) dated.unshift(words.slice(time.at, time.at + time.length));
+  for (const date of dated) {
     // The date's words are looked for as they stand, whatever marks part them.
-    const [start, end] = spanOf(text, date.split(' '));
+    const own = date.filter((word) => /[\p{L}\d]/u.test(word));
+    const [start, end] = spanOf(text, own);
     if (start < 0) continue;
     text = `${upToDay(text, start)} - ${text.slice(end)}`;
   }

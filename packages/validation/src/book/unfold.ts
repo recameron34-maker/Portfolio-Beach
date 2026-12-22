@@ -1,5 +1,5 @@
 import { cellReference, parseCellReference } from '@pb/xlsx';
-import type { FigureRows, Group, Line, ValueColumn } from './figure-rows.js';
+import type { FigureRows, Group, Line } from './figure-rows.js';
 import { isOfAYear } from './figures.js';
 import { readHeading } from './headings.js';
 import type { Heading } from './headings.js';
@@ -7,6 +7,8 @@ import type { BookCell } from './reading.js';
 import { spans } from './say.js';
 import { IN_THE_HEADINGS } from './table.js';
 import type { GridTable, Place, SaidOver, TableColumn } from './table.js';
+import { inTime, isKnownBalance } from './times.js';
+import type { ValueColumn } from './times.js';
 import { isGap, isUnplaced } from './values.js';
 
 /*
@@ -19,8 +21,8 @@ import { isGap, isUnplaced } from './values.js';
 export interface Unit {
   /** Where each cell stands on the sheet, by its column in the table that is put together. */
   places: ReadonlyMap<number, Place>;
-  /** The date as the sheet has it, and whether it is said to be a year or twelve months. */
-  day: { cell: BookCell; ofAYear: boolean } | null;
+  /** The date as it is read and as the sheet says it, and whether that is a year or twelve months. */
+  day: { cell: BookCell; says: string; ofAYear: boolean } | null;
   /** The name over its rows, or in the heading over its figures. */
   name: string | null;
   /** What the name over its rows is said to be of: "Vehicle". */
@@ -41,9 +43,26 @@ export interface Unfolding {
   figures: readonly TableColumn[];
 }
 
+/** What is read of a column that runs for a time of its own, by row, zero-based. */
+export interface InTimes {
+  read: Set<number>;
+  /** What moved in it and is not kept for that time, with the reason. */
+  left: Map<number, string>;
+}
+
+/** A balance that two columns of one record give, each in its own way. */
+export interface Unlike {
+  row: number;
+  text: string;
+  read: Place;
+  other: Place;
+}
+
 export interface Unfolded extends Unfolding {
   /** The rows of the sheet each figure is on, zero-based, by its column in the table. */
   rowsOf: ReadonlyMap<number, readonly number[]>;
+  times: ReadonlyMap<TableColumn, InTimes>;
+  unlike: readonly Unlike[];
   /** Columns of the sheet that say something else of each figure of one record. */
   varying: ReadonlySet<TableColumn>;
   units: readonly Unit[];
@@ -55,6 +74,10 @@ const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
 /** Where the names over groups stand in the table. */
 const NAMES_AT = 0;
 
+/** Some rows, zero-based, as a sentence calls them: "row 5", "rows 5 to 7". */
+const rowsOf = (rows: readonly number[]): string =>
+  `${rows.length === 1 ? 'row' : 'rows'} ${spans(rows.map((row) => row + 1))}`;
+
 /** Whether a cell holds a figure, or something in its place: not empty, not a dash. */
 export const isValue = (cell: BookCell | undefined): boolean =>
   cell !== undefined && cell.kind !== 'empty' && !(cell.kind === 'text' && isGap(cell.text));
@@ -62,7 +85,7 @@ export const isValue = (cell: BookCell | undefined): boolean =>
 interface Building {
   group: Group;
   value: ValueColumn;
-  day: { cell: BookCell; at: Place; ofAYear: boolean } | null;
+  day: { cell: BookCell; says: string; at: Place; ofAYear: boolean; ofLine?: true } | null;
   figures: Map<number, Place>;
   /** What the columns beside its figures say of it, by their index on the sheet. */
   says: Map<number, Place>;
@@ -73,6 +96,17 @@ interface Own {
   unit: Building;
   at: Place;
   value: ValueColumn;
+  /** The name of its figure, with what the time of its column says of it. */
+  heading: Heading;
+}
+
+/** A column of the table that is put together, for one figure. */
+interface Figure {
+  heading: Heading;
+  /** The heading over its amounts, where that names their currency and its own name does not. */
+  currencyCell: string | undefined;
+  index: number;
+  rows: Set<number>;
 }
 
 /** The name of a figure with what the heading over its amounts adds: "Q3 2026 ($mm)". */
@@ -86,11 +120,10 @@ function measured(
 
 class Unfolder {
   private readonly units = new Map<string, Building>();
-  private readonly figures = new Map<
-    string,
-    { heading: Heading; index: number; rows: Set<number> }
-  >();
+  private readonly figures = new Map<string, Figure>();
   private readonly varying = new Set<TableColumn>();
+  private readonly times = new Map<TableColumn, InTimes>();
+  private readonly unlike: Unlike[] = [];
   /** The names, the columns kept and the date come before the figures. */
   private readonly firstFigure: number;
 
@@ -110,19 +143,29 @@ class Unfolder {
     return parseCellReference(cell) ?? { row: this.table.header, column: index };
   }
 
-  /** The date of a figure: in the heading over it, or in the date column on its row. */
-  private dayOf({ column }: ValueColumn, onRow: Place | null): Building['day'] {
+  /** The date of a figure: in the heading over it, in the date column on its row, or on a line over it. */
+  private dayOf(
+    { dated: column }: ValueColumn,
+    onRow: Place | null,
+    { day }: Line,
+  ): Building['day'] {
     const { period, text } = column.heading;
     if (period !== null) {
       // One whose year is asked for is what the heading says, and no day yet.
       const cell: BookCell = isUnplaced(period)
         ? { text, kind: 'text', percent: false }
         : { text: period, kind: 'date', percent: false };
-      return { cell, at: this.placeOfHeading(column), ofAYear: isOfAYear(text) };
+      return { cell, says: text, at: this.placeOfHeading(column), ofAYear: isOfAYear(text) };
     }
     const cell = onRow === null ? undefined : this.cellOf(onRow);
-    if (onRow === null || cell === undefined) return null;
-    return { cell, at: onRow, ofAYear: isOfAYear(cell.text) };
+    if (onRow !== null && cell !== undefined)
+      return { cell, says: cell.text, at: onRow, ofAYear: isOfAYear(cell.text) };
+    if (day === null) return null;
+    const own: BookCell =
+      day.day === null
+        ? { text: day.text, kind: 'text', percent: false }
+        : { text: day.day, kind: 'date', percent: false };
+    return { cell: own, says: day.text, at: day.at, ofAYear: day.ofAYear, ofLine: true };
   }
 
   /** Puts every figure with its investment and its date, and in the column of its name. */
@@ -141,18 +184,49 @@ class Unfolder {
       for (const value of values) {
         const place = { row, column: value.column.index };
         if (this.cellOf(place) === undefined) continue;
-        own.push({
-          unit: this.unitOf(group, value, this.dayOf(value, onRow), row),
-          at: place,
-          value,
-        });
+        const unit = this.unitOf(group, value, this.dayOf(value, onRow, line), row);
+        own.push({ unit, at: place, value, heading: line.heading });
       }
-      this.file(line, own);
+      this.file(line, this.inTimes(line, own));
     }
   }
 
+  /**
+   * The cells of a line that are read. Of columns that run for other times, what moved is of the
+   * one the record keeps it for, and a balance of the first that has it.
+   */
+  private inTimes({ row, heading }: Line, own: readonly Own[]): Own[] {
+    const first = new Map<Building, Own>();
+    const order = { period: 0, year: 0, 'to date': 1, other: 2 };
+    const rank = ({ value: { time } }: Own): number => (time === null ? 0 : order[time.is]);
+    return [...own]
+      .sort((a, b) => rank(a) - rank(b))
+      .flatMap((one) => {
+        const { time, column } = one.value;
+        if (time === null) return [one];
+        const said = this.times.get(column) ?? { read: new Set(), left: new Map() };
+        this.times.set(column, said);
+        const moved = inTime(heading, time);
+        if (moved !== null && 'reason' in moved) {
+          said.left.set(row, moved.reason);
+          return [];
+        }
+        const read = moved === null ? first.get(one.unit) : undefined;
+        if (read === undefined) {
+          said.read.add(row);
+          if (moved === null) first.set(one.unit, one);
+          return [{ ...one, heading: moved?.heading ?? heading }];
+        }
+        if (isKnownBalance(heading) && this.cellOf(read.at)?.text !== this.cellOf(one.at)?.text)
+          this.unlike.push({ row, text: heading.text, read: read.at, other: one.at });
+        return [];
+      });
+  }
+
   private unitOf(group: Group, value: ValueColumn, day: Building['day'], row: number): Building {
-    const key = [group.key, value.column.index, day?.cell.text ?? ''].join('\n');
+    // Columns that run for other times are of one record.
+    const of = value.time === null ? value.column.index : `of ${value.name ?? 'all'}`;
+    const key = [group.key, of, day?.cell.text ?? ''].join('\n');
     let unit = this.units.get(key);
     if (unit === undefined) {
       unit = { group, value, day, figures: new Map(), says: new Map(), currency: null };
@@ -172,10 +246,13 @@ class Unfolder {
   }
 
   /** A figure given twice for one date has a column for each time, so that one is chosen and said. */
-  private file({ row, heading, over }: Line, own: readonly Own[]): void {
-    const bySize = new Map<string, { heading: Heading; own: Own[] }>();
+  private file({ row, over }: Line, own: readonly Own[]): void {
+    const bySize = new Map<
+      string,
+      { heading: Heading; currencyCell: string | undefined; own: Own[] }
+    >();
     for (const one of own) {
-      const { unit, value } = one;
+      const { unit, value, heading } = one;
       const { unit: size = null, currency = null, noCurrency = null } = over?.said ?? {};
       if (over !== null && (currency ?? noCurrency) !== null)
         unit.currency ??= { named: currency, words: over.words, cell: cellReference(over.at) };
@@ -184,7 +261,9 @@ class Unfolder {
       const headed = measured(heading, value.column.heading);
       const read = measured(headed, { unit: size, currency: own });
       const key = [read.key, read.unit ?? '', read.currency ?? ''].join('\n');
-      const some = bySize.get(key) ?? { heading: read, own: [] };
+      const isOverAmounts = heading.currency === null && headed.currency !== null;
+      const currencyCell = isOverAmounts ? value.column.cell : undefined;
+      const some = bySize.get(key) ?? { heading: read, currencyCell, own: [] };
       bySize.set(key, some);
       some.own.push(one);
     }
@@ -193,6 +272,7 @@ class Unfolder {
         const key = `${size}\n${time}`;
         const figure = this.figures.get(key) ?? {
           heading: some.heading,
+          currencyCell: some.currencyCell,
           index: this.firstFigure + this.figures.size,
           rows: new Set<number>(),
         };
@@ -234,17 +314,19 @@ class Unfolder {
     );
     const index = this.firstFigure - 1;
     const [first] = values;
-    const headedDays = first !== undefined && units.some((unit) => unit.day !== null);
+    const isDated = first !== undefined && units.some((unit) => unit.day !== null);
+    const byLines = units.flatMap(({ day: of }) => (of?.ofLine === true ? [of.at] : []));
+    const [line] = byLines;
     const dated: TableColumn | null =
       day !== undefined
         ? { ...day, index }
-        : headedDays
+        : isDated
           ? {
               index,
               letter: '',
               heading: readHeading('Period end'),
-              cell: first.column.cell,
-              place: IN_THE_HEADINGS,
+              cell: line === undefined ? first.column.cell : cellReference(line),
+              place: line === undefined ? IN_THE_HEADINGS : rowsOf(byLines.map(({ row }) => row)),
             }
           : null;
     const figures = [...this.figures.values()].map((figure): TableColumn => {
@@ -254,7 +336,8 @@ class Unfolder {
         letter: '',
         heading: figure.heading,
         cell: cellReference({ row: rows[0] ?? 0, column: label.index }),
-        place: `${rows.length === 1 ? 'row' : 'rows'} ${spans(rows.map((row) => row + 1))}`,
+        place: rowsOf(rows),
+        ...(figure.currencyCell === undefined ? {} : { currencyCell: figure.currencyCell }),
       };
     });
     return { names, kept, day: dated, figures };
@@ -286,6 +369,8 @@ class Unfolder {
         [...this.figures.values()].map(({ index, rows: on }) => [index, [...on]] as const),
       ),
       varying: this.varying,
+      times: this.times,
+      unlike: this.unlike,
       units,
       tableOf: (own, some) =>
         sideBySide(table, own, some, {

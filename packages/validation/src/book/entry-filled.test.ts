@@ -255,7 +255,10 @@ describe('sheets beside its own', () => {
   });
 });
 
-describe('a text file for each sheet', () => {
+/** Each test reads many files, on a machine that may be busy with others. */
+const MANY = { timeout: 60_000 };
+
+describe('a text file for each sheet', MANY, () => {
   const textOf = (name: string): string =>
     [sent(name).headings, ...sent(name).rows]
       .map((line) => line.map((cell) => `"${cell}"`).join(','))

@@ -2,10 +2,9 @@ import { D } from '@pb/calc';
 import { readAccount } from './account.js';
 import { doubted, mayBeInFull } from './answers.js';
 import { bankLines } from './bank.js';
-import { BALANCE_KEYS } from './balances.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
-import type { Fact } from './facts.js';
+import type { Assumed, Fact } from './facts.js';
 import type { PaperKind } from './figures.js';
 import { accountsIn, ofKind, otherAccounts, otherKinds, titleOn } from './file.js';
 import type { Account } from './file.js';
@@ -16,7 +15,7 @@ import { namesOf } from './names.js';
 import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
-import { NOT_FOUND, gap } from './reading.js';
+import { gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed } from './say.js';
@@ -96,13 +95,10 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   const sheet = sheets[kind];
   const bank = bankLines(sheet().lines);
   const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
+  const ofAll = OF_ALL.test(title?.text ?? '');
   const draft = draftFor(kind, sheets, names);
-  if (
-    kind === 'capital_account' &&
-    names.investor.why === NOT_FOUND &&
-    OF_ALL.test(title?.text ?? '')
-  )
-    doubt(draft, BALANCE_KEYS, NOBODY_NAMED);
+  if (kind === 'capital_account' && !names.investor.sure && (ofAll || title === null))
+    doubt(draft, amountsIn(draft), ofAll ? OF_ALL_PARTNERS : UNTITLED);
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
   const { currency, notes } = currencyOf(draft, sheet().facts);
@@ -126,8 +122,12 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
 const OF_ALL =
   /\b(?:partners|members|shareholders|investors)['\u2019] (?:capital|equity)\b|\bnet assets\b/i;
-const NOBODY_NAMED =
-  'The title is the one of a whole vehicle\u2019s account, and the paper names no investor.';
+const OF_ALL_PARTNERS =
+  'The title is the one of a whole vehicle\u2019s account, and nothing on the paper says which investor it is for.';
+const UNTITLED =
+  'No title says that this is the account of one investor, and the paper names none.';
+const amountsIn = ({ figures }: Draft): string[] =>
+  Object.entries(figures).flatMap(([key, { amount }]) => (amount === null ? [] : [key]));
 
 const NOTHING_TO_READ =
   'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.';
@@ -222,22 +222,25 @@ function doubtScale(draft: Draft, kind: PaperKind): void {
   );
 }
 
-/** Below this the largest amount of a paper is more likely printed in thousands than in full. */
-const LEAST: Readonly<Partial<Record<PaperKind, string>>> = {
-  capital_account: '1000000',
-  company_report: '10000000',
-  fund_report: '10000000',
+/**
+ * Below this the largest amount of a paper that names no unit is more likely printed in thousands
+ * than in full. "EUR" alone over the amounts says a little more, and is no unit either.
+ */
+const LEAST: Readonly<Partial<Record<PaperKind, Readonly<Record<Assumed, string>>>>> = {
+  capital_account: { size: '1000000', currency: '100000' },
+  company_report: { size: '10000000', currency: '1000000' },
+  fund_report: { size: '10000000', currency: '1000000' },
 };
 
 /** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
 function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
-  const least = LEAST[kind];
   const plain = facts.filter(
     ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
   );
-  const some = plain.some(({ sized }) => sized);
-  const named = plain.some(({ sized, scale }) => !sized && scale !== null);
-  if (least === undefined || !some || named) return;
+  const assumed = new Set(plain.flatMap(({ assumed }) => assumed ?? []));
+  const named = plain.some(({ assumed, scale }) => assumed === null && scale !== null);
+  const least = LEAST[kind]?.[assumed.has('currency') ? 'currency' : 'size'];
+  if (least === undefined || assumed.size === 0 || named) return;
   const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
     amount === null ? [] : [{ key, amount: D(amount).abs() }],
   );

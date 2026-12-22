@@ -16,6 +16,7 @@ const SPELLINGS: Readonly<Record<string, string>> = {
   organisation: 'organization',
   equalisation: 'equalization',
   amortisation: 'amortization',
+  normalised: 'normalized',
   yr: 'year',
   yrs: 'year',
   qtr: 'quarter',
@@ -104,14 +105,21 @@ function oneOfPair(words: readonly string[]): string[] {
   return out;
 }
 
+/**
+ * A text with every single quote as a keyboard types it. A word processor turns the one it opens a
+ * word with, in "(EUR '000)" and "Q2 '26" too. One letter stands for one, so places stay.
+ */
+export const withPlainQuotes = (text: string): string =>
+  text.replace(/[\u2018\u2019\u201b\u2032`\u00b4]/g, "'");
+
 /** The plain words of a label, in order. */
 export function plainWords(text: string): string[] {
-  let out = text
+  let out = withPlainQuotes(text)
     .replace(MARKS, ' ')
     .normalize('NFKD')
     .replace(/[\p{M}\u00ad]/gu, '')
     .toLowerCase()
-    .replace(/['\u2018\u2019`\u00b4]/g, '')
+    .replace(/'/g, '')
     .replace(REFERENCES, (part) => (REFERENCE.test(part) ? ' ' : part))
     .replace(FORMULA, ' ')
     .replace(/&/g, ' and ')
@@ -133,6 +141,8 @@ export function plainWords(text: string): string[] {
 /** Whether words go on from the line above: they start small, or with a bracket or a joining word. */
 export const goesOn = (text: string): boolean =>
   /^(?:[a-z(&/]|And\b|Or\b|Of\b|From\b|In\b|To\b)/.test(text);
-/** Whether words ask for the next line. */
+/** Whether words ask for the next line: "Fair value of", or "Adjusted" over "EBITDA". */
 export const unfinished = (text: string): boolean =>
-  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the))$/i.test(text);
+  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the|adjusted|(?:un)?reali[sz]ed|remaining|carried|incentive|enterprise|management|partnership))$/i.test(
+    text,
+  );

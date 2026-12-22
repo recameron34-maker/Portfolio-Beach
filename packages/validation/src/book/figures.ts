@@ -142,7 +142,7 @@ export function isOfAYear(text: string): boolean {
 /* ---- Headings that are only a date ---- */
 
 const BESIDE_A_DAY = keysOf(
-  'as of|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited',
+  'as of|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated',
 );
 /** Whether a heading holds a date and nothing that says what stands under it. */
 export const isOnlyDay = ({ core, period }: Heading): boolean =>
@@ -154,7 +154,7 @@ export function whyNotOnRecord({ flags }: Heading): string | null {
   return null;
 }
 
-const SAME_DAY = 'it ends on the same day as a column that covers the whole year';
+export const SAME_DAY = 'it ends on the same day as a column that covers the whole year';
 
 /** The columns with a date that can be read, and why the others are not. */
 export function datedColumns(columns: readonly TableColumn[]): {

@@ -52,6 +52,9 @@
   gap: var(--pb-space-2);
   margin: var(--pb-space-4) 0 0;
 }
+.pb-start-versions {
+  margin-top: var(--pb-space-5);
+}
 
 /* The bar: the firm's name and the save sign, a dot and a word that links to the versions. */
 .pb-private-bar {

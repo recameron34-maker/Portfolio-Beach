@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays, D } from '@pb/calc';
+import type { StatedTotals } from '@pb/calc';
 import { analyticsSummary, investmentPage, watchlist as watchlistSchema } from '@pb/contracts';
 import type { AnalyticsSummary, ExposureBucket, Watchlist } from '@pb/contracts';
 import { evaluateFlags, vehicleByDealType } from '../analytics/analytics.service.js';
@@ -1040,6 +1041,42 @@ describe('the markdown flag measures the change with the one value change rule',
       // Fees are no payment for the holding, and a mark of zero rests on nothing.
       expect(cashFlagsOf('25000000.00', [flow('2025-01-10', 'fee', '-10000.00')])).toEqual(missing);
       expect(cashFlagsOf('0', [])).toEqual([]);
+    });
+
+    it('says of which payments a statement gives more than is on record', () => {
+      const flagged = (says: Partial<StatedTotals>, asOf = '2025-07-20'): string | undefined =>
+        evaluateFlags(
+          {
+            ...HELD,
+            flows: [paid],
+            statements: [
+              {
+                asOf: '2025-06-30',
+                source: 'capital_account',
+                paidIn: null,
+                cost: null,
+                distributions: null,
+                recallable: null,
+                unfunded: null,
+                ...says,
+              },
+            ],
+            valuations: [lockedMark('2025-06-30', '25000000.00')],
+            operating: [],
+            credit: null,
+          },
+          asOf,
+          thresholds,
+          new Map(),
+        ).find((f) => f.code === 'payments_missing')?.message;
+      const more = (of: string): string =>
+        `The statement of Jun 30, 2025 says that more was ${of} than is on record, so what was paid in, MOIC and IRR are not shown: add the payments made up to then, or what was paid in and received in total`;
+      expect(flagged({ distributions: '3000000.00' })).toBe(more('received'));
+      expect(flagged({ cost: '22000000.00' })).toBe(more('paid in'));
+      const both = { paidIn: '22000000.00', distributions: '3000000.00' };
+      expect(flagged(both, '2025-05-31')).toBe(more('paid in and received'));
+      // On its own day its totals count, and nothing is missing any more.
+      expect(flagged(both)).toBeUndefined();
     });
 
     it('goes on asking for the payments before the first mark once later ones are on record', () => {
