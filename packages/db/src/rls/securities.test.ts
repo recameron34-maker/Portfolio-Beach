@@ -634,18 +634,20 @@ describe('securities held in a company', () => {
       );
     });
 
-    it('a version is superseded only by a later version of its class and effective date, in the same transaction', async () => {
+    it('a version is superseded only by a later version of its class, in the same transaction', async () => {
       const now = 'set constraints all immediate';
       await refused(service(), /superseded only by a later version/, supersedeV2, now);
-      // A later version of another effective date replaces nothing.
+      // One that was there before says nothing of it.
       await refused(
-        service(),
+        'owner',
         /superseded only by a later version/,
+        versionWith({ created_at: "'2025-01-02'" }),
         supersedeV2,
-        versionWith(),
         now,
       );
       await allowed(service(), supersedeV2, correctionOfV2, now);
+      // The effective date may be what was wrong: the correction then has another.
+      await allowed(service(), supersedeV2, versionWith(), now);
       // Written at the commit too: a supersession alone does not commit, and leaves the version Current.
       await expectDbRejection(
         handle.db.transaction(async (tx) => {
@@ -1602,13 +1604,15 @@ describe('securities held in a company', () => {
           laterCount(ids.classPreferred),
           withdraw('capital_table', ids.capitalTableOpenV2),
         );
-        // A later count of another class was tied to nothing of it.
-        await allowed(
-          'owner',
-          newTable({ is_complete: 'false' }),
-          laterCount(ids.classCommon),
-          withdraw('capital_table', ids.capitalTableOpenV2),
-        );
+        // A later count of another class was tied to nothing of it, and neither was one that is
+        // not of the whole company, as a row of the book gives it.
+        for (const classId of [ids.classCommon, ids.classPreferred])
+          await allowed(
+            'owner',
+            newTable({ is_complete: 'false' }),
+            laterCount(classId),
+            withdraw('capital_table', ids.capitalTableOpenV2),
+          );
         // The later table itself, and an earlier one once the later is withdrawn, are withdrawn.
         await allowed(
           'owner',
@@ -2057,7 +2061,7 @@ describe('securities held in a company', () => {
         );
         await refused(
           'owner',
-          /holding_movement_intake_row_id_key/,
+          /holding_movement_new_record_idx/,
           newMovement({ intake_row_id: `'${ids.securitiesRowMovement}'` }),
         );
         await refused(
@@ -2276,6 +2280,22 @@ describe('securities held in a company', () => {
           supersede('holding_movement', ids.movementOpenV2),
           movementWith(),
           now,
+        );
+        // A row about an earlier day also changes what a later movement adds, each of them once.
+        await allowed(
+          service(),
+          newMovement(),
+          supersede('holding_movement', ids.movementOpenV2),
+          movementWith(),
+          now,
+        );
+        await refused(
+          'owner',
+          /holding_movement_intake_row_id_record_key_key/,
+          supersede('holding_movement', ids.movementOpenV2),
+          movementWith({ id: "'f7000000-0000-4000-8000-0000000000f9'" }),
+          supersede('holding_movement', 'f7000000-0000-4000-8000-0000000000f9'),
+          movementWith({ version: '4' }),
         );
         await refused(
           service(),

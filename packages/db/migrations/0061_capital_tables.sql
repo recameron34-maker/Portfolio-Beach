@@ -21,14 +21,15 @@
 -- column names another holder (SEC-6.4).
 --
 -- Two refusals of docs/18 section 24 come with these tables: a table is not withdrawn while a
--- later Current table counts one of its classes, for that one was tied to it, and neither is the
--- Current version of a class that a Current table or a Current right names (a new version corrects
--- it; migration 0062 adds the holdings to what names a class).
+-- later Current table of the whole company counts one of its classes, for that one was tied to it,
+-- and neither is the Current version of a class that a Current table or a Current right names (a
+-- new version corrects it; migration 0062 adds the holdings to what names a class).
 --
 -- Access as in migration 0060 (SEC-5.1, SEC-5.3, SEC-5.4): operations, the deal team, approvers,
 -- auditors and the system actor read a row inside the wall of its position; a viewer, investor
 -- relations and a platform admin read none, and no history of one; the history is no wider than the
--- table. The system actor alone inserts and supersedes; an approver withdraws. An exception about a
+-- table. The system actor alone inserts and supersedes; an approver withdraws, and so does the
+-- system a count that its own form empties, on the command of whoever sends it. An exception about a
 -- capitalization table (ops.data_exception, entity mon.capital_table) is read only by someone who
 -- reads that table, and an exception is worked only by someone who reads it.
 --
@@ -110,11 +111,11 @@ end $$;
 create trigger guard_table before insert or update on mon.capital_table
   for each row execute function mon.guard_capital_table();
 
--- Staging a table rolls the Current counts before it forward and ties to them (rule 15.5), so a
--- table is the base of that tie for a later Current table that counts one of its classes: it is
--- not withdrawn, and a new version corrects it. Checked once the row is written, so the policies
--- refuse a role that may not withdraw before this does; read under the caller's own policies, like
--- every check here.
+-- Staging a table of the whole company rolls the Current counts before it forward and ties to them
+-- (rule 15.5), so a table is the base of that tie for a later one that counts one of its classes:
+-- it is not withdrawn, and a new version corrects it. The count of one class that a row of the book
+-- gives is tied to nothing. Checked once the row is written, so the policies refuse a role that may
+-- not withdraw before this does; read under the caller's own policies, like every check here.
 create or replace function mon.keep_tied_table() returns trigger
 language plpgsql as $$
 begin
@@ -123,7 +124,8 @@ begin
         join mon.capital_table_line l on l.capital_table_id = t.id
         join mon.capital_table_line of_old
           on of_old.capital_table_id = old.id and of_old.security_class_id = l.security_class_id
-      where t.investment_id = old.investment_id and t.state = 'Current' and t.as_of_date > old.as_of_date) then
+      where t.investment_id = old.investment_id and t.state = 'Current' and t.is_complete
+        and t.as_of_date > old.as_of_date) then
     raise exception 'capitalization table % is not withdrawn: a later Current table that counts a class of it was tied to it, and a new version corrects it', old.id
       using errcode = 'P0001';
   end if;
@@ -390,11 +392,12 @@ create policy read_working_roles on mon.capital_table for select to pb_app
     and pb.investment_visible(investment_id));
 create policy insert_service on mon.capital_table for insert to pb_app
   with check (pb.has_role('service') and pb.investment_visible(investment_id));
--- Two update policies, one per move: the system actor supersedes and never withdraws, and an
--- approver withdraws and never supersedes.
-create policy supersede_service on mon.capital_table for update to pb_app
+-- Two update policies: an approver withdraws and never supersedes, and the system actor corrects,
+-- which for a count that its form empties is to withdraw it (decision 0041, D21).
+create policy correct_service on mon.capital_table for update to pb_app
   using (pb.has_role('service') and pb.investment_visible(investment_id))
-  with check (pb.has_role('service') and pb.investment_visible(investment_id) and state = 'Superseded');
+  with check (pb.has_role('service') and pb.investment_visible(investment_id)
+    and state in ('Superseded', 'Withdrawn'));
 create policy withdraw_approver on mon.capital_table for update to pb_app
   using (pb.has_role('approver') and pb.investment_visible(investment_id))
   with check (pb.has_role('approver') and pb.investment_visible(investment_id) and state = 'Withdrawn');

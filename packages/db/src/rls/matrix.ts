@@ -1491,9 +1491,10 @@ export const WRITE_MATRIX: WriteCase[] = [
   },
   // Capitalization tables, their lines and capital events (migration 0061), written as class
   // versions are: the system actor records a version or a line through a position it reads and
-  // supersedes a Current version; an approver who reads the position withdraws one; nobody else
-  // writes, no count, line or event changes, and nothing is deleted. A first version is its own
-  // record key. What the guard triggers refuse is tested in securities.test.ts.
+  // supersedes a Current version; an approver who reads the position withdraws one, and the system
+  // a count its form empties; nobody else writes, no count, line or event changes, and nothing is
+  // deleted. A first version is its own record key. What the guard triggers refuse is tested in
+  // securities.test.ts.
   {
     name: 'record a capitalization table through the open position',
     sql: `insert into mon.capital_table (id, record_key, version, investment_id, portfolio_company_id, as_of_date, is_complete, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.table}', '${SECURITIES_WRITE.table}', 1, '${ids.investment1}', '${ids.company1}', '2024-06-30', true, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
@@ -1517,13 +1518,13 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'withdraw the Current table of the open position with a reason',
     sql: `update mon.capital_table set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.capitalTableOpenV2}'`,
-    allowed: ['approver'],
+    allowed: ['approver', 'service'],
   },
   {
     name: 'withdraw the table of the walled follow-on with a reason',
     // The wall member is deal team, and the approver is outside the wall.
     sql: `update mon.capital_table set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.capitalTableWalled}'`,
-    allowed: [],
+    allowed: ['service'],
   },
   {
     name: 'change a count of a Current table',
@@ -1582,8 +1583,8 @@ export const WRITE_MATRIX: WriteCase[] = [
   },
   // Holdings and our share of a vehicle (migration 0062), written as the records of migration 0061
   // are: the system actor records a version through a position it reads and supersedes a Current
-  // version; an approver who reads the position withdraws one; nobody else writes, no figure
-  // changes, and nothing is deleted. What the guard triggers and checks refuse (a movement through
+  // version; an approver who reads the position withdraws one, and the system a movement that a
+  // correction leaves nothing of; nobody else writes, no figure changes, and nothing is deleted. What the guard triggers and checks refuse (a movement through
   // a fund commitment, a class or a cash flow of another position, a sign against its kind) is
   // tested in securities.test.ts.
   {
@@ -1604,13 +1605,13 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'withdraw the Current movement of the open position with a reason',
     sql: `update mon.holding_movement set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.movementOpenV2}'`,
-    allowed: ['approver'],
+    allowed: ['approver', 'service'],
   },
   {
     name: 'withdraw the movement of the walled follow-on with a reason',
     // The wall member is deal team, and the approver is outside the wall.
     sql: `update mon.holding_movement set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.movementWalled}'`,
-    allowed: [],
+    allowed: ['service'],
   },
   {
     name: 'change a figure of a Current movement',

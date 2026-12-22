@@ -520,8 +520,8 @@ create table mon.security_class_version (
     check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
   constraint changed_by_names_people check (array_position(changed_by, null) is null)
 );
--- A correction supersedes the Current version of the same effective date; terms from a new date
--- replace none, and each Current version governs from its own date until the next.
+-- A correction supersedes the Current version it puts right; terms from a new date replace none,
+-- and each Current version governs from its own date until the next.
 create unique index security_class_version_current_idx on mon.security_class_version (class_id, effective_from)
   where state = 'Current';
 create index security_class_version_investment_idx on mon.security_class_version (investment_id);
@@ -594,15 +594,16 @@ create constraint trigger taken_in after insert on mon.security_class_version
 create trigger no_delete before delete on mon.security_class_version
   for each row execute function pb.reject_mutation();
 
--- A version is superseded only by a later version of the same class and effective date, promoted
--- in the same transaction after it (docs/18 section 24): checked when the transaction commits.
+-- A version is superseded only by a later version of the same class, promoted in the same
+-- transaction after it (docs/18 section 24): checked when the transaction commits. It has the
+-- effective date of the one it corrects, or another when that date was what was wrong.
 create or replace function mon.check_class_version_superseded() returns trigger
 language plpgsql as $$
 begin
   if not exists (
       select 1 from mon.security_class_version v
-      where v.class_id = new.class_id and v.effective_from = new.effective_from and v.version > new.version) then
-    raise exception 'class version % is superseded only by a later version of its class and effective date, written in the same transaction', new.id
+      where v.class_id = new.class_id and v.version > new.version and v.created_at = now()) then
+    raise exception 'class version % is superseded only by a later version of its class, written in the same transaction', new.id
       using errcode = 'P0001';
   end if;
   return null;

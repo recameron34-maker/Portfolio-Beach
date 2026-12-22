@@ -26,7 +26,9 @@
 -- Access as in migrations 0060 and 0061 (SEC-5.1, SEC-5.3, SEC-5.4): operations, the deal team,
 -- approvers, auditors and the system actor read a row inside the wall of its position; a viewer,
 -- investor relations and a platform admin read none, and no history of one; the history is no
--- wider than the table. The system actor alone inserts and supersedes; an approver withdraws.
+-- wider than the table. The system actor alone inserts and supersedes; an approver withdraws, and
+-- so does the system a movement that a correction of its form leaves nothing of, on the command of
+-- whoever sends it.
 --
 -- mon.class_list_statement is a person's word that the classes recorded through a position are all
 -- the company has, or that they are not, with who said it and when. It is what the counts of a row
@@ -79,7 +81,7 @@ create table mon.holding_movement (
   source_page integer check (source_page >= 1),
   source_locator text check (char_length(source_locator) <= 200),
   source_note text check (char_length(btrim(source_note)) between 1 and 4000),
-  intake_row_id uuid not null unique references stg.intake_row (id),
+  intake_row_id uuid not null references stg.intake_row (id),
   extraction_run_id uuid references doc.extraction_run (id),
   prompt_version text,
   model_id text,
@@ -92,6 +94,10 @@ create table mon.holding_movement (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   unique (record_key, version),
+  -- A row of the book states what is held from a day on, so a row for an earlier day also changes
+  -- what the movement after it adds: one version of each record it touches, and one record of its
+  -- own at most (the index below).
+  unique (intake_row_id, record_key),
   -- Every figure is a number: NaN orders above every number, so the sign checks alone pass it.
   constraint figures_are_numbers check ('NaN'::numeric <> all (array[shares, cost])),
   constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
@@ -120,8 +126,9 @@ create table mon.holding_movement (
     check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
   constraint changed_by_names_people check (array_position(changed_by, null) is null)
 );
--- One Current version per record.
+-- One Current version per record, and one new record per staged row.
 create unique index holding_movement_current_record_idx on mon.holding_movement (record_key) where state = 'Current';
+create unique index holding_movement_new_record_idx on mon.holding_movement (intake_row_id) where version = 1;
 create index holding_movement_investment_idx on mon.holding_movement (investment_id, movement_date);
 create index holding_movement_class_idx on mon.holding_movement (security_class_id);
 call pb.add_standard_columns_trigger('mon.holding_movement');
@@ -337,16 +344,18 @@ alter table mon.class_list_statement enable row level security;
 alter table mon.class_list_statement force row level security;
 
 -- A row follows the position it was entered through, and of those who can open the position only
--- the working roles and the system actor read it (SEC-5.4). Two update policies, one per move: the
--- system actor supersedes and never withdraws, and an approver withdraws and never supersedes.
+-- the working roles and the system actor read it (SEC-5.4). Two update policies: an approver
+-- withdraws and never supersedes, and the system actor corrects, which for a movement that nothing
+-- is left of is to withdraw it (decision 0041, D21).
 create policy read_working_roles on mon.holding_movement for select to pb_app
   using (pb.has_any_role(array['operations', 'deal_team', 'approver', 'auditor', 'service'])
     and pb.investment_visible(investment_id));
 create policy insert_service on mon.holding_movement for insert to pb_app
   with check (pb.has_role('service') and pb.investment_visible(investment_id));
-create policy supersede_service on mon.holding_movement for update to pb_app
+create policy correct_service on mon.holding_movement for update to pb_app
   using (pb.has_role('service') and pb.investment_visible(investment_id))
-  with check (pb.has_role('service') and pb.investment_visible(investment_id) and state = 'Superseded');
+  with check (pb.has_role('service') and pb.investment_visible(investment_id)
+    and state in ('Superseded', 'Withdrawn'));
 create policy withdraw_approver on mon.holding_movement for update to pb_app
   using (pb.has_role('approver') and pb.investment_visible(investment_id))
   with check (pb.has_role('approver') and pb.investment_visible(investment_id) and state = 'Withdrawn');
