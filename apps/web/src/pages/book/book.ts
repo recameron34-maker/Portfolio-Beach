@@ -932,6 +932,38 @@ export const openAnyway = (reading: BookReading, choices: BookChoices): number =
 export const changesLocked = (row: Pick<BookRow, 'effect' | 'findings'>): boolean =>
   row.effect === 'changed' && row.findings.some((finding) => finding.code.includes('locked'));
 
+/** What a changed value was, in words and not by its place alone. */
+export const wasWords = (before: string): string =>
+  `was ${before === MISSING ? 'not given' : before}`;
+
+/** As many locked values as a question names one by one; the rows behind it show the rest. */
+const MOST_NAMED = 3;
+
+/**
+ * Said over the reason locked values change for: each, with what it is and was, so that nobody
+ * gives a reason for a change they have not seen. None is named where the API is the first to say
+ * that a value is locked.
+ */
+export function lockedSubject(rows: readonly BookRow[]): string {
+  const locked = rows.filter(changesLocked);
+  const n = locked.length;
+  const named = locked.slice(0, MOST_NAMED).map((row) => {
+    const changes = row.changes.map((change) => {
+      const { before, after } = changeText(change, row);
+      return `${lowerFirst(change.label)} ${after}, ${wasWords(before)}`;
+    });
+    return `${row.title}: ${changes.join('; ')}.`;
+  });
+  return [
+    n === 0
+      ? 'A value that is locked would change.'
+      : `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}.`,
+    ...named,
+    ...(n > MOST_NAMED ? [`And ${count(n - MOST_NAMED)} more.`] : []),
+    'Your reason is kept with the change.',
+  ].join(' ');
+}
+
 export interface Addable {
   /** The rows that would be added now, by someone with these roles. */
   rows: BookRow[];

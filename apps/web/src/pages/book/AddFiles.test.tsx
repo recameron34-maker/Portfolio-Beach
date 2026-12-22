@@ -15,7 +15,7 @@ import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { navigate } from '../../test/router-mock.js';
 import { AddFilesPage } from './AddFiles.js';
-import { forgetHeldFiles, holdFiles, say, useHeldFiles } from './held-files.js';
+import { forgetHeldFiles, holdFiles, markTaken, say, useHeldFiles } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { STAND_IN_FILES } from './test-api.js';
 
@@ -92,7 +92,9 @@ describe('Add files', () => {
     expect(within(damaged).queryByRole('button', { name: /Read again/ })).toBeNull();
     const empty = await line('empty.csv');
     expect(empty).toHaveTextContent('Cannot be read');
-    expect(empty).toHaveTextContent('The file is empty.');
+    expect(empty).toHaveTextContent(
+      'The file is empty. Save it again where it was made, and add that copy.',
+    );
     // A PDF has its place among them: it is read, or it says what it needs.
     expect(screen.getByText(/^Excel, CSV and PDF, up to 20 MB each\./)).toBeInTheDocument();
     await waitFor(async () =>
@@ -130,6 +132,22 @@ describe('Add files', () => {
     expect(screen.getByRole('button', { name: 'Choose more files' })).toHaveFocus();
     await userEvent.click(within(flows).getByRole('button', { name: /^Remove/ }));
     expect(screen.queryByRole('list', { name: 'Files to add' })).toBeNull();
+  });
+
+  it('says that a file waits here only while one does', async () => {
+    mockBookApi();
+    renderWithQuery(<AddFilesPage />);
+    await screen.findByRole('button', { name: 'Choose files' });
+    const note = /^A file waits here until you add or remove it\. Closing this tab lets it go/;
+    act(() => holdFiles([fileNamed(STAND_IN_FILES.flows)]));
+    const flows = await line(STAND_IN_FILES.flows);
+    await waitFor(() => expect(flows).toHaveTextContent('1 thing to settle'));
+    expect(screen.getByText(note)).toBeInTheDocument();
+    const { key } = heldFile();
+    act(() => markTaken(key, { id: 'taken-1', rows: [] }));
+    act(() => holdFiles([fileNamed('empty.csv', '')]));
+    expect(await line('empty.csv')).toHaveTextContent('The file is empty.');
+    expect(screen.queryByText(note)).toBeNull();
   });
 
   it('keeps the files, and what was read of them, while the person is on another page', async () => {

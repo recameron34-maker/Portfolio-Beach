@@ -1,6 +1,17 @@
 /* The team's own files and records (decision 0041). Tokens only; the shared table, badge, button
    and form styles live in styles.css, which loads first. */
 
+/* The top of the window that the header and the bar of a file cover: what is brought into view
+   stops below it. The bar's buttons are taller on a phone. */
+:root {
+  --pb-book-covered: calc(var(--pb-header-h) + 56px);
+}
+@media (max-width: 760px) {
+  :root {
+    --pb-book-covered: calc(var(--pb-header-h) + 72px);
+  }
+}
+
 /* ---- Add files ---- */
 
 /* Where files are dropped: the one dashed frame in the portal, the size of a hand's aim. */
@@ -97,15 +108,14 @@
   padding-top: 0;
   border-top: 0;
 }
-/* The page keeps the reader's place itself while a file is read again (KeepPlace). What is brought
-   to the top of the window stops below the bar. */
+/* The page keeps the reader's place itself while a file is read again (KeepPlace). */
 .pb-book-place {
   overflow-anchor: none;
-  scroll-margin-top: calc(var(--pb-header-h) + 56px);
 }
-.pb-book-rows,
-.pb-book-place > .pb-card {
-  scroll-margin-top: calc(var(--pb-header-h) + 56px);
+.pb-book-place,
+.pb-book-place > .pb-card,
+.pb-book-rows {
+  scroll-margin-top: var(--pb-book-covered);
 }
 .pb-book-rows:focus {
   outline: none;
@@ -208,9 +218,35 @@
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+  /* Clear of what stays in view over the rows: the column headings or the bar, and the hint below. */
+  scroll-margin-block: var(--pb-book-covered) 40px;
 }
 .pb-book-row-name:hover {
   text-decoration: underline;
+}
+/* How the keyboard goes through the rows, said while the focus is on one. It lies over the foot of
+   the list, or of the window when the list goes on below it, so nothing moves to make room. */
+.pb-book-keys {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: 0;
+  margin: 0;
+  visibility: hidden;
+}
+.pb-book-group:has(.pb-book-row-name:focus-visible) > .pb-book-keys {
+  visibility: visible;
+}
+.pb-book-keys > span {
+  padding: var(--pb-space-1) var(--pb-space-2);
+  border: 1px solid var(--pb-hairline);
+  background: var(--pb-ground);
+  color: var(--pb-muted-strong);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
 }
 /* What is said of a row stands under its name, whatever columns the table has. */
 .pb-book-under {
@@ -227,6 +263,10 @@
   font-size: var(--pb-text-sm);
   color: var(--pb-muted-strong);
   white-space: nowrap;
+}
+/* Under the figure in a table, so that a column of figures still lines up. */
+.pb-table .num > .pb-book-was {
+  display: block;
 }
 /* A finding: a dot in its tone, the cell it is about, and the words, which say it without the dot. */
 .pb-book-finding {
@@ -401,9 +441,9 @@
 
 /* ---- The panel for one row or one form ---- */
 
+/* As wide as the window at most, less the space the page keeps for its scrollbar. */
 .fui-OverlayDrawer.pb-drawer.pb-book-panel {
   --fui-Drawer--size: 520px;
-  /* Of what the window shows: 100vw counts the scrollbar's room, and would cut the words off. */
   max-width: 100%;
   background: var(--pb-ground);
 }
