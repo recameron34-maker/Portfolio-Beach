@@ -1,6 +1,7 @@
 import type { IsoDate } from '@pb/calc';
-import { datesIn } from './dates.js';
+import { datesIn, isMonthName, withoutDates } from './dates.js';
 import type { LabelReader } from './lines.js';
+import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import { moneyNote, withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
@@ -194,11 +195,22 @@ export function feesOf(text: string): Fees | null {
 /** Words that make a column one of plans, of changes, or of the day a deal was closed. */
 const BASES: readonly (readonly [RegExp, Basis])[] = [
   [
-    /\b(?:budget(?:ed)?|plan(?:ned)?|forecast(?:ed)?|project(?:ed|ions?)|estimate[ds]?|outlook|target)\b/gi,
+    /\b(?:budget(?:ed)?|plan(?:ned)?|(?:re-?)?forecast(?:ed)?|project(?:ed|ions?)|estimate[ds]?|outlook|target|guidance)\b/gi,
     'plan',
   ],
+  [/\b(?:bud|fcst|f['\u2019]?cast|proj|est|aop)\b\.?/gi, 'plan'],
   [
-    /\b(?:variance|change|growth|difference|yoy|qoq|versus|vs)\b\.?|% of (?:revenue|sales|total)\b/gi,
+    /\b(?:base|upside|downside|management|sponsor|lender|bank|investment|deal) case\b|\bunderwrit(?:ing|ten)(?: case)?\b/gi,
+    'plan',
+  ],
+  // "Latest estimate" and "underwriting" by their first letters.
+  [/\b(?:LE|UW)\b/g, 'plan'],
+  [
+    /\b(?:variance|var|change|chg|growth|difference|diff|delta|yoy|qoq|versus|vs)\b\.?|\u0394|% of (?:revenue|sales|total)\b/gi,
+    'change',
+  ],
+  [
+    /\b(?:better|b|fav(?:ou?rable)?|f|increase|inc) ?\/ ?\((?:worse|w|unfav(?:ou?rable)?|u|decrease|dec)\)/gi,
     'change',
   ],
   [
@@ -211,6 +223,7 @@ const BASES: readonly (readonly [RegExp, Basis])[] = [
   ],
 ];
 const ACTUAL = /\bactuals?\b/gi;
+export const saysActual = (text: string): boolean => text.search(ACTUAL) !== -1;
 /** "2025A", "Q2-26E", "Q2-26 B": a letter behind the year says whether it was or is hoped for. */
 const LETTERED =
   /\b((?:FY|Q[1-4]|H[12]|[A-Z][a-z]{2})?[-' ]?(?:20)?\d{2}|(?:Q[1-4][-' ]?(?:20)?|20)\d{2} )([AEFPB])\b/;
@@ -224,7 +237,7 @@ const BESIDE = new Set(
     'same over by run rate pro forma organic adjusted reported actual audited unaudited vs versus ' +
     'preliminary draft final approved board original revised initial management sponsor lender ' +
     'base case underwriting operating annual full latest revenue sales ebitda percent amount net ' +
-    'gross cost value fair market gain loss number'
+    'gross cost value fair market gain loss number tax basis local constant currency restated'
   ).split(' '),
 );
 const MONTH = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/;
@@ -232,7 +245,7 @@ const ENTITY =
   /\b(?:l\.?p\b|llc|llp|ltd|inc|corp|plc|funds?|partners|capital|equity|pension|retirement|trust|holdings?|[ivx]{2,4}\b)/i;
 
 /** Whether what is left of a heading is the name of somebody. */
-function isName(rest: string): boolean {
+export function isName(rest: string): boolean {
   const words = rest.toLowerCase().match(/[a-z]{3,}/g) ?? [];
   const others = words.filter(
     (word) => !WHOSE_WORDS.has(word) && !BESIDE.has(word) && !MONTH.test(word),
@@ -257,6 +270,50 @@ function basisIn(text: string): { rest: string; basis: Basis | null } {
 }
 
 const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
+
+/**
+ * What a title or the words over a group of rows say their figures are of, where they say nothing
+ * else: "2026 Budget", "Actual". "Change in partners' capital" is the name of what stands there.
+ */
+export function basisOver(text: string): Basis | 'actual' | null {
+  const { rest, basis } = basisIn(text);
+  const words =
+    undated(rest)
+      .toLowerCase()
+      .match(/[a-z]+/g) ?? [];
+  if (words.some((word) => !BESIDE.has(word) && !isMonthName(word))) return null;
+  return basis ?? (rest === text ? null : 'actual');
+}
+const undated = (text: string): string =>
+  withoutDates(text, datesIn(text, null)).replace(YEAR_IN, ' ');
+
+/** Words over a column that tell nothing of it: what pages call their tables, for the most part. */
+const PLAIN = new Set(
+  (
+    'actual actuals adjusted consolidated group company preliminary final key selected financial ' +
+    'financials operating operational trading performance result results highlight highlights ' +
+    'metric metrics kpi kpis statistics snapshot dashboard overview profile review update report ' +
+    'statement statements income earnings profit loss sheet cash flow flows valuation leverage ' +
+    'capitalization capitalisation comparison comparative history historical trend trends latest ' +
+    'trailing rolling twelve nine six three months fiscal annual monthly half first second third ' +
+    'fourth ended ending by per with as at on for or vs us gaap ifrs thousands millions billions mm'
+  ).split(' '),
+);
+const isKnown = (word: string): boolean =>
+  [PLAIN, WHOSE_WORDS, FEE_WORDS, NOBODY, PARTS, BESIDE_PARTS].some((words) => words.has(word)) ||
+  PART_MARK.test(word) ||
+  isMonthName(word) ||
+  readPhrase(word) !== null;
+
+/** The words over a column that are not known here: "Covenant" in "LTM Dec-26 Covenant". */
+export function strangersIn(text: string): string[] {
+  const { rest, basis } = basisIn(unitIn(withPlainQuotes(text)).rest);
+  const said = undated(rest);
+  // A phrase is known as a whole: "period to date" is, and "basis" in "Tax Basis" is not.
+  if (basis !== null || readPhrase(said) !== null) return [];
+  const words: readonly string[] = said.toLowerCase().match(/[a-z]{2,}/g) ?? [];
+  return words.filter((word) => !isKnown(word));
+}
 
 /** "+13.4% YoY", "19.6% margin", "vs. 3.1x at close": words on the figure above them. "100% basis" is none. */
 const REMARK =

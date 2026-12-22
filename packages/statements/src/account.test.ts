@@ -1484,6 +1484,58 @@ describe('a statement that leaves something open', () => {
     });
   });
 
+  it.each([
+    ...['As Restated', 'June 30, 2026 (restated)', 'Tax Basis', 'Local Currency', 'Pro Forma'],
+    ...['Estimated', 'June 30, 2026 (estimated)', 'Q2 2026 Est.'],
+    ...['Before Carried Interest', 'Gross of Carry'],
+  ])('is not sure under words it does not know, and quotes them: "%s"', async (words) => {
+    const { figures } = await told([
+      slipOf(
+        [
+          'Example Granite Fund II, L.P.',
+          'Capital Account Statement',
+          'Investor: Sample Beach Co-Invest I, L.P.',
+          'For the quarter ended June 30, 2026 (in U.S. dollars)',
+        ],
+        [
+          ['', words],
+          ['Beginning balance', '18,420,000'],
+          ['Contributions', '2,000,000'],
+          ['Net gain', '520,000'],
+          ['Ending balance', '20,940,000'],
+        ],
+      ),
+    ]);
+    const WORDS = `The words over it say more than is known here: "${words}".`;
+    expect(figures.filter((figure) => figure.startsWith('ending'))).toEqual([
+      `ending_capital_balance ?= 20940000 USD, p1 "Ending balance 20,940,000". ${WORDS}`,
+    ]);
+    expect(figures.filter((figure) => figure.includes(WORDS))).toHaveLength(4);
+  });
+
+  it('is not sure of an account under a line that calls it an estimate', async () => {
+    const { figures } = await told([
+      slipOf(
+        [
+          'Example Granite Fund II, L.P.',
+          'Capital Account Statement',
+          'Investor: Sample Beach Co-Invest I, L.P.',
+          'For the quarter ended June 30, 2026 (in U.S. dollars)',
+          'Estimated',
+        ],
+        [
+          ['Beginning balance', '18,420,000'],
+          ['Contributions', '2,000,000'],
+          ['Net gain', '520,000'],
+          ['Ending balance', '20,940,000'],
+        ],
+      ),
+    ]);
+    expect(figures.filter((figure) => figure.startsWith('ending'))).toEqual([
+      'ending_capital_balance ?= 20940000 USD, p1 "Ending balance 20,940,000". The words over it say more than is known here: "Estimated".',
+    ]);
+  });
+
   it('is not sure of two columns with nothing over them, and quotes both', async () => {
     expect(await told(STATEMENTS.unnamedColumns())).toEqual({
       kind: 'capital_account in null: Capital Account Statement',

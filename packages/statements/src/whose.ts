@@ -217,8 +217,26 @@ export function accountSheet(paper: Paper): Sheet {
   const sheet = sheetOf(paper, ACCOUNT_WORDS, {
     unnamed: ({ text }) => (endsName(wordsOf(text).at(-1) ?? '') ? NAMED : null),
   });
-  return { ...sheet, facts: sheet.facts.map(inYear) };
+  return { ...sheet, facts: withEstimates(sheet.facts).map(inYear) };
 }
+
+/**
+ * "June 30, 2026 (estimated)" over the only column of an account is no plan: it is what the
+ * statement says, and is looked at. Beside a column of what was it stays one.
+ */
+function withEstimates(facts: readonly Fact[]): Fact[] {
+  const told = new Set(
+    facts.filter(({ basis, prior }) => basis === null && prior === null).map(({ table }) => table),
+  );
+  return facts.map((fact) => {
+    const { basis, table, heading, section } = fact;
+    const over = [heading.text, ...section.texts].find((text) => ESTIMATE.test(text));
+    return basis !== 'plan' || told.has(table) || over === undefined
+      ? fact
+      : { ...fact, basis: null, aside: over };
+  });
+}
+const ESTIMATE = /\best(?:imate[ds]?)?\b/i;
 
 /** "Twelve months ended December 31, 2025" is the year to date, where only movements are asked for. */
 const inYear = (fact: Fact): Fact => {

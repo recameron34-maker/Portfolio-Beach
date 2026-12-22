@@ -9,6 +9,7 @@ import {
   FLUSH,
   covers,
   feesOf,
+  basisOver,
   headingsOver,
   isInTurns,
   isRemark,
@@ -19,7 +20,7 @@ import {
   readHeading,
   scopeOf,
 } from './headings.js';
-import type { Fees, Heading, Place, Scope } from './headings.js';
+import type { Basis, Fees, Heading, Place, Scope } from './headings.js';
 import { carriesFigures, isProse } from './lines.js';
 import type { LabelReader, Piece, ReadLine } from './lines.js';
 import { readPhrase } from './labels.js';
@@ -67,6 +68,8 @@ export interface Section {
   scope: Scope | null;
   fees: Fees | null;
   total: boolean;
+  /** "Budget" or "Actual" over the rows, or over the whole table. */
+  basis: Basis | 'actual' | null;
   note: MoneyNote | null;
   /** "Account Sample Beach Co-Invest I": whose rows these are, by name. */
   account: string | null;
@@ -674,7 +677,13 @@ function tableOf(
   const table = {
     page: at(stream, stretch.first).line.page,
     headings,
-    rows: rowsOf(stream, stretch, { headings, heads: heads ?? [] }, words, label),
+    rows: rowsOf(
+      stream,
+      stretch,
+      { top: over[0] ?? 0, headings, heads: heads ?? [] },
+      words,
+      label,
+    ),
   };
   return { table, taken };
 }
@@ -833,6 +842,7 @@ export const NO_SECTION: Section = {
   scope: null,
   fees: null,
   total: false,
+  basis: null,
   note: null,
   account: null,
   indented: false,
@@ -872,6 +882,8 @@ function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null 
 }
 
 interface Heads {
+  /** The line of the highest of them. */
+  top: number;
   headings: readonly Heading[];
   /** The headings of the columns of words, left of the figures. */
   heads: readonly Piece[];
@@ -880,14 +892,19 @@ interface Heads {
 function rowsOf(
   stream: readonly ReadLine[],
   stretch: Stretch,
-  { headings, heads }: Heads,
+  { top, headings, heads }: Heads,
   before: readonly Loose[],
   label: LabelReader,
 ): Row[] {
   const across = headings.filter(({ name }) => name !== null).length > 1;
   const rows: Row[] = [];
   let waiting: Loose[] = [...before];
-  let section = NO_SECTION;
+  // "2026 Budget" over the headings, or over the words of the first group, is said of every group.
+  const { basis } = sectionOf(
+    before.filter(({ index }, place) => index < top || place < before.length - 1),
+    label,
+  );
+  let section: Section = { ...NO_SECTION, basis };
   let edge = 0;
   let spent = -1;
   for (let index = stretch.first; index <= stretch.last; index += 1) {
@@ -917,7 +934,7 @@ function rowsOf(
         // "Cash flows" further down the account of an investor is still about that investor.
         const others = next.total || (next.scope !== null && next.scope !== 'ours');
         const account = next.account ?? (others ? null : section.account);
-        section = { ...next, account, indented: start > edge + 2 };
+        section = { ...next, basis: next.basis ?? basis, account, indented: start > edge + 2 };
         waiting = [];
       } else if (section.indented && start <= edge + 2) {
         // A row that stands as far out as the section's own words is no longer under them.
@@ -1115,6 +1132,7 @@ function sectionOf(waiting: readonly Loose[], label: LabelReader): Section {
     section.scope = whose ?? section.scope;
     section.fees = feesOf(text) ?? section.fees;
     section.total = read.total || section.total;
+    section.basis = (read.name === null ? basisOver(text) : null) ?? section.basis;
     if (account !== null && read.name === null && whose === null) section.account = account;
   }
   return section;

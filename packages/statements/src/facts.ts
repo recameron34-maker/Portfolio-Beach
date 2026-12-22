@@ -2,7 +2,16 @@ import { D, ZERO, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
 import { dayBefore, isMonthEnd, periodIn } from './dates.js';
-import { feesNamed, feesOf, isPart, kindsOf, scopeOf } from './headings.js';
+import {
+  feesNamed,
+  feesOf,
+  isName,
+  isPart,
+  kindsOf,
+  saysActual,
+  scopeOf,
+  strangersIn,
+} from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
@@ -55,6 +64,8 @@ export interface Fact {
   /** The year or quarter of the company's own that its time is read from. */
   ownYear: OwnYear | null;
   basis: Basis | null;
+  /** All that stands over its column, where some of the words are not known here: "LTM Dec-26 Covenant". */
+  aside: string | null;
   scope: Scope | null;
   /** A return before the fund's costs or after them, when its name leaves that to the words around it. */
   fees: Fees | null;
@@ -128,6 +139,8 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
       listed.length > 0 &&
       listed.every(({ label }) => label.asOf !== null && isMonthEnd(label.asOf));
     const timed = table.headings.filter((heading) => kindsOf(heading).includes('time')).length > 1;
+    // "Budget comparison" over "Actual | Budget | Variance": its columns say it of themselves.
+    const told = table.headings.some(({ basis, text }) => basis !== null || saysActual(text));
     return table.rows
       .map((row) => rowInYear(row, clock))
       .flatMap((row, place) =>
@@ -158,7 +171,8 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
               currency: kind === 'plain' ? unit.currency : null,
               ...time,
               ownYear: row.ownYear ?? ownYearOf(figure.heading, clock.lastMonth ?? null),
-              basis: heading.basis,
+              basis: heading.basis ?? (told ? null : basisOf(row.section)),
+              aside: asideOver(heading),
               scope: whoseOf(row, heading, name.concept),
               fees:
                 feesOf(row.label.text) ??
@@ -198,6 +212,17 @@ function whoseOf(
   if (own === null) return scope ?? section.scope;
   const over = new Set(figures.map((figure) => figure.heading.scope));
   return over.size < 2 ? own : (scope ?? (over.has(own) ? null : own));
+}
+
+const basisOf = ({ basis }: Section): Basis | null => (basis === 'actual' ? null : basis);
+
+/**
+ * What stands over a column where it leaves open what the figures are: words that are not known and
+ * are nobody's name (those are told apart elsewhere), or a balance before carried interest.
+ */
+function asideOver({ name, text }: Heading): string | null {
+  const isStrange = name === null && strangersIn(text).length > 0 && !isName(text);
+  return isStrange || readPhrase(text)?.carry === 'gross' ? text : null;
 }
 
 /** No word over a column where others have their times: its figures are of no time that can be told. */
