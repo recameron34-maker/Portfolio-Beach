@@ -351,7 +351,7 @@ test('operations prepares, the deal team approves and an approver locks a valuat
   // A value the column could not store is refused in the form, in the contract's words.
   await value.fill(`${CORRECTED}5`);
   await expect(editDialog).toContainText(
-    'An amount above zero: at most 18 digits before the decimal point and two after',
+    'An amount in digits: at most 18 before the decimal point and two after',
   );
   await expect(save).toBeDisabled();
   await value.fill(CORRECTED);
