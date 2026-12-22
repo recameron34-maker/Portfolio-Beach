@@ -143,6 +143,9 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           </tbody>
         </table>
       </TableWrap>
+      <p className="pb-meta pb-analytics-note" data-testid="flows-count-fees">
+        The contributions of a year count fees and expenses too. Invested leaves them out.
+      </p>
       {leftOut === null ? null : (
         <p className="pb-meta pb-analytics-note" data-testid="flows-left-out">
           {leftOut}

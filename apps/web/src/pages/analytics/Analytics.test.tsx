@@ -378,6 +378,10 @@ describe('analytics tabs', () => {
     expect(screen.getByRole('group', { name: 'Cumulative net cash flow' })).toBeInTheDocument();
     const flows = screen.getByRole('table', { name: 'Cash flows by year' });
     expect(within(flows).getByText('-$279.6M')).toBeInTheDocument();
+    // So the years do not come to the Invested above: that has no fees in it.
+    expect(screen.getByTestId('flows-count-fees')).toHaveTextContent(
+      'The contributions of a year count fees and expenses too. Invested leaves them out.',
+    );
     const top = screen.getByRole('table', { name: 'Largest positions' });
     // The section's title names its chart: the chart keeps its own title for its name and its
     // table view only, so the page does not say "Largest positions" twice over the bars.

@@ -2966,3 +2966,13 @@ The second reviews of the parts that were live ended while the sales part was be
 - **Figures.** A target range and a deal's room in its sector have no verdict while positions without a sector could change it (`docs/08` section 8 and rule 14.2). The largest positions say how many positions are in no share.
 
 **Open.** A list of names alone is still refused, because a name alone may be the heading of a group.
+
+### Session 60 (2026-12-22): issue 86, the second part of the fourth release and the fifth (pull requests 118 and 119; decision 0041 D25 and D45)
+
+- **The portal explains itself** (118, D45). *Guide*, in the menu of the private portal, says what to do when: filling the portal, day by day, each quarter, and what each person may do. *Data dictionary* says how each figure is worked out, when it is left open and what it is judged by, in the words of the pages; tests hold both to the pages and to the settings. The tab of the browser names the page, and of a record only its kind.
+- **The private area is checked on every pull request** (118, D25). The small portal's own tests, and a walk through every page of the full one in a browser with a workbook and a statement, on a screen, on a phone and as a reader. The rows of the earlier portal can be brought over from Add files. The steps for a lost authenticator are in `ChatGPT/hosting/README.md`.
+- **The walk is taken in the engines of Safari and Firefox too** (119). Until now only Chromium's had been tried. The first walk in each found nothing that did not work. It showed one thing the page does without: a library tries once whether it may make a program of a text, which the page's policy forbids. The page now tells it not to, and the walk listens for that in every engine.
+- **Reading** (119). Names or a day where the heading of the names belongs are said of the rows under them. Rows under "By sector" or "Top 10 investments" are set aside as sums. A report whose years are the company's own, one with a plan over a column or a table, and one with headings side by side give each figure under its own words, and a word over a column that is not known leaves its figures open.
+- **The same words everywhere** (119). What is missing says since when a position is held as the position's own page does. "Unfunded" names a statement only where the statement gives that figure. A page that does not exist and a page that could not be shown have a heading.
+
+**Verified.** Pull request 118 on the head that was merged, then `main` and the live site from outside. For 119: the pull request says what ran.
