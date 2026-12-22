@@ -5,7 +5,7 @@ import * as s from './schemas.js';
 
 /**
  * The routes of what a person writes down about a call or a meeting (docs/04 M6, docs/18
- * section 26, decision 0041 D24), and of the next steps that come out of it. A note about a deal
+ * section 27, decision 0041 D24), and of the next steps that come out of it. A note about a deal
  * or a position is read by whoever may open that and its sponsor, and by nobody else (SEC-5.3):
  * a record the caller may not open is 404, whatever is on it.
  */
@@ -85,7 +85,7 @@ export const NOTE_ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/next-steps/{id}/commands`,
     summary:
-      'Finish, drop or take up again a next step (docs/18 section 26): the person it is given to, or who wrote the note',
+      'Finish, drop or take up again a next step (docs/18 section 27): the person it is given to, or who wrote the note',
     tags: ['relationships'],
     roles: n.NOTE_WRITE_ROLES,
     auth: true,

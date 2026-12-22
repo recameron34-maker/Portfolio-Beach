@@ -81,6 +81,10 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+/* How long there is, apart from the day it is counted to. */
+.pb-notes-step-meta .pb-badge {
+  margin-left: var(--pb-space-1);
+}
 .pb-notes-steps {
   display: grid;
   gap: var(--pb-space-3);

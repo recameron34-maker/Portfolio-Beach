@@ -290,7 +290,7 @@ function NoteForm({
 
 /**
  * A call, a meeting or a note written down by hand, or one put right by who wrote it, in a side
- * panel over the page (docs/18 section 26, decision 0041 D24). What came of it is said on the
+ * panel over the page (docs/18 section 27, decision 0041 D24). What came of it is said on the
  * page, through `onSaid`; what the API refuses is said here, and nothing typed is lost to it.
  */
 export function NotePanel({

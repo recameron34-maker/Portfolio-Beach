@@ -14,7 +14,7 @@ import {
 } from './notes.js';
 import type { NoteDraft } from './notes.js';
 
-/* What the form for a call, a meeting or a note holds and sends (docs/18 section 26). */
+/* What the form for a call, a meeting or a note holds and sends (docs/18 section 27). */
 
 const TODAY = '2025-08-20';
 const empty = draftOf(null, { today: TODAY });

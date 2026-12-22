@@ -1858,7 +1858,7 @@ describe('a combined precondition', () => {
   });
 });
 
-describe('the next step of a note (docs/18 section 26)', () => {
+describe('the next step of a note (docs/18 section 27)', () => {
   const MOVES = [
     ['open', 'complete', 'done'],
     ['open', 'cancel', 'cancelled'],

@@ -1463,7 +1463,7 @@ export const weeklyIssueMachine: Machine<WeeklyIssueState, WeeklyIssueCommand> =
   ],
 };
 
-// ---- 26. Next step of a note (docs/18 section 26, decision 0041 D24) -------------------------
+// ---- 27. Next step of a note (docs/18 section 27, decision 0041 D24) -------------------------
 export type NextStepState = 'open' | 'done' | 'cancelled';
 export type NextStepCommand = 'complete' | 'cancel' | 'reopen';
 

@@ -25,7 +25,7 @@ import type { InteractionsOf } from '../../app/queries.js';
 
 /*
  * What a person writes down about a call or a meeting, and the next steps that come out of it
- * (docs/18 section 26, decision 0041 D24). The lists themselves are interactionsQuery of
+ * (docs/18 section 27, decision 0041 D24). The lists themselves are interactionsQuery of
  * app/queries.ts; here is what is asked and sent beside them.
  */
 

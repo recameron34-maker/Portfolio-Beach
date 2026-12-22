@@ -239,7 +239,7 @@ describe('a note on a list', () => {
       'href',
       `/pipeline/${ON_DEAL.id}`,
     );
-    // Only its writer can do anything with it (docs/18 section 26).
+    // Only its writer can do anything with it (docs/18 section 27).
     expect(within(theirs!).queryAllByRole('button')).toEqual([]);
     expect(
       within(mine!)

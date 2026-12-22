@@ -123,7 +123,7 @@ describe('next steps of the reader on Home', () => {
     const card = await screen.findByTestId('home-next-steps');
     expect(card).toHaveTextContent('2 open steps');
     const [deck, call] = within(card).getAllByRole('listitem');
-    expect(deck).toHaveTextContent('Next: Ask for the deck');
+    expect(deck).toHaveTextContent(/^Ask for the deck/);
     expect(deck).toHaveTextContent(`From the meeting of Aug 19, 2025: ${ON_POSITION.name}`);
     expect(within(deck!).getByRole('link', { name: ON_POSITION.name })).toHaveAttribute(
       'href',

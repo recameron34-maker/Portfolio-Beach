@@ -28,7 +28,7 @@ import { isStepHere } from '../capital/notices.js';
  * version on its way to Locked, a suggested mark not yet decided (decision 0023), a capital notice
  * not yet reconciled, a change request not yet applied or rejected, an open diligence task of the
  * opportunity the position came from, and a next step somebody wrote down after a call or a
- * meeting about either (docs/18 section 26).
+ * meeting about either (docs/18 section 27).
  * Who the next step is with comes from the transition tables (docs/18), never from the page.
  */
 

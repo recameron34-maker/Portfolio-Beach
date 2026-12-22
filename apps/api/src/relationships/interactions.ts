@@ -20,7 +20,7 @@ const { appUser, contact, interaction, interactionAttendee, investment, opportun
   schema;
 const company = schema.portfolioCompany;
 
-/** What a task about an interaction is filed under: the next step of a note (docs/18 section 26). */
+/** What a task about an interaction is filed under: the next step of a note (docs/18 section 27). */
 export const NOTE_ENTITY = 'rel.interaction';
 
 /** Every interaction a reader is shown: a removed one keeps its message id and nothing else. */

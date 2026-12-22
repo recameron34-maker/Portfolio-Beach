@@ -19,7 +19,7 @@ import { subjectOf } from './subject.js';
 import type { SubjectKind } from './subject.js';
 
 /*
- * A call, a meeting or a note a person writes down (docs/04 M6, docs/18 section 26, decision 0041
+ * A call, a meeting or a note a person writes down (docs/04 M6, docs/18 section 27, decision 0041
  * D24). It is a row of rel.interaction beside the captured ones, in the writer's own name. Its
  * writer alone corrects it: what it said before stays in the history of the table and is on the
  * audit trail with what it says now, for whoever may read the note. Taking one back is

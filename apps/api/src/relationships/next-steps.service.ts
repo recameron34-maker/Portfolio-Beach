@@ -18,7 +18,7 @@ import { aboutSubject, subjectOf } from './subject.js';
 
 /*
  * The next step of a note: a task of ops.task that says which note asked for it (docs/18
- * section 26, decision 0041 D24). The database shows it to whoever may read that note and to
+ * section 27, decision 0041 D24). The database shows it to whoever may read that note and to
  * nobody else (note_wall, migration 0064), and it is moved by the machine alone.
  */
 

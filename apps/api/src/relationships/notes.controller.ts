@@ -23,7 +23,7 @@ import type { SubjectKind } from './subject.js';
 
 /**
  * What a person writes down about a call or a meeting, and the next steps out of it (docs/04 M6,
- * docs/18 section 26). Personal data: the roles that read interactions, and of those the auditor
+ * docs/18 section 27). Personal data: the roles that read interactions, and of those the auditor
  * only reads (docs/05 section 2, SEC-5.4).
  */
 @Controller('api/v1')

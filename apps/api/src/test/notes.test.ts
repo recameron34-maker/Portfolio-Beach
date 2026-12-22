@@ -25,7 +25,7 @@ import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 /*
- * A call, a meeting or a note a person writes down (docs/04 M6, docs/18 section 26, decision 0041
+ * A call, a meeting or a note a person writes down (docs/04 M6, docs/18 section 27, decision 0041
  * D24): with a sponsor, a deal or a position, behind the wall of each of them, corrected by its
  * writer alone with its earlier words kept, and with a next step that is a task of one person.
  */

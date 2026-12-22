@@ -2,7 +2,7 @@ import { z } from 'zod';
 import * as s from './schemas.js';
 
 /*
- * A call, a meeting or a note a person writes down by hand (docs/04 M6, docs/18 section 26,
+ * A call, a meeting or a note a person writes down by hand (docs/04 M6, docs/18 section 27,
  * decision 0041 D24). It is an interaction of the sponsor beside the captured ones, and can be
  * about one deal or one position of that sponsor. Only its writer corrects it or takes it back,
  * and what it said before stays on record. Nothing here takes the text of a message: a captured

@@ -36,7 +36,7 @@ const whyNot = (error: unknown): string =>
 
 /**
  * What has to happen next after a call, a meeting or a note: what, by when and by whom, and for
- * the person it is with, or who wrote the note, the way to settle it (docs/18 section 26).
+ * the person it is with, or who wrote the note, the way to settle it (docs/18 section 27).
  */
 export function NextStepLine({
   step,
@@ -65,10 +65,12 @@ export function NextStepLine({
       },
     );
   const offered: readonly Command[] = isOpen ? ['complete', 'cancel'] : ['reopen'];
+  // Under a note it is told apart from what was said; a list of steps says what they are itself.
+  const lead = from === undefined ? 'Next: ' : '';
   return (
     <div ref={line} tabIndex={-1} className="pb-notes-step">
       <p className="pb-notes-step-title">
-        {isOpen ? `Next: ${step.title}` : `${step.title}: `}
+        {isOpen ? `${lead}${step.title}` : `${step.title}: `}
         {isOpen ? null : (
           <Badge tone={step.state === 'done' ? 'good' : 'neutral'}>
             {step.state === 'done' ? 'Done' : 'Not needed'}
