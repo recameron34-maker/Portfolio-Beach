@@ -167,6 +167,30 @@ describe('readLabel on a statement', () => {
     ['Management fees (July to December)', 'management_fees, and "July to December"'],
     ['Capital commitment (as amended)', 'commitment, and "as amended"'],
     ['Distributions (net of withholding tax)', 'distributions'],
+    // further names of common lines
+    ['Long-term capital gains', 'realized'],
+    ['Short-term capital gain (loss)', 'realized'],
+    ['State withholding tax', 'other_movement'],
+    ['Non-resident withholding', 'other_movement'],
+    ['Fair value adjustments', 'unrealized'],
+    ['GP clawback', 'carried_interest'],
+    ['Provision for carried interest', 'carried_interest'],
+    ['Fair market value', 'balance, bare'],
+    ['Remaining value', 'balance'],
+    ['Return of capital distributions', 'distributions_part'],
+    ["Partner's percentage", 'share'],
+    ['Share of commitments', 'share'],
+    ['Commitment balance', 'unclear'],
+    ['Audit, tax and legal fees', 'partnership_expenses'],
+    ['Organizational and operating expenses', 'partnership_expenses'],
+    ['Insurance', 'partnership_expenses'],
+    ['Offering costs', 'other_movement'],
+    // the whole fund's, by the word before the name
+    ['Fund NAV', 'balance, fund'],
+    ['Fund size', 'commitment, bare, fund'],
+    ['Fund net IRR', 'net_irr, fund'],
+    ['Net IRR to LPs', 'net_irr'],
+    ['Distributions to LPs', 'distributions'],
     ['Drawn down', 'contributions'],
     ['Total drawn down', 'contributions, total'],
     ['Amount drawn', 'contributions'],
@@ -233,6 +257,10 @@ describe('readLabel on a company report', () => {
     ['Net debt (excluding leases)', 'net_debt, and "excluding leases"'],
     ['Net debt (x EBITDA)', 'nothing known'],
     ['Adj. EBITDA as % of sales', 'adjusted_ebitda_margin'],
+    ['Purchases of property, plant and equipment', 'capex'],
+    ['Cash at bank', 'cash'],
+    ['Concluded enterprise value', 'enterprise_value'],
+    ['FD ownership', 'ownership'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text, COMPANY_WORDS)).toBe(expected);
   });
@@ -266,6 +294,46 @@ describe('readLabel on a notice', () => {
     expect(said('Management fees netted', PAYMENT_WORDS)).toBe('other');
     expect(said('GP carry', PAYMENT_WORDS)).toBe('carried_interest');
     expect(said('Paydown of credit facility', CALL_WORDS)).toBe('other');
+  });
+
+  it.each([
+    ['Required contribution', 'amount'],
+    ['Total payable', 'amount, total'],
+    ['Total funding required', 'amount, total'],
+    ['Your portion', 'amount, bare, ours'],
+    ['Semi-annual management fee', 'management_fees'],
+    ['Q3 2026 management fee', 'management_fees, from 2026-07-01, 2026-09-30'],
+    ['Repay line of credit', 'other'],
+    ['Bridge facility repayment', 'other'],
+    ['Equalization payment', 'other'],
+    ['Rebalancing', 'other'],
+    ['Catch-up contribution', 'other'],
+    ['Fund operating costs', 'partnership_expenses'],
+    ['Unfunded capital commitment post capital call', 'unfunded, after call'],
+    ['Percentage of commitment called', 'nothing known'],
+  ])('knows "%s" on a call', (text, expected) => {
+    expect(said(text, CALL_WORDS)).toBe(expected);
+  });
+
+  it.each([
+    ['Net cash to be distributed', 'amount'],
+    ['Net amount', 'amount'],
+    ['LT capital gain', 'realized_gain'],
+    ['Section 1231 gain', 'realized_gain'],
+    ['Qualified dividends', 'income'],
+    ['Rental income', 'income'],
+    ['Return of management fees', 'return_of_capital'],
+    ['Tax withholding', 'withheld'],
+    ['Blocker taxes', 'withheld'],
+    ['GP carried interest', 'carried_interest'],
+    ['Escrow holdback', 'other'],
+    ['Recapitalization proceeds', 'gross'],
+    ['Amount added to unfunded commitment', 'recallable'],
+    ['Increase in unfunded commitment', 'impact'],
+    ['Adjusted unfunded commitment', 'unfunded'],
+    ['Preferred return', 'nothing known'],
+  ])('knows "%s" on a payment', (text, expected) => {
+    expect(said(text, PAYMENT_WORDS)).toBe(expected);
   });
 
   it.each([

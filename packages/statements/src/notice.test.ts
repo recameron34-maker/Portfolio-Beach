@@ -189,6 +189,38 @@ describe('a capital call', () => {
     });
   });
 
+  it('reads a call of a reporting system, with names and labels over two lines', async () => {
+    expect(await told(NOTICES.printedCall())).toEqual({
+      kind: 'capital_call in USD: CAPITAL CALL NOTICE',
+      names: [
+        'fund = Trial Meridian Growth Partners IV, L.P., p1 "Partnership Trial Meridian Growth Partners IV, L.P."',
+        'investor = Sample Beach Private Equity Fund of Funds II, L.P., p1 "Limited Partner Sample Beach Private Equity Fund of"',
+        'company: none, p1 "Investment in Sample Juniper Foods Ltd.". The paper names 2 companies: Sample Juniper Foods Ltd. and Trial Cedar Holdings, Inc.',
+      ],
+      figures: [
+        'notice_date = 2026-09-08 DATE, p1 "Notice date September 8, 2026"',
+        'due_date = 2026-09-22 DATE, p1 "Due date September 22, 2026"',
+        'amount = 1562500.00 USD, p1 "Total amount called 6.2500% 50,000,000.00 1,562,500.00"',
+        'investments: none. The paper gives the amount for investments in parts and no total: Investment in Sample Juniper Foods Ltd. 1,125,000.00 and Follow-on investment in Trial Cedar Holdings, Inc., including transaction costs 312,500.00, together 1,437,500.00.',
+        'management_fees = 93750.00 USD, p1 "Management fee for the period from October 1, 2026 to December 31, 2026 0.3750% 3,000,000.00 93,750.00"',
+        'partnership_expenses = 31250.00 USD, p1 "Organizational and operating expenses 0.1250% 1,000,000.00 31,250.00"',
+        'total_commitment = 25000000.00 USD, p1 "Commitment 25,000,000.00"',
+        'cumulative_called = 15937500.00 USD, p1 "Contributions 14,375,000.00 1,562,500.00 15,937,500.00"',
+        'remaining_commitment = 9812500.00 USD, p1 "Unfunded commitment 11,375,000.00 (1,562,500.00) 9,812,500.00"',
+        'recallable = 750000.00 USD, p1 "Recallable distributions 750,000.00"',
+      ],
+      missing: 'other',
+      checks: [
+        'yes Parts of the call: 1,125,000.00 for investments + 312,500.00 for investments + 93,750.00 for management fees + 31,250.00 for expenses = 1,562,500.00, as the amount says.',
+        'yes Commitment before and after this call: 11,375,000.00 before this call - 1,562,500.00 called = 9,812,500.00, as the paper says.',
+        'yes Called before and after this call: 14,375,000.00 before this call + 1,562,500.00 called = 15,937,500.00, as the paper says.',
+        'yes Commitment less contributions: 25,000,000.00 committed - 15,937,500.00 paid in + 750,000.00 that may be called again = 9,812,500.00, as the unfunded commitment says.',
+        'yes Due date after notice date: The money is due 14 days after the date of the notice.',
+      ],
+      notes: [PAY_NOTE],
+    });
+  });
+
   it('says what each account pays when the notice is for several of them', async () => {
     const each =
       'The notice is for 2 accounts: Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000. Record each on its own.';
@@ -395,6 +427,37 @@ describe('a distribution', () => {
         'yes Due date after notice date: The money is due 7 days after the date of the notice.',
       ],
       notes: [],
+    });
+  });
+
+  it('reads a payment of a reporting system, with our position set out under it', async () => {
+    expect(await told(NOTICES.printedDistribution())).toEqual({
+      kind: 'distribution in EUR: Distribution Notice No. 6',
+      names: [
+        'fund = Example Alder Capital Fund V SCSp, p1 "Example Alder Capital Fund V SCSp"',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "To: Sample Beach Co-Invest I, L.P."',
+        'company ?= Example Fern Clinics, p1 "sale of Example Fern Clinics". A sentence names it, and no label says what it is.',
+      ],
+      figures: [
+        'notice_date ?= 2026-09-11 DATE, p1 "Luxembourg, 11 September 2026". It stands at the head of the paper without a label.',
+        'due_date = 2026-09-18 DATE, p1 "We are pleased to inform you that the Fund will distribute EUR 62.4 million to its investors on 18 September 2026"',
+        'amount = 1996800 (1996800), p1 "Net distribution 62,400,000 1,996,800"',
+        'return_of_capital: none. The paper gives the amount of capital returned in parts and no total: Return of capital (recallable) 640,000 and Return of capital (non-recallable) 480,000, together 1,120,000.',
+        'realized_gain = 768000 (768000), p1 "Capital gains 24,000,000 768,000"',
+        'income = 124800 (124800), p1 "Dividend income 3,900,000 124,800"',
+        'withheld = 16000 (16000), p1 "Withholding tax (500,000) (16,000)"',
+        'total_commitment = 24000000 (24000000), p1 "Commitment EUR 24,000,000"',
+        'cumulative_distributed = 7940800 (7940800), p1 "Distributions to date (including this distribution) EUR 7,940,800"',
+        'remaining_commitment = 5440000 (5440000), p1 "Open commitment after this distribution EUR 5,440,000"',
+        'recallable = 640000 (640000), p1 "Return of capital (recallable) 20,000,000 640,000"',
+      ],
+      missing: 'other carried_interest',
+      checks: [
+        'yes Parts of the payment: 640,000 of capital returned + 480,000 of capital returned + 768,000 of gain + 124,800 of income - 16,000 of tax withheld = 1,996,800, as the amount says.',
+        'yes Commitment less contributions: 24,000,000 committed - 19,200,000 paid in + 640,000 that may be called again = 5,440,000, as the unfunded commitment says.',
+        'yes Due date after notice date: The money is due 7 days after the date of the notice.',
+      ],
+      notes: ['The paper is in EUR: its amounts are in that currency and not converted.'],
     });
   });
 

@@ -66,9 +66,15 @@ const SILENT: Said = {
 };
 
 type Side = 'before' | 'after' | 'both';
-const said = new Map<string, { effect: Partial<Said>; side: Side }>();
+/** What a phrase says before a name and behind one: "Fund NAV" is the fund's, "due from the fund" is ours. */
+const front = new Map<string, Partial<Said>>();
+const back = new Map<string, Partial<Said>>();
 const say = (effect: Partial<Said>, words: readonly string[], side: Side = 'both'): void => {
-  for (const phrase of words) said.set(plainWords(phrase).join(' '), { effect, side });
+  for (const phrase of words) {
+    const key = plainWords(phrase).join(' ');
+    if (side !== 'after') front.set(key, effect);
+    if (side !== 'before') back.set(key, effect);
+  }
 };
 
 say({ when: 'opening' }, [
@@ -269,13 +275,16 @@ say({}, [
   'shareholder',
   'to partners',
   'to limited partners',
+  'to lps',
   'to investors',
   'to members',
   'from partners',
   'from limited partners',
+  'from lps',
   'from investors',
   'by partners',
   'by limited partners',
+  'by lps',
   'by investors',
 ]);
 say(
@@ -331,6 +340,8 @@ say({}, [
   'between',
   'ended',
   'cash and non-cash',
+  'semi-annual',
+  'half-yearly',
   'input positive values',
   'input negative values',
 ]);
@@ -456,6 +467,10 @@ say({ call: 'after' }, [
   'after drawdown',
   'after distribution',
   'post distribution',
+  'post capital call',
+  'following call',
+  'following capital call',
+  'following distribution',
 ]);
 // "Unfunded before | Unfunded after" over the columns of a notice.
 say({ call: 'after' }, ['after'], 'after');
@@ -468,11 +483,15 @@ say({ call: 'before' }, [
   'before drawdown',
   'before distribution',
   'prior to distribution',
+  'pre capital call',
+  'pre distribution',
+  'prior to call',
+  'prior to capital call',
 ]);
 
 /** Longer labels than this are sentences, and a sentence is not looked up as a name. */
 const MAX_WORDS = 24;
-const LONGEST = Math.max(...[...said.keys()].map((key) => key.split(' ').length));
+const LONGEST = Math.max(...[...front.keys(), ...back.keys()].map((key) => key.split(' ').length));
 
 interface Reach {
   /** How many separate things were said on the way here: fewer is a plainer reading. */
@@ -509,10 +528,10 @@ function nameIn(words: readonly string[], vocabulary: Vocabulary): Named | null 
           reach.set(at, { steps: here.steps + 1, effect: { ...effect, ...here.effect } });
       };
       for (let taken = 1; taken < size && taken <= LONGEST; taken += 1) {
-        const front = said.get(words.slice(from, from + taken).join(' '));
-        if (front !== undefined && front.side !== 'after') pass(from + taken, to, front.effect);
-        const back = said.get(words.slice(to - taken, to).join(' '));
-        if (back !== undefined && back.side !== 'before') pass(from, to - taken, back.effect);
+        const before = front.get(words.slice(from, from + taken).join(' '));
+        if (before !== undefined) pass(from + taken, to, before);
+        const behind = back.get(words.slice(to - taken, to).join(' '));
+        if (behind !== undefined) pass(from, to - taken, behind);
       }
     }
   }
@@ -540,10 +559,11 @@ function saidOnly(words: readonly string[]): Partial<Said> | null {
   if (words.length === 0) return {};
   if (words.length > MAX_WORDS) return null;
   for (let taken = Math.min(words.length, LONGEST); taken > 0; taken -= 1) {
-    const front = said.get(words.slice(0, taken).join(' '));
-    if (front === undefined) continue;
+    const phrase = words.slice(0, taken).join(' ');
+    const effect = back.get(phrase) ?? front.get(phrase);
+    if (effect === undefined) continue;
     const rest = saidOnly(words.slice(taken));
-    if (rest !== null) return { ...rest, ...front.effect };
+    if (rest !== null) return { ...rest, ...effect };
   }
   return null;
 }

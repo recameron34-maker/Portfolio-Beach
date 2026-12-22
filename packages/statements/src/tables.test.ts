@@ -307,6 +307,37 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('starts a new table where words stand over figures set elsewhere', async () => {
+    const read = await rows((p) => {
+      const stops = [left(72), right(400), right(508)];
+      p.rowAt(stops, ['EUR', 'Total Fund', 'Your Share']);
+      p.rowAt(stops, ['Capital gains', '24,000,000', '768,000']);
+      p.rowAt(stops, ['Net distribution', '62,400,000', '1,996,800']);
+      p.text('Your position in the Fund');
+      p.rowAt([left(77), right(425)], ['Commitment', 'EUR 24,000,000']);
+      p.rowAt([left(77), right(425)], ['Contributions', 'EUR 19,200,000']);
+    });
+    expect(read.slice(-2)).toEqual([
+      '{ours} commitment: 24000000',
+      '{ours} contributions: 19200000',
+    ]);
+    // Rows that go on in the same columns belong to the same table, whatever stands between them.
+    const same = await rows((p) => {
+      const stops = [left(72), right(400), right(508)];
+      p.rowAt(stops, ['', 'Total Fund', 'Your Share']);
+      p.rowAt(stops, ['Capital gains', '24,000,000', '768,000']);
+      p.text('Commitment');
+      p.rowAt(stops, ['Commitment', '$500,000,000', '$24,000,000']);
+      p.text('Later');
+      p.rowAt(stops, ['Contributions', '(9)', '(1)']);
+    });
+    expect(same).toEqual([
+      'realized: 24000000 [fund] | 768000 [ours]',
+      '{commitment} commitment: 500000000 [fund] | 24000000 [ours]',
+      'contributions: -9 [fund] | -1 [ours]',
+    ]);
+  });
+
   it('starts a new table where new headings stand', async () => {
     const read = await rows(
       (p) => {
@@ -428,6 +459,21 @@ describe('tablesOf', () => {
     expect(read).toEqual([
       'contributions: 20 [quarter, ours] | 30 [year, ours] | 184 [to_date, ours] | 200 [quarter, fund] | 300 [year, fund] | 1840 [to_date, fund]',
     ]);
+  });
+
+  it('takes no heading from the end of the sentence that leads into it', async () => {
+    const read = await rows(
+      (p) => {
+        p.text(
+          'The table shows the movements of your account since the last statement, and beside it the ones of the',
+        );
+        p.text('total fund');
+        p.row('Beginning balance', '1,000,000');
+        p.row('Contributions', '250,000');
+      },
+      { size: 9 },
+    );
+    expect(read).toEqual(['balance, opening: 1000000', 'contributions: 250000']);
   });
 
   it('takes no heading from a page title or a date beside its own label', async () => {

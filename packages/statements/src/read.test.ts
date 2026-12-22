@@ -203,11 +203,13 @@ describe('a long report', () => {
     const reading = readPaper(paper);
     expect(reading.kind).toBe('fund_report');
     expect(reading.figures.net_asset_value?.value).toBe('401.0');
-    // About a fifth of a second here. Of three times the shortest counts: a busy machine makes the others long.
+    // About a fifth of a second here. The processor's own time counts, and of three the shortest:
+    // on a machine that others use at the same time the clock tells how busy they are.
     const times = [1, 2, 3].map(() => {
-      const before = performance.now();
+      const before = process.cpuUsage();
       readPaper(paper);
-      return performance.now() - before;
+      const { user, system } = process.cpuUsage(before);
+      return (user + system) / 1000;
     });
     const taken = Math.min(...times);
     expect(taken).toBeLessThan(1000);

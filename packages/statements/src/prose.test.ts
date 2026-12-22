@@ -56,6 +56,20 @@ describe('what a letter says in sentences', () => {
     ]);
   });
 
+  it('knows a share of the commitments from the commitment', async () => {
+    const all = await letter(
+      false,
+      'The General Partner is calling 6.25% of commitments, or $50,000,000 in total, to fund a new investment.',
+      'The General Partner is calling 5.0% of your commitment, or $1,250,000, for the same investment.',
+      'Your pro rata share is 2.5%, or $1,250,000.',
+    );
+    expect(all.says).toEqual([
+      'amount 50000000 fund "The General Partner is calling 6.25% of commitments, or $50,000,000"',
+      'amount 1250000 ours "The General Partner is calling 5.0% of your commitment, or $1,250,000"',
+      'amount 1250000 ours "Your pro rata share is 2.5%, or $1,250,000"',
+    ]);
+  });
+
   it('reads a letter in the manner of a law firm', async () => {
     const { says, due } = await letter(
       false,

@@ -187,6 +187,8 @@ interface Stretch {
   columns: Place[];
   /** Where "Yes" and "No" stand on its rows: a column too, and none of figures. */
   answers: Place[];
+  /** Where each of its amounts stands. */
+  set: Place[];
 }
 
 function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
@@ -210,13 +212,16 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
         open.last = index;
       } else {
         close();
-        open = { first: index, last: index, columns: grow([], figures) ?? figures, answers: [] };
+        const columns = grow([], figures) ?? figures;
+        open = { first: index, last: index, columns, answers: [], set: [] };
       }
       open.answers.push(...line.pieces.filter(({ text }) => YES_OR_NO.test(text)));
+      open.set.push(...figures.filter(({ amount }) => amount?.kind === 'plain'));
     } else if (
       open !== null &&
       (isHeadingLine(line, regionOf(open.columns), label) ||
-        opensColumns(stream, index, open.columns, label))
+        opensColumns(stream, index, open.columns, label) ||
+        setElsewhere(stream, index, open))
     )
       close();
   });
@@ -238,6 +243,52 @@ function opensColumns(
     (piece) => piece.amount !== null && columns.every((column) => overlap(column, piece) <= 0),
   );
   return fresh.length > 0 && isHeadingLine(at(stream, index), regionOf(fresh), label);
+}
+
+/** How far apart two edges may stand that a table sets on one line: a bracket hangs out a little. */
+const EDGE_SLACK = 5;
+
+/**
+ * Whether the first amounts below a line of words stand in columns of their own: they touch those
+ * above, and none of them ends or is centered where the figures of its column are.
+ */
+function setElsewhere(
+  stream: readonly ReadLine[],
+  index: number,
+  { columns, set }: Stretch,
+): boolean {
+  const next = stream.slice(index + 1, index + 1 + HEADING_LINES).find((line) => line.figures);
+  const amounts = next?.pieces.filter(({ amount }) => amount?.kind === 'plain') ?? [];
+  return (
+    amounts.length > 0 &&
+    amounts.every((piece) => {
+      const under = columns.find((column) => overlap(column, piece) > 0);
+      if (under === undefined) return false;
+      return !isAligned(
+        piece,
+        set.filter((other) => overlap(under, other) > 0),
+      );
+    })
+  );
+}
+
+/** Whether a figure stands as the others of its column do: figures end on one line, or are centered, or start on one. */
+function isAligned(piece: Place, others: readonly Place[]): boolean {
+  const edges: readonly ((place: Place) => number)[] = [
+    ({ right }) => right,
+    ({ left, right }) => (left + right) / 2,
+    ({ left }) => left,
+  ];
+  const shared = edges.filter((edge) => {
+    const all = others.map(edge);
+    return Math.max(...all) - Math.min(...all) <= EDGE_SLACK;
+  });
+  // Figures as wide as one another share every edge, and are taken to end on one line.
+  const own = shared.length === edges.length ? shared.slice(0, 2) : shared;
+  return (
+    own.length === 0 ||
+    own.some((edge) => others.some((other) => Math.abs(edge(other) - edge(piece)) <= EDGE_SLACK))
+  );
 }
 
 const YES_OR_NO = /^(?:yes|no|y|n)$/i;
@@ -309,8 +360,11 @@ function ownPart(
     const all = line.figures || done + 1 + index < stretch.first;
     const pieces = all ? line.pieces : line.pieces.filter((piece) => startsIn(piece, region));
     if (pieces.length === 0) return [];
+    // What runs on in a line of its own does so by the lines around it, whatever its length.
+    const alone = line.pieces.length === 1;
     const prose =
-      line.prose && pieces.some((piece) => startsIn(piece, region) && isProse(piece.text, label));
+      line.prose &&
+      pieces.some((piece) => startsIn(piece, region) && (alone || isProse(piece.text, label)));
     return [{ ...line, pieces, prose }];
   });
   const at = (index: number): number => lines.findIndex((line) => line.at === stream[index]?.at);

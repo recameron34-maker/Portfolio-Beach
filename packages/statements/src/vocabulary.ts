@@ -99,6 +99,53 @@ const CHANGES = [
 const changeIn = (names: readonly string[]): string[] =>
   names.flatMap((name) => CHANGES.map((head) => `${head} ${name}`));
 
+/** What a vehicle pays for, in the words that stand before "expenses", "costs" and "fees". */
+const PAID_FOR = [
+  'operating',
+  'organizational',
+  'organization',
+  'offering',
+  'administrative',
+  'administration',
+  'professional',
+  'legal',
+  'audit',
+  'accounting',
+  'tax',
+  'general',
+  'establishment',
+  'formation',
+] as const;
+const PAID_FOR_ALONE = [
+  ...PAID_FOR,
+  ...['administrator', 'set-up', 'setup', 'startup', 'start-up', 'ongoing', 'running', 'other'],
+  ...['insurance', 'travel', 'consulting', 'custody', 'custodian', 'depositary', 'depository'],
+  ...['bank', 'banking', 'director', 'trustee', 'regulatory', 'compliance', 'filing', 'valuation'],
+  ...['third party', 'broken deal', 'aborted deal', 'due diligence', 'transaction', 'research'],
+  ...['tax preparation', 'tax compliance', 'fund administration', 'fund accounting', 'printing'],
+  ...['investment', 'investment-related', 'miscellaneous', 'sundry', 'secretarial', 'technology'],
+];
+/** Some of these with "and" before the last of them, in every order: "audit, tax and legal". */
+const together = (words: readonly string[], count: 2 | 3): string[] =>
+  words.flatMap((last) =>
+    words
+      .filter((word) => word !== last)
+      .flatMap((word) =>
+        count === 2
+          ? [`${word} and ${last}`]
+          : words
+              .filter((first) => first !== word && first !== last)
+              .map((first) => `${first} ${word} and ${last}`),
+      ),
+  );
+/** "Fund operating costs", "Organizational and operating expenses", "Audit, tax and legal fees". */
+const costsOf = (whose: readonly string[]): string[] =>
+  ['expenses', 'costs', 'fees'].flatMap((what) => [
+    ...['', ...whose].flatMap((one) => PAID_FOR_ALONE.map((kind) => `${one} ${kind} ${what}`)),
+    ...together(PAID_FOR, 2).map((kinds) => `${kinds} ${what}`),
+    ...together(['legal', 'audit', 'tax', 'accounting'], 3).map((kinds) => `${kinds} ${what}`),
+  ]);
+
 const COMMITMENT = {
   commitment: [
     'commitment',
@@ -117,9 +164,12 @@ const COMMITMENT = {
     'subscription commitment',
     'investment commitment',
     'committed',
+    // "Fund size" is what all its investors committed: see `BARE_NAMES`.
+    'size',
   ],
   unfunded: [
     'unfunded commitment',
+    'adjusted unfunded commitment',
     'unfunded capital commitment',
     'unfunded',
     'unfunded capital',
@@ -296,6 +346,8 @@ const COMMITMENT = {
     'stock distributions',
     'tax distributions',
     'non-recallable distributions',
+    'return of capital distributions',
+    'non-recallable return of capital',
   ],
   /** Contributions less distributions: a step in the sum of a statement. */
   net_flows: [
@@ -353,7 +405,12 @@ const COMMITMENT = {
     'added back to unfunded commitment',
     'capital subject to reinvestment',
     'amount subject to reinvestment',
+    'added to unfunded commitment',
+    'amount added to unfunded commitment',
+    'amount added to commitment',
   ],
+  /** Names that two people read in two ways: what is committed, or what is left of it. */
+  unclear: ['commitment balance'],
   released: [
     'released commitment',
     'expired commitment',
@@ -382,6 +439,16 @@ const UNREALIZED = [
   'unrealized profit',
 ];
 
+/** "State withholding tax", "Non-resident withholding": tax kept back, by whom it is owed to. */
+const KINDS_OF_TAX = [
+  ...['state', 'federal', 'us', 'foreign', 'non-us', 'state and local', 'local', 'non-resident'],
+].flatMap((whose) => [
+  `${whose} withholding tax`,
+  `${whose} withholding`,
+  `${whose} tax withholding`,
+  `${whose} tax withheld`,
+]);
+
 const CAPITAL = {
   balance: [
     'net asset value',
@@ -408,6 +475,9 @@ const CAPITAL = {
     'value of your interest',
     'residual nav',
     'residual net asset value',
+    'residual value',
+    'remaining value',
+    'remaining nav',
     'value of investment',
     'net asset value of investment',
     'net asset value of interest',
@@ -423,6 +493,7 @@ const CAPITAL = {
     'value',
     'fair value',
     'market value',
+    'fair market value',
     'valuation',
   ],
   gain: [
@@ -543,6 +614,12 @@ const CAPITAL = {
       'realized capital gain',
       'net realized capital gain',
       'capital gain',
+      'long-term capital gain',
+      'short-term capital gain',
+      'long-term gain',
+      'short-term gain',
+      'long-term realized gain',
+      'short-term realized gain',
     ]),
     'realized',
     'net realized',
@@ -562,6 +639,9 @@ const CAPITAL = {
     ...changeIn(['fair value of investments', 'value of investments']),
     'revaluation',
     'revaluation of investments',
+    'fair value adjustment',
+    'fair value movement',
+    'valuation adjustment',
   ],
   realized_and_unrealized: [
     // "Net appreciation" alone is the whole gain, and "on investments" it leaves out income and fees.
@@ -640,6 +720,35 @@ const CAPITAL = {
     'partnership operating expenses',
     'transaction costs',
     'due diligence costs',
+    'partnership costs',
+    'partnership level expenses',
+    'other partnership expenses',
+    'other fund expenses',
+    'ongoing partnership expenses',
+    'ongoing fund expenses',
+    'partnership expenses and other',
+    'fund expenses and other',
+    'partnership expenses and organizational expenses',
+    'partnership expenses and organizational costs',
+    'partnership and organizational expenses',
+    'partnership expenses including organizational expenses',
+    'expenses including organizational expenses',
+    'professional fees and other expenses',
+    'professional fees and other',
+    'administration fees and other expenses',
+    'insurance',
+    'insurance premium',
+    'credit facility interest',
+    'credit facility fees',
+    'credit facility interest and fees',
+    'subscription facility interest',
+    'subscription facility fees',
+    'subscription line interest',
+    'interest on credit facility',
+    'interest on subscription facility',
+    'interest and financing costs',
+    'financing costs',
+    'borrowing costs',
   ],
   fees_and_expenses: [
     'fees and expenses',
@@ -686,6 +795,8 @@ const CAPITAL = {
     'carried interest accrued / earned',
     'carried interest earned',
     'carried interest accrual',
+    'provision for carried interest',
+    'carried interest provision',
     'change in provision for carried interest',
     'net change in provision for carried interest',
     'carried interest allocation to general partner',
@@ -704,6 +815,9 @@ const CAPITAL = {
     'carried interest paid',
     'general partner carried interest',
     'clawback',
+    'gp clawback',
+    'general partner clawback',
+    'clawback from general partner',
   ],
   other_movement: [
     'syndication costs',
@@ -731,6 +845,7 @@ const CAPITAL = {
     'withholding taxes',
     'tax withholding',
     'taxes withheld',
+    ...KINDS_OF_TAX,
     'taxes',
     'income taxes',
     'tax expense',
@@ -791,6 +906,14 @@ const CAPITAL = {
     'percentage of total commitments',
     'percentage of the fund',
     'percentage of fund',
+    'percentage of the partnership',
+    'percentage of partnership',
+    'partnership percentage',
+    'partner percentage',
+    'investor percentage',
+    'lp percentage',
+    'partnership interest',
+    'share of commitments',
     'ownership percentage of the fund',
     'percentage of capital account',
     'percentage of nav',
@@ -814,6 +937,8 @@ const RETURNS = {
     'internal rate of return net',
     'net irr since inception',
     'net fund irr',
+    'net lp irr',
+    'net investor irr',
   ],
   gross_irr: [
     'gross irr',
@@ -821,6 +946,11 @@ const RETURNS = {
     'gross internal rate of return',
     'internal rate of return gross',
     'gross fund irr',
+    'gross portfolio irr',
+    'portfolio gross irr',
+    'gross investment irr',
+    'investment gross irr',
+    'gross irr on investments',
   ],
   irr: ['irr', 'internal rate of return'],
   tvpi: [
@@ -928,6 +1058,7 @@ const COMPANY = {
     'tev',
     'total enterprise value',
     'implied enterprise value',
+    'concluded enterprise value',
     'firm value',
   ],
   net_debt: ['net debt', 'net financial debt', 'net indebtedness', 'net borrowings'],
@@ -940,6 +1071,8 @@ const COMPANY = {
     'cash on balance sheet',
     'unrestricted cash',
     'balance sheet cash',
+    'cash at bank',
+    'cash at bank and in hand',
   ],
   total_equity: [
     'total equity',
@@ -961,7 +1094,16 @@ const COMPANY = {
     'debt outstanding',
     'long term debt',
   ],
-  capex: ['capex', 'capital expenditures', 'capital spending', 'capital expenditure'],
+  capex: [
+    'capex',
+    'capital expenditures',
+    'capital spending',
+    'capital expenditure',
+    'purchase of property plant and equipment',
+    'purchase of property and equipment',
+    'purchase of fixed assets',
+    'additions to property plant and equipment',
+  ],
   /** The third part of an enterprise value, beside equity and net debt. */
   minority: [
     'minority interests',
@@ -988,6 +1130,8 @@ const COMPANY = {
     'share of equity',
     'fund ownership',
     'fund ownership percentage',
+    'fd ownership',
+    'economic ownership',
     'fund ownership fully diluted',
     'fund ownership percentage fully diluted',
   ],
@@ -1112,9 +1256,11 @@ const EFFECTS = {
 
 /** "Repayment of the credit facility", "Credit facility paydown". */
 const repaid = (debts: readonly string[]): string[] =>
-  debts.flatMap((debt) =>
-    ['repayment', 'paydown'].flatMap((word) => [`${word} of ${debt}`, `${debt} ${word}`]),
-  );
+  debts.flatMap((debt) => [
+    ...['repayment', 'paydown'].flatMap((word) => [`${word} of ${debt}`, `${debt} ${word}`]),
+    `repay ${debt}`,
+    `pay down ${debt}`,
+  ]);
 
 const CALL = {
   /** Before what is taken off: a step on the way to the amount, and never the amount. */
@@ -1191,6 +1337,13 @@ const CALL = {
     'payment due',
     'amount to be contributed',
     'cash to be contributed',
+    'amount to be paid',
+    'required contribution',
+    'funding required',
+    'payable',
+    'drawdown notice amount',
+    'net amount',
+    'portion',
   ],
   investments: [
     'investments',
@@ -1224,6 +1377,7 @@ const CALL = {
     'investment activity',
     'investment funding',
     'funding of investments',
+    'acquisition costs',
   ],
   management_fees: [
     'management fees',
@@ -1281,6 +1435,7 @@ const CALL = {
     'reserves',
     'reserves for expenses',
     'reserves for future expenses',
+    'expense reserve',
     'other costs',
     'other purposes',
     'equalization',
@@ -1291,6 +1446,12 @@ const CALL = {
     'interest',
     'placement fees',
     'placement agent fees',
+    'equalization payment',
+    'subsequent closing interest',
+    'true-up',
+    'true-up contribution',
+    'catch-up contribution',
+    'rebalancing',
     'repayment of bridge financing',
     'subscription facility fees interest',
     'subscription facility interest',
@@ -1302,6 +1463,7 @@ const CALL = {
       'subscription line',
       'subscription facility',
       'subscription credit facility',
+      'bridge facility',
       'bridge loan',
       'loan',
     ]),
@@ -1322,6 +1484,9 @@ const PAYMENT = {
     'proceeds',
     'sale proceeds',
     'exit proceeds',
+    'proceeds from sale',
+    'recapitalization proceeds',
+    'refinancing proceeds',
     'share of proceeds',
     'distribution before withholding',
     'distribution before tax',
@@ -1372,6 +1537,10 @@ const PAYMENT = {
     'amount to be wired',
     'net amount to be wired',
     'net amount to be paid',
+    'net cash to be distributed',
+    'cash to be distributed',
+    'net amount',
+    'portion',
   ],
   return_of_capital: [
     'return of capital',
@@ -1388,6 +1557,10 @@ const PAYMENT = {
     'principal',
     'return of principal',
     'principal repayment',
+    'return of management fees',
+    'return of fees and expenses',
+    'return of expenses',
+    'return of partnership expenses',
   ],
   realized_gain: [
     'realized gain',
@@ -1404,9 +1577,17 @@ const PAYMENT = {
     'gain on sale',
     'gain on investment',
     'realized profit',
+    'lt capital gain',
+    'st capital gain',
+    'section 1231 gain',
+    'unrecaptured section 1250 gain',
   ],
   income: [
     'income',
+    'qualified dividends',
+    'interest proceeds',
+    'rental income',
+    'royalty income',
     'dividends',
     'dividend income',
     'interest',
@@ -1420,15 +1601,15 @@ const PAYMENT = {
   withheld: [
     'withholding tax',
     'withholding taxes',
+    'tax withholding',
     'tax withheld',
     'taxes withheld',
     'taxes',
     'tax',
-    ...['state', 'federal', 'us', 'foreign', 'non-us', 'state and local', 'local'].flatMap(
-      (whose) => [`${whose} withholding tax`, `${whose} withholding`, `${whose} tax withheld`],
-    ),
+    ...KINDS_OF_TAX,
     'withholding',
     'backup withholding',
+    'blocker taxes',
     'amount withheld',
   ],
   carried_interest: [
@@ -1436,6 +1617,8 @@ const PAYMENT = {
     'incentive allocation',
     'carry',
     'gp carry',
+    'gp carried interest',
+    'promote',
     'performance fee',
     'carried interest to general partner',
     'carried interest paid to general partner',
@@ -1459,6 +1642,7 @@ const PAYMENT = {
     'reserves held back',
     'reserves withheld',
     'holdback',
+    'escrow holdback',
   ],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -1521,10 +1705,13 @@ const BARE_NAMES = new Set(
     'value',
     'fair value',
     'market value',
+    'fair market value',
     'valuation',
     'other',
     'share',
     'interest',
+    'size',
+    'portion',
   ].map((name) => plainWords(name).join(' ')),
 );
 
@@ -1537,15 +1724,25 @@ export interface Name {
 }
 export type Vocabulary = ReadonlyMap<string, Name>;
 
+/** The plain words of each written name, worked out once: the parts of a call are in two lists. */
+const written = new Map<string, string>();
+function plainName(name: string): string {
+  const known = written.get(name);
+  if (known !== undefined) return known;
+  const plain = plainWords(name).join(' ');
+  written.set(name, plain);
+  return plain;
+}
+
 /** The names of some lists by their plain words. A name in two lists is a mistake here, so it is refused. */
 export function vocabularyOf(
   ...lists: readonly Readonly<Record<string, readonly string[]>>[]
 ): Vocabulary {
   const names = new Map<string, Name>();
   for (const list of lists)
-    for (const [concept, written] of Object.entries(list))
-      for (const name of written) {
-        const key = plainWords(name).join(' ');
+    for (const [concept, all] of Object.entries(list))
+      for (const name of all) {
+        const key = plainName(name);
         const known = names.get(key);
         if (known !== undefined && known.concept !== concept)
           throw new Error(`"${name}" names both ${known.concept} and ${concept}`);
@@ -1558,8 +1755,8 @@ export function vocabularyOf(
   return names;
 }
 
-/** What a capital account statement and a fund's own report name. */
-export const ACCOUNT_WORDS = vocabularyOf(COMMITMENT, CAPITAL, RETURNS);
+/** Costs by what they were paid for. A name one of the lists above gives something else stays that. */
+const COSTS = vocabularyOf({ partnership_expenses: costsOf(['partnership', 'fund']) });
 /** What a report on one company names. */
 export const COMPANY_WORDS = vocabularyOf(COMPANY, {
   total_value: CAPITAL.total_value,
@@ -1569,6 +1766,9 @@ export const COMPANY_WORDS = vocabularyOf(COMPANY, {
 /** Names of one paper laid over another's: "capital contribution" on a call is the call itself. */
 const layered = (first: Vocabulary, second: Vocabulary): Vocabulary =>
   new Map([...second, ...first]);
+
+/** What a capital account statement and a fund's own report name. */
+export const ACCOUNT_WORDS = layered(vocabularyOf(COMMITMENT, CAPITAL, RETURNS), COSTS);
 
 const CALL_TAILS = [
   'inside commitment',

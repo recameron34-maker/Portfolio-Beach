@@ -151,8 +151,77 @@ describe('the names on a paper', () => {
         p.text('Capital account activity', { x: 60 });
       }),
     ).toEqual([
-      'fund: Example Growth Partners III (Example Growth Partners III)',
+      'fund: Example Growth Partners III, L.P. (Example Growth Partners III)',
       'investor: Sample Beach Co-Invest I, L.P. (Sample Beach Co-Invest I, L.P.)',
+    ]);
+  });
+
+  it('reads on where a name goes on in the next line', async () => {
+    expect(
+      await names((p) => {
+        p.text('Capital Account Statement');
+        const stops = [left(54), left(150), left(340), left(440)];
+        p.rowAt(stops, [
+          'Partnership',
+          'Example Growth Partners',
+          'Statement date',
+          'July 1, 2026',
+        ]);
+        p.rowAt(stops, ['', 'III, L.P.']);
+        p.rowAt(stops, ['Limited Partner', 'Sample Beach Private Equity Fund of', 'Due date']);
+        p.rowAt(stops, ['', 'Funds II, L.P.']);
+        p.rowAt(stops, ['General Partner', 'Example Growth GP III', 'Currency', 'USD']);
+        p.rowAt(stops, ['', '100 Example Street']);
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III, L.P. (Partnership Example Growth Partners)',
+      'investor: Sample Beach Private Equity Fund of Funds II, L.P. (Limited Partner Sample Beach Private Equity Fund of)',
+      'manager: Example Growth GP III (General Partner Example Growth GP III)',
+    ]);
+    // Two names, one under the other, stay two.
+    expect(
+      await names((p) => {
+        p.text('Capital Account Statement');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('Example Growth Partners III, L.P.');
+      }),
+    ).toEqual([
+      'fund: Example Growth Partners III, L.P. (Example Growth Partners III, L.P.)',
+      'investor: Sample Beach Co-Invest I, L.P. (Investor: Sample Beach Co-Invest I, L.P.)',
+    ]);
+    expect(
+      await names((p) => {
+        p.middle('Example Growth and Income Opportunities Partners III,');
+        p.middle('L.P.');
+        p.middle('Capital Account Statement');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      }),
+    ).toEqual([
+      'fund: Example Growth and Income Opportunities Partners III, L.P. (Example Growth and Income Opportunities Partners III,)',
+      'investor: Sample Beach Co-Invest I, L.P. (Investor: Sample Beach Co-Invest I, L.P.)',
+    ]);
+  });
+
+  it('leaves what is said about a company out of its name', async () => {
+    expect(
+      await names((p) => {
+        p.text('Capital Call Notice');
+        p.row(
+          'Investment in Trial Cedar Holdings, Inc., including transaction costs',
+          '312,500.00',
+        );
+      }, 'capital_call'),
+    ).toEqual([
+      'company: Trial Cedar Holdings, Inc. (Investment in Trial Cedar Holdings, Inc., including transaction costs)',
+    ]);
+    expect(
+      await names((p) => {
+        p.text('Capital Call Notice');
+        p.text('Follow-on investment in Trial Cedar Holdings,');
+        p.row('Inc. (net of bridge financing)', '312,500.00');
+      }, 'capital_call'),
+    ).toEqual([
+      'company: Trial Cedar Holdings, Inc. (Follow-on investment in Trial Cedar Holdings,)',
     ]);
   });
 

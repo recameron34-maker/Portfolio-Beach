@@ -71,6 +71,9 @@ const dueInLabels = (amounts: readonly Fact[]): Day[] =>
 /** How far down a letter its own date may stand. */
 const HEAD_LINES = 12;
 
+/** "Luxembourg, " before the date of a letter: a place of up to three words. */
+const PLACE = /^\p{Lu}[\p{L}.'-]*(?: \p{Lu}[\p{L}.'-]*){0,2}, ?(?=\d|\p{Lu}\p{Ll}+\.? \d)/u;
+
 /** The day alone in a corner of the head of a letter. */
 function dayAtTheHead({ lines, manner, dated }: Sheet): Day | null {
   const page = lines[0]?.line.page;
@@ -79,7 +82,7 @@ function dayAtTheHead({ lines, manner, dated }: Sheet): Day | null {
     if (line.page !== page || prose) return null;
     if (labelled.has(at)) continue;
     for (const { text } of line.cells) {
-      const date = wholeDay(text, manner.order);
+      const date = wholeDay(text.slice(PLACE.exec(text)?.[0].length ?? 0), manner.order);
       if (date !== null) return { date, page: line.page, quote: shortened(text) };
     }
   }
