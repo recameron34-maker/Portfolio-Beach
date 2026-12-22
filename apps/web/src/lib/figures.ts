@@ -18,7 +18,16 @@ export interface FigureGroup {
   figures: readonly Figure[];
 }
 
-const NO_EBITDA = 'EBITDA is not on record, or is zero or less';
+/** Said where nobody gave a figure of a company's quarter. */
+const NOT_GIVEN = 'It is not on record for that quarter';
+/** What the change of a company since entry is worked out from. */
+const NO_DRIVERS =
+  'EBITDA, enterprise value or net debt is missing at entry or in the latest quarter, or EBITDA is zero or less in one of them';
+const NO_DRIVERS_OF_OURS = `${NO_DRIVERS}. At our entry stake also when our gain or that stake is open`;
+/** Whose change each of the three is, on the two pages that show them. */
+const WHOSE =
+  "of the whole company on an investment's page, and at our entry stake on Value creation";
+const NO_PLAN = 'No amount is planned for that year';
 
 export const FIGURE_GROUPS: readonly FigureGroup[] = [
   {
@@ -27,26 +36,32 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'Invested',
         also: ['Invested capital', 'Paid in', 'Contributions', 'Called'],
-        is: 'Everything paid in to date. Fees and expenses paid beside an investment are not in it, but its IRR counts them',
-        open: 'A payment is neither on record nor held in a total that a schedule or a statement gives',
+        is: 'Everything paid in to date. Fees and expenses paid beside an investment are not in it, but its IRR counts them, and so do the contributions of a year on Performance',
+        open: 'Nothing was paid in yet, or a payment is neither on record nor held in a total that a schedule or a statement gives',
       },
       {
         name: 'Distributions',
-        also: ['Received'],
+        also: ['Received', 'Distributed'],
         is: 'Everything received to date: distributions, interest, principal, and money that can be called again',
-        open: 'As for what was invested, or the money of a sale is not on record',
+        open: 'What was invested is open, what came back is neither on record nor stated, a statement says that more came back than is on record, or the money of a sale is missing',
       },
       {
         name: 'Committed',
-        also: ['Commitment'],
-        is: 'What a vehicle has promised to pay into a fund, or a client into a vehicle',
+        also: ['Commitment', 'Our commitment', 'LP commitments'],
+        is: 'What a vehicle has promised to pay into a fund, or a client into a vehicle or a fund. LP commitments are those of all the clients of a vehicle together',
         open: null,
       },
       {
         name: 'Unfunded',
         also: [],
-        is: 'Committed, less what was called, plus what came back and can be called again',
-        open: 'What was committed or what was called is not known',
+        is: 'Committed, less what was called, plus what came back and can be called again. Where only a statement says what was called, it is what that statement says may still be called, brought up to date by the payments since. Below zero it is marked Over-called',
+        open: 'No payment and no statement is on record yet, or a call is missing and no later statement says what may still be called',
+      },
+      {
+        name: 'Net',
+        also: ['Cumulative net'],
+        is: 'The distributions of a year less its contributions, fees and expenses. Cumulative net adds up the years so far. Only payments with a date are in either',
+        open: null,
       },
     ],
   },
@@ -56,20 +71,50 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'NAV',
         also: ['Current NAV'],
-        is: 'What an investment is worth on the day shown: its last approved value, plus what was paid in and less what was received since that value',
-        open: 'One of the investments has no approved value. It is never counted as 0',
+        is: 'What an investment is worth on the day shown: its last approved value, plus what was paid in and less what was received since that value, and never below zero',
+        open: 'An investment has no approved value, and then a total it belongs to is open too. It is never counted as 0. The line below the figures says what the others come to, and Exposure adds up only those',
       },
       {
         name: 'Fair value',
         also: ['Mark'],
-        is: 'The value given for one day, as it was approved (Locked). The NAV starts from it',
+        is: 'The value given for one day. It counts once it is approved (Locked), and the NAV starts from the latest one that is',
         open: null,
+      },
+      {
+        name: 'Prior fair value',
+        also: [],
+        is: 'The approved value for the end of the quarter before',
+        open: 'No approved value is on record for that quarter. No other quarter is taken in its place',
+      },
+      {
+        name: 'Change',
+        also: [],
+        is: 'A value against the one beside it, in percent: a fair value against the prior one, or a suggested value against the one on record',
+        open: 'The value beside it is not on record, or is zero',
+      },
+      {
+        name: 'Suggested mark',
+        also: [],
+        is: 'The value of our part that a statement or a report on file comes to. It counts for nothing until somebody takes it over and it is approved',
+        open: null,
+      },
+      {
+        name: 'Current mark',
+        also: [],
+        is: 'The approved value on record that a suggested one is set against',
+        open: 'No approved value is on record',
+      },
+      {
+        name: 'Net of flows',
+        also: [],
+        is: 'How far the value itself moved from the current mark to the suggested one: the change, less what was paid in and plus what was received in the quarter',
+        open: 'The statement does not say what was paid in and received in the quarter, or does not start from our approved value of the quarter before',
       },
       {
         name: 'Still owed',
         also: [],
-        is: 'What a sale has yet to pay: a value given since the sale, such as a part held back, or the last value until the money is on record. It counts in the NAV',
-        open: null,
+        is: 'What a sale has yet to pay: a value given since the sale, such as a part held back, or else the last value, for up to 90 days, until the money is on record. It counts in the NAV',
+        open: 'No value is on record for it, or the 90 days are over and what the sale brought is not on record',
       },
       {
         name: 'Gain',
@@ -97,26 +142,26 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'TVPI',
         also: [],
-        is: '(Distributions + NAV) / invested: DPI and RVPI together',
+        is: "(Distributions + NAV) / invested: DPI and RVPI together. For a commitment to a fund it is after the fund manager's own fees",
         open: 'One of the three is open, or nothing was paid in',
       },
       {
         name: 'Gross MOIC',
-        also: ['MOIC'],
-        is: 'The same sum as TVPI, under the name used for an investment in a company. Gross is before the fees and the carry of our own vehicles',
-        open: 'As for TVPI',
+        also: ['MOIC', 'Multiple'],
+        is: 'The same ratio as TVPI under its other name, for one investment or for all together. Gross is before the fees and the carry of our own vehicles',
+        open: 'Distributions, NAV or what was invested is open, or nothing was paid in',
       },
       {
         name: 'Gross IRR',
         also: ['IRR'],
         is: 'The yearly return over the dates and amounts of all payments, fees included, up to the last approved value and with that value at the end. Once a sale is paid, over the payments alone',
-        open: 'Payments are known only as totals without their dates, a payment or a value is missing, or no single rate fits the payments',
+        open: 'Payments are known only as totals without their dates, a payment or a value is missing, or no rate fits the payments. It shows NM, not meaningful, while less than a year lies between the first payment and the last payment or value, or where more than one rate fits',
       },
       {
         name: 'Holding period',
         also: [],
-        is: 'Years from the first payment to the exit, or to the day shown while it is held',
-        open: 'Neither the first payment nor an investment date is on record',
+        is: 'Years of 365 days from the first contribution to the exit, for an investment that was sold. Where payments are not all on record, from the investment date somebody gave',
+        open: 'Nothing was paid in, or payments are not all on record and nobody gave an investment date',
       },
     ],
   },
@@ -126,26 +171,50 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'LTM',
         also: ['Twelve months ending'],
-        is: 'The twelve months up to the end of the quarter, for revenue and EBITDA. Net debt is on the last day',
+        is: 'The twelve months up to the end of the quarter, for revenue and EBITDA. Enterprise value, net debt, cash and equity are those of its last day',
         open: null,
       },
       {
+        name: 'Revenue',
+        also: [],
+        is: 'Sales of the twelve months, as the figures of the quarter give them',
+        open: NOT_GIVEN,
+      },
+      {
+        name: 'EBITDA',
+        also: [],
+        is: 'Earnings before interest, taxes, depreciation and amortization of the twelve months, as the figures of the quarter give them. An adjusted figure is taken as it is given',
+        open: NOT_GIVEN,
+      },
+      {
+        name: 'Enterprise value',
+        also: ['EV'],
+        is: 'The value of the whole company with its net debt, as the figures of the quarter give it',
+        open: NOT_GIVEN,
+      },
+      {
+        name: 'Net debt',
+        also: [],
+        is: 'Debt less cash, as the figures of the quarter give it',
+        open: NOT_GIVEN,
+      },
+      {
         name: 'EV / EBITDA',
-        also: ['Multiple'],
-        is: 'Enterprise value / EBITDA of the twelve months',
-        open: NO_EBITDA,
+        also: ['EV / EBITDA at entry'],
+        is: 'Enterprise value / EBITDA of the twelve months: the multiple the company is valued at',
+        open: 'Enterprise value or EBITDA is not on record, or EBITDA is zero or less',
       },
       {
         name: 'Net debt / EBITDA',
-        also: ['Leverage'],
+        also: ['Leverage', 'Net debt / EBITDA at entry'],
         is: 'Net debt / EBITDA of the twelve months',
-        open: NO_EBITDA,
+        open: 'Net debt or EBITDA is not on record, or EBITDA is zero or less',
       },
       {
         name: 'EBITDA margin',
         also: ['Margin'],
         is: 'EBITDA / revenue, both of the twelve months',
-        open: 'Revenue is not on record, or is zero or less',
+        open: 'EBITDA or revenue is not on record, or revenue is zero or less',
       },
       {
         name: 'Equity value',
@@ -154,16 +223,45 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         open: 'Either is not on record',
       },
       {
-        name: 'Growth over a year',
-        also: ['Year over year'],
-        is: 'A quarter against the same quarter one year earlier',
-        open: 'That quarter is not on record. No other quarter is taken in its place',
+        name: 'Equity',
+        also: [],
+        is: 'The equity of the company as the figures of the quarter give it. It is not worked out, as the equity value is',
+        open: NOT_GIVEN,
       },
       {
+        name: 'Year on year',
+        also: ['YoY'],
+        is: "Revenue or EBITDA of the twelve months up to a quarter's end against those up to the same quarter's end a year earlier",
+        open: 'That quarter is not on record, or its figure is missing, zero or less. No other quarter is taken in its place',
+      },
+    ],
+  },
+  {
+    title: 'Since we invested',
+    figures: [
+      {
         name: 'Since entry',
+        also: ['Change since entry'],
+        is: 'The latest approved quarter against the quarter marked as the one at entry, which the pages call the entry snapshot. Value creation stops at the exit of an investment that was sold',
+        open: 'No approved quarter is marked as the one at entry, no other approved quarter is on record, or the figure at entry is missing, zero or less',
+      },
+      {
+        name: 'Revenue growth',
         also: [],
-        is: 'The latest approved quarter against the quarter marked as the one at entry',
-        open: 'No quarter is marked as the one at entry',
+        is: 'The change in revenue since entry, in percent',
+        open: 'Revenue is missing at entry or in the latest quarter, or was zero or less at entry',
+      },
+      {
+        name: 'Multiple change',
+        also: [],
+        is: 'EV / EBITDA in the latest approved quarter less EV / EBITDA at entry',
+        open: 'EV / EBITDA is open at entry or in the latest quarter',
+      },
+      {
+        name: 'Mark growth',
+        also: [],
+        is: 'What an investment has gained, in percent of what was invested: Gross MOIC less 1',
+        open: 'Gross MOIC is open',
       },
     ],
   },
@@ -173,32 +271,103 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'Entry stake',
         also: [],
-        is: "What we invested / the company's equity value at entry. It is our share of the three lines that follow",
-        open: "The company's equity value at entry is not known, or is zero or less",
+        is: "What we invested / the company's equity value at entry: the share at which Value creation counts the growth of the company as ours",
+        open: "What we invested is open, or the company's equity value at entry is not known, or is zero or less",
       },
       {
         name: 'EBITDA growth',
         also: [],
-        is: 'The change in EBITDA since entry, at the multiple paid at entry',
-        open: 'EBITDA, enterprise value or net debt is missing at entry or now',
+        is: `The change in EBITDA since entry, at the multiple paid at entry, in dollars: ${WHOSE}. Under Since entry the same name is the change in percent`,
+        open: NO_DRIVERS_OF_OURS,
       },
       {
         name: 'Multiple expansion',
         also: [],
-        is: 'The change in EV / EBITDA since entry, on the EBITDA of today',
-        open: 'As for EBITDA growth',
+        is: `The change in EV / EBITDA since entry, times EBITDA of the latest approved quarter: ${WHOSE}, where its column is headed Multiple`,
+        open: NO_DRIVERS_OF_OURS,
       },
       {
         name: 'Debt paydown',
         also: [],
-        is: 'Net debt at entry less net debt now',
-        open: 'As for EBITDA growth',
+        is: `Net debt at entry less net debt in the latest approved quarter: ${WHOSE}`,
+        open: NO_DRIVERS_OF_OURS,
+      },
+      {
+        name: 'Equity value change',
+        also: [],
+        is: "The company's equity value in the latest approved quarter less that at entry: EBITDA growth, multiple expansion and debt paydown together",
+        open: NO_DRIVERS,
       },
       {
         name: 'Mark and timing',
         also: [],
-        is: "What is left of our gain after those three: our value against the company's, later payments, sales and fees",
-        open: 'As for EBITDA growth',
+        is: "What is left of our gain after EBITDA growth, multiple expansion and debt paydown: our value against the company's, later payments and sales",
+        open: 'Our gain, the entry stake, EBITDA growth, multiple expansion or debt paydown is open',
+      },
+    ],
+  },
+  {
+    title: 'Deals and plans',
+    figures: [
+      {
+        name: 'Target commitment',
+        also: [],
+        is: 'What we mean to commit to a deal',
+        open: 'Nobody gave it',
+      },
+      {
+        name: 'Requested',
+        also: [],
+        is: 'What was asked for in a deal for each vehicle. Received beside it is what the vehicle was given',
+        open: null,
+      },
+      {
+        name: 'Allocation tie-out',
+        also: [],
+        is: 'Whether what the vehicles were given adds up to the commitment of the closing',
+        open: 'The deal has no closing record yet',
+      },
+      {
+        name: 'Planned',
+        also: [],
+        is: 'What a vehicle means to commit to the funds of one vintage year',
+        open: NO_PLAN,
+      },
+      {
+        name: 'Difference',
+        also: [],
+        is: 'Committed less planned: above zero is more than planned',
+        open: NO_PLAN,
+      },
+      {
+        name: 'Share of plan',
+        also: [],
+        is: 'Committed / planned',
+        open: `${NO_PLAN}, or the amount is zero`,
+      },
+      {
+        name: 'Target range',
+        also: [],
+        is: 'The least and the most share of the NAV that a sector or a region is meant to have',
+        open: 'No range is set for it',
+      },
+      {
+        name: 'Planned to exit',
+        also: [],
+        is: 'What the base case expects of EBITDA growth, multiple expansion and debt paydown from entry to the planned exit, for the whole company',
+        open: 'The base case or the quarter at entry lacks EBITDA, enterprise value or net debt',
+      },
+      {
+        name: 'Earned to date',
+        also: [],
+        is: 'What EBITDA growth, multiple expansion and debt paydown came to from entry to the latest approved quarter, for the whole company',
+        open: NO_DRIVERS,
+      },
+      {
+        name: 'Progress',
+        also: [],
+        is: 'Earned to date / planned to exit',
+        open: 'Either is open, or what is planned is zero or less',
       },
     ],
   },
@@ -206,22 +375,40 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
     title: 'In reports and for clients',
     figures: [
       {
+        name: 'Begin NAV',
+        also: [],
+        is: 'The NAV at the end of the quarter before, from an approved value for that quarter. An investment made in the quarter starts from nothing, and the line says so',
+        open: 'No approved value is on record for the quarter before. No other quarter is taken in its place',
+      },
+      {
+        name: 'End NAV',
+        also: [],
+        is: 'The NAV at the end of the quarter of the package. Where it rests on the value of an earlier quarter, the line names that quarter',
+        open: 'No approved value is on record up to the end of the quarter',
+      },
+      {
         name: 'Gain or loss of the quarter',
-        also: ['QTD gain or loss'],
+        also: ['Gain or loss'],
         is: 'NAV at the end of the quarter less NAV at its start, less what was paid in and plus what was received in between',
-        open: 'One of the four is open. The line then says which, and what to add',
+        open: 'One of the four is open. The page of the package says which, and a check fails until it is on record',
       },
       {
         name: 'Client share',
         also: ['Ownership'],
-        is: "The client's part of a vehicle, applied to each figure of the vehicle",
-        open: "The client's ownership of the vehicle is not on record",
+        is: "The client's part of a vehicle, applied to the amounts of the vehicle. The multiple is the vehicle's own",
+        open: "The client's ownership of the vehicle is not on record, or the vehicle's own figure is open",
+      },
+      {
+        name: 'NAV share',
+        also: ['Invested share', 'Distributions share', 'Client NAV'],
+        is: "The client's part of that amount, in dollars: what it is for the vehicle or the investment, times the client's ownership",
+        open: "The client's ownership of the vehicle is not on record, or the vehicle's own figure is open",
       },
       {
         name: 'Share of NAV',
         also: [],
-        is: 'The NAV of one investment, sector or vehicle / the NAV of all that is counted',
-        open: 'The NAV of all is open or zero',
+        is: 'The NAV of one investment, sector or vehicle / the NAV of all investments that have a value, in percent',
+        open: 'It has no NAV itself, or the NAV of all is zero',
       },
     ],
   },

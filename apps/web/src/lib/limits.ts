@@ -1,3 +1,4 @@
+import { SHORT_PERIOD_DAYS } from '@pb/calc';
 import { formatMultiple, formatPct, joinList, plural } from './format.js';
 
 /** The decimals a plain decimal carries ("6.25" has two); null for any other spelling. */
@@ -47,24 +48,32 @@ function limit(
 const share = (value: number): string => limitText('Pct', value);
 const afterQuarter = (days: number): string => `${plural(days, 'day')} after a quarter ends`;
 
-/** Every configured limit a reader of the pages meets, in the order in which the pages come. */
+/** The most days of a list of reminders before a due date: the pages count from the first of them. */
+const longest = (days: unknown): unknown => {
+  const list: readonly unknown[] = Array.isArray(days) ? days : [];
+  const known = list.filter((n) => typeof n === 'number');
+  return known.length === 0 ? null : Math.max(...known);
+};
+
+/**
+ * The limits a reader of the pages meets, in the order in which the pages come: each configured
+ * one, and the days of a short holding, which are a rule of the calculation library.
+ */
 export function limitsInWords(definitions: Readonly<Record<string, unknown>>): Limit[] {
   const of = (group: string): Readonly<Record<string, unknown>> => {
     const settings = definitions[group];
     return isGroup(settings) ? settings : {};
   };
-  const irr = of('irr');
   const watch = of('watchlist');
   const plan = of('underwriting');
   const notices = of('capitalActivity');
   const papers = of('documents');
   const stages = of('pipeline').stageAgingDays;
   return [
-    ...limit(
-      'IRR of a short holding',
-      [irr.minHoldYearsForDisplay],
-      (years) => `Shown as NM, not meaningful, under ${plural(years, 'year')}`,
-    ),
+    {
+      name: 'IRR of a short holding',
+      says: `Shown as NM, not meaningful, while less than ${plural(SHORT_PERIOD_DAYS, 'day')} lie between the first payment and the last payment or value`,
+    },
     ...limit(
       'Same quarter a year earlier',
       [definitions.priorYearPeriodEndToleranceDays],
@@ -73,7 +82,8 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
     ...limit(
       'A value that moved',
       [definitions.valuationVarianceFlag],
-      (by) => `Flagged from ${share(by)} up or down against the value before`,
+      (by) =>
+        `Flagged from ${share(by)} up or down against the approved value of the quarter before`,
     ),
     ...limit(
       'Watchlist, leverage',
@@ -100,25 +110,26 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
     ),
     ...limit(
       'A notice due soon',
-      [notices.dueSoonBusinessDays],
-      (days) => `From ${plural(days, 'business day')} before its due date`,
+      [longest(notices.alertDaysBeforeDue)],
+      (days) => `From ${plural(days, 'day')} before its due date`,
     ),
     ...limit(
       'A notice paid',
-      [notices.settlementDaysAfterDue],
-      (days) => `By a payment of the same amount up to ${plural(days, 'day')} after its due date`,
+      [notices.settlementDaysAfterDue, notices.settlementClearDays],
+      (after, clear) =>
+        `By the payment of its whole amount, alone or with others of the same day, from the day of the notice to ${plural(after, 'day')} after its due date. Where another payment fits and is less than ${plural(clear, 'day')} further from that date, the page of the notice asks which it is`,
     ),
     ...limit(
       'The same payment twice',
       [of('book').sameFlowDays],
       (days) =>
-        `Pointed out when a payment of the same type and amount lies within ${plural(days, 'day')}`,
+        `Pointed out when a payment of the same type and amount of the same investment lies within ${plural(days, 'day')}`,
     ),
     ...limit(
       'Expected documents',
       [papers.expectedDueDaysAfterQuarterEnd, papers.lateAfterDays, papers.missingAfterDays],
       (due, late, missing) =>
-        `Due ${afterQuarter(due)}, late more than ${plural(late, 'day')} after that, missing more than ${missing}`,
+        `Due ${afterQuarter(due)}, late more than ${plural(late, 'day')} after that, missing more than ${plural(missing, 'day')} after it was due`,
     ),
     ...(isGroup(stages)
       ? limit('A deal that stands still', Object.values(stages), (first, ...rest) => {

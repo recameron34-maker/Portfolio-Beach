@@ -1,12 +1,14 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by the media scripts and the check */
-// Launches the Chromium the media scripts and the check drive. PW_CHROMIUM_PATH wins; otherwise
+// Launches the Chromium the media scripts and the checks drive. PW_CHROMIUM_PATH wins; otherwise
 // Playwright's own browser; when that one is not installed, a preinstalled build under the
-// browsers folder of a cloud sandbox is used. Also finds the ffmpeg that encodes the recordings.
+// browsers folder of a cloud sandbox is used. The check of the private portal also drives the
+// engines of Safari and Firefox, where Playwright has them. Also finds the ffmpeg that encodes the
+// recordings.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium, firefox, webkit } from '@playwright/test';
 
 const SANDBOX_BROWSERS = '/opt/pw-browsers';
 const SANDBOX_CHROMIUM = join(SANDBOX_BROWSERS, 'chromium-1243', 'chrome-linux64', 'chrome');
@@ -39,6 +41,19 @@ export function launchChromium(options = {}) {
     ...options,
     ...(executablePath === undefined ? {} : { executablePath }),
   });
+}
+
+/** The engines the private portal is checked in: Chrome's and Edge's, Safari's, Firefox's. */
+export const ENGINES = ['chromium', 'webkit', 'firefox'];
+
+/**
+ * @param {string} engine one of ENGINES
+ * @param {import('@playwright/test').LaunchOptions} [options]
+ */
+export function launch(engine, options = {}) {
+  // The whole Chromium, which shows a PDF in a tab as a person's browser does.
+  if (engine === 'chromium') return launchChromium({ channel: 'chromium', ...options });
+  return { webkit, firefox }[engine].launch(options);
 }
 
 /**

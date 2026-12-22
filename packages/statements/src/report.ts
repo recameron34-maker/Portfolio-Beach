@@ -1,5 +1,5 @@
-import { D, ZERO, parseIso } from '@pb/calc';
-import type { DecimalValue, IsoDate } from '@pb/calc';
+import { D, ZERO, addDays, addYears, parseIso } from '@pb/calc';
+import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
 import { NO_TIME, meets, nameOn } from './balances.js';
@@ -7,7 +7,9 @@ import { commitmentLines, readCommitment } from './commitment.js';
 import { doubt, draftOf, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
 import { roomFor, wholeUnits } from './facts.js';
-import type { Fact } from './facts.js';
+import type { Clock, Fact } from './facts.js';
+import { strangersIn } from './headings.js';
+import { wordsOf } from './names.js';
 import { gap } from './reading.js';
 import { holdToAmounts, readReturns } from './returns.js';
 import { shownFor } from './say.js';
@@ -55,14 +57,17 @@ const STANDING = [
   ['fund_cost', 'fund_cost'],
 ] as const satisfies readonly (readonly [string, Concept])[];
 
-export function readCompany(sheet: Sheet): Draft {
+export function readCompany(sheet: Sheet, company: string | null = null): Draft {
   const draft = draftOf('company_report');
   draft.figures.period_end = sheet.period.figures.period_end;
-  const all = sheet.facts
-    .filter(({ basis, account, single }) => basis === null && account === null && !single)
-    .map(asAmount);
+  const whole = sheet.facts.filter(({ account, single }) => account === null && !single);
+  const all = whole
+    .filter(({ basis }) => basis === null)
+    .map((fact) => asAmount(besideIt(fact, company)));
+  const plans = whole.filter(({ basis, prior }) => basis === 'plan' && prior === null);
   const flows = new Map<string, Fact>();
-  for (const flow of FLOWS) readFlow(flow, all, { draft, flows, end: sheet.period.end });
+  const { start, end } = sheet.period;
+  for (const flow of FLOWS) readFlow(flow, all, { draft, flows, plans, start, end });
   checkMargin(flows, all, draft);
   const { facts: now, doubts } = signed(
     all.filter(({ prior, moment }) => prior === null && moment !== 'opening').map(withoutLess),
@@ -72,7 +77,13 @@ export function readCompany(sheet: Sheet): Draft {
     const answer = choose(
       concept === 'fund_fair_value' ? valued(now) : standing(now, concept, 'plain', doubts),
     );
-    if (answer === null) continue;
+    if (answer === null) {
+      const isIt = (fact: Fact): boolean => fact.value !== null && isOf(fact, concept, 'plain');
+      const [plan, other] = [plans.find(isIt), latestOf(all.filter(isIt))];
+      if (plan !== undefined) draft.figures[key] = gap(PLAN_ONLY, plan.found);
+      else if (other !== null) draft.figures[key] = gap(OTHER_DAY, other.found);
+      continue;
+    }
     draft.figures[key] = answer.figure;
     if (answer.fact.value !== null) chosen.set(key, answer.fact);
   }
@@ -86,6 +97,19 @@ export function readCompany(sheet: Sheet): Draft {
   checkDebt(chosen, draft);
   checkValue(chosen, now, draft);
   return draft;
+}
+
+const PLAN_ONLY = 'The paper gives a plan for it and not what it was.';
+
+/**
+ * The words over a column may name a part of the company, or another it is held against:
+ * "Northern region", "Peer median". Its own name says nothing new.
+ */
+function besideIt(fact: Fact, company: string | null): Fact {
+  const { name, text } = fact.heading;
+  const own = new Set(wordsOf(company ?? ''));
+  const others = name === null ? strangersIn(text).filter((word) => !own.has(word)) : [];
+  return { ...fact, aside: others.length > 0 ? text : null };
 }
 
 // Signs. A statement of cash flows prints what was spent in brackets, and a bridge what it takes off.
@@ -183,6 +207,18 @@ function provenBy(fact: Fact, beside: (concept: Concept) => Fact | undefined): F
 const wholeOf = (fact: Fact): DecimalValue | null =>
   wholeUnits(fact.scale === null ? { ...fact, scale: 'ones' } : fact);
 
+const OTHER_DAY = 'The paper gives it for another day than its own.';
+
+/** The last printed one of some figures of other days than the paper's own. */
+function latestOf(facts: readonly Fact[]): Fact | null {
+  const dayOf = ({ heading, label }: Fact): string => heading.asOf ?? label.asOf ?? '';
+  const others = facts.filter(({ prior, value }) => prior !== null && value !== null);
+  return others.toSorted((a, b) => dayOf(b).localeCompare(dayOf(a)))[0] ?? null;
+}
+
+const isOf = ({ name, kind }: Fact, concept: Concept, asked: Fact['kind']): boolean =>
+  name.concept === concept && kind === asked && !name.bare;
+
 /** What stands at a day is right under any heading of the paper's own time, the day itself before others. */
 const standing = (
   now: readonly Fact[],
@@ -191,11 +227,11 @@ const standing = (
   doubts: ReadonlyMap<Fact, string> = new Map(),
 ): Candidate[] =>
   now
-    .filter((fact) => fact.name.concept === concept && fact.kind === kind && !fact.name.bare)
+    .filter((fact) => isOf(fact, concept, kind))
     .map((fact) => ({
       fact,
       rank: 0,
-      order: fact.span === null ? 0 : 1,
+      order: (fact.span === null ? 0 : 1) + (fact.ownYear === null ? 0 : 2),
       doubt: doubts.get(fact) ?? null,
     }));
 
@@ -219,29 +255,63 @@ function valued(now: readonly Fact[]): Candidate[] {
   ];
 }
 
-/** Twelve months by name, by their days, or as a year alone over a column of a paper that ends with one. */
-function isTwelve({ span, months, prior, heading }: Fact, end: IsoDate | null): boolean {
+/**
+ * Twelve months by name, by their days, or as a year alone over a column of a paper that ends with
+ * one. What names no time is of the paper's own, which may be titled with twelve months itself.
+ */
+function isTwelve(fact: Fact, { start, end }: Pick<Clock, 'start' | 'end'>): boolean {
+  const { span, months, prior, heading } = fact;
   if (span === 'ltm' || months === 12) return true;
-  if (span !== null || heading.year === null || end?.endsWith('-12-31') !== true) return false;
-  return heading.year === parseIso(end).year - (prior === 'year' ? 1 : 0);
+  if (span !== null || end === null) return false;
+  if (heading.year === null)
+    return prior === null && start !== null && addYears(start, 1) === addDays(end, 1);
+  return end.endsWith('-12-31') && heading.year === parseIso(end).year - (prior === 'year' ? 1 : 0);
+}
+
+interface Flowing extends Pick<Clock, 'start' | 'end'> {
+  draft: Draft;
+  flows: Map<string, Fact>;
+  /** What was planned for the paper's own time. */
+  plans: readonly Fact[];
 }
 
 function readFlow(
   { key, before, concepts, words }: Flow,
   all: readonly Fact[],
-  { draft, flows, end }: { draft: Draft; flows: Map<string, Fact>; end: IsoDate | null },
+  { draft, flows, plans, start, end }: Flowing,
 ): void {
   const named = all.filter(({ name, kind }) => concepts.includes(name.concept) && kind === 'plain');
+  // "LTM Dec-26" says more than "FY26", which may end on another day.
+  const orderOf = ({ span, ownYear }: Fact): number =>
+    span === 'ltm' ? 0 : ownYear === null ? 1 : 2;
   const pick = (facts: readonly Fact[]): Answer | null =>
-    choose(facts.map((fact) => ({ fact, rank: 0 })));
-  const now = named.filter(({ prior }) => prior === null);
-  const twelve = pick(now.filter((fact) => isTwelve(fact, end)));
+    choose(facts.map((fact) => ({ fact, rank: 0, order: orderOf(fact) })));
+  const years = named.filter((fact) => isTwelve(fact, { start, end }));
+  const now = years.filter(({ prior }) => prior === null);
+  const twelve = pick(now);
   if (twelve !== null) {
     draft.figures[key] = twelve.figure;
     flows.set(key, twelve.fact);
-  } else draft.figures[key] = shorter(now, words) ?? gap();
+  } else {
+    const plan = plans.find(
+      (fact) =>
+        concepts.includes(fact.name.concept) &&
+        fact.kind === 'plain' &&
+        fact.value !== null &&
+        isTwelve(fact, { start, end }),
+    );
+    draft.figures[key] =
+      plan === undefined ? (otherTimes(named, years, words) ?? gap()) : gap(PLAN_ONLY, plan.found);
+  }
   if (before === null) return;
-  const earlier = pick(named.filter((fact) => fact.prior === 'year' && isTwelve(fact, end)));
+  // With another figure for its last year than for the last twelve months, its years are of other days.
+  const apart = now.some(
+    (fact) =>
+      twelve?.fact.span === 'ltm' && fact.span !== 'ltm' && fact.value !== twelve.fact.value,
+  );
+  const earlier = pick(
+    years.filter(({ prior, span }) => prior === 'year' && (!apart || span === 'ltm')),
+  );
   if (earlier !== null) draft.figures[before] = earlier.figure;
 }
 
@@ -253,21 +323,35 @@ const TIMES: Readonly<Record<string, string>> = {
   to_date: 'the time since the start',
 };
 
-/** What there is when nothing is of twelve months: a gap that says what the paper has instead. */
-function shorter(now: readonly Fact[], words: string): Draft['figures'][string] | null {
+/** What there is when nothing is of the twelve months asked for: a gap that says what the paper has instead. */
+function otherTimes(
+  named: readonly Fact[],
+  years: readonly Fact[],
+  words: string,
+): Draft['figures'][string] | null {
+  const now = named.filter(({ prior }) => prior === null);
   const said = now.find(({ span, value }) => span !== null && value !== null);
-  if (said !== undefined) {
-    const time = TIMES[said.span ?? ''] ?? 'another time';
-    return gap(`The paper gives ${words} for ${time} and not for twelve months.`, said.found);
-  }
-  const answer = choose(
-    now.map((fact) => ({
-      fact,
-      rank: 0,
-      doubt: 'The paper does not say that it is for twelve months.',
-    })),
-  );
-  return answer?.figure ?? null;
+  const untimed =
+    said === undefined
+      ? choose(
+          now.map((fact) => ({
+            fact,
+            rank: 0,
+            doubt: 'The paper does not say that it is for twelve months.',
+          })),
+        )
+      : null;
+  if (untimed !== null) return untimed.figure;
+  const instead = (what: string, { found }: Fact): Draft['figures'][string] =>
+    gap(`The paper gives ${words} for ${what}.`, found);
+  // What it was a year ago has a field of its own.
+  const isOther = ({ prior }: Fact): boolean => prior !== 'year';
+  const year = latestOf(years.filter(isOther));
+  if (year !== null) return instead('twelve months that end on another day than its own', year);
+  if (said !== undefined)
+    return instead(`${TIMES[said.span ?? ''] ?? 'another time'} and not for twelve months`, said);
+  const other = latestOf(named.filter(isOther));
+  return other === null ? null : instead('another time than its own', other);
 }
 
 /** The margin the paper prints in the same column has to be what the two figures make. */

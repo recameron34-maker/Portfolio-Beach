@@ -3,49 +3,115 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FIGURE_GROUPS, figuresMatching } from './figures.js';
 
-const pages =
-  [resolve('apps/web/src/pages'), resolve('src/pages')].find((d) => existsSync(d)) ?? '';
-const source = readdirSync(pages, { recursive: true, encoding: 'utf8' })
-  .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.'))
-  .map((file) => readFileSync(join(pages, file), 'utf8'))
-  .join('\n');
+const src = [resolve('apps/web/src'), resolve('src')].find((d) => existsSync(d)) ?? '';
+const pages = readdirSync(src, { recursive: true, encoding: 'utf8' })
+  .filter((file) => /^(pages|components|private)\/.*\.tsx$/.test(file) && !file.includes('.test.'))
+  .map((file) => readFileSync(join(src, file), 'utf8'));
+
+/** The words the tiles and the number columns of the pages stand under. */
+const shown = new Set(
+  pages
+    .flatMap((page) => [
+      ...page.matchAll(/<StatTile\b[^>]*?\blabel="([^"]+)"/g),
+      ...page.matchAll(/<th[^>]*\bclassName="num\b[^"]*"[^>]*>\s*([^<>{}]+?)\s*<\/th>/g),
+    ])
+    .map((found) => found[1] ?? ''),
+);
+
+/** A count, a state, a day or a name: a reader needs no page to know what stands there. */
+const PLAIN = [
+  'Active positions',
+  'Amount',
+  'Approved',
+  'Cash',
+  'Checks',
+  'Clean',
+  'Clear',
+  'Closing',
+  'Closing no.',
+  'Confidence',
+  'Days in stage',
+  'Days since moved to Closed',
+  'Days to due',
+  'Deals',
+  'Deals without a target',
+  'Decided',
+  'Differences',
+  'Exceptions',
+  'Expected',
+  'Failed',
+  'Final size',
+  'Flagged',
+  'Flags',
+  'Funds',
+  'Holdings',
+  'In review',
+  'Interactions',
+  'Invalid',
+  'Last interaction',
+  'Late',
+  'Locked',
+  'Matched',
+  'Missing',
+  'Missing marks',
+  'Needs action',
+  'No figures',
+  'On record',
+  'Our positions',
+  'Positions',
+  'Positions checked',
+  'Promoted',
+  'Realized positions',
+  'Rejected',
+  'Required tasks open',
+  'Row',
+  'Rows',
+  'Size',
+  'Target',
+  'Target size',
+  'Timing',
+  'Tokens in',
+  'Tokens out',
+  'Total target',
+  'Validated',
+  'Value',
+  'Values',
+  'Version',
+  'Vintage',
+  'Watch',
+];
+
+/** Of a loan, which waits for a later stage (CLAUDE.md section 4), and of the weekly value file. */
+const NOT_YET = [
+  'Accrued',
+  'Cost',
+  'Coverage',
+  'Current yield',
+  'Funded',
+  'Interest coverage',
+  'Level',
+  'Leverage through tranche',
+  'LTV',
+  'Par',
+  'Premium',
+  'Prior',
+  'Reported value',
+  'Variance',
+];
 
 const all = FIGURE_GROUPS.flatMap(({ figures }) => figures);
 const names = all.flatMap(({ name, also }) => [name, ...also]);
 
 describe('what each figure is', () => {
-  // The words a tile, a column or a chart of a page stands under.
-  it.each([
-    'Invested',
-    'Invested capital',
-    'Contributions',
-    'Called',
-    'Distributions',
-    'Received',
-    'Committed',
-    'Unfunded',
-    'NAV',
-    'Current NAV',
-    'Fair value',
-    'Still owed',
-    'DPI',
-    'RVPI',
-    'TVPI',
-    'Gross MOIC',
-    'Gross IRR',
-    'EV / EBITDA',
-    'Net debt / EBITDA',
-    'Equity value',
-    'Entry stake',
-    'EBITDA growth',
-    'Multiple expansion',
-    'Debt paydown',
-    'Mark and timing',
-    'Client share',
-    'Share of NAV',
-  ])('explains "%s" under the name a page gives it', (name) => {
-    expect(source).toMatch(new RegExp(`['">]\\s*${name.replace('/', '\\/')}\\s*['"<]`));
-    expect(names).toContain(name);
+  it('explains every word that a tile or a number column stands under', () => {
+    expect(shown.size).toBeGreaterThan(100);
+    const known = new Set([...names, ...PLAIN, ...NOT_YET]);
+    expect([...shown].filter((word) => !known.has(word)).sort()).toEqual([]);
+  });
+
+  it('keeps no word on those lists that no page shows or that is explained', () => {
+    const words = [...PLAIN, ...NOT_YET];
+    expect(words.filter((word) => !shown.has(word) || names.includes(word))).toEqual([]);
   });
 
   it('names each figure once', () => {
@@ -59,6 +125,12 @@ describe('what each figure is', () => {
         expect(text).not.toMatch(/\.$/);
       }
   });
+
+  // The search leaves out the line above, so none may lean on it.
+  it('says each on its own', () => {
+    for (const { is, open } of all)
+      expect(`${is} ${open ?? ''}`).not.toMatch(/\bAs for\b|\bthose (two|three)\b|that follow/);
+  });
 });
 
 describe('looking for a figure', () => {
@@ -68,6 +140,7 @@ describe('looking for a figure', () => {
   it('finds it by its name, by another name and by what is said of it', () => {
     expect(found('tvpi')).toContain('TVPI');
     expect(found('paid in')).toContain('Invested');
+    expect(found('multiple')).toEqual(expect.arrayContaining(['Gross MOIC', 'EV / EBITDA']));
     expect(found('held back')).toEqual(['Still owed']);
   });
 

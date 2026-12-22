@@ -255,7 +255,8 @@ describe('a document', () => {
       await userEvent.click(button);
       expect(open).toHaveBeenCalledWith('', '_blank');
       expect(tab.opener).toBeNull();
-      expect(tab.document.title).toBe(REPORT_FILE);
+      // The browser keeps the names of its tabs, and a file's name says what it is about.
+      expect(tab.document.title).toBe('Document');
       expect(tab.document.body.textContent).toBe(`Opening ${REPORT_FILE}`);
       await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith('blob:0'));
       expect(handed.get('blob:0')?.type).toBe('application/pdf');

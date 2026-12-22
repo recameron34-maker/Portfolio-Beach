@@ -4,7 +4,7 @@
 // and a non-zero exit on any failure. Checks that need recordings an endpoint has not produced yet
 // (it answered 501 when the preview was built) are skipped with a line that says so.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -340,6 +340,8 @@ function routerPaths() {
     dealTab: '/portfolio/$id',
     analyticsTab: '/analytics',
     filteredAnalyticsTab: '/analytics',
+    // The demo has none of these pages, and says so at their addresses.
+    ofPrivatePortal: '',
   };
   const paths = new Set();
   for (const m of source.matchAll(/\b([A-Za-z]+)\(\s*'(\/[^']*)'/g)) {
@@ -1252,10 +1254,12 @@ if (staleDetail === undefined) {
 // Nothing published carries a full account number, a routing code or a payment reference of the
 // register in clear: the book holds each version in its masked form, the recordings none at all.
 {
-  const publishedFiles = JSON.parse(readFileSync(join(root, 'publish.json'), 'utf8')).files;
-  const textFiles = ['artifact.html', ...publishedFiles].filter((f) =>
-    /\.(json|csv|js|css|html|txt|svg)$/.test(f),
-  );
+  // A build to publish by hand lists its files; the website serves every file of its demo.
+  const list = join(root, 'publish.json');
+  const publishedFiles = existsSync(list)
+    ? ['artifact.html', ...JSON.parse(readFileSync(list, 'utf8')).files]
+    : readdirSync(root, { recursive: true, encoding: 'utf8' });
+  const textFiles = publishedFiles.filter((f) => /\.(json|csv|js|css|html|txt|svg)$/.test(f));
   const leaks = textFiles.flatMap((f) =>
     bankDetailLeaks(d, readFileSync(join(root, f), 'utf8')).map(
       (leak) => `${f}: ${leak.field} of ${leak.id}`,
@@ -2730,7 +2734,7 @@ check(
   'value creation tab: the export follows the filter (the recorded file narrowed to the rows the view shows)',
   vcFilteredCsv.length === vcVehicleRows.length + 1 &&
     vcFilteredCsv[0] === vcCsv.split('\n')[0] &&
-    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.endsWith(`,${p.id}`))) &&
+    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.includes(`,${p.id},`))) &&
     vcFilteredCsv.slice(1).every((line) => vcCsv.split('\n').includes(line)) &&
     (await misses()).length === missesBeforeFilter,
   `${vcFilteredCsv.length - 1} lines`,

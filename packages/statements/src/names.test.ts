@@ -86,6 +86,21 @@ describe('the names on a paper', () => {
       ]);
   });
 
+  it.each(['Portfolio Company Profile', 'Company Fact Sheet', 'Investment Tear Sheet'])(
+    'takes the title "%s" for the name of no company',
+    async (title) => {
+      const said = await names((p) => {
+        p.text('Trial Juniper Logistics, Inc.');
+        p.text(title);
+        p.text('As of September 30, 2026');
+        p.stops([left(72), right(440)]);
+        p.row('LTM revenue', '184.2');
+        p.row('Net debt', '122.5');
+      }, 'company_report');
+      expect(said.filter((name) => name.includes(title))).toEqual([]);
+    },
+  );
+
   it('keeps the end of a fund\u2019s name out of the title under it', async () => {
     for (const lines of [
       ['Example Ridge Buyout Fund V, LP', 'Statement of Capital Account'],
@@ -378,6 +393,18 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('names nobody from what a card says under its figure', async () => {
+    const stops = [center(110), center(260), center(410), center(530)];
+    expect(
+      await names((p) => {
+        p.text('Capital Account Statement as of September 30, 2026');
+        p.rowAt(stops, ['Commitment', 'Contributed', 'NAV', 'Unfunded'], { leading: 30 });
+        p.rowAt(stops, ['$25.0m', '$17.5m', '$21.9m', '$7.5m'], { size: 14 });
+        p.rowAt(stops, ['+15% vs PY', '+22% vs PY', '1.25x', '30%']);
+      }),
+    ).toEqual([]);
+  });
+
   it('names nobody from the headings of two columns', async () => {
     expect(
       await names((p) => {
@@ -401,6 +428,36 @@ describe('the names on a paper', () => {
         p.row('Total', null, '116.6', '166.7');
       }),
     ).toEqual([]);
+  });
+
+  it('names the company at the head of the paper before what stands over its figures', async () => {
+    const under = (...columns: string[]): Promise<string[]> =>
+      names((p) => {
+        const at = [left(72), ...columns.map((_, index) => right(320 + index * 110))];
+        p.text('Trial Juniper Logistics, Inc.');
+        p.text('Company Report');
+        p.text('September 30, 2026');
+        p.rowAt(at, ['', ...columns]);
+        p.rowAt(at, ['LTM revenue', ...columns.map(() => '100.0')]);
+        p.rowAt(at, ['LTM EBITDA', ...columns.map(() => '20.0')]);
+      }, 'company_report');
+    const company = ['company?: Trial Juniper Logistics, Inc. (Trial Juniper Logistics, Inc.)'];
+    expect(await under('Northern Region')).toEqual(company);
+    expect(await under('Retail', 'Wholesale')).toEqual(company);
+  });
+
+  it('names no investor from the funds over the columns of a report', async () => {
+    const at = [left(72), right(340), right(540)];
+    expect(
+      await names((p) => {
+        p.text('Sample Oak Buyout Fund IV, L.P.');
+        p.text('Quarterly Report');
+        p.text('September 30, 2026');
+        p.rowAt(at, ['', 'Sample Oak Buyout Fund III, L.P.', 'Sample Oak Buyout Fund IV, L.P.']);
+        p.rowAt(at, ['Commitments', '450.0', '600.0']);
+        p.rowAt(at, ['Net asset value', '510.0', '439.6']);
+      }, 'fund_report'),
+    ).toEqual(['fund: Sample Oak Buyout Fund IV, L.P. (Sample Oak Buyout Fund IV, L.P.)']);
   });
 
   it('names nobody from a greeting to everybody', async () => {

@@ -2644,6 +2644,9 @@ p:last-child {
 .pb-meanings {
   margin: 0;
 }
+.pb-meaning-group + .pb-meaning-group {
+  margin-top: var(--pb-space-5);
+}
 .pb-meanings > div {
   display: grid;
   grid-template-columns: 24ch minmax(0, 76ch);

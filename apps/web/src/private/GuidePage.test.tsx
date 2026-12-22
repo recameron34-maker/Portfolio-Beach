@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOOK_KIND_SPECS } from '@pb/validation';
+import { reportingPackageMachine } from '@pb/workflows';
 import {
   ANALYTICS_TABS,
   ADMIN_TABS,
@@ -15,6 +17,7 @@ import {
   REPORTING_TABS,
   VALUATION_TABS,
 } from '../app/nav.js';
+import { commandLabel } from '../lib/states.js';
 import GuidePage from './GuidePage.js';
 import { TEAM_LINK } from './nav.js';
 
@@ -30,6 +33,18 @@ const steps = (part: string): string[] =>
   within(screen.getByRole('list', { name: part }))
     .getAllByRole('listitem')
     .map((step) => step.querySelector('.pb-start-name')?.textContent ?? '');
+
+/** What a step says. */
+const says = (step: string): string =>
+  screen
+    .getByText(step, { selector: '.pb-start-name' })
+    .parentElement?.querySelector('.pb-start-gives')?.textContent ?? '';
+
+/** Whether a step names a button: its words alone, in bold. */
+const isNamed = (words: string): boolean =>
+  screen.queryAllByText(
+    (_text, element) => element?.tagName === 'B' && element.textContent === words,
+  ).length > 0;
 
 describe('the guide of the private portal', () => {
   beforeEach(() => {
@@ -52,6 +67,7 @@ describe('the guide of the private portal', () => {
       'Working together',
     ]);
     expect(steps('Fill the portal')).toEqual([
+      'Say who you are',
       'Add what you have',
       'Settle what it asks',
       'Add it to the book',
@@ -64,6 +80,29 @@ describe('the guide of the private portal', () => {
       'What changed',
       'Client packages',
     ]);
+    expect(steps('Working together')).toEqual([
+      'Who does what',
+      'Inviting somebody',
+      'A second look',
+      'Saving',
+      'Going back',
+    ]);
+  });
+
+  // Each of these was said wrongly once, and somebody would have acted on it.
+  it.each([
+    ['Compare the totals', 'Performance'],
+    ['Its payment', 'whole amount'],
+    ['Statements and reports', 'does not bring the report in'],
+    ['Values', 'Locked as soon as it is added'],
+    ['Client packages', 'an approver accepts it with a reason'],
+    ['No guesses', 'the page of the investment says of which day'],
+    ['Its source', 'has no source there'],
+    ['Who does what', 'is not shown Records, the clients, their packages or the audit trail'],
+    ['A second look', 'a reviewer or the owner does'],
+    ['Going back', 'The documents are not in it'],
+  ])('under "%s" keeps the word that matters', (step, words) => {
+    expect(says(step)).toContain(words);
   });
 
   it('leads only to pages this portal has', () => {
@@ -94,17 +133,31 @@ describe('the guide of the private portal', () => {
   it.each([
     ['Add to the book', 'pages/book/Reading.tsx'],
     ['Send for review', 'pages/book/Reading.tsx'],
+    ['Taken in before', 'pages/book/AddFiles.tsx'],
     ['Record the payment', 'pages/capital/NoticePayment.tsx'],
+    ['New opportunity', 'pages/pipeline/Pipeline.tsx'],
+    ['Edit', 'pages/book/RecordButton.tsx'],
+    ['Add quarter', 'pages/book/InvestmentActions.tsx'],
+    ['Add a document', 'pages/documents/AddDocument.tsx'],
     ['Generate expected documents', 'pages/documents/ExpectedDocuments.tsx'],
     ['Start package', 'pages/reporting/packages/Packages.tsx'],
+    ['Invite', 'private/TeamPage.tsx'],
     ['Take a second look', 'private/PrivateBar.tsx'],
     ['Download a copy', 'private/TeamPage.tsx'],
   ])('names the button "%s" as its page does', (words, page) => {
     expect(readFileSync(join(src, page), 'utf8')).toContain(words);
-    expect(
-      screen.getAllByText(
-        (_text, element) => element?.tagName === 'B' && element.textContent === words,
-      ),
-    ).not.toHaveLength(0);
+    expect(isNamed(words)).toBe(true);
+  });
+
+  // These two take their names from the kind of record, and those of a package from its commands.
+  it('names the buttons that no page spells out', () => {
+    const addOf = (kind: 'mark' | 'cash_flow'): string =>
+      `Add ${BOOK_KIND_SPECS[kind].label.toLowerCase()}`;
+    expect([addOf('mark'), addOf('cash_flow')].filter((words) => !isNamed(words))).toEqual([]);
+    const steps = (['generate', 'submit', 'release'] as const).filter((command) =>
+      reportingPackageMachine.commands.includes(command),
+    );
+    expect(steps).toHaveLength(3);
+    expect(steps.map(commandLabel).filter((words) => !isNamed(words))).toEqual([]);
   });
 });

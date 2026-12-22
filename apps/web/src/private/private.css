@@ -200,8 +200,9 @@
 .pb-start-list.pb-guide > li {
   grid-template-columns: 2ch 21ch minmax(0, 72ch);
 }
+/* Without its number a step keeps the room of one, so what the steps say lines up down the page. */
 .pb-start-list.pb-guide-loose > li {
-  grid-template-columns: 21ch minmax(0, 72ch);
+  grid-template-columns: calc(23ch + var(--pb-space-3)) minmax(0, 72ch);
 }
 .pb-start-list.pb-guide-loose > li::before {
   content: none;
