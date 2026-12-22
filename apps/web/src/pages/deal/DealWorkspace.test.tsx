@@ -361,9 +361,7 @@ describe('deal workspace', () => {
       expect(within(tiles).getByRole('group', { name })).toHaveTextContent(
         `${name}-No payment on record`,
       );
-    expect(screen.getByTestId('detail-banner')).toHaveTextContent(
-      /No investment date on record$/,
-    );
+    expect(screen.getByTestId('detail-banner')).toHaveTextContent(/No investment date on record$/);
     unmount();
     // A loan's tile says what it counts only where it counts something.
     mockApi({ [DEAL_PATHS.detail]: ok(creditDetailFixture(nothing)) });
