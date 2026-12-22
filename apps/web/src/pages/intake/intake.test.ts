@@ -223,13 +223,15 @@ describe('intake helpers', () => {
     expect(intakeActions(['operations'], intakeRows(), INTAKE_COMMANDS_ROUTE)).toEqual(
       intakeActions(['operations'], intakeRows()),
     );
-    // The route agrees with the staging table: whoever may approve or reject a row may call it.
+    // The route agrees with the staging table: whoever may call it may approve or reject a row.
+    // The table lets in an approver as well, who takes in the book's files and no accounting file.
     const fromTable = new Set(
       stagingMachine.transitions
         .filter((t) => t.command === 'approve' || t.command === 'reject')
         .flatMap((t) => t.roles),
     );
-    expect(new Set(COMMAND_ROLES)).toEqual(fromTable);
+    expect([...fromTable].filter((role) => !COMMAND_ROLES.includes(role))).toEqual(['approver']);
+    expect(COMMAND_ROLES.filter((role) => !fromTable.has(role))).toEqual([]);
   });
 
   it('offers the actions to operations and the deal team from the staging table', () => {

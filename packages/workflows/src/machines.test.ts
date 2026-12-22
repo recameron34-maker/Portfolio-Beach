@@ -116,6 +116,10 @@ const happyRecord = {
   today: '2025-06-30',
   value: '12',
   recounted: '12',
+  // A value a schedule states, for a date with none locked; a replaced one was reopened first.
+  sourceNamed: true,
+  valueLocked: false,
+  lockedVersionReopened: true,
 };
 
 interface CtxOverrides {
