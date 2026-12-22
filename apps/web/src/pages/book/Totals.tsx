@@ -6,7 +6,7 @@ import { placeOfTotal, readTotal, readTotalsList, ROW_COUNT, totalKey } from '@p
 import type { TotalLine, TotalPart, TotalsList } from '@pb/validation';
 import { Badge, Card, Notice, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
 import { useNarrowScreen } from '../../lib/media.js';
-import { count } from './book.js';
+import { count, paymentsText } from './book.js';
 import { LongList } from './LeftOut.js';
 import {
   countHeld,
@@ -556,12 +556,17 @@ function HeldSummary({
 }
 
 /** What the card is, said under its title. */
-function leadOf(partial: boolean, mayGive: boolean, whole: string | null): string {
+function leadOf(partial: boolean, mayGive: boolean, whole: string | null, made: number): string {
   if (partial)
     return 'These are the sums of the rows you see: some rows of the file are not shown to you.';
   return [
     'What each sheet holds, as it was read.',
     ...(whole === null ? [] : [whole]),
+    ...(made === 0
+      ? []
+      : [
+          `${paymentsText(made)} made from an answer ${made === 1 ? 'is' : 'are'} not in these sums: the file does not hold ${made === 1 ? 'it' : 'them'}.`,
+        ]),
     ...(mayGive
       ? ['Type what your own source says beside any line, or paste the list your AI gave.']
       : []),
@@ -573,6 +578,7 @@ export function TotalsSection({
   sheets,
   where,
   partial,
+  made,
   done = false,
   failed = null,
   onGive,
@@ -584,6 +590,8 @@ export function TotalsSection({
   where: 'reading' | 'file';
   /** The reader is not shown every row, so no total is theirs to give. */
   partial: boolean;
+  /** Payments that an answer made, and no line of the file. */
+  made: number;
   /** Nothing of the file waits any more. */
   done?: boolean;
   /** Why the last total that was typed is not kept. */
@@ -654,7 +662,7 @@ export function TotalsSection({
         Control totals
       </SectionHeader>
       <p className="pb-meta pb-totals-lead">
-        {leadOf(partial, give !== null, wholeWords(parts, done))}
+        {leadOf(partial, give !== null, wholeWords(parts, done), made)}
       </p>
       <div ref={card} data-totals="">
         {pasting ? (

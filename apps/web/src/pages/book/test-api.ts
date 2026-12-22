@@ -108,6 +108,8 @@ export const STAND_IN_FILES = {
   call: 'capital-call.pdf',
   /** Two sheets with words that no list has: two sectors, and what a cash flow is. */
   words: 'company-list.xlsx',
+  /** Seven holdings with what was paid in and when, no payment, and no distribution given. */
+  once: 'holdings-paid-once.xlsx',
 } as const;
 
 /* ---- Made-up names and lists ---- */
@@ -186,6 +188,8 @@ interface StandInSheet {
   doubted?: readonly string[];
   /** The companies a fund's report lists, each a row of its own. They stand in no figure's words. */
   listed?: readonly string[];
+  /** It is asked whether nothing came back, and then whether each holding was paid in once. */
+  asksOfTotals?: true;
   /** What a paper gives that the book has no field for, as its reader words it. */
   besides?: string;
 }
@@ -437,6 +441,37 @@ const wordsSheets: readonly StandInSheet[] = [
   },
 ];
 
+/** Holdings of a team that keeps no payment, and leaves the column of distributions empty. */
+const onceSheet: StandInSheet = {
+  name: 'Holdings',
+  kind: 'holding',
+  confidence: 'sure',
+  headerRow: 3,
+  rows: [
+    ['Holdings as of September 30, 2026, in USD'],
+    [],
+    cells('Company|Vehicle|Type|Invested on|Paid in|Distributions|Fair value'),
+    ...cells(
+      'Sample Atrium Bakery|Trial Beacon Optics|Example Canal Freight|Sample Delta Clinics|' +
+        'Trial Ember Kitchens|Example Fjord Textiles|Sample Grove Printing',
+    ).map((name, i): string[] => [
+      name,
+      VEHICLES[i % 2] ?? VEHICLES[0],
+      'Co-investment',
+      `202${1 + (i % 4)}-0${1 + i}-15`,
+      grouped(4_000_000 + i * 500_000),
+      '',
+      grouped(5_000_000 + i * 750_000),
+    ]),
+  ],
+  fields: cells('company|vehicle|dealType|entryDate|paidIn|distributions|value'),
+  fixed: [
+    { field: 'asOf', value: '2026-09-30', from: 'the title in A1' },
+    { field: 'currency', value: 'USD', from: 'the title in A1' },
+  ],
+  asksOfTotals: true,
+};
+
 const valuesSheet: StandInSheet = {
   name: STAND_IN_FILES.values,
   kind: 'mark',
@@ -622,6 +657,7 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
   [STAND_IN_FILES.letter]: () => [letterPaper],
   [STAND_IN_FILES.call]: () => [callPaper],
   [STAND_IN_FILES.words]: () => wordsSheets,
+  [STAND_IN_FILES.once]: () => [onceSheet],
   [STAND_IN_FILES.bundle]: () => [
     { ...statementPaper, name: 'two-statements, page 1' },
     {
@@ -1084,12 +1120,90 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     };
   };
 
+  /**
+   * What a sheet of holdings is asked about its totals, with its answers taken (decision 0041,
+   * D23): whether nothing came back, and then whether each was paid in once, which makes payments.
+   */
+  const askOfTotals = (
+    rows: readonly BookRow[],
+    said: BookSheetChoice | undefined,
+    names: readonly BookNameChoice[],
+  ): { needs: BookSheet['needs']; made: BookRow[] } => {
+    const answerFor = (question: string, row: number): string | undefined => {
+      const answer = said?.fixed?.[question];
+      return answer === 'yes' && said?.except?.[question]?.includes(row) === true ? 'no' : answer;
+    };
+    const about = (code: string, message: string, field: string | null): BookFinding => ({
+      ...note(message),
+      code,
+      field,
+    });
+    const open = { noneReceived: [] as number[], paidOnce: [] as number[] };
+    const made: BookRow[] = [];
+    for (const { row, sheet, values, findings } of rows) {
+      const none = answerFor('noneReceived', row);
+      if (none === 'yes') {
+        values.distributions = '0';
+        findings.push(
+          about('from_answer', 'From the answer given for this sheet.', 'distributions'),
+        );
+      } else if (none === 'no')
+        findings.push(about('some_received', 'By the answer there were some.', 'distributions'));
+      else open.noneReceived.push(row);
+      if (none !== 'yes') continue;
+      const once = answerFor('paidOnce', row);
+      if (once === undefined) open.paidOnce.push(row);
+      else if (once === 'no')
+        findings.push(about('not_paid_once', 'By the answer it was not paid in once.', 'paidIn'));
+      else {
+        const { company = null, vehicle = null, entryDate = null, paidIn = null } = values;
+        const payment: BookValues = {
+          company,
+          vehicle,
+          date: entryDate,
+          flowType: 'flow_type.contribution',
+          amount: paidIn,
+          currency: 'USD',
+          note: 'Paid in once, on the investment date: from the answer given for the file.',
+        };
+        const from = about('from_answer', 'From the answer given for this sheet.', null);
+        made.push(judge({ sheet, row, kind: 'cash_flow', values: payment }, names, [from]));
+      }
+    }
+    const { noneReceived, paidOnce } = open;
+    return {
+      made,
+      needs: [
+        ...(noneReceived.length === 0
+          ? []
+          : [
+              {
+                field: 'noneReceived',
+                label: 'No distributions are given: were there none?',
+                reason: `The sheet gives what was paid in for ${noneReceived.length} holdings and no distribution for any of them. An empty cell is not read as a zero, so they show no multiple.`,
+                rows: noneReceived,
+              },
+            ]),
+        ...(paidOnce.length === 0
+          ? []
+          : [
+              {
+                field: 'paidOnce',
+                label: 'Were these paid in once, on the investment date?',
+                reason: `${paidOnce.length} holdings have an investment date and a total paid in, and no payment with a date, so they have no IRR.`,
+                rows: paidOnce,
+              },
+            ]),
+      ],
+    };
+  };
+
   const readSheet = (
     sheet: StandInSheet,
     said: BookSheetChoice | undefined,
     names: readonly BookNameChoice[],
     words: UnlistedWords,
-  ): { sheet: BookSheet; rows: BookRow[] } => {
+  ): { sheet: BookSheet; rows: BookRow[]; made: BookRow[] } => {
     const kind = said?.kind ?? sheet.kind;
     const use = (said?.use ?? sheet.kind !== null) && kind !== null && sheet.rows.length > 0;
     const { quotes, listed } = sheet;
@@ -1278,8 +1392,13 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         },
       ];
     });
+    const ofTotals =
+      sheet.asksOfTotals === true && kind === 'holding'
+        ? askOfTotals(rows, said, names)
+        : { needs: [], made: [] };
     return {
       rows,
+      made: ofTotals.made,
       sheet: {
         name: sheet.name,
         use,
@@ -1289,7 +1408,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         scale,
         columns,
         fixed: use ? fixed : [],
-        needs: use ? needs : [],
+        needs: use ? [...needs, ...ofTotals.needs] : [],
         skipped,
         totals,
         findings: [
@@ -1351,11 +1470,12 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           words,
         ),
       )
-      .map(({ sheet, rows }) => ({
-        rows,
+      .map(({ sheet, ...rows }) => ({
+        ...rows,
         sheet: { ...sheet, needs: [...sheet.needs, ...words.needs(sheet.name)] },
       }));
-    const rows = read.flatMap((one) => one.rows);
+    // What an answer made stands after every row of the file.
+    const rows = [...read.flatMap((one) => one.rows), ...read.flatMap(({ made }) => made)];
     closeInFile(rows, choices.names ?? []);
     const opens: BookReading['opens'] = [];
     const seen = new Set<string>();

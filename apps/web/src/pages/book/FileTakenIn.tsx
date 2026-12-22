@@ -25,6 +25,7 @@ import {
   BOOK_ROLES,
   canUse,
   changesLocked,
+  isFromAnswer,
   isPaper,
   isWaiting,
   lowerFirst,
@@ -44,7 +45,7 @@ import { useIsHere } from './is-here.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
-import { FILE_VIEWS } from './row-views.js';
+import { FILE_VIEWS, FROM_ANSWER } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
 import { isPartial, openTotals, reasonSubject } from './totals.js';
@@ -483,6 +484,7 @@ function TakenInFile({
           sheets={file.sheets}
           where="file"
           partial={isPartial(file)}
+          made={file.rows.filter(isFromAnswer).length}
           done={!open}
           failed={kept.failed}
           onGive={canUse(roles, 'total') ? kept.give : null}
@@ -511,6 +513,7 @@ function TakenInFile({
           added: 'No row was added',
           on_record: 'No row was on record already',
           turned_down: 'No row was turned down',
+          [FROM_ANSWER]: 'No payment was made from an answer',
         }}
         foot={(row) => (
           <RowCommands

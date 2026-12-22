@@ -146,6 +146,32 @@
   gap: var(--pb-space-2);
   min-width: 0;
 }
+/* What a question is asked about, one by one: a line each, close together, with its own figures. */
+.pb-book-asked {
+  display: grid;
+  justify-items: start;
+  gap: var(--pb-space-1);
+  margin-top: var(--pb-space-2);
+}
+.pb-book-asked > ul {
+  display: grid;
+  gap: var(--pb-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-book-asked .fui-Checkbox {
+  margin-inline-start: calc(-1 * var(--pb-space-2));
+}
+.pb-book-asked .fui-Checkbox__label {
+  padding-block: var(--pb-space-1);
+}
+.pb-book-asked .fui-Checkbox__indicator {
+  margin-block: var(--pb-space-1);
+}
+.pb-book-asked > .pb-btn-quiet {
+  margin-inline-start: calc(-1 * var(--pb-space-2));
+}
 .pb-book-question-answer > * {
   justify-self: start;
 }

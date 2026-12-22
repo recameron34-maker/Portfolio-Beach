@@ -114,6 +114,23 @@ export const sayRowLeftOut = (
     return rows.length === 0 ? rest : { ...rest, leaveOut: rows };
   });
 
+/** Takes the answer to a question back for one row of a sheet, or has it hold for that row again. */
+export const sayExcept = (
+  choices: BookChoices,
+  sheet: SheetNow,
+  question: string,
+  row: number,
+  isApart: boolean,
+): BookChoices =>
+  withSheet(choices, sheet, (said) => {
+    const { except, ...rest } = said;
+    const { [question]: before = [], ...others } = except ?? {};
+    const rows = before.filter((one) => one !== row);
+    if (isApart) rows.push(row);
+    const now = rows.length === 0 ? others : { ...others, [question]: rows };
+    return Object.keys(now).length === 0 ? rest : { ...rest, except: now };
+  });
+
 /** The record a name means, or null for a new one. Said once, it holds for every row with the name. */
 export function sayName(
   choices: BookChoices,
@@ -150,6 +167,15 @@ export const saidName = (
   name: string,
 ): string | null | undefined =>
   choices.names?.find((one) => one.party === party && one.name === name)?.recordId;
+
+/** Whether the answer to a question was taken back for one row of a sheet. */
+export const isExcept = (
+  choices: BookChoices,
+  sheet: string,
+  question: string,
+  row: number,
+): boolean =>
+  choices.sheets?.find((one) => one.sheet === sheet)?.except?.[question]?.includes(row) === true;
 
 export const isRowLeftOut = (choices: BookChoices, sheet: string, row: number): boolean =>
   choices.sheets?.find((one) => one.sheet === sheet)?.leaveOut?.includes(row) === true;

@@ -35,6 +35,8 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - `weekly-report-intake`: weekly values go to valuation staging with prior value, variance %, threshold flag and reviewer decision.
 - `lookthrough-reconcile`: outside exposure data compared to the taxonomy and approved values; differences become Data Exceptions with an optional external ticket number.
 - `securities-intake` (decision 0035; specified ahead of its code, `docs/handoff/spec-security-terms.md`): the securities held in a company and their terms enter through three sources of `stg.intake_file`, each landing as staged rows that a second person approves before anything is promoted. `securities_form` is a form on the position's Securities tab (M9), `securities_template` one fixed workbook of five sheets whose layout lives in `config/securities_template.json` (read by fixed rules; an unknown sheet or column refuses the file whole), and `securities_reading` an AI reading of a term document that runs on synthetic documents only, behind a switch that is off. The approver is never the person who submitted the entry or anyone who corrected the row (SEC-5.6).
+- Control totals of the team's own files (decision 0041, D23): for each sheet, by date, by currency and by vehicle, how many rows it has and what each amount column adds up to, split into what is new, changed, unchanged, has a problem or is left out. A person may say what a line should be, or paste a list of totals; one that differs names the rows that could explain it, and asks for a reason before rows are approved. The page of an approved file shows what each vehicle had invested, received and was worth before it and after it.
+- Two questions about a list of holdings (decision 0041, D23), each asked once for a sheet and about the holdings nothing speaks against: whether they were paid in once, on the investment date, which makes a contribution for each that is approved like any other row; and whether a sheet that leaves every distribution empty means that none was received.
 - `packages/validation`: a rule library (target 100+ rules) in these categories: required fields, types and units, ranges, period continuity, quarter-over-quarter and YoY bounds, totals that tie, duplicates, cross-entity consistency, stale data.
 **Prototype scope:** file drops use the local folder adapter.
 **Depends on:** M1.
@@ -43,6 +45,9 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Nothing is written to production tables before approval (test asserts zero production rows after intake).
 - Every promoted value has lineage to file, sheet/row or page.
 - Each validation rule has a passing and a failing test case.
+- The control totals of a file equal the sums of its amount columns, taken by a second method, and no row of a sheet is missing from them, whatever becomes of it (tests). Two digits that changed places in one amount, and an amount a thousand times too large, are named as what explains a difference (tests).
+- While a total somebody gave differs, no row is approved without a reason, and the total, the sum and the reason are in the audit trail (API test). A person who may not read every row of a file is told none of the totals given for it, and is shown the figures of the positions they may see (API tests).
+- A payment made from an answer is approved like any other row, and the IRR of its position then stands; without an answer there is none, and a holding is never asked about twice after an answer (API tests).
 
 ## M3. Document Hub and AI Tagging
 **Purpose:** find any document in seconds and feed extraction.

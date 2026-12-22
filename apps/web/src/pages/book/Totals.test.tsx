@@ -25,11 +25,13 @@ function Totals({
   partial = false,
   given: first = [],
   mayGive = true,
+  made = 0,
 }: {
   reading: BookReading;
   partial?: boolean;
   given?: TotalGiven[];
   mayGive?: boolean;
+  made?: number;
 }): ReactNode {
   const [given, setGiven] = useState<readonly TotalGiven[]>(first);
   const now = useTotals(reading, given);
@@ -40,6 +42,7 @@ function Totals({
       sheets={reading.sheets}
       where="reading"
       partial={partial}
+      made={made}
       onGive={
         mayGive
           ? (totals) => {
@@ -101,6 +104,21 @@ describe('Control totals', () => {
         .map((head) => head.textContent),
     ).toEqual(['Sheet', 'In the file']);
     expect(screen.getByTestId('control-totals')).toHaveTextContent('Every row is new.');
+  });
+
+  it('says that payments an answer made are in none of the sums', () => {
+    const wordsWith = (made: number): string | null => {
+      cleanup();
+      show(STAND_IN_FILES.holdings, { mayGive: false, made });
+      return screen.getByTestId('control-totals').textContent;
+    };
+    expect(wordsWith(0)).not.toContain('answer');
+    expect(wordsWith(1)).toContain(
+      '1 payment made from an answer is not in these sums: the file does not hold it.',
+    );
+    expect(wordsWith(7)).toContain(
+      '7 payments made from an answer are not in these sums: the file does not hold them.',
+    );
   });
 
   it('holds what is typed against its line, and names the row that is the difference', async () => {

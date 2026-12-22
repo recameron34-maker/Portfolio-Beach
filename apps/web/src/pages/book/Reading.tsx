@@ -25,6 +25,7 @@ import {
   canUse,
   changesLocked,
   count,
+  isFromAnswer,
   isPaper,
   isUnknown,
   noticeTone,
@@ -36,7 +37,7 @@ import {
   totalsApart,
   whyNoRows,
 } from './book.js';
-import { sayRowLeftOut, saySheetUsed } from './choices.js';
+import { sayExcept, sayRowLeftOut, saySheetUsed } from './choices.js';
 import { UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import {
@@ -59,7 +60,7 @@ import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { RecordResult } from './RecordButton.js';
-import { EFFECT_VIEWS, useShowRows } from './row-views.js';
+import { FROM_ANSWER, READING_VIEWS, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
 import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
@@ -335,7 +336,10 @@ function TotalsNotice({ apart }: { apart: number }): ReactNode {
   );
 }
 
-/** Leaves one row out of what is added, or one paper of several; how it was read takes it back in. */
+/**
+ * Leaves one row out of what is added, or one paper of several; how it was read takes it back in.
+ * A payment made from an answer is left out by taking the answer back for its holding, which stays.
+ */
 function LeaveOutButton({
   file,
   reading,
@@ -350,18 +354,21 @@ function LeaveOutButton({
   const paper = isPaper(reading);
   // The companies of a fund's report are taken together: its reader leaves none of them out.
   if (sheet === undefined || (paper && sheet.rowCount > 1)) return null;
+  const made = isFromAnswer(row);
   return (
     <Button
       onClick={() => {
         say(file.key, (choices) =>
           paper
             ? saySheetUsed(choices, sheet, false)
-            : sayRowLeftOut(choices, sheet, row.row, true),
+            : made
+              ? sayExcept(choices, sheet, 'paidOnce', row.row, true)
+              : sayRowLeftOut(choices, sheet, row.row, true),
         );
         close();
       }}
     >
-      Leave this {paper ? 'paper' : 'row'} out
+      Leave this {paper ? 'paper' : made ? 'payment' : 'row'} out
     </Button>
   );
 }
@@ -449,8 +456,8 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
           file={file}
           reading={reading}
           settled={settled}
-          onShowProblems={() => {
-            setView('problem');
+          onShow={(rows) => {
+            setView(rows);
             showRows();
           }}
           onSaid={added.record}
@@ -461,6 +468,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
             sheets={reading.sheets}
             where="reading"
             partial={isPartial(reading)}
+            made={reading.rows.filter(isFromAnswer).length}
             onGive={(said) => sayTotals(file.key, said)}
           />
         )}
@@ -472,7 +480,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
             sheets={reading.sheets}
             paper={paper}
             by="effect"
-            views={EFFECT_VIEWS}
+            views={READING_VIEWS}
             view={view}
             onView={setView}
             empty={{
@@ -480,6 +488,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
               changed: 'No row changes a record',
               problem: 'Nothing is left to settle',
               unchanged: 'No row is on record already',
+              [FROM_ANSWER]: 'No payment is made from your answer',
             }}
             foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}
           />

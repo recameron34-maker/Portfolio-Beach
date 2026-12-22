@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookFile, BookRow } from '@pb/contracts';
+import type { BookChoices, BookFile, BookRow } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -24,10 +24,15 @@ type Roles = Parameters<BookApi['signIn']>[0];
 /** Operations takes a file in and leaves its rows waiting; then someone opens its page. */
 async function open(
   name: string,
-  { as = ['operations'], first }: { as?: Roles; first?: (file: BookFile) => void } = {},
+  {
+    as = ['operations'],
+    first,
+    choices,
+  }: { as?: Roles; first?: (file: BookFile) => void; choices?: BookChoices } = {},
 ): Promise<BookFile> {
   api.signIn(['operations']);
-  const body = { fileName: name, contentBase64: 'AAAA' };
+  const said = choices === undefined ? {} : { choices };
+  const body = { fileName: name, contentBase64: 'AAAA', ...said };
   const file = api.answer('POST', '/api/v1/book/files', body)?.body as BookFile;
   first?.(file);
   api.signIn(as);
@@ -120,6 +125,28 @@ describe('A file taken in', () => {
     }));
     await userEvent.click(screen.getByRole('button', { name: 'Open the file' }));
     await waitFor(() => expect(location.replace).toHaveBeenCalledWith('blob:paper'));
+  });
+
+  it('shows the payments an answer made by themselves, and says where each value is from', async () => {
+    await open(STAND_IN_FILES.once, {
+      choices: {
+        sheets: [{ sheet: 'Holdings', use: true, fixed: { noneReceived: 'yes', paidOnce: 'yes' } }],
+      },
+    });
+    expect(
+      screen.getByText(/^Holdings schedule, 7 rows and 7 payments from an answer: 14 waiting\./),
+    ).toBeInTheDocument();
+    const rows = screen.getByTestId('rows');
+    await userEvent.click(within(rows).getByRole('button', { name: 'From an answer 7' }));
+    const made = within(rows).getByRole('table', { name: 'Payments from an answer: Holdings' });
+    expect(within(made).getAllByRole('row')).toHaveLength(8);
+    await userEvent.click(within(made).getByRole('button', { name: /^Trial Beacon Optics/ }));
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByRole('row', { name: /^Type/ })).toHaveTextContent(
+      'ContributionAn answer',
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
+    expect(await screen.findByText('1 row added to the book.')).toBeInTheDocument();
   });
 
   it('has no paper to open for a workbook, which is not kept as one', async () => {

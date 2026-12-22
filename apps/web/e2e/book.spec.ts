@@ -164,6 +164,35 @@ for (const width of [1280, 360]) {
       await look(page, 'a file that is not on record');
     });
 
+    test('what a file asks about its totals is answered once @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.once]);
+      await page.getByRole('button', { name: `Check and add, ${FILES.once}` }).click();
+      const asked = page.getByTestId('to-settle');
+      await asked.getByRole('button', { name: 'Show all 7' }).click();
+      await look(page, 'a question about many rows');
+      await asked.getByRole('button', { name: 'There were none so far' }).click();
+      await asked.getByRole('button', { name: 'Yes, each in one payment' }).click();
+      await expect(asked).toContainText('7 payments are made from it');
+      await asked.getByRole('checkbox', { name: /^Trial Beacon Optics .* on / }).uncheck();
+      await expect(asked).toContainText('6 payments are made from it');
+      await look(page, 'two questions answered, one of them for all rows but one');
+
+      await asked.getByRole('button', { name: 'Show them' }).click();
+      const made = page.getByRole('button', { name: /^Sample Atrium Bakery in .*Jan 15, 2021$/ });
+      await made.click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a payment made from an answer, beside the page');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Add to the book' }).click();
+      await expect(page.getByText('13 rows added to the book')).toBeVisible();
+      await look(page, 'payments made from an answer, taken in');
+    });
+
     test('papers are read, and what one does not say is given @a11y', async ({ page }) => {
       test.setTimeout(180_000);
       const signIn = await openBook(page);
