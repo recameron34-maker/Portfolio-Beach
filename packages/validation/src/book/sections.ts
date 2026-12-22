@@ -74,6 +74,24 @@ const HOW_FAR =
   /^(?:(?:(?:fully|partially|partly) )?(?:un)?reali[sz]ed|(?:in)?active|exited|sold|current|former|legacy|live|open|closed|closing|on hold|paused|passed|declined|dead|lost|won|signed|approved|rejected|withdrawn|new|early stage|screening|due diligence|diligence|ic|investment committee|pre-ic|pending|completed|in progress|in process|in diligence|under review|pipeline|prospective|monitoring|written off|write-offs?)(?: (?:investments?|holdings?|positions?|companies|deals|funds|opportunities|projects|portfolio|stage))?$/i;
 export const isHowFar = (name: string): boolean => HOW_FAR.test(name);
 
+/** What figures are added up by: "By sector", "Geographic mix", "Vintage summary". */
+const DIMENSION =
+  '(?:sub-?)?(?:sector|industry|geograph(?:y|ic)|region(?:al)?|country|strategy|style|vintage(?: year)?|stage|currency)';
+const OF_SUMS = [
+  /^(?:our )?(?:top|largest|biggest) (?:\d{1,3}|five|ten|twenty|exposures?|positions?|holdings?|investments?|companies|funds?|managers?|sponsors?)\b/i,
+  new RegExp(
+    `\\bby (?:${DIMENSION}|year|sponsor|gp|manager|fund|vehicle|client|investor|(?:deal |fund |asset |investment )?(?:type|size|status)|asset class)$`,
+    'i',
+  ),
+  new RegExp(`^${DIMENSION} (?:summary|overview|analysis|distribution)$`, 'i'),
+  new RegExp(
+    `^(?:${DIMENSION}|portfolio|asset(?: class)?|sponsor|manager|fund|client|risk) (?:mix|split|breakdown|allocation|exposures?|concentration|diversification)$`,
+    'i',
+  ),
+];
+/** Whether a heading says that the rows under it add up others in another way. */
+export const isOfSums = (name: string): boolean => OF_SUMS.some((words) => words.test(name));
+
 /** The fields that name what a row is of, by kind: a row without any of them names nothing. */
 export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   holding: ['company', 'investmentNumber'],
@@ -128,6 +146,8 @@ export type SectionGives =
   /** It says that what is under it is planned, or that it came true. */
   | { is: 'planned' }
   | { is: 'actual' }
+  /** It says that what is under it adds up other rows in another way. */
+  | { is: 'sums' }
   | { is: 'unknown' };
 
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
@@ -217,6 +237,7 @@ export function whatSectionsGive(
     const known = names.find(({ party }) => open.has(party));
     if (known !== undefined) return give(known.party, known.own);
     if (isNobody) return { is: 'nobody' };
+    if (isOfSums(name)) return { is: 'sums' };
     const field = byForm(name, i);
     if (field !== null) return give(field, textOf(line));
     const other = names.find(({ party }) => party !== inColumn);
