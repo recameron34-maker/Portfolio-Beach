@@ -83,8 +83,14 @@ const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+/** Has the browser ask before the tab is closed or loaded again: nothing else keeps the files. */
+const askFirst = (event: BeforeUnloadEvent): void => {
+  if (getCredential() !== null) event.preventDefault();
+};
 const publish = (next: readonly Entry[]): void => {
   entries = next;
+  if (contents.size > 0) window.addEventListener('beforeunload', askFirst);
+  else window.removeEventListener('beforeunload', askFirst);
   for (const listener of listeners) listener();
 };
 const change = (key: string, to: Partial<HeldFile>): void =>
