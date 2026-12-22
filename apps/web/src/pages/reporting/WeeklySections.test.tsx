@@ -566,6 +566,27 @@ describe('the schedule of investments of the weekly report', () => {
     expect(screen.queryByTestId('weekly-open')).toBeNull();
   });
 
+  it('speaks of the one position of a report as one, and sends nobody to look for which', async () => {
+    const [vehicle] = schedule;
+    const report = weeklyReportFixture();
+    const open = { distributions: null, nav: null, grossMoic: null };
+    await live({
+      summary: { ...report.summary, ...open, dpi: null, tvpi: null },
+      byVehicle: [{ ...report.byVehicle[0]!, ...open }],
+      schedule: [{ ...vehicle!, lines: [{ ...vehicle!.lines[0]!, ...open }] }],
+    });
+    const cells = screen
+      .getByRole('table', { name: 'Schedule of investments' })
+      .querySelectorAll('tr.pb-group-row td');
+    expect([...cells].slice(1, 3).map((cell) => cell.getAttribute('title'))).toEqual([
+      'Not calculable: the one position has no figure for what was received',
+      'Not calculable: the one position has no Locked valuation',
+    ]);
+    expect(screen.getByTestId('weekly-open')).toHaveTextContent(
+      /^The one position has no figure for what was received and no Locked valuation\.$/,
+    );
+  });
+
   it('does not say that nothing was paid in where a payment may be missing', async () => {
     const [vehicle] = schedule;
     // With no Locked valuation the flag names that first, so the line cannot say which it is.

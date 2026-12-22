@@ -1,11 +1,5 @@
 import { positionOnDate, summarizeFlows } from '@pb/calc';
-import type {
-  MissingPayments,
-  PaymentsBasis,
-  PositionOnDate,
-  StatedFacts,
-  TypedCashFlow,
-} from '@pb/calc';
+import type { DayOfEach, PositionOnDate, StatementInForce, TypedCashFlow } from '@pb/calc';
 import { BOOK_NEEDS, entryCaseOf } from '@pb/contracts';
 import type {
   BookKind,
@@ -16,7 +10,8 @@ import type {
   MissingItem,
   UnderwritingVersionRef,
 } from '@pb/contracts';
-import { PAYMENTS_MISSING } from '../analytics/analytics.service.js';
+import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
+import { paymentsMissing } from '../analytics/analytics.service.js';
 import type { QuarterRow } from '../analytics/analytics.service.js';
 import { coversDealType, entryAndCurrent, lackingFigures } from '../analytics/value-creation.js';
 import { STATED } from '../book/model.js';
@@ -112,11 +107,8 @@ interface Held {
   clientsOwn: boolean;
   /** The figures as shown, by what they are; one that no page shows of it is not here. */
   shown: Partial<Record<HeldBack, string | null>>;
-  payments: PaymentsBasis;
-  /** What shows that payments are missing; null when nothing does. */
-  missing: MissingPayments | null;
-  /** The statement in force. */
-  stated: StatedFacts | null;
+  /** What the rules work them out from, and what they say of the record on the way. */
+  on: PositionOnDate;
   /** Whether any payment into it is on record by the date. */
   paidInto: boolean;
   statements: readonly StatementRow[];
@@ -169,9 +161,7 @@ function heldPosition(
       holding_period: summary.holdingPeriodYears,
       ...(commitment === undefined ? {} : { unfunded: commitment.row.unfunded }),
     },
-    payments: on.payments,
-    missing: on.missing,
-    stated: summary.stated,
+    on,
     paidInto: hasPaidInto(typedFlows(p.flows), asOf),
     statements: p.statements,
     valuations: p.valuations,
@@ -207,9 +197,7 @@ function heldCommitment(
       irr: row.irr,
       unfunded: row.unfunded,
     },
-    payments: on.payments,
-    missing: on.missing,
-    stated: row.stated,
+    on,
     paidInto: hasPaidInto(own.flows, asOf),
     statements: own.statements,
     valuations: [],
@@ -224,30 +212,56 @@ const gapOf = (
   { about }: Held,
   gap: Omit<Gap, 'about' | 'why'> & Partial<Pick<Gap, 'why'>>,
 ): Gap => ({ about, why: null, ...gap });
-const sourceWords = ({ source, asOf }: StatedFacts): string =>
+const sourceWords = ({ source, asOf }: StatementInForce): string =>
   `${source === 'schedule' ? 'schedule' : 'statement'} of ${fmtDate(asOf)}`;
 
-/** No value on the date: one to add, unless a valuation is on its way through its approvals. */
+/** A figure of the statement in force stands in the place of the record's, which falls short of it. */
+const onTotals = ({ on }: Held): boolean => on.addedAfter !== null;
+
+/**
+ * Every payment is on record, and no day has all that the statement or else the value counts (docs/08
+ * rules 18.2 and 18.5): the IRR comes back with the next one. In words, and null when it does not wait.
+ */
+function waitsForNext(held: Held): string | null {
+  const { payments, shortOf, stated, reported } = held.on;
+  if (payments !== 'stated' || shortOf.paidIn !== null || shortOf.received !== null) return null;
+  const [counts, next] =
+    onTotals(held) && stated !== null
+      ? [`The ${sourceWords(stated)}`, 'statement']
+      : [`The value for ${fmtDate(reported?.date ?? '')}`, 'value'];
+  return `${counts} counts one payment made after that day and leaves out another: the IRR has to wait for the next ${next}.`;
+}
+
+const isInFlight = ({ state }: ValuationRow): boolean =>
+  VALUATION_IN_FLIGHT_STATES.some((one) => one === state);
+
+/** No value on the date, or none an IRR can end in: one to add, unless one is on its way to Locked. */
 function valueGap(held: Held, asOf: string): Gap | null {
-  if (held.shown.value !== null) return null;
+  const { holder, shown, on } = held;
+  const why = waitsForNext(held);
+  if (shown.value !== null && why === null) return null;
   const holdsBack = lacking(held, RESTS_ON.value);
+  // On totals the next value alone brings no IRR back: a statement gives both.
+  const byTotals = why !== null && onTotals(held);
+  const after = on.reported?.date ?? '';
   const open = held.valuations
-    .filter(({ periodEnd, state }) => periodEnd <= asOf && state !== 'Locked')
+    .filter((one) => one.periodEnd > after && one.periodEnd <= asOf && isInFlight(one))
     .at(-1);
-  if (open !== undefined)
+  if (open !== undefined && !byTotals)
     return gapOf(held, {
       why: `The valuation for ${fmtDate(open.periodEnd)} is not Locked yet.`,
       holdsBack,
       record: null,
     });
   // The manager's statement of a commitment says what was paid in and came back beside the value.
-  const { holder, shown } = held;
   const beside = [
-    ...(shown.paid_in === null ? ['paidIn'] : []),
-    ...(shown.received === null ? ['distributions'] : []),
+    ...(shown.paid_in === null || byTotals ? ['paidIn'] : []),
+    ...(shown.received === null || byTotals ? ['distributions'] : []),
   ];
-  const byStatement = held.clientsOwn || (holder.kind === 'commitment' && beside.length > 0);
+  const byStatement =
+    held.clientsOwn || byTotals || (holder.kind === 'commitment' && beside.length > 0);
   return gapOf(held, {
+    why,
     holdsBack,
     record: {
       kind: byStatement ? 'statement' : 'mark',
@@ -259,33 +273,62 @@ function valueGap(held: Held, asOf: string): Gap | null {
   });
 }
 
+/** The totals no page shows, because a statement gives more of them than anybody knows of. */
+const contradicted = ({ shown, on: { shortOf } }: Held): DayOfEach => ({
+  paidIn: shown.paid_in === null ? shortOf.paidIn : null,
+  received: shown.received === null ? shortOf.received : null,
+});
+
 /** What shows that payments are not all on record with their days; null when they are. */
 function paymentsWords(held: Held): string | null {
-  const { payments, missing, stated } = held;
-  if (missing !== null)
+  const { missing, shortOf, stated } = held.on;
+  if (missing !== null && missing.shownBy !== 'statement')
     return held.clientsOwn && missing.shownBy === 'mark'
       ? `The statement of ${fmtDate(missing.date)} gives a value and not what was paid in.`
-      : `${PAYMENTS_MISSING[missing.shownBy](fmtDate(missing.date))}.`;
-  if (payments === 'stated' && stated !== null)
-    return `What was paid in is known as a total only, from the ${sourceWords(stated)}.`;
+      : `${paymentsMissing(missing, shortOf)}.`;
   // A statement may say that nothing was called: then nothing is missing.
-  return held.paidInto || stated !== null ? null : 'No payment is on record.';
+  if (shortOf.paidIn === null && shortOf.received === null)
+    return held.paidInto || stated !== null ? null : 'No payment is on record.';
+  const open = contradicted(held);
+  const known = [
+    ...(shortOf.paidIn !== null && open.paidIn === null ? ['paid in'] : []),
+    ...(shortOf.received !== null && open.received === null ? ['received'] : []),
+  ];
+  const asTotals =
+    known.length === 2
+      ? 'What was paid in and what was received are known as totals'
+      : `What was ${known.join('')} is known as a total`;
+  return [
+    ...(known.length === 0 || stated === null
+      ? []
+      : [`${asTotals} only, from the ${sourceWords(stated)}.`]),
+    ...[...new Set([open.paidIn, open.received])].flatMap((date) =>
+      date === null ? [] : [`${paymentsMissing({ shownBy: 'statement', date }, open)}.`],
+    ),
+  ].join(' ');
 }
 
-/** Which way the first payment that is missing went, where the record tells: the form asks otherwise. */
-function wayOf({ paidInto, missing, shown }: Held): string | null {
-  if (!paidInto) return PAID_IN;
-  // A statement holds more than the record does: paid in or received, it does not say which.
-  if (missing === null || missing.shownBy === 'statement') return null;
-  return shown.paid_in === null ? PAID_IN : RECEIVED;
+/** Which way the first payment that is missing went; null where some of each is, and the form asks. */
+function wayOf({ paidInto, on: { missing, shortOf }, shown }: Held): string | null {
+  if (missing !== null && missing.shownBy !== 'statement')
+    return shown.paid_in === null ? PAID_IN : RECEIVED;
+  if (shortOf.received === null) return PAID_IN;
+  if (shortOf.paidIn === null) return RECEIVED;
+  return paidInto ? null : PAID_IN;
 }
 
 function paymentsGap(held: Held): Gap | null {
   const why = paymentsWords(held);
   if (why === null) return null;
-  // What is known in total lacks its days alone. What it does not say has a gap of its own.
+  // What is known in total lacks its days alone. What a statement leaves out has a gap of its own.
   const rests: readonly HeldBack[] =
-    held.payments === 'stated' ? ['irr', 'holding_period'] : RESTS_ON.payments;
+    held.on.payments !== 'stated'
+      ? RESTS_ON.payments
+      : [
+          ...(contradicted(held).received === null ? [] : (['received', 'multiple'] as const)),
+          'irr',
+          'holding_period',
+        ];
   const flowType = wayOf(held);
   return gapOf(held, {
     why,
@@ -300,10 +343,17 @@ function paymentsGap(held: Held): Gap | null {
   });
 }
 
-/** The figures of a schedule, as the form of an investment or a commitment gives them. */
-const scheduleFigures = (said: StatementRow, value: string | null): BookValues => ({
+/**
+ * The figures of a schedule, as the form of an investment or a commitment gives them. What was
+ * committed to a fund the commitment itself says.
+ */
+const scheduleFigures = (
+  said: StatementRow,
+  value: string | null,
+  of: HolderRecord['kind'],
+): BookValues => ({
   asOf: said.asOf,
-  committed: said.committed,
+  ...(of === 'commitment' ? {} : { committed: said.committed }),
   cost: said.cost,
   paidIn: said.paidIn,
   distributions: said.distributions,
@@ -316,17 +366,20 @@ const scheduleFigures = (said: StatementRow, value: string | null): BookValues =
   note: said.note,
 });
 
-/** A source states what was paid in and leaves out what came back. */
+/** The totals are those of a statement, and it gives what was paid in and leaves out what came back. */
+const isSilent = (held: Held): boolean => onTotals(held) && held.on.stated?.distributions === null;
+
 function receivedGap(held: Held): Gap | null {
-  const { stated, holder, shown } = held;
-  if (shown.received !== null) return null;
+  if (!isSilent(held)) return null;
+  const { holder, on } = held;
+  const { stated } = on;
   const said = held.statements.find((s) => s.asOf === stated?.asOf && s.source === stated.source);
   const missing = ['distributions'];
   let record: RecordWanted | null = null;
   if (said?.source === 'capital_account') record = { kind: 'statement', id: said.id, missing };
   else if (said !== undefined) {
     const locked = held.valuations.find((v) => v.periodEnd === said.asOf && v.state === 'Locked');
-    const known = scheduleFigures(said, locked?.fairValue ?? said.value);
+    const known = scheduleFigures(said, locked?.fairValue ?? said.value, holder.kind);
     record = { kind: holder.kind, id: null, holder, known, missing };
   }
   return gapOf(held, {
@@ -496,7 +549,10 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     ...commitments.flatMap((c) => (c.own === null ? [] : [heldCommitment(c, c.own, asOf)])),
   ];
   const aboutOf = new Map(all.map(({ about }) => [about.commitmentId, about]));
-  const known = all.filter((one) => one.payments !== 'missing' && one.shown.paid_in !== null);
+  // Where a statement says that more came back than is on record, what is asked for is the payment.
+  const told = all.filter(
+    (one) => one.shown.paid_in !== null && (one.shown.received !== null || isSilent(one)),
+  );
   const direct = held.filter(({ p }) => p.row.commitmentId === null);
   const companies = held.filter(({ p }) => p.row.dealType !== FUND_COMMITMENT_DEAL_TYPE);
   const reporting = held.filter(({ p }) => coversDealType(p.row.dealType));
@@ -507,7 +563,7 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
   const judged: Record<BookNeed, { of: number; gaps: (Gap | null | undefined)[] }> = {
     value: { of: all.length, gaps: all.map((one) => valueGap(one, asOf)) },
     payments: { of: all.length, gaps: all.map(paymentsGap) },
-    received: { of: known.length, gaps: known.map(receivedGap) },
+    received: { of: told.length, gaps: told.map(receivedGap) },
     entry_date: { of: direct.length, gaps: direct.map((one) => entryDateGap(one.p, one.held)) },
     quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.quarter) },
     entry_quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.entry_quarter) },

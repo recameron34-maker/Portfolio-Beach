@@ -35,32 +35,30 @@ const HOLDINGS = [
 ];
 
 describe('a unit beside a name in a title', () => {
-  it('is applied, and is no part of the name', () => {
-    for (const title of [
-      'Trial Cedar Holdings, USD in thousands',
-      'Trial Cedar Holdings, amounts in USD thousands',
-      'Trial Cedar Holdings, in thousands of US dollars',
-      'Trial Cedar Holdings, quarterly financials, USD in thousands',
-      'Trial Cedar Holdings, unaudited, USD in thousands',
-      'Trial Cedar Holdings (unaudited, USD in thousands)',
-      'Trial Cedar Holdings - USD in thousands',
-      'Trial Cedar Holdings: USD in thousands',
-      'Quarterly financials: Trial Cedar Holdings: USD in thousands',
-      'Trial Cedar Holdings USD in thousands',
-      'Trial Cedar Holdings in $000s',
-      'Trial Cedar Holdings $000',
-      'Quarterly financials for Trial Cedar Holdings, $000',
-      'Company: Trial Cedar Holdings (USD in thousands)',
-      'Company: Trial Cedar Holdings, USD in thousands',
-      'Company | Trial Cedar Holdings ($000)',
-    ]) {
-      const reading = readSheets(sheet(title, ...QUARTERS));
-      expect(values(reading, 'company', 'revenueLtm', 'currency'), title).toEqual([
-        'Trial Cedar Holdings | 90000000.00 | USD',
-        'Trial Cedar Holdings | 91000000.00 | USD',
-      ]);
-      expect(sheetOf(reading).needs, title).toEqual([]);
-    }
+  it.each([
+    'Trial Cedar Holdings, USD in thousands',
+    'Trial Cedar Holdings, amounts in USD thousands',
+    'Trial Cedar Holdings, in thousands of US dollars',
+    'Trial Cedar Holdings, quarterly financials, USD in thousands',
+    'Trial Cedar Holdings, unaudited, USD in thousands',
+    'Trial Cedar Holdings (unaudited, USD in thousands)',
+    'Trial Cedar Holdings - USD in thousands',
+    'Trial Cedar Holdings: USD in thousands',
+    'Quarterly financials: Trial Cedar Holdings: USD in thousands',
+    'Trial Cedar Holdings USD in thousands',
+    'Trial Cedar Holdings in $000s',
+    'Trial Cedar Holdings $000',
+    'Quarterly financials for Trial Cedar Holdings, $000',
+    'Company: Trial Cedar Holdings (USD in thousands)',
+    'Company: Trial Cedar Holdings, USD in thousands',
+    'Company | Trial Cedar Holdings ($000)',
+  ])('is applied, and is no part of the name: %s', (title) => {
+    const reading = readSheets(sheet(title, ...QUARTERS));
+    expect(values(reading, 'company', 'revenueLtm', 'currency')).toEqual([
+      'Trial Cedar Holdings | 90000000.00 | USD',
+      'Trial Cedar Holdings | 91000000.00 | USD',
+    ]);
+    expect(sheetOf(reading).needs).toEqual([]);
   });
 
   it('is of a vehicle as well, with the day', () => {

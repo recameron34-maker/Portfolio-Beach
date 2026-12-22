@@ -20,6 +20,10 @@ const AFTER_COSTS = 'The paper gives it after fees and costs.';
 const FEES_IN_PARTS = 'The paper gives fees and expenses on lines of their own and no total.';
 const TWO_ACCOUNTS =
   'The statement lists 2 accounts, Sample Beach Co-Invest I, L.P. and Sample Beach Co-Invest II, L.P., and does not say which is ours.';
+const PLURAL =
+  'The title is the one of a whole vehicle\u2019s account, and nothing on the paper says which investor it is for.';
+const UNTITLED =
+  'No title says that this is the account of one investor, and the paper names none.';
 const WHOLE_ONLY =
   'The balances are those of the whole vehicle, and the paper gives neither our share nor our own account.';
 const NO_SUM = 'The lines between the two balances do not add up.';
@@ -1393,8 +1397,6 @@ describe('a statement that leaves something open', () => {
   });
 
   it('is not sure of an account titled in the plural that names no investor', async () => {
-    const PLURAL =
-      'The title is the one of a whole vehicle\u2019s account, and the paper names no investor.';
     const { names, figures, checks } = await told([
       slipOf(
         [
@@ -1454,6 +1456,29 @@ describe('a statement that leaves something open', () => {
       'net_gain_loss = 15000 USD, p1 "Net gain $15,000"',
       'ending_capital_balance = 1115000 USD, p1 "Ending balance $1,115,000"',
     ]);
+  });
+
+  it.each([
+    ['is one of a whole vehicle', 'Statement of Changes in Net Assets', PLURAL],
+    ['is one of all members', 'Statement of Changes in Members\u2019 Equity', PLURAL],
+    ['is not known', 'Condensed Interim Accounts', UNTITLED],
+  ])('is sure of no amount where the title %s and nobody is named', async (_how, title, why) => {
+    const { figures } = await told([
+      slipOf(
+        ['Example Growth Partners III, L.P.', title, 'For the quarter ended June 30, 2026'],
+        [
+          ['Total commitments', '$850,000,000'],
+          ['Balance, beginning of period', '$420,000,000'],
+          ['Contributions', '$15,000,000'],
+          ['Management fees', '($4,000,000)'],
+          ['Net income', '$12,000,000'],
+          ['Balance, end of period', '$443,000,000'],
+        ],
+      ),
+    ]);
+    const money = figures.filter((figure) => figure.includes(' USD,'));
+    expect(money.length).toBeGreaterThan(4);
+    for (const figure of money) expect(figure).toMatch(new RegExp(`^\\w+ \\?= .* ${why}$`));
   });
 
   it('does not take the whole vehicle for our own account', async () => {

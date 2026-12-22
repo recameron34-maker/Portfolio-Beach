@@ -2,9 +2,9 @@ import {
   D,
   decimalStringOf,
   isStatedTotal,
-  paymentsOnDate,
   statementInForce,
   summarizeFlows,
+  totalsHeldOn,
   unfunded,
   ZERO,
 } from '@pb/calc';
@@ -27,23 +27,25 @@ const read = (amount: string | null): string | null =>
 /**
  * Where a stated total is not what the payments on record add up to by its date, and why: the
  * record holds it on a later day, with a payment it counted ahead; it goes beyond it; the fees on
- * record make up for it; or some of it is not on record.
+ * record make up for it; or some of it is not on record. The other total has no part in it.
  */
 function apartFrom(
   figure: ApartFromStated['figure'],
+  asOf: string,
   stated: Decimal | null,
-  { now, held, fees }: { now: Decimal; held: Decimal; fees: Decimal },
+  { now, heldOn, fees }: { now: Decimal; heldOn: string | null; fees: Decimal },
 ): ApartFromStated[] {
   if (stated === null || isStatedTotal(stated, now)) return [];
   const withFees = now.plus(fees);
-  const onRecord = !held.eq(now)
-    ? 'later'
-    : now.gt(stated)
-      ? 'more'
-      : withFees.gt(stated) || isStatedTotal(stated, withFees)
-        ? 'as_fees'
-        : 'less';
-  return [{ figure, by: decimalStringOf(stated.minus(now).abs()), onRecord }];
+  const onRecord =
+    heldOn !== null && heldOn > asOf
+      ? 'later'
+      : now.gt(stated)
+        ? 'more'
+        : withFees.gt(stated) || isStatedTotal(stated, withFees)
+          ? 'as_fees'
+          : 'less';
+  return [{ figure, by: decimalStringOf(stated.minus(now).abs()), onRecord, heldOn }];
 }
 
 /**
@@ -60,7 +62,7 @@ export function besideStatements(
   commitment: string | null,
   asOf: string,
 ): StatementBeside[] {
-  const flows = typedFlows(position.flows);
+  const flows = typedFlows(position.flows).filter((f) => f.date <= asOf);
   const upTo = (day: string): FlowSummary => summarizeFlows(flows.filter((f) => f.date <= day));
   return (
     position.statements
@@ -71,9 +73,9 @@ export function besideStatements(
         const isActive = position.exitDate === null || position.exitDate > said.asOf;
         const ours = positionMetrics({ ...position, isActive }, said.asOf);
         const paidIn = statementInForce([said], said.asOf)?.paidIn ?? null;
-        const { heldOn } = paymentsOnDate({ flows, statements: [said], asOf });
+        const received = said.distributions === null ? null : D(said.distributions);
+        const heldOn = totalsHeldOn({ ...said, paidIn }, flows);
         const now = upTo(said.asOf);
-        const held = heldOn === null ? now : upTo(heldOn);
         const known = ours.payments === 'dated' && ours.invested !== null;
         // Where some payments are missing, a sum of none of them is not a zero.
         const onRecord = (sum: Decimal): string | null =>
@@ -105,16 +107,15 @@ export function besideStatements(
             irrFlag: ours.irrFlag,
           },
           payments: ours.payments,
-          heldOn,
           apart: [
-            ...apartFrom('paid_in', paidIn, {
+            ...apartFrom('paid_in', said.asOf, paidIn, {
               now: now.contributions,
-              held: held.contributions,
+              heldOn: heldOn.paidIn,
               fees: now.feesAndExpenses,
             }),
-            ...apartFrom('received', said.distributions === null ? null : D(said.distributions), {
+            ...apartFrom('received', said.asOf, received, {
               now: now.distributions,
-              held: held.distributions,
+              heldOn: heldOn.received,
               fees: ZERO,
             }),
           ],

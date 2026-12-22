@@ -632,6 +632,9 @@ interface Over {
 }
 type IsOver = (block: Block, column: Place) => boolean;
 
+/** "Beginning" and "Ending": the day of one balance. */
+const isMoment = ({ when }: Heading): boolean => when === 'opening' || when === 'closing';
+
 /** The block that speaks for each column. */
 function layOn(
   blocks: readonly Block[],
@@ -647,11 +650,15 @@ function layOn(
   if ((OWN_COLUMN.has(kind) && !shared) || over.every((block) => block !== null)) return over;
   // A heading higher up that stands over others of its kind is a title of theirs, not one more,
   // and what is said in a field's name ("Contributions to date") or under it is said of that field.
+  // So is "Beginning" over "Capital": what moved between two balances is of neither day.
   const rows = blocks.filter(
     (block) =>
       block.heading.name === null &&
       !blocks.some((other) => other.top > block.bottom && overlap(other, block) > 0) &&
-      !fields.some((field) => field.bottom < block.top && overlap(field, block) > 0),
+      !fields.some(
+        (field) =>
+          (field.bottom < block.top || isMoment(block.heading)) && overlap(field, block) > 0,
+      ),
   );
   // "For the quarter ended June 30, 2026" across the page gives the time of every column.
   const [title] = rows;

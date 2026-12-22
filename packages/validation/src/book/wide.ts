@@ -281,6 +281,7 @@ class Wide {
     const day = bookField(kind, DAY_OF[kind] ?? '');
 
     const uses = new Map<number, ColumnUse>();
+    const said = new Map<string, BookFinding>();
     for (const use of base.columns)
       if (
         use.column.heading.period === null &&
@@ -289,6 +290,7 @@ class Wide {
         uses.set(use.column.index, use);
     for (const period of days) {
       const found = period === latest ? base : on(period, kind);
+      for (const note of found.notes ?? []) said.set(note.message, note);
       for (const use of found.columns) {
         if (uses.has(use.column.index) || once.some(({ index }) => index === use.column.index))
           continue;
@@ -323,7 +325,11 @@ class Wide {
         ...(from?.loose === true && named !== null ? [...figures] : []),
       ],
       dated: null,
-      notes: [this.sayByDate(named, from), ...given.flatMap((use) => sayLatest(use, latest))],
+      notes: [
+        this.sayByDate(named, from),
+        ...said.values(),
+        ...given.flatMap((use) => sayLatest(use, latest)),
+      ],
       asked,
     };
   }

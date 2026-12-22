@@ -1,6 +1,11 @@
 import { and, asc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import type { CapitalNoticeRow, NoticePayment } from '@pb/contracts';
+import type {
+  CapitalNoticeDetail,
+  CapitalNoticePage,
+  CapitalNoticeRow,
+  NoticePayment,
+} from '@pb/contracts';
 import { schema, SYSTEM_USER_ID } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
@@ -8,6 +13,7 @@ import {
   capitalNoticeMachine,
   maySettle,
   movesAfter,
+  otherAmountsFor,
   paymentOf,
   paymentsFor,
 } from '@pb/workflows';
@@ -171,29 +177,42 @@ function shown(payment: Payment, flows: readonly PaymentFlow[]): NoticePayment {
 const waits = ({ state, settledAmount }: CapitalNoticeRow): boolean =>
   maySettle(state) && settledAmount === null;
 
-/** The payments on record a person may say this notice was paid by, the nearest first. */
+/** What is on record beside a notice that is not settled: what may have paid it, and what falls short. */
 export async function paymentsOnRecord(
   tx: Tx,
   rule: SettlementRule,
   of: CapitalNoticeRow,
-): Promise<NoticePayment[]> {
-  if (!waits(of)) return [];
+): Promise<Pick<CapitalNoticeDetail, 'payments' | 'otherAmounts'>> {
+  if (!waits(of)) return { payments: [], otherAmounts: [] };
   const place = placeOf(of);
   const here = (await looseAt(tx, [place])).get(place) ?? [];
-  return paymentsFor(of, here, rule).map((payment) => shown(payment, here));
+  return {
+    payments: paymentsFor(of, here, rule).map((payment) => ({
+      ...shown(payment, here),
+      cameBackOn: payment.cameBackOn,
+    })),
+    otherAmounts: otherAmountsFor(of, here, rule).map((other) => ({
+      ...shown(other, here),
+      difference: other.difference,
+    })),
+  };
 }
 
-/** Those of these notices whose page offers such a payment, by their ids. */
-export async function noticesToConfirm(
+/** The same of many notices, by their ids: those whose page offers a payment, and those of the rest with another amount. */
+export async function noticesWithPayments(
   tx: Tx,
   rule: SettlementRule,
   rows: readonly CapitalNoticeRow[],
-): Promise<string[]> {
+): Promise<Pick<CapitalNoticePage, 'toConfirm' | 'otherAmounts'>> {
   const waiting = new Map(rows.filter(waits).map((of) => [of.id, of]));
   const flows = await looseAt(tx, [...new Set([...waiting.values()].map(placeOf))]);
-  return [...waiting.values()]
-    .filter((of) => paymentsFor(of, flows.get(placeOf(of)) ?? [], rule).length > 0)
-    .map(({ id }) => id);
+  const [toConfirm, otherAmounts]: [string[], string[]] = [[], []];
+  for (const of of waiting.values()) {
+    const here = flows.get(placeOf(of)) ?? [];
+    if (paymentsFor(of, here, rule).length > 0) toConfirm.push(of.id);
+    else if (otherAmountsFor(of, here, rule).length > 0) otherAmounts.push(of.id);
+  }
+  return { toConfirm, otherAmounts };
 }
 
 /**
@@ -256,7 +275,7 @@ export async function unlinkPayments(
     .select({ noticeId: flow.sourceNoticeId, one: { id, date, flowType, amount, currency } })
     .from(flow)
     .where(theirs)
-    .orderBy(asc(flow.flowDate), asc(flow.id));
+    .orderBy(asc(flow.flowDate), asc(flow.flowType), asc(flow.id));
   for (const { noticeId, one } of rows) if (noticeId !== null) out.get(noticeId)?.push(one);
   await tx.update(flow).set({ sourceNoticeId: null }).where(theirs);
   return out;

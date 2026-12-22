@@ -1,0 +1,11 @@
+# The later waves: how to work
+
+Read `common.md`, `wave2.md` and `wave3.md` in this folder first; everything in them holds. What is added:
+
+- **The study.** `docs/handoff/plan-86/gaps.md` compared this portal with what comparable software offers. Your brief names the rows that are yours: "data 65" is `maps[0].rows[65]`, "work 60" is `maps[1].rows[60]`, "missed 4" is `checked.missed[4]` (counted from 0). Read them in full (feature, gap, approach, evidence, needs). They were written before the portal could load files: much that they call missing exists now. Check what is there first (`docs/11`, decision 0041, the code), build only what is not, and never a second way of doing what exists (CLAUDE.md rule 7).
+- **No model reads or writes anything here.** Rules, labels and words only. What would need a model, a paid feed or a company login is left out, and the page does not promise it.
+- **The front office design.** `git show pb/79-front-office-spec:docs/handoff/spec-front-office.md` and decision 0040 beside it were written and reviewed for contacts, coverage, seats, annual meetings, comments on tasks, reminders, background checks, the answer library and relationship scores. Where your brief names one of its decisions (`0040 D21`), build that design with its words and rules, renumber its migration to yours, and say in decision 0041 what differs in the private portal.
+- **In the private portal the whole book opens in each member's browser.** Never store there what a member should not see: no findings of a background check, no tax number, no bank account, no password.
+- **Every new kind of record** goes the way `wave3.md` describes: registry, forms, sheet of the entry workbook, plan, write, records, audit words. A sheet the team does not have yet is new at the end of the workbook, after the ones that are there, and the guide says what it is for. The workbook that was sent keeps reading exactly as before.
+- **Your decision text** goes into decision 0041 under the D number of your brief, with what was set aside and why; the rows of `docs/11` that your work changes are corrected.
+- **What a page says when there is nothing yet** is part of the work: one sentence saying what will stand there and the one action that starts it.

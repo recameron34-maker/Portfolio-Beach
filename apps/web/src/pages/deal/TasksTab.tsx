@@ -187,7 +187,7 @@ export function TasksTab(): ReactNode {
       valuations: valuations.data?.items ?? [],
       suggestions: suggestions.data?.items ?? [],
       notices: notices.data?.items ?? [],
-      toConfirm: notices.data?.toConfirm ?? [],
+      payments: notices.data ?? { toConfirm: [], otherAmounts: [] },
       requests: requests.data?.items ?? [],
       opportunityId,
       diligenceTasks: opportunity.data?.diligenceTasks ?? [],

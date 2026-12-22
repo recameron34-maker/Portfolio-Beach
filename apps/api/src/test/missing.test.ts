@@ -445,7 +445,7 @@ describe('a book with one position of each gap', () => {
       },
     });
     expect(itemOf(data, 'payments', 'Trial Dune Logistics')).toMatchObject({
-      why: 'What was paid in is known as a total only, from the schedule of Mar 31, 2025.',
+      why: 'What was paid in and what was received are known as totals only, from the schedule of Mar 31, 2025.',
       holdsBack: ['irr'],
     });
     // The first of them would say when it was bought, which nobody has said either.
@@ -732,7 +732,7 @@ describe('the book on an earlier day', () => {
     });
     // What a later schedule says was paid in was not on record then.
     expect(itemOf(data, 'payments', 'Trial Dune Logistics').why).toBe(
-      'The statement of Mar 31, 2025 says that more was paid in than is on record.',
+      'The statement of Mar 31, 2025 says that more was paid in and received than is on record.',
     );
     expect((await missing(undefined, '2022-01-31')).lines).toEqual([]);
   });

@@ -77,9 +77,9 @@ describe('a notice settled by a payment on record (docs/18 section 3)', () => {
       settledAmount: '2500.00',
       payments: [],
       ticket: { state: 'Withdrawn' },
-      notes: [
-        'Wire instructions changed on Jun 30, 2025; release is held until Jul 30, 2025 (SEC-12.3).',
-      ],
+      // The hold on its fund's instructions stands, and nothing of this notice is left to release.
+      wireChangeHold: { until: '2025-07-30' },
+      notes: [],
     });
     expect(settled.cashFlows).toEqual([
       {

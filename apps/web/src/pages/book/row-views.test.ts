@@ -108,7 +108,14 @@ describe('the ways to look at rows', () => {
       expect(EFFECT_VIEWS.filter((view) => view.of({ ...warned(5, SAME), effect }))).toHaveLength(
         1,
       );
-    for (const status of ['new', 'validated', 'flagged', 'rejected', 'promoted'] as const)
+    for (const status of [
+      'new',
+      'validated',
+      'flagged',
+      'approved',
+      'rejected',
+      'promoted',
+    ] as const)
       for (const effect of ['new', 'changed', 'unchanged', 'problem'] as const)
         expect(
           STANDING_VIEWS.filter((view) => view.of({ ...warned(5, SAME), effect, status })),

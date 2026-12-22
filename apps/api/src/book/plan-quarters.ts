@@ -172,6 +172,7 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
     const twin = plan.twinOf(row, `quarter|${position.id}|${date}`);
     if (twin !== null) keptAsOne(row, twin, 'quarter');
     const moves = movesEntry(row, existing);
+    if (moves && atEntry) startsLate(row, position, date);
     if (moves && approved !== null) {
       const [before, after] = atEntry ? [null, 'true'] : ['true', null];
       differ(AT_ENTRY, { position, before, after });
@@ -283,6 +284,22 @@ function movesEntry(row: DraftRow, existing: QuarterOnRecord | null): boolean {
       AT_ENTRY,
     );
   return false;
+}
+
+/**
+ * An investment is measured from the quarter it was made in, or from the last figures known before
+ * that. From a later one, what the company did until then would be in no growth since entry.
+ */
+function startsLate(row: DraftRow, position: Position, date: string): void {
+  const made = statedBeginning(position);
+  if (made === null || date <= containingQuarterEnd(made)) return;
+  finding(
+    row,
+    'warning',
+    'entry_is_late',
+    `${fmtDate(date)} is after the quarter in which this investment was made, on ${fmtDate(made)}. Growth since entry would leave out what came before. Check the two dates.`,
+    'periodEnd',
+  );
 }
 
 /** Whether figures only stand where the record has none. */

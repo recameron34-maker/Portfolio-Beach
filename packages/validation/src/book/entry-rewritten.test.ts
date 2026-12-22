@@ -144,4 +144,19 @@ describe('a line under the headings that says how to fill them in', () => {
     expect(skippedLines(sheet)).toContain('3: It says how to fill in the columns.');
     expect(saidLines(sheet)).toEqual([]);
   });
+
+  it.each(['Optional', 'Required', 'Text'])('is no client in a list of names alone: %s', (line) => {
+    const names = ['Example Pension Plan', 'Example Insurance Company'];
+    const rows = [[line], ...names.map((name) => [name])];
+    const over = 'One row for each client. Records start in row 3.';
+    const clients = { name: 'Clients', over, headings: ['Client'], rows };
+    const reading = readSheets([...SENT_EXPLAINS, sentGrid(clients)]);
+    expect(reading.rows.map(({ row, values }) => [row, values.client])).toEqual([
+      [4, names[0]],
+      [5, names[1]],
+    ]);
+    expect(skippedLines(sheetOf(reading, 'Clients'))).toContain(
+      '3: It says how to fill in the columns.',
+    );
+  });
 });

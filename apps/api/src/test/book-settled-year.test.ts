@@ -274,7 +274,7 @@ describe('a year of three vehicles, in every order of its five files', () => {
   });
 
   it('and the lists hold the short one of each order alone', async () => {
-    const { attention, toConfirm } = capitalNoticePage.parse(
+    const { attention, toConfirm, otherAmounts } = capitalNoticePage.parse(
       await read('/capital-notices?limit=200'),
     );
     expect(attention).toHaveLength(120);
@@ -282,6 +282,8 @@ describe('a year of three vehicles, in every order of its five files', () => {
       new Set(['2024-09-16,400000.00,']),
     );
     expect(toConfirm).toEqual([]);
+    // Each says that a payment of another amount is on record, which it is: 25 short.
+    expect(new Set(otherAmounts)).toEqual(new Set(attention.map(({ id }) => id)));
   });
 
   it('and none of the files has anything new to say', async () => {

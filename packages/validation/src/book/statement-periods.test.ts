@@ -418,6 +418,38 @@ describe('a statement with a label and one amount on each row', () => {
     });
   });
 
+  it('can have the names of the funds between the time over the amounts and the first line', () => {
+    const lines = (fund: string): string[] => [
+      fund,
+      'Contributions | 1000000',
+      'Distributions | 200000',
+      'Ending balance | 10000000',
+    ];
+    const over = (time: string, ...funds: string[]): BookFileReading =>
+      read('Statements as of September 30, 2026', ` | ${time}`, ...funds.flatMap(lines));
+    const IV = 'Example Growth Partners IV, L.P.';
+    const inPeriod = {
+      contributionsInPeriod: '1000000.00',
+      distributionsInPeriod: '200000.00',
+      value: '10000000.00',
+    };
+    const toDate = { paidIn: '1000000.00', distributions: '200000.00', value: '10000000.00' };
+    for (const [time, given] of [
+      ['Quarter to date', inPeriod],
+      ['Since inception', toDate],
+    ] as const) {
+      const [one, two] = [over(time, FUND), over(time, FUND, IV)];
+      expect(one.rows.map(({ values }) => values)).toEqual([
+        expect.objectContaining({ ...given, fund: FUND, asOf: '2026-09-30' }),
+      ]);
+      expect(two.rows.map(({ values }) => values)).toEqual([
+        expect.objectContaining({ ...given, fund: FUND, asOf: '2026-09-30' }),
+        expect.objectContaining({ ...given, fund: IV, asOf: '2026-09-30' }),
+      ]);
+      expect(sheetOf(two).columns[1]?.heading).toBe(time);
+    }
+  });
+
   it('is read for a company as well', () => {
     const reading = read(
       'Trial Cedar Holdings',

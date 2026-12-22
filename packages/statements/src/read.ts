@@ -2,7 +2,6 @@ import { D } from '@pb/calc';
 import { readAccount } from './account.js';
 import { doubted, mayBeInFull } from './answers.js';
 import { bankLines } from './bank.js';
-import { BALANCE_KEYS } from './balances.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Assumed, Fact } from './facts.js';
@@ -16,7 +15,7 @@ import { namesOf } from './names.js';
 import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
-import { NOT_STATED, gap } from './reading.js';
+import { gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed } from './say.js';
@@ -96,13 +95,10 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   const sheet = sheets[kind];
   const bank = bankLines(sheet().lines);
   const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
+  const ofAll = OF_ALL.test(title?.text ?? '');
   const draft = draftFor(kind, sheets, names);
-  if (
-    kind === 'capital_account' &&
-    names.investor.why === NOT_STATED &&
-    OF_ALL.test(title?.text ?? '')
-  )
-    doubt(draft, BALANCE_KEYS, NOBODY_NAMED);
+  if (kind === 'capital_account' && !names.investor.sure && (ofAll || title === null))
+    doubt(draft, amountsIn(draft), ofAll ? OF_ALL_PARTNERS : UNTITLED);
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
   const { currency, notes } = currencyOf(draft, sheet().facts);
@@ -126,8 +122,12 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
 const OF_ALL =
   /\b(?:partners|members|shareholders|investors)['\u2019] (?:capital|equity)\b|\bnet assets\b/i;
-const NOBODY_NAMED =
-  'The title is the one of a whole vehicle\u2019s account, and the paper names no investor.';
+const OF_ALL_PARTNERS =
+  'The title is the one of a whole vehicle\u2019s account, and nothing on the paper says which investor it is for.';
+const UNTITLED =
+  'No title says that this is the account of one investor, and the paper names none.';
+const amountsIn = ({ figures }: Draft): string[] =>
+  Object.entries(figures).flatMap(([key, { amount }]) => (amount === null ? [] : [key]));
 
 const NOTHING_TO_READ =
   'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.';

@@ -1973,15 +1973,15 @@ p:last-child {
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
 }
+/* The result takes the focus where the command took its own button with it: it stops below the top
+   bar, and not under it. */
+.pb-action-status {
+  scroll-margin-top: calc(var(--pb-header-h) + var(--pb-space-3));
+}
 /* The result of the reader's own command, beside the controls: a sentence on the neutral band
    behind a neutral dot; a refusal keeps its own band and dot. The words say how it went: a
    command that ran may leave the record at "QA failed", and a green dot before those words would
    say the opposite. */
-/* Where the command took its own button with it, the result has the focus: below the top bar, and
-   not under it. */
-.pb-action-status {
-  scroll-margin-top: calc(var(--pb-header-h) + var(--pb-space-3));
-}
 .pb-action-status > .pb-notice {
   margin: 0 0 var(--pb-space-3);
 }

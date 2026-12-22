@@ -1,12 +1,11 @@
 import { D } from '@pb/calc';
-import { isMoney } from './columns.js';
+import { givenAlready, isMoney } from './columns.js';
 import { contentsOf, isVehicleLike } from './contents.js';
 import { knownHeading, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
-import { givenAlready } from './recognize.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { listed, say } from './say.js';
 import { rowAt } from './table.js';
@@ -86,13 +85,21 @@ function areAlike(one: ColumnUse, two: ColumnUse): boolean {
   );
 }
 
-/** The first row on which a column has an amount that another does not have; null when there is none. */
+/**
+ * The first row on which a column has an amount that another does not have; null when there is
+ * none. What is taken off elsewhere is the same with a minus: "(Less contributions)".
+ */
 function firstApart(table: GridTable, read: TableColumn, other: TableColumn): number | null {
+  let first: number | null = null;
+  let isTurned = true;
   for (let row = table.header + 1; row < table.end; row += 1) {
     if (table.repeats.has(row)) continue;
     const [taken, left] = [read, other].map(({ index }) => amountIn(table.grid.rows[row]?.[index]));
     if (typeof left !== 'string') continue;
-    if (typeof taken === 'string' ? !D(left).eq(D(taken)) : !D(left).isZero()) return row;
+    const [one, two] = [D(typeof taken === 'string' ? taken : '0'), D(left)];
+    if (!one.eq(two)) first ??= row;
+    isTurned &&= one.eq(two.negated());
+    if (first !== null && !isTurned) return first;
   }
   return null;
 }

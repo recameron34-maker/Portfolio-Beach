@@ -91,19 +91,29 @@ describe('the steps of a notice', () => {
 });
 
 describe('what is known of the payment of an open notice', () => {
+  const none = { toConfirm: [], otherAmounts: [] };
+  const soon = { ...reviewed, daysToDue: 9 };
+
   it('says beside an overdue notice that no payment is on record', () => {
-    expect(paymentNote(reviewed, [])).toBe('No payment on record');
-    expect(paymentNote({ ...reviewed, daysToDue: 0 }, [])).toBeNull();
+    expect(paymentNote(reviewed, none)).toBe('No payment on record');
+    expect(paymentNote({ ...reviewed, daysToDue: 0 }, none)).toBeNull();
   });
 
   it('says that one waits for a person to confirm it, due or not', () => {
-    expect(paymentNote(reviewed, [reviewed.id])).toBe('Payment to confirm');
-    expect(paymentNote({ ...reviewed, daysToDue: 9 }, [reviewed.id])).toBe('Payment to confirm');
+    const page = { ...none, toConfirm: [reviewed.id] };
+    expect(paymentNote(reviewed, page)).toBe('Payment to confirm');
+    expect(paymentNote(soon, page)).toBe('Payment to confirm');
+  });
+
+  it('says that something is on record in another amount, and never that nothing is', () => {
+    const page = { ...none, otherAmounts: [reviewed.id] };
+    expect(paymentNote(reviewed, page)).toBe('Another amount on record');
+    expect(paymentNote(soon, page)).toBe('Another amount on record');
   });
 
   it('says nothing of a notice that is settled, or that something was paid on', () => {
     for (const state of ['Funded', 'Reconciled'] as const)
-      expect(paymentNote({ ...reviewed, state }, [])).toBeNull();
-    expect(paymentNote({ ...reviewed, settledAmount: '100.00' }, [])).toBeNull();
+      expect(paymentNote({ ...reviewed, state }, none)).toBeNull();
+    expect(paymentNote({ ...reviewed, settledAmount: '100.00' }, none)).toBeNull();
   });
 });

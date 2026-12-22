@@ -211,6 +211,7 @@ describe('capital notice detail (preview)', () => {
             date: '2025-06-26',
             daysFromDue: -1,
             cashFlows: [{ id, flowType: 'flow_type.distribution', amount: '3776500.00' }],
+            cameBackOn: null,
           },
         ],
       }),

@@ -224,6 +224,10 @@ describe('a reconcile run', () => {
     expect(within(rowAt(2)).getByText('Cost and NAV not compared: not on record')).toHaveClass(
       'pb-cell-sub',
     );
+    // The count of differences says how many figures it could not look at.
+    expect(screen.getByRole('group', { name: 'Differences' })).toHaveTextContent(
+      'Codes or exposures that disagree with the record; 3 figures not compared: not on record',
+    );
   });
 
   it('counts the rows behind a wall and notes a duplicate reconcile', async () => {

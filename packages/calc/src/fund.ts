@@ -252,11 +252,11 @@ function openOn(
   record: PaymentRecord,
   held: PositionOnDate,
 ): Decimal | null {
-  const { paidIn, recallable, statement, heldOn, addedAfter } = paymentsOnDate(record);
+  const { paidIn, recallable, statement, heldUpTo, addedAfter } = paymentsOnDate(record);
   const isWhole = addedAfter === null && held.totals.distributions !== null;
   // A payment it counted ahead is in what it says may still be called, as in its totals.
   if (!isWhole && statement !== null && statement.unfunded !== null)
-    return openSince(statement.unfunded, record, addedAfter ?? heldOn ?? statement.asOf);
+    return openSince(statement.unfunded, record, heldUpTo ?? statement.asOf);
   const since = addedAfter === null ? null : onRecordAfter(record, addedAfter).recallable;
   return unfunded(commitment, paidIn, recallable ?? since ?? ZERO);
 }

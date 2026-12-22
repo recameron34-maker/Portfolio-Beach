@@ -123,7 +123,8 @@ describe('what the book holds', () => {
   it('says so in one sentence when nothing is missing', async () => {
     await show(missingFixture([]));
     expect(screen.getByTestId('nothing-missing')).toHaveTextContent(
-      'Nothing is missing. All of the above is on record for each position, commitment and client share that needs it, as of Sep 30, 2026.',
+      // What somebody behind a wall has is in no count, so this is never said of the whole book.
+      'Nothing is missing. Every position, commitment and client share you can see has all it needs of the above, as of Sep 30, 2026.',
     );
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('group')).toBeNull();

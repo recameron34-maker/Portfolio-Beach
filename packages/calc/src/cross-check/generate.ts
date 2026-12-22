@@ -2239,31 +2239,46 @@ function run(seed: number, perKind: number): Case[] {
       });
     /**
      * What one source states quarter after quarter, beside a record that holds some of it. Chance
-     * alone hardly ever makes a statement that counted a payment of the weeks after it, one that
-     * counts fees as paid in, two of them around a mark, one that is silent on what was paid in and
-     * gives what is left at cost of it, or a next one, of either source, that comes before the next
-     * value and may know of more received.
+     * alone hardly ever makes a statement that counted a payment of the weeks after it, or two of
+     * them, or the first ones of all, or one too small for the record to be short without it; one
+     * that counts fees as paid in; two of them around a mark; one that is silent on what was paid in
+     * and gives what is left at cost of it; or a next one, of either source, that comes before the
+     * next value and may know of more received, or of less.
      */
     const statedEachQuarter = (): Omit<PositionOnDateInput, 'asOf'> => {
       // Now and then every payment is on record, the one counted ahead from its own day on.
       const whole = rnd() < 0.4;
       // A schedule of holdings may never say what was paid in, only what is left of it at cost.
       const onlyAtCost = rnd() < 0.3;
-      const side = (kind: 'contribution' | 'distribution') => {
-        const [before, after] = [amount(5_000_000, 20_000_000), amount(1_000_000, 4_000_000)];
+      const isNew = rnd() < 0.2;
+      const isLarge = rnd() < 0.4;
+      const side = (kind: 'contribution' | 'distribution' | 'interest') => {
+        const held = isLarge ? amount(50_000_000, 90_000_000) : amount(5_000_000, 20_000_000);
+        const before = isNew ? '0' : held;
+        const parts = isNew ? 2 : pick([1, 1, 2]);
+        const after = Array.from({ length: parts }, () =>
+          isLarge ? amount(100_000, 2_500_000) : amount(1_000_000, 4_000_000),
+        );
         const on = (share: number, days: number, size: string): TypedCashFlow[] =>
           rnd() < share ? [flowOf(addDays(quarterEnd, days), kind, size)] : [];
         const flows = [
-          ...on(whole ? 1 : onlyAtCost ? 0.5 : 0.9, -int(95, 900), before),
-          ...on(whole ? 1 : 0.8, int(1, 32), after),
+          ...on(isNew ? 0 : whole ? 1 : onlyAtCost ? 0.5 : 0.9, -int(95, 900), before),
+          ...after.flatMap((size) => on(whole ? 1 : 0.8, int(1, 32), size)),
           ...on(whole ? 0 : 0.3, int(1, 80), amount(1_000, 900_000)),
         ];
-        const total = D(before)
-          .plus(whole || rnd() < 0.7 ? after : '0')
+        // Money that comes back from a new position is hardly ever counted ahead, and a large one
+        // often counts what goes in ahead and not what comes back, or the other way round.
+        const counted = isNew && kind !== 'contribution' ? 0.2 : isLarge ? 0.5 : 0.8;
+        const total = (rnd() < counted ? after : [])
+          .reduce((sum, size) => sum.plus(size), D(before))
           .plus(!whole && rnd() < 0.3 ? amount(1_000_000, 9_000_000) : '0');
         return { flows, before: D(before), total };
       };
-      const [calls, receipts] = [side('contribution'), side('distribution')];
+      // What a loan that has paid interest has at cost is not set against what was paid in.
+      const [calls, receipts] = [
+        side('contribution'),
+        side(rnd() < 0.3 ? 'interest' : 'distribution'),
+      ];
       const fee = rnd() < 0.3 ? amount(200_000, 900_000) : null;
       const own = pick(STATEMENT_SOURCES);
       const said = (asOf: string, paid: Decimal, back: Decimal, source = own): StatedTotals => {
@@ -2282,8 +2297,9 @@ function run(seed: number, perKind: number): Case[] {
         };
       };
       const [earlier, first] = [addDays(quarterEnd, -92), addDays(quarterEnd, -183)];
-      const next = addDays(quarterEnd, int(5, 60));
-      const backByThen = receipts.total.times(pick(['1', '1', '1.5']));
+      const next = addDays(quarterEnd, pick([int(1, 9), int(5, 60)]));
+      const { total, before } = receipts;
+      const backByThen = pick([total, total, total.times('1.5'), before]);
       return {
         isActive: rnd() < 0.9,
         flows: shuffled([
@@ -2380,7 +2396,11 @@ function run(seed: number, perKind: number): Case[] {
       if (position === undefined) throw new Error('unreachable: every name has its position');
       return positionOnDate({ ...position, asOf });
     };
-    const dates = [quarterEnd, addDays(quarterEnd, int(1, 90)), addDays(quarterEnd, -int(1, 100))];
+    const dates = [
+      quarterEnd,
+      addDays(quarterEnd, pick([int(1, 30), int(1, 90)])),
+      addDays(quarterEnd, -int(1, 100)),
+    ];
     const asked = names.flatMap((position) => dates.map((asOf) => ({ position, asOf })));
     const pools = dates.map((asOf) => ({ positions: names, asOf }));
     const accounts = names.map((name) => {
@@ -2410,6 +2430,7 @@ function run(seed: number, perKind: number): Case[] {
             ...pooledFigures(pooledOnDate([held])),
             payments: held.payments,
             missing: held.missing,
+            shortOf: held.shortOf,
             firstContributionDate: held.totals.firstContributionDate,
             stated: statedAsItTravels(held.stated),
             reported: reportedAsItTravels(held.reported),

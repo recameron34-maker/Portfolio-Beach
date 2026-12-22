@@ -190,9 +190,9 @@ export type CompanyHq = z.infer<typeof companyHq>;
 
 /**
  * What a value of ours rests on (docs/08 section 2, "Value on a date"): the latest Locked mark on
- * or before the as-of date, and the cash that moved after the date it is counted from. The value
- * is the mark plus what was paid in less what was received since, and an IRR ends in the mark on
- * `countedFrom`: the mark's own date, or that of the first payment it was given for.
+ * or before the as-of date, and the cash since that the mark does not hold. The value is the mark
+ * plus what was paid in less what was received since, and an IRR ends in the mark on
+ * `countedFrom`: the mark's own date, or that of a payment after it which it holds (rule 18.5).
  */
 export const reportedValue = z
   .object({
@@ -338,14 +338,16 @@ export const operatingPeriod = z.object({
 /**
  * Where a stated total of a position's payments is not what is on record by its date, within the
  * 2% of docs/08 rule 18.2, and by how much. `less` and `more`: so much of it is not on record, or
- * is on record beyond it; `later`: it counts a payment made after its date (`heldOn`); `as_fees`:
- * it counts as paid in what is on record as a fee or an expense.
+ * is on record beyond it; `later`: it counts a payment made after its date; `as_fees`: it counts as
+ * paid in what is on record as a fee or an expense.
  */
 export const apartFromStated = z
   .object({
     figure: z.enum(['paid_in', 'received']),
     by: decimalString,
     onRecord: z.enum(['less', 'more', 'later', 'as_fees']),
+    /** The day from which the payments on record hold this total; null while some are missing. */
+    heldOn: isoDate.nullable(),
   })
   .strict();
 export type ApartFromStated = z.infer<typeof apartFromStated>;
@@ -392,8 +394,6 @@ export const statementBeside = z
       .strict(),
     /** How the payments behind our multiple and IRR are known on that date. */
     payments: paymentsBasis,
-    /** The day from which the payments on record hold its totals; null while some are missing. */
-    heldOn: isoDate.nullable(),
     apart: z.array(apartFromStated),
     note: z.string().nullable(),
   })
@@ -1066,6 +1066,8 @@ export const capitalNoticePage = z.object({
    * the rule did not (docs/18 section 3). Their own pages offer it.
    */
   toConfirm: z.array(uuid),
+  /** Those of the rest with cash flows on record in their time that are not their whole amount. */
+  otherAmounts: z.array(uuid),
   alertDaysBeforeDue: z.number().int(),
 });
 export type CapitalNoticePage = z.infer<typeof capitalNoticePage>;
@@ -1195,6 +1197,23 @@ export const noticePayment = z.object({
 });
 export type NoticePayment = z.infer<typeof noticePayment>;
 
+/** One a person may choose, with what they should know of it. */
+export const offeredPayment = noticePayment.extend({
+  /** The first day the same amount went back the other way, soon after it; null when none did. */
+  cameBackOn: isoDate.nullable(),
+});
+export type OfferedPayment = z.infer<typeof offeredPayment>;
+
+/**
+ * Cash flows on record that went the way of a notice in its time, of one day, and are not its whole
+ * amount: a payment short by the bank's fee, or a part of it. They settle nothing as they stand.
+ */
+export const otherAmount = noticePayment.extend({
+  /** What they come to less the amount of the notice, both without a sign: below zero when short. */
+  difference: decimalString,
+});
+export type OtherAmount = z.infer<typeof otherAmount>;
+
 /**
  * One notice with its cash flows, the hold, plain notes, its trade ticket, the counterparty's
  * active instruction (masked) and the SEC-12.4 alerts. Never carries bank details in clear.
@@ -1212,9 +1231,12 @@ export const capitalNoticeDetail = capitalNoticeRow.extend({
   /**
    * The payments on record a person may say this one was, the nearest to its due date first; empty
    * once the notice is paid or its ticket is approved. Nothing here has settled it: two of them are
-   * as near as each other, one is dated out of time, or a person opened the notice again.
+   * as near as each other, one is dated out of time or came back, or a person opened the notice
+   * again.
    */
-  payments: z.array(noticePayment),
+  payments: z.array(offeredPayment),
+  /** What is on record beside them in another amount, the nearest to its own first; empty as they are. */
+  otherAmounts: z.array(otherAmount),
   /** Set when the sponsor's wire instructions changed inside the hold window (SEC-12.3). */
   wireChangeHold: z.object({ until: isoDate, holdDays: z.number().int() }).nullable(),
   notes: z.array(z.string()),

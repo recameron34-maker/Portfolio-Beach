@@ -20,6 +20,7 @@ import {
   percentProofs,
   strangersBeside,
   totalBeside,
+  withOurAccount,
   withOwners,
 } from './whose.js';
 
@@ -38,11 +39,11 @@ export function readAccount(
 ): Draft {
   const draft = draftOf('capital_account');
   const sheet = withOwners(paper, investor);
-  const strips = stripsOf(sheet);
+  const strips = withOurAccount(stripsOf(sheet), investor);
   Object.assign(draft.figures, sheet.period.figures);
   const { proven, beside } = sinceInception(strips);
   readBalances(sheet, strips, draft, new Set([...proven, ...beside]));
-  const silent = readCommitment(strips, LINES, draft);
+  const silent = readCommitment(strips, LINES, draft, { others: investor !== null });
   doubt(draft, silent, NO_TIME);
   leaveSinceInception(proven, silent, draft);
   readRecallable(strips, draft);

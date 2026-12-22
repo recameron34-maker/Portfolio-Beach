@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, RefObject } from 'react';
+import { useGoOn } from './go-on.js';
 
 /** The row a key goes to from the one at `at`, or null for a key that is none of the list's. */
 function rowAfter(key: string, at: number, last: number): number | null {
@@ -32,18 +33,12 @@ export function useRowKeys(keys: readonly string[]): {
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   /** The row Tab stops at: the one that had the focus last, or the first. */
   stop: string | undefined;
-  /** The first of the rows that come next takes the focus, so the reader goes on from there. */
+  /** For the button that shows more rows (useGoOn). */
   goOn: () => void;
 } {
   const list = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState<string | null>(null);
-  const from = useRef<number | null>(null);
-  const shown = keys.length;
-  useEffect(() => {
-    if (from.current === null || shown <= from.current) return;
-    namesIn(list.current)[from.current]?.focus();
-    from.current = null;
-  }, [shown]);
+  const goOn = useGoOn(keys.length, (at) => namesIn(list.current)[at]);
   return {
     list,
     onFocus: (event) => {
@@ -60,8 +55,6 @@ export function useRowKeys(keys: readonly string[]): {
       names[next]?.focus();
     },
     stop: last !== null && keys.includes(last) ? last : keys[0],
-    goOn: () => {
-      from.current = shown;
-    },
+    goOn,
   };
 }

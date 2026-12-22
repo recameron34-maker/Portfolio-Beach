@@ -15,7 +15,7 @@ import type {
   InvestmentDetail,
   InvestmentPerformance,
   LegalTerm,
-  NoticePayment,
+  OfferedPayment,
   OpportunityDetail,
   OpportunityFit,
   OpportunityRow,
@@ -1199,7 +1199,7 @@ export function buildWorld(
   ];
 
   /** What is on record for a notice: one payment two notices could mean, and one of the wire change call. */
-  const paymentsOf = ({ id, amount, dueDate }: CapitalNoticeRow): NoticePayment[] => {
+  const paymentsOf = ({ id, amount, dueDate }: CapitalNoticeRow): OfferedPayment[] => {
     const flowId =
       id === n.wireChange
         ? IDS.noticeFlow.ofWireChange
@@ -1213,6 +1213,7 @@ export function buildWorld(
             date: dueDate,
             daysFromDue: 0,
             cashFlows: [{ id: flowId, flowType: 'flow_type.contribution', amount: `-${amount}` }],
+            cameBackOn: null,
           },
         ];
   };
@@ -1938,6 +1939,7 @@ export function buildWorld(
       toConfirm: visibleNotices
         .filter((r) => maySettle(r.state) && paymentsOf(r).length > 0)
         .map((r) => r.id),
+      otherAmounts: [],
       alertDaysBeforeDue: 3,
     };
     b.add(c, noticeList, noticePage);
@@ -1977,6 +1979,7 @@ export function buildWorld(
         positionId: notice.investmentId,
         cashFlows,
         payments: maySettle(notice.state) ? paymentsOf(notice) : [],
+        otherAmounts: [],
         wireChangeHold: until === null ? null : { until, holdDays: HOLD_DAYS },
         notes,
         ticket: ticket === undefined ? null : ticketFor(ticket, user),

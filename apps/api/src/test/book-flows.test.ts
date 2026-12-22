@@ -724,10 +724,10 @@ describe('the form of a cash flow', () => {
       '2024-05-01 fee -210.00',
       '2024-08-30 contribution -100.00',
     ]);
-    // The date it began was the date of this flow, so it moves with it. The page shows the day of
-    // the first contribution, since nobody gave a date (docs/08 rule 18.8): this one is a fee now.
+    // The date it began was the date of this flow, so it moves with it. Nobody gave a date, so the
+    // page shows the day of the first payment, a fee as well (docs/08 rule 18.8).
     expect(await began('SB-002')).toBe('2024-05-01');
-    expect((await page('SB-002')).entryDate).toBe('2024-08-30');
+    expect((await page('SB-002')).entryDate).toBe('2024-05-01');
     const events = await eventsOf(h, first?.id);
     expect(events.at(-1)).toMatchObject({
       action: 'cash_flow.update',
@@ -920,7 +920,7 @@ describe('a ledger that comes back corrected', () => {
     ]);
     expect(rows.map(codesOf)).toEqual([[], [], [], [LEFT], []]);
     expect(saysOf(rows[3], LEFT)).toBe(
-      `The record has 2 flows of ${reef} that this sheet does not give: fee, 20,000, Jul 31, 2023; contribution, 750,000, Nov 29, 2024. They still count. If the ledger was corrected, correct them in their form, or set their amount to zero to take them out.`,
+      `The record has 2 flows of ${reef} that this sheet does not give: fee, 20,000, Jul 31, 2023; contribution, 750,000, Nov 29, 2024. They still count, which is right if this sheet only adds what was missing. If the ledger was corrected, correct them in their form, or set their amount to zero to take them out.`,
     );
     // A ledger of one quarter, or of calls alone, says nothing of the others.
     const later = await ops.read([

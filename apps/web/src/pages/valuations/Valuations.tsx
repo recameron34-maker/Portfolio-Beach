@@ -842,7 +842,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         <Card>
           <EmptyState
             title="No valuations yet"
-            detail="Valuation versions appear here once operations starts a Draft for a position and period."
+            detail="Valuation versions appear here once a position has a value on record."
           />
           <AddFilesLine />
         </Card>
