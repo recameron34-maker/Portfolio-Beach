@@ -5,13 +5,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { previewMode } from '../../app/env.js';
 import { LIST_LIMIT, meQuery } from '../../app/queries.js';
-import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
   Card,
   EmptyLine,
   PageHeader,
-  PageSkeleton,
   RowsSkeleton,
   SectionHeader,
   TableWrap,
@@ -31,6 +29,7 @@ import {
   readingSentence,
   thingsToSettle,
 } from './book.js';
+import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import {
   holdFiles,
@@ -298,10 +297,16 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
   return (
     <Card testId="taken-in">
       <SectionHeader>Taken in before</SectionHeader>
+      {files.isRefetchError ? (
+        <MayBeBehind onAgain={() => void files.refetch()}>
+          The portal did not answer when this list was looked at again. What was taken in last may
+          be missing from it.
+        </MayBeBehind>
+      ) : null}
       {files.isPending ? (
         <RowsSkeleton rows={3} label="Loading the files taken in" />
-      ) : files.isError ? (
-        <UnavailableState error={files.error} subject="The files taken in" inline />
+      ) : files.isLoadingError ? (
+        <CouldNotLoad query={files} subject="The files taken in" inline />
       ) : items.length === 0 ? (
         <EmptyLine title="No file has been taken in yet" />
       ) : (
@@ -357,8 +362,8 @@ function AddFiles(): ReactNode {
   const captureChoose = useCallback((el: HTMLButtonElement | null): void => {
     choose.current = el;
   }, []);
-  if (me.isPending) return <PageSkeleton rows={4} />;
-  const roles = me.data?.roles ?? [];
+  if (me.data === undefined) return <UntilKnown me={me} rows={4} />;
+  const { roles } = me.data;
   const mayRead = canUse(roles, 'read');
   return (
     <>

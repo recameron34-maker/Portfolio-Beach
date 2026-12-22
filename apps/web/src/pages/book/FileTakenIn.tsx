@@ -9,7 +9,6 @@ import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
-import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { rolesLabel } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
@@ -34,6 +33,7 @@ import {
   turnedDownBy,
   whatAndHowMany,
 } from './book.js';
+import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import { useHeldFiles } from './held-files.js';
 import { useIsHere } from './is-here.js';
@@ -404,13 +404,10 @@ function TakenInFile({
       <FileCommands file={file} roles={roles} onDone={onDone} onFailed={onFailed} />
       <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
       {onAgain === null ? null : (
-        <Notice tone="watch" testId="file-behind">
+        <MayBeBehind onAgain={onAgain}>
           The portal did not answer when this file was looked at again, so its rows may stand
-          otherwise by now.{' '}
-          <button type="button" className="pb-btn-quiet pb-notice-action" onClick={onAgain}>
-            Try again
-          </button>
-        </Notice>
+          otherwise by now.
+        </MayBeBehind>
       )}
       <WhatIsLeft file={file} roles={roles} />
       {file.findings.map((finding, at) => (
@@ -457,7 +454,8 @@ function FileTakenIn(): ReactNode {
   const me = useQuery(meQuery);
   const file = useQuery(bookFileQuery(id));
   useFileDrop(null);
-  if (file.isPending || me.isPending) return <PageSkeleton rows={6} />;
+  if (me.data === undefined) return <UntilKnown me={me} rows={6} />;
+  if (file.isPending) return <PageSkeleton rows={6} />;
   // Rows that were read once stay in sight when they cannot be read again.
   if (file.data === undefined)
     return (
@@ -475,8 +473,8 @@ function FileTakenIn(): ReactNode {
             </p>
           </>
         ) : (
-          <UnavailableState
-            error={file.error}
+          <CouldNotLoad
+            query={file}
             subject="File"
             forbidden={{
               title: 'You cannot open this file',
@@ -490,7 +488,7 @@ function FileTakenIn(): ReactNode {
     <TakenInFile
       key={file.data.id}
       file={file.data}
-      roles={me.data?.roles ?? []}
+      roles={me.data.roles}
       onAgain={file.isError ? () => void file.refetch() : null}
     />
   );

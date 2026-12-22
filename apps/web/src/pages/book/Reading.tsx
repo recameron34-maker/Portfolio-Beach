@@ -11,7 +11,6 @@ import {
   EmptyLine,
   Notice,
   PageHeader,
-  PageSkeleton,
   RowsSkeleton,
   SectionHeader,
 } from '../../components/ui.js';
@@ -38,6 +37,7 @@ import {
   whyNoRows,
 } from './book.js';
 import { sayRowLeftOut, saySheetUsed } from './choices.js';
+import { UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import {
   bodyOf,
@@ -476,8 +476,8 @@ function Reading(): ReactNode {
   const { key } = useParams({ from: '/app/data/add/$key' });
   const me = useQuery(meQuery);
   const file = useHeldFile(key);
-  if (me.isPending) return <PageSkeleton rows={6} />;
-  const roles = me.data?.roles ?? [];
+  if (me.data === undefined) return <UntilKnown me={me} rows={6} />;
+  const { roles } = me.data;
   if (file?.status === 'taken' && file.taken !== null)
     return (
       <>

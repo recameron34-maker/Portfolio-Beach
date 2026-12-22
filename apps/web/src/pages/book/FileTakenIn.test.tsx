@@ -322,11 +322,11 @@ describe('A file taken in', () => {
     await open(STAND_IN_FILES.holdings);
     api.fail(/\/book\/files\/[^/]+$/, 'The service is down');
     await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
-    const behind = await screen.findByTestId('file-behind');
+    const behind = await screen.findByTestId('may-be-behind');
     expect(status()).toHaveTextContent('41 rows added to the book.');
     expect(screen.getByTestId('rows')).toBeInTheDocument();
     await userEvent.click(within(behind).getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.queryByTestId('file-behind')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('may-be-behind')).toBeNull());
   });
 
   it('shows what was left out, for the person who looks second', async () => {
