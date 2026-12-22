@@ -2,6 +2,7 @@ import { dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { columnWords } from './columns.js';
+import type { Details } from './details.js';
 import type { Writing } from './columns.js';
 import { contentsOf, isFundLike, isOurs, isVehicleLike } from './contents.js';
 import { firstWord } from './headings.js';
@@ -31,6 +32,10 @@ export interface FileContext extends ValueContext {
   names: FileNames;
   /** How the file writes its figures and dates, all its sheets together. */
   writing: Writing;
+  /** What sheets without figures say of the investments the others have them for. */
+  details: Details;
+  /** The workbook the private area gives out, in which a share is written as a part of one. */
+  isTemplate: boolean;
 }
 
 export interface FactsInput {

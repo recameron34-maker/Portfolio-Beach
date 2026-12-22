@@ -6,7 +6,7 @@ import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, piecesOf } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
-import type { BookFieldType } from './kinds.js';
+import type { BookField, BookFieldType } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { inSentence } from './say.js';
@@ -103,7 +103,7 @@ const OF_ALL = new Set(
 const VALUE_AT_DATE =
   /^(?:(?:ending|closing|residual|terminal|current|final|remaining|unrealized) )?(?:nav|value|fmv|fair value|market value|valuation|net asset value|balance)$/i;
 const SET_ASIDE =
-  /^(?:superseded|void(?:ed)?|cancell?ed|reversed|withdrawn|deleted|rejected|duplicate)$/i;
+  /^(?:[a-z_]+\.)?(?:superseded|void(?:ed)?|cancell?ed|reversed|withdrawn|deleted|rejected|duplicate)$/i;
 const STATUS = new Set(
   ['status', 'state', 'record status', 'row status', 'approval status'].map(headingKey),
 );
@@ -561,6 +561,12 @@ class Sorter {
     return carried;
   }
 
+  /** Whether a field names what a row is of, or the day it is of. */
+  private tellsRowsApart({ key, type }: BookField): boolean {
+    const isDay = type === 'date' || type === 'quarter_end';
+    return IDENTITY[this.input.kind].includes(key) || (isDay && !PASSING_DATES.has(key));
+  }
+
   /** A merged cell holds its words once for all its rows. A figure is not repeated: it may be for them all. */
   private carryMerged(
     records: ReadonlySet<number>,
@@ -588,23 +594,24 @@ class Sorter {
   }
 
   /**
-   * Whether a column names each group once, over its rows: it stands left of the column that is
-   * filled on every row, at least half of it is blank, and no two rows in turn repeat a name.
+   * Whether a column names each group once, over its rows: the names or the days that tell the
+   * rows apart are filled on every row and stand to its right, at least half of it is blank, and
+   * no two rows in turn repeat a name. A blank among the facts of a row is a gap of that row.
    */
   private isWrittenOnce(
     column: ReadColumn,
     sorts: readonly { row: number; sort: Sort }[],
     records: ReadonlySet<number>,
   ): boolean {
-    const { columns } = this.input;
     const rows = sorts.flatMap(({ row }) => (records.has(row) ? [row] : []));
-    const full = columns.some(
+    const tell = this.input.columns.filter(
       (other) =>
-        other.index > column.index &&
-        !isMoney(other.field) &&
+        other !== column &&
+        this.tellsRowsApart(other.field) &&
         rows.every((row) => this.cell(row, other.index) !== undefined),
     );
-    if (!full || this.cell(rows[0] ?? -1, column.index) === undefined) return false;
+    if (tell.length === 0 || tell.some(({ index }) => index < column.index)) return false;
+    if (this.cell(rows[0] ?? -1, column.index) === undefined) return false;
     let blank = 0;
     let before: string | null = null;
     for (const row of rows) {
@@ -617,6 +624,8 @@ class Sorter {
   }
 }
 
+/** Dates that go with a row, not with what it is of. */
+const PASSING_DATES = new Set(['entryDate', 'exitDate', 'commitmentDate', 'finalCloseDate']);
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'amount',
   'signed',
