@@ -409,9 +409,10 @@ describe('days that come to nothing', () => {
     const settled = [flow(0, '-100'), flow(0, '150')];
     expect(xirr([...settled, flow(700, '60')]).reason).toBe('no_root');
     expect(xirr([flow(0, '-100'), flow(700, '60'), flow(700, '-60')]).reason).toBe('no_root');
-    expect(xirr([flow(0, '-100'), flow(0, '100'), flow(700, '-5'), flow(700, '5')]).reason).toBe(
-      'no_root',
-    );
+    const back = [flow(0, '-100'), flow(0, '100')];
+    expect(xirr([...back, flow(700, '-5'), flow(700, '5')]).reason).toBe('no_root');
+    // Every rate fits these. The solver before gave the one it started from, 10%.
+    expect(xirr([...back, flow(700, '0')]).reason).toBe('no_root');
   });
   it('keep the reasons of a zero: neither sign, and a payment of nothing is still a payment', () => {
     expect(xirr([flow(0, '0'), flow(365, '60')]).reason).toBe('same_sign');

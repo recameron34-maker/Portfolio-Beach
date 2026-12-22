@@ -31,6 +31,18 @@ def _years(flows: list[Flow], basis: Decimal) -> list[Decimal]:
     return [Decimal(days_between(first, d)) / basis for d, _ in flows]
 
 
+def _moving(flows: list[Flow]) -> list[Flow]:
+    """The flows added up by day, without the days that come to nothing.
+
+    Such a day moves no rate, and years counted from one long before the money would let the value
+    fade at a high rate until it passed for zero.
+    """
+    days: dict[str, Decimal] = {}
+    for d, a in flows:
+        days[d] = days.get(d, Decimal(0)) + a
+    return [(d, a) for d, a in days.items() if a != 0]
+
+
 def npv(flows: list[Flow], rate: Decimal, basis: Decimal = Decimal(365)) -> Decimal:
     flows = _sorted(flows)
     if not flows:
@@ -50,6 +62,10 @@ def _dnpv(flows: list[Flow], years: list[Decimal], rate: Decimal) -> Decimal:
         (-t * a * (-((t + 1) * ln_base)).exp() for (_, a), t in zip(flows, years, strict=True)),
         Decimal(0),
     )
+
+
+def _both_signs(flows: list[Flow]) -> bool:
+    return any(a < 0 for _, a in flows) and any(a > 0 for _, a in flows)
 
 
 def _sign_changes(amounts: list[Decimal]) -> int:
@@ -131,11 +147,14 @@ def xirr(
     if flows[0][0] == flows[-1][0]:
         return IrrResult(None, "insufficient_flows", False)
     short = days_between(flows[0][0], flows[-1][0]) < 365
-    amounts = [a for _, a in flows]
-    if not any(a < 0 for a in amounts) or not any(a > 0 for a in amounts):
+    if not _both_signs(flows):
         return IrrResult(None, "same_sign", short)
 
     with localcontext(CTX):
+        flows = _moving(flows)
+        if not _both_signs(flows):
+            return IrrResult(None, "no_root", short)
+        amounts = [a for _, a in flows]
         years = _years(flows, basis)
 
         def f(r: Decimal) -> Decimal:
