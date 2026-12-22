@@ -13,6 +13,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
@@ -58,6 +59,8 @@ interface Draft {
   beside?: YearBeside;
   /** What it is for certain, as a sheet of the portal's own workbook. */
   entry?: EntrySheet;
+  /** That some of its figures can be planned, which nothing on it tells. */
+  among?: BookFinding;
 }
 
 /** Rows with something in them, from a row on. */
@@ -80,11 +83,19 @@ function likeATable(grid: BookGrid): GridTable | null {
   return null;
 }
 
-/** The table of a sheet on which no row looks like headings, where it can have one. */
-function guessed(grid: BookGrid, kind: BookKind | undefined, fileName: string): GridTable | null {
+/** The tables of a sheet: by their headings, else by its lines when each has one amount. */
+function tablesOrGuess(
+  grid: BookGrid,
+  kind: BookKind | undefined,
+  fileName: string,
+): readonly GridTable[] {
+  const found = tablesOn(grid);
+  const isSure = found.length > 0 && found.every(({ isLonely }) => isLonely !== true);
+  if (isSure) return found;
   const own = oneAmount(grid);
-  if (own !== null && (kind !== undefined || isOfSomebody(own, fileName))) return own;
-  return own === null ? likeATable(grid) : null;
+  if (own !== null) return kind !== undefined || isOfSomebody(own, fileName) ? [own] : [];
+  const guess = found.length > 0 ? null : likeATable(grid);
+  return guess === null ? found : [guess];
 }
 
 /** The tables of a sheet, with the row of the headings where the person said it is. */
@@ -93,9 +104,7 @@ function draftsOf(
   choices: ReadonlyMap<string, BookSheetChoice>,
   fileName: string,
 ): Draft[] {
-  const found = tablesOn(grid);
-  const guess = found.length > 0 ? null : guessed(grid, choices.get(grid.name)?.kind, fileName);
-  const tables = guess === null ? found : [guess];
+  const tables = tablesOrGuess(grid, choices.get(grid.name)?.kind, fileName);
   if (tables.length === 0) {
     const choice = choices.get(grid.name);
     const row = choice?.headerRow;
@@ -261,6 +270,25 @@ function keepApart(draft: Draft): void {
           ),
         };
 }
+
+/** Leaves out a sheet whose name or title says that its figures are planned, until a person says what they are. */
+function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
+  const { recognition, table, entry, choice, titleRows } = draft;
+  if (recognition === null || table === null || entry !== undefined) return;
+  if (choice?.kind !== undefined) return;
+  const finding = plannedSheet(table, recognition, { titleRows, fileName, only });
+  if (finding === null) return;
+  if (finding.code !== 'planned') {
+    draft.among = finding;
+    return;
+  }
+  draft.turned = null;
+  draft.recognition = { ...recognition, use: false, confidence: 'unsure', finding };
+}
+
+/** Whether a sheet is left out because its figures are planned. */
+const isLeftAsPlanned = ({ recognition }: Draft): boolean =>
+  recognition?.finding?.code === 'planned';
 
 /** The table a sheet is read from. */
 const tableOf = ({ table, turned }: Draft): GridTable | null => turned?.table ?? table;
@@ -487,6 +515,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   for (const draft of drafts) {
     recognizeDraft(draft, contextOf(draft), new FileNames());
     if (isEntryWorkbook) keepApart(draft);
+    if (!template) leavePlanned(draft, contextOf(draft));
   }
   const known = drafts.flatMap((draft) => {
     const { recognition } = draft;
@@ -507,6 +536,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null || draft.entry !== undefined) continue;
+    if (isLeftAsPlanned(draft)) continue;
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
       draft.choice?.kind === undefined
@@ -516,6 +546,14 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     draft.recognition = byGroup ?? withDifferences(table, linkIds(table, named, names));
     if (template && draft.choice?.kind === undefined)
       draft.recognition = settled(draft.recognition);
+    else if (draft.turned === null) draft.recognition = withPlanned(table, draft.recognition);
+    // The name of a file is explained once one of its sheets is the plan.
+    const { among } = draft;
+    if (among !== undefined && (among.code !== 'planned_file' || !drafts.some(isLeftAsPlanned)))
+      draft.recognition = {
+        ...draft.recognition,
+        notes: [...(draft.recognition.notes ?? []), among],
+      };
   }
   const file: FileContext = {
     ...context,

@@ -75,6 +75,8 @@ export interface ColumnUse {
    * column that gives the same in the currency of the investment, or null when none does.
    */
   twin?: TableColumn | null;
+  /** The rows it calls planned, zero-based, with the reason of each. */
+  planned?: ReadonlyMap<number, string>;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */

@@ -1,9 +1,10 @@
 import { isCompanyLike, isFundLike, isNumber, isVehicleLike } from './contents.js';
 import { coversOf } from './covers.js';
 import { figureRows } from './figure-rows.js';
-import { fieldsOfHeading, readHeading } from './headings.js';
+import { describesRow, fieldsOfHeading, readHeading } from './headings.js';
 import { bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { isActual, isPlanned } from './plan-words.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { factsAround } from './sheet-facts.js';
 import { tableFrom } from './table.js';
@@ -31,19 +32,20 @@ function linesOf({ rows }: BookGrid): { first: number; amounts: number } | null 
     if (found.label !== label || found.amounts !== amounts) return null;
   }
   if (found === null) return null;
-  // "Quarter to date" or "Budget" alone right over the first line is said of the lines, and is no title.
+  // "Quarter to date", "Budget" or "Company" alone right over the first line is said of the lines, and is no title.
   const above = rows[found.first - 1] ?? [];
   const [only, another] = above.filter(({ kind }) => kind !== 'empty');
   const isPart =
     only !== undefined && another === undefined && above[found.label] === only && isOfPart(only);
   return { first: isPart ? found.first - 1 : found.first, amounts: found.amounts };
 }
-/** Whether a cell says how long the amounts under it run, or that they are planned, and nothing else. */
+/** Whether a cell says how long the amounts under it run, or which they are, and is no name of anybody. */
 function isOfPart({ text }: BookCell): boolean {
   const heading = readHeading(text);
   const covers = coversOf(heading);
   if (covers?.isSure === true && covers.name === '') return true;
-  return heading.core === '' && heading.flags.size > 0;
+  const isSide = heading.core === '' && heading.flags.size > 0;
+  return isSide || isPlanned(text) || isActual(text) || describesRow(heading);
 }
 
 /** The table of such a sheet; null when its labels are not the names of figures. */

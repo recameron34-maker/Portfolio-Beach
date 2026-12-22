@@ -5,7 +5,7 @@ import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
-import { dateParts, dayOfNoYear, isGap, numberParts } from './values.js';
+import { dateParts, dayOfNoYear, isGap, letteredPeriod, numberParts } from './values.js';
 
 /*
  * What the cells under a heading are, from the first rows of a table: names, amounts, dates or
@@ -76,7 +76,8 @@ export const isNumber = (cell: BookCell | undefined): boolean =>
 const LONGEST_DAY = 24;
 const isDayText = (text: string): boolean =>
   /\d/.test(text) &&
-  (dateParts(text) !== null || (text.length <= LONGEST_DAY && dayOfNoYear(text) !== null));
+  (dateParts(text) !== null ||
+    (text.length <= LONGEST_DAY && (dayOfNoYear(text) ?? letteredPeriod(text)) !== null));
 
 /** Whether a cell is a day or a period: a date, one typed as text, or the number a spreadsheet keeps for a day. */
 export function isDay(cell: BookCell | undefined): boolean {
