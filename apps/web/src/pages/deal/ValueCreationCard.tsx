@@ -25,8 +25,10 @@ import {
   formatMonthYearShort,
   formatMultiple,
   formatPct,
+  lowerFirst,
 } from '../../lib/format.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { openReasons } from '../../lib/value-words.js';
 import { investmentValueCreationQuery } from '../analytics/value-creation-queries.js';
 import {
   canOpenEbitda,
@@ -128,17 +130,22 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
 
 const indexLabel = (value: number): string => value.toFixed(1);
 
-/** The four lines by quarter: the company's EBITDA, EV and equity value at 100 on entry, our mark per 100 invested. */
+/**
+ * The lines by quarter: the company's EBITDA, EV and equity value at 100 on entry, and our mark per
+ * 100 invested. A position with no mark, or whose paid-in is not on record (docs/08 section 18),
+ * has no line of ours in any quarter, and the chart says why instead.
+ */
 function IndexedLines({
-  data,
+  points,
+  p,
   company,
 }: {
-  data: InvestmentValueCreation;
+  points: InvestmentValueCreation['series'];
+  p: ValueCreationPosition;
   company: string;
 }): ReactNode {
-  const points = data.series;
   const last = points[points.length - 1];
-  if (last === undefined || points.every((p) => p.isEntry)) {
+  if (last === undefined || points.every((point) => point.isEntry)) {
     return (
       <EmptyState
         title="No approved quarter to chart"
@@ -148,22 +155,28 @@ function IndexedLines({
   }
   const shown = (value: string | null): string =>
     value === null ? 'not on record' : indexLabel(Number(value));
+  const ours = points.some((point) => point.markIndex !== null);
+  const open = openReasons(p);
+  const why = lowerFirst(open.invested ?? open.nav ?? 'No Locked valuation in these quarters');
+  const noLine = `No line for our mark: ${why}`;
   return (
     <LineChart
       title="Indexed since entry"
-      subtitle="Company figures at 100 on entry; our mark per 100 invested"
-      x={points.map((p) => (p.isEntry ? 'Entry' : formatMonthYearShort(p.periodEnd)))}
+      subtitle={`Company figures at 100 on entry${ours ? '; our mark per 100 invested' : `. ${noLine}`}`}
+      x={points.map((point) => (point.isEntry ? 'Entry' : formatMonthYearShort(point.periodEnd)))}
       series={[
-        { name: 'EBITDA', values: points.map((p) => toNumber(p.ebitdaIndex)) },
-        { name: 'EV', values: points.map((p) => toNumber(p.evIndex)) },
-        { name: 'Equity value', values: points.map((p) => toNumber(p.equityValueIndex)) },
-        { name: 'Our mark', values: points.map((p) => toNumber(p.markIndex)) },
+        { name: 'EBITDA', values: points.map((point) => toNumber(point.ebitdaIndex)) },
+        { name: 'EV', values: points.map((point) => toNumber(point.evIndex)) },
+        { name: 'Equity value', values: points.map((point) => toNumber(point.equityValueIndex)) },
+        ...(ours
+          ? [{ name: 'Our mark', values: points.map((point) => toNumber(point.markIndex)) }]
+          : []),
       ]}
       kind="count"
       format={indexLabel}
       baselineZero={false}
       breakAfter={points[0]?.isEntry === true ? 0 : undefined}
-      summary={`Indexed lines for ${company} over ${points.length} points to ${formatDate(last.periodEnd)}: EBITDA ${shown(last.ebitdaIndex)}, EV ${shown(last.evIndex)}, equity value ${shown(last.equityValueIndex)} against 100 at entry, and our mark ${shown(last.markIndex)} per 100 invested.`}
+      summary={`Indexed lines for ${company} over ${points.length} points to ${formatDate(last.periodEnd)}: EBITDA ${shown(last.ebitdaIndex)}, EV ${shown(last.evIndex)}, equity value ${shown(last.equityValueIndex)} against 100 at entry${ours ? `, and our mark ${shown(last.markIndex)} per 100 invested` : `. ${noLine}`}.`}
       testId="deal-value-creation-index"
     />
   );
@@ -289,7 +302,7 @@ export function ValueCreationBlock({
       {span === shownSpan ? null : <p className="pb-meta pb-deal-vc-span">{span}</p>}
       <BridgeBlock p={p} company={company} />
       <OursLine p={p} />
-      <IndexedLines data={q.data} company={company} />
+      <IndexedLines points={q.data.series} p={p} company={company} />
       <EntryCurrentTable p={p} />
     </div>
   );

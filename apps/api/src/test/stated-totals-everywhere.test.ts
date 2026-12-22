@@ -14,6 +14,7 @@ import {
   weeklyReport,
 } from '@pb/contracts';
 import type { FundCommitmentRow, InvestmentSummary } from '@pb/contracts';
+import { parseCsv } from '@pb/validation';
 import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
 import type { GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
@@ -398,6 +399,58 @@ describe('the same position on the same day', () => {
       }
     },
   );
+
+  it('is the same number in the file of the value creation view, with how its payments are known', async () => {
+    const { text } = await h
+      .http()
+      .get(`/api/v1/analytics/value-creation/export?asOf=${AS_OF}`)
+      .set('authorization', h.as(INSIDE))
+      .expect(200);
+    const { header, rows } = parseCsv(text);
+    const { items } = investmentPage.parse(await get('/investments?limit=200', AS_OF, INSIDE));
+    const companies = items.filter((p) => p.dealType !== 'deal_type.primary_fund');
+    expect(rows).toHaveLength(companies.length);
+    for (const p of companies) {
+      const row = rows.find((r) => r[header.indexOf('investmentId')] === p.id) ?? [];
+      const said = { ...figuresOf(p), payments: p.payments };
+      for (const [column, figure] of Object.entries(said))
+        expect(row[header.indexOf(column)], `${p.investmentNumber} ${column}`).toBe(figure ?? '');
+    }
+  });
+});
+
+describe('a pool read from outside a wall', () => {
+  it('counts only the positions its reader sees, in what it leaves open too', async () => {
+    const pools = async (who: string) => {
+      const { grid, summary, vehicles, sponsors } = await everything(AS_OF, who);
+      const said = ({ count, coverage }: (typeof summary)['active']) => ({
+        positions: count,
+        withoutPayments: coverage?.withoutPayments ?? 0,
+      });
+      return {
+        seen: grid.length,
+        all: said(summary.totals),
+        active: said(summary.active),
+        vehicle: said(vehicles.find((v) => v.name === ONE)!.metrics),
+        sponsor: said(sponsors.find((s) => s.name === GROWTH)!.metrics),
+      };
+    };
+    // EV-005 has payments missing as well, in the other vehicle and with another manager.
+    expect(await pools(INSIDE)).toEqual({
+      seen: 10,
+      all: { positions: 10, withoutPayments: 2 },
+      active: { positions: 8, withoutPayments: 2 },
+      vehicle: { positions: 4, withoutPayments: 1 },
+      sponsor: { positions: 8, withoutPayments: 1 },
+    });
+    expect(await pools(OUTSIDE)).toEqual({
+      seen: 9,
+      all: { positions: 9, withoutPayments: 1 },
+      active: { positions: 7, withoutPayments: 1 },
+      vehicle: { positions: 3, withoutPayments: 0 },
+      sponsor: { positions: 7, withoutPayments: 0 },
+    });
+  });
 });
 
 describe("a client's share of a vehicle", () => {

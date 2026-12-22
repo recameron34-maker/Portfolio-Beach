@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { createGrid } from 'ag-grid-community';
 import type { ITooltipParams } from 'ag-grid-community';
+import { parseCsv } from '@pb/validation';
 import type { InvestmentSummary } from '@pb/contracts';
+import { MISSING } from '../lib/format.js';
 import { investmentFixture, openPositions } from '../test/fixtures.js';
-import { columnsFor } from './Portfolio.js';
+import { columnsFor, EXPORT_COLUMNS } from './Portfolio.js';
 
 /** What the pointer is told over a figure of one position's row; null when nothing is. */
 const told = (field: keyof InvestmentSummary, row: InvestmentSummary): string | null => {
@@ -14,6 +17,17 @@ const told = (field: keyof InvestmentSummary, row: InvestmentSummary): string | 
     value: row[field],
   } as unknown as ITooltipParams<InvestmentSummary>);
   return typeof said === 'string' ? said : null;
+};
+
+/** The file of a set of positions, read back: its header and one line per position. */
+const fileOf = (rows: InvestmentSummary[]): ReturnType<typeof parseCsv> => {
+  const api = createGrid(document.createElement('div'), {
+    columnDefs: columnsFor(false),
+    rowData: rows,
+  });
+  const text = api.getDataAsCsv({ columnKeys: EXPORT_COLUMNS });
+  api.destroy();
+  return parseCsv(text ?? '');
 };
 
 describe('the positions grid', () => {
@@ -68,5 +82,53 @@ describe('the positions grid', () => {
     for (const field of ['invested', 'distributions', 'grossMoic'] as const)
       expect(told(field, dated), field).toBeNull();
     expect(told('grossIrr', dated)).toBe('Position cash flows to Jun 30, 2025, XIRR');
+  });
+});
+
+describe('the file of the positions grid', () => {
+  it('says in its last column what the figures of a row rest on, and why one is open', () => {
+    const [valueAlone, costAlone, neverValued] = openPositions();
+    const { header, rows } = fileOf([
+      investmentFixture(),
+      investmentFixture({
+        payments: 'stated',
+        stated: { asOf: '2025-03-31', source: 'schedule', paidIn: '8000000', distributions: '0' },
+        invested: '8500000',
+        distributions: '0',
+        grossIrr: null,
+        irrFlag: 'undated_flows',
+      }),
+      investmentFixture({ irrFlag: 'short_period' }),
+      valueAlone!,
+      costAlone!,
+      neverValued!,
+    ]);
+    // The columns the file has always had, then the words a cell of it cannot carry.
+    expect(header).toEqual([
+      'Inv #',
+      'Company',
+      'Sponsor',
+      'Vehicle',
+      'Deal type',
+      'Entry',
+      'Invested',
+      'Distributed',
+      'NAV',
+      'Gross MOIC',
+      'Gross IRR',
+      'Status',
+      'Notes',
+    ]);
+    const undated =
+      'gross IRR not calculable: what was paid in is known only as a total, without dates';
+    expect(rows.map((row) => row.at(-1))).toEqual([
+      '',
+      `Stated for Mar 31, 2025, with the payments since; ${undated}`,
+      'Gross IRR not meaningful: the cash flows cover less than the minimum period',
+      'Payments missing from the record',
+      `Stated for Mar 31, 2025; what was received is not on record; ${undated}`,
+      'No Locked valuation',
+    ]);
+    expect(rows[3]!.slice(6, 11)).toEqual([MISSING, MISSING, '$27.4M', MISSING, MISSING]);
   });
 });

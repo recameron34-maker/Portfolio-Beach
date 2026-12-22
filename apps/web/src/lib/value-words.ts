@@ -5,7 +5,15 @@ import type {
   PooledMetrics,
   ReportedValue,
 } from '@pb/contracts';
-import { formatDate, formatMoic, formatMoneyM, formatPct, joinList, plural } from './format.js';
+import {
+  formatDate,
+  formatMoic,
+  formatMoneyM,
+  formatPct,
+  joinList,
+  lowerFirst,
+  plural,
+} from './format.js';
 import { irrFlagHint } from './labels.js';
 
 /*
@@ -145,6 +153,27 @@ export function openReasons(
         : undefined,
     grossIrr: irrFlagHint(p.irrFlag),
   };
+}
+
+/**
+ * The same words on one line, for a row of a file, where no cell can say anything under the
+ * pointer: what its amounts rest on and why a figure is open, each once. Empty where every payment
+ * and the value are on record.
+ */
+export function rowNotes(p: InvestmentSummary): string {
+  const why = openReasons(p);
+  // Payments missing or no valuation is said of the other figures already.
+  const said = p.irrFlag === 'payments_missing' || p.irrFlag === 'no_valuation';
+  const irr = said || why.grossIrr === undefined ? [] : [`Gross IRR ${lowerFirst(why.grossIrr)}`];
+  const notes = [
+    paymentsBasis(p, [p.invested, p.distributions]),
+    why.invested,
+    why.distributions,
+    why.nav,
+    why.grossMoic,
+    ...irr,
+  ].flatMap((note) => note ?? []);
+  return [...new Set(notes)].map((note, i) => (i === 0 ? note : lowerFirst(note))).join('; ');
 }
 
 /** "2 of 40 positions have", and for a set of one position "The one position has". */

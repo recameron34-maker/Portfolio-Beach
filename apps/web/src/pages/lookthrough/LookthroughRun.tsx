@@ -30,6 +30,7 @@ import {
   describeDifference,
   DIFFERENCE_LABELS,
   LOOKTHROUGH_FORBIDDEN,
+  notComparedText,
   rowExceptionsText,
   runStatusTone,
   runStatusWord,
@@ -121,12 +122,18 @@ function differenceWords(d: LookthroughDifference): string {
   });
 }
 
-/** The fields that disagree with the record, in words; each one's title says both sides. */
+/**
+ * The fields that disagree with the record, in words; each one's title says both sides. Under
+ * them, the figures the record has nothing to hold against.
+ */
 function DifferencesCell({ row }: { row: LookthroughRow }): ReactNode {
+  const words = notComparedText(row);
+  const notCompared = words === null ? null : <span className="pb-cell-sub">{words}</span>;
   if (row.differences.length === 0) {
     return (
       <td>
         <span className="pb-meta">None</span>
+        {notCompared}
       </td>
     );
   }
@@ -146,6 +153,7 @@ function DifferencesCell({ row }: { row: LookthroughRow }): ReactNode {
           {differenceWords(d)}
         </span>
       ))}
+      {notCompared}
     </td>
   );
 }

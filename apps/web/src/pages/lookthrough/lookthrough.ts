@@ -7,7 +7,7 @@ import type {
 } from '@pb/contracts';
 import { isCalendarDate } from '@pb/calc';
 import type { Tone } from '../../components/ui.js';
-import { labelOf, MISSING, plural } from '../../lib/format.js';
+import { joinList, labelOf, MISSING, plural } from '../../lib/format.js';
 import { exactMoney } from '../intake/intake.js';
 
 /*
@@ -64,6 +64,19 @@ export function mappedLabel(label: string, code: string | null): string {
 /** The record's figure beside the provider's: "$27,400,000.00" or the missing placeholder when the record has none. */
 export function approvedText(value: string | null): string {
   return value === null ? MISSING : exactMoney(value);
+}
+
+/**
+ * "Cost not compared: not on record", for a row linked to a position whose record lacks a figure
+ * (docs/08 section 18: payments may be missing, or no valuation Locked). A figure that was not
+ * compared is not one that agrees. Null when each was, and for a row that names no position.
+ */
+export function notComparedText(row: Pick<LookthroughRow, 'link' | 'approved'>): string | null {
+  if (row.link.status !== 'matched') return null;
+  const open = (['exposureAtCost', 'exposureAtNav'] as const)
+    .filter((field) => row.approved[field] === null)
+    .map((field) => DIFFERENCE_LABELS[field]);
+  return open.length === 0 ? null : `${joinList(open)} not compared: not on record`;
 }
 
 export interface RunSummary {
