@@ -34,6 +34,7 @@ import {
   partyCount,
   readingSentence,
   rowsText,
+  thingsToSettle,
   totalsApart,
   whyNoRows,
 } from './book.js';
@@ -101,6 +102,7 @@ function whyBlocked(
   reading: BookReading,
   roles: readonly string[],
   settled: boolean,
+  isAsked: boolean,
 ): string | null {
   if (!canUse(roles, 'take')) return blockedTitle({ allowed: false, roles: BOOK_ROLES.take });
   const { rows, forApprover, toSettle } = addable(reading.rows, roles);
@@ -108,8 +110,10 @@ function whyBlocked(
   if (rows.length > 0) return null;
   if (forApprover.length > 0)
     return 'It only changes values that are locked. Send it for review: an approver adds it.';
-  if (toSettle.length > 0) return 'Settle what is below first.';
-  return 'Everything in it is on record already.';
+  if (isAsked || toSettle.length > 0) return 'Settle what is below first.';
+  return reading.rows.length === 0
+    ? 'There is nothing in it to add.'
+    : 'Everything in it is on record already.';
 }
 
 function AddBar({
@@ -130,7 +134,8 @@ function AddBar({
   const take = useBookWrite(takeIn);
   const { rows, forApprover } = addable(reading.rows, roles);
   const left = whatIsLeft(reading, roles);
-  const blocked = whyBlocked(reading, roles, settled);
+  const isAsked = thingsToSettle(reading, file.choices) > 0;
+  const blocked = whyBlocked(reading, roles, settled, isAsked);
   const mayTake = canUse(roles, 'take');
   // Someone who may take a file in and not add its rows sends it to those who may.
   const mayAdd = mayTake && canUse(roles, 'decide');
@@ -154,7 +159,7 @@ function AddBar({
       },
     );
   };
-  const nothingToDo = settled && mayTake && ready === 0 && left === null;
+  const nothingToDo = settled && mayTake && ready === 0 && left === null && !isAsked;
   const addWords = left === null ? 'Add to the book' : `Add ${rowsText(rows.length)}`;
   const note = (
     <span id="book-bar-note" className="pb-meta pb-book-bar-note" aria-live="polite">

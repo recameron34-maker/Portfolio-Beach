@@ -517,19 +517,12 @@ export function cellOf(
   return column === undefined ? null : `${column.letter}${row.row}`;
 }
 
-/**
- * The words of a paper a value was read from, or null for one that stands in no figure. The words
- * of a figure are of one row: where a paper lists several, what the figure is called is said.
- */
+/** The words of a paper a value was read from, or null for one that stands in no figure. */
 export function wordsOnPaper(sheet: BookSheet | undefined, field: string): string | null {
   const figures = sheet?.columns.filter((column) => column.field === field) ?? [];
   if (figures.length === 0) return null;
   // Two figures of one field are added up: a person checks the sum against both.
-  return figures
-    .map(({ heading, samples }) =>
-      sheet?.rowCount === 1 ? (samples[0] ?? heading.trim()) : heading.trim(),
-    )
-    .join('; ');
+  return figures.map(({ heading, samples }) => samples[0] ?? heading.trim()).join('; ');
 }
 
 /** What a paper gives besides, which the book has no field for, in the reader's own words. */

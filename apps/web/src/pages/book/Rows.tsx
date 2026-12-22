@@ -480,7 +480,10 @@ function RowDetails({
         </ul>
       )}
       <TableWrap label="Every value of the row">
-        <table className="pb-table pb-book-values" aria-label="Every value of the row">
+        <table
+          className={paper ? 'pb-table pb-book-values is-paper' : 'pb-table pb-book-values'}
+          aria-label="Every value of the row"
+        >
           <thead>
             <tr>
               <th scope="col">Field</th>

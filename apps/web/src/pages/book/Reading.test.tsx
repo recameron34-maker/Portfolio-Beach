@@ -326,6 +326,12 @@ describe('What was read', () => {
     );
   });
 
+  it('does not call a file without a row on record', async () => {
+    await open(STAND_IN_FILES.charts);
+    expect(bar()).toHaveTextContent('There is nothing in it to add.');
+    expect(within(bar()).queryByRole('button')).toBeNull();
+  });
+
   it('says so when the file is no longer on the page, and leads back', async () => {
     renderWithQuery(<ReadingPage />);
     expect(await screen.findByTestId('file-gone')).toHaveTextContent(
@@ -417,6 +423,7 @@ describe('What was read of a PDF', () => {
     await open(STAND_IN_FILES.letter);
     const asked = card('to-settle');
     expect(asked).toHaveTextContent('What is letter? Nothing on this paper says');
+    expect(bar()).toHaveTextContent('Settle what is below first.');
     // Said with the question, and not over the page as well.
     expect(screen.getAllByText(/Nothing on this paper says/)).toHaveLength(1);
     expect(
@@ -471,6 +478,9 @@ describe('What was read of a PDF', () => {
     const panel = await screen.findByRole('dialog');
     expect(within(panel).getByRole('row', { name: /^Company/ })).toHaveTextContent(
       'In its list of companies',
+    );
+    expect(within(panel).getByRole('row', { name: /^Sponsor Example/ })).toHaveTextContent(
+      'General Partner: Example Growth Partners',
     );
     expect(within(panel).queryByRole('button', { name: /^Leave this/ })).toBeNull();
   });

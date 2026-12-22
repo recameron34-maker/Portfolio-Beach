@@ -438,7 +438,7 @@ const callPaper = paper(
   STAND_IN_FILES.call,
   'notice',
   `
-  Type | noticeType | Capital call | CAPITAL CALL NOTICE
+  Type | noticeType | notice_type.capital_call | CAPITAL CALL NOTICE
   Sponsor fund | fund | Sample Ridge Capital IV | Sample Ridge Capital IV
   Vehicle | vehicle | Trial Primary Program 2021 | Limited Partner: Trial Primary Program 2021
   Notice date | issueDate | 2026-06-22 | Notice Date: June 22, 2026
