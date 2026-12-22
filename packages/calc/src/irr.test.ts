@@ -199,7 +199,8 @@ describe('xirr beside the solver before it (issue 91)', () => {
 
   it.each(shapes)(
     'gives the same answer: %s',
-    { timeout: 120_000 },
+    // The solver before takes its time: a limit that only a test that hangs would reach.
+    { timeout: 600_000 },
     (_name, { sets, flows, options }) => {
       fc.assert(
         fc.property(flows, (made) => {
@@ -331,21 +332,31 @@ describe('what a rate costs, counted and not timed', () => {
     expect(exp() + ln()).toBe(0);
     expect(pow()).toBe(1);
   });
-  it('is a few dozen looks in floating point to find where the rate lies', () => {
-    const flows = pool(3000, 6);
+  /** Looks at the days in floating point, counted by hand: a spy would keep a million calls. */
+  const looks = (flows: readonly CashFlow[]): number => {
     const days = new Set(flows.map((f) => f.date)).size;
-    const exp = vi.spyOn(Math, 'exp');
-    xirr(flows);
-    expect(exp.mock.calls.length / days).toBeLessThan(40);
+    const exp = Math.exp;
+    let calls = 0;
+    Math.exp = (x) => {
+      calls += 1;
+      return exp(x);
+    };
+    try {
+      expect(xirr(flows).value).not.toBeNull();
+    } finally {
+      Math.exp = exp;
+    }
+    return calls / days;
+  };
+  it('is a few dozen looks in floating point to find where the rate lies', () => {
+    expect(looks(pool(3000, 6))).toBeLessThan(40);
   });
   it('is some hundred looks at the worst, when money goes out and comes back day after day', () => {
     const flows = Array.from({ length: 3000 }, (_, day) =>
       flow(day, day % 2 === 0 ? '-100000' : '100010'),
     );
-    const exp = vi.spyOn(Math, 'exp');
-    const { value } = xirr(flows);
-    expect(value).not.toBeNull();
-    expect(exp.mock.calls.length / flows.length).toBeLessThan(500);
+    expect(looks(flows)).toBeGreaterThan(100);
+    expect(looks(flows)).toBeLessThan(500);
   });
   it('is a dozen passes at most, and then halvings, where the value lies flat along zero', () => {
     const { value, iterations } = xirr(flat(1e10, 1.2));
