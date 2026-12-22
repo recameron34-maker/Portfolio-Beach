@@ -2,8 +2,15 @@ import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from '
 import type { ReactNode } from 'react';
 import { Button, Input, Label } from '@fluentui/react-components';
 import { ChevronDown20Regular, ChevronUp20Regular } from '@fluentui/react-icons';
-import type { BookFinding, BookKind, BookLink, BookRow, BookSheet } from '@pb/contracts';
-import { BOOK_KIND_SPECS } from '@pb/validation';
+import type {
+  BookChange,
+  BookFinding,
+  BookKind,
+  BookLink,
+  BookRow,
+  BookSheet,
+} from '@pb/contracts';
+import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
 import { joinList, MISSING } from '../../lib/format.js';
@@ -98,22 +105,32 @@ export function FindingLine({ finding }: { finding: BookFinding }): ReactNode {
   );
 }
 
+/** A value in words. A figure stays on one line: broken over two, it reads as another figure. */
+function ValueText({ field, text }: { field: BookField | undefined; text: string }): ReactNode {
+  return field !== undefined && isFigure(field) ? <span className="pb-nowrap">{text}</span> : text;
+}
+
 /** A changed value: what it is now and what it was, said in words and not by position alone. */
-function Change({ before, after }: { before: string; after: string }): ReactNode {
+function Change({ change, row }: { change: BookChange; row: BookRow }): ReactNode {
+  const field = bookField(row.kind, change.field);
+  const { before, after } = changeText(change, row);
   return (
     <>
-      {after} <span className="pb-book-was">{wasWords(before)}</span>
+      <ValueText field={field} text={after} />{' '}
+      <span className={field?.type === 'text' ? 'pb-book-was is-text' : 'pb-book-was'}>
+        <ValueText field={field} text={wasWords(before)} />
+      </span>
     </>
   );
 }
 
-/** One figure or date of a row in the list. */
-function FactCell({ row, field }: { row: BookRow; field: BookField }): ReactNode {
+/** One value of a row, with what it was when it changes. */
+function Value({ row, field }: { row: BookRow; field: BookField }): ReactNode {
   const change = row.changes.find((one) => one.field === field.key);
-  const text = valueText(field, row.values[field.key], currencyOf(row));
-  if (change === undefined) return text;
-  const { before, after } = changeText(change, row);
-  return <Change before={before} after={after} />;
+  if (change !== undefined) return <Change change={change} row={row} />;
+  return (
+    <ValueText field={field} text={valueText(field, row.values[field.key], currencyOf(row))} />
+  );
 }
 
 /** What a sheet needs and does not say. */
@@ -160,7 +177,7 @@ function UnderName({
     <span className="pb-book-under">
       {changes.map((change) => (
         <span key={`${change.field}|${change.label}`}>
-          {change.label}: <Change {...changeText(change, row)} />
+          {change.label}: <Change change={change} row={row} />
         </span>
       ))}
       {waits === null ? null : (
@@ -223,7 +240,7 @@ const TableLine = memo(function TableLine({
       </td>
       {columns.map((field) => (
         <td key={field.key} className={isFigure(field) ? 'num' : 'pb-nowrap'}>
-          <FactCell row={row} field={field} />
+          <Value row={row} field={field} />
         </td>
       ))}
       <td className="pb-col-fit">
@@ -257,7 +274,7 @@ const CardLine = memo(function CardLine({
             <div key={field.key}>
               <dt>{field.label}</dt>
               <dd>
-                <FactCell row={row} field={field} />
+                <Value row={row} field={field} />
               </dd>
             </div>
           ))}
@@ -450,7 +467,6 @@ function RowDetails({
   paper: boolean;
   by: By;
 }): ReactNode {
-  const currency = currencyOf(row);
   const sheet = sheetOf(sheets, row);
   const taken = by === 'standing';
   const needs = taken ? NO_NEEDS : needsOver(sheets, sheet);
@@ -518,20 +534,14 @@ function RowDetails({
             </thead>
             <tbody>
               {given.map((field) => {
-                const value = row.values[field.key];
-                const change = row.changes.find((one) => one.field === field.key);
                 const link = row.links.find(
-                  (one) => one.party === field.party && one.name === value,
+                  (one) => one.party === field.party && one.name === row.values[field.key],
                 );
                 return (
                   <tr key={field.key}>
                     <th scope="row">{field.label}</th>
                     <td>
-                      {change === undefined ? (
-                        valueText(field, value, currency)
-                      ) : (
-                        <Change {...changeText(change, row)} />
-                      )}
+                      <Value row={row} field={field} />
                       {link === undefined ? null : (
                         <span className="pb-cell-sub">{linkWords(link, taken)}</span>
                       )}
