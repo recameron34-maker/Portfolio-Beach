@@ -36,8 +36,11 @@ export interface QuarterlyRecord {
   /** `valuation`: the value of our holding. `financials`: the figures of the company or the loan. */
   item: 'valuation' | 'financials';
   dealType: string;
-  /** The day the position was entered, or the first day it is known to have been held. */
-  entryDate: string;
+  /**
+   * The day the position was entered, as a person or a file gave it; null while nobody has. The
+   * first day the record knows of shows only that it was held by then, so it excuses no quarter.
+   */
+  entryDate: string | null;
   /** The period end of the newest one on record on or before the as-of date; null with none. */
   newest: string | null;
 }
@@ -57,9 +60,10 @@ export type QuarterlyStanding = 'on_time' | 'late' | 'none_on_record' | 'not_owe
  * fund commitment has a value and no figures of a company.
  */
 function owes({ item, dealType, entryDate }: QuarterlyRecord, quarterEnd: string): boolean {
-  if (item === 'valuation') return entryDate <= quarterEnd;
-  if (dealType === FUND_COMMITMENT_DEAL_TYPE) return false;
-  return entryDate <= addDays(previousQuarterEnd(quarterEnd), 1);
+  if (item === 'financials' && dealType === FUND_COMMITMENT_DEAL_TYPE) return false;
+  if (entryDate === null) return true;
+  const from = item === 'valuation' ? quarterEnd : addDays(previousQuarterEnd(quarterEnd), 1);
+  return entryDate <= from;
 }
 
 /**

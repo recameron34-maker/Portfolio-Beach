@@ -33,9 +33,10 @@ const holding = (investmentNumber: string, values: BookValues): GivenRow => ({
     ...values,
   },
 });
-const quarter = (company: string, periodEnd: string): GivenRow => ({
+const FIGURES: BookValues = { revenueLtm: '80000000.00', ebitdaLtm: '16000000.00' };
+const quarter = (company: string, periodEnd: string, values = FIGURES): GivenRow => ({
   kind: 'quarter',
-  values: { company, periodEnd, revenueLtm: '80000000.00', ebitdaLtm: '16000000.00' },
+  values: { company, periodEnd, ...values },
 });
 
 const BOOK: readonly GivenRow[] = [
@@ -140,5 +141,38 @@ describe('a book with the September quarter, loaded in December', () => {
     });
     expect((await healthOn('2027-03-15')).staleInvestments).toBe(1);
     expect((await healthOn('2027-03-16')).staleInvestments).toBe(4);
+  });
+});
+
+/*
+ * What a first book leaves open, added to the one above on the same day: none of it may pass for
+ * good news. The September quarter has been due since December 14.
+ */
+describe('a book that leaves something open', () => {
+  const OPEN: readonly GivenRow[] = [
+    // Nobody says when it was bought: the first day the book knows of is that of its value.
+    holding('DU-101', { company: 'Trial Juniper Clinics' }),
+    quarter('Trial Juniper Clinics', '2026-06-30'),
+    // Words were given for September, and no figure.
+    holding('DU-102', { company: 'Sample Willow Foods', entryDate: '2022-02-17' }),
+    quarter('Sample Willow Foods', '2026-06-30'),
+    quarter('Sample Willow Foods', '2026-09-30', { commentary: 'The company reports in January.' }),
+  ];
+  beforeAll(async () => {
+    await takeAndApprove(bookAs(h, 'ops.one'), OPEN);
+  }, 60_000);
+
+  it('is late where nobody gave the investment date, and where only words came', async () => {
+    const list = await listOn();
+    expect(list.items.map((i) => [i.companyName, i.flags.map((f) => f.message)])).toEqual(
+      ['Trial Juniper Clinics', 'Sample Willow Foods'].map((company) => [
+        company,
+        [
+          'The figures for Sep 30, 2026 have been due since Dec 14, 2026, 75 days after the quarter ended; the newest approved ones are for Jun 30, 2026',
+        ],
+      ]),
+    );
+    // Data health counts the two, and Trial Birch Clinics, which has no quarter at all.
+    expect((await healthOn()).staleInvestments).toBe(3);
   });
 });

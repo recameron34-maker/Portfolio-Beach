@@ -131,6 +131,19 @@ describe('quarterlyStanding: whether what a position owes by quarter is late', (
     expect(standing('2026-12-22', company({ entryDate: '2026-08-12' }))).toBe('on_time');
   });
 
+  it('excuses no quarter by an investment date that nobody gave', () => {
+    // A book of September's values with no investment dates knows each position from September 30
+    // on. That is not when it was bought, so June's figures are late for September all the same.
+    const undated = company({ entryDate: null, newest: '2026-06-30' });
+    expect(standing('2026-12-22', undated)).toBe('late');
+    expect(standing('2026-12-22', { ...undated, item: 'valuation' })).toBe('late');
+    expect(standing('2026-12-22', { ...undated, newest: '2026-09-30' })).toBe('on_time');
+    expect(standing('2026-12-22', { ...undated, newest: null })).toBe('none_on_record');
+    // A fund commitment owes no figures of a company, however long it was held.
+    const fund = { ...undated, dealType: FUND_COMMITMENT_DEAL_TYPE };
+    expect(standing('2026-12-22', fund)).toBe('not_owed');
+  });
+
   it('asks for a value from the first quarter end a position was held on', () => {
     // The day-one value at cost is not a value for Sep 30, and it was held on that day.
     const bought = company({ item: 'valuation', entryDate: '2026-08-12', newest: '2026-08-12' });
