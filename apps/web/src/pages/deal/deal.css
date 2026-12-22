@@ -182,14 +182,20 @@
 .pb-as-stated > .pb-meta {
   margin-top: var(--pb-space-1);
 }
-/* On a phone the figures of both lines stand close enough for the first five to be in view. */
+.pb-as-stated + .pb-as-stated,
+.pb-as-stated + .pb-details {
+  margin-top: var(--pb-space-4);
+}
+.pb-as-stated .pb-table tbody th {
+  white-space: nowrap;
+}
+/* On a phone the columns stand close enough for every figure of both lines to be in view. */
 @media (max-width: 760px) {
-  .pb-as-stated .pb-table th,
-  .pb-as-stated .pb-table td {
-    padding-inline: var(--pb-space-1);
+  .pb-as-stated .pb-table :is(th, td):not(:first-child) {
+    padding-left: var(--pb-space-1);
   }
-  .pb-as-stated .pb-table th:first-child {
-    padding-left: 0;
+  .pb-as-stated .pb-table :is(th, td):not(:last-child) {
+    padding-right: var(--pb-space-1);
   }
 }
 
