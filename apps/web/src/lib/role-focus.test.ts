@@ -105,6 +105,15 @@ describe('a person who works every desk', () => {
     expect([...whole.home].sort()).toEqual([...HOME_SECTIONS].sort());
   });
 
+  it('leads to what the book still lacks right after the way to add files', () => {
+    // These people keep the whole record: what a file left out is their next piece of work.
+    expect(whole.work.slice(0, 3).map((link) => link.to)).toEqual([
+      '/data/add',
+      '/data/missing',
+      '/data/records',
+    ]);
+  });
+
   it('names only pages that exist, each once', () => {
     const navigable = new Set(EVERY_LINK.map((item) => item.to));
     for (const to of whole.nav) expect(navigable.has(to), to).toBe(true);
