@@ -211,6 +211,7 @@ export class VehiclesService {
         lpCommitments,
         navSeries: lockedNavSeries(
           positions.map((p) => ({
+            flows: p.flows,
             valuations: p.valuations,
             entryDate: p.row.entryDate,
             exitDate: p.row.exitDate,

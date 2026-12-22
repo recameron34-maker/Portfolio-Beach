@@ -162,7 +162,7 @@ Decision 0035 (the securities held in a company, and their rights) was written h
 
 ## 4. Data definitions (single source of truth)
 Stored in `config/definitions.json`, rendered on the Data Dictionary page. Formulas and edge cases are in `docs/08`.
-- **NAV date:** period end of the latest Locked valuation.
+- **NAV date:** period end of the latest Locked valuation. The NAV itself is on the as-of date: that valuation with the cash paid in and received since (`docs/08` section 2, "Value on a date", decision 0042).
 - **Status as of a date:** a position exists from its entry date and is held until its exit date; `is_active` records only how things stand today, so every as-of read derives status from the two dates (`apps/api/src/portfolio/loaders.ts`). Notices count from their issue date, cash flows from their flow date and commitments from their commitment date.
 - **Close date:** the closing record only.
 - **Prior Year:** the same fiscal quarter one year earlier only; otherwise the missing placeholder.

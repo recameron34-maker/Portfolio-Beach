@@ -1,5 +1,4 @@
 import type { CashFlow } from './cashflows.js';
-import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { D, toDecimalString } from './decimal.js';
 import type { IrrReason } from './irr.js';
@@ -9,8 +8,8 @@ import { dpi, moic, rvpi, tvpi } from './multiples.js';
 /*
  * Pooled gross returns over a set of positions (docs/08 sections 2 and 3): the one rule behind
  * every pooled view (a vehicle, a sponsor, a client slice, the whole portfolio, an entry metric
- * cohort). The caller sums what it holds (typed flows on the server, travelling rows in a page);
- * the multiples, the terminal flow and the IRR with its flag are decided here.
+ * cohort). The caller sums what it holds, each position on one date (value.ts: typed flows on the
+ * server, travelling rows in a page); the multiples and the IRR with its flag are decided here.
  */
 
 /** Why an IRR is missing, or that its period is short (docs/08 section 3); null for a plain rate. */
@@ -40,11 +39,10 @@ export interface PoolTotals {
   contributions: DecimalInput;
   /** The distributions, interest, principal and recallable distributions received. */
   distributions: DecimalInput;
-  /** The NAV of the positions still held; null while one of them has no Locked mark. */
+  /** The value on the date of the positions still held; null while one of them has no Locked mark. */
   nav: DecimalInput | null;
-  /** Every pooled flow on or before the as-of date, signed (fees included), without the NAV. */
+  /** What each position's own IRR runs over (`returnFlows`), taken together: its value among them. */
   flows: readonly CashFlow[];
-  asOf: IsoDate;
 }
 
 export interface PooledReturns {
@@ -61,9 +59,9 @@ export interface PooledReturns {
 }
 
 /**
- * Pooled returns: the multiples over the sums, and the IRR over the pooled flows with the summed
- * NAV as the terminal flow on the as-of date (a NAV of zero adds none: realized positions hold
- * nothing). Pooled flows can change sign more than once, so the IRR flag matters.
+ * Pooled returns: the multiples over the sums, and the IRR over the flows of every position, each
+ * ending in its own value on the date that is counted from (docs/08 section 2). Pooled flows can
+ * change sign more than once, so the IRR flag matters.
  *
  * A pool of no position has nothing to pool: every figure is null, never 0, and the flag says
  * why. A NAV that is not calculable leaves RVPI, TVPI, MOIC and the IRR not calculable too:
@@ -88,8 +86,6 @@ export function pooledReturns(totals: PoolTotals): PooledReturns {
   const distributions = D(totals.distributions);
   const invested = contributions.isZero() ? null : contributions;
   const nav = totals.nav === null ? null : D(totals.nav);
-  const signed = [...totals.flows];
-  if (nav !== null && !nav.isZero()) signed.push({ date: totals.asOf, amount: nav.toFixed(2) });
   return {
     count: totals.count,
     invested,
@@ -99,7 +95,7 @@ export function pooledReturns(totals: PoolTotals): PooledReturns {
     rvpi: invested === null || nav === null ? null : rvpi(nav, invested),
     tvpi: invested === null || nav === null ? null : tvpi(distributions, nav, invested),
     grossMoic: invested === null || nav === null ? null : moic(distributions, nav, invested),
-    ...flaggedIrr(signed, nav !== null),
+    ...flaggedIrr(totals.flows, nav !== null),
   };
 }
 

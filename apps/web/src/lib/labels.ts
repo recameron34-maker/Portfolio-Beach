@@ -35,6 +35,8 @@ export function noMarkTitle(reason: CommitmentMarkReason | null): string | null 
 export const WATCH_FLAG_LABELS: Record<WatchFlagCode, string> = {
   no_locked_valuation: 'No Locked valuation',
   stale_valuation: 'Stale valuation',
+  value_used_up: 'No value left',
+  payments_missing: 'Payments missing',
   missing_prior_year: 'No prior year',
   negative_ebitda: 'Negative EBITDA',
   leverage_above_max: 'Leverage above limit',
@@ -62,7 +64,7 @@ export function creditStatusTone(code: string | null): Tone {
 
 /** Plain-language reasons for an IRR that shows NM or the missing placeholder (docs/08). */
 const IRR_FLAG_REASONS: Record<string, string> = {
-  short_period: 'held for less than the minimum period',
+  short_period: 'the cash flows cover less than the minimum period',
   multiple_irr: 'the cash flows have more than one IRR',
   no_root: 'no rate fits the cash flows',
   same_sign: 'the cash flows have the same sign',

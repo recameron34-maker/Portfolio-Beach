@@ -81,6 +81,8 @@ export function selectSchedule(day, currency) {
       invested: raw(p.paidIn),
       distributions: raw(p.distributions),
       nav: raw(p.fairValue),
+      // A schedule states its value for its own day, with no Locked mark behind it.
+      reported: null,
       grossMoic: gross,
       grossIrr: result?.value?.toFixed(8) ?? null,
       irrFlag: result?.shortPeriod ? 'short_period' : (result?.reason ?? null),

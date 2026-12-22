@@ -320,7 +320,8 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
     `Portfolio NAV is ${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')} as of ${formatDate(analytics.asOf)}; invested capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
   ];
   // The last two quarter ends of the one NAV series: each counts every position held then, at its
-  // latest Locked mark, so the two cover like with like; a point that is not calculable is said so.
+  // latest Locked mark with the cash since, so the two cover like with like; a point that is not
+  // calculable is said so.
   const [prev, last] = analytics.navSeries.slice(-2);
   if (last === undefined || prev === undefined) {
     paragraphs.push(

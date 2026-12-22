@@ -24,6 +24,7 @@ import type {
   PlanStatus,
   UnderwritingForm,
 } from './terms.js';
+import type { ReportedFacts } from './value.js';
 
 /*
  * Performance against the sponsor's underwritten base case (docs/08 section 11, decision 0022):
@@ -295,6 +296,11 @@ export interface UnderwritingInputs {
   flows: readonly CashFlow[];
   invested: DecimalInput | null;
   distributions: DecimalInput | null;
+  /**
+   * The mark behind our NAV and what moved since (docs/08 section 2), which says where our IRR
+   * ends; null once realized and with no Locked mark.
+   */
+  reported: ReportedFacts | null;
   grossMoic: DecimalInput | null;
   grossIrr: DecimalInput | null;
   irrFlag: IrrFlag;
@@ -397,19 +403,32 @@ function checkedCase(base: UnderwritingCase): {
 }
 
 /**
- * The value a position would have on the as-of date had every flow compounded at a rate (rule 5):
- * -sum(flow x (1 + rate)^(days(flow date, as-of) / 365)) over our signed flows. It is the terminal
+ * The value a position would have on a date had every flow compounded at a rate (rule 5):
+ * -sum(flow x (1 + rate)^(days(flow date, date) / 365)) over our signed flows. It is the terminal
  * value at which the IRR of the flows is the rate exactly.
  */
-export function pathValue(flows: readonly CashFlow[], rate: DecimalInput, asOf: IsoDate): Decimal {
+export function pathValue(flows: readonly CashFlow[], rate: DecimalInput, date: IsoDate): Decimal {
   const base = ONE.plus(D(rate));
   if (base.lte(ZERO)) throw invalidCase('an underwritten IRR is above -100%');
   let total = ZERO;
   for (const flow of flows) {
-    const years = new Dec(daysBetween(flow.date, asOf)).div(365);
+    const years = new Dec(daysBetween(flow.date, date)).div(365);
     total = total.plus(D(flow.amount).times(base.pow(years)));
   }
   return held(total.neg());
+}
+
+/**
+ * The path carried to the as-of date (rule 5). It is read on the date our own IRR is: where that
+ * ends in a mark, on the date the mark is counted from, and then moved by the cash since as the
+ * mark itself is; where it runs over the cash alone, on the as-of date over every flow.
+ */
+function pathOnDate(inputs: UnderwritingInputs, rate: Decimal): Decimal {
+  const { reported, flows } = inputs;
+  if (reported === null || reported.usedUp) return pathValue(flows, rate, inputs.asOf);
+  const { countedFrom, paidInSince, receivedSince } = reported;
+  const upToThen = flows.filter((flow) => flow.date <= countedFrom);
+  return pathValue(upToThen, rate, countedFrom).plus(paidInSince).minus(receivedSince);
 }
 
 function returnsAgainstPlan(
@@ -432,8 +451,9 @@ function returnsAgainstPlan(
   else if (inputs.invested === null || inputs.distributions === null || D(inputs.invested).isZero())
     pathNotCalculable = 'no_invested_capital';
   else {
-    const value = pathValue(inputs.flows, rate, inputs.asOf);
-    moicOnPath = held(D(inputs.distributions).plus(value).div(D(inputs.invested).abs()));
+    moicOnPath = held(
+      D(inputs.distributions).plus(pathOnDate(inputs, rate)).div(D(inputs.invested).abs()),
+    );
     against = moicOnPath;
   }
   return {

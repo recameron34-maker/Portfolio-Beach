@@ -302,7 +302,7 @@ export const CHANGED_ISSUE: FixtureContentV1 = {
     commentary: {
       paragraphs: [
         'The portfolio holds 4 active investments with $41.3M invested and a NAV of $50.1M.',
-        'The pooled gross IRR is not shown: the positions were held under one year.',
+        'The pooled gross IRR is not shown: the cash flows cover less than one year.',
         'The largest move of the quarter is Eastgate Packaging (INV-0105), up 57.8%.',
       ],
     },

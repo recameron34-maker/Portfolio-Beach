@@ -73,7 +73,9 @@ describe('sponsor and contacts tab', () => {
     expect(metrics).toHaveTextContent('Across our positions with this sponsor');
     expect(within(metrics).getByRole('group', { name: 'Positions' })).toHaveTextContent('3');
     expect(within(metrics).getByRole('group', { name: 'Invested' })).toHaveTextContent('$156.4M');
-    expect(within(metrics).getByRole('group', { name: 'NAV' })).toHaveTextContent('$189.7M');
+    expect(within(metrics).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      '$189.7MLocked marks, with cash since',
+    );
     expect(within(metrics).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('1.25x');
 
     const funds = screen.getByRole('table', { name: 'Sponsor funds' });

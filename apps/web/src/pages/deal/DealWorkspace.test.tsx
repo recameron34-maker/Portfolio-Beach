@@ -85,7 +85,7 @@ describe('deal workspace', () => {
     expect(banner).toHaveTextContent('Beach Co-Invest Fund I');
     expect(banner).toHaveTextContent('Co invest equity');
     expect(banner).toHaveTextContent('Investment date November 2018');
-    expect(banner).toHaveTextContent('As of Jun 30, 2025');
+    expect(banner).toHaveTextContent('Last valued Jun 30, 2025');
     expect(within(banner).getByText('Active')).toBeInTheDocument();
     // The trail: the portfolio, then the position's vehicle.
     const trail = within(banner).getByRole('navigation', { name: 'Breadcrumb' });
@@ -112,7 +112,10 @@ describe('deal workspace', () => {
       '$27.4MLocked Jun 30, 2025',
     );
     expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('4.29x');
-    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent('25.0%');
+    // The IRR runs over the cash up to the value's own date, and the tile says which.
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      '25.0%Position cash flows to Jun 30, 2025, XIRR',
+    );
     expect(within(tiles).queryByRole('group', { name: 'Par' })).not.toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: 'Deal workspace' });
@@ -168,7 +171,7 @@ describe('deal workspace', () => {
       within(banner).getByRole('heading', { level: 1, name: 'Samphire Direct Lending Fund II' }),
     ).toBeInTheDocument();
     expect(banner).toHaveTextContent('INV-0021');
-    expect(banner).toHaveTextContent('As of Jun 30, 2025');
+    expect(banner).toHaveTextContent('Last valued Jun 30, 2025');
     const tiles = screen.getByTestId('deal-tiles');
     const names = within(tiles)
       .getAllByRole('group')
@@ -310,9 +313,67 @@ describe('deal workspace', () => {
     const tiles = await screen.findByTestId('deal-tiles');
     const irr = within(tiles).getByRole('group', { name: 'Gross IRR' });
     expect(irr).toHaveTextContent('NM');
-    expect(irr).toHaveTextContent('Not meaningful: held for less than the minimum period');
+    expect(irr).toHaveTextContent(
+      'Not meaningful: the cash flows cover less than the minimum period',
+    );
     expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
       '-No Locked valuation',
+    );
+  });
+
+  it('says what was Locked and what moved since, when cash came after the last valuation', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          nav: '25136145.89',
+          navDate: '2025-03-31',
+          reported: {
+            amount: '26886145.89',
+            date: '2025-03-31',
+            countedFrom: '2025-03-31',
+            paidInSince: '1250000',
+            receivedSince: '3000000',
+            usedUp: false,
+          },
+        }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
+      '$25.1M$26.9M Locked Mar 31, 2025, plus $1.3M paid in and less $3.0M received since',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Position cash flows to Mar 31, 2025, XIRR',
+    );
+    expect(screen.getByTestId('detail-banner')).toHaveTextContent('Last valued Mar 31, 2025');
+  });
+
+  it('says why a value is zero when more came back than it held', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          nav: '0',
+          navDate: '2025-03-31',
+          reported: {
+            amount: '26886145.89',
+            date: '2025-03-31',
+            countedFrom: '2025-03-31',
+            paidInSince: '0',
+            receivedSince: '30000000',
+            usedUp: true,
+          },
+        }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
+      '$0.0MNo value left: $30.0M received since the $26.9M Locked Mar 31, 2025',
+    );
+    // Nothing is held against the flows any more: every one of them counts.
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Position cash flows, XIRR',
     );
   });
 
@@ -326,6 +387,11 @@ describe('deal workspace', () => {
     const tiles = await screen.findByTestId('deal-tiles');
     expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
       '$0.0MRealized Dec 31, 2024',
+    );
+    // It was never valued since: its banner dates the company figures, and every flow counts.
+    expect(screen.getByTestId('detail-banner')).toHaveTextContent('As of Jun 30, 2025');
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Position cash flows, XIRR',
     );
   });
 

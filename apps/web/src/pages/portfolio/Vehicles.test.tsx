@@ -238,11 +238,11 @@ describe('vehicle detail', () => {
     expect(tile('Positions')).toHaveTextContent('21 active');
     expect(tile('Invested')).toHaveTextContent('$73.1M');
     expect(tile('Distributions')).toHaveTextContent('$23.0M');
-    expect(tile('NAV')).toHaveTextContent('$79.1MLocked marks only');
+    expect(tile('NAV')).toHaveTextContent('$79.1MLocked marks, with cash since');
     expect(tile('DPI')).toHaveTextContent('0.31x');
     expect(tile('TVPI')).toHaveTextContent('1.40x');
     expect(tile('Gross MOIC')).toHaveTextContent('1.40x');
-    expect(tile('Gross IRR')).toHaveTextContent('6.9%Pooled cash flows, XIRR');
+    expect(tile('Gross IRR')).toHaveTextContent('6.9%Pooled cash flows to each Locked mark, XIRR');
 
     expect(screen.getByRole('group', { name: 'NAV by quarter' })).toBeInTheDocument();
 
@@ -364,7 +364,7 @@ describe('vehicle detail', () => {
     expect(document.querySelector('.pb-vehicles-stamp text')).toBeNull();
     const tiles = screen.getByTestId('vehicle-tiles');
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
-      'NMNot meaningful: held for less than the minimum period',
+      'NMNot meaningful: the cash flows cover less than the minimum period',
     );
     expect(screen.getByTestId('client-commitments-empty')).toHaveTextContent(
       'No client commitments',

@@ -238,10 +238,11 @@ export class LookthroughService {
 
   /**
    * What is on record for each linked position as of the run's date: the company's taxonomy
-   * codes, and the invested cost and NAV exactly as the portfolio grid and the deal pages compute
-   * them (positionMetrics over the approved flows and the Locked marks: the one derivation of
-   * both figures, CLAUDE.md rule 7). A position with no Locked mark by the date has no NAV to
-   * compare, never 0 (rule 10).
+   * codes, the invested cost as the portfolio grid and the deal pages compute it, and the Locked
+   * mark behind their NAV (positionMetrics: the one derivation of both figures, CLAUDE.md rule 7).
+   * The provider states what the manager reported, so it is held against the mark itself and not
+   * against the mark with the cash that moved since. A position with no Locked mark by the date
+   * has no NAV to compare, never 0 (rule 10); one realized by then holds 0.
    */
   private async records(
     tx: Tx,
@@ -278,7 +279,7 @@ export class LookthroughService {
         sector: c.sector,
         geography: c.geography,
         exposureAtCost: metrics.invested,
-        exposureAtNav: metrics.nav,
+        exposureAtNav: metrics.reported?.amount ?? metrics.nav,
       });
     }
     return out;

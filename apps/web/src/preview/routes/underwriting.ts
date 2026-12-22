@@ -265,6 +265,7 @@ export function comparisonInputs(
     flows,
     invested: detail.invested,
     distributions: detail.distributions,
+    reported: detail.reported,
     grossMoic: detail.grossMoic,
     grossIrr: detail.grossIrr,
     irrFlag: detail.irrFlag,

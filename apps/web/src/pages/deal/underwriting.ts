@@ -105,7 +105,8 @@ const NO_SINGLE_IRR = 'The cash flows give no single IRR.';
 
 /** Why the gross IRR is not judged against the underwritten one. */
 export function irrReasonText(flag: PlanReturns['irrFlag']): string {
-  if (flag === 'short_period') return 'Held under a year, so the IRR is not judged.';
+  if (flag === 'short_period')
+    return 'The cash flows cover under a year, so the IRR is not judged.';
   if (flag === 'no_valuation') return 'No locked valuation yet.';
   return NO_SINGLE_IRR;
 }
