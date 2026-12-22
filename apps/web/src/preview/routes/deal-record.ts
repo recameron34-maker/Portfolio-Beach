@@ -1,10 +1,16 @@
 import definitions from '../../../../../config/definitions.json';
 import { D } from '@pb/calc';
-import { committee, investmentPage, sponsorDetail } from '@pb/contracts';
+import {
+  comingBackList,
+  committee,
+  fundComingBack,
+  investmentPage,
+  sponsorDetail,
+} from '@pb/contracts';
 import type {
   Committee,
-  EarlierFund,
   EarlierFunds,
+  FundComingBack,
   FundLastDecision,
   IcDecision,
   InvestmentSummary,
@@ -86,9 +92,21 @@ export const stageMoves = (sim: SimOpportunity): StageMove[] =>
     at: sim.order.history[i] ?? eventKey(0),
   }));
 
-/** What the deal is due first today, with the days ahead of config. */
-export const dueOf = (row: OpportunityRow, today: string): OpportunityRow['due'] =>
-  dealDue(row, today, definitions.pipeline.reminders.dueSoonDays);
+/**
+ * What the deal is due first, with the days ahead of config. The dates of a recorded deal were
+ * counted from the day of the recorded book, so that day is today for them; one made in this
+ * session is due by the reader's own clock.
+ */
+export const dueOf = (
+  ctx: SimContext,
+  row: OpportunityRow,
+  origin: SimOpportunity['origin'],
+): OpportunityRow['due'] =>
+  dealDue(
+    row,
+    origin === 'created' ? ctx.env.now().slice(0, 10) : ctx.recordings.asOf,
+    definitions.pipeline.reminders.dueSoonDays,
+  );
 
 export const isFundDeal = ({ dealType }: { dealType: string }): boolean =>
   dealType === FUND_COMMITMENT_DEAL_TYPE;
@@ -156,17 +174,26 @@ export function lastDecisions(answers: readonly SimAnswer[]): Map<string, FundLa
   return out;
 }
 
-/** What nobody has said of a fund of the recorded book: when its manager raises the next one. */
-export const NOTHING_SAID_OF_FUND: Pick<
-  EarlierFund,
-  'nextRaiseOn' | 'investedShare' | 'investedAsOf' | 'decidedBy' | 'wantedToSee'
-> = {
+const NOTHING_SAID_OF_FUND: FundComingBack = {
   nextRaiseOn: null,
   investedShare: null,
   investedAsOf: null,
   decidedBy: null,
   wantedToSee: null,
 };
+
+/** The list of funds that come back, as the build records it for each person. */
+export const COMING_BACK_PATH = '/api/v1/deals/coming-back';
+
+/** What the reader's own recording says of a fund: when its manager raises the next one. */
+export function saidOfFunds(
+  ctx: SimContext,
+  credential: string,
+): (fundId: string) => FundComingBack {
+  const recorded = ctx.recordings.read(credential, COMING_BACK_PATH, comingBackList)?.items ?? [];
+  const said = new Map(recorded.map((row) => [row.fund.id, fundComingBack.parse(row)]));
+  return (fundId) => said.get(fundId) ?? NOTHING_SAID_OF_FUND;
+}
 
 /** The record of the earlier funds beside a deal into a fund; null for a deal into a company. */
 export function earlierFundsOf(
@@ -183,10 +210,11 @@ export function earlierFundsOf(
     sponsor?.funds ?? [],
   );
   const last = lastDecisions(answers);
+  const saidOf = saidOfFunds(ctx, credential);
   return {
     previousBy,
     funds: funds.map((fund) => ({
-      ...NOTHING_SAID_OF_FUND,
+      ...saidOf(fund.id),
       id: fund.id,
       name: fund.name,
       vintage: fund.vintage,

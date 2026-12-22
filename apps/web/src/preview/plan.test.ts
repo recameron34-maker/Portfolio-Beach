@@ -407,7 +407,6 @@ describe('the recording plan', () => {
       offerLogQuery(),
       offerLogQuery({ sponsorId: SPO }),
       decisionsQuery(),
-      comingBackQuery,
       teamQuery,
       committeeQuery,
       closingMonthQuery(''),
@@ -418,8 +417,12 @@ describe('the recording plan', () => {
       expect(simulatedGet(path), path).toBe(true);
       expect(planned.has(keyOf(path)), path).toBe(false);
     }
-    // They are worked out from these, which are recorded for every user.
+    // They are worked out from these, which are recorded for every user. The list of funds that
+    // come back is answered by the shim as well, with what its recording says of each fund.
+    const comingBack = await pathOf(comingBackQuery);
+    expect(simulatedGet(comingBack)).toBe(true);
     for (const path of [
+      comingBack,
       OPPORTUNITIES_PATH,
       `/api/v1/sponsors/${SPO}`,
       `/api/v1/sponsors/${SPO}/contacts`,
@@ -491,6 +494,7 @@ describe('the recording plan', () => {
       OPPORTUNITIES_PATH,
       `/api/v1/opportunities/${OPP}`,
       `/api/v1/opportunities/${OPP}/fit`,
+      '/api/v1/deals/coming-back',
     ]);
     expect(paths('closings')).toEqual([`/api/v1/closings/${CLOSING}`]);
     expect(plan.families.map((f) => f.name)).not.toContain('intake');

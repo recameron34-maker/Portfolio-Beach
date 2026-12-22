@@ -474,7 +474,7 @@ export const createOpportunityRoute = defineSimRoute({
       outcome: null,
       decidedOn: null,
     };
-    row.due = dueOf(row, today);
+    row.due = dueOf(ctx, row, 'created');
     const sim: SimOpportunity = {
       row,
       source: body.source ?? null,
@@ -715,7 +715,7 @@ export const opportunityCommandRoute = defineSimRoute({
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
     };
-    next.due = dueOf(next, next.stageEnteredOn);
+    next.due = dueOf(ctx, next, sim.origin);
     let passNote = sim.passNote;
     if (body.command === 'pass') {
       if (!knownCode(ctx, req.credential, body.passReasonCode))

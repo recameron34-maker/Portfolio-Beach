@@ -39,12 +39,13 @@ import { closingVisibleTo, linesShownTo, totalsOfOpportunity } from './closings.
 import { defineSimRoute, personOf, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
 import {
-  NOTHING_SAID_OF_FUND,
+  COMING_BACK_PATH,
   answersOf,
   byText,
   committeeOf,
   isFundDeal,
   lastDecisions,
+  saidOfFunds,
   sponsorOf,
   tooManyDecimals,
   validation,
@@ -220,7 +221,7 @@ export const decisionsRoute = defineSimRoute({
 /** GET /api/v1/deals/coming-back: every fund we are committed to whose manager may raise again. */
 export const comingBackRoute = defineSimRoute({
   method: 'GET',
-  path: '/api/v1/deals/coming-back',
+  path: COMING_BACK_PATH,
   what: 'query',
   body: null,
   query: asOfQuery,
@@ -231,6 +232,7 @@ export const comingBackRoute = defineSimRoute({
         ?.items.flatMap((s) => sponsorOf(ctx, credential, s.id) ?? []) ?? [];
     const answers = answersOf(ctx, credential);
     const last = lastDecisions(answers);
+    const saidOf = saidOfFunds(ctx, credential);
     const open = answers
       .map(({ sim }) => sim)
       .filter(({ row }) => isFundDeal(row) && isLiveStage(row.stage))
@@ -243,7 +245,7 @@ export const comingBackRoute = defineSimRoute({
     const funds = sponsors.flatMap((sponsor) =>
       sponsor.funds.map((fund) => ({
         ...fund,
-        ...NOTHING_SAID_OF_FUND,
+        ...saidOf(fund.id),
         sponsorId: sponsor.id,
         sponsorName: sponsor.name,
       })),
@@ -256,7 +258,7 @@ export const comingBackRoute = defineSimRoute({
       items: fundsComingBack(funds, open)
         .filter(({ fund }) => fund.ourCommitment !== null)
         .map(({ fund, nextDeal }) => ({
-          ...NOTHING_SAID_OF_FUND,
+          ...saidOf(fund.id),
           fund: { id: fund.id, name: fund.name },
           vintage: fund.vintage,
           sponsor: { id: fund.sponsorId, name: fund.sponsorName },

@@ -42,7 +42,7 @@ function record(world: PreviewFixtures, who: readonly PreviewUser[], at: string,
 }
 
 /** The world of the demo tests, with the sponsor's own page and its people recorded. */
-function setup() {
+function setup(now: () => string = env.now) {
   const world = buildWorld().fixtures;
   const { funds, ...sponsor } = sponsorDetailFixture({
     id: IDS.sponsor,
@@ -68,7 +68,7 @@ function setup() {
     },
   );
   const state = createPreviewState();
-  const f = createPreviewFetch(world, never, { env, state, book: testBook() });
+  const f = createPreviewFetch(world, never, { env: { ...env, now }, state, book: testBook() });
   const post = (who: PreviewUser, at: string, body: object, method = 'POST'): Promise<Answer> =>
     send(f, who.externalId, method, at, body);
   const dossier = async (who: PreviewUser, id: string): Promise<DealDossier> => {
@@ -198,6 +198,21 @@ describe('what comes next and what is offered', () => {
       'strategy',
     ]);
     expect(split).toMatchObject({ amount: '12500000.00', amountFrom: 'offered' });
+  });
+
+  it('counts the days of a recorded deal from the day of the book, and of a new one from today', async () => {
+    const w = setup(() => '2026-12-01T09:00:00.000Z');
+    const id = IDS.opportunity.sourced;
+    await w.detail(USERS.deal, id);
+    const recorded = w.state.opportunities?.get(id);
+    recorded!.row = { ...recorded!.row, answerBy: '2025-07-03' };
+    expect(await w.advance(USERS.deal, id)).toBe('Screening');
+    expect((await w.detail(USERS.viewer, id)).due).toMatchObject({
+      on: '2025-07-03',
+      state: 'due_soon',
+    });
+    const made = await w.create(USERS.deal, { answerBy: '2026-11-30' });
+    expect(made.due).toMatchObject({ on: '2026-11-30', state: 'overdue' });
   });
 });
 

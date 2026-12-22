@@ -516,6 +516,34 @@ export const syntheticDatasetSchema = z.object({
     )
     .default([]),
   /**
+   * What comes next on a live deal, and when a fund's manager is expected to raise the next one
+   * (migration 0071, decision 0041 D33): laid onto the rows of the deals and the funds, so a
+   * dataset made before them loads as it did.
+   */
+  nextOfDeals: z
+    .array(
+      z.object({
+        opportunityId: uuid,
+        answerBy: isoDate.nullable(),
+        expectedClose: isoDate.nullable(),
+        nextStep: z.string().min(1).nullable(),
+        parkedUntil: isoDate.nullable(),
+      }),
+    )
+    .default([]),
+  nextOfFunds: z
+    .array(
+      z.object({
+        sponsorFundId: uuid,
+        nextRaiseOn: isoDate.nullable(),
+        investedShare: z.string().nullable(),
+        investedAsOf: isoDate.nullable(),
+        decidedBy: z.string().min(1).nullable(),
+        wantedToSee: z.string().min(1).nullable(),
+      }),
+    )
+    .default([]),
+  /**
    * The sponsor's underwritten base cases (migration 0021, decision 0022), one row per version
    * with the plan points of an equity case inside it; [] for a dataset made before them. `state`
    * is where the version stands today: the loader records each case as the product does (a
@@ -659,6 +687,8 @@ type Phase3Array =
 /** The arrays added after the first contract; a dataset made before one of them has none of it. */
 type LaterArray =
   | Phase3Array
+  | 'nextOfDeals'
+  | 'nextOfFunds'
   | 'underwritingCases'
   | 'contacts'
   | 'captureOptins'
@@ -723,7 +753,14 @@ export async function loadSyntheticDataset(
     })),
   );
   await insert('sponsors', schema.sponsor, data.sponsors);
-  await insert('sponsorFunds', schema.sponsorFund, data.sponsorFunds);
+  const nextOfFund = new Map(
+    data.nextOfFunds.map(({ sponsorFundId, ...said }) => [sponsorFundId, said]),
+  );
+  await insert(
+    'sponsorFunds',
+    schema.sponsorFund,
+    data.sponsorFunds.map((fund) => ({ ...fund, ...nextOfFund.get(fund.id) })),
+  );
   await insert('fundAliases', schema.fundAlias, data.fundAliases);
   await insert('portfolioCompanies', schema.portfolioCompany, data.portfolioCompanies);
   if (data.companyAliases !== undefined)
@@ -791,7 +828,14 @@ export async function loadSyntheticDataset(
     data.realizationOutlooks.map(({ setAt, ...row }) => ({ ...row, setAt: new Date(setAt) })),
   );
   // The Phase 3 controls (migration 0013), parents before children.
-  await insert('opportunities', schema.opportunity, data.opportunities);
+  const nextOfDeal = new Map(
+    data.nextOfDeals.map(({ opportunityId, ...said }) => [opportunityId, said]),
+  );
+  await insert(
+    'opportunities',
+    schema.opportunity,
+    data.opportunities.map((deal) => ({ ...deal, ...nextOfDeal.get(deal.id) })),
+  );
   await insert(
     'opportunityStageHistory',
     schema.opportunityStageHistory,

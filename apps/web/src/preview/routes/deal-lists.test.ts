@@ -28,6 +28,15 @@ import type { Answer } from '../test-fixtures.js';
 const never: typeof fetch = () => Promise.reject(new Error('no network in the preview'));
 const FUND = 'deal_type.primary_fund';
 
+/** What the recorded book says of the one fund whose manager is known to come back. */
+const SAID = {
+  nextRaiseOn: '2026-03-01',
+  investedShare: '0.72000000',
+  investedAsOf: '2025-03-31',
+  decidedBy: 'Sample Head',
+  wantedToSee: 'Two exits from this fund',
+};
+
 let ids = 0;
 const env = {
   newId: (): string => `77000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
@@ -62,6 +71,22 @@ function setup() {
   };
   record(world, everyone, '/api/v1/clients', { ...behind, items: [] });
   record(world, [USERS.head, USERS.all], '/api/v1/clients', behind);
+  // The manager of the second fund comes back in the spring, and somebody wrote it down.
+  record(world, everyone, '/api/v1/deals/coming-back', {
+    asOf: AS_OF,
+    soonMonths: 12,
+    items: sponsor.funds.slice(1, 2).map(({ id, name, vintage, ourCommitment, currency }) => ({
+      ...SAID,
+      fund: { id, name },
+      vintage,
+      sponsor: { id: IDS.sponsor, name: 'Test Sponsor' },
+      ourCommitment,
+      currency,
+      when: 'soon',
+      lastDecision: null,
+      nextDeal: null,
+    })),
+  });
   const state = createPreviewState();
   // The book behind the demo holds the funds the sponsor's page was recorded with.
   const book = testBook();
@@ -220,20 +245,22 @@ describe('every decision on one page', () => {
 });
 
 describe('the funds that come back', () => {
-  it('are the funds we are in, each with the deal into its next one', async () => {
+  it('are the funds we are in, each with what is said of it and the deal into its next one', async () => {
     const w = setup();
     const list = comingBackList.parse(await w.get(USERS.viewer, '/api/v1/deals/coming-back'));
     expect(list.items.map((i) => [i.fund.name, i.when, i.nextDeal])).toEqual([
+      ['Kelpwood Fund III', 'soon', null],
       ['Kelpwood Fund I', 'unknown', null],
-      ['Kelpwood Fund III', 'unknown', null],
     ]);
+    expect(list.items[0]).toMatchObject(SAID);
+    expect(list.items[1]?.investedShare).toBeNull();
     const next = await w.post(USERS.deal, '/api/v1/opportunities', {
       name: 'Kelpwood Fund IV',
       companyName: 'Kelpwood Fund IV',
       sponsorId: IDS.sponsor,
       dealType: FUND,
       receivedDate: AS_OF,
-      previousFundId: list.items[1]?.fund.id,
+      previousFundId: list.items[0]?.fund.id,
     });
     expect(next.status, next.text).toBe(201);
     const { id } = opportunityDetail.parse(next.json);
@@ -246,6 +273,7 @@ describe('the funds that come back', () => {
       await w.get(USERS.viewer, `/api/v1/opportunities/${id}/dossier`),
     );
     expect(earlierFunds?.previousBy).toBe('stated');
+    expect(earlierFunds?.funds.find((fund) => fund.isPrevious)).toMatchObject(SAID);
   });
 });
 

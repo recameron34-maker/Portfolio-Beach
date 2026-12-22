@@ -294,6 +294,8 @@ export function buildPlan(dataset, { dealTypes }) {
           ...idsOf(dataset.opportunities).map((id) => segment('/api/v1/opportunities', id)),
           // How each deal sits against the portfolio (docs/08 section 8): the radar chart's figures.
           ...idsOf(dataset.opportunities).map((id) => segment('/api/v1/opportunities', id, '/fit')),
+          // When each fund's manager comes back: the simulation reads what is said of a fund here.
+          '/api/v1/deals/coming-back',
         ],
       },
       {
