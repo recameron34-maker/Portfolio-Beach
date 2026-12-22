@@ -211,6 +211,29 @@ describe('what a sheet hides, merges and never worked out (decision 0041, D7)', 
     });
   });
 
+  it('marks a formula whose place for the result was left empty, or holds a stand-in nought', async () => {
+    const unsavedIn = async (cells: string, calculation = ''): Promise<string[]> => {
+      const bytes = await changed((name, text) =>
+        name === COVER
+          ? text.replace(/<c r="A4".*?(?=<\/row>)/, cells)
+          : text.replace('</workbook>', `${calculation}</workbook>`),
+      );
+      const { sheets } = await layoutOf(bytes);
+      return (sheets[0]?.cells ?? []).flatMap((c) => (c.unsaved === true ? c.reference : []));
+    };
+    // A formula that gives an empty text has a result, and it is the empty text.
+    const empty =
+      '<c r="A4"><f>SUM(A1:A3)</f><v></v></c><c r="B4" t="str"><f>IF(A1="","",A1)</f><v></v></c>';
+    expect(await unsavedIn(empty)).toEqual(['A4']);
+    // A program that works nothing out writes a nought and asks for it all to be worked out on opening.
+    const noughts = '<c r="A4"><f>A1*2</f><v>0</v></c><c r="B4"><v>0</v></c>';
+    const asks = '<calcPr calcId="124519" fullCalcOnLoad="1"/>';
+    expect(await unsavedIn(noughts)).toEqual([]);
+    expect(await unsavedIn(noughts, asks)).toEqual(['A4']);
+    // Beside a result that is not nought, a nought is one too.
+    expect(await unsavedIn(`${noughts}<c r="C4"><f>1+1</f><v>2</v></c>`, asks)).toEqual([]);
+  });
+
   it('places a cell or a row without a reference where the text reader places it', async () => {
     const bytes = await changed((name, text) =>
       name === COVER

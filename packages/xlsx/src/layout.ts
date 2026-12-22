@@ -23,7 +23,7 @@ import {
   type CellFormat,
   type StyleName,
 } from './styles.js';
-import { attribute, childElements, firstChild, localName, type XmlElement } from './xml.js';
+import { attribute, childElements, firstChild, localName, textOf, type XmlElement } from './xml.js';
 
 export interface LayoutCell {
   /** Where the cell is, in A1 form. */
@@ -36,7 +36,8 @@ export interface LayoutCell {
   numberFormat: string;
   /**
    * True for a formula whose result the file does not hold, as a program that writes formulas
-   * without working them out leaves one. Absent for every other cell.
+   * without working them out leaves one: no value, an empty one, or a nought on a sheet with no
+   * other result, in a workbook that asks to be worked out on opening. Absent for every other cell.
    */
   unsaved?: true;
 }
@@ -207,30 +208,40 @@ function readCells(
   root: XmlElement,
   sheet: string,
   formats: readonly ReadFormat[],
-  maxRows: number,
+  { limits, awaitsResults }: OpenWorkbook,
 ): { cells: LayoutCell[]; hiddenRows: number[] } {
   const cells: LayoutCell[] = [];
   const hiddenRows: number[] = [];
-  for (const row of placedRows(root, sheet, maxRows)) {
+  /** The formulas whose result is a nought, and whether any has another one. */
+  const noughts: LayoutCell[] = [];
+  let hasResults = false;
+  for (const row of placedRows(root, sheet, limits.maxCells)) {
     if (isTrue(attribute(row.element, 'hidden'))) hiddenRows.push(row.index);
     for (const { reference, element } of placedCells(row, sheet)) {
       const type = attribute(element, 't') ?? 'n';
       const format =
         formats[integerOf(element, 's', 0, `Cell ${reference} on sheet ${sheet}`)] ?? NO_FORMAT;
       const value = firstChild(element, 'v');
+      const held = value === null ? '' : textOf(value);
       let kind: LayoutCell['kind'] = 'other';
       if (TEXT_TYPES.has(type)) kind = 'text';
-      else if (type === 'n') kind = value ? 'number' : 'empty';
+      else if (type === 'n') kind = held === '' ? 'empty' : 'number';
       const cell: LayoutCell = {
         reference,
         kind,
         style: format.style,
         numberFormat: format.numberFormat,
       };
-      if (!value && firstChild(element, 'f')) cell.unsaved = true;
+      if (firstChild(element, 'f')) {
+        // Of type "str" an empty value is a result: the formula gives an empty text.
+        if (held === '' && (value === null || type !== 'str')) cell.unsaved = true;
+        else if (held === '0') noughts.push(cell);
+        else hasResults = true;
+      }
       cells.push(cell);
     }
   }
+  if (awaitsResults && !hasResults) for (const cell of noughts) cell.unsaved = true;
   return { cells, hiddenRows: hiddenRows.sort((a, b) => a - b) };
 }
 
@@ -238,7 +249,7 @@ function readCells(
 async function layoutReader(
   opened: OpenWorkbook,
 ): Promise<(element: XmlElement, name: string, root: XmlElement) => LayoutSheet> {
-  const { readPart, baseDir, related, limits } = opened;
+  const { readPart, baseDir, related } = opened;
   const stylesRelationship = related.find((r) => r.type.endsWith('/styles'));
   const formats = readStyles(
     await readPart(
@@ -256,7 +267,7 @@ async function layoutReader(
       return hiddenSheet ? { ...chart, hidden } : chart;
     }
     const columns = readColumns(root, name);
-    const { cells, hiddenRows } = readCells(root, name, formats, limits.maxCells);
+    const { cells, hiddenRows } = readCells(root, name, formats, opened);
     const sheet: LayoutSheet = {
       name,
       columnWidths: columns.widths,

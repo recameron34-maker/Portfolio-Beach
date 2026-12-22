@@ -213,8 +213,7 @@ function workbookCell(
   format: (code: string) => FormatReading,
   date1904: boolean,
 ): BookCell {
-  if (cell?.unsaved === true && text === '')
-    return { text: UNSAVED_FORMULA, kind: 'error', percent: false };
+  if (cell?.unsaved === true) return { text: UNSAVED_FORMULA, kind: 'error', percent: false };
   const stored = text.trim();
   if (stored === '') return EMPTY;
   if (cell?.kind === 'number') {

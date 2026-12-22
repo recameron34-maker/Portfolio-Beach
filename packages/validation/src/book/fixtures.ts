@@ -1,5 +1,6 @@
 import { D } from '@pb/calc';
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
+import { UNSAVED_FORMULA } from './grids.js';
 import { readBookFile } from './read-file.js';
 import type { BookCell, BookFileReading, BookGrid, BookLists } from './reading.js';
 
@@ -72,15 +73,19 @@ export function gridOf(name: string, rows: readonly (readonly (string | BookCell
 
 /** A date as a workbook holds one. */
 export const dateCell = (text: string): BookCell => ({ text, kind: 'date', percent: false });
+/** A cell that holds an error, as a workbook holds one. */
+const errorCell = (text: string): BookCell => ({ text, kind: 'error', percent: false });
 /** A number in a cell that shows percentages, given as it is shown: "12.5%" holds 0.125. */
 export const shareCell = (text: string): BookCell => ({
   text: D(text.slice(0, -1)).div(100).toFixed(),
   kind: 'number',
   percent: true,
 });
+const EXCEL_ERROR = /^#(?:N\/A|REF!|DIV\/0!|VALUE!|NAME\?|NULL!|NUM!)$/;
 /**
  * A sheet drawn as lines, with a bar between two cells. A day written 2021-03-15 is a date and
- * 12.5% a share, both as a workbook holds them, and \\n is a line break inside a cell.
+ * 12.5% a share, both as a workbook holds them, #REF! is an error, a cell that begins with "=" is
+ * a formula whose result was never saved, and \\n is a line break inside a cell.
  */
 export const drawnSheet = (name: string, lines: string): BookGrid =>
   gridOf(
@@ -92,6 +97,8 @@ export const drawnSheet = (name: string, lines: string): BookGrid =>
         line.split('|').map((part) => {
           const text = part.trim().replaceAll('\\n', '\n');
           if (/^\d{4}-\d\d-\d\d$/.test(text)) return dateCell(text);
+          if (text.startsWith('=')) return errorCell(UNSAVED_FORMULA);
+          if (EXCEL_ERROR.test(text)) return errorCell(text);
           return /^-?\d+(?:\.\d+)?%$/.test(text) ? shareCell(text) : text;
         }),
       ),

@@ -1,4 +1,5 @@
 import { D } from '@pb/calc';
+import { cellReference } from '@pb/xlsx';
 import type {
   BookColumn,
   BookFinding,
@@ -10,8 +11,9 @@ import type {
 import { normalizeName } from '../linking.js';
 import { cellsUnder, columnWords, isMoney, placeOf, readColumns, UNIT_WORDS } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
-import { contentsOf, isFundLike } from './contents.js';
+import { isFundLike } from './contents.js';
 import type { Detail } from './details.js';
+import { UNSAVED_FORMULA } from './grids.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
@@ -88,7 +90,7 @@ export function columnOf(table: GridTable, column: TableColumn, read?: ReadColum
 }
 
 /** What a workbook hides of a table. It is read like the rest, so a person must know it is there. */
-export function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
+function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
   const { hidden } = grid;
   if (hidden === undefined) return [];
   const findings: BookFinding[] = [];
@@ -108,6 +110,37 @@ export function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] 
   return findings;
 }
 
+/**
+ * The formulas of a table whose results the file does not hold, as a program leaves them that
+ * writes formulas and works none out. A total or a column of them would else go without a word.
+ */
+function unsavedIn({ grid, top, end, origin }: GridTable): BookFinding[] {
+  // A table put together from one laid out another way: the sheet's own says it.
+  if (origin !== undefined) return [];
+  const cells: string[] = [];
+  let count = 0;
+  for (let row = top; row < end; row += 1)
+    for (const [column, { kind, text }] of (grid.rows[row] ?? []).entries())
+      if (kind === 'error' && text === UNSAVED_FORMULA) {
+        count += 1;
+        if (cells.length < 3) cells.push(cellReference({ row, column }));
+      }
+  if (count === 0) return [];
+  const [holds, them] =
+    count === 1
+      ? ['holds a formula whose result was', 'it']
+      : ['hold formulas whose results were', 'them'];
+  const where = count > cells.length ? `${cells.join(', ')} and more` : listed(cells);
+  const message = `${counted(count, 'cell')} ${holds} never saved (${where}), so nothing is read from ${them}. Open the file in Excel, save it and add it again.`;
+  return [say('formulas_unsaved', 'warning', message)];
+}
+
+/** What is true of the cells of a table whether they are read or not. */
+export const tableNotes = (table: GridTable): BookFinding[] => [
+  ...hiddenIn(table),
+  ...unsavedIn(table),
+];
+
 /* ---- Questions about how a sheet is written ---- */
 
 const YOU = 'your answer';
@@ -126,16 +159,23 @@ const ASKED: Readonly<Record<Question, { label: string; could: string }>> = {
   },
 };
 
+/** How many cells of a column hold something, down to its last row: an error does, a dash does not. */
+export function cellsHeld(table: GridTable, column: TableColumn): number {
+  let held = 0;
+  for (const { kind, text } of cellsUnder(table, column))
+    if (kind === 'error' || !isGap(text)) held += 1;
+  return held;
+}
+
 /** Why a column is not read. What is lost with it is a warning, what stands elsewhere a note. */
 export function whyLeftOut(
   { column, reason, unknown, strength }: ColumnUse,
-  filled: number,
+  held: number,
 ): BookFinding {
-  const because = filled === 0 && strength !== 'given' ? 'it is empty' : reason;
+  const because = held === 0 && strength !== 'given' ? 'it is empty' : reason;
   const why = `${upper(columnWords(column))} is not read: ${because ?? 'another column gives the same'}.`;
-  if (unknown !== true || filled === 0)
-    return say('column_left_out', 'note', why, null, column.cell);
-  const holds = `${why} It holds ${counted(filled, 'cell')}.`;
+  if (unknown !== true || held === 0) return say('column_left_out', 'note', why, null, column.cell);
+  const holds = `${why} It holds ${counted(held, 'cell')}.`;
   return say('column_unknown', 'warning', holds, null, column.cell);
 }
 
@@ -280,7 +320,7 @@ class TableReader {
         needs: this.needs,
         skipped: [...sorted.skipped, ...this.without, ...added].sort((a, b) => a.row - b.row),
         totals,
-        findings: [...hiddenIn(table), ...this.findings, ...sorted.findings, ...findings],
+        findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
         rowCount: sorted.records.length - added.length,
       },
       rows: lines.map(({ row, values, findings: own }) => ({
@@ -348,14 +388,15 @@ class TableReader {
 
   private sayColumns(): void {
     const { table, recognition } = this.input;
-    const contents = contentsOf(table);
     for (const use of recognition.columns) {
-      const filled = contents.get(use.column.index)?.filled ?? 0;
+      if (use.field !== null) {
+        const finding = this.looselyRead(use, use.field);
+        if (finding !== null) this.findings.push(finding);
+        continue;
+      }
+      const held = cellsHeld(table, use.column);
       // An empty column of the portal's own workbook goes without saying.
-      if (use.field === null && filled === 0 && recognition.plain === true) continue;
-      const finding =
-        use.field === null ? whyLeftOut(use, filled) : this.looselyRead(use, use.field);
-      if (finding !== null) this.findings.push(finding);
+      if (held > 0 || recognition.plain !== true) this.findings.push(whyLeftOut(use, held));
     }
     this.findings.push(...this.read.findings);
   }

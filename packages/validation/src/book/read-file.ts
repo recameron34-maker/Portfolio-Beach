@@ -11,7 +11,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 import { FileNames } from './names.js';
-import { columnOf, hiddenIn, readTable } from './read-table.js';
+import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
@@ -251,7 +251,7 @@ function leftOut(
     needs: [],
     skipped: [],
     totals: [],
-    findings: [finding, ...(table === null ? [] : hiddenIn(table))],
+    findings: [finding, ...(table === null ? [] : tableNotes(table))],
     rowCount: finding.code === 'no_rows' ? 0 : rows,
   };
 }
@@ -270,7 +270,11 @@ function endsInHeadings({ rows }: BookGrid): boolean {
 /** Why a sheet without a table of records is left out. */
 function withoutTable(draft: Draft): BookSheet {
   const { grid, name } = draft;
-  if (filledRows(grid) === 0) return leftOut(draft, say('empty_sheet', 'note', 'It is empty.'));
+  if (filledRows(grid) === 0)
+    return leftOut(
+      draft,
+      say('empty_sheet', 'note', 'Its cells are empty. A chart or a picture is not read.'),
+    );
   const reason = noRecordsReason(name);
   if (reason !== null) return leftOut(draft, say('no_records', 'note', reason));
   if (filledRows(grid) === 1)

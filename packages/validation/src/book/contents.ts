@@ -26,7 +26,7 @@ export interface Contents {
   dates: number;
   currencies: number;
   emails: number;
-  /** The numbers are 1, 2, 3 and so on: the column counts the rows. */
+  /** The numbers are 1, 2, 3 and so on, or begin with 0: the column counts the rows. */
   counting: boolean;
   /** Different texts, as the file writes them. */
   texts: ReadonlySet<string>;
@@ -92,6 +92,7 @@ function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
     if (currencyNamed(text) !== null) found.currencies += 1;
     if (isNumber(cell)) {
       found.numbers += 1;
+      if (found.numbers === 1 && text === '0') next = 0;
       if (Number(text) === next) {
         counted += 1;
         next += 1;

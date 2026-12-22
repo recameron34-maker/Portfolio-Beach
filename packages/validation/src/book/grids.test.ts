@@ -247,6 +247,23 @@ describe('workbookGrids', () => {
     ]);
   });
 
+  it('does so for a result left empty, and for the nought a program writes that works nothing out', async () => {
+    const cells =
+      '<c r="A1"><f>SUM(B1:B9)</f><v></v></c><c r="B1"><f>SUM(C1:C9)</f><v>0</v></c><c r="C1"><v>0</v></c>';
+    expect((await firstRow(cells)).map(plain)).toEqual([
+      ['error', UNSAVED_FORMULA],
+      ['number', '0'],
+      ['number', '0'],
+    ]);
+    // Such a program asks for everything to be worked out when the file is opened.
+    const asked = '<calcPr calcId="124519" fullCalcOnLoad="1"/>';
+    expect((await firstRow(cells, [], asked)).map(plain)).toEqual([
+      ['error', UNSAVED_FORMULA],
+      ['error', UNSAVED_FORMULA],
+      ['number', '0'],
+    ]);
+  });
+
   it('says what the workbook hides and merges, within the columns the sheet uses', async () => {
     const bytes = workbook(
       '<row r="1"><c r="A1" t="inlineStr"><is><t>Title</t></is></c></row><row r="2" hidden="1"><c r="C2"><v>1</v></c></row>',
