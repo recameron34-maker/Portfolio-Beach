@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  BOOK_NEEDS,
   commitmentList,
   investmentDetail,
   investmentPage,
@@ -26,6 +27,7 @@ import {
   PROGRAM,
   bookAs,
   changesOf,
+  confirmCases,
   effectsOf,
   eventsOf,
   problemsOf,
@@ -172,6 +174,7 @@ const book: readonly GivenRow[] = [
   ...position('MI-011', 'Trial Kestrel Foods'),
   ...position('MI-012', 'Trial Linden Labs', { facts: { sector: null } }),
   // A fund with everything, one whose date nobody gives, and two accounts of a client's own.
+  { kind: 'fund', values: { fund: FUND_FOUR, sponsor: MANAGER, termEnd: '2033-01-15' } },
   {
     kind: 'commitment',
     values: {
@@ -302,7 +305,6 @@ async function draftCase(number: string): Promise<string> {
   return id;
 }
 
-let drafted = '';
 beforeAll(async () => {
   h = await startHarness({
     emptyBook: true,
@@ -335,7 +337,7 @@ describe('a book with one position of each gap', () => {
   beforeAll(async () => {
     await takeAndApprove(ops, book);
     for (const number of WITH_CASE) await confirmCase(await draftCase(number));
-    drafted = await draftCase(CASE_DRAFTED);
+    await draftCase(CASE_DRAFTED);
     data = await missing();
   }, 90_000);
 
@@ -349,18 +351,21 @@ describe('a book with one position of each gap', () => {
       entry_date: '11 of 12',
       quarter: '10 of 12',
       entry_quarter: '11 of 12',
-      base_case: '10 of 12',
       company: '11 of 12',
       commitment_amount: '4 of 4',
       commitment_date: '3 of 4',
       // The program closes for good next year: until then no share of it is final.
       client_share: '1 of 3',
+      base_case: '10 of 12',
+      // One term is enough: what a fund's documents leave out nobody can add.
+      fund_terms: '1 of 4',
     });
+    expect(data.lines.map(({ need }) => need)).toEqual(BOOK_NEEDS);
     for (const line of data.lines)
       expect(itemsOf(data, line.need), line.need).toHaveLength(line.of - line.has);
   });
 
-  it('puts first the gap that holds back most, and in it the position that lacks most', () => {
+  it('puts first the gap that holds back most, and in it the position that lacks most; last what is only useful', () => {
     expect(data.gaps.map(({ need }) => need)).toEqual([
       'payments',
       'value',
@@ -368,10 +373,12 @@ describe('a book with one position of each gap', () => {
       'entry_date',
       'received',
       'entry_quarter',
-      'base_case',
       'client_share',
       'company',
       'commitment_date',
+      // Only useful, however many lack them: three funds here, and two positions.
+      'fund_terms',
+      'base_case',
     ]);
     expect(itemsOf(data, 'payments').map(({ name }) => name)).toEqual([
       CLIENT_FUND,
@@ -540,15 +547,51 @@ describe('a book with one position of each gap', () => {
     });
   });
 
-  it('names a base case that is not there or not confirmed, which no form of the book gives', () => {
+  it('asks for a base case that is not there, and says of one that waits that nothing is to be added', () => {
     expect(itemOf(data, 'base_case', 'Trial Juniper Media')).toMatchObject({
       why: null,
       holdsBack: ['plan'],
-      record: null,
+      record: {
+        kind: 'base_case',
+        id: null,
+        values: { ...co('MI-010', 'Trial Juniper Media'), currency: 'USD', caseDate: null },
+        missing: ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'],
+      },
     });
     expect(itemOf(data, 'base_case', 'Trial Kestrel Foods')).toMatchObject({
       why: 'A draft of it waits for a second person to confirm it.',
       record: null,
+    });
+  });
+
+  it('asks for the terms of a fund that has none of them on record, once for each fund', () => {
+    expect(itemsOf(data, 'fund_terms').map(({ name }) => name)).toEqual([
+      FUND_FIVE,
+      CLIENT_FUND,
+      ORCHARD,
+    ]);
+    expect(itemOf(data, 'fund_terms', FUND_FIVE)).toEqual({
+      investmentId: null,
+      commitmentId: null,
+      number: null,
+      name: FUND_FIVE,
+      vehicleName: PROGRAM,
+      clientName: null,
+      since: null,
+      why: null,
+      holdsBack: ['fund_terms'],
+      record: {
+        kind: 'fund',
+        id: expect.any(String),
+        values: expect.objectContaining({ fund: FUND_FIVE, sponsor: MANAGER, termEnd: null }),
+        missing: [
+          'managementFee',
+          'carriedInterest',
+          'preferredReturn',
+          'investmentPeriodEnd',
+          'termEnd',
+        ],
+      },
     });
   });
 
@@ -679,7 +722,11 @@ describe('a book with one position of each gap', () => {
 describe('what each person is told', () => {
   it("leaves a client's own account and share out for a person without that client", async () => {
     const data = await missing('viewer.one');
-    expect(countsOf(data)).toMatchObject({ value: '13 of 14', commitment_date: '1 of 2' });
+    expect(countsOf(data)).toMatchObject({
+      value: '13 of 14',
+      commitment_date: '1 of 2',
+      fund_terms: '1 of 2',
+    });
     expect(countsOf(data).client_share).toBeUndefined();
     const words = JSON.stringify(data);
     for (const name of [CLIENT, FOUNDATION, CLIENT_FUND, ORCHARD])
@@ -726,6 +773,7 @@ describe('the book on an earlier day', () => {
     expect(countsOf(data)).toMatchObject({
       value: '0 of 12',
       commitment_amount: '1 of 1',
+      fund_terms: '1 of 1',
       entry_date: '11 of 11',
       entry_quarter: '10 of 11',
       quarter: '0 of 11',
@@ -756,6 +804,16 @@ describe('the records it hands out', () => {
     netDebt: '39000000.00',
     sector: 'sector.software',
     ownership: '0.75',
+    caseDate: ENTRY,
+    plannedExit: '2027-03-31',
+    exitMultiple: '11',
+    moic: '2.5',
+    irr: '0.2',
+    managementFee: '0.02',
+    carriedInterest: '0.2',
+    preferredReturn: '0.08',
+    investmentPeriodEnd: '2029-02-15',
+    termEnd: '2034-02-15',
   };
   const recordsOf = (data: MissingData): MissingRecord[] =>
     data.gaps.flatMap(({ items }) => items.flatMap(({ record }) => record ?? []));
@@ -779,6 +837,9 @@ describe('the records it hands out', () => {
       'client_commitment',
       'commitment',
       'company',
+      'fund',
+      'fund',
+      'fund',
       'holding',
       'holding',
       'quarter',
@@ -807,8 +868,9 @@ describe('the records it hands out', () => {
     expect(itemsOf(after, 'company')).toEqual([]);
   });
 
-  it('close every gap but the base cases when the workbook comes back filled in', async () => {
-    const rows = recordsOf(await missing()).flatMap((record): GivenRow[] => {
+  it('close every gap when the workbook comes back filled in, a base case once the deal team has added it and another person confirmed it', async () => {
+    const records = recordsOf(await missing());
+    const rows = records.flatMap((record): GivenRow[] => {
       const row = { kind: record.kind, values: filled(record) };
       // Its schedule says that money came back too: the row is there once for each payment.
       return record.kind === 'cash_flow' && record.values.investmentNumber === 'MI-004'
@@ -826,15 +888,22 @@ describe('the records it hands out', () => {
           ]
         : [row];
     });
-    await takeAndApprove(ops, rows);
+    // Operations take in the file, and what it holds of base cases waits for the deal team.
+    const file = await takeAndApprove(ops, rows);
+    expect(file.status).not.toBe('promoted');
     const left = await missing();
     expect(left.gaps.map(({ need }) => need)).toEqual(['base_case']);
+    expect(itemOf(left, 'base_case', 'Trial Juniper Media').record).not.toBeNull();
+    await bookAs(h, 'deal.one').command(file.id, { command: 'approve' });
+    expect(itemOf(await missing(), 'base_case', 'Trial Juniper Media')).toMatchObject({
+      why: 'A draft of it waits for a second person to confirm it.',
+      record: null,
+    });
     expect((await eventsOf(h, await idOf('MI-006'))).at(-1)?.details).toMatchObject({
       entryDate: { before: Q1, after: '2022-05-20' },
     });
-    // Confirmed and drawn up, those are there as well, and nothing is left to add.
-    await confirmCase(drafted);
-    await confirmCase(await draftCase('MI-010'));
+    // Confirmed, those are there as well, and nothing is left to add.
+    await confirmCases(h, 'head.one');
     const done = await missing();
     expect(done.gaps).toEqual([]);
     expect(done.lines.every(({ has, of }) => has === of)).toBe(true);

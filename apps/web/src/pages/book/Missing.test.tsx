@@ -107,17 +107,25 @@ describe('what the book holds', () => {
       'Date of the investment | 10 of 12 | No holding period, vintage not known, not counted before the first date on record',
       'Company figures, latest quarter | 9 of 11 | No complete company figures, not in value creation',
       'Company figures at entry | 10 of 11 | No complete entry metrics, not in value creation',
-      'Base case | 10 of 12 | No comparison with the base case',
       'Sector and geography of the company | 10 of 12 | Shown as "Not recorded" by sector and by geography',
       'Commitment amount | All 2 | ',
       'Commitment date | 1 of 2 | Not counted before the first date on record',
       "Each client's share of the vehicle | 2 of 3 | No look-through figures for the client",
+      'Base case | 10 of 12 | Useful, not needed: no comparison with the base case',
+      'Terms of the fund | 1 of 2 | Useful, not needed: fees and end dates not known',
     ]);
     const tones = rows.map(
       (row) => row.querySelector<HTMLElement>('.pb-check-result')?.dataset.tone,
     );
-    expect(new Set(tones)).toEqual(new Set(['watch', 'good']));
-    expect(tones.indexOf('good')).toBe(8);
+    // Amber is for what a figure of ours waits for, and for nothing else.
+    expect(tones).toEqual([
+      ...Array<string>(7).fill('watch'),
+      'good',
+      'watch',
+      'watch',
+      'neutral',
+      'neutral',
+    ]);
   });
 
   it('says so in one sentence when nothing is missing', async () => {
@@ -200,12 +208,49 @@ describe('what to add', () => {
       hidden: true,
     });
     expect(valuation).toHaveAttribute('href', `/portfolio/${LACKING.ridge}/valuations`);
+    // A case that waits is read, and confirmed, on the page of its position.
     expect(
-      within(lineOf('base_case', 'Trial Cedar')).getByRole('link', { name: /^Open/, hidden: true }),
-    ).toHaveAttribute('href', `/portfolio/${LACKING.cedar}/performance`);
+      within(lineOf('base_case', 'Trial Alder')).getByRole('link', { name: /^Open/, hidden: true }),
+    ).toHaveAttribute('href', `/portfolio/${LACKING.alder}/performance`);
     expect(
-      within(lineOf('base_case', 'Trial Cedar')).queryByRole('button', { hidden: true }),
+      within(lineOf('base_case', 'Trial Alder')).queryByRole('button', { hidden: true }),
     ).toBeNull();
+  });
+
+  it('offers the form of a base case to the deal team, and the page of the position to everyone else', async () => {
+    await show(missingFixture(['base_case']), ['deal_team']);
+    const line = lineOf('base_case', 'Trial Cedar');
+    expect(
+      await within(line).findByRole('button', {
+        name: 'Add base case for Trial Cedar Holdings, MI-005',
+      }),
+    ).toBeInTheDocument();
+    expect(within(line).queryByRole('link', { name: /^Open/ })).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+    await show(missingFixture(['base_case']), ['operations']);
+    const other = lineOf('base_case', 'Trial Cedar');
+    expect(within(other).getByRole('link', { name: /^Open/ })).toHaveAttribute(
+      'href',
+      `/portfolio/${LACKING.cedar}/performance`,
+    );
+    expect(within(other).queryByRole('button')).toBeNull();
+    expect(group('base_case')).toHaveTextContent('The deal team adds it');
+  });
+
+  it('asks for the terms of a fund on the form of that fund', async () => {
+    await show(missingFixture(['fund_terms']));
+    expect(group('fund_terms').querySelector('summary')).toHaveTextContent(
+      'Terms of the fund 1 fund',
+    );
+    expect(linesOf('fund_terms')).toEqual([
+      'Example Growth Partners IIITrial Primary Program 2021 |  | Edit',
+    ]);
+    expect(
+      await screen.findByRole('button', {
+        name: 'Edit sponsor fund for Example Growth Partners III, Trial Primary Program 2021',
+      }),
+    ).toBeInTheDocument();
   });
 
   it('shows the first ten of a long gap, and the others when asked', async () => {
@@ -341,13 +386,14 @@ describe('the gaps as a workbook', () => {
     expect(file?.name).toMatch(/^what-is-missing-\d{4}-\d{2}-\d{2}\.xlsx$/);
     await waitFor(() =>
       expect(screen.getByTestId('missing-status')).toHaveTextContent(
-        `Download started: ${file?.name ?? ''}, 12 rows to fill in.`,
+        `Download started: ${file?.name ?? ''}, 14 rows to fill in.`,
       ),
     );
     const { sheets } = await readWorkbook(file?.bytes ?? new Uint8Array(), {
       inflateRaw: nodeInflateRaw,
     });
     expect(sheets.map((sheet) => sheet.name)).toEqual([
+      'Sponsor funds',
       'Companies',
       'Client commitments',
       'Fund commitments',
@@ -355,12 +401,18 @@ describe('the gaps as a workbook', () => {
       'Cash flows',
       'Capital account statements',
       'Company quarters',
+      'Base cases',
     ]);
   });
 
   it('is not offered when no record closes any of them', async () => {
-    await show(missingFixture(['base_case']));
-    expect(await screen.findAllByRole('link', { name: /^Open/ })).toHaveLength(2);
+    const book = missingFixture(['base_case']);
+    const waits = book.gaps.map((gap) => ({
+      ...gap,
+      items: gap.items.filter(({ record }) => record === null),
+    }));
+    await show({ ...book, gaps: waits });
+    expect(await screen.findAllByRole('link', { name: /^Open/ })).toHaveLength(1);
     expect(screen.queryByTestId('how-to-add')).toBeNull();
     expect(screen.queryByRole('button', { name: /Download/ })).toBeNull();
   });

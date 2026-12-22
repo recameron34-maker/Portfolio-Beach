@@ -5,7 +5,7 @@ import { missingQuery } from '../../app/queries.js';
 import { Card, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
-import { heldBackWords, NEED_WORDS } from './missing-words.js';
+import { NEED_WORDS, withoutWords } from './missing-words.js';
 import { MissingLine } from './MissingLine.js';
 import { useNextPlace } from './next-place.js';
 import './book.css';
@@ -40,7 +40,7 @@ export function PositionGaps({ investmentId }: { investmentId: string }): ReactN
               what={<span className="pb-gap-name">{NEED_WORDS[need]}</span>}
               need={need}
               item={item}
-              held={heldBackWords(item.holdsBack)}
+              held={withoutWords(need, item.holdsBack)}
               onSaid={log.record}
             />
           ))}

@@ -9,6 +9,7 @@ import {
   NEED_WORDS,
   onRecordWords,
   whoWords,
+  withoutWords,
 } from './missing-words.js';
 
 /* What is missing in words (docs/04 M1, decision 0041 D17). */
@@ -46,8 +47,22 @@ describe('what is not worked out without it', () => {
     [['sector'], 'Shown as "Not recorded" by sector'],
     [['geography'], 'Shown as "Not recorded" by geography'],
     [['client_figures'], 'No look-through figures for the client'],
+    [['fund_terms'], 'Fees and end dates not known'],
   ] as const)('says %j once and in a line', (codes, words) => {
     expect(heldBackWords(codes)).toBe(words);
+  });
+
+  it('says of what is only useful that no figure needs it', () => {
+    expect(withoutWords('base_case', ['plan'])).toBe(
+      'Useful, not needed: no comparison with the base case',
+    );
+    expect(withoutWords('fund_terms', ['fund_terms'])).toBe(
+      'Useful, not needed: fees and end dates not known',
+    );
+    // A quarter that is missing holds back the same comparison, and figures too.
+    expect(withoutWords('quarter', ['company_figures', 'plan'])).toBe(
+      'No complete company figures or comparison with the base case',
+    );
   });
 
   it('has words for everything a gap can hold back', () => {
@@ -76,6 +91,7 @@ describe('whom it is about', () => {
     expect(whoWords(gapOf('value'))).toBe('2 positions and 1 commitment');
     expect(whoWords(gapOf('commitment_date'))).toBe('1 commitment');
     expect(whoWords(gapOf('client_share'))).toBe('1 client share');
+    expect(whoWords(gapOf('fund_terms'))).toBe('1 fund');
   });
 
   it('names one by what it is and where it is held, and says what to fill in', () => {

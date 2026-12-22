@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { eq, lte } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
+import { USEFUL_NEEDS } from '@pb/contracts';
 import type { BookKind, BookValues, MissingData, MissingRecord } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -47,7 +48,11 @@ export class MissingService {
         lines: needs.map(({ need, of, gaps }) => ({ need, has: of - gaps.length, of })),
         gaps: needs
           .filter(({ gaps }) => gaps.length > 0)
-          .sort((a, b) => heldBackBy(b.gaps) - heldBackBy(a.gaps))
+          .sort(
+            (a, b) =>
+              Number(USEFUL_NEEDS.has(a.need)) - Number(USEFUL_NEEDS.has(b.need)) ||
+              heldBackBy(b.gaps) - heldBackBy(a.gaps),
+          )
           .map(({ need, gaps }) => ({
             need,
             holdsBack: RESTS_ON[need].filter((one) =>

@@ -15,7 +15,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Alias table and **match guards** (pairs of similar names that must never auto-match).
 - Taxonomy master (sector, strategy, geography, deal type, doc type) owned by the firm; outside sources are mapped to it and never override it.
 - Data Health page: orphans, unresolved names, stale records, open exceptions.
-- What is missing (decision 0041, D17): how many positions, commitments and client shares have each thing the figures need (a value, every payment with its date, what was received, the date of the investment, the company's figures now and at entry, a base case, sector and geography, and for a commitment its amount, its date and each client's share of the vehicle), what is not worked out without it, and every gap with whom it is about and the form of the record that closes it, or all of them as a workbook to fill in. The page of a position shows its own.
+- What is missing (decision 0041, D17): how many positions, commitments and client shares have each thing the figures need (a value, every payment with its date, what was received, the date of the investment, the company's figures now and at entry, sector and geography, and for a commitment its amount, its date and each client's share of the vehicle), then what is useful and needed for no figure of ours (a base case for each investment, the terms of each fund with a commitment; D22), what is not worked out without it, and every gap with whom it is about and the form of the record that closes it, or all of them as a workbook to fill in. The page of a position shows its own.
 - Data Dictionary page that renders `config/definitions.json`.
 **Prototype scope:** fully built on synthetic data.
 **Depends on:** none.

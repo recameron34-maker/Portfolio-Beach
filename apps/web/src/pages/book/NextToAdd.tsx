@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { missingQuery } from '../../app/queries.js';
 import { Card, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { useMay } from './may.js';
-import { heldBackWords, NEED_WORDS, whoWords } from './missing-words.js';
+import { NEED_WORDS, whoWords, withoutWords } from './missing-words.js';
 import './book.css';
 
 const TITLE = 'What to add next';
@@ -34,7 +34,7 @@ export function NextToAdd(): ReactNode {
                   <span className="pb-gap-name">{NEED_WORDS[gap.need]}</span>
                   <span className="pb-meta">{whoWords(gap)}</span>
                 </div>
-                <div className="pb-gap-why">{heldBackWords(gap.holdsBack)}</div>
+                <div className="pb-gap-why">{withoutWords(gap.need, gap.holdsBack)}</div>
               </li>
             ))}
           </ul>

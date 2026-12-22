@@ -1,4 +1,4 @@
-import { BOOK_NEEDS, HELD_BACK } from '@pb/contracts';
+import { BOOK_NEEDS, HELD_BACK, USEFUL_NEEDS } from '@pb/contracts';
 import type {
   BookKind,
   BookNeed,
@@ -35,6 +35,7 @@ export const LACKING = {
 const COMPANY = idOf(20);
 const QUARTER = idOf(21);
 const SHARE = idOf(22);
+const FUND = idOf(23);
 
 const SHORE = 'Sample Beach Co-Invest I';
 const INCOME = 'Example Shore Income Fund';
@@ -216,10 +217,6 @@ const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
       ]),
     }),
   ],
-  base_case: [
-    item(ALDER, ['plan'], { why: 'A draft of it waits for a second person to confirm it.' }),
-    item(CEDAR, ['plan']),
-  ],
   company: [WILLOW, WILLOW_AGAIN].map((about) =>
     item(about, ['sector', 'geography'], {
       why: 'Neither the sector nor the geography is on record.',
@@ -274,6 +271,40 @@ const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
       },
     ),
   ],
+  base_case: [
+    item(ALDER, ['plan'], { why: 'A draft of it waits for a second person to confirm it.' }),
+    item(CEDAR, ['plan'], {
+      record: record('base_case', null, namesOf(CEDAR), [
+        'caseDate',
+        'plannedExit',
+        'exitMultiple',
+        'moic',
+        'irr',
+      ]),
+    }),
+  ],
+  fund_terms: [
+    item(
+      {
+        investmentId: null,
+        commitmentId: null,
+        number: null,
+        name: FUND_THREE.name,
+        vehicleName: PROGRAM,
+        clientName: null,
+        since: null,
+      },
+      ['fund_terms'],
+      {
+        record: record(
+          'fund',
+          FUND,
+          { fund: FUND_THREE.name, sponsor: 'Example Growth Partners', currency: 'USD' },
+          ['managementFee', 'carriedInterest', 'preferredReturn', 'investmentPeriodEnd', 'termEnd'],
+        ),
+      },
+    ),
+  ],
 };
 
 /** How many need each. */
@@ -284,11 +315,12 @@ const OF: Record<BookNeed, number> = {
   entry_date: 12,
   quarter: 11,
   entry_quarter: 11,
-  base_case: 12,
   company: 12,
   commitment_amount: 2,
   commitment_date: 2,
   client_share: 3,
+  base_case: 12,
+  fund_terms: 2,
 };
 
 /** The answer for that book, with the gaps of some needs alone where they are named. */
@@ -305,7 +337,11 @@ export function missingFixture(needs: readonly BookNeed[] = BOOK_NEEDS): Missing
     })),
     gaps: lacking
       .map((need) => ({ need, items: [...ITEMS[need]] }))
-      .sort((a, b) => heldBackBy(b.items) - heldBackBy(a.items))
+      .sort(
+        (a, b) =>
+          Number(USEFUL_NEEDS.has(a.need)) - Number(USEFUL_NEEDS.has(b.need)) ||
+          heldBackBy(b.items) - heldBackBy(a.items),
+      )
       .map(({ need, items }) => ({
         need,
         holdsBack: HELD_BACK.filter((one) =>

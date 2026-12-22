@@ -4,6 +4,7 @@ import type { BookNeed, MissingItem } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { lowerFirst } from './book.js';
 import { formOf } from './gaps.js';
+import { useMayEnter } from './may.js';
 import { aboutWords, NEED_WORDS } from './missing-words.js';
 import { EditRecordButton, RecordButton } from './RecordButton.js';
 import './book.css';
@@ -32,7 +33,9 @@ function MissingAction({
 }): ReactNode {
   const { investmentId, record } = item;
   const who = `${item.name}, ${item.number ?? item.vehicleName}`;
-  if (record === null) {
+  const mayAdd = useMayEnter(record?.kind ?? 'base_case');
+  // Someone who may not add a base case here still reads what the page of the position has of it.
+  if (record === null || (need === 'base_case' && !mayAdd)) {
     const to = placeOf(need);
     return investmentId === null || to === undefined ? null : (
       <Link to={to} params={{ id: investmentId }}>

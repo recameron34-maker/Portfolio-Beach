@@ -332,8 +332,10 @@ export function overlayMissing(
   const items = gap.items.flatMap((item) => {
     const own = cases.filter((version) => version.investmentId === item.investmentId);
     if (entryCaseOf(own) !== null) return [];
-    const why = own.some(({ state }) => state === 'Draft') ? CASE_WAITS : null;
-    return [why === item.why ? item : { ...item, why }];
+    // One that waits is there: nothing is to be added until somebody has withdrawn it.
+    const waits = own.some(({ state }) => state === 'Draft');
+    const why = waits ? CASE_WAITS : null;
+    return [why === item.why ? item : { ...item, why, ...(waits ? { record: null } : {}) }];
   });
   const closed = gap.items.length - items.length;
   if (closed === 0 && items.every((item, at) => item === gap.items[at])) return data;

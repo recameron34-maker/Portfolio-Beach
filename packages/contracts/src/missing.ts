@@ -23,17 +23,25 @@ export const BOOK_NEEDS = [
   'quarter',
   /** Its figures in the quarter the investment is measured from. */
   'entry_quarter',
-  /** The base case the investment was made on, confirmed. */
-  'base_case',
   /** Sector and geography of the company. */
   'company',
   'commitment_amount',
   'commitment_date',
   /** The share of a vehicle that a client holds. */
   'client_share',
+  /** The base case the investment was made on, confirmed. */
+  'base_case',
+  /** What a fund charges and how long it runs, of each fund with a commitment. */
+  'fund_terms',
 ] as const;
 export const bookNeed = z.enum(BOOK_NEEDS);
 export type BookNeed = z.infer<typeof bookNeed>;
+
+/**
+ * Useful, and needed for none of our own figures (D22): they come last, however many lack them,
+ * and the page says so of each.
+ */
+export const USEFUL_NEEDS: ReadonlySet<BookNeed> = new Set(['base_case', 'fund_terms']);
 
 /** What is not worked out, or not shown, without it. */
 export const HELD_BACK = [
@@ -58,6 +66,8 @@ export const HELD_BACK = [
   'geography',
   /** The client's own part of what the vehicle paid in, received and holds. */
   'client_figures',
+  /** What the fund charges, and when its investment period and its term end. */
+  'fund_terms',
 ] as const;
 export const heldBack = z.enum(HELD_BACK);
 export type HeldBack = z.infer<typeof heldBack>;
@@ -82,15 +92,16 @@ export const missingRecord = z
   .strict();
 export type MissingRecord = z.infer<typeof missingRecord>;
 
-/** One position, commitment or client share that lacks something. */
+/** One position, commitment, client share or fund that lacks something. */
 export const missingItem = z
   .object({
-    /** The position it is about; null for a commitment that has none and for a client's share. */
+    /** The position it is about; null for a commitment that has none, a client's share and a fund. */
     investmentId: uuid.nullable(),
     commitmentId: uuid.nullable(),
     number: z.string().nullable(),
     /** The company or the fund. For a client's share, the client. */
     name: z.string(),
+    /** The vehicle; for the terms of a fund, every one with a commitment to it. */
     vehicleName: z.string(),
     /** Whose own commitment it is. */
     clientName: z.string().nullable(),
@@ -124,7 +135,7 @@ export const missingData = z
   .object({
     asOf: isoDate,
     lines: z.array(bookLine),
-    /** The gaps, the one that holds back most figures first. */
+    /** The gaps, the one that holds back most figures first and what is only useful last. */
     gaps: z.array(missingGap),
   })
   .strict();

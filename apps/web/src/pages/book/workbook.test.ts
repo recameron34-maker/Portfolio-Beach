@@ -229,6 +229,7 @@ describe('the workbook of what is missing', () => {
       kinds.map((kind) => BOOK_KIND_SPECS[kind].plural),
     );
     expect(sheets.map(({ name }) => name)).toEqual([
+      'Sponsor funds',
       'Companies',
       'Client commitments',
       'Fund commitments',
@@ -236,6 +237,7 @@ describe('the workbook of what is missing', () => {
       'Cash flows',
       'Capital account statements',
       'Company quarters',
+      'Base cases',
     ]);
     for (const { name, rows: lines } of sheets)
       expect(
@@ -292,7 +294,8 @@ describe('the workbook of what is missing', () => {
     ]);
     const completes = rows.filter(
       ({ kind, values }) =>
-        !['cash_flow', 'mark', 'statement'].includes(kind) && values.periodEnd !== null,
+        !['cash_flow', 'mark', 'statement', 'base_case'].includes(kind) &&
+        values.periodEnd !== null,
     );
     expect(reading.rows.map(({ kind, values }) => [kind, ...said(values)])).toEqual(
       completes.map(({ kind, values }) => [kind, ...said(values)]),
@@ -321,6 +324,16 @@ describe('the workbook of what is missing', () => {
       sector: 'sector.software',
       geography: 'geography.europe',
       ownership: '0.625',
+      managementFee: '0.0175',
+      carriedInterest: '0.2',
+      preferredReturn: '0.08',
+      investmentPeriodEnd: '2026-12-10',
+      termEnd: '2031-12-10',
+      caseDate: '2024-02-15',
+      plannedExit: '2029-02-28',
+      exitMultiple: '11',
+      moic: '2.5',
+      irr: '0.2',
     };
     const typed = (key: string): BookCell => {
       const text = answers[key] ?? '';
