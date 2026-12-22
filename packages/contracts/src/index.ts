@@ -24,6 +24,7 @@ export * from './pacing.js';
 export * from './securities.js';
 export * from './statistics.js';
 export * from './book.js';
+export * from './routes-book.js';
 export {
   routePathMatcher,
   DECK_MEDIA_TYPE,

@@ -1563,9 +1563,17 @@ export type IntakeCounts = z.infer<typeof intakeCounts>;
 
 /**
  * Where an intake file came from (stg.intake_file.source): the accounting export, the weekly
- * report values, a look-through reconcile run or an operations workbook drop (docs/04 M2).
+ * report values, a look-through reconcile run or an operations workbook drop (docs/04 M2); a file
+ * of the team's own or one record from a form (the book, decision 0041).
  */
-export const intakeSource = z.enum(['accounting', 'weekly', 'lookthrough', 'ops_drop']);
+export const intakeSource = z.enum([
+  'accounting',
+  'weekly',
+  'lookthrough',
+  'ops_drop',
+  'book',
+  'entry',
+]);
 export type IntakeSource = z.infer<typeof intakeSource>;
 
 /**

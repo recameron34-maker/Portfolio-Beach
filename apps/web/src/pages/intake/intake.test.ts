@@ -86,6 +86,8 @@ describe('intake helpers', () => {
     expect(sourceWord('weekly')).toBe('Weekly values');
     expect(sourceWord('lookthrough')).toBe('Look-through');
     expect(sourceWord('ops_drop')).toBe('Ops drop');
+    expect(sourceWord('book')).toBe('Team file');
+    expect(sourceWord('entry')).toBe('Form');
     expect(templateLine({ source: 'ops_drop', templateSignature: 'quarterly-figures' })).toBe(
       'Template: quarterly-figures',
     );
@@ -203,8 +205,10 @@ describe('intake helpers', () => {
     expect(fileRoute('ops_drop')).toBe('/data/intake/$id');
     expect(fileRoute('weekly')).toBe('/data/weekly/$id');
     expect(fileRoute('lookthrough')).toBe('/data/lookthrough/$id');
-    // Every source the list can name has a page.
+    // Every source the list can name is accounted for: a page, or a name without a link.
     expect(Object.keys(FILE_ROUTES).sort()).toEqual(Object.keys(SOURCE_WORDS).sort());
+    expect(fileRoute('book')).toBeNull();
+    expect(fileRoute('entry')).toBeNull();
   });
 
   it('offers commands to the roles the contract names on the commands route, never a copy of them', () => {

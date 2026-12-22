@@ -1,0 +1,343 @@
+import type {
+  BookChange,
+  BookEffect,
+  BookFinding,
+  BookKind,
+  BookLink,
+  BookValues,
+} from '@pb/contracts';
+
+/*
+ * The book as the staging works on it (decision 0041): what is on record, with what the rows of a
+ * file add laid over it. A record a row would open has its id from the start, so the next row
+ * finds it and points at it as if it were there; nothing is written until a person approves.
+ */
+
+export type Text = string | null;
+export type PartyKind = 'vehicle' | 'sponsor' | 'fund' | 'company' | 'client';
+
+/** The sponsor a position or a fund is kept under when nobody has said who manages it. */
+export const NOT_STATED = 'Not stated';
+
+/** Facts by the field keys of the kind that holds them (packages/validation/src/book/kinds.ts). */
+export type Facts = Record<string, Text>;
+
+/** What a row said of a fact, kept so that a later row that says otherwise can be held against it. */
+export interface Said {
+  value: Text;
+  row: DraftRow;
+}
+
+interface Kept {
+  readonly id: string;
+  /** False for one a row of this file would open. */
+  readonly onRecord: boolean;
+  /** What is on record; for a new one, what the rows have said of it. */
+  facts: Facts;
+  /** The row that spoke of each fact first, by field. */
+  readonly said: Map<string, Said>;
+}
+
+export interface Party extends Kept {
+  readonly kind: PartyKind;
+  name: string;
+  /** A fund's sponsor. Null only while a fund being opened has none named. */
+  sponsor: Party | null;
+  /** A company that only stands for a fund in a fund position (docs/03): never offered, never matched as a company. */
+  readonly standsForFund: boolean;
+}
+
+/** An investment of one of our vehicles. */
+export interface Position extends Kept {
+  readonly kind: 'investment';
+  /** Null while a new one has no number of its own: one is given when it is opened. */
+  number: Text;
+  vehicle: Party;
+  company: Party;
+  fund: Party | null;
+  sponsor: Party | null;
+  /** The pooled commitment this position carries the value of (core.commitment.position_id). */
+  commitment: Commitment | null;
+}
+
+/** What a vehicle, or one client through it, committed to a fund. */
+export interface Commitment extends Kept {
+  readonly kind: 'commitment';
+  readonly vehicle: Party;
+  readonly fund: Party;
+  readonly client: Party | null;
+  /** Null for a client's own commitment, and until a pooled one is given its position. */
+  position: Position | null;
+}
+
+export interface ClientCommitment extends Kept {
+  readonly kind: 'client_commitment';
+  readonly client: Party;
+  readonly vehicle: Party;
+}
+
+export interface FundHolding extends Kept {
+  readonly kind: 'fund_holding';
+  readonly fund: Party;
+  readonly company: Party;
+}
+
+export interface Contact extends Kept {
+  readonly kind: 'contact';
+  readonly sponsor: Party;
+}
+
+export interface Deal extends Kept {
+  readonly kind: 'deal';
+  readonly sponsor: Party;
+  fund: Party | null;
+  /** Its stage: a deal that is closed or passed is not opened again by a file. */
+  readonly stage: Text;
+}
+
+/** Where money flows, a statement or a value belongs. */
+export type Holder = Position | Commitment;
+export type Entity =
+  Party | Position | Commitment | ClientCommitment | FundHolding | Contact | Deal;
+
+/* ---- What a row would write ---- */
+
+/** One fact of a record: the value it has and the value it would have. */
+export interface FactWrite {
+  what: 'fact';
+  entity: Entity;
+  field: string;
+  before: Text;
+  after: Text;
+  /** The record a name field now points at. */
+  points?: Party | null;
+}
+
+export interface AliasWrite {
+  what: 'alias';
+  party: Party;
+  name: string;
+}
+
+export interface FlowWrite {
+  what: 'flow';
+  holder: Holder;
+  date: string;
+  type: string;
+  /** Signed as mon.cash_flow keeps it: money out is negative. */
+  amount: string;
+  /** The flow on record it corrects, from its own form. */
+  corrects: FlowOnRecord | null;
+}
+
+export type StatementKind = 'schedule' | 'capital_account';
+export interface StatementWrite {
+  what: 'statement';
+  holder: Holder;
+  kind: StatementKind;
+  asOf: string;
+  periodStart: Text;
+  figures: Facts;
+  note: Text;
+  /** The approved statement it restates. */
+  replaces: StatementOnRecord | null;
+}
+
+export interface ValueWrite {
+  what: 'value';
+  holder: Holder;
+  asOf: string;
+  value: string;
+  method: string;
+  note: Text;
+  /** The locked value it takes the place of. */
+  replaces: ValueOnRecord | null;
+}
+
+export interface QuarterWrite {
+  what: 'quarter';
+  position: Position;
+  periodEnd: string;
+  figures: Facts;
+  commentary: Text;
+  existing: QuarterOnRecord | null;
+}
+
+export interface NoticeWrite {
+  what: 'notice';
+  holder: Holder;
+  vehicle: Party;
+  noticeType: string;
+  issueDate: string;
+  dueDate: string;
+  amount: string;
+}
+
+export type Write =
+  FactWrite | AliasWrite | FlowWrite | StatementWrite | ValueWrite | QuarterWrite | NoticeWrite;
+
+/* ---- The figures on record that rows are compared with ---- */
+
+export interface FlowOnRecord {
+  id: string;
+  date: string;
+  type: string;
+  amount: string;
+}
+
+export interface StatementOnRecord {
+  id: string;
+  kind: StatementKind;
+  asOf: string;
+  periodStart: Text;
+  figures: Facts;
+  note: Text;
+}
+
+export interface ValueOnRecord {
+  id: string;
+  asOf: string;
+  value: string;
+  version: number;
+  method: string;
+  state: string;
+}
+
+export interface QuarterOnRecord {
+  id: string;
+  periodEnd: string;
+  figures: Facts;
+  commentary: Text;
+  status: string;
+  isEntrySnapshot: boolean;
+}
+
+export interface NoticeOnRecord {
+  id: string;
+  noticeType: string;
+  issueDate: string;
+  dueDate: string;
+  amount: string;
+}
+
+/* ---- A row on its way ---- */
+
+/** A change as the person sees it. A derived one follows from other rows and is never held against the approval. */
+export interface DraftChange extends BookChange {
+  derived?: true;
+}
+
+export interface DraftRow {
+  /** Its number over the whole file, from 1 (stg.intake_row.row_no). */
+  readonly no: number;
+  readonly sheet: string;
+  readonly row: number;
+  readonly kind: BookKind;
+  /** The record a form changes; null for a new one and for every row of a file. */
+  readonly recordId: string | null;
+  /** The fields the form or the file gives at all: what a form leaves out it does not touch. */
+  readonly given: ReadonlySet<string>;
+  readonly values: BookValues;
+  readonly cells: Readonly<Record<string, string>>;
+  /** Taken in before: it only keeps what is its own from being matched by another row. */
+  readonly done: boolean;
+  readonly findings: BookFinding[];
+  /** What was said of the row before it was linked: kept apart, because the rest is worked out again at approval. */
+  readonly read: readonly BookFinding[];
+  readonly links: BookLink[];
+  title: string;
+  /** What the row is about; null when it could not be linked. */
+  subject: Entity | null;
+  /** Where the row's figures belong: one investment or commitment, or every one that holds a company. */
+  readonly holders: Holder[];
+  /** A figure the row gives is not on record yet, or is. Null while the row is not about a figure. */
+  figureIsNew: boolean | null;
+  readonly changes: DraftChange[];
+  readonly writes: Write[];
+  /** New records the row names: taking it in opens the ones not open yet. */
+  readonly opens: Set<Entity>;
+  /** New records the row needs and cannot open itself: another row of the file does. */
+  readonly needs: Set<Entity>;
+  /** The records behind information walls the row is about (stg.intake_row payload.about). */
+  readonly about: Map<string, 'investment' | 'sponsor' | 'opportunity'>;
+}
+
+/** A row compared with the record: what taking it in would do. */
+export interface PlannedRow extends DraftRow {
+  effect: BookEffect;
+  /** Taking it in changes a figure that is locked: an approver does that, with a reason. */
+  needsApprover: boolean;
+}
+
+export const isParty = (entity: Entity): entity is Party =>
+  entity.kind === 'vehicle' ||
+  entity.kind === 'sponsor' ||
+  entity.kind === 'fund' ||
+  entity.kind === 'company' ||
+  entity.kind === 'client';
+
+/** The position whose wall decides who may read a holder: a commitment's own, when it has one. */
+export const positionOf = (holder: Holder): Position | null =>
+  holder.kind === 'investment' ? holder : holder.position;
+
+export function holderName(holder: Holder): string {
+  if (holder.kind === 'commitment')
+    return `${holder.fund.name} for ${holder.vehicle.name}${holder.client === null ? '' : `, ${holder.client.name}`}`;
+  return `${holder.company.name} in ${holder.vehicle.name}`;
+}
+
+/** The words that name any record in a finding or a list. */
+export function entityName(entity: Entity): string {
+  switch (entity.kind) {
+    case 'investment':
+    case 'commitment':
+      return holderName(entity);
+    case 'client_commitment':
+      return `${entity.client.name} in ${entity.vehicle.name}`;
+    case 'fund_holding':
+      return `${entity.company.name} held by ${entity.fund.name}`;
+    case 'contact':
+      return entity.facts.fullName ?? entity.sponsor.name;
+    case 'deal':
+      return entity.facts.name ?? entity.sponsor.name;
+    case 'vehicle':
+    case 'sponsor':
+    case 'fund':
+    case 'company':
+    case 'client':
+      return entity.name;
+  }
+}
+
+/** The record a name field of another record points at. */
+export function pointedAt(entity: Entity, field: string): Party | null {
+  if (entity.kind === 'fund' && field === 'sponsor') return entity.sponsor;
+  if (entity.kind === 'deal' && field === 'fund') return entity.fund;
+  if (entity.kind !== 'investment') return null;
+  if (field === 'company' || field === 'vehicle') return entity[field];
+  return field === 'sponsor' || field === 'fund' ? entity[field] : null;
+}
+
+export function finding(
+  row: DraftRow,
+  severity: BookFinding['severity'],
+  code: string,
+  message: string,
+  field: string | null = null,
+): void {
+  if (row.findings.some((f) => f.code === code && f.message === message)) return;
+  row.findings.push({
+    code,
+    severity,
+    message,
+    field,
+    cell: field === null ? null : (row.cells[field] ?? null),
+  });
+}
+
+export const hasError = (row: DraftRow): boolean =>
+  row.findings.some((f) => f.severity === 'error');
+
+/** "Row 14", or "Row 14 of Holdings" when it is on another sheet. */
+export const rowWords = (row: DraftRow, from: DraftRow): string =>
+  row.sheet === from.sheet ? `Row ${row.row}` : `Row ${row.row} of ${row.sheet}`;

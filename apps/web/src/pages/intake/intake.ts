@@ -59,6 +59,8 @@ export const SOURCE_WORDS: Readonly<Record<IntakeSource, string>> = {
   weekly: 'Weekly values',
   lookthrough: 'Look-through',
   ops_drop: 'Ops drop',
+  book: 'Team file',
+  entry: 'Form',
 };
 
 export function sourceWord(source: IntakeSource): string {
@@ -68,18 +70,21 @@ export function sourceWord(source: IntakeSource): string {
 /** The pages that show one intake file; the accounting detail reads accounting and ops drop files only. */
 export type FileRoute = '/data/intake/$id' | '/data/weekly/$id' | '/data/lookthrough/$id';
 
-export const FILE_ROUTES: Readonly<Record<IntakeSource, FileRoute>> = {
+/** Null for a source whose file has no page: the list shows its name without a link. */
+export const FILE_ROUTES: Readonly<Record<IntakeSource, FileRoute | null>> = {
   accounting: '/data/intake/$id',
   ops_drop: '/data/intake/$id',
   weekly: '/data/weekly/$id',
   lookthrough: '/data/lookthrough/$id',
+  book: null,
+  entry: null,
 };
 
 /**
  * Where a file in the list opens: the page of its source, so a weekly or a look-through file never
  * lands on the accounting detail, which does not know it (404).
  */
-export function fileRoute(source: IntakeSource): FileRoute {
+export function fileRoute(source: IntakeSource): FileRoute | null {
   return FILE_ROUTES[source];
 }
 

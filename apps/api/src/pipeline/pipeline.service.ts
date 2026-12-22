@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
@@ -53,6 +54,7 @@ import { fitFlagFloorsOf, fitOf, fitThresholdsOf, loadFitBook, loadOpportunityFi
 import type { Conversion } from './convert.js';
 import { createTask, createTemplateTasks, diligenceGate, taskCommand } from './diligence.js';
 import { icConditionTaskConfigOf, latestDecisionApproved, recordDecision } from './ic.js';
+import { openOpportunities } from './open.js';
 import { requireTaxonomyCodes } from './refs.js';
 import {
   ENTITY,
@@ -224,53 +226,29 @@ export class PipelineService {
         if (fund?.sponsorId !== body.sponsorId)
           throw validation('sponsorFundId', 'Not a fund of the sponsor');
       }
-      const inserted = (
-        await tx
-          .insert(opp)
-          .values({
+      const id = randomUUID();
+      await openOpportunities(
+        tx,
+        audit,
+        [
+          {
+            id,
             name: body.name,
             companyName: body.companyName,
-            portfolioCompanyId: null,
             sponsorId: body.sponsorId,
             sponsorFundId: body.sponsorFundId ?? null,
             dealType: body.dealType,
             sector: body.sector ?? null,
             geography: body.geography ?? null,
-            stage: 'Sourced',
-            ownerId: principal.userId,
             receivedDate: body.receivedDate,
             targetCommitment: body.targetCommitment ?? null,
             currency: 'USD',
             source: body.source ?? null,
-          })
-          .returning()
-      )[0];
-      if (inserted === undefined)
-        throw new ProblemError(500, 'internal', 'opportunity: the record was not written');
-      await tx.insert(history).values({
-        opportunityId: inserted.id,
-        fromStage: null,
-        toStage: 'Sourced',
-        command: 'create',
-        reason: null,
-        changedBy: principal.userId,
-      });
-      await audit({
-        action: 'opportunity.create',
-        entity: ENTITY,
-        entityId: inserted.id,
-        details: {
-          name: body.name,
-          companyName: body.companyName,
-          sponsorId: body.sponsorId,
-          sponsorFundId: body.sponsorFundId ?? null,
-          dealType: body.dealType,
-          stage: 'Sourced',
-          receivedDate: body.receivedDate,
-          targetCommitment: body.targetCommitment ?? null,
-        },
-      });
-      return this.loadDetail(tx, inserted.id);
+          },
+        ],
+        principal.userId,
+      );
+      return this.loadDetail(tx, id);
     });
   }
 

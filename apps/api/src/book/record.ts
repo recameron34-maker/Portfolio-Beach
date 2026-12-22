@@ -1,0 +1,473 @@
+import { asc, eq } from 'drizzle-orm';
+import { D } from '@pb/calc';
+import type { BookKind } from '@pb/contracts';
+import { asSystemActor, schema } from '@pb/db';
+import type { Tx } from '@pb/db';
+import type { BookLists } from '@pb/validation';
+import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import type { NameGuard } from './names.js';
+import type {
+  ClientCommitment,
+  Commitment,
+  Contact,
+  Deal,
+  Facts,
+  FundHolding,
+  Party,
+  PartyKind,
+  Position,
+  Said,
+  Text,
+} from './model.js';
+
+/*
+ * The record as rows are compared with it. It is read whole and as the system actor, because a
+ * name that is on record behind a wall must be found and never opened a second time (decision
+ * 0009). What a person may see of it is read as that person (whatReaderSees), and nothing past
+ * that is ever named to them.
+ */
+
+export interface OnRecord {
+  lists: BookLists;
+  guards: readonly NameGuard[];
+  parties: Readonly<Record<PartyKind, readonly Party[]>>;
+  /** Every other name of a party. */
+  otherNames: readonly { party: Party; name: string }[];
+  positions: readonly Position[];
+  commitments: readonly Commitment[];
+  clientCommitments: readonly ClientCommitment[];
+  fundHoldings: readonly FundHolding[];
+  contacts: readonly Contact[];
+  deals: readonly Deal[];
+  /** The investments, sponsors and deals that stand behind any wall. */
+  walled: ReadonlySet<string>;
+}
+
+/** The walled records a person reads (SEC-5.3), and the clients they are entitled to (SEC-5.2). */
+export interface ReaderSees {
+  sponsors: ReadonlySet<string>;
+  investments: ReadonlySet<string>;
+  opportunities: ReadonlySet<string>;
+  clientIds: readonly string[];
+}
+
+/** True when the reader may read every record behind a wall that a row is about. */
+export const readsAll = (
+  about: ReadonlyMap<string, 'investment' | 'sponsor' | 'opportunity'>,
+  sees: ReaderSees,
+): boolean =>
+  [...about].every(([id, entity]) =>
+    (entity === 'investment'
+      ? sees.investments
+      : entity === 'sponsor'
+        ? sees.sponsors
+        : sees.opportunities
+    ).has(id),
+  );
+
+/** Read in the person's own transaction, under row-level security. */
+export async function whatReaderSees(tx: Tx): Promise<ReaderSees> {
+  const [sponsors, investments, opportunities, clients] = [
+    await tx.select({ id: schema.sponsor.id }).from(schema.sponsor),
+    await tx.select({ id: schema.investment.id }).from(schema.investment),
+    await tx.select({ id: schema.opportunity.id }).from(schema.opportunity),
+    await tx.select({ id: schema.client.id }).from(schema.client),
+  ];
+  const ids = (rows: readonly { id: string }[]): Set<string> => new Set(rows.map((r) => r.id));
+  return {
+    sponsors: ids(sponsors),
+    investments: ids(investments),
+    opportunities: ids(opportunities),
+    clientIds: clients.map((c) => c.id),
+  };
+}
+
+/** The lists a coded value is chosen from, as the reader and the checks take them. */
+export async function loadLists(tx: Tx): Promise<BookLists> {
+  const t = schema.taxonomyTerm;
+  const terms = await tx
+    .select({ domain: t.domain, code: t.code, label: t.label })
+    .from(t)
+    .where(eq(t.active, true))
+    .orderBy(asc(t.domain), asc(t.sortOrder), asc(t.code));
+  const lists = new Map<string, { code: string; label: string }[]>();
+  for (const { domain, code, label } of terms) {
+    const list = lists.get(domain) ?? [];
+    list.push({ code, label });
+    lists.set(domain, list);
+  }
+  return lists;
+}
+
+const year = (value: number | null): Text => (value === null ? null : String(value));
+/** A rate without the zeros its column pads it with, so it compares as text. */
+export const plain = (value: Text): Text => (value === null ? null : D(value).toFixed());
+
+const kept = (facts: Facts): { onRecord: true; facts: Facts; said: Map<string, Said> } => ({
+  onRecord: true,
+  facts,
+  said: new Map(),
+});
+
+const byId = <T extends { id: string }>(items: readonly T[]): Map<string, T> =>
+  new Map(items.map((item) => [item.id, item]));
+
+function known<T>(map: ReadonlyMap<string, T>, id: string, what: string): T {
+  const found = map.get(id);
+  if (found === undefined) throw new Error(`the ${what} a record points at was not read`);
+  return found;
+}
+
+async function loadParties(
+  tx: Tx,
+): Promise<
+  Pick<OnRecord, 'parties' | 'otherNames'> & { find: Record<PartyKind, Map<string, Party>> }
+> {
+  const party = (
+    kind: PartyKind,
+    row: { id: string; name: string },
+    facts: Facts,
+    more: Partial<Pick<Party, 'sponsor' | 'standsForFund'>> = {},
+  ): Party => ({
+    kind,
+    id: row.id,
+    name: row.name,
+    sponsor: null,
+    standsForFund: false,
+    ...more,
+    ...kept(facts),
+  });
+  const vehicles = (
+    await tx
+      .select({
+        id: schema.vehicle.id,
+        name: schema.vehicle.name,
+        vehicleType: schema.vehicle.vehicleType,
+        vintage: schema.vehicle.vintage,
+        currency: schema.vehicle.currency,
+        finalCloseDate: schema.vehicle.finalCloseDate,
+      })
+      .from(schema.vehicle)
+      .orderBy(asc(schema.vehicle.name))
+  ).map((r) =>
+    party('vehicle', r, {
+      vehicle: r.name,
+      vehicleType: r.vehicleType,
+      vintage: year(r.vintage),
+      currency: r.currency,
+      finalCloseDate: r.finalCloseDate,
+    }),
+  );
+  const sponsors = (
+    await tx
+      .select({
+        id: schema.sponsor.id,
+        name: schema.sponsor.name,
+        tier: schema.sponsor.tier,
+        geography: schema.sponsor.hqGeography,
+        description: schema.sponsor.description,
+      })
+      .from(schema.sponsor)
+      .orderBy(asc(schema.sponsor.name), asc(schema.sponsor.id))
+  ).map(({ id, name, ...facts }) => party('sponsor', { id, name }, { sponsor: name, ...facts }));
+  const sponsorById = byId(sponsors);
+  const f = schema.sponsorFund;
+  const funds = (
+    await tx
+      .select({
+        id: f.id,
+        name: f.name,
+        sponsorId: f.sponsorId,
+        vintage: f.vintage,
+        strategy: f.strategy,
+        sizeTarget: f.sizeTarget,
+        sizeHardCap: f.sizeHardCap,
+        sizeFinal: f.sizeFinal,
+        currency: f.currency,
+      })
+      .from(f)
+      .orderBy(asc(f.name), asc(f.id))
+  ).map(({ id, name, sponsorId, vintage, ...facts }) => {
+    const sponsor = known(sponsorById, sponsorId, 'sponsor');
+    return party(
+      'fund',
+      { id, name },
+      { fund: name, sponsor: sponsor.name, vintage: year(vintage), ...facts },
+      { sponsor },
+    );
+  });
+  const c = schema.portfolioCompany;
+  const companies = (
+    await tx
+      .select({
+        id: c.id,
+        name: c.name,
+        sector: c.sector,
+        geography: c.geography,
+        description: c.description,
+      })
+      .from(c)
+      .orderBy(asc(c.name), asc(c.id))
+  ).map(({ id, name, ...facts }) =>
+    party(
+      'company',
+      { id, name },
+      { company: name, ...facts },
+      { standsForFund: facts.description === FUND_STAND_IN_DESCRIPTION },
+    ),
+  );
+  const clients = (
+    await tx
+      .select({ id: schema.client.id, name: schema.client.name })
+      .from(schema.client)
+      .orderBy(asc(schema.client.name))
+  ).map((r) => party('client', r, { client: r.name }));
+
+  const find = {
+    vehicle: byId(vehicles),
+    sponsor: sponsorById,
+    fund: byId(funds),
+    company: byId(companies),
+    client: byId(clients),
+  };
+  const otherNames: { party: Party; name: string }[] = [];
+  const keep = (map: ReadonlyMap<string, Party>, id: string | null, name: string): void => {
+    const owner = id === null ? undefined : map.get(id);
+    if (owner !== undefined) otherNames.push({ party: owner, name });
+  };
+  for (const a of await tx
+    .select({ id: schema.companyAlias.portfolioCompanyId, name: schema.companyAlias.alias })
+    .from(schema.companyAlias)
+    .orderBy(asc(schema.companyAlias.alias)))
+    keep(find.company, a.id, a.name);
+  for (const a of await tx
+    .select({ id: schema.fundAlias.sponsorFundId, name: schema.fundAlias.alias })
+    .from(schema.fundAlias)
+    .orderBy(asc(schema.fundAlias.alias)))
+    keep(find.fund, a.id, a.name);
+  const ra = schema.recordAlias;
+  for (const a of await tx
+    .select({
+      vehicleId: ra.vehicleId,
+      sponsorId: ra.sponsorId,
+      clientId: ra.clientId,
+      name: ra.alias,
+    })
+    .from(ra)
+    .orderBy(asc(ra.alias))) {
+    keep(find.vehicle, a.vehicleId, a.name);
+    keep(find.sponsor, a.sponsorId, a.name);
+    keep(find.client, a.clientId, a.name);
+  }
+  return {
+    parties: {
+      vehicle: vehicles,
+      sponsor: sponsors,
+      fund: funds,
+      company: companies,
+      client: clients,
+    },
+    otherNames,
+    find,
+  };
+}
+
+/**
+ * Everything rows are linked to. The clients are the ones the person reads; every seat that may
+ * use the book reads them all (docs/05 SEC-5.2). Kinds the rows do not hold are not read.
+ */
+export function loadRecord(
+  tx: Tx,
+  kinds: ReadonlySet<BookKind>,
+  clientIds: readonly string[],
+): Promise<OnRecord> {
+  return asSystemActor(
+    tx,
+    async (stx) => {
+      const { parties, otherNames, find } = await loadParties(stx);
+      const guards = await stx
+        .select({
+          nameA: schema.matchGuard.nameA,
+          nameB: schema.matchGuard.nameB,
+          reason: schema.matchGuard.reason,
+        })
+        .from(schema.matchGuard);
+      const i = schema.investment;
+      const positions = (
+        await stx
+          .select({
+            id: i.id,
+            number: i.investmentNumber,
+            vehicleId: i.vehicleId,
+            companyId: i.portfolioCompanyId,
+            fundId: i.sponsorFundId,
+            sponsorId: i.sponsorId,
+            dealType: i.dealType,
+            entryDate: i.entryDate,
+            entryDateBasis: i.entryDateBasis,
+            exitDate: i.exitDate,
+            currency: i.currency,
+          })
+          .from(i)
+          .orderBy(asc(i.investmentNumber))
+      ).map(({ id, number, vehicleId, companyId, fundId, sponsorId, ...facts }): Position => ({
+        kind: 'investment',
+        id,
+        number,
+        vehicle: known(find.vehicle, vehicleId, 'vehicle'),
+        company: known(find.company, companyId, 'company'),
+        fund: fundId === null ? null : known(find.fund, fundId, 'fund'),
+        sponsor: known(find.sponsor, sponsorId, 'sponsor'),
+        commitment: null,
+        ...kept({ investmentNumber: number, ...facts }),
+      }));
+      const positionById = byId(positions);
+      const cm = schema.commitment;
+      const commitments = (
+        await stx
+          .select({
+            id: cm.id,
+            vehicleId: cm.vehicleId,
+            fundId: cm.sponsorFundId,
+            clientId: cm.clientId,
+            positionId: cm.positionId,
+            committed: cm.amount,
+            currency: cm.currency,
+            commitmentDate: cm.commitmentDate,
+            dateBasis: cm.dateBasis,
+          })
+          .from(cm)
+          .orderBy(asc(cm.commitmentDate), asc(cm.id))
+      ).map(({ id, vehicleId, fundId, clientId, positionId, ...facts }): Commitment => {
+        const position = positionId === null ? null : known(positionById, positionId, 'position');
+        const commitment: Commitment = {
+          kind: 'commitment',
+          id,
+          vehicle: known(find.vehicle, vehicleId, 'vehicle'),
+          fund: known(find.fund, fundId, 'fund'),
+          client: clientId === null ? null : known(find.client, clientId, 'client'),
+          position,
+          ...kept(facts),
+        };
+        if (position !== null) position.commitment = commitment;
+        return commitment;
+      });
+
+      return {
+        lists: await loadLists(stx),
+        guards,
+        parties,
+        otherNames,
+        positions,
+        commitments,
+        clientCommitments: kinds.has('client_commitment')
+          ? await loadClientCommitments(stx, find)
+          : [],
+        fundHoldings: kinds.has('fund_holding') ? await loadFundHoldings(stx, find) : [],
+        contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
+        deals: kinds.has('deal') ? await loadDeals(stx, find) : [],
+        walled: new Set(
+          (await stx.select({ id: schema.walledRecord.entityId }).from(schema.walledRecord)).map(
+            (w) => w.id,
+          ),
+        ),
+      };
+    },
+    { clientIds },
+  );
+}
+
+type Find = Record<PartyKind, Map<string, Party>>;
+
+async function loadClientCommitments(tx: Tx, find: Find): Promise<ClientCommitment[]> {
+  const l = schema.lpCommitment;
+  return (
+    await tx
+      .select({
+        id: l.id,
+        clientId: l.clientId,
+        vehicleId: l.vehicleId,
+        committed: l.amount,
+        currency: l.currency,
+        commitmentDate: l.commitmentDate,
+        closingNumber: l.closingNumber,
+        ownership: l.ownershipPct,
+      })
+      .from(l)
+      .orderBy(asc(l.id))
+  ).map(({ id, clientId, vehicleId, closingNumber, ownership, ...facts }) => ({
+    kind: 'client_commitment' as const,
+    id,
+    client: known(find.client, clientId, 'client'),
+    vehicle: known(find.vehicle, vehicleId, 'vehicle'),
+    ...kept({ ...facts, closingNumber: String(closingNumber), ownership: plain(ownership) }),
+  }));
+}
+
+async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
+  const h = schema.fundHolding;
+  return (
+    await tx
+      .select({ id: h.id, fundId: h.sponsorFundId, companyId: h.portfolioCompanyId })
+      .from(h)
+      .orderBy(asc(h.id))
+  ).map(({ id, fundId, companyId }) => ({
+    kind: 'fund_holding' as const,
+    id,
+    fund: known(find.fund, fundId, 'fund'),
+    company: known(find.company, companyId, 'company'),
+    ...kept({}),
+  }));
+}
+
+async function loadContacts(tx: Tx, find: Find): Promise<Contact[]> {
+  const c = schema.contact;
+  return (
+    await tx
+      .select({
+        id: c.id,
+        sponsorId: c.sponsorId,
+        fullName: c.fullName,
+        email: c.email,
+        title: c.title,
+      })
+      .from(c)
+      .orderBy(asc(c.id))
+  ).map(({ id, sponsorId, ...facts }) => ({
+    kind: 'contact' as const,
+    id,
+    sponsor: known(find.sponsor, sponsorId, 'sponsor'),
+    ...kept(facts),
+  }));
+}
+
+async function loadDeals(tx: Tx, find: Find): Promise<Deal[]> {
+  const o = schema.opportunity;
+  return (
+    await tx
+      .select({
+        id: o.id,
+        sponsorId: o.sponsorId,
+        fundId: o.sponsorFundId,
+        stage: o.stage,
+        name: o.name,
+        company: o.companyName,
+        dealType: o.dealType,
+        sector: o.sector,
+        geography: o.geography,
+        receivedDate: o.receivedDate,
+        targetCommitment: o.targetCommitment,
+        currency: o.currency,
+        source: o.source,
+      })
+      .from(o)
+      .orderBy(asc(o.id))
+  ).map(({ id, sponsorId, fundId, stage, ...facts }) => ({
+    kind: 'deal' as const,
+    id,
+    sponsor: known(find.sponsor, sponsorId, 'sponsor'),
+    fund: fundId === null ? null : known(find.fund, fundId, 'fund'),
+    stage,
+    ...kept(facts),
+  }));
+}

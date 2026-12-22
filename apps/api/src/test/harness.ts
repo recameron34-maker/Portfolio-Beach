@@ -16,6 +16,7 @@ import { FixedClock } from '@pb/adapters';
 import { createApp } from '../app.js';
 import { buildRuntime } from '../composition.js';
 import type { Runtime } from '../composition.js';
+import type { BookFileReader } from '../book/reader.js';
 import { createLogger } from '../common/logging.js';
 import { loadConfig } from '../config.js';
 
@@ -60,6 +61,20 @@ export interface HarnessOptions {
    * mark config does not hold yet, say, such as the element kind a template lets be overridden.
    */
   reportTemplates?: (templates: ReportTemplates) => ReportTemplates;
+  /** The people and nothing else on record: no deal, document or message, as a team starts. */
+  emptyBook?: boolean;
+  /** Stands in for the reader of the team's own files: a test hands in rows, not a workbook. */
+  bookReader?: BookFileReader;
+}
+
+/** The dataset with its people alone, none of them entitled to a client that is not there. */
+function peopleOnly(dataset: SyntheticDataset): SyntheticDataset {
+  const alone = structuredClone(dataset);
+  for (const [key, value] of Object.entries(alone))
+    if (key !== 'users' && Array.isArray(value)) value.length = 0;
+  for (const user of alone.users) user.clientIds = [];
+  alone.scenarios = {};
+  return alone;
 }
 
 /**
@@ -86,7 +101,8 @@ export function writeDocumentRoot(root: string, set: DocumentSet): void {
 
 /** An API over a fresh in-memory database seeded with the small synthetic profile. */
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
-  const dataset = generateDataset({ profile: 'small', seed: 42 });
+  const made = generateDataset({ profile: 'small', seed: 42 });
+  const dataset = options.emptyBook === true ? peopleOnly(made) : made;
   // Added before the load, so the database and the sign-in both know them.
   dataset.users.push(...(options.extraUsers?.(dataset) ?? []));
   const db = await createTestDb();
@@ -103,14 +119,16 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   });
   // The document root is written before the runtime is built, so the composition loads the
   // truths and registers the prototype models over them.
-  const documents = generateDocuments(dataset);
+  const documents = generateDocuments(made);
+  if (options.emptyBook === true) documents.documents = [];
   const extraDocuments = options.extraDocuments?.(dataset) ?? [];
   writeDocumentRoot(config.PB_DOCUMENT_ROOT, {
     documents: [...documents.documents, ...extraDocuments],
     expectations: documents.expectations,
   });
   // The mailbox, the way `pnpm synth` writes it: the door to the stand-ins reads it at startup.
-  const mailbox = generateMailbox(dataset);
+  const mailbox = generateMailbox(made);
+  if (options.emptyBook === true) Object.assign(mailbox, { messages: [], summaries: {} });
   mkdirSync(config.PB_MAIL_ROOT, { recursive: true });
   for (const file of mailboxFiles(mailbox))
     writeFileSync(join(config.PB_MAIL_ROOT, file.fileName), file.json);
@@ -118,6 +136,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     db,
     logger: createLogger('silent'),
     clock: new FixedClock(`${dataset.asOf}T12:00:00Z`),
+    ...(options.bookReader === undefined ? {} : { bookReader: options.bookReader }),
     mockUsers: dataset.users.map((u) => ({
       id: u.id,
       externalId: u.externalId,

@@ -1,0 +1,321 @@
+import { randomUUID } from 'node:crypto';
+import { asc, eq } from 'drizzle-orm';
+import {
+  bookChange,
+  bookEffect,
+  bookFinding,
+  bookKind,
+  bookLink,
+  bookNameChoice,
+  bookSheet,
+  bookValues,
+} from '@pb/contracts';
+import type {
+  BookCounts,
+  BookFile,
+  BookFinding,
+  BookKind,
+  BookNameChoice,
+  BookRow,
+  BookSheet,
+  IntakeFinding,
+  StagingState,
+} from '@pb/contracts';
+import { asSystemActor, schema } from '@pb/db';
+import type { Tx } from '@pb/db';
+import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
+import { z } from 'zod';
+import { plural } from '../common/format.js';
+import { loadHeader } from '../intake/stage.js';
+import type { FileHeader } from '../intake/stage.js';
+import type { PlannedRow } from './model.js';
+
+/*
+ * A row of the book in the staging tables: what it says, what it is linked to and what it would
+ * change, as the person was shown it, and back again. The records behind walls a row is about are
+ * on it (payload.about), and the row's own policy keeps it from whoever may not read one of them
+ * (migration 0055).
+ */
+
+/** The two sources of the book in stg.intake_file. */
+export const BOOK_SOURCES = ['book', 'entry'] as const;
+export type BookSource = (typeof BOOK_SOURCES)[number];
+
+/** The table a row of each kind writes first (stg.intake_row.target_entity). */
+export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
+  vehicle: 'core.vehicle',
+  client: 'core.client',
+  sponsor: 'core.sponsor',
+  fund: 'core.sponsor_fund',
+  company: 'core.portfolio_company',
+  client_commitment: 'core.lp_commitment',
+  commitment: 'core.commitment',
+  holding: 'core.investment',
+  fund_holding: 'core.fund_holding',
+  cash_flow: 'mon.cash_flow',
+  mark: 'mon.valuation',
+  statement: 'mon.position_statement',
+  quarter: 'mon.quarterly_performance',
+  notice: 'mon.capital_notice',
+  contact: 'rel.contact',
+  deal: 'deal.opportunity',
+};
+
+const payloadShape = z.object({
+  kind: bookKind,
+  sheet: z.string(),
+  row: z.number().int(),
+  recordId: z.uuid().nullable(),
+  given: z.array(z.string()),
+  title: z.string(),
+  values: bookValues,
+  cells: z.record(z.string(), z.string()),
+  links: z.array(bookLink),
+  effect: bookEffect,
+  needsApprover: z.boolean(),
+  /** What the person said about the names this row uses. */
+  names: z.array(bookNameChoice),
+  /** What was said of the row before it was linked; the rest is worked out again at approval. */
+  read: z.array(bookFinding),
+  about: z.array(
+    z.object({ entity: z.enum(['investment', 'sponsor', 'opportunity']), id: z.uuid() }),
+  ),
+});
+type StagedPayload = z.infer<typeof payloadShape>;
+
+/** `derived` marks a change that follows from other rows (a beginning moved back by an earlier flow). */
+const storedChange = bookChange.extend({ derived: z.literal(true).optional() });
+const diffShape = z.object({ changes: z.array(storedChange) });
+
+export interface StagedBookRow {
+  id: string;
+  no: number;
+  status: StagingState;
+  payload: StagedPayload;
+  changes: z.infer<typeof storedChange>[];
+  findings: BookFinding[];
+}
+
+/** A row that reads well waits for approval; one with a problem waits for whoever settles it. */
+export const statusOf = (row: Pick<PlannedRow, 'effect'>): 'validated' | 'flagged' =>
+  row.effect === 'problem' ? 'flagged' : 'validated';
+
+/** What the person said about names, by the name, to put beside the rows that use it. */
+function choicesByName(names: readonly BookNameChoice[]): Map<string, BookNameChoice[]> {
+  const out = new Map<string, BookNameChoice[]>();
+  for (const choice of names) {
+    const key = normalizeName(choice.name);
+    out.set(key, [...(out.get(key) ?? []), choice]);
+  }
+  return out;
+}
+
+/** The staged rows as stg.intake_row keeps them, each with the id it is given here. */
+export function stagedRows(
+  fileId: string,
+  rows: readonly PlannedRow[],
+  names: readonly BookNameChoice[],
+): (typeof schema.intakeRow.$inferInsert & { id: string })[] {
+  const said = choicesByName(names);
+  return rows.map((row) => {
+    const payload: StagedPayload = {
+      kind: row.kind,
+      sheet: row.sheet,
+      row: row.row,
+      recordId: row.recordId,
+      given: [...row.given],
+      title: row.title,
+      values: row.values,
+      cells: { ...row.cells },
+      links: row.links,
+      effect: row.effect,
+      needsApprover: row.needsApprover,
+      names:
+        said.size === 0
+          ? []
+          : [
+              ...new Set(
+                Object.values(row.values).flatMap((v) =>
+                  v === null ? [] : (said.get(normalizeName(v)) ?? []),
+                ),
+              ),
+            ],
+      read: [...row.read],
+      about: [...row.about].map(([id, entity]) => ({ entity, id })),
+    };
+    return {
+      id: randomUUID(),
+      intakeFileId: fileId,
+      rowNo: row.no,
+      naturalKey: `${row.kind}: ${row.title}`,
+      targetEntity: TARGET_ENTITY[row.kind],
+      targetId: row.subject?.onRecord === true ? row.subject.id : null,
+      payload,
+      diff: { changes: row.changes },
+      validation: row.findings,
+      status: statusOf(row),
+    };
+  });
+}
+
+const parseRow = (r: {
+  id: string;
+  no: number;
+  status: StagingState;
+  payload: unknown;
+  diff: unknown;
+  validation: unknown;
+}): StagedBookRow => ({
+  id: r.id,
+  no: r.no,
+  status: r.status,
+  payload: payloadShape.parse(r.payload),
+  changes: diffShape.parse(r.diff).changes,
+  findings: z.array(bookFinding).parse(r.validation),
+});
+
+/** The rows of a file under whichever identity is in force: its policy leaves out what may not be read. */
+export async function loadStagedRows(tx: Tx, fileId: string): Promise<StagedBookRow[]> {
+  const r = schema.intakeRow;
+  const rows = await tx
+    .select({
+      id: r.id,
+      no: r.rowNo,
+      status: r.status,
+      payload: r.payload,
+      diff: r.diff,
+      validation: r.validation,
+    })
+    .from(r)
+    .where(eq(r.intakeFileId, fileId))
+    .orderBy(asc(r.rowNo));
+  return rows.map(parseRow);
+}
+
+/** Every row of the file, the ones the caller may not read included: for the plan alone, never answered. */
+export const loadEveryRow = (tx: Tx, fileId: string): Promise<StagedBookRow[]> =>
+  asSystemActor(tx, (stx) => loadStagedRows(stx, fileId));
+
+/* ---- The file as it is answered ---- */
+
+const readingShape = z.object({
+  fileHash: z.string().optional(),
+  sheets: z.array(bookSheet),
+  findings: z.array(bookFinding),
+});
+export type StoredReading = z.infer<typeof readingShape>;
+
+export interface LoadedBookFile {
+  header: FileHeader;
+  source: BookSource;
+  /** The rows the caller may read. */
+  rows: StagedBookRow[];
+  book: BookFile;
+}
+
+export const countEffects = (effects: readonly BookRow['effect'][]): BookCounts => {
+  const counts: BookCounts = { new: 0, changed: 0, unchanged: 0, problem: 0 };
+  for (const effect of effects) counts[effect] += 1;
+  return counts;
+};
+
+/** Said when rows are left out of an answer. It names nothing and is the same for every reason. */
+export const rowsNotShown = (hidden: number): BookFinding[] =>
+  hidden === 0
+    ? []
+    : [
+        {
+          code: 'rows_not_shown',
+          severity: 'note',
+          message: `${plural(hidden, 'row')} of this file ${hidden === 1 ? 'is' : 'are'} not shown to you. Someone who may see ${hidden === 1 ? 'it' : 'them'} reviews ${hidden === 1 ? 'it' : 'them'}.`,
+          field: null,
+          cell: null,
+        },
+      ];
+
+export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFile | null> {
+  const header = await loadHeader(tx, fileId, BOOK_SOURCES);
+  if (header === null) return null;
+  const stored = (
+    await tx
+      .select({ reading: schema.intakeFile.reading })
+      .from(schema.intakeFile)
+      .where(eq(schema.intakeFile.id, fileId))
+  )[0];
+  const reading = readingShape.parse(stored?.reading ?? { sheets: [], findings: [] });
+  const rows = await loadStagedRows(tx, fileId);
+  const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
+  return {
+    header,
+    source,
+    rows,
+    book: {
+      id: header.file.id,
+      source,
+      fileName: header.file.fileName,
+      receivedAt: header.file.receivedAt,
+      receivedBy: header.file.receivedBy,
+      status: header.file.status,
+      rows: rows.map(({ id, status, payload, changes, findings }) => ({
+        id,
+        sheet: payload.sheet,
+        row: payload.row,
+        kind: payload.kind,
+        title: payload.title,
+        values: payload.values,
+        links: payload.links,
+        effect: payload.effect,
+        changes: changes.map(({ derived: _derived, ...change }) => change),
+        findings,
+        status,
+      })),
+      sheets: reading.sheets,
+      counts: countEffects(rows.map((r) => r.payload.effect)),
+      findings: [...reading.findings, ...rowsNotShown(header.total - rows.length)],
+      duplicate: false,
+    },
+  };
+}
+
+/** A finding of the book as the list of every intake keeps one: a note has no place there. */
+export const intakeFindingsOf = (findings: readonly BookFinding[]): IntakeFinding[] =>
+  findings.flatMap((f) =>
+    f.severity === 'note'
+      ? []
+      : [
+          {
+            ruleId: f.code,
+            severity: f.severity,
+            message: f.message,
+            field: f.field,
+            expected: null,
+            actual: null,
+          },
+        ],
+  );
+
+/**
+ * What of the reading everyone who opens the file may see. The sheets carry cells and totals as
+ * the file writes them, so once a row is about a record behind a wall they are kept without them.
+ */
+export const readingToKeep = (
+  fileHash: string,
+  sheets: readonly BookSheet[],
+  findings: readonly BookFinding[],
+  walled: boolean,
+): StoredReading => ({
+  fileHash,
+  findings: walled ? findings.filter((f) => f.cell === null) : [...findings],
+  sheets: walled
+    ? sheets.map((sheet) => ({
+        ...sheet,
+        columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
+        skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
+        totals: [],
+        findings: sheet.findings.filter((f) => f.cell === null),
+      }))
+    : [...sheets],
+});
+
+/** "Holding form": what a form's file is called. */
+export const formName = (kind: BookKind): string => `${BOOK_KIND_SPECS[kind].label} form`;

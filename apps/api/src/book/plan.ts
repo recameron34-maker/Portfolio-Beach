@@ -1,0 +1,252 @@
+import type { BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
+import { BOOK_KIND_ORDER, bookField } from '@pb/validation';
+import { fmtDate } from '../common/dates.js';
+import { NO_FIGURES } from './figures.js';
+import type { FiguresOnRecord } from './figures.js';
+import { finishRows } from './finish.js';
+import type { Planned } from './finish.js';
+import { PartyLinks } from './links.js';
+import { entityName, finding, hasError, pointedAt, rowWords } from './model.js';
+import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import { PositionLinks } from './positions.js';
+import { PARTY_PLANNERS } from './plan-parties.js';
+import type { OnRecord, ReaderSees } from './record.js';
+
+/*
+ * What taking a file in would do (decision 0041, D6 to D9). Two passes over the rows: the first
+ * links every row to the record, in the order a new book is filled, so what one row opens the
+ * next one finds; then the figures of the positions they are about are read once, and the second
+ * pass compares. Nothing is written here. The same code answers when a file is only read, when it
+ * is staged and when it is approved, against the record as it is each time.
+ */
+
+/** One row to plan: what the reader or the form gave, with its values checked. */
+export interface RowInput {
+  /** Its number over the whole file, from 1. */
+  no: number;
+  sheet: string;
+  row: number;
+  kind: BookKind;
+  /** The record a form changes. */
+  recordId?: string | null;
+  /** The fields a form gives; every field with a value when left out. */
+  given?: ReadonlySet<string>;
+  values: BookValues;
+  cells: Readonly<Record<string, string>>;
+  findings: readonly BookFinding[];
+  /**
+   * Already taken in: it changes nothing any more, and the flow it stands for is its own, so an
+   * equal row that still waits is not mistaken for it.
+   */
+  done?: boolean;
+}
+
+export interface PlanInput {
+  rows: readonly RowInput[];
+  record: OnRecord;
+  sees: ReaderSees;
+  /** What the person said about names that are close to one on record. */
+  names: readonly BookNameChoice[];
+  /** The one currency the book holds for now. */
+  currency: string;
+  /** Today, for a date that has not come yet. */
+  today: string;
+  figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
+  /**
+   * The rows being approved, by number: only they say when a position began. Every row counts
+   * while a file is read and staged.
+   */
+  taking?: ReadonlySet<number>;
+}
+
+/** How one kind is linked, and how its figures are compared once the ones on record are read. */
+export interface KindPlanner {
+  link(plan: Plan, row: DraftRow): void;
+  compare?(plan: Plan, row: DraftRow): void;
+}
+
+const PLANNERS: Partial<Record<BookKind, KindPlanner>> = { ...PARTY_PLANNERS };
+
+export interface FactOptions {
+  /** The row's own field, when it is called something else there. */
+  from?: string;
+  after?: Text;
+  /** The record a name field points at. */
+  points?: Party | null;
+  /** A figure or a term of the investment: two rows that disagree stop the later one. */
+  firm?: boolean;
+}
+
+/** What the planners of the kinds share. */
+export class Plan {
+  readonly parties: PartyLinks;
+  readonly positions: PositionLinks;
+  /** Every row, in the order a new book is filled. */
+  readonly rows: readonly DraftRow[];
+  figures: FiguresOnRecord = NO_FIGURES;
+  /** New records that are neither a party nor a position, by what they are known by. */
+  readonly newPairs = new Map<string, Entity>();
+  /** What was said of a figure at a date first in this file, by holder, date and field. */
+  readonly figuresSaid = new Map<string, Said>();
+
+  constructor(readonly input: PlanInput) {
+    this.rows = inFillOrder(input.rows).map(draftOf);
+    this.parties = new PartyLinks(input.record, input.sees, input.names);
+    this.positions = new PositionLinks(
+      input.record,
+      input.sees,
+      this.parties,
+      new Set(
+        this.rows.flatMap((row) => {
+          const number = row.values.investmentNumber ?? null;
+          return number === null ? [] : [PositionLinks.numberKey(number)];
+        }),
+      ),
+    );
+  }
+
+  /** The record a name field of the row means; null when the field is empty or the name is a question. */
+  party(row: DraftRow, kind: PartyKind, field: string = kind): Party | null {
+    const name = row.values[field] ?? null;
+    return name === null ? null : this.parties.link(row, kind, field, name);
+  }
+
+  /**
+   * True when the row speaks of this field. A gap in a file says nothing; a field that the form
+   * of a record on file sends empty is meant to be emptied.
+   */
+  speaks(row: DraftRow, field: string): boolean {
+    return (row.values[field] ?? null) !== null || (row.recordId !== null && row.given.has(field));
+  }
+
+  /**
+   * A fact the row gives of a record: written when the record holds another value, shown as a
+   * change when the record was there before. Of two rows that say different things the later date
+   * counts; at one date the first row does, and the other is told so.
+   */
+  fact(row: DraftRow, entity: Entity, field: string, options: FactOptions = {}): void {
+    const from = options.from ?? field;
+    const points = options.points;
+    const after = options.after !== undefined ? options.after : (row.values[from] ?? null);
+    const mark = points === undefined ? after : (points?.id ?? null);
+    const label = bookField(row.kind, from)?.label ?? from;
+    const said = entity.said.get(field);
+    if (said !== undefined && said.value !== mark && !hasError(said.row)) {
+      const dates = { theirs: said.row.values.asOf ?? null, mine: row.values.asOf ?? null };
+      const about = `${rowWords(said.row, row)} gives another ${label.toLowerCase()} for ${entityName(entity)}`;
+      if (dates.theirs !== null && dates.mine !== null && dates.theirs > dates.mine) {
+        const message = `${about}, at a later date: that one is kept.`;
+        return finding(row, 'note', 'later_row_kept', message, from);
+      }
+      if (dates.theirs !== null && dates.mine !== null && dates.theirs < dates.mine)
+        takeBack(said.row, entity, field);
+      else if (options.firm === true)
+        return finding(row, 'error', 'rows_disagree', `${about}. Correct one of the two.`, from);
+      else {
+        const message = `${about}: that one is kept, this one is not.`;
+        return finding(row, 'warning', 'rows_differ', message, from);
+      }
+    }
+    if (said?.value !== mark || said === undefined) entity.said.set(field, { value: mark, row });
+    const held = points === undefined ? null : pointedAt(entity, field);
+    const before = !entity.onRecord
+      ? null
+      : points === undefined
+        ? (entity.facts[field] ?? null)
+        : (held?.name ?? null);
+    const same = points === undefined ? before === after : entity.onRecord && held === points;
+    if (same) return;
+    const write: FactWrite = { what: 'fact', entity, field, before, after };
+    if (points !== undefined) write.points = points;
+    row.writes.push(write);
+    if (entity.onRecord) row.changes.push({ label, field: from, before, after });
+  }
+
+  /**
+   * The currency of a row is the one it gives, else its vehicle's. Another than the book's is held
+   * until the book can carry it.
+   */
+  currency(row: DraftRow, vehicle: Party | null = null): void {
+    const given = row.values.currency ?? null;
+    const kept = vehicle?.onRecord === true ? (vehicle.facts.currency ?? null) : null;
+    const currency = given ?? kept;
+    if (currency === null || currency === this.input.currency) return;
+    finding(
+      row,
+      'error',
+      'currency',
+      `${given === null ? `${vehicle?.name ?? 'The vehicle'} is kept in ${currency}` : `This is in ${currency}`}. The book holds ${this.input.currency} only for now, so the row cannot be taken in yet.`,
+      'currency',
+    );
+  }
+
+  /** A date that has not come yet is pointed out: it is more often a slip than a plan. */
+  notYet(row: DraftRow, field: string): void {
+    const date = row.values[field] ?? null;
+    if (date !== null && date > this.input.today)
+      finding(row, 'warning', 'date_ahead', `${fmtDate(date)} has not come yet.`, field);
+  }
+}
+
+/** A later row speaks of a later date: what this one said of the fact is not written. */
+function takeBack(row: DraftRow, entity: Entity, field: string): void {
+  const at = row.writes.findIndex(
+    (w) => w.what === 'fact' && w.entity === entity && w.field === field,
+  );
+  if (at < 0) return;
+  row.writes.splice(at, 1);
+  const shown = row.changes.findIndex((c) => c.field === field && c.derived !== true);
+  if (entity.onRecord && shown >= 0) row.changes.splice(shown, 1);
+}
+
+function draftOf(input: RowInput): DraftRow {
+  const recordId = input.recordId ?? null;
+  return {
+    no: input.no,
+    sheet: input.sheet,
+    row: input.row,
+    kind: input.kind,
+    recordId,
+    given:
+      input.given ??
+      new Set(Object.keys(input.values).filter((key) => (input.values[key] ?? null) !== null)),
+    values: { ...input.values },
+    cells: input.cells,
+    done: input.done === true,
+    findings: input.findings.map((f) => ({ ...f })),
+    read: input.findings,
+    links: [],
+    title: '',
+    subject: null,
+    holders: [],
+    figureIsNew: null,
+    changes: [],
+    writes: [],
+    opens: new Set(),
+    needs: new Set(),
+    about: new Map(),
+  };
+}
+
+const FILL_ORDER = new Map(BOOK_KIND_ORDER.map((kind, i) => [kind, i]));
+
+/** The rows in the order a new book is filled: what others name comes first, then as the file has them. */
+export const inFillOrder = <T extends { kind: BookKind; no: number }>(rows: readonly T[]): T[] =>
+  [...rows].sort(
+    (a, b) => (FILL_ORDER.get(a.kind) ?? 0) - (FILL_ORDER.get(b.kind) ?? 0) || a.no - b.no,
+  );
+
+export async function planBook(input: PlanInput): Promise<Planned> {
+  const plan = new Plan(input);
+  for (const row of plan.rows) {
+    const planner = PLANNERS[row.kind];
+    if (planner === undefined)
+      finding(row, 'error', 'kind', 'Records of this kind cannot be taken in yet.');
+    else planner.link(plan, row);
+  }
+  plan.figures = await input.figuresOf(new Set(plan.rows.flatMap((row) => row.holders)));
+  // Rows already taken in go first: what is on record because of them is theirs.
+  for (const done of [true, false])
+    for (const row of plan.rows) if (row.done === done) PLANNERS[row.kind]?.compare?.(plan, row);
+  return finishRows(plan);
+}
