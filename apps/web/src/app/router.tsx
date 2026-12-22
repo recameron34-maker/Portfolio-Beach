@@ -87,6 +87,7 @@ import { parseSuggestionsSearch } from '../pages/valuations/suggestions.js';
 import { TradeTicketsPage } from '../pages/capital/TradeTickets.js';
 import { WireInstructionPage } from '../pages/capital/WireInstruction.js';
 import { WireRegisterPage } from '../pages/capital/WireRegister.js';
+import { previewMode, privateMode } from './env.js';
 import { getCredential } from './session.js';
 
 const rootRoute = createRootRoute({
@@ -352,12 +353,11 @@ const routeTree = rootRoute.addChildren([
   ]),
 ]);
 
-// A static preview has no server to rewrite deep links, so it routes through the URL hash.
-const previewMode = import.meta.env.VITE_PB_PREVIEW === 'true';
+// The demo and the private portal have no server to rewrite deep links: they route through the hash.
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
-  ...(previewMode ? { history: createHashHistory() } : {}),
+  ...(previewMode || privateMode ? { history: createHashHistory() } : {}),
 });
 
 declare module '@tanstack/react-router' {
