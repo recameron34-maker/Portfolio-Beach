@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  BOOK_NEEDS,
   HELD_BACK,
   commitmentList,
   investmentDetail,
@@ -44,6 +45,7 @@ const YEAR_END = '2024-12-31';
 const ENTRY = '2022-05-31';
 const ENTRY_QUARTER = '2022-06-30';
 const MANAGER = 'Example Growth Partners';
+const OTHER_MANAGER = 'Sample Harbor Partners';
 
 let h: Harness;
 let ops: BookAs;
@@ -119,7 +121,7 @@ const book: readonly GivenRow[] = [
   ...investment('BK-01', 'Trial Alder Holdings'),
   // A value, and nothing else.
   ...investment('BK-02', 'Trial Birch Clinics', {
-    facts: { entryDate: null, sector: null, geography: null },
+    facts: { sponsor: OTHER_MANAGER, entryDate: null, sector: null, geography: null },
     paid: [],
     entry: null,
     latest: null,
@@ -206,7 +208,7 @@ const book: readonly GivenRow[] = [
     kind: 'commitment',
     values: {
       vehicle: PROGRAM,
-      sponsor: MANAGER,
+      sponsor: OTHER_MANAGER,
       fund: FUND_THREE,
       committed: '15000000.00',
       commitmentDate: '2023-01-15',
@@ -368,6 +370,34 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
   },
   [FUND_THREE]: {},
 };
+
+/** How many of the fourteen need each. */
+const NEED_IT: Partial<Record<BookNeed, number>> = {
+  value: 14,
+  payments: 14,
+  // Not of the two whose payments are missing, nor of the one a statement contradicts: what is
+  // asked of those is the payment.
+  received: 11,
+  entry_date: 12,
+  quarter: 12,
+  entry_quarter: 12,
+  base_case: 12,
+  company: 12,
+  commitment_amount: 2,
+  commitment_date: 2,
+};
+/** The lines those make with what the list says is lacking, but for what is not to be seen. */
+const countedByHand = (
+  needIt: typeof NEED_IT,
+  hidden: readonly string[] = [],
+): MissingData['lines'] =>
+  BOOK_NEEDS.flatMap((need) => {
+    const of = needIt[need];
+    const lack = Object.entries(BY_HAND).filter(
+      ([name, lacks]) => !hidden.includes(name) && lacks[need] !== undefined,
+    );
+    return of === undefined ? [] : [{ need, has: of - lack.length, of }];
+  });
 
 /** What somebody who has the papers writes into the record that is asked for, or into two like it. */
 const FILLED_IN: Record<string, Partial<Record<BookNeed, readonly BookValues[]>>> = {
@@ -544,34 +574,81 @@ describe('twelve investments and two funds with every mix of gaps', () => {
   });
 
   it('counts what the list counts', () => {
-    const lacking = (need: BookNeed): number =>
-      Object.values(BY_HAND).filter((lacks) => lacks[need] !== undefined).length;
-    const of: Partial<Record<BookNeed, number>> = {
-      value: 14,
-      payments: 14,
-      // Not of the two whose payments are missing, nor of the one a statement contradicts: what is
-      // asked of those is the payment.
-      received: 11,
-      entry_date: 12,
-      quarter: 12,
-      entry_quarter: 12,
-      base_case: 12,
-      company: 12,
-      commitment_amount: 2,
-      commitment_date: 2,
-    };
-    expect(data.lines).toEqual(
-      Object.entries(of).map(([need, all]) => ({
-        need,
-        has: all - lacking(need as BookNeed),
-        of: all,
-      })),
-    );
+    expect(data.lines).toEqual(countedByHand(NEED_IT));
   });
 
   it('names every figure that a page leaves open, and none that a page shows', async () => {
     const { open, named } = await figuresHeldBack(data);
     expect(named).toEqual(open);
+  });
+});
+
+describe('for somebody outside a wall', () => {
+  /** The same questions while a record is behind a wall that nobody here is inside of. */
+  async function behindWall(entity: 'investment' | 'sponsor', id: string): Promise<MissingData> {
+    const wall = randomUUID();
+    const { db } = h.runtime;
+    await db.query(`insert into core.wall (id, name) values ($1, 'Test wall')`, [wall]);
+    await db.query(
+      'insert into core.walled_record (wall_id, entity, entity_id) values ($1, $2, $3)',
+      [wall, entity, id],
+    );
+    try {
+      return await missing();
+    } finally {
+      await db.query('delete from core.walled_record where wall_id = $1', [wall]);
+      await db.query('delete from core.wall where id = $1', [wall]);
+    }
+  }
+  const byNeed = (all: MissingData): object[] =>
+    BOOK_NEEDS.flatMap((need) => itemsOf(all).filter((one) => one.need === need));
+  const COMPANY = { entry_date: 11, quarter: 11, entry_quarter: 11, base_case: 11, company: 11 };
+  const FUND = { commitment_amount: 1, commitment_date: 1 };
+
+  it.each([
+    {
+      what: 'an investment',
+      entity: 'investment' as const,
+      sql: `select id from core.investment where investment_number = 'BK-07'`,
+      hidden: ['Trial Grove Packaging'],
+      needIt: { ...NEED_IT, ...COMPANY, value: 13, payments: 13, received: 10 },
+    },
+    {
+      what: 'our position in a fund',
+      entity: 'investment' as const,
+      sql: `select c.position_id as id from core.commitment c
+            join core.sponsor_fund f on f.id = c.sponsor_fund_id where f.name = '${FUND_FOUR}'`,
+      hidden: [FUND_FOUR],
+      needIt: { ...NEED_IT, ...FUND, value: 13, payments: 13, received: 10 },
+    },
+    {
+      what: 'a manager, with an investment and a fund of its',
+      entity: 'sponsor' as const,
+      sql: `select id from core.sponsor where name = '${OTHER_MANAGER}'`,
+      hidden: ['Trial Birch Clinics', FUND_THREE],
+      needIt: { ...NEED_IT, ...COMPANY, ...FUND, value: 12, payments: 12, received: 10 },
+    },
+  ])('has no word of $what, in no count and no gap', async ({ entity, sql, hidden, needIt }) => {
+    const [{ id }] = (await h.runtime.db.query<{ id: string }>(sql)) as [{ id: string }];
+    const outside = await behindWall(entity, id);
+    expect(outside.lines).toEqual(countedByHand(needIt, hidden));
+    const seen = (all: MissingData): MissingData => ({
+      ...all,
+      gaps: all.gaps.map((gap) => ({
+        ...gap,
+        items: gap.items.filter(({ name }) => !hidden.includes(name)),
+      })),
+    });
+    expect(byNeed(outside)).toEqual(byNeed(seen(data)));
+    const gone = itemsOf(data).filter(({ item }) => hidden.includes(item.name));
+    const words = JSON.stringify(outside);
+    for (const trace of [
+      id,
+      ...hidden,
+      ...gone.flatMap(({ item }) => [item.investmentId, item.commitmentId, item.number]),
+      ...(entity === 'sponsor' ? [OTHER_MANAGER] : []),
+    ])
+      if (trace !== null) expect(words).not.toContain(trace);
   });
 });
 
