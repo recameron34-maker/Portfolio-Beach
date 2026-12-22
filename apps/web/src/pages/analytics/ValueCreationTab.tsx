@@ -506,9 +506,9 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
       </NumCell>
       <NumCell>{formatMultiple(p.current?.netDebtToEbitda ?? null)}</NumCell>
       <NumCell className="is-group-start">{formatPct(p.growth.ebitdaGrowth)}</NumCell>
-      <NumCell>{formatPct(p.valuationGrowth)}</NumCell>
+      <ReasonCell text={formatPct(p.valuationGrowth)} why={why.grossMoic} />
       <NumCell>{formatPct(p.stake)}</NumCell>
-      <NumCell>{formatMoneyM(p.gain)}</NumCell>
+      <ReasonCell text={formatMoneyM(p.gain)} why={why.grossMoic} />
       {g === null ? (
         // The four parts share one cell: the placeholder, and beside it the reason in words.
         <td colSpan={4} className="is-missing pb-analytics-reason is-group-start">

@@ -81,14 +81,15 @@ function BridgeTiles({ bridge }: { bridge: ValueCreationBridge }): ReactNode {
  */
 function OursLine({ p }: { p: ValueCreationPosition }): ReactNode {
   const g = p.gainByDriver;
-  const reason = gainReason(p);
+  // A gain that is not there lacks a payment or a valuation, whatever its split lacks besides.
+  const reason = p.gain === null ? openReasons(p).grossMoic : gainReason(p);
   return (
     <p className="pb-deal-narrative" data-testid="deal-value-creation-ours">
       {g !== null
         ? `Our gain on this position is ${formatMoneyM(p.gain)}: at our entry stake of ${formatPct(p.stake)}, ${formatSignedMoneyM(g.ebitdaGrowth)} from EBITDA growth, ${formatSignedMoneyM(g.multipleExpansion)} from multiple expansion and ${formatSignedMoneyM(g.debtPaydown)} from debt paydown, and ${formatSignedMoneyM(g.other)} from mark and timing (our mark against the company's value, fees, the timing of cash flows, follow-on investments and realizations).`
         : p.gain === null
-          ? `Our gain on this position is not calculable${reason === null ? '.' : `: ${reason}.`}`
-          : `Our gain on this position is ${formatMoneyM(p.gain)}. It is not split by driver${reason === null ? '.' : `: ${reason}.`}`}
+          ? `Our gain on this position is not calculable${reason ? `: ${reason}.` : '.'}`
+          : `Our gain on this position is ${formatMoneyM(p.gain)}. It is not split by driver${reason ? `: ${reason}.` : '.'}`}
     </p>
   );
 }
@@ -130,17 +131,42 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
 
 const indexLabel = (value: number): string => value.toFixed(1);
 
+type SeriesPoint = InvestmentValueCreation['series'][number];
+type IndexKey = 'ebitdaIndex' | 'evIndex' | 'equityValueIndex' | 'markIndex';
+
+const COMPANY_LINES: readonly { name: string; key: IndexKey }[] = [
+  { name: 'EBITDA', key: 'ebitdaIndex' },
+  { name: 'EV', key: 'evIndex' },
+  { name: 'Equity value', key: 'equityValueIndex' },
+];
+
+/**
+ * Why the company's figures, or our mark, have no line in any quarter: there is no entry to index
+ * from, no mark, or what was paid in is not on record (docs/08 section 18).
+ */
+function missingLines(p: ValueCreationPosition): { company: string; ours: string } {
+  const open = openReasons(p);
+  const entry =
+    p.entry === null
+      ? REASON_TEXT[p.notCalculable ?? 'no_entry_snapshot']
+      : 'The entry snapshot has no figure to index from';
+  const mark = open.invested ?? open.nav ?? 'No Locked valuation in these quarters';
+  return {
+    company: `No line for the company's figures: ${lowerFirst(entry)}`,
+    ours: `No line for our mark: ${lowerFirst(mark)}`,
+  };
+}
+
 /**
  * The lines by quarter: the company's EBITDA, EV and equity value at 100 on entry, and our mark per
- * 100 invested. A position with no mark, or whose paid-in is not on record (docs/08 section 18),
- * has no line of ours in any quarter, and the chart says why instead.
+ * 100 invested. The chart names only the lines it has, and says why it lacks the others.
  */
 function IndexedLines({
   points,
   p,
   company,
 }: {
-  points: InvestmentValueCreation['series'];
+  points: readonly SeriesPoint[];
   p: ValueCreationPosition;
   company: string;
 }): ReactNode {
@@ -153,30 +179,49 @@ function IndexedLines({
       />
     );
   }
+  const has = ({ key }: { key: IndexKey }): boolean => points.some((point) => point[key] !== null);
+  const indexed = COMPANY_LINES.some(has);
+  const ours = has({ key: 'markIndex' });
+  const no = missingLines(p);
+  if (!indexed && !ours)
+    return (
+      <EmptyState title="Nothing to index since entry" detail={`${no.company}. ${no.ours}.`} />
+    );
+  const lines = [
+    ...(indexed ? COMPANY_LINES : []),
+    ...(ours ? [{ name: 'Our mark', key: 'markIndex' as const }] : []),
+  ];
   const shown = (value: string | null): string =>
     value === null ? 'not on record' : indexLabel(Number(value));
-  const ours = points.some((point) => point.markIndex !== null);
-  const open = openReasons(p);
-  const why = lowerFirst(open.invested ?? open.nav ?? 'No Locked valuation in these quarters');
-  const noLine = `No line for our mark: ${why}`;
+  const ends = [
+    ...(indexed
+      ? [
+          `EBITDA ${shown(last.ebitdaIndex)}, EV ${shown(last.evIndex)}, equity value ${shown(last.equityValueIndex)} against 100 at entry`,
+        ]
+      : []),
+    ...(ours ? [`our mark ${shown(last.markIndex)} per 100 invested`] : []),
+  ].join(', and ');
+  const basis =
+    indexed && ours
+      ? 'Company figures at 100 on entry; our mark per 100 invested'
+      : indexed
+        ? `Company figures at 100 on entry. ${no.ours}`
+        : `Our mark per 100 invested. ${no.company}`;
+  const lacks = indexed && ours ? '' : ` ${indexed ? no.ours : no.company}.`;
   return (
     <LineChart
       title="Indexed since entry"
-      subtitle={`Company figures at 100 on entry${ours ? '; our mark per 100 invested' : `. ${noLine}`}`}
+      subtitle={basis}
       x={points.map((point) => (point.isEntry ? 'Entry' : formatMonthYearShort(point.periodEnd)))}
-      series={[
-        { name: 'EBITDA', values: points.map((point) => toNumber(point.ebitdaIndex)) },
-        { name: 'EV', values: points.map((point) => toNumber(point.evIndex)) },
-        { name: 'Equity value', values: points.map((point) => toNumber(point.equityValueIndex)) },
-        ...(ours
-          ? [{ name: 'Our mark', values: points.map((point) => toNumber(point.markIndex)) }]
-          : []),
-      ]}
+      series={lines.map(({ name, key }) => ({
+        name,
+        values: points.map((point) => toNumber(point[key])),
+      }))}
       kind="count"
       format={indexLabel}
       baselineZero={false}
       breakAfter={points[0]?.isEntry === true ? 0 : undefined}
-      summary={`Indexed lines for ${company} over ${points.length} points to ${formatDate(last.periodEnd)}: EBITDA ${shown(last.ebitdaIndex)}, EV ${shown(last.evIndex)}, equity value ${shown(last.equityValueIndex)} against 100 at entry${ours ? `, and our mark ${shown(last.markIndex)} per 100 invested` : `. ${noLine}`}.`}
+      summary={`Indexed lines for ${company} over ${points.length} points to ${formatDate(last.periodEnd)}: ${ends}.${lacks}`}
       testId="deal-value-creation-index"
     />
   );
