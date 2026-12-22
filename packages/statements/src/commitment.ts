@@ -102,8 +102,11 @@ export function readCommitment(
             ];
           }),
     );
+    // A dash on our own line is no reason to give what the whole fund has.
+    const isOurs = !ofWhole && candidates.some(({ strip }) => strip.owner === 'ours');
+    const able = isOurs ? candidates.filter(({ strip }) => strip.owner !== 'whole') : candidates;
     const answer =
-      overAccounts(candidates, { key, words, ofWhole, others }, draft) ??
+      overAccounts(able, { key, words, ofWhole, others }, draft) ??
       inParts(timed, concept, key, draft);
     if (answer === null) continue;
     draft.figures[key] = answer.figure;

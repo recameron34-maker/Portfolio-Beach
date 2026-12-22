@@ -1,5 +1,5 @@
 import type { Paper, PaperLine } from './paper.js';
-import { plainWords, withPlainQuotes } from './words.js';
+import { plainWords, together, withPlainQuotes } from './words.js';
 
 /*
  * What kind of paper it is. Its title says so, and a title is a short line of its own at the top:
@@ -84,7 +84,7 @@ function titleIn(line: PaperLine, at: number, next: PaperLine | undefined): Titl
   if (only === undefined || under === undefined || next?.page !== line.page) return null;
   if (line.cells.length + next.cells.length > 2) return null;
   if (![only, under].every((cell) => isTitle(cell.text) && isShort(cell.text))) return null;
-  const text = `${only.text} ${under.text}`;
+  const text = together([only.text, under.text]);
   const read = phraseIn(text);
   const breaks =
     read !== null && read.phrase.from < only.text.length && read.phrase.end > only.text.length;

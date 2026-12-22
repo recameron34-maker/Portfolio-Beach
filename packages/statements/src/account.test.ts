@@ -50,7 +50,7 @@ describe('a capital account statement', () => {
         'distributions_in_period = 800000 USD, p1 "Distributions (800,000)"',
         'net_gain_loss: none. The paper gives the gain in parts and no total: Management fees -75,000, Partnership expenses -12,500, Net realized gain 310,000 and Net change in unrealized appreciation 627,500, together 850,000.',
         'ending_capital_balance = 20050000 USD, p1 "Ending capital account balance, June 30, 2026 $20,050,000"',
-        `period_start: none. ${NO_FIRST_DAY}`,
+        'period_start = 2026-04-01 DATE, p1 "Beginning capital account balance, April 1, 2026 $18,250,000"',
         `fees_in_period: none. ${FEES_IN_PARTS}`,
         'management_fees = 75000 USD, p1 "Management fees (75,000)"',
         'partnership_expenses = 12500 USD, p1 "Partnership expenses (12,500)"',
@@ -472,6 +472,47 @@ describe('a capital account statement', () => {
     });
   });
 
+  it('reads labels, headings and names with a word parted at the end of a line', async () => {
+    const statement = page((p) => {
+      p.text('Trial Pine Capital Fund II, L.P.');
+      p.text('Capital Account Statement');
+      p.text('For the quarter ended September 30, 2026');
+      p.stops([left(72), left(140)]);
+      p.row('Investor:', 'Sample Beach Co-');
+      p.row('', 'Invest I, L.P.');
+      p.stops([left(72), right(330), right(430)]);
+      p.row('', '', 'Incep-');
+      p.row('(in USD)', 'Quarter', 'tion to date');
+      p.row('Opening capital balance', '10,000,000', '-');
+      p.row('Contri-', '', '');
+      p.row('butions', '500,000', '16,000,000');
+      p.row('Manage-', '', '');
+      p.row('ment fees', '(50,000)', '(900,000)');
+      p.row('Unrealized appre-', '', '');
+      p.row('ciation on investments', '350,000', '(4,300,000)');
+      p.row('Ending capital balance', '10,800,000', '10,800,000');
+      p.row('Total commit-', '', '');
+      p.row('ment', '25,000,000', '25,000,000');
+      p.row('Unfunded commit-', '', '');
+      p.row('ment', '9,000,000', '9,000,000');
+    });
+    const { names, figures } = await told([statement]);
+    expect(names).toContain(
+      'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co"',
+    );
+    expect(figures.filter((one) => one.includes(' = '))).toEqual([
+      'period_end = 2026-09-30 DATE, p1 "For the quarter ended September 30, 2026"',
+      'total_commitment = 25000000 USD, p1 "Total commit- ment 25,000,000"',
+      'contributions_to_date = 16000000 USD, p1 "Contri- butions 500,000 16,000,000"',
+      'unfunded_commitment = 9000000 USD, p1 "Unfunded commit- ment 9,000,000"',
+      'beginning_capital_balance = 10000000 USD, p1 "Opening capital balance 10,000,000"',
+      'contributions_in_period = 500000 USD, p1 "Contri- butions 500,000"',
+      'ending_capital_balance = 10800000 USD, p1 "Ending capital balance 10,800,000"',
+      'management_fees = 50000 USD, p1 "Manage- ment fees (50,000)"',
+      'unrealized_gain = 350000 USD, p1 "Unrealized appre- ciation on investments 350,000"',
+    ]);
+  });
+
   it('reads two tables side by side', async () => {
     expect(await told(STATEMENTS.sideBySide())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',
@@ -661,6 +702,30 @@ describe('the time of a column or a balance', () => {
       expect(checks).toEqual([ADDS_UP]);
     },
   );
+
+  it.each([
+    ['As of June 30, 2026', 'April 1, 2026', '2026-04-01'],
+    ['As of June 30, 2026', 'January 1, 2026', '2026-01-01'],
+    ['As of June 30, 2026', 'March 31, 2026', null],
+    ['As of June 30, 2026', 'May 12, 2026', null],
+    ['Quarter ended June 30, 2026', 'January 1, 2026', null],
+  ])('%s, from a balance of %s: starts on %s', async (time, day, start) => {
+    const { figures } = await told(
+      account(time, (p) => {
+        p.row(`Opening balance, ${day}`, '1,000,000');
+        p.row('Contributions', '100,000');
+        p.row('Distributions', '(40,000)');
+        p.row('Net gain', '15,000');
+        p.row('Closing balance, June 30, 2026', '1,075,000');
+      }),
+    );
+    const first = figures.filter((one) => one.startsWith('period_start ='));
+    expect(first).toEqual(
+      start === null
+        ? []
+        : [`period_start = ${start} DATE, p1 "Opening balance, ${day} 1,000,000"`],
+    );
+  });
 });
 
 describe('a statement whose lines name no time', () => {

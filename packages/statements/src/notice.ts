@@ -20,6 +20,7 @@ import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
 import { listed, shownFor } from './say.js';
 import type { Sheet } from './sheet.js';
+import { withSoFar } from './so-far.js';
 import { WHOLE, bestRank, isCurrent, of, ranked, statedIn } from './stated.js';
 import type { Half, Stated } from './stated.js';
 import { OF_THE_WHOLE } from './strips.js';
@@ -41,10 +42,18 @@ export function readNotice(
 ): Draft {
   const draft = draftOf(payment ? 'distribution' : 'capital_call');
   const sheet = { ...paper, facts: noticeLines(paper, investor) };
-  const stated = apart(statedIn(sheet, payment, investor), sheet, payment);
+  const stated = withSoFar(apart(statedIn(sheet, payment, investor), sheet, payment), payment);
   draft.said.push(...stated.filter(({ written }) => written).map(({ fact }) => fact));
   if (!listsAccounts(stated, draft)) {
-    const against = sizeOfHalf(otherHalf(stated, payment));
+    const half = otherHalf(stated, payment);
+    const isOfThis = half.some(isOfOne) || stated.some((one) => of('amount')(one) && saysNet(one));
+    const against = isOfThis ? sizeOfHalf(half) : null;
+    const [open] = isOfThis ? [] : half;
+    if (open !== undefined)
+      note(
+        draft,
+        `The paper also has "${open.fact.found.quote}" and does not say whether that is of this notice or of all so far.`,
+      );
     const amount = readAmount(stated, against, draft, payment);
     const parts = partsIn(stated, amount, payment);
     answerParts(parts, draft);
@@ -114,6 +123,15 @@ const otherHalf = (stated: readonly Stated[], payment: boolean): Stated[] =>
       sizeOf(one.fact)?.isZero() === false,
   );
 
+/** Whether a line speaks of one payment: "Less: distribution", where "Distributions" may be all of them. */
+const ONE = /\b(?:call|draw ?down|contribution|distribution|payment|repayment)\b/i;
+const isOfOne = ({ written, fact: { name, label, value } }: Stated): boolean =>
+  written ||
+  label.sign === '-' ||
+  value?.startsWith('-') === true ||
+  name.concept.endsWith('_part') ||
+  ONE.test(label.text);
+
 /** What the other half comes to: its own line, or its parts together. */
 function sizeOfHalf(half: readonly Stated[]): Half | null {
   const facts = half.map(({ fact }) => fact);
@@ -133,13 +151,18 @@ function readAmount(
   const able = stated.filter((one) => of('amount')(one) && isCurrent(one));
   const { gross: own, net } =
     against === null ? { gross: able, net: [] } : halves(able, stated, against.value, payment);
-  // "Distribution of proceeds from Trial Cedar Holdings" is the amount where no line sums it up.
-  const lines = payment ? stated.filter((one) => of('distributions')(one) && isCurrent(one)) : [];
+  // "Distribution of proceeds from Trial Cedar Holdings" is the amount where no line sums it up,
+  // and "Total called", which may be every call so far, where the parts come to it.
+  const bare = stated.filter(
+    (one) => of(payment ? 'distributions' : 'contributions')(one) && isCurrent(one),
+  );
+  const isMade = ({ fact }: Stated): boolean => makes(partsIn(stated, fact, payment), fact);
+  const lines = payment ? bare : bare.filter(isMade);
   // So is "Gross distribution", where its parts come to it: nothing is taken off then.
   const steps = stated.filter(
     (one) => of('gross')(one) && isCurrent(one) && one.owner !== 'whole' && against === null,
   );
-  const proven = steps.filter(({ fact }) => makes(partsIn(stated, fact, payment), fact));
+  const proven = steps.filter(isMade);
   const gross = [own, lines, proven].find((some) => some.length > 0) ?? [];
   if (against !== null) saySetOff(gross, net, against, draft, payment);
   if (gross.length === 0 && net.length > 0) return null;
@@ -150,8 +173,13 @@ function readAmount(
   );
   const best = bestRank(candidates);
   const answer = choose(candidates);
-  const [step] = steps;
-  if (answer === null && step !== undefined)
+  const [[step], [called]] = [steps, bare];
+  if (answer === null && called !== undefined)
+    draft.figures.amount = gap(
+      'The paper does not say whether this is called now or was called so far.',
+      called.fact.found,
+    );
+  else if (answer === null && step !== undefined)
     draft.figures.amount = gap(
       `The paper gives an amount before what is taken off, and not what is ${payment ? 'paid' : 'due'} in the end.`,
       step.fact.found,
@@ -277,7 +305,7 @@ function saySetOff(
  * titled "Capital call and distribution notice" is used for a call alone as well.
  */
 export function mainHalf(call: Sheet): 'capital_call' | 'distribution' {
-  const stated = statedIn(call, false);
+  const stated = withSoFar(statedIn(call, false), false);
   const paid = sizeOfHalf(otherHalf(stated, false));
   const amounts = stated.filter(
     (one) => of('amount')(one) && isCurrent(one) && one.owner !== 'whole',

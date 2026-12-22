@@ -5,7 +5,7 @@ import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
 import { isBareTitle } from './kind.js';
 import type { Title } from './kind.js';
-import { paragraphsOf } from './prose.js';
+import { paragraphsOf, printed } from './prose.js';
 import { quoteOf, shortened } from './quotes.js';
 import { gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
@@ -15,7 +15,7 @@ import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
 import { isSetOver } from './headings.js';
 import type { Concept } from './vocabulary.js';
-import { plainWords } from './words.js';
+import { plainWords, together } from './words.js';
 
 /*
  * Whose paper it is: the fund, the investor it is made for, the manager and the company, each as
@@ -368,7 +368,7 @@ function wholeName(
     const formed = whole.endsWith(',') && FORMS.has(words[0] ?? '');
     const ends = !FORMS.has(wordsOf(whole).at(-1) ?? '') && words.every(endsName);
     if (!asked && !formed && !ends) break;
-    whole = `${whole} ${next.text}`;
+    whole = together([whole, next.text]);
     more += 1;
   }
   const name = more === 0 ? null : nameIn(whole, sheet);
@@ -508,16 +508,23 @@ const SIGNED =
   /\bBy:? (.{3,90}?),? (?:its|as|acting as) (?:sole |managing )?(?:General Partner|Manager|Investment Manager)\b/i;
 
 function inSentences(lines: readonly ReadLine[]): NameFound[] {
-  return paragraphsOf(lines).flatMap(({ text, page }) => {
+  return paragraphsOf(lines).flatMap((paragraph) => {
+    const { text, page } = paragraph;
+    const foundAt = (from: number, words: string): Found => ({
+      page,
+      quote: shortened(printed(paragraph, from, from + words.length)),
+    });
     const terms = TERMS.flatMap(([role, term]): NameFound[] => {
-      const found = term.exec(text);
-      const name = found === null ? null : nameBefore(text.slice(0, found.index));
-      return name === null ? [] : [{ role, name, found: { page, quote: shortened(name) } }];
+      const { index } = term.exec(text) ?? { index: 0 };
+      const name = nameBefore(text.slice(0, index));
+      return name === null
+        ? []
+        : [{ role, name, found: foundAt(text.lastIndexOf(name, index), name) }];
     });
     const signed = SIGNED.exec(text);
     const name = signed?.[1] === undefined ? null : nameBefore(signed[1]);
     if (name !== null && signed !== null)
-      terms.push({ role: 'manager', name, found: { page, quote: shortened(signed[0]) } });
+      terms.push({ role: 'manager', name, found: foundAt(signed.index, signed[0]) });
     return terms;
   });
 }
@@ -618,11 +625,12 @@ function movedBy(lines: readonly ReadLine[], { sheet, kind }: NamesInput): ReadF
       row.found,
     );
   }
-  const said = paragraphsOf(lines).flatMap(({ text, page }) =>
-    [...text.matchAll(IN_WORDS)].flatMap(({ index, 0: lead }): NameFound[] => {
-      const name = nameAfter(text.slice(index + lead.length));
+  const said = paragraphsOf(lines).flatMap((paragraph) =>
+    [...paragraph.text.matchAll(IN_WORDS)].flatMap(({ index, 0: lead }): NameFound[] => {
+      const name = nameAfter(paragraph.text.slice(index + lead.length));
       if (name === null || nameIn(name, sheet) === null) return [];
-      return [{ role: 'company', name, found: { page, quote: shortened(`${lead}${name}`) } }];
+      const quote = printed(paragraph, index, index + lead.length + name.length);
+      return [{ role: 'company', name, found: { page: paragraph.page, quote: shortened(quote) } }];
     }),
   );
   const [first] = said;

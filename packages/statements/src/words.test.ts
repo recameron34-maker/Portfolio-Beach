@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainWords } from './words.js';
+import { plainWords, together } from './words.js';
 
 const plain = (text: string): string => plainWords(text).join(' ');
 
@@ -36,5 +36,28 @@ describe('plainWords', () => {
     ['', ''],
   ])('brings "%s" to its plain words', (text, expected) => {
     expect(plain(text)).toBe(expected);
+  });
+});
+
+describe('lines that go on from one to the next', () => {
+  it.each([
+    [['Total', 'commitment'], 'Total commitment'],
+    [['Manage-', 'ment fees'], 'Management fees'],
+    [
+      ['Unrealized appre\u2010', 'ciation on invest\u00ad', 'ments'],
+      'Unrealized appreciation on investments',
+    ],
+    // A hyphen that is written wherever the word stands.
+    [['Paid-', 'in capital'], 'Paid-in capital'],
+    [['Sample Beach Co-', 'Invest I, L.P.'], 'Sample Beach Co-Invest I, L.P.'],
+    [['Non-', 'recallable'], 'Non-recallable'],
+    // One that ends the word, one that parts two names, and one before a figure.
+    [['pre-', 'and post-money'], 'pre- and post-money'],
+    [['Capital Account Statement -', 'Sample Beach'], 'Capital Account Statement - Sample Beach'],
+    [['Series A-', '1'], 'Series A- 1'],
+    [['Fees'], 'Fees'],
+    [[], ''],
+  ])('%j are read as "%s"', (lines, whole) => {
+    expect(together(lines)).toBe(whole);
   });
 });

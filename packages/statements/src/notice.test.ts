@@ -1112,6 +1112,133 @@ describe('a call and a distribution set off against each other', () => {
   });
 });
 
+describe('the sums of our account under a notice', () => {
+  const summed = async (
+    title: string,
+    amounts: readonly (readonly [string, string])[],
+    ...rows: readonly (readonly [string, string])[]
+  ): Promise<Told> => {
+    const paper = page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text(title);
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.text('(in US dollars)', { leading: 26 });
+      p.stops([left(72), right(500)]);
+      for (const row of amounts) p.row(...row);
+      p.skip(14);
+      p.text('Your account');
+      for (const row of rows) p.row(...row);
+    });
+    return told([paper]);
+  };
+  const CALL = [
+    ['Investments', '850,000'],
+    ['Management fees', '150,000'],
+    ['Total amount due', '1,000,000'],
+  ] as const;
+  const PAID = [
+    ['Return of capital', '2,000,000'],
+    ['Realized gain', '1,000,000'],
+    ['Total distribution', '3,000,000'],
+  ] as const;
+
+  it('are no payment set off against a call', async () => {
+    const { figures, notes } = await summed(
+      'Capital Call Notice',
+      CALL,
+      ['Commitment', '25,000,000'],
+      ['Contributions', '15,500,000'],
+      ['Distributions', '8,300,000'],
+      ['Unfunded commitment', '9,500,000'],
+    );
+    const open = 'The paper does not say whether this call is in it.';
+    expect(figures).toEqual([
+      'amount = 1000000 USD, p1 "Total amount due 1,000,000"',
+      'investments = 850000 USD, p1 "Investments 850,000"',
+      'management_fees = 150000 USD, p1 "Management fees 150,000"',
+      'total_commitment = 25000000 USD, p1 "Commitment 25,000,000"',
+      `cumulative_called ?= 15500000 USD, p1 "Contributions 15,500,000". ${open}`,
+      `remaining_commitment ?= 9500000 USD, p1 "Unfunded commitment 9,500,000". ${open}`,
+    ]);
+    expect(notes).toEqual([]);
+  });
+
+  it('are no call set off against a payment', async () => {
+    const { figures, checks, notes } = await summed(
+      'Distribution Notice',
+      PAID,
+      ['Commitment', '25,000,000'],
+      ['Contributions', '15,500,000'],
+      ['Unfunded commitment', '9,500,000'],
+      ['Distributions', '8,300,000'],
+    );
+    const open = 'The paper does not say whether this payment is in it.';
+    expect(figures).toEqual([
+      'amount = 3000000 USD, p1 "Total distribution 3,000,000"',
+      'return_of_capital = 2000000 USD, p1 "Return of capital 2,000,000"',
+      'realized_gain = 1000000 USD, p1 "Realized gain 1,000,000"',
+      'total_commitment = 25000000 USD, p1 "Commitment 25,000,000"',
+      `cumulative_distributed ?= 8300000 USD, p1 "Distributions 8,300,000". ${open}`,
+      `remaining_commitment ?= 9500000 USD, p1 "Unfunded commitment 9,500,000". ${open}`,
+    ]);
+    expect(checks).toContain(
+      'yes Commitment less contributions: 25,000,000 committed - 15,500,000 paid in = 9,500,000, as the unfunded commitment says.',
+    );
+    expect(notes).toEqual([]);
+  });
+
+  it('are known without a title over them', async () => {
+    const paper = page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Distribution Notice');
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.text('(in US dollars)', { leading: 26 });
+      p.stops([left(72), right(500)]);
+      for (const row of PAID) p.row(...row);
+      p.row('Commitment', '25,000,000');
+      p.row('Contributions', '15,500,000');
+      p.row('Distributions', '8,300,000');
+      p.row('Unfunded commitment', '9,500,000');
+    });
+    const { figures, notes } = await told([paper]);
+    expect(figures.slice(0, 1)).toEqual([
+      'amount = 3000000 USD, p1 "Total distribution 3,000,000"',
+    ]);
+    expect(figures.some((one) => one.startsWith('cumulative_distributed ?= 8300000'))).toBe(true);
+    expect(notes).toEqual([]);
+  });
+
+  it('are said where no sum tells whether they are of this notice', async () => {
+    const { figures, notes } = await summed(
+      'Capital Call Notice',
+      CALL,
+      ['Commitment', '25,000,000'],
+      ['Distributions', '8,300,000'],
+    );
+    expect(figures[0]).toBe('amount = 1000000 USD, p1 "Total amount due 1,000,000"');
+    expect(notes).toEqual([
+      'The paper also has "Distributions 8,300,000" and does not say whether that is of this notice or of all so far.',
+    ]);
+  });
+
+  it('leave the first call and what is set off against it alone', async () => {
+    const { figures, notes } = await summed(
+      'Capital Call Notice',
+      [
+        ['Capital contribution', '1,500,000'],
+        ['Less: distribution', '(600,000)'],
+        ['Net amount due', '900,000'],
+      ],
+      ['Commitment', '25,000,000'],
+      ['Unfunded commitment', '23,500,000'],
+    );
+    expect(figures[0]).toBe('amount = 1500000 USD, p1 "Capital contribution 1,500,000"');
+    expect(notes).toEqual([
+      'This notice sets a distribution of 600,000 off against the call. The amount here is the call alone: read the paper as a distribution notice too, to record the other half.',
+    ]);
+  });
+});
+
 describe('where to pay', () => {
   const SECRETS = [...Object.values(PAY_TO), 'redacted'];
   const start = (p: Page): void => {

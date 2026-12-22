@@ -219,7 +219,12 @@ function nameOf(row: Row, { heading, amount }: Figure, across: boolean): Named |
   if (
     own !== null &&
     !each &&
-    (over === null || !across || misfit || over.concept === own.concept || isAmount(over))
+    (over === null ||
+      !across ||
+      misfit ||
+      over.concept === own.concept ||
+      isAmount(over) ||
+      saysBefore(heading))
   ) {
     const under = section.name?.concept === own.concept ? null : section.name;
     return { name: own, under, across: false, part: false, account: section.account };
@@ -258,6 +263,10 @@ function byKind({ label, section }: Row, unnamed: Unnamed | undefined): Named | 
 
 /** "Amount due" over a column says that amounts stand in it, and not which. */
 const isAmount = (name: Name): boolean => name.concept === 'amount' || name.bare;
+
+/** "Previously called" beside "This call": what stood before, of each line, and no field of its own. */
+const saysBefore = ({ name, when }: Heading): boolean =>
+  when === 'opening' && (name?.concept === 'contributions' || name?.concept === 'distributions');
 
 function valueOf(
   amount: Amount,
