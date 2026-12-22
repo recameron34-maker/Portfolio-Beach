@@ -219,9 +219,12 @@ test('the deal team records the sponsor base case, a second person confirms it, 
   const figure = (name: string, row: number): Locator =>
     form.getByLabel(`${name} in US$ millions, plan date ${row}`);
 
-  // Asked for the review with nothing typed, the form names what is missing and sends nothing.
+  // Asked for the review with nothing typed, the form names what is missing and sends nothing. A
+  // plan row nobody typed in is a gap and no fault; a figure without its date is one.
   await form.getByRole('button', { name: 'Review figures' }).click();
   await expect(form).toContainText('Give the date of the base case.');
+  await expect(page.getByTestId('underwriting-plan-faults')).toHaveCount(0);
+  await figure('Revenue', 1).fill(millions(entry.revenueLtm));
   await expect(page.getByTestId('underwriting-plan-faults')).toContainText(
     'Plan date 1: Give the plan date.',
   );

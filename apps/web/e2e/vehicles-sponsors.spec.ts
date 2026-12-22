@@ -119,7 +119,8 @@ test('a sponsor opens from the Sponsors list', async ({ page }) => {
   await expect(page.getByTestId('sponsor-banner')).toContainText(sponsor.name);
   await expect(page.getByTestId('sponsor-tiles')).toBeVisible();
   await expect(page.getByRole('group', { name: 'NAV by position' })).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Funds' })).toBeVisible();
+  // Beside it stands the table of what those funds hold, whose name has the word in it as well.
+  await expect(page.getByRole('table', { name: 'Funds', exact: true })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Our positions' })).toBeVisible();
   // Contacts are personal data: a viewer is told who reads them, and sees none.
   await expect(page.getByTestId('sponsor-relationship')).toContainText(
