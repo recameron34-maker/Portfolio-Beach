@@ -48,7 +48,7 @@ import type { Planned } from './finish.js';
 import { requireAsShown, rowOfForm, toCorrect } from './form.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
-import { filingOf, notKept } from './paper.js';
+import { filingOf, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
@@ -190,7 +190,7 @@ export class BookService {
         fileName: body.fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
-        sheets: read.sheets,
+        sheets: withKnownNames(read.sheets, shown),
         rows: shown.map((row) => ({
           id: null,
           sheet: row.sheet,
@@ -257,7 +257,10 @@ export class BookService {
             reading: () =>
               readingToKeep(
                 fileHash,
-                read.sheets,
+                // Everyone who opens the file reads this: a row behind a wall settles nothing in it.
+                planned.behindWalls.size > 0
+                  ? read.sheets
+                  : withKnownNames(read.sheets, planned.rows),
                 [
                   ...read.findings,
                   ...planned.findings,

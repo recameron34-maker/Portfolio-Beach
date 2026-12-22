@@ -3,16 +3,25 @@ import type { BookLink, BookNameChoice, BookParty } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
 import { NameBook } from './names.js';
 import type { NearName } from './names.js';
-import { NOT_STATED, entityName, finding, isNotStated, mention, rowWords } from './model.js';
+import {
+  NOT_STATED,
+  PARTY_KINDS,
+  entityName,
+  finding,
+  isNotStated,
+  mention,
+  rowWords,
+} from './model.js';
 import type { DraftRow, Entity, Party, PartyKind, Position } from './model.js';
 import { isWalled } from './record.js';
 import type { OnRecord, ReaderSees } from './record.js';
 
 /*
  * Which record a name means (docs/03 section 5, decision 0041 D7). A name that is on record, or
- * that an earlier row of the file has opened, is that record. A name close to one is a question
- * for a person, once per name; what they answered is given back in `choices`. Anything else is a
- * new record, and the row says so. Nothing the reader may not see is ever offered to them.
+ * that an earlier row of the file has opened, is that record, also when only the legal form at its
+ * end is different and no other record could be meant: the row says so. A name close to one is a
+ * question for a person, once per name; what they answered is given back in `choices`. Anything
+ * else is a new record, and the row says so. Nothing the reader may not see is ever offered to them.
  */
 
 const choiceKey = (party: BookParty, name: string): string => `${party}|${normalizeName(name)}`;
@@ -49,6 +58,8 @@ export class PartyLinks {
     record: OnRecord,
     private readonly sees: ReaderSees,
     choices: readonly BookNameChoice[],
+    /** Every name the rows of the file give. */
+    given: Iterable<{ kind: PartyKind; name: string }> = [],
   ) {
     const book = (): NameBook<Party> => new NameBook<Party>(record.guards);
     this.names = {
@@ -58,7 +69,7 @@ export class PartyLinks {
       company: book(),
       client: book(),
     };
-    for (const kind of ['vehicle', 'sponsor', 'fund', 'company', 'client'] as const)
+    for (const kind of PARTY_KINDS)
       for (const party of record.parties[kind]) {
         this.byId.set(party.id, party);
         // A stand-in company carries its fund's name: the fund is what the name means.
@@ -74,6 +85,7 @@ export class PartyLinks {
     for (const { party, name } of record.otherNames)
       if (!party.standsForFund) this.names[party.kind].add(party, name);
     for (const choice of choices) this.choices.set(choiceKey(choice.party, choice.name), choice);
+    for (const { kind, name } of given) this.names[kind].seen(name);
     const open = new Set<Party>();
     for (const position of record.positions) {
       const { company } = position;
@@ -112,6 +124,19 @@ export class PartyLinks {
     return this.names[kind].exact(name);
   }
 
+  /** The records a name stands for without asking: those that go by it, or the one it is by rule. */
+  known(kind: PartyKind, name: string): readonly Party[] {
+    const exact = this.exact(kind, name);
+    const same = exact.length > 0 ? null : this.byRule(kind, name);
+    return same === null ? exact : [same];
+  }
+
+  /** The one record that differs from a name by its legal form alone, unless a person said another. */
+  private byRule(kind: PartyKind, name: string): Party | null {
+    if (this.choice(kind, name) !== undefined) return null;
+    return this.names[kind].inOtherForm(name, (party) => this.mayName(party));
+  }
+
   /** Whether a name is close to one on record that may be named, or a person has said which record it is. */
   isClose(kind: PartyKind, name: string): boolean {
     return (
@@ -141,6 +166,12 @@ export class PartyLinks {
     }
     const answer = this.choice(kind, name);
     if (exact.length === 0 && answer?.recordId === null) return this.open(row, kind, name);
+    const same = exact.length === 0 ? this.byRule(kind, name) : null;
+    if (same !== null) {
+      const message = `"${name}" is read as ${same.name}: only the legal form at the end is different.`;
+      finding(row, 'note', 'legal_form', message, field);
+      return this.use(row, same, name);
+    }
     const near = this.near(kind, name);
     if (answer !== undefined && answer.recordId !== null) {
       const chosen = this.byId.get(answer.recordId);

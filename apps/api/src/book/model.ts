@@ -15,7 +15,8 @@ import { bookField, normalizeName } from '@pb/validation';
  */
 
 export type Text = string | null;
-export type PartyKind = 'vehicle' | 'sponsor' | 'fund' | 'company' | 'client';
+export const PARTY_KINDS = ['vehicle', 'sponsor', 'fund', 'company', 'client'] as const;
+export type PartyKind = (typeof PARTY_KINDS)[number];
 
 /** The kinds that say a figure of a position: a row of one is about that figure, not about the position. */
 export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([

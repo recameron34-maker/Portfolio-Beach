@@ -1,7 +1,7 @@
 import { D } from '@pb/calc';
 import type { TieTolerances } from '@pb/calc';
 import type { BookChange, BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
-import { BOOK_KIND_ORDER } from '@pb/validation';
+import { BOOK_KIND_ORDER, bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { NO_FIGURES } from './figures.js';
 import type { FiguresOnRecord } from './figures.js';
@@ -9,6 +9,7 @@ import { finishRows } from './finish.js';
 import type { Planned } from './finish.js';
 import { PartyLinks } from './links.js';
 import {
+  PARTY_KINDS,
   beginning,
   entityName,
   finding,
@@ -19,6 +20,7 @@ import {
   rowWords,
 } from './model.js';
 import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
 import { NOTICE_PLANNERS } from './plan-notices.js';
@@ -129,6 +131,16 @@ export interface SaidOf {
   hint?: string;
 }
 
+/** The names of parties the rows give, each with what it is a name of. */
+function* namesIn(rows: readonly DraftRow[]): Generator<{ kind: PartyKind; name: string }> {
+  for (const row of rows)
+    for (const { key, party } of bookFieldsOf(row.kind)) {
+      const name = row.values[key] ?? null;
+      const kind = PARTY_KINDS.find((one) => one === party);
+      if (name !== null && kind !== undefined) yield { kind, name };
+    }
+}
+
 /** What the planners of the kinds share. */
 export class Plan {
   readonly parties: PartyLinks;
@@ -147,7 +159,7 @@ export class Plan {
 
   constructor(readonly input: PlanInput) {
     this.rows = inFillOrder(input.rows).map(draftOf);
-    this.parties = new PartyLinks(input.record, input.sees, input.names);
+    this.parties = new PartyLinks(input.record, input.sees, input.names, namesIn(this.rows));
     this.positions = new PositionLinks(
       input.record,
       input.sees,
@@ -177,7 +189,9 @@ export class Plan {
       own !== null && own.name === name
         ? this.parties.implied(row, own)
         : this.parties.link(row, kind, field, name);
-    if (party !== null) row.named.set(field, party);
+    if (party === null) return null;
+    row.named.set(field, party);
+    if (party.onRecord) nameIsKnown(row, field);
     return party;
   }
 

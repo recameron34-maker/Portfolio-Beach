@@ -86,7 +86,7 @@ function linkHeld(plan: Plan, row: DraftRow): void {
 
 /** The investments the vehicle has in a company of this name, when one is on record. */
 function heldUnder(plan: Plan, name: Text, vehicle: Party | null): readonly Position[] {
-  const company = name === null ? undefined : plan.parties.exact('company', name)[0];
+  const company = name === null ? undefined : plan.parties.known('company', name)[0];
   if (company === undefined || vehicle === null) return [];
   return plan.positions.heldIn(company, vehicle).filter((p) => p.commitment === null);
 }
@@ -114,8 +114,8 @@ function namesFund(
   if (numbered !== null) return numbered.commitment !== null;
   if (held.length > 0 || company === null) return false;
   const { parties, positions } = plan;
-  const funds = parties.exact('fund', company);
-  if (funds.length > 0 && parties.exact('company', company).length === 0) return true;
+  const funds = parties.known('fund', company);
+  if (funds.length > 0 && parties.known('company', company).length === 0) return true;
   if (vehicle === null) return false;
   return (
     funds.some((known) => positions.hasAccount(known, vehicle)) ||

@@ -21,6 +21,7 @@ import { doubtsOf } from './answers.js';
 import { PAPER_KINDS } from './figures.js';
 import type { FigureKind, PaperKind } from './figures.js';
 import { titlesOf } from './kind.js';
+import { AT_THE_HEAD } from './names.js';
 import type { Paper } from './paper.js';
 import { blankNotes, papersIn, readPaper } from './read.js';
 import { NOT_FOUND, gap } from './reading.js';
@@ -86,6 +87,10 @@ const say = (
   page: number | null = null,
 ): BookFinding => ({ code, severity, message, field, cell: page === null ? null : pageCell(page) });
 const pageCell = (page: number): string => `page ${String(page)}`;
+
+/** The code of what is said of a name no label gives: whoever finds it on record can leave it unsaid. */
+export const NAME_AT_HEAD = 'name_at_head';
+const doubtCode = (why: string): string => (why === AT_THE_HEAD ? NAME_AT_HEAD : 'unsure');
 
 /* ---- What it is ---- */
 
@@ -482,7 +487,7 @@ class PaperSheet {
       if (doubts.rest === null) continue;
       if (type === 'name' || (type === 'date' && !DECIDING.has(field)))
         this.beside.push(
-          say('unsure', 'warning', `${heading}: ${doubts.rest}`, field, figure.page),
+          say(doubtCode(doubts.rest), 'warning', `${heading}: ${doubts.rest}`, field, figure.page),
         );
       else doubted.push({ fact, why: doubts.rest });
     }
@@ -618,9 +623,11 @@ class PaperSheet {
     const fund = stated('fund');
     const sponsor = stated('sponsor');
     const named = [fund, sponsor].flatMap((fact) => fact ?? []);
-    for (const { key, heading, figure } of named)
-      if (figure.why !== null && !this.given.has(key))
-        this.findings.push(say('unsure', 'warning', `${heading}: ${figure.why}`, key, figure.page));
+    for (const { key, heading, figure } of named) {
+      const { why, page } = figure;
+      if (why !== null && !this.given.has(key))
+        this.findings.push(say(doubtCode(why), 'warning', `${heading}: ${why}`, key, page));
+    }
     const companies = new Map(
       this.reading.holdings
         .toReversed()

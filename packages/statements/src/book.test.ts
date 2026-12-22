@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookChoices, BookSheetChoice } from '@pb/contracts';
 import type { BookFileReading, BookLists } from '@pb/validation';
-import { readBookPaper } from './book.js';
+import { NAME_AT_HEAD, readBookPaper } from './book.js';
 import { paperOfPdf } from './paper.js';
 import { NOTICES } from './test/notices.js';
 import { left, page, pdfOf, right } from './test/papers.js';
@@ -420,6 +420,10 @@ describe('a capital notice', () => {
       `warning: Vehicle: ${AT_THE_HEAD}`,
       'warning: Notice date: It stands at the head of the paper without a label.',
     ]);
+    // The name has a code of its own: whoever knows it by what is on record has nothing to ask.
+    expect(
+      reading.rows[0]?.findings.filter((one) => one.severity === 'warning').map((one) => one.code),
+    ).toEqual([NAME_AT_HEAD, 'unsure']);
     expect(rowsOf(reading)).toContain('vehicle Sample Beach Co-Invest I, L.P. (page 1)');
     expect(rowsOf(reading)).toContain('issueDate 2026-06-22 (page 1)');
   });

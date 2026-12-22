@@ -1,4 +1,5 @@
-import type { BookFinding, BookKind } from '@pb/contracts';
+import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
+import { NAME_AT_HEAD } from '@pb/statements';
 import { EXPECTED_DOC_TYPES, bookField } from '@pb/validation';
 import type { PaperFiling } from '../documents/documents.service.js';
 import type { RecordLinks } from '../documents/link.js';
@@ -127,6 +128,32 @@ function linksOf(
     .toSorted((a, b) => ((a.number ?? '') < (b.number ?? '') ? -1 : 1));
   return first === undefined ? NOWHERE : ofPosition(first);
 }
+
+/* ---- Whose name it is ---- */
+
+/**
+ * A paper that only shows a name at its head leaves open whose it is, until the name is one on
+ * record: then the row is linked, and nothing is left to look at.
+ */
+export function nameIsKnown({ findings }: Pick<DraftRow, 'findings'>, field: string): void {
+  const at = findings.findIndex((f) => f.code === NAME_AT_HEAD && f.field === field);
+  if (at !== -1) findings.splice(at, 1);
+}
+
+/** The same for what is said once of a whole sheet, by the rows the reader is shown. */
+export const withKnownNames = (
+  sheets: readonly BookSheet[],
+  rows: readonly Pick<DraftRow, 'sheet' | 'named'>[],
+): BookSheet[] =>
+  sheets.map((sheet) => {
+    const own = rows.filter((row) => row.sheet === sheet.name);
+    const known = (field: string | null): boolean =>
+      own.length > 0 && own.every(({ named }) => named.get(field ?? '')?.onRecord === true);
+    return {
+      ...sheet,
+      findings: sheet.findings.filter((f) => f.code !== NAME_AT_HEAD || !known(f.field)),
+    };
+  });
 
 /* ---- Where on the paper ---- */
 
