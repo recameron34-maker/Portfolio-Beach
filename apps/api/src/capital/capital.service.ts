@@ -16,7 +16,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine } from '@pb/workflows';
+import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, isSettled } from '@pb/workflows';
 import type { z } from 'zod';
 import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
@@ -613,7 +613,7 @@ export class CapitalService {
     const wireChangeHold =
       changedOn === null ? null : { until: addDays(changedOn, holdDays), holdDays };
     const notes: string[] = [];
-    if (wireChangeHold !== null && changedOn !== null)
+    if (wireChangeHold !== null && changedOn !== null && !isSettled(row.state))
       notes.push(
         `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
       );

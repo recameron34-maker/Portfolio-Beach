@@ -43,8 +43,9 @@ export function businessDaysBetween(from: string, to: string): number {
 export type NoticeAlert =
   'wire_changed' | 'urgency_language' | 'due_within_two_business_days' | 'unverified_instruction';
 
-/** The states in which the wire is already out, so the due date no longer needs attention. */
-const SETTLED: readonly CapitalNoticeState[] = ['Funded', 'Reconciled'];
+/** The money has moved: the due date needs no attention any more, and nothing is left to release. */
+export const isSettled = (state: CapitalNoticeState): boolean =>
+  state === 'Funded' || state === 'Reconciled';
 
 export interface AlertInput {
   state: CapitalNoticeState;
@@ -68,7 +69,7 @@ export function noticeAlerts(input: AlertInput): NoticeAlert[] {
   if (input.wireChangeFlag) out.push('wire_changed');
   if (input.urgencyFlag) out.push('urgency_language');
   if (
-    !SETTLED.includes(input.state) &&
+    !isSettled(input.state) &&
     businessDaysBetween(input.asOf, input.dueDate) < input.dueSoonBusinessDays
   )
     out.push('due_within_two_business_days');

@@ -1,5 +1,5 @@
 import type { CapitalNoticeRow, CapitalNoticeState, TradeTicketState } from '@pb/contracts';
-import { capitalNoticeMachine } from '@pb/workflows';
+import { capitalNoticeMachine, isSettled } from '@pb/workflows';
 import { privateMode } from '../app/env.js';
 import type { Step } from '../components/StepStrip.js';
 import type { Tone } from '../components/ui.js';
@@ -10,10 +10,7 @@ import { humanizeState, noticeTone } from './states.js';
  * words of this build, the steps it takes, and what is known of its payment.
  */
 
-/** Money has moved: a Funded or Reconciled notice is no longer due, so it carries no due-date alert. */
-export function isSettled(state: string): boolean {
-  return state === 'Funded' || state === 'Reconciled';
-}
+export { isSettled };
 
 /*
  * The private portal keeps no bank details and releases no money (decision 0041, D11): a notice

@@ -16,6 +16,7 @@ import type {
 } from '@pb/contracts';
 import {
   holdUntil,
+  isSettled,
   maySettle,
   noticeAlerts,
   paymentOf,
@@ -311,7 +312,7 @@ export function controlDetailOf(
       ? null
       : settled.abs().toFixed(2);
   const notes: string[] = [];
-  if (wireChangeHold !== null && changedOn !== null)
+  if (wireChangeHold !== null && changedOn !== null && !isSettled(sim.row.state))
     notes.push(
       `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
     );

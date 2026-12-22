@@ -336,6 +336,12 @@ describe('capital activity and the wire register: review fixes (SEC-5.3, SEC-12,
       state: 'TicketApproved',
     });
     const openTicket = await insertApprovedTicket(approvedOpen, active.id);
+    const paidOpen = await insertNotice({
+      vehicleId: open.vehicleId,
+      investmentId: open.id,
+      amount: '90000.00',
+      state: 'Reconciled',
+    });
     // The proposer is not on the wall: the walled notices do not exist for them.
     await get('ops.one', `/api/v1/capital-notices/${approvedWalled}`).expect(404);
     await get('ops.one', `/api/v1/capital-notices/${reviewedWalled}`).expect(404);
@@ -406,6 +412,13 @@ describe('capital activity and the wire register: review fixes (SEC-5.3, SEC-12,
       });
       expect((await noticeRow(e.entity_id)).wire_change_flag, e.entity_id).toBe(true);
     }
+
+    // The change holds what is still to be released, and is no word on money that has moved.
+    const held = expect.stringContaining('release is held until');
+    expect((await control('ops.one', approvedOpen)).notes).toContainEqual(held);
+    const paid = await control('ops.one', paidOpen);
+    expect(paid.wireChangeHold).not.toBeNull();
+    expect(paid.notes).not.toContainEqual(held);
 
     // The wall still holds for the proposer; a wall member sees the notice back in draft.
     await get('ops.one', `/api/v1/capital-notices/${approvedWalled}`).expect(404);
