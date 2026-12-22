@@ -27,7 +27,7 @@ import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
 import { say, spans, upper } from './say.js';
-import { DAY_OF, IDENTITY } from './sections.js';
+import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { factsAround, isSaidIn } from './sheet-facts.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { NOT_EVERY_GROUP } from './columns.js';
@@ -188,7 +188,7 @@ class ByFigure {
     this.sayTwice(uses);
     this.sayRows(kind, uses);
     this.sayColumns(uses, reasons);
-    const asked = months.ask?.(units);
+    const asked = [this.askNames(nameField, units), months.ask?.(units)];
     return {
       recognition: {
         ...found,
@@ -197,7 +197,7 @@ class ByFigure {
         loose: found.loose.filter((key) => !OVER_A_YEAR.has(key) && key !== nameField),
         dated: null,
         notes: this.notes,
-        asked: asked === undefined ? [] : [asked],
+        asked: asked.filter((one) => one !== undefined),
       },
       turned: {
         table,
@@ -224,8 +224,11 @@ class ByFigure {
     const isVehicle = (name: string): boolean =>
       isVehicleLike(name) || this.names.has('vehicle', name);
     const texts = this.side.units.flatMap(({ name }) => name ?? []);
-    let field = this.fieldOfLabels(kind) ?? IDENTITY[kind][0] ?? null;
-    if (IDENTITY[kind].some(isGiven))
+    const told = this.rows.isTold ? answered(this.context, 'sections') : null;
+    let field = told ?? this.fieldOfLabels(kind) ?? IDENTITY[kind][0] ?? null;
+    if (told !== null) {
+      if (isGiven(told)) field = null;
+    } else if (IDENTITY[kind].some(isGiven))
       field = mostAre(texts, isVehicle) && !isGiven('vehicle') ? 'vehicle' : null;
     // Our own vehicles beside each other are whose accounts they are, of the fund a title names.
     else if (field === IDENTITY[kind][0] && mostAre(texts, this.isOurVehicle)) {
@@ -246,6 +249,18 @@ class ByFigure {
       ...either,
     });
     return field;
+  }
+
+  /** The question about names that can be the next company or a part of the last one. */
+  private askNames(field: string | null, records: readonly Kept[]): Asked | undefined {
+    const { open } = this.rows;
+    if (open.length === 0 || field === null) return undefined;
+    return {
+      ...askNames(open),
+      fields: [field],
+      message: 'Nothing says what this name is of, so its figures wait for your answer.',
+      about: (_, { row }) => records[row - 1]?.isOpen === true,
+    };
   }
 
   /** What the labels beside the names say they are of: "Fund: Example Growth Partners III". */
@@ -750,12 +765,26 @@ export function recognizeByFigure(
 ): ReadByFigure | null {
   const { kind, given = {} } = context;
   if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
-  const rows = figureRows({ table, given, names });
+  const rows = figureRows({ table, given, names, sections: answered(context, 'sections') });
   if (rows === null) return null;
-  if ('onlyPlanned' in rows) {
-    const { text, cell } = rows.onlyPlanned;
-    const message = `All its figures stand under "${text}". What is planned or expected is not on record, so nothing on it is read.`;
-    const finding = say('planned', 'warning', message, null, cell);
+  if ('noneLeft' in rows) {
+    const { text, cell, why } = rows.noneLeft;
+    const finding =
+      why === 'planned'
+        ? say(
+            'planned',
+            'warning',
+            `All its figures stand under "${text}". What is planned or expected is not on record, so nothing on it is read.`,
+            null,
+            cell,
+          )
+        : say(
+            'names_left_out',
+            'note',
+            `All its figures stand under names such as "${text}", which name nothing to record by your answer, so nothing on it is read.`,
+            null,
+            cell,
+          );
     return { recognition: notRead(table, kind ?? null, finding), turned: null };
   }
   const all = new ByFigure(table, context, names, rows);

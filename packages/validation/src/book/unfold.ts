@@ -27,6 +27,8 @@ export interface Unit {
   name: string | null;
   /** What the name over its rows is said to be of: "Vehicle". */
   label: string | null;
+  /** Nothing says whether that name is one of an investment or of a part of it. */
+  isOpen: boolean;
   /** What that name, or a line under it, says of the currency. */
   currency: SaidOver<string> | null;
   /** The column of the sheet its figures stand in. */
@@ -357,8 +359,8 @@ class Unfolder {
       }
       if (day !== null) places.set(firstFigure - 1, day.at);
       for (const [index, at] of figures) places.set(index, at);
-      const { text: name = value.name, label = null } = group.over ?? {};
-      return { places, day, name, label, currency, value: value.column };
+      const { text: name = value.name, label = null, isOpen = false } = group.over ?? {};
+      return { places, day, name, label, isOpen, currency, value: value.column };
     });
     /** Where a column of the table stands on the sheet, for a cell of it that is empty. */
     const standsAt = new Map([...columns.kept].map(([{ index }, own]) => [own.index, index]));
