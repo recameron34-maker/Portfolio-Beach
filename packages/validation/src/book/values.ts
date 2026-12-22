@@ -28,7 +28,7 @@ import type { Term, TermLists } from './terms.js';
  */
 
 /** What an amount is multiplied by to be whole. */
-export type Unit = '1' | '1000' | '1000000' | '1000000000';
+export type Unit = '1' | '1000' | '100000' | '1000000' | '10000000' | '1000000000';
 
 /** What a column says of every cell in it. */
 export interface ColumnStyle {
@@ -44,6 +44,8 @@ export interface ColumnStyle {
   flip?: true;
   /** Two names of the column differ only by a mark such as "(1)", so the mark is part of the name. */
   keepMarks?: true;
+  /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
+  upTo?: UpTo | undefined;
 }
 
 export const PLAIN_STYLE: ColumnStyle = { mark: null, order: null, share: null, unit: '1' };
@@ -150,6 +152,13 @@ const UNIT_WORDS: Readonly<Record<string, Unit>> = {
   billion: '1000000000',
   billions: '1000000000',
   mrd: '1000000000',
+  // A hundred thousand and ten million, as amounts in rupees are written.
+  lakh: '100000',
+  lakhs: '100000',
+  lac: '100000',
+  lacs: '100000',
+  crore: '10000000',
+  crores: '10000000',
 };
 /** "thousands" with a point after it. */
 const LONGEST_UNIT = 10;
@@ -601,6 +610,8 @@ const MONTHS: ReadonlyMap<string, number> = new Map(
 );
 const WEEKDAY =
   /^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b[.,]?\s*/;
+/** The quarter or the half some words count to: "third quarter", "3rd qtr", "first half". */
+const NTH_PART = /\b(first|second|third|fourth|1st|2nd|3rd|4th) (quarter|qtr|half)\b/;
 const ORDINAL_WORDS: Readonly<Record<string, number>> = {
   first: 1,
   second: 2,
@@ -636,21 +647,30 @@ function dayOf(year: string, month: number, day: string): string | null {
 const monthEnd = (year: string, month: number): string | null =>
   dayOf(year, month, String(daysInMonth(yearOf(year), month)));
 
+/** The most days a month has. February has 29 in some years. */
+const longest = (month: number): number => daysInMonth(2024, month);
+/** Whether a number beside a month is its last day. */
+const isLastDay = (month: number, day: string): boolean =>
+  Number(day) === longest(month) || (month === 2 && Number(day) === 28);
+
 const onlyDay = (day: string | null): DateParts | null =>
   day === null ? null : { dayFirst: day, monthFirst: day, period: null };
 const onlyPeriod = (period: string | null): DateParts | null =>
   period === null ? null : { dayFirst: null, monthFirst: null, period };
 
+/** The words of a quarter, a half or a year run together: "third quarter 2026" is "q32026". */
+const squeezed = (text: string): string =>
+  text
+    .replace(NTH_PART, (_, nth: string, what: string) => {
+      const count = ORDINAL_WORDS[nth] ?? Number(nth[0]);
+      return `${what === 'half' ? 'h' : 'q'}${count}`;
+    })
+    .replace(/\b(?:quarter|qtr) ([1-4])\b/, 'q$1')
+    .replace(/[\s'/,._-]+/g, '');
+
 /** A quarter, a half or a year by name: "Q3 2026", "3Q26", "2026 H1", "FY26", "third quarter 2026". */
 function namedPeriod(text: string): string | null {
-  const words = text
-    .replace(
-      /\b(first|second|third|fourth) (quarter|half)\b/,
-      (_, nth: string, what: string) =>
-        `${what === 'quarter' ? 'q' : 'h'}${ORDINAL_WORDS[nth] ?? 0}`,
-    )
-    .replace(/\bquarter ([1-4])\b/, 'q$1')
-    .replace(/[\s'/,._-]+/g, '');
+  const words = squeezed(text);
   const found =
     /^(q|h)([1-4])(?:fy|cy)?(\d{4}|\d{2})$/.exec(words) ??
     /^([1-4])(q|h)(?:fy|cy)?(\d{4}|\d{2})$/.exec(words);
@@ -660,7 +680,11 @@ function namedPeriod(text: string): string | null {
     if (letter === 'h' && number > 2) return null;
     return monthEnd(year, number * (letter === 'h' ? 6 : 3));
   }
-  const turned = /^(?:fy|cy)?(\d{4})(q|h)([1-4])$/.exec(words);
+  const turned =
+    /^(?:fy|cy)?(\d{4})(q|h)([1-4])$/.exec(words) ??
+    /^(?:fy|cy)?(\d{4})([1-4])(q|h)$/.exec(words) ??
+    /^(?:fy|cy)(\d{2})(q|h)([1-4])$/.exec(words) ??
+    /^(?:fy|cy)(\d{2})([1-4])(q|h)$/.exec(words);
   if (turned !== null)
     return namedPeriod(`${turned[2] ?? ''}${turned[3] ?? ''} ${turned[1] ?? ''}`);
   const year = /^(?:fy|cy|fye|ye|yearend|year)(\d{4}|\d{2})$/.exec(words)?.[1];
@@ -673,9 +697,16 @@ function namedPeriod(text: string): string | null {
 const BEFORE_DATE =
   /^(?:as of|as at|at|on|dated|per|(?:for the )?(?:quarter|period|year|month|half|qtr) (?:ended|ending|end)|(?:q|p|y|m)\/?e)\b:?\s*/;
 
+/** The text of a date without what people put before it. */
+const dateText = (source: string): string =>
+  foldAccents(tidy(source)).replace(BEFORE_DATE, '').replace(WEEKDAY, '').trim();
+/** Only a date's own marks may stand between its parts. */
+const DATE_MARKS = /^[\da-z\s/.,'-]+$/;
+const DATE_FILLER = /^(?:st|nd|rd|th|er|of|de|del|the)$/;
+
 /** Reads a date from text, or null when it is not one. Nothing about the column is used here. */
 export function dateParts(source: string): DateParts | null {
-  let text = foldAccents(tidy(source)).replace(BEFORE_DATE, '').replace(WEEKDAY, '').trim();
+  let text = dateText(source);
   // A time of day says nothing here.
   text = text
     .replace(
@@ -687,8 +718,7 @@ export function dateParts(source: string): DateParts | null {
     return onlyDay(dayOf(text.slice(0, 4), Number(text.slice(4, 6)), text.slice(6)));
 
   const tokens = text.match(/\d+|[a-z]+/g) ?? [];
-  // Only a date's own marks may stand between its parts.
-  if (!/^[\da-z\s/.,'-]+$/.test(text) || tokens.length === 0) return null;
+  if (!DATE_MARKS.test(text) || tokens.length === 0) return null;
   const words: string[] = [];
   const numbers: string[] = [];
   let named: number | null = null;
@@ -699,16 +729,15 @@ export function dateParts(source: string): DateParts | null {
       if (named !== null) return null;
       named = MONTHS.get(token) ?? null;
       monthAt = numbers.length;
-    } else if (!/^(?:st|nd|rd|th|er|of|de|del|the)$/.test(token)) words.push(token);
+    } else if (!DATE_FILLER.test(token)) words.push(token);
   }
   if (words.length > 0) return onlyPeriod(namedPeriod(text));
   const [a = '', b = '', c = ''] = numbers;
   if (named !== null) {
     if (numbers.length === 1) {
-      // "Sep-26" and "Sep 2026" are a month; "30 Sep" is a day of no year.
-      return monthAt === 0 && (a.length === 4 || a.length === 2)
-        ? onlyPeriod(monthEnd(a, named))
-        : null;
+      // "Sep-26" and "Sep 2026" are a month; "30 Sep" and "Sep 30" are a day of no year.
+      const isYear = a.length === 4 || (a.length === 2 && monthAt === 0 && !isLastDay(named, a));
+      return isYear ? onlyPeriod(monthEnd(a, named)) : null;
     }
     if (numbers.length !== 2) return null;
     if (a.length === 4) return b.length === 4 ? null : onlyDay(dayOf(a, named, b));
@@ -727,6 +756,84 @@ export function dateParts(source: string): DateParts | null {
   const monthFirst = dayOf(c, Number(a), b);
   return dayFirst === null && monthFirst === null ? null : { dayFirst, monthFirst, period: null };
 }
+
+/** A day and its month as they stand in a date without their year: "09-30". */
+const inYear = (month: number, day: number): string =>
+  formatIso({ year: 2024, month, day }).slice(5);
+
+/**
+ * A day, a month, a quarter or a half that gives no year, as its month and its last day: "Q3",
+ * "Sept", "30 Sep", "September 30" and "9/30" are all 09-30. February ends on 02-29. Null for
+ * anything else, a date with its year too.
+ */
+export function dayOfNoYear(source: string): string | null {
+  const text = dateText(source);
+  const part = squeezed(text);
+  const [, first = '', second = ''] =
+    /^([qh])([1-4])$/.exec(part) ?? /^([1-4])([qh])$/.exec(part) ?? [];
+  if (first !== '') {
+    const isHalf = first === 'h' || second === 'h';
+    const count = Number(/\d/.test(first) ? first : second);
+    const month = count * (isHalf ? 6 : 3);
+    return month > 12 ? null : inYear(month, longest(month));
+  }
+  // Without a word only the last day of a month is told from a share or a ratio: 9/30, not 9/15.
+  const [, a = '', b = ''] =
+    /^(\d{1,2})[/-](\d{1,2})$/.exec(text) ?? /^(\d{1,2})\.(\d{1,2})\.$/.exec(text) ?? [];
+  for (const [month, day] of [
+    [Number(a), b],
+    [Number(b), a],
+  ] as const)
+    if (month >= 1 && month <= 12 && isLastDay(month, day)) return inYear(month, Number(day));
+  const tokens = text.match(/\d+|[a-z]+/g) ?? [];
+  if (!DATE_MARKS.test(text)) return null;
+  const [month, ...others] = tokens.flatMap((token) => MONTHS.get(token) ?? []);
+  const numbers = tokens.filter((token) => /^\d/.test(token));
+  const known = tokens.every(
+    (token) => /^\d/.test(token) || MONTHS.has(token) || DATE_FILLER.test(token),
+  );
+  const [day] = numbers;
+  if (month === undefined || others.length > 0 || numbers.length > 1 || !known) return null;
+  if (day === undefined) return inYear(month, longest(month));
+  const isFirst = tokens[0] === day;
+  if (day.length > 2 || Number(day) < 1 || Number(day) > longest(month)) return null;
+  // "Sep 26" is September 2026.
+  return isFirst || isLastDay(month, day) ? inYear(month, Number(day)) : null;
+}
+
+/** A day of no year in some year. The end of February is its 28th or its 29th. */
+export function dayInYear(yearless: string, year: number): string {
+  const [month = 1, day = 1] = yearless.split('-').map(Number);
+  return formatIso({ year, month, day: Math.min(day, daysInMonth(year, month)) });
+}
+
+/** The last time a day of no year came round, up to some day: 12-31 up to 2026-09-30 is 2025-12-31. */
+export function lastTime(yearless: string, upTo: string): string {
+  const { year } = parseIso(upTo);
+  const here = dayInYear(yearless, year);
+  return here <= upTo ? here : dayInYear(yearless, year - 1);
+}
+
+/**
+ * The years of days whose year nothing gives. Such a day keeps its place among the others, so that
+ * a sheet can be told apart and its columns asked about together, and no real day is mistaken for
+ * one. It never leaves the reader: a figure of such a day waits for a person's answer.
+ */
+const NO_YEARS_FROM = 9900;
+export const LAST_OF_NO_YEAR = '9990-12-31';
+export const isUnplaced = (day: string): boolean => Number(day.slice(0, 4)) >= NO_YEARS_FROM;
+
+/** The day that figures without a year are counted back from, and where it is said. */
+export interface UpTo {
+  /** The day itself, or the last one of a year when only a year is given. */
+  day: string;
+  from: string;
+  /** Only a year is given. */
+  isYear: boolean;
+}
+/** What the place says of it: "2026", "Sep 30, 2026". */
+export const saidDay = ({ day, isYear }: Pick<UpTo, 'day' | 'isYear'>): string =>
+  isYear ? day.slice(0, 4) : dateWords(day);
 
 export interface DateEvidence {
   /** Some cell can only be read with its day first. */
@@ -817,8 +924,18 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     return { ...read, notes: [{ code: 'day_number', once: true, message }, ...(read.notes ?? [])] };
   }
   const parts = kind === 'flag' ? null : dateParts(bare);
-  if (parts === null)
-    return problem('not_date', `${quoted(text)} is not a date this can read. ${NOT_DATE}`);
+  if (parts === null) {
+    const ofYear = kind === 'flag' ? null : dayOfNoYear(bare);
+    if (ofYear === null)
+      return problem('not_date', `${quoted(text)} is not a date this can read. ${NOT_DATE}`);
+    if (!takesPeriod || style.upTo === undefined)
+      return problem('no_year', `${quoted(text)} names no year. ${NOT_DATE}`);
+    const day = lastTime(ofYear, style.upTo.day);
+    const read = settle(day);
+    if (read.value === null) return read;
+    const message = `${quoted(text)} names no year, and is read as ${dateWords(day)}, because ${style.upTo.from} says ${saidDay(style.upTo)}.`;
+    return { ...read, notes: [{ code: 'year_taken', once: true, message }, ...(read.notes ?? [])] };
+  }
   if (parts.period !== null) {
     if (!takesPeriod)
       return problem('no_day', `${quoted(text)} names no day, and this needs one. ${NOT_DATE}`);

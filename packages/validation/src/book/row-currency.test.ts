@@ -137,6 +137,75 @@ describe('the currency of a row', () => {
     }
   });
 
+  it('is asked once when a title or a heading says that it is of no one currency', () => {
+    const open = { value: 'Amounts in local currency', from: 'the title in A1' };
+    const rows = [2, 3].map((row) => ({ row, amounts: [amount(`D${row}`)] }));
+    const title = settle(rows, { open });
+    expect(codes(title)).toEqual([null, null]);
+    expect(title.question).toBe(
+      'The title in A1 says "Amounts in local currency", and that names no one currency.',
+    );
+    const heading = { value: 'Cost (local)', from: 'the heading in D1' };
+    const local = settle(
+      rows.map(({ row }) => ({ row, amounts: [amount(`D${row}`, { open: heading })] })),
+      { sheet: { value: 'USD', from: 'the title in A1' } },
+    );
+    expect(codes(local)).toEqual([null, null]);
+    expect(local.question).toBe(
+      'The heading in D1 says "Cost (local)", and that names no one currency.',
+    );
+    // What a row says of itself is enough: its column, a sign, or a sign somebody chose to show.
+    const said = settle(
+      [
+        { row: 2, amounts: [amount('D2')], column: { code: 'GBP', cell: 'F2' } },
+        { row: 3, amounts: [amount('D3', { typed: 'EUR', open: heading })] },
+        { row: 4, amounts: [amount('D4', { shown: 'CHF', open: heading })] },
+        { row: 5, amounts: [amount('D5', { shown: '$' })] },
+      ],
+      { open },
+    );
+    expect(codes(said)).toEqual(['GBP', 'EUR', 'CHF', null]);
+  });
+
+  it('is only asked of the whole sheet where one answer can be right for every row', () => {
+    const cell = (row: number, code: string | null): RowSaid => ({
+      row,
+      amounts: [amount(`D${row}`)],
+      column: { code, cell: `F${row}` },
+    });
+    // An answer stands above the column, so it would turn the pounds of row 3 into euros.
+    const two = settle([cell(2, 'EUR'), cell(3, 'GBP'), cell(4, null)]);
+    expect(codes(two)).toEqual(['EUR', 'GBP', null]);
+    expect(two.question).toBeNull();
+    expect(two.rows[2]?.finding?.message).toBe(
+      'Cell F4 names no currency, and the sheet has EUR and GBP. Write it in the file, and add the file again.',
+    );
+    const open = { value: 'Amounts in local currency', from: 'the title in A1' };
+    const one = settle([cell(2, 'EUR'), cell(3, 'EUR'), cell(4, null)], { open });
+    expect(codes(one)).toEqual(['EUR', 'EUR', null]);
+    expect(one.question).toBe(
+      'The title in A1 says "Amounts in local currency", and that names no one currency. The other 2 rows are in EUR, and an answer here is for every row.',
+    );
+    expect(one.rows[2]?.finding?.message).toBe(
+      'The title in A1 says "Amounts in local currency", and that names no one currency. Say which it is.',
+    );
+  });
+
+  it('is left open where its cell cannot be read, whatever the other rows say', () => {
+    const cell = (code: string | null, row: number, unread = false): RowSaid => ({
+      row,
+      amounts: [amount(`D${row}`)],
+      column: { code, cell: `F${row}`, unread },
+    });
+    const found = settle([cell('USD', 2), cell(null, 3, true), cell(null, 4)], {
+      sheet: { value: 'USD', from: 'the title in A1' },
+    });
+    expect(codes(found)).toEqual(['USD', null, 'USD']);
+    // The cell has its own word about it, so nothing more is said or asked.
+    expect(found.rows[1]?.finding).toBeNull();
+    expect([found.question, said(found)]).toEqual([null, []]);
+  });
+
   it('is the column\u2019s against a title, a format or a fund\u2019s own currency, and that is said', () => {
     const column = { code: 'EUR', cell: 'F2' };
     const title = settle([{ row: 2, amounts: [amount('D2')], column }], {
@@ -175,7 +244,7 @@ describe('the currency of a row', () => {
     const two = settle(rows('EUR', 'USD', null));
     expect(codes(two)).toEqual(['EUR', 'USD', null]);
     expect(two.rows[2]?.finding?.message).toBe(
-      'Cell F4 names no currency, and the sheet has EUR and USD. Say which it is.',
+      'Cell F4 names no currency, and the sheet has EUR and USD. Write it in the file, and add the file again.',
     );
     // The sign stands on the first row and under the line, as accountants write it.
     const signs = settle([
@@ -190,7 +259,7 @@ describe('the currency of a row', () => {
     ]);
     expect(codes(mixed)).toEqual(['EUR', 'GBP', null]);
     expect(mixed.rows[2]?.finding?.message).toBe(
-      'Nothing in the row names a currency, and the sheet has EUR and GBP. Say which it is.',
+      'Nothing in the row names a currency, and the sheet has EUR and GBP. Write it in the file, and add the file again.',
     );
     expect(mixed.fixed).toBeNull();
   });

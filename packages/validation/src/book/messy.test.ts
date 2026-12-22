@@ -164,7 +164,7 @@ const FILES: readonly Kept[] = [
         note H4: Column H, "% Called", is not read: it is worked out from other figures.
         warning D4: Column D, "Ccy", says EUR in 1 row. That is taken for the currency of column E, "Commitment (local)", which is not read: the amounts read are in USD, as their headings say.
         row 6 commitment: fund Example Buyout Fund VII, L.P. A6, sponsor Example Capital B6, vintage 2021 C6, currency USD D6, committed 40000000.00 F6, paidIn 24000000.00 G6, unfunded 16000000.00 I6, distributions 0.00 J6, value 26400000.00 K6, statedMultiple 1.1 L6, statedIrr 0.061 M6, strategy strategy.buyout A5, asOf 2026-06-30, vehicle Sample Beach Primary Program
-        row 7 commitment: fund Example Mid-Market Fund II SCSp A7, sponsor Example Europe Partners B7, vintage 2022 C7, currency USD D7, committed 21600000.00 F7, paidIn 10800000.00 G7, unfunded 10800000.00 I7, distributions 540000.00 J7, value 11900000.00 K7, statedMultiple 1.15 L7, statedIrr 0.094 M7, strategy strategy.buyout A5, asOf 2026-06-30, vehicle Sample Beach Primary Program
+        row 7 commitment: fund Example Mid-Market Fund II SCSp A7, sponsor Example Europe Partners B7, vintage 2022 C7, currency USD, committed 21600000.00 F7, paidIn 10800000.00 G7, unfunded 10800000.00 I7, distributions 540000.00 J7, value 11900000.00 K7, statedMultiple 1.15 L7, statedIrr 0.094 M7, strategy strategy.buyout A5, asOf 2026-06-30, vehicle Sample Beach Primary Program
         row 10 commitment: fund Example Growth Partners III A10, sponsor Example Growth B10, vintage 2019 C10, currency USD D10, committed 25000000.00 F10, paidIn 21500000.00 G10, unfunded 3500000.00 I10, distributions 8200000.00 J10, value 27300000.00 K10, statedMultiple 1.65 L10, statedIrr none M10, strategy strategy.growth A9, asOf 2026-06-30, vehicle Sample Beach Primary Program
     `,
   },
@@ -267,7 +267,7 @@ const FILES: readonly Kept[] = [
         total in row 12: distribution 0.00 agrees
         total in row 13: contribution 22535000.00 agrees
         total in row 13: distribution 1350000.00 agrees
-        note D4: Column D, "Cumulative Net", is not read: it is the net of the columns beside it.
+        note D4: Column D, "Cumulative Net", is not read: it adds up the lines so far, and each line is recorded.
         row 6 cash_flow: date 2021-03-15 A6, contribution 12500000.00 B6, distribution none, note Initial E6, company Trial Cedar Holdings A5, vehicle Sample Beach Co-Invest I, L.P., currency USD
         row 7 cash_flow: date 2023-12-29 A7, contribution none, distribution 1250000.00 C7, note Recap E7, company Trial Cedar Holdings A5, vehicle Sample Beach Co-Invest I, L.P., currency USD
         row 8 cash_flow: date 2024-06-28 A8, contribution 35000.00 B8, distribution 100000.00 C8, note Costs netted E8, company Trial Cedar Holdings A5, vehicle Sample Beach Co-Invest I, L.P., currency USD
