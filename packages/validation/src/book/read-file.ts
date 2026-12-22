@@ -3,7 +3,7 @@ import { recognizeByFigure } from './by-figure.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { Details } from './details.js';
-import { EITHER_INVESTMENT } from './headings.js';
+import { EITHER_INVESTMENT, knownHeading, readHeading } from './headings.js';
 import { nameByContents } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
@@ -169,6 +169,17 @@ function leftOut(
   };
 }
 
+/** Whether the last line with something in it is a row of headings: a list nobody has filled in. */
+function endsInHeadings({ rows }: BookGrid): boolean {
+  const last = rows.findLast((row) => row.some(({ kind }) => kind !== 'empty')) ?? [];
+  const words = last.filter(({ kind }) => kind !== 'empty');
+  const known = words.map(({ text }) => knownHeading(readHeading(text)));
+  // One word alone must be a heading for certain: "Client".
+  return words.length === 1
+    ? known[0] === 'certain'
+    : known.filter((word) => word !== null).length * 2 >= words.length;
+}
+
 /** Why a sheet without a table of records is left out. */
 function withoutTable(draft: Draft): BookSheet {
   const { grid, name } = draft;
@@ -177,6 +188,8 @@ function withoutTable(draft: Draft): BookSheet {
   if (reason !== null) return leftOut(draft, say('no_records', 'note', reason));
   if (filledRows(grid) === 1)
     return leftOut(draft, say('no_rows', 'note', 'It has one row and nothing under it.'));
+  if (endsInHeadings(grid))
+    return leftOut(draft, say('no_rows', 'note', 'It has headings and no rows under them.'));
   return leftOut(
     draft,
     say(

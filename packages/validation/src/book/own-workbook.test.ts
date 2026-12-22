@@ -1,0 +1,122 @@
+import type { BookKind } from '@pb/contracts';
+import { describe, expect, it } from 'vitest';
+import { columnLines, gridOf, LISTS, readSheets, saidLines, sheetOf } from './fixtures.js';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from './kinds.js';
+import type { BookField } from './kinds.js';
+import type { BookCell, BookGrid } from './reading.js';
+
+/*
+ * The workbook the portal itself gives out, blank or with everything on record: a sheet for each
+ * kind under its plain name, a line about its rows, and its fields' labels as headings. Whatever
+ * is typed under them must come back as what it was meant for.
+ */
+
+/** "Vehicle" over the names of vehicles, where the form of a vehicle says "Name". */
+const headingOf = (kind: BookKind, { label, party }: BookField): string =>
+  party === kind ? BOOK_KIND_SPECS[kind].label : label;
+
+const number = (text: string, percent = false): BookCell => ({ text, kind: 'number', percent });
+
+/** A value of each field and the cell that workbook has for it. */
+function exampleOf({
+  key,
+  type,
+  domain,
+  label,
+}: BookField): [value: string, cell: string | BookCell] {
+  switch (type) {
+    case 'amount':
+    case 'signed':
+      return ['12500000.00', number('12500000')];
+    case 'percent':
+      return ['0.125', number('0.125', true)];
+    case 'multiple':
+      return ['1.85', number('1.85')];
+    case 'count':
+      return ['2', number('2')];
+    case 'year':
+      return ['2022', '2022'];
+    case 'date':
+    case 'quarter_end':
+      return key === 'exitDate' ? ['2026-12-31', 'Dec 31, 2026'] : ['2026-09-30', 'Sep 30, 2026'];
+    case 'term': {
+      const [term] = LISTS.get(domain ?? '') ?? [];
+      return [term?.code ?? '', term?.label ?? ''];
+    }
+    case 'currency':
+      return ['USD', 'USD'];
+    case 'email':
+      return ['jordan@sample-growth.example.com', 'jordan@sample-growth.example.com'];
+    case 'flag':
+    case 'name':
+    case 'text': {
+      const names: Readonly<Record<string, string>> = {
+        vehicle: 'Sample Beach Co-Invest I',
+        fund: 'Example Growth Partners III',
+        sponsor: 'Example Growth Partners',
+        company: 'Trial Cedar Holdings',
+        client: 'Example Pension Plan',
+        investmentNumber: 'INV-1',
+        fullName: 'Jordan Sample',
+        name: 'Project Sample',
+      };
+      const text = names[key] ?? `A ${label.toLowerCase()} in words`;
+      return [text, text];
+    }
+  }
+}
+
+/** A ledger is asked for in one way: a type and an amount. */
+const BY_TYPE = new Set(['contribution', 'distribution', 'recallable', 'fee', 'expense']);
+const fieldsOf = (kind: BookKind): BookField[] =>
+  bookFieldsOf(kind).filter(({ key }) => kind !== 'cash_flow' || !BY_TYPE.has(key));
+
+function sheetFor(kind: BookKind, rows: readonly (readonly (string | BookCell)[])[]): BookGrid {
+  const spec = BOOK_KIND_SPECS[kind];
+  const needed = spec.fields.filter(({ required }) => required === true).map(({ label }) => label);
+  return gridOf(spec.plural, [
+    [`${spec.says} Needed: ${needed.join(', ')}.`],
+    fieldsOf(kind).map((field) => headingOf(kind, field)),
+    ...rows,
+  ]);
+}
+
+describe('the workbook the portal gives out', () => {
+  it.each(BOOK_KIND_ORDER)('reads a filled row of %s back, every column for certain', (kind) => {
+    const fields = fieldsOf(kind);
+    const reading = readSheets(sheetFor(kind, [fields.map((field) => exampleOf(field)[1])]));
+    const sheet = sheetOf(reading);
+    expect(sheet).toMatchObject({ use: true, kind, confidence: 'sure', headerRow: 2, needs: [] });
+    expect(columnLines(sheet)).toEqual(
+      fields.map(
+        (field, i) => `${String.fromCharCode(65 + i)} ${headingOf(kind, field)}: ${field.key}`,
+      ),
+    );
+    expect(reading.rows.map(({ values }) => values)).toEqual([
+      Object.fromEntries(fields.map((field) => [field.key, exampleOf(field)[0]])),
+    ]);
+    expect(reading.rows.flatMap(saidLines)).toEqual([]);
+  });
+
+  it('reads all its sheets together, and says of a blank one that it has no rows', () => {
+    const filled = new Set<BookKind>(['holding', 'cash_flow', 'vehicle']);
+    const reading = readSheets(
+      BOOK_KIND_ORDER.map((kind) =>
+        sheetFor(kind, filled.has(kind) ? [fieldsOf(kind).map((f) => exampleOf(f)[1])] : []),
+      ),
+    );
+    expect(reading.sheets.map(({ name, use }) => [name, use])).toEqual(
+      BOOK_KIND_ORDER.map((kind) => [BOOK_KIND_SPECS[kind].plural, filled.has(kind)]),
+    );
+    expect(
+      reading.sheets
+        .filter(({ use }) => !use)
+        .flatMap(({ confidence, findings }) => [confidence, ...findings.map(({ code }) => code)]),
+    ).toEqual(
+      BOOK_KIND_ORDER.filter((kind) => !filled.has(kind)).flatMap(() => ['sure', 'no_rows']),
+    );
+    expect(reading.rows.map(({ kind }) => kind)).toEqual(
+      BOOK_KIND_ORDER.filter((kind) => filled.has(kind)),
+    );
+  });
+});

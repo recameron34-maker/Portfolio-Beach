@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK_KINDS } from '@pb/contracts';
 import type { BookKind } from '@pb/contracts';
-import { fieldOfHeading, headingKey, kindOfSheetName, readHeading } from './headings.js';
+import {
+  fieldOfHeading,
+  fieldsOfHeading,
+  headingKey,
+  kindOfSheetName,
+  readHeading,
+} from './headings.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 
 /* The words people put over a column (decision 0041, D7). */
@@ -170,6 +176,15 @@ describe('fieldOfHeading', () => {
     ];
     for (const [kind, text, expected] of cases)
       expect(field(kind, text), `${kind}: ${text}`).toBe(expected);
+  });
+
+  it('tells the sponsor of a fund from the fund of a sponsor by the last word', () => {
+    const said = (text: string): (string | null | undefined)[] =>
+      fieldsOfHeading('holding', readHeading(text)).map(({ field }) => field);
+    expect(said('Fund Sponsor')).toEqual(['sponsor']);
+    expect(said('Fund Manager Name')).toEqual(['sponsor']);
+    expect(said('Sponsor Fund')).toEqual(['fund']);
+    expect(said('GP Fund Name')).toEqual(['fund']);
   });
 
   it('says how it matched: a word of the list, a loose one, or a near spelling', () => {

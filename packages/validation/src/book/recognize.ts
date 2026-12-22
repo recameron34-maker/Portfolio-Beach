@@ -367,10 +367,12 @@ class Trial {
     };
     if (kind === 'holding') {
       // A fund named after the sponsor beside it is that sponsor's, not one of our vehicles.
-      const sponsors = new Set(claimsOf('sponsor').flatMap(({ at }) => texts(at).map(firstWord)));
+      const sponsors = claimsOf('sponsor');
       for (const claim of claimsOf('fund')) {
-        const names = texts(claim.at);
-        if (mostAre(names, (name) => sponsors.has(firstWord(name)))) claim.rank = 1.5;
+        const beside = sponsors.filter(({ at }) => at !== claim.at);
+        const words = new Set(beside.flatMap(({ at }) => texts(at).map(firstWord)));
+        if (mostAre(texts(claim.at), (name) => words.has(firstWord(name))))
+          claim.rank = Math.min(claim.rank, 1.5);
       }
     }
     // One date on every row is the day of the figures; many are the days things happened.
@@ -653,7 +655,7 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'mark',
     (holding, mark, { table, named, dates }) => {
       if (has(holding, ...MORE_THAN_VALUE)) return 'holding';
-      if (dates || isHistory(table, mark)) return 'mark';
+      if (dates || has(mark, 'method') || isHistory(table, mark)) return 'mark';
       if (named === 'mark' || named === 'holding') return named;
       if (!has(holding, 'company')) return 'mark';
       return has(holding, 'vehicle') ? 'holding' : 'ask';
