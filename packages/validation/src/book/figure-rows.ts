@@ -175,6 +175,8 @@ export const isSomebody = (name: string, names: FileNames): boolean =>
   isVehicleLike(name);
 
 const ROWS_LOOKED_AT = 300;
+/** Each name is looked up in the lists of several kinds, and a column of figures shows itself early. */
+const NAMES_LOOKED_AT = 120;
 
 /* ---- The rows ---- */
 
@@ -311,7 +313,7 @@ class Finder {
     const { header, end, repeats } = this.input.table;
     const figures = new Set<string>();
     let [all, known, ofCompany] = [0, 0, false];
-    const last = Math.min(end, header + 1 + ROWS_LOOKED_AT) - 1;
+    const last = Math.min(end, header + 1 + NAMES_LOOKED_AT) - 1;
     for (let row = header + 1; row <= last; row += 1) {
       // Too few rows are left for the names of figures to be the two in five that it takes.
       if ((known + last - row + 1) * 5 < (all + last - row + 1) * 2) break;

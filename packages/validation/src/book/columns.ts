@@ -46,6 +46,11 @@ export function* cellsUnder(table: GridTable, { index }: TableColumn): Generator
     if (cell !== undefined && cell.kind !== 'empty' && !table.repeats.has(row)) yield cell;
   }
 }
+/** Whether some cell under a heading says anything. */
+export function isFilled(table: GridTable, column: TableColumn): boolean {
+  for (const { text } of cellsUnder(table, column)) if (!isGap(text)) return true;
+  return false;
+}
 
 /* ---- How a file writes its figures and dates ---- */
 

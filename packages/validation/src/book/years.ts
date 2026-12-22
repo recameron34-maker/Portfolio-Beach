@@ -1,6 +1,6 @@
 import { dateWords } from '@pb/calc';
 import type { BookFinding, BookSheetChoice } from '@pb/contracts';
-import { cellsUnder } from './columns.js';
+import { cellsUnder, isFilled } from './columns.js';
 import { fieldsOfHeading, knownHeading, oneDay } from './headings.js';
 import type { Heading } from './headings.js';
 import type { BookCell } from './reading.js';
@@ -277,11 +277,6 @@ function isDay(heading: Heading): boolean {
   if (heading.core === '' || knownHeading(heading) !== null) return true;
   return /\d|\b(?:quarter|qtr|half)\b/i.test(heading.text);
 }
-
-const isFilled = (table: GridTable, column: TableColumn): boolean => {
-  for (const { text } of cellsUnder(table, column)) if (!isGap(text)) return true;
-  return false;
-};
 
 interface ColumnStop extends DayStop {
   column: TableColumn;

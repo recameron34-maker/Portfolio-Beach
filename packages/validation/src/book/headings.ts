@@ -168,9 +168,20 @@ function byLastWord(matches: readonly HeadingMatch[], { text }: Heading): readon
   return matches.filter(({ field }) => (field === 'fund') === (last === 'fund'));
 }
 
+/** What each heading was found to mean. Every step of the reading asks again, and of every name in a column. */
+const meanings = new WeakMap<Heading, Map<BookKind, readonly HeadingMatch[]>>();
+
 /** Every field a heading can mean in a kind, the likeliest first; empty when it is not known there. */
-export const fieldsOfHeading = (kind: BookKind, heading: Heading): readonly HeadingMatch[] =>
-  byLastWord(matchesOf(kind, heading), heading);
+export function fieldsOfHeading(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
+  let known = meanings.get(heading);
+  if (known === undefined) {
+    known = new Map<BookKind, readonly HeadingMatch[]>();
+    meanings.set(heading, known);
+  }
+  let found = known.get(kind);
+  if (found === undefined) known.set(kind, (found = byLastWord(matchesOf(kind, heading), heading)));
+  return found;
+}
 
 /** Its own words, then those of its lower line alone. */
 const coresOf = ({ core, or = [] }: Heading): string[] =>
@@ -292,8 +303,16 @@ function wordsOfEveryKind(): EveryWord {
   return everyWord;
 }
 
+type Certainty = 'certain' | 'loose' | null;
+const certainties = new WeakMap<Heading, Certainty>();
+
 /** Whether a heading is one any kind knows: for certain, loosely, or not at all. */
-export function knownHeading(heading: Heading): 'certain' | 'loose' | null {
+export function knownHeading(heading: Heading): Certainty {
+  let known = certainties.get(heading);
+  if (known === undefined) certainties.set(heading, (known = howKnown(heading)));
+  return known;
+}
+function howKnown(heading: Heading): Certainty {
   const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
   for (const core of [heading.key, ...coresOf(heading)]) {

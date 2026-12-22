@@ -12,6 +12,7 @@ import { normalizeName } from '../linking.js';
 import {
   cellsUnder,
   columnWords,
+  isFilled,
   isMoney,
   isPageScale,
   placeOf,
@@ -294,7 +295,7 @@ class TableReader {
     for (const column of this.read.columns) {
       if (column.field.key === DAY_OF[kind] && !isInHeadings(column) && this.upTo !== null)
         column.style.upTo = this.upTo;
-      if (![...cellsUnder(table, column.use.column)].some(({ text }) => !isGap(text))) {
+      if (!isFilled(table, column.use.column)) {
         this.unfilled.add(column.field.key);
         continue;
       }
