@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TextRun } from './content.js';
-import { BASELINE_TOLERANCE, buildLines } from './layout.js';
+import { BASELINE_TOLERANCE, buildLines, groupRuns } from './layout.js';
 
 const run = (x: number, y: number, text: string, over: Partial<TextRun> = {}): TextRun => ({
   x,
@@ -77,5 +77,31 @@ describe('buildLines', () => {
 
   it('returns no lines for no runs', () => {
     expect(buildLines([])).toEqual([]);
+  });
+});
+
+describe('groupRuns', () => {
+  it('answers the runs of each line, line for line with buildLines, each left to right', () => {
+    const runs = [
+      run(72, 650, 'Middle'),
+      run(200, 701.5, 'line'),
+      run(72, 700, 'Top'),
+      run(300, 650, '12.40'),
+    ];
+    const groups = groupRuns(runs);
+    expect(groups.map((g) => g.map((r) => r.text))).toEqual([
+      ['Top', 'line'],
+      ['Middle', '12.40'],
+    ]);
+    expect(groups).toHaveLength(buildLines(runs).length);
+    expect(buildLines(runs).map((l) => l.text)).toEqual(['Top line', 'Middle 12.40']);
+  });
+
+  it('keeps the drawing order of runs that start at the same place, and nothing for no runs', () => {
+    expect(groupRuns([run(72, 700, 'a'), run(72, 700, 'b')])[0]?.map((r) => r.text)).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(groupRuns([])).toEqual([]);
   });
 });

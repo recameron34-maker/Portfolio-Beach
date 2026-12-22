@@ -36,5 +36,5 @@ export {
   isStandardFont,
   type StandardFont,
 } from './metrics.js';
-export { BASELINE_TOLERANCE } from './layout.js';
+export { BASELINE_TOLERANCE, groupRuns } from './layout.js';
 export type { Inflate } from './filters.js';
