@@ -1737,7 +1737,7 @@ describe('database guards', () => {
     });
   });
 
-  describe('Company headquarters (migration 0018, the co-investment map)', () => {
+  describe('Company headquarters (migrations 0018 and 0057, the co-investment map)', () => {
     const setHq = (assignments: string): Promise<void> =>
       asOps((tx) =>
         tx.execute(
@@ -1756,8 +1756,10 @@ describe('database guards', () => {
       // And it can be taken off again, whole.
       await setHq('hq_city = null, hq_country = null, hq_latitude = null, hq_longitude = null');
     });
-    it('is refused in part: a city with no coordinates would be a guess on the map', async () => {
-      await expectDbRejection(setHq("hq_city = 'Austin'"), /portfolio_company_hq_whole/);
+    it('may be a city and a country without a place on the map, never a place without its names', async () => {
+      // Migration 0057 (decision 0041 D22): what somebody gave is kept, and nothing is guessed.
+      await setHq("hq_city = 'Springfield', hq_country = 'US'");
+      await setHq('hq_city = null, hq_country = null');
       await expectDbRejection(
         setHq('hq_latitude = 30.26715, hq_longitude = -97.74306'),
         /portfolio_company_hq_whole/,

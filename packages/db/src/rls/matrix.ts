@@ -287,6 +287,19 @@ export const READ_MATRIX: Record<string, Row> = {
   // of two clients. The history is no wider.
   'core.record_alias': row(2, 4, 4, 4, 3, 2, 4, 5, 3),
   'core.record_alias_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // What a sponsor's fund holds at a date (migration 0057, decision 0041 D22): read by whoever
+  // reads the fund's sponsor. Two of the open sponsor's fund (one superseded, one in force) and
+  // one of a fund of the sponsor behind the wall. The history is no wider: the three images of
+  // the open fund, the supersession among them.
+  'mon.fund_holding_value': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
+  'mon.fund_holding_value_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // The change history of a vehicle, a sponsor, a fund and a company (migration 0057) reads like
+  // every history table, one image per insert; a sponsor's past, and that of its funds with their
+  // terms, stay inside the sponsor's wall: one of two sponsors, two of three funds.
+  'core.vehicle_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  'core.sponsor_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  'core.sponsor_fund_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'core.portfolio_company_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
 };
 
 /** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
@@ -1321,5 +1334,39 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'keep another name for Client Alpha',
     sql: `insert into core.record_alias (client_id, alias) values ('${ids.clientA}', 'Alpha Pension Fund')`,
     allowed: ['operations', 'service'],
+  },
+  // The terms of a vehicle and of a fund (migration 0057) are written by whoever writes the
+  // record itself, and what a fund holds at a date by whoever writes a statement, inside the wall
+  // of the fund's sponsor; it is restated by superseding, never deleted.
+  {
+    name: "set the end of the vehicle's term",
+    sql: `update core.vehicle set term_end = '2031-03-31' where id = '${ids.vehicle}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: "set the management fee of the open sponsor's fund",
+    sql: `update core.sponsor_fund set management_fee = 0.0175 where id = '${ids.sponsorFund}'`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: "record what the open sponsor's fund holds at a date",
+    sql: `insert into mon.fund_holding_value (sponsor_fund_id, portfolio_company_id, as_of, cost, value) values ('${ids.sponsorFund}', '${ids.company1}', '2024-09-30', 60000000, 95000000)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: "record what the walled sponsor's fund holds at a date",
+    sql: `insert into mon.fund_holding_value (sponsor_fund_id, portfolio_company_id, as_of, cost, value) values ('${ids.sponsorFundWalled}', '${ids.company2}', '2024-09-30', 40000000, 53000000)`,
+    // The wall member is deal team, which writes no figure of a fund anywhere.
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede what the open fund holds at a date',
+    sql: `update mon.fund_holding_value set status = 'record_status.superseded' where id = '${ids.fundHoldingValueOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete what the open fund holds at a date',
+    sql: `delete from mon.fund_holding_value where id = '${ids.fundHoldingValueOpen}'`,
+    allowed: [],
   },
 ];

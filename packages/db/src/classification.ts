@@ -55,6 +55,12 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       size_target: 'restricted_mnpi',
       size_hard_cap: 'restricted_mnpi',
       size_final: 'restricted_mnpi',
+      // What the fund's own documents state, which it gives its investors in confidence.
+      management_fee: 'restricted_mnpi',
+      carried_interest: 'restricted_mnpi',
+      preferred_return: 'restricted_mnpi',
+      investment_period_end: 'restricted_mnpi',
+      term_end: 'restricted_mnpi',
     },
   },
   'core.fund_alias': { default: 'internal', retention: 'books_and_records' },
@@ -103,6 +109,8 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'mon.cash_flow': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // What a schedule or a capital account statement states about a position (migration 0055).
   'mon.position_statement': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // What a sponsor's fund states of one company it holds at a date (migration 0057).
+  'mon.fund_holding_value': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'mon.realization_outlook': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // The wire instruction register (migration 0013, SEC-12.2): payment data by default. The bank
   // details are ciphertext and the masked form still names the bank; who proposed and who called
