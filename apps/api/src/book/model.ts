@@ -6,6 +6,7 @@ import type {
   BookLink,
   BookValues,
 } from '@pb/contracts';
+import { normalizeName } from '@pb/validation';
 
 /*
  * The book as the staging works on it (decision 0041): what is on record, with what the rows of a
@@ -27,8 +28,12 @@ export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
 /** The fields that say where a figure belongs. */
 export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
 
-/** The sponsor a position or a fund is kept under when nobody has said who manages it. */
+/** The sponsor a position or a fund is kept under when nobody has said who manages it: a gap, not a name. */
 export const NOT_STATED = 'Not stated';
+export const isNotStated = (name: string): boolean =>
+  normalizeName(name) === normalizeName(NOT_STATED);
+export const namedSponsor = (name: Text): Text =>
+  name !== null && isNotStated(name) ? null : name;
 
 /** Facts by the field keys of the kind that holds them (packages/validation/src/book/kinds.ts). */
 export type Facts = Record<string, Text>;

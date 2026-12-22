@@ -2,8 +2,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { BookKind, BookValues } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { NOT_STATED } from './model.js';
-import type { Text } from './model.js';
+import { namedSponsor } from './model.js';
 import { plain } from './record.js';
 import type { RecordRow, RecordsOf } from './records.js';
 
@@ -22,9 +21,6 @@ const c = schema.portfolioCompany;
 const cl = schema.client;
 const ps = schema.positionStatement;
 const val = schema.valuation;
-
-/** A sponsor nobody has named is a gap, not a name. */
-const named = (sponsor: Text): Text => (sponsor === NOT_STATED ? null : sponsor);
 
 /** The figures of a schedule that the forms show. */
 const FIGURES = [
@@ -191,7 +187,7 @@ export const POSITION_RECORDS = {
         sort: at,
         updatedAt,
         positionId: id,
-        values: { ...values, sponsor: named(values.sponsor) },
+        values: { ...values, sponsor: namedSponsor(values.sponsor) },
       })),
       'investment',
     );
@@ -233,7 +229,7 @@ export const POSITION_RECORDS = {
         positionId,
         values: {
           ...values,
-          sponsor: named(values.sponsor),
+          sponsor: namedSponsor(values.sponsor),
           vintage: values.vintage === null ? null : String(values.vintage),
         },
       })),

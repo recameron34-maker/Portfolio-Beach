@@ -3,7 +3,7 @@ import type { BookLink, BookNameChoice, BookParty } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
 import { NameBook } from './names.js';
 import type { NearName } from './names.js';
-import { NOT_STATED, entityName, finding, rowWords } from './model.js';
+import { NOT_STATED, entityName, finding, isNotStated, rowWords } from './model.js';
 import type { DraftRow, Entity, Party, PartyKind, Position } from './model.js';
 import type { OnRecord, ReaderSees } from './record.js';
 
@@ -29,8 +29,6 @@ export function newParty(kind: PartyKind, name: string, facts: Party['facts'] = 
     said: new Map(),
   };
 }
-
-const isNotStated = (name: string): boolean => normalizeName(name) === normalizeName(NOT_STATED);
 
 export class PartyLinks {
   private readonly names: Record<PartyKind, NameBook<Party>>;
@@ -132,7 +130,6 @@ export class PartyLinks {
    * A new one is opened under this name and listed on the row.
    */
   link(row: DraftRow, kind: PartyKind, field: string, name: string): Party | null {
-    if (kind === 'sponsor' && isNotStated(name)) return null;
     const exact = this.names[kind].exact(name);
     const only = exact.length === 1 ? exact[0] : undefined;
     if (only !== undefined) return this.use(row, only, name);

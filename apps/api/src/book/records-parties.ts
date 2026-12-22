@@ -2,7 +2,7 @@ import { and, eq, notInArray, sql } from 'drizzle-orm';
 import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
-import { NOT_STATED } from './model.js';
+import { NOT_STATED, namedSponsor } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
 import type { RecordRow, RecordsOf } from './records.js';
 
@@ -91,7 +91,9 @@ export const PARTY_RECORDS = {
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map((row) => rowOf(row, (g) => ({ ...g, vintage: year(g.vintage) })));
+    return rows.map((row) =>
+      rowOf(row, (g) => ({ ...g, sponsor: namedSponsor(g.sponsor), vintage: year(g.vintage) })),
+    );
   },
 
   // A company that only stands for a fund in a fund position is the fund's record, not a company.
@@ -188,7 +190,7 @@ export const PARTY_RECORDS = {
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map((row) => rowOf(row, (g) => g));
+    return rows.map((row) => rowOf(row, (g) => ({ ...g, sponsor: namedSponsor(g.sponsor) })));
   },
 
   contact: async (tx, ask) => {

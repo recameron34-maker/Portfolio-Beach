@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { bookField, normalizeName } from '@pb/validation';
 import { finding } from './model.js';
 import type {
   ClientCommitment,
@@ -51,8 +51,16 @@ const opened = <T extends Entity>(
 export function facts(plan: Plan, row: DraftRow, entity: Entity, fields: readonly string[]): void {
   for (const field of fields) {
     if (!plan.speaks(row, field)) continue;
-    if ((row.values[field] ?? null) === null && NEVER_EMPTY.has(field)) continue;
-    plan.fact(row, entity, field);
+    if ((row.values[field] ?? null) !== null || !NEVER_EMPTY.has(field))
+      plan.fact(row, entity, field);
+    else if (entity.onRecord)
+      finding(
+        row,
+        'note',
+        'never_empty',
+        `${bookField(row.kind, field)?.label ?? field} is never empty, so the one on record is kept. Give another to change it.`,
+        field,
+      );
   }
 }
 
@@ -371,7 +379,8 @@ function linkDeal(plan: Plan, row: DraftRow): void {
     'targetCommitment',
     'source',
   ]);
-  if (fund !== null) plan.fact(row, deal, 'fund', { after: fund.name, points: fund });
+  if (fund !== null || (deal.onRecord && plan.speaks(row, 'fund')))
+    plan.fact(row, deal, 'fund', { after: fund?.name ?? null, points: fund });
   if (!deal.onRecord) {
     if ((row.values.receivedDate ?? null) === null)
       finding(

@@ -3,6 +3,7 @@ import { D, isCalendarDate } from '@pb/calc';
 import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField, normalizeName } from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
+import { isNotStated } from './model.js';
 
 /*
  * Every value is checked once more before it is compared or written, whether a file's reader or a
@@ -131,7 +132,7 @@ export function checkValues(
   for (const field of BOOK_KIND_SPECS[kind].fields) {
     const text = given[field.key]?.trim() ?? '';
     values[field.key] = null;
-    if (text === '') continue;
+    if (text === '' || (field.key === 'sponsor' && isNotStated(text))) continue;
     const checked: Checked = CONTROL.test(text)
       ? { problem: 'It holds characters that cannot be read. Type it again' }
       : checkOf(field, text, lists);
