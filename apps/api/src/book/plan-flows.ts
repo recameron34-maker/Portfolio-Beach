@@ -469,10 +469,11 @@ function sheetsOf(plan: Plan): ReadonlyMap<string, Sheet> {
 }
 
 /**
- * Everything held by the vehicles that a file's flows, or its notices, are of: what was put under
- * the wrong investment is still on record there, also when the corrected file has no other row of it.
+ * Everything held by the vehicles that a file's flows, or its rows of another kind, are of: what
+ * was put under the wrong investment is still on record there, also when the corrected file has no
+ * other row of it.
  */
-export function heldBeside(plan: Plan, kind: 'cash_flow' | 'notice'): Holder[] {
+export function heldBeside(plan: Plan, kind: BookKind): Holder[] {
   const vehicles = new Set(
     plan.rows.flatMap((row) =>
       row.kind === kind && row.recordId === null && row.subject !== null && isHolder(row.subject)

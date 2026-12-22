@@ -26,6 +26,7 @@ import type {
   Text,
   Walled,
 } from './model.js';
+import type { OpenQuestion } from './asked.js';
 import type { Plan } from './plan.js';
 import { readsAll } from './record.js';
 import { titleOf } from './titles.js';
@@ -44,6 +45,8 @@ export interface Planned {
   opens: { party: BookParty; name: string }[];
   /** About the file as a whole. */
   findings: BookFinding[];
+  /** What the rows leave open about their totals; nothing where nobody is asked. */
+  asks: OpenQuestion[];
   /**
    * The records behind walls that rows are about, each with the position it is, if it is one. With
    * any, not everyone who opens the file may read all of it.
@@ -89,6 +92,7 @@ export function finishRows(plan: Plan): Planned {
     rows: planned,
     opens: opensOf(planned.filter((row) => counts(row) && readsAll(row.about, sees))),
     findings: currencyTaken(plan, rows),
+    asks: [],
     behindWalls: new Map(
       planned
         .flatMap((row) => [...row.about.keys()])
@@ -132,7 +136,7 @@ const DATES_OF: Partial<Record<BookKind, readonly string[]>> = {
 };
 
 /** The dates on which a row says something of the position it is about. */
-const datesIn = (row: DraftRow): string[] =>
+export const datesIn = (row: DraftRow): string[] =>
   // On a day without an amount nothing happened, and a flow set to zero is taken out.
   row.kind === 'cash_flow' && partsOf(row.values).length === 0
     ? []
@@ -475,6 +479,12 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
     const found = link.recordId === null ? undefined : plan.parties.find(link.recordId);
     if (found !== undefined) about(found);
   }
+}
+
+/** Whether the reader may read a row, as far as it is known what it is about: a comparison may add to that. */
+export function isReadable(plan: Plan, row: DraftRow): boolean {
+  gatherWalls(plan, row);
+  return readsAll(row.about, plan.input.sees);
 }
 
 /**

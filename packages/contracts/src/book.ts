@@ -258,7 +258,15 @@ export const bookSheet = z.object({
   /** Facts taken for every row, by field key, with where they came from. */
   fixed: z.array(z.object({ field: z.string(), value: z.string(), from: z.string() })),
   /** What the sheet needs and does not say: the person gives it once for the sheet. */
-  needs: z.array(z.object({ field: z.string(), label: z.string(), reason: z.string() })),
+  needs: z.array(
+    z.object({
+      field: z.string(),
+      label: z.string(),
+      reason: z.string(),
+      /** The rows it is about, when it is not about all of them. */
+      rows: z.array(z.number().int()).optional(),
+    }),
+  ),
   /** Rows not read as records, with the reason in plain words. */
   skipped: z.array(
     z.object({

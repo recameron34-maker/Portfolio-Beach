@@ -277,7 +277,7 @@ export interface DraftRow {
   readonly done: boolean;
   readonly findings: BookFinding[];
   /** What was said of the row before it was linked: kept apart, because the rest is worked out again at approval. */
-  readonly read: readonly BookFinding[];
+  readonly read: BookFinding[];
   readonly links: BookLink[];
   /** The record each name of the row was linked to, by the field that gives it. */
   readonly named: Map<string, Party>;

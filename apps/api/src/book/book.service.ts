@@ -187,6 +187,7 @@ export class BookService {
       const planned = await compareRows(tx, {
         rows: read.rows,
         names: body.choices?.names ?? [],
+        sheets: body.choices?.sheets ?? [],
         ...this.against(sees),
       });
       const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
@@ -195,7 +196,7 @@ export class BookService {
         fileName: body.fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
-        sheets: withKnownNames(read.sheets, shown),
+        sheets: withQuestions(withKnownNames(read.sheets, shown), planned.asks),
         rows: shown.map((row) => ({
           id: null,
           sheet: row.sheet,
@@ -257,6 +258,7 @@ export class BookService {
               planned = await compareRows(tx, {
                 rows: read.rows,
                 names,
+                sheets: body.choices?.sheets ?? [],
                 ...this.against(known.sees),
               });
               if (isPaper) filing = filingOf(planned.rows, planned.behindWalls, isThere);
@@ -618,7 +620,26 @@ const NO_ROWS: BookFinding = {
   cell: null,
 };
 
-const NOTHING_PLANNED: Planned = { rows: [], opens: [], findings: [], behindWalls: new Map() };
+const NOTHING_PLANNED: Planned = {
+  rows: [],
+  opens: [],
+  findings: [],
+  asks: [],
+  behindWalls: new Map(),
+};
+
+/**
+ * What the comparison asks about each sheet, after what the reader asks. It is asked while the file
+ * is read and not kept with it: left open, it is asked with the next file.
+ */
+const withQuestions = (sheets: readonly BookSheet[], asks: Planned['asks']): BookSheet[] =>
+  sheets.map((sheet) => ({
+    ...sheet,
+    needs: [
+      ...sheet.needs,
+      ...asks.flatMap(({ sheet: name, ...need }) => (name === sheet.name ? [need] : [])),
+    ],
+  }));
 
 const isThere = (record: { onRecord: boolean }): boolean => record.onRecord;
 

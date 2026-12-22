@@ -25,7 +25,7 @@ const TYPE_OF: Readonly<Partial<Record<BookKind, string>>> = {
   fund_holding: quarterlyFinancials,
 };
 /** The notices of money that comes to us. Every other one asks for money. */
-const PAID_TO_US: ReadonlySet<string> = new Set([
+export const PAID_TO_US: ReadonlySet<string> = new Set([
   'notice_type.distribution',
   'notice_type.equalization',
   'notice_type.interest_payment',
