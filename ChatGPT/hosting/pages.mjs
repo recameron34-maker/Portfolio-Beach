@@ -222,7 +222,7 @@ export function verifyGate({ setupKey, organization, error }) {
   ${
     setupKey
       ? `<p>In Microsoft Authenticator, add an Other account and choose manual entry. Use Portfolio Beach PE as the account name. Choose a time-based key and enter this setup key once.</p>
-  <code id="setup-key" style="overflow-wrap:anywhere">${setupKey}</code><p class="hint">Keep this key private. It will disappear after verification.</p>`
+  <code id="setup-key" style="overflow-wrap:anywhere">${setupKey}</code><p class="hint">Keep this key private. It will disappear after verification. If you had to start again, this key is a new one: remove the entry you made before from the app.</p>`
       : '<p>Open the Portfolio Beach PE entry in your authenticator app.</p>'
   }
   ${error ? '<p role="alert">' + error + '</p>' : ''}

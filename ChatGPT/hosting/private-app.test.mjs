@@ -225,6 +225,34 @@ test('who takes too long over the second step is told that, not that their code 
   }
 });
 
+test('a setup key stays while a sign-in runs, and who has to start again is told that it is a new one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const at = office();
+  t.after(at.close);
+  const start = async () => {
+    const first = await at.form('/secret/team/app/unlock', { code: at.owner });
+    return first.headers.get('set-cookie').split(';')[0];
+  };
+  const setup = async (cookie) => (await at.ask('GET', '/secret/team/verify', { cookie })).text();
+  const keyIn = (page) => page.match(/id="setup-key"[^>]*>([A-Z2-7]+)</)[1];
+  const cookie = await start();
+  const key = keyIn(await setup(cookie));
+  // After a mistyped code, and when a phone loads the page again, the entry just made is the one.
+  const mistyped = await at.form(
+    '/secret/team/verify',
+    { otp: '12345', organization: 'Example Capital' },
+    cookie,
+  );
+  assert.equal(mistyped.status, 422);
+  assert.equal(keyIn(await mistyped.text()), key);
+  assert.equal(keyIn(await setup(cookie)), key);
+  // Installing the app and typing the key took longer than the five minutes there are.
+  t.mock.timers.tick(6 * 60000);
+  const page = await setup(await start());
+  assert.notEqual(keyIn(page), key);
+  assert.match(page, /had to start again, this key is a new one: remove the entry you made before/);
+});
+
 test('whoever has a code of the team does not get past the six digits by trying', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const at = office();
