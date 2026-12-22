@@ -8,6 +8,16 @@ import type { Unit } from './values.js';
  * the name over a group of rows.
  */
 
+/** What a unit is called in a sentence. */
+export const UNIT_WORDS: Readonly<Record<Unit, string>> = {
+  '1': 'whole amounts',
+  '1000': 'thousands',
+  '100000': 'lakhs',
+  '1000000': 'millions',
+  '10000000': 'crores',
+  '1000000000': 'billions',
+};
+
 /** A text without some marks at its ends. */
 export function unmarked(text: string, marks: string): string {
   let [from, to] = [0, text.length];

@@ -13,7 +13,7 @@ import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
 import type { LabelledText } from './labels.js';
 import { isMeasured, lineOver } from './line-over.js';
 import type { LineOver } from './line-over.js';
-import { unmarked } from './measures.js';
+import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
@@ -434,9 +434,34 @@ class Sorter {
     if (line !== null) return line;
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
     if (total !== null) return total;
-    return filled.length === 1 && !this.underMerge.has(row)
-      ? { is: 'alone', at: label, text, label: null }
-      : { is: 'record' };
+    if (this.underMerge.has(row)) return { is: 'record' };
+    if (filled.length === 1) return { is: 'alone', at: label, text, label: null };
+    const units = this.unitsOn(row, filled);
+    if (units === null) return { is: 'record' };
+    const { name, words } = units;
+    return {
+      is: 'alone',
+      at: label,
+      text: name === null ? words : `${name} (${words})`,
+      label: null,
+    };
+  }
+
+  /**
+   * The unit or the currency that stands where the amounts of a row would be, the same in each,
+   * and the name before them if there is one: "Sample Beach Co-Invest II | | EUR 000 | EUR 000".
+   */
+  private unitsOn(
+    row: number,
+    filled: readonly number[],
+  ): { name: string | null; words: string } | null {
+    const amounts = filled.filter((column) => this.money.some(({ index }) => index === column));
+    const [first, ...more] = filled.filter((column) => !amounts.includes(column));
+    const [words, another] = new Set(amounts.map((column) => this.textOf(row, column)));
+    if (more.length > 0 || words === undefined || another !== undefined) return null;
+    if (measureOf(words) === null) return null;
+    const name = first === undefined ? null : this.textOf(row, first);
+    return { name, words: unmarked(words, ' ()[]') };
   }
 
   /** A label with what it labels and nothing else: "Vehicle: Sample Beach Co-Invest I", in one cell or two. */

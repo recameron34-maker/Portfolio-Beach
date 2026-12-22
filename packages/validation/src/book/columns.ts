@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
+import { UNIT_WORDS } from './measures.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { moneyWords, say, upper } from './say.js';
@@ -179,14 +180,6 @@ function unitDoubt(
   return size + zerosOf(unit) > most ? 'large' : null;
 }
 
-export const UNIT_WORDS: Readonly<Record<Unit, string>> = {
-  '1': 'whole amounts',
-  '1000': 'thousands',
-  '100000': 'lakhs',
-  '1000000': 'millions',
-  '10000000': 'crores',
-  '1000000000': 'billions',
-};
 /** The units the page has a word for. An amount in another is read the same, and said to be in it. */
 export const isPageScale = (unit: string): unit is BookScale =>
   unit === '1' || unit === '1000' || unit === '1000000';

@@ -38,6 +38,7 @@ import {
   measureOf,
   NO_ONE_CURRENCY,
   OF_A_RATE,
+  UNIT_WORDS,
   unmarked,
 } from './measures.js';
 import type { Measure } from './measures.js';
@@ -79,6 +80,12 @@ export interface OpenDay {
   cell: string | null;
 }
 
+/** A currency that a line outside the table states. */
+export interface StatedCurrency extends Fact {
+  /** It is said over this very table, where two that differ cannot both be true. */
+  isOver?: boolean;
+}
+
 export interface SheetFacts {
   /** The days the figures can be of, the surest first. */
   days: Fact[];
@@ -93,8 +100,8 @@ export interface SheetFacts {
   /** As `currencyNamed` gives it. */
   currency: Fact | null;
   /** Every currency that is stated, the one above first. */
-  currencies: readonly Fact[];
-  /** A unit that some rows are said to be in and others not, with what is said against it. */
+  currencies: readonly StatedCurrency[];
+  /** A unit that something else is said against, or that only some rows are said to be in. */
   apart?: Fact & { against: string };
   /**
    * What is said of the unit, the currency or the day and cannot be read, in the file's own words:
@@ -122,6 +129,16 @@ export const NO_FACTS: SheetFacts = {
   names: [],
 };
 
+/** A unit with what another place says instead. */
+export const against = (
+  { value, from }: Fact,
+  other: NonNullable<SheetFacts['unit']>,
+): NonNullable<SheetFacts['apart']> => ({
+  value,
+  from,
+  against: `${other.from} says ${UNIT_WORDS[other.unit]}`,
+});
+
 /** A title is written with care, a tab in a hurry, and a file is often a copy of another. */
 export function trustOf({ from }: Fact): number {
   if (from.startsWith('the name of the file')) return 2;
@@ -135,6 +152,8 @@ interface Line {
   cell: string | null;
   /** A title is written for the reader; a tab or a file is named in a hurry; a note qualifies. */
   where: 'title' | 'sheet' | 'file' | 'note';
+  /** It stands over this very table, and not over the first one of the sheet alone. */
+  isOver?: boolean;
 }
 
 interface Pair {
@@ -142,6 +161,7 @@ interface Pair {
   value: BookCell;
   from: string;
   cell: string;
+  isOver: boolean;
 }
 
 const isMonthEnd = (iso: string): boolean => {
@@ -157,7 +177,7 @@ const asText = (text: string): BookCell => ({ text, kind: 'text', percent: false
 function rowsAround(
   table: GridTable,
   titleRows: number,
-): { titles: PlacedCell[][]; notes: PlacedCell[][] } {
+): { over: PlacedCell[][]; above: PlacedCell[][]; notes: PlacedCell[][] } {
   const { grid, top, header, end } = table;
   const range = (from: number, to: number): PlacedCell[][] =>
     Array.from({ length: Math.max(0, to - from) }, (_, i) => filledIn(grid, from + i));
@@ -166,7 +186,7 @@ function rowsAround(
   while (last > header + 1 && filledIn(grid, last - 1).length < 2) last -= 1;
   // What stands over the first table of a sheet is said of the whole of it.
   const above = range(0, Math.min(titleRows, top));
-  return { titles: [...titlesOver(table), ...above], notes: range(last, end) };
+  return { over: titlesOver(table), above, notes: range(last, end) };
 }
 
 /** The text around a table: labels with their values, and lines. */
@@ -177,9 +197,10 @@ function readAround(
 ): { pairs: Pair[]; lines: Line[] } {
   const pairs: Pair[] = [];
   const lines: Line[] = [];
-  const { titles, notes } = rowsAround(table, titleRows);
-  for (const row of [...titles, ...notes]) {
-    const where = titles.includes(row) ? 'title' : 'note';
+  const { over, above, notes } = rowsAround(table, titleRows);
+  for (const row of [...over, ...above, ...notes]) {
+    const where = notes.includes(row) ? 'note' : 'title';
+    const isOver = over.includes(row);
     const cells = row.filter(({ cell }) => cell.kind !== 'error');
     for (let i = 0; i < cells.length; i += 1) {
       const { cell, at } = cells[i] ?? { cell: asText(''), at: '' };
@@ -187,7 +208,7 @@ function readAround(
       const inside = cell.kind === 'text' ? pairInside(cell.text) : null;
       const next = cells[i + 1];
       if (inside !== null)
-        pairs.push({ label: inside.label, value: asText(inside.value), from, cell: at });
+        pairs.push({ label: inside.label, value: asText(inside.value), from, cell: at, isOver });
       else if (next !== undefined && cell.kind === 'text' && isLabel(cell.text)) {
         const label = cell.text.trim();
         pairs.push({
@@ -195,9 +216,10 @@ function readAround(
           value: next.cell,
           from: `${next.at}, beside "${label}"`,
           cell: next.at,
+          isOver,
         });
         i += 1;
-      } else lines.push({ text: cell.text, from, cell: at, where });
+      } else lines.push({ text: cell.text, from, cell: at, where, isOver });
     }
   }
   for (const named of tabAndFile(table, fileName)) lines.push({ ...named, cell: null });
@@ -515,17 +537,18 @@ export function factsAround(
     parts: [],
   };
   const labelled = new Map<string, LabelledFact & NamedFact>();
-  let unit: SheetFacts['unit'] = null;
-  const currencies: Fact[] = [];
+  const units: (Fact & { unit: Unit; isOver: boolean })[] = [];
+  const currencies: StatedCurrency[] = [];
   const unread: SheetFacts['unread'] = {};
-  const measure = (said: Measure, from: string): void => {
-    if (said.unit !== null) unit ??= { unit: said.unit, from };
-    if (said.currency !== null) currencies.push({ value: said.currency, from });
+  const measure = (said: Measure, words: string, from: string, isOver = false): void => {
+    if (said.unit !== null)
+      units.push({ unit: said.unit, value: unmarked(words, ' ()[]'), from, isOver });
+    if (said.currency !== null) currencies.push({ value: said.currency, from, isOver });
     if (said.oddUnit !== null) unread.unit ??= { value: said.oddUnit, from };
     if (said.noCurrency !== null) unread.currency ??= { value: said.noCurrency, from };
   };
 
-  for (const { label, value, from, cell } of pairs) {
+  for (const { label, value, from, cell, isOver } of pairs) {
     if (MADE_LABEL.test(label)) continue;
     const heading = readHeading(label);
     const line: Line = { text: value.text, from, cell, where: 'title' };
@@ -533,7 +556,7 @@ export function factsAround(
     const text = value.text.trim();
     const said = measureBeside(label, text);
     if (said !== null) {
-      measure(said, from);
+      measure(said, text, from, isOver);
       continue;
     }
     const isBare = heading.key === DATE_KEY && !OF_A_DAY.has(kind);
@@ -559,12 +582,12 @@ export function factsAround(
     const own = isNobody ? text : name;
     labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
     const words = beside.join('; ');
-    measure(measureIn(words), from);
+    measure(measureIn(words), words, from, isOver);
     readDays({ ...line, text: words }, kind, '', found);
   }
   const names: NamedFact[] = [];
   for (const line of lines) {
-    measure(measureIn(line.text), line.from);
+    measure(measureIn(line.text), line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
     if (line.where !== 'note')
       for (const value of namesIn(line))
@@ -573,8 +596,11 @@ export function factsAround(
   joinParts(found, unread);
   if (found.year !== null) unread.day ??= found.year;
   const { start, open, otherDays, years } = found;
-  // One place that says it is enough.
-  if (unit !== null) delete unread.unit;
+  // One place that says it is enough, and two over one table cannot both be true.
+  const [first] = units;
+  const other =
+    first?.isOver === true ? units.find((one) => one.isOver && one.unit !== first.unit) : undefined;
+  if (first !== undefined) delete unread.unit;
   const [currency = null] = currencies;
   if (currency !== null) delete unread.currency;
   return {
@@ -583,7 +609,9 @@ export function factsAround(
     open,
     otherDays,
     years,
-    unit,
+    unit:
+      first === undefined || other !== undefined ? null : { unit: first.unit, from: first.from },
+    ...(first === undefined || other === undefined ? {} : { apart: against(other, first) }),
     currency,
     currencies,
     unread,

@@ -18,7 +18,6 @@ import {
   NOT_EVERY_GROUP,
   placeOf,
   readColumns,
-  UNIT_WORDS,
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
@@ -31,7 +30,7 @@ import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
-import { measureIn, unmarked } from './measures.js';
+import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
@@ -47,7 +46,7 @@ import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
-import { isSaidIn, trustOf } from './sheet-facts.js';
+import { against, isSaidIn, trustOf } from './sheet-facts.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
@@ -440,13 +439,10 @@ class TableReader {
       return ofAll !== null || unit === undefined || unit === null
         ? null
         : { ...facts, unit: { unit, from } };
-    const against =
-      ofAll !== null
-        ? `${ofAll.from} says ${UNIT_WORDS[ofAll.unit]}`
-        : records.some((record) => record.unit !== null)
-          ? NOT_EVERY_GROUP
-          : 'not every row says so';
-    return { ...facts, unit: null, apart: { value, from, against } };
+    if (ofAll !== null) return { ...facts, unit: null, apart: against({ value, from }, ofAll) };
+    const isOver = records.some((record) => record.unit !== null);
+    const others = isOver ? NOT_EVERY_GROUP : 'not every row says so';
+    return { ...facts, unit: null, apart: { value, from, against: others } };
   }
 
   /** The unit that the heading over a row says its amounts are in, or a name on it. */
@@ -1153,11 +1149,13 @@ class TableReader {
     );
     // The currency of a title over the first rows alone is not the one of every group.
     const { currencies, currency: ofTitle, unread } = this.input.facts;
-    const ofAll = currencies.find((fact) => !isSaidIn(fact, titles));
+    const all = currencies.filter((fact) => !isSaidIn(fact, titles));
+    const [ofAll] = all;
     const { rows, fixed, question, findings } = settleCurrencies({
       rows: inMoney.map(({ said }) => said),
       bookCurrency,
       sheet: ofAll ?? ofTitle,
+      titles: all.filter(({ isOver }) => isOver === true),
       isOfFirst: ofAll === undefined,
       open: unread.currency,
       local: beside !== null || (column?.flags.has('local') ?? false),

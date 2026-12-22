@@ -48,6 +48,8 @@ export interface CurrencyInput {
   bookCurrency: string;
   /** The currency a title, a note or a name states. */
   sheet: Fact | null;
+  /** The ones stated over the table, where two that differ cannot both be true. */
+  titles?: readonly Fact[];
   /** That title is the heading of the first rows alone, as the other groups have theirs. */
   isOfFirst?: boolean;
   /** What one of them says of it and names none, or more than one. */
@@ -145,18 +147,30 @@ function namedOn(
   return [...found];
 }
 
+/** What is said over the table of the currency of all its amounts, with the first that says another. */
+function statedBy({ sheet, titles = [] }: CurrencyInput): Statement[] {
+  if (sheet === null) return [];
+  const other = titles.some(({ from }) => from === sheet.from)
+    ? titles.find(({ value }) => !agree(value, sheet.value))
+    : undefined;
+  return [sheet, ...(other === undefined ? [] : [other])].map(({ value, from }) => ({
+    named: value,
+    where: from,
+    source: 'sheet',
+  }));
+}
+
 /** A row settled, with what said it. */
 type Settled = CurrenciesSettled['rows'][number] & { from?: Source };
 
 /** Settles the currency of every row of a sheet. */
 export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
-  const { rows, bookCurrency, sheet, report = null } = input;
+  const { rows, bookCurrency, report = null } = input;
   const columnCodes = namedOn(rows, ({ column }) => [column?.code ?? null]);
   const elsewhere = namedOn(rows, ({ amounts }) =>
     amounts.map(({ typed, heading, shown }) => typed ?? heading?.named ?? shown),
   );
-  const sheetSays: Statement[] =
-    sheet === null ? [] : [{ named: sheet.value, where: sheet.from, source: 'sheet' }];
+  const sheetSays: Statement[] = statedBy(input);
   const reportSays: Statement[] =
     report === null ? [] : [{ named: report.value, where: report.from, source: 'report' }];
   /** What a column overrules, by what both say: how many rows. */
@@ -266,13 +280,15 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     // sheet does, or in what they are shown as.
     const around = overSays.length > 0 ? overSays : sheetSays;
     const rest = own.length === amounts.length ? [] : around.length > 0 ? around : shown;
+    const [title, against] = around;
+    if (rest === sheetSays && title !== undefined && against !== undefined)
+      return hold(`${saysSo(title)} and ${saysSo(against)}`, true);
     const mixed = disagreement([...own, ...rest]);
     if (mixed !== null) return hold(`${saysSo(mixed[0])} and ${saysSo(mixed[1])}`);
     if (rest === overSays && input.isOfFirst !== true) {
       const two = disagreement([...overSays, ...sheetSays]);
       if (two !== null) return hold(`${saysSo(two[0])} and ${saysSo(two[1])}`);
     }
-    const [title] = around;
     if (title !== undefined && rest === around) {
       const other = shown.find(({ named }) => !agree(named, title.named));
       if (other !== undefined && !isPlain(other.named))

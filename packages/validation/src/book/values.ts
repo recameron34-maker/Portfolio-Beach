@@ -247,12 +247,16 @@ function besideNumber(word: string): { currency?: string; unit?: Unit } | null {
   return null;
 }
 
+/** "$000" and "EUR '000" say that amounts are in thousands: three noughts by themselves are no amount. */
+const OF_THOUSANDS = /^[^\d.]*000[^\d]*$/;
+
 /**
  * A number with what stands beside it, or null when the text is not one number. The digits are
  * found first and everything before and after them must be something known: a sign, a bracket, a
  * currency, a unit, a percent sign or a multiple's x.
  */
 export function numberParts(source: string): NumberParts | null {
+  if (OF_THOUSANDS.test(source)) return null;
   // A program can write out the mark a spreadsheet shows before a number kept as text.
   let text = tidy(source).replace(/^'/, '');
   let dropped: string | null = null;

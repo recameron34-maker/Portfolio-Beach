@@ -37,6 +37,8 @@ export interface GridTable {
   header: number;
   /** A title that stands in the row of the dates or the groups, over the heading of the names. */
   corner?: Place | undefined;
+  /** A unit or a currency on a line of its own right under the headings, said of every amount. */
+  aside?: Place | undefined;
   columns: TableColumn[];
   /** One past the last row of its part of the sheet. */
   end: number;
@@ -83,18 +85,19 @@ export const filledIn = ({ rows }: BookGrid, row: number): PlacedCell[] =>
   (rows[row] ?? []).flatMap((cell, column) =>
     isFilled(cell) ? [{ cell, at: cellReference({ row, column }) }] : [],
   );
-/** The title in the corner of a table, over the heading of its names, or null. */
-export function cornerOf({ grid, corner }: GridTable): PlacedCell | null {
-  if (corner === undefined) return null;
-  const at = cellReference(corner);
-  return filledIn(grid, corner.row).find((placed) => placed.at === at) ?? null;
+function placedAt(grid: BookGrid, place: Place | undefined): PlacedCell | null {
+  if (place === undefined) return null;
+  const at = cellReference(place);
+  return filledIn(grid, place.row).find((placed) => placed.at === at) ?? null;
 }
-/** The titles over a table, row by row. */
+/** The title in the corner of a table, over the heading of its names, or null. */
+export const cornerOf = ({ grid, corner }: GridTable): PlacedCell | null => placedAt(grid, corner);
+/** The titles over a table, row by row, with what stands among its headings and is said of it all. */
 export function titlesOver(table: GridTable): PlacedCell[][] {
   const rows: PlacedCell[][] = [];
   for (let row = table.top; row < table.headerTop; row += 1) rows.push(filledIn(table.grid, row));
-  const corner = cornerOf(table);
-  return corner === null ? rows : [...rows, [corner]];
+  const among = [cornerOf(table), placedAt(table.grid, table.aside)];
+  return [...rows, ...among.flatMap((placed) => (placed === null ? [] : [[placed]]))];
 }
 
 /** The merged ranges of a sheet by row: the text of a group stands in the first cell of one. */
@@ -347,6 +350,7 @@ interface Header {
   score: number;
   facts: boolean;
   corner?: Place | undefined;
+  aside?: Place | undefined;
 }
 /** The headings under a row, by column: those of one row, or of two that are put together. */
 type Under = ReadonlyMap<number, Heading>;
@@ -682,18 +686,47 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   if (below === null || isFacts(below, sheet.row(row + 1)) || yearsAreAmounts(below, single))
     return header;
   if (areOneDate(look, below)) return withRowAbove(sheet, paired(sheet, row, row + 1));
-  if (below.cells.every(saysOnlyHow)) return withRowBelow(sheet, header, row + 1);
+  if (below.cells.every(saysOnlyHow))
+    return isGroupHeading(sheet, row + 1) ? header : withRowBelow(sheet, header, row + 1);
   const stacked = paired(sheet, row, row + 1);
   // Two rows of words are one heading only when together they say more than either does alone.
   const better = stacked.score > two.score && stacked.score > below.score;
   return better && isHeadings(below) ? withRowAbove(sheet, stacked) : header;
 }
 
+/** Whether a line of units is of the first rows alone, as another like it stands over later ones. */
+function isGroupHeading(sheet: Sheet, row: number): boolean {
+  const [only, another] = sheet.filled(row);
+  if (only === undefined || another !== undefined) return false;
+  for (let below = row + 1; below < sheet.grid.rows.length; below += 1) {
+    const cell = sheet.row(below)[only];
+    if (cell?.kind !== 'text' || sheet.filled(below).length > 1) continue;
+    if (saysOnlyHow({ column: only, ...sheet.read(cell.text) })) return true;
+  }
+  return false;
+}
+
+/**
+ * The column of the cell on a line of units that is said of every amount: the one under the
+ * names, or the only one where no other heading has a unit of its own; or null.
+ */
+function asideIn({ columns }: Header, cells: readonly HeadingCell[]): number | null {
+  const first = columns[0]?.column ?? 0;
+  const isUnit = ({ unit, currency }: Heading): boolean => (unit ?? currency) !== null;
+  const isLone = cells.length === 1 && !columns.some(({ heading }) => isUnit(heading));
+  const found = cells.find(
+    ({ column, heading }) =>
+      column <= first || (isLone && isUnit(heading) && !heading.percent && !heading.multiple),
+  );
+  return found?.column ?? null;
+}
+
 /** A header with a row of units under it: "($000s)" on a line of its own. */
 function withRowBelow(sheet: Sheet, header: Header, row: number): Header {
+  const aside = asideIn(header, sheet.look(row)?.cells ?? []);
   const columns = header.columns.map(({ column, heading, row: at }) => {
     const cell = sheet.row(row)[column];
-    if (!isFilled(cell)) return { column, heading, row: at };
+    if (!isFilled(cell) || column === aside) return { column, heading, row: at };
     const under = sheet.read(cell.text).heading;
     const both: Heading = {
       ...heading,
@@ -706,7 +739,12 @@ function withRowBelow(sheet: Sheet, header: Header, row: number): Header {
     };
     return { column, heading: both, row: at };
   });
-  return { ...header, bottom: row, columns };
+  return {
+    ...header,
+    bottom: row,
+    columns,
+    aside: aside === null ? undefined : { row, column: aside },
+  };
 }
 
 /** A row under a table's headings that belongs to it: more than one cell, or the one of a list. */
@@ -792,12 +830,19 @@ function lonelyHeader(sheet: Sheet): Header | null {
   return null;
 }
 
-const sameHeadings = (a: Header, b: Header): boolean =>
-  a.columns.length === b.columns.length &&
-  a.columns.every(
-    ({ column, heading }, i) =>
-      b.columns[i]?.column === column && b.columns[i].heading.text === heading.text,
+/** Whether two rows of headings are the same, with what is said of all under them. */
+function sameHeadings(sheet: Sheet, a: Header, b: Header): boolean {
+  const asideOf = ({ aside }: Header): string =>
+    aside === undefined ? '' : (sheet.row(aside.row)[aside.column]?.text ?? '');
+  return (
+    asideOf(a) === asideOf(b) &&
+    a.columns.length === b.columns.length &&
+    a.columns.every(
+      ({ column, heading }, i) =>
+        b.columns[i]?.column === column && b.columns[i].heading.text === heading.text,
+    )
   );
+}
 
 /** Where a table's part of the sheet starts: with the title and facts right above its headings. */
 function startOf(sheet: Sheet, header: Header, floor: number): number {
@@ -865,6 +910,7 @@ function tableOf(
     headerTop: header.top,
     header: header.bottom,
     corner: header.corner,
+    aside: header.aside,
     columns: columnsOf(sheet, header, end),
     end,
     repeats,
@@ -883,7 +929,7 @@ export function tablesOf(grid: BookGrid): GridTable[] {
   const tables: { header: Header; top: number; repeats: Set<number> }[] = [];
   for (const header of headers) {
     const last = tables.at(-1);
-    if (last !== undefined && sameHeadings(last.header, header)) {
+    if (last !== undefined && sameHeadings(sheet, last.header, header)) {
       for (let row = header.top; row <= header.bottom; row += 1) last.repeats.add(row);
       continue;
     }
