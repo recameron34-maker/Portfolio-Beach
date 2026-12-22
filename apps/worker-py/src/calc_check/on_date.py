@@ -70,18 +70,24 @@ def _bought(mark: Row, known: list[Row]) -> date:
 
 def _holds_to(
     mark: Row, flows: list[Row], statements: list[Row], paid: Row, as_of: str
-) -> tuple[date, date]:
-    """The last days whose payments in, and whose payments out, the account of a mark holds."""
+) -> tuple[tuple[date, date], tuple[date, date]]:
+    """The last days whose payments in, and whose payments out, the account of a mark holds; to
+    the payment, and as near as the leeway tells."""
     own = _day(mark["periodEnd"])
     if Fraction(mark["fairValue"]) <= 0:
-        return own, own
+        return (own, own), (own, own)
     # The value on a statement that had already counted a payment made days later holds it too,
     # whatever is stated after it.
-    in_to, back_to = payments.held_by_a_value(statements, flows, mark["periodEnd"])
+    exact, about = payments.held_by_a_value(
+        statements, flows, mark["periodEnd"], payments.counted_by(paid, _day(as_of))
+    )
     if paid["basis"] == "stated":
-        return in_to, back_to
+        return exact, about
     bought = _bought(mark, _paid_by(flows, as_of))
-    return max(in_to, bought), max(back_to, bought)
+    return (
+        (max(exact[0], bought), max(exact[1], bought)),
+        (max(about[0], bought), max(about[1], bought)),
+    )
 
 
 def value_on_date(
@@ -95,13 +101,16 @@ def value_on_date(
     ours = _that_moved(flows)
     said = statements or []
     paid = payments.totals(ours, said, as_of)
-    held = _holds_to(mark, ours, said, paid, as_of)
-    opens = max(held)
-    outside = [
-        payments.account(ours, opens, after=held[0]).paid_in,
-        payments.account(ours, opens, after=held[1]).received,
-    ]
-    on_one_day = paid["basis"] == "dated" and opens <= _day(as_of) and not any(outside)
+    held, about = _holds_to(mark, ours, said, paid, as_of)
+
+    def nothing_outside(to: tuple[date, date]) -> bool:
+        paid_in = payments.account(ours, max(to), after=to[0]).paid_in
+        return paid_in == 0 and payments.account(ours, max(to), after=to[1]).received == 0
+
+    # With money outside the account before the day it opens, there may still be a day that has all
+    # of it but for the leeway.
+    days = [max(to) for to in (held, about) if max(to) <= _day(as_of) and nothing_outside(to)]
+    opens = days[0] if days and paid["basis"] == "dated" else None
     in_by, back_by = payments.counted_by(paid, _day(as_of))
     early = (
         payments.account(ours, held[0], after=in_by).paid_in,
@@ -114,12 +123,12 @@ def value_on_date(
         {
             "amount": opening,
             "date": own,
-            "countedFrom": opens.isoformat() if on_one_day else own,
+            "countedFrom": own if opens is None else opens.isoformat(),
             "paidInSince": paid_in,
             "receivedSince": received,
             "usedUp": balance < 0,
         },
-        on_one_day,
+        opens is not None,
         early,
     )
 
@@ -181,7 +190,7 @@ def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     ]
     earliest = min(worth, key=lambda m: _day(m["periodEnd"]), default=None)
     if earliest is not None and unpaid(
-        _holds_to(earliest, everything, statements, known, inp["asOf"])[0]
+        _holds_to(earliest, everything, statements, known, inp["asOf"])[0][0]
     ):
         return shown("mark", earliest["periodEnd"])
     return shown("statement", known["moreBack"]) or at_cost

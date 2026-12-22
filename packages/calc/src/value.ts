@@ -6,6 +6,7 @@ import type { Decimal, DecimalInput } from './decimal.js';
 import { D, ZERO, travels } from './decimal.js';
 import type {
   AddedAfter,
+  HeldByValue,
   MoreTold,
   Moved,
   PaymentRecord,
@@ -110,13 +111,33 @@ function heldByMark(
   mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
   record: PaymentRecord,
   payments: PaymentsOnDate,
-): AddedAfter {
+): HeldByValue {
   const { periodEnd } = mark;
-  if (!D(mark.fairValue).gt(ZERO)) return { paidIn: periodEnd, received: periodEnd };
-  const held = heldByValueOf(periodEnd, record);
+  const own = { paidIn: periodEnd, received: periodEnd };
+  if (!D(mark.fairValue).gt(ZERO)) return { ...own, within: own };
+  const held = heldByValueOf(periodEnd, record, heldByTotals(payments, record.asOf));
   if (payments.basis === 'stated') return held;
   const first = givenFor(mark, record);
-  return { paidIn: later(held.paidIn, first), received: later(held.received, first) };
+  const from = ({ paidIn, received }: AddedAfter): AddedAfter => ({
+    paidIn: later(paidIn, first),
+    received: later(received, first),
+  });
+  return { ...from(held), within: from(held.within) };
+}
+
+/**
+ * The day an IRR over dated payments can end in a mark on, by the as-of date: the later of the two
+ * the mark holds them up to. With a payment before that day which it does not hold (money received
+ * before a call it counts already) no day has both the payment and the whole of the mark. Where
+ * only a small payment stands in the way there is one within the 2% all the same.
+ */
+function endsAnIrrOn(held: HeldByValue, { flows, asOf }: PaymentRecord): IsoDate | null {
+  for (const upTo of [held, held.within]) {
+    const day = later(upTo.paidIn, upTo.received);
+    const before = onRecordBetween(flows, upTo, day);
+    if (day <= asOf && before.paidIn.isZero() && before.received.isZero()) return day;
+  }
+  return null;
 }
 
 /** What a mark gives on the as-of date of a record. */
@@ -131,10 +152,7 @@ interface ValueFrom {
 
 /**
  * The value a mark gives on the as-of date of a record, from payments already worked out on it;
- * and whether an IRR can end in the mark. While the payments are dated it can, on the day it is
- * counted from: the later of the two it holds them up to. With a payment before that day which it
- * does not hold (money received before a call it counts already) no day has both the payment and
- * the whole of the mark.
+ * and whether an IRR can end in the mark, which it can only while the payments are dated.
  */
 function valueFrom(
   mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
@@ -147,24 +165,18 @@ function valueFrom(
   const since = movedSince(periodEnd, held, payments, record);
   const left = amount.plus(since.paidIn).minus(since.received);
   const usedUp = left.lt(ZERO);
-  const day = later(held.paidIn, held.received);
-  const before = onRecordBetween(record.flows, held, day);
-  const endsAnIrr =
-    payments.basis === 'dated' &&
-    day <= record.asOf &&
-    before.paidIn.isZero() &&
-    before.received.isZero();
+  const day = payments.basis === 'dated' ? endsAnIrrOn(held, record) : null;
   return {
     value: usedUp ? ZERO : left,
     reported: {
       amount,
       date: periodEnd,
-      countedFrom: endsAnIrr ? day : periodEnd,
+      countedFrom: day ?? periodEnd,
       paidInSince: since.paidIn,
       receivedSince: since.received,
       usedUp,
     },
-    endsAnIrr,
+    endsAnIrr: day !== null,
     ahead: onRecordBetween(record.flows, heldByTotals(payments, record.asOf), held),
   };
 }

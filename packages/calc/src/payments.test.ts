@@ -134,6 +134,20 @@ describe('what was paid in and received, from totals stated without their dates 
           );
           const back = sum(upTo, 'distribution', 'interest', 'principal', 'recallable');
           const share = (v: Decimal): string => v.times(pct).div(100).toFixed(2);
+          // Short of a total by 1%, a payment that brings the record to it was counted ahead.
+          const isBroughtTo = (total: string, ...kinds: FlowKind[]): boolean =>
+            flows.some(({ date }) => {
+              const by = flows.filter((f) => f.date <= date);
+              return (
+                date > STATED &&
+                sum(by, ...kinds)
+                  .minus(total)
+                  .abs()
+                  .lte(D(total).div(1000))
+              );
+            });
+          fc.pre(!isBroughtTo(share(paid), 'contribution') && !isBroughtTo(share(paid), ...OUT));
+          fc.pre(!isBroughtTo(share(back), ...BACK));
           const alone = at({ flows, marks: [locked(mark)] });
           const beside = at({
             flows,
@@ -1411,6 +1425,150 @@ describe('a day before a payment the statement had counted (docs/08 section 18)'
     });
     expect(net).toMatchObject({ payments: 'stated', totals: { distributions: null } });
     expect(shown(net)).toMatchObject({ invested: '9000000', grossMoic: null, nav: '14000000' });
+  });
+});
+
+describe('a payment smaller than the 2% that a statement had counted ahead (docs/08 section 18)', () => {
+  const money = (millions: number): string => (millions * M).toFixed(2);
+
+  it('is in the value from the day it is made, while the record holds the statement all along', () => {
+    fc.assert(
+      fc.property(
+        cents(20 * M, 60 * M),
+        cents(20 * M, 90 * M),
+        cents(M, 30 * M),
+        fc.integer({ min: 2, max: 19 }),
+        fc.integer({ min: 1, max: 30 }),
+        fc.boolean(),
+        (paid, back, mark, perMille, days, call) => {
+          const day = addDays(STATED, days);
+          const small = D(call ? paid : back)
+            .times(perMille)
+            .div(1000)
+            .toFixed(2);
+          const flows = [
+            flow(START, 'contribution', paid),
+            flow('2022-06-30', 'distribution', back),
+            flow(day, call ? 'contribution' : 'distribution', small),
+          ];
+          const whole = (total: string): string => D(total).plus(small).toFixed(2);
+          const statements = [call ? says(whole(paid), back) : says(paid, whole(back))];
+          const position = { flows, marks: [locked(mark)], statements };
+          const before = at({ ...position, asOf: addDays(day, -1) });
+          const made = at(position);
+          for (const [p, countedFrom] of [
+            [before, STATED],
+            [made, day],
+          ] as const) {
+            expect(p.payments).toBe('dated');
+            expect(p.nav!.toFixed(2)).toBe(D(mark).toFixed(2));
+            expect(p.reported!.countedFrom).toBe(countedFrom);
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  // 50 paid in, 99 back of which 1.5 is paid on October 12, and 12 left.
+  const receipt = flow('2023-10-12', 'distribution', money(1.5));
+  const paid = flow('2016-09-30', 'contribution', money(50));
+  const returned = (millions: number): TypedCashFlow =>
+    flow('2021-09-30', 'distribution', money(millions));
+  const beside = { marks: [locked(money(12))], statements: [says(money(50), money(99))] };
+
+  it('comes off the value once, whatever else was paid in the weeks after the statement', () => {
+    const made = at({ ...beside, flows: [paid, returned(97.5), receipt] });
+    expect(made.nav!.toNumber()).toBe(12 * M);
+    const over = [
+      { date: '2016-09-30', amount: `-${money(50)}` },
+      { date: '2021-09-30', amount: money(97.5) },
+      { date: '2023-10-12', amount: money(13.5) },
+    ];
+    const { grossMoic, grossIrr } = pooledFigures(pooledOnDate([made]));
+    expect(grossMoic).toBe('2.22');
+    expect(D(grossIrr!).toFixed(8)).toBe(xirr(over).value!.toFixed(8));
+    // The statement does not have a call of October 5: it is added, and as no day has both the call
+    // and the whole of the value, the IRR stays the one on the date of the mark.
+    const call = flow('2023-10-05', 'contribution', money(0.6));
+    const both = at({ ...beside, flows: [paid, returned(97.5), call, receipt] });
+    expect([both.payments, both.reported!.countedFrom]).toEqual(['dated', STATED]);
+    expect(both.nav!.toNumber()).toBe(12.6 * M);
+    expect(both.totals.distributions!.toNumber()).toBe(99 * M);
+  });
+
+  it('is a payment like any other where it does not bring the record to what is stated', () => {
+    // 98.7 of 99: something else is not on record, and nothing shows what the statement had counted.
+    const now = at({ ...beside, flows: [paid, returned(97.2), receipt] });
+    expect([now.payments, now.nav!.toNumber()]).toEqual(['dated', 10.5 * M]);
+  });
+
+  it('is the last of a total that an earlier one had brought to within the 2%', () => {
+    const flows = [
+      flow(START, 'contribution', money(90)),
+      flow('2023-10-05', 'contribution', money(9)),
+      flow('2023-10-17', 'contribution', money(1)),
+    ];
+    const position = { flows, marks: [locked(money(120))], statements: [says(money(100), '0.00')] };
+    for (const [asOf, in_, payments] of [
+      ['2023-10-04', 100, 'stated'],
+      ['2023-10-10', 99, 'dated'],
+      [AS_OF, 100, 'dated'],
+    ] as const) {
+      const p = at({ ...position, asOf });
+      expect([p.payments, p.totals.contributions!.toNumber()]).toEqual([payments, in_ * M]);
+      expect(p.nav!.toNumber()).toBe(120 * M);
+    }
+  });
+
+  it('is the last of what is left at cost too, where what came back was income', () => {
+    const flows = [
+      flow(START, 'contribution', money(40)),
+      flow('2022-06-30', 'distribution', money(3)),
+      flow('2023-10-05', 'contribution', money(9)),
+      flow('2023-10-17', 'contribution', money(0.5)),
+    ];
+    const schedule = says(null, money(3), { source: 'schedule', cost: money(49.5) });
+    const p = at({ flows, marks: [locked(money(60))], statements: [schedule] });
+    expect([p.payments, p.totals.contributions!.toNumber()]).toEqual(['dated', 49.5 * M]);
+    expect([p.nav!.toNumber(), p.reported!.countedFrom]).toEqual([60 * M, '2023-10-17']);
+  });
+
+  it('is another one where money came back before any payment on record', () => {
+    // 10 paid in and 2 back by then, none of it on record: a call of 10 days later is not that 10.
+    const flows = [flow('2023-10-05', 'contribution', money(10))];
+    const p = at({ flows, marks: [locked(money(9))], statements: [says(money(10), money(2))] });
+    expect([p.payments, p.totals.contributions!.toNumber()]).toEqual(['stated', 20 * M]);
+    expect(p.nav!.toNumber()).toBe(19 * M);
+  });
+
+  it('is in stated totals and in what may still be called once too', () => {
+    const flows = [
+      flow('2016-09-30', 'contribution', money(49.2)),
+      flow('2023-10-05', 'contribution', money(0.8)),
+    ].map((f) => ({ ...f, character: null }));
+    const account = (statements: StatedTotals[]): unknown => {
+      const {
+        payments: basis,
+        paidIn,
+        unfunded,
+        nav,
+      } = commitmentAccount({
+        commitment: money(80),
+        asOf: AS_OF,
+        exitDate: null,
+        flows,
+        marks: [locked(money(12))],
+        statements,
+      });
+      return [basis, paidIn, unfunded, nav];
+    };
+    const open = { unfunded: money(31) };
+    // What came back is on nobody's record: the statement has it, or is silent on it after another.
+    const all = ['stated', String(50 * M), String(31 * M), String(12 * M)];
+    expect(account([says(money(50), money(99), open)])).toEqual(all);
+    const june = says(money(49.2), money(99), { asOf: '2023-06-30' });
+    expect(account([june, says(money(50), null, open)])).toEqual(all);
   });
 });
 

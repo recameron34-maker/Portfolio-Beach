@@ -132,9 +132,9 @@ def _open_to_call(inp: Row, held: Row, known: bool) -> Fraction | None:
     said = ours["statement"]
     # Short of what came back is short of what may be called again, whoever shows it.
     whole = ours["basis"] == "dated" and held["received"] is not None
-    if not whole and said["unfunded"] is not None:
+    if not whole and said is not None and said["unfunded"] is not None:
         # Off the day each total holds our payments up to, a call it counted ahead among them.
-        called, again = since(*(ours["addedAfter"] or (ours["heldFrom"], ours["heldFrom"])))
+        called, again = since(*(on.isoformat() for on in ours["heldTo"]))
         return Fraction(said["unfunded"]) - called + again
     again = ours["recallable"]
     if again is None:

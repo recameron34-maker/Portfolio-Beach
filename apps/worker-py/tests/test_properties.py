@@ -1161,9 +1161,80 @@ def test_a_statement_the_record_holds_changes_no_figure(
     share = Fraction(of_it)
     paid, back = (cents_of(then[key] * share) for key in ("paidIn", "received"))
     assume(paid * Decimal("0.98") <= then["paidIn"] and back * Decimal("0.98") <= then["received"])
+    # Short of a total, a payment that brings the record to it was counted ahead.
+    for day in {f["date"] for f in flows if f["date"] > MARKED_ON}:
+        by_then = payments.account(flows, payments.day(day))
+        for total, ours in (
+            (paid, by_then.paid_in),
+            (paid, by_then.paid_in + by_then.beside),
+            (back, by_then.received),
+        ):
+            assume(abs(ours - Fraction(total)) > payments.CLOSE * Fraction(total) or total == 0)
     beside = read(flows, mark, statements=[said(MARKED_ON, paid, back)])
     assert beside["stated"]["paidIn"] == Fraction(paid)
     assert {**beside, "stated": None} == {**alone, "stated": None}
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    cents(20_000_000, 60_000_000),
+    cents(20_000_000, 90_000_000),
+    cents(1_000_000, 30_000_000),
+    st.integers(2, 19),
+    st.integers(1, payments.DAYS_AHEAD),
+    st.booleans(),
+)
+def test_a_payment_smaller_than_the_leeway_that_a_statement_counted_is_in_the_value(
+    paid: Decimal, back: Decimal, mark: Decimal, per_mille: int, days: int, call: bool
+) -> None:
+    """The record holds the statement before the payment as after it, and the value stays."""
+    day = shifted(MARKED_ON, days)
+    small = cents_of(Fraction(paid if call else back) * per_mille / 1000)
+    flows = [
+        {"date": "2020-01-15", "kind": "contribution", "amount": str(-paid)},
+        {"date": "2022-06-30", "kind": "distribution", "amount": str(back)},
+        {
+            "date": day,
+            "kind": "contribution" if call else "distribution",
+            "amount": str(-small if call else small),
+        },
+    ]
+    stated = said(MARKED_ON, paid + (small if call else 0), back + (0 if call else small))
+    for as_of, counted_from in ((shifted(day, -1), MARKED_ON), ("2023-12-22", day)):
+        account = read(flows, mark, as_of, statements=[stated])
+        assert (account["payments"], account["nav"]) == ("dated", Fraction(mark))
+        assert account["reported"]["countedFrom"] == counted_from
+
+
+def test_a_small_payment_was_counted_only_where_it_brings_us_to_what_is_stated() -> None:
+    def fund(back: int, *more: dict[str, str]) -> list[dict[str, str]]:
+        return [
+            {"date": "2016-09-30", "kind": "contribution", "amount": "-50000000"},
+            {"date": "2021-09-30", "kind": "distribution", "amount": str(back)},
+            *more,
+        ]
+
+    receipt = {"date": "2023-10-12", "kind": "distribution", "amount": "1500000"}
+    call = {"date": "2023-10-05", "kind": "contribution", "amount": "-600000"}
+    stated = [said(MARKED_ON, 50_000_000, 99_000_000)]
+    worth = Decimal(12_000_000)
+    for flows, nav, counted_from in (
+        (fund(97_500_000, receipt), 12_000_000, "2023-10-12"),
+        # A call it had not counted is added; no day has both, and as near as the leeway one does.
+        (fund(97_500_000, call, receipt), 12_600_000, MARKED_ON),
+        # Something else is short here: what the statement had counted nobody can say.
+        (fund(97_200_000, receipt), 10_500_000, MARKED_ON),
+    ):
+        account = read(flows, worth, statements=stated)
+        assert (account["payments"], account["nav"]) == ("dated", nav)
+        assert account["reported"]["countedFrom"] == counted_from
+    # Beside stated totals too: none of what came back is on record here.
+    flows = [
+        {"date": "2016-09-30", "kind": "contribution", "amount": "-49200000"},
+        {"date": "2023-10-05", "kind": "contribution", "amount": "-800000"},
+    ]
+    account = read(flows, worth, statements=stated)
+    assert (account["payments"], account["paidIn"], account["nav"]) == ("stated", 50_000_000, worth)
 
 
 @settings(max_examples=60, deadline=None)
