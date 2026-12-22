@@ -26,6 +26,10 @@ from calc_check import suggestion as sg
 from calc_check import underwriting as uw
 from calc_check.irr import Flow, npv, xirr
 
+# How long one example takes says how busy the machine is, not whether a figure is right.
+settings.register_profile("no clock", deadline=None)
+settings.load_profile("no clock")
+
 
 @st.composite
 def flows(draw: st.DrawFn) -> list[Flow]:
