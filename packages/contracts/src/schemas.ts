@@ -3123,9 +3123,9 @@ export function matchesValueCreationFilters(
 /**
  * One point of a position's indexed series: the entry snapshot (every company line at 100) and
  * then each approved quarter on or before the as-of date. EBITDA, EV and equity value are indexed
- * to 100 at entry; `markIndex` is the Locked mark for the quarter per 100 of the capital invested
- * by then, so cost reads as 100 on the same axis. Null where a figure is missing or its base is
- * not positive.
+ * to 100 at entry; `markIndex` is the Locked mark for the quarter per 100 of the capital paid in by
+ * the date the mark is counted from (docs/08 section 2), so cost reads as 100 on the same axis.
+ * Null where a figure is missing or its base is not positive.
  */
 export const valueCreationSeriesPoint = z
   .object({

@@ -15,7 +15,7 @@ import type {
   ValueCreationPosition,
 } from '@pb/contracts';
 import { parseCsv } from '@pb/validation';
-import { VALUE_CREATION_CSV_COLUMNS } from '../analytics/value-creation.js';
+import { VALUE_CREATION_CSV_COLUMNS, seriesOf } from '../analytics/value-creation.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 import {
@@ -1215,5 +1215,63 @@ describe('value creation analytics: what does not count (M13, M20)', () => {
       for (const key of Object.keys(analytics)) delete analytics[key];
       Object.assign(analytics, original);
     }
+  });
+});
+
+describe('the mark index sets a mark beside the payments it counts (docs/08 section 2)', () => {
+  /** The index of the one quarter there is, Jun 30, 2025, as of Jul 20: a mark and what was paid in. */
+  const indexOf = (
+    [periodEnd, fairValue]: [string, string],
+    paid: [string, string][],
+  ): string | null | undefined =>
+    seriesOf(
+      {
+        row: { exitDate: null },
+        operating: [
+          {
+            periodEnd: '2025-06-30',
+            status: 'record_status.approved',
+            isEntrySnapshot: false,
+            revenueLtm: null,
+            ebitdaLtm: '10000000.00',
+            ev: '100000000.00',
+            netDebt: '40000000.00',
+          },
+        ],
+        valuations: [
+          {
+            periodEnd,
+            fairValue,
+            version: 1,
+            state: 'Locked',
+            method: 'valuation_method.sponsor_mark',
+          },
+        ],
+        flows: paid.map(([flowDate, amount]) => ({
+          flowDate,
+          flowType: 'flow_type.contribution',
+          amount: `-${amount}`,
+        })),
+      },
+      '2025-07-20',
+      7,
+    )[0]?.markIndex;
+  const FIRST: [string, string] = ['2024-01-15', '12000000.00'];
+
+  it('leaves out a call after a mark dated a few days early, and counts one before a late mark', () => {
+    // 14.4M given three days early on the 12.0M paid in by then; the call came the day after.
+    expect(indexOf(['2025-06-27', '14400000.00'], [FIRST, ['2025-06-28', '1000000.00']])).toBe(
+      '120',
+    );
+    // 15.6M given two days late, once the call was in: on 13.0M.
+    expect(indexOf(['2025-07-02', '15600000.00'], [FIRST, ['2025-07-01', '1000000.00']])).toBe(
+      '120',
+    );
+    expect(indexOf(['2025-06-30', '14400000.00'], [FIRST])).toBe('120');
+  });
+
+  it('sets the mark of a closing beside the payment that followed it, and has none without one', () => {
+    expect(indexOf(['2025-06-30', '10000000.00'], [['2025-07-03', '10000000.00']])).toBe('100');
+    expect(indexOf(['2025-06-30', '10000000.00'], [])).toBeNull();
   });
 });

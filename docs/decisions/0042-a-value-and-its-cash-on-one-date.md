@@ -40,7 +40,7 @@ The rule is `docs/08` section 2, "Value on a date", one function in `packages/ca
 - No migration and no new table, route or role. Row-level security decides what is summed, as before.
 - Three figures change on the made-up book, all for the reason above: positions with cash after their last mark, the pools that hold them, and every IRR read on a day after the last valuation. Golden fixtures 23, 28 and 32 state the new expected values, and fixture 54 is new.
 - A position loaded from a file with a value and no dated payments has no multiple and no IRR, and now says why on the watchlist.
-- Not built here: an as-of date to choose on the pages; movers and the equity markdown flag net of cash; a value at cost offered when a deal closes, so one new position does not leave the whole NAV "not calculable".
+- Not built here: an as-of date to choose on the pages; movers and the markdown flag net of cash (for a fund position the rule is written, `docs/08` section 13.9, and nothing reads it yet); a value at cost offered when a deal closes, so one new position does not leave the whole NAV "not calculable".
 
 ## SEC IDs affected
 

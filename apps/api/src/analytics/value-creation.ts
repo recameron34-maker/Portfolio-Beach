@@ -8,7 +8,6 @@ import {
   entryStake,
   equityValue,
   evToEbitda,
-  flowKindOf,
   gainByDriver,
   indexedLevel,
   latestPeriod,
@@ -22,8 +21,9 @@ import {
   valueChange,
   valueCreationBridge,
   valueCreationRollup,
+  valueOnDate,
 } from '@pb/calc';
-import type { Decimal, ValueCreationBridge } from '@pb/calc';
+import type { Decimal, TypedCashFlow, ValueCreationBridge } from '@pb/calc';
 import { matchesValueCreationFilters } from '@pb/contracts';
 import type {
   BridgeReason,
@@ -40,7 +40,7 @@ import { configDecimal, configError } from '../common/definitions.js';
 import { compareText } from '../common/order.js';
 import { QUARTERLY_REPORTING_DEAL_TYPES } from '../documents/expected.js';
 import type { InvestmentBaseRow } from '../portfolio/loaders.js';
-import { str } from '../portfolio/metrics.js';
+import { str, typedFlows } from '../portfolio/metrics.js';
 import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
 
 /*
@@ -201,11 +201,7 @@ export function signedFlows(
   inputs: Pick<PositionInputs, 'flows'>,
   asOf: string,
 ): ValueCreationPosition['flows'] {
-  return toSignedFlows(
-    inputs.flows
-      .filter((f) => f.flowDate <= asOf)
-      .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount })),
-  )
+  return toSignedFlows(typedFlows(inputs.flows.filter((f) => f.flowDate <= asOf)))
     .map((f) => ({ date: f.date, amount: D(f.amount) }))
     .sort((a, b) => compareText(a.date, b.date) || a.amount.comparedTo(b.amount))
     .map((f) => ({ date: f.date, amount: str(f.amount)! }));
@@ -349,15 +345,32 @@ export function leftOutOf(
 }
 
 /**
+ * A mark per 100 of the capital it was given for: what was paid in by the date the mark is counted
+ * from (docs/08 section 2), which a sponsor closing its books a few days early or late, or a deal
+ * valued at its closing and paid after it, puts off the quarter end.
+ */
+function markIndexOf(
+  mark: ValuationRow,
+  flows: readonly TypedCashFlow[],
+  asOf: string,
+): string | null {
+  const { countedFrom } = valueOnDate(mark, flows, asOf).reported;
+  const { contributions } = summarizeFlows(flows.filter((f) => f.date <= countedFrom));
+  return str(indexedLevel(mark.fairValue, contributions));
+}
+
+/**
  * The indexed series of one position: the entry snapshot (the company lines at 100), then each
  * approved quarter after it on or before the as-of date, or on or before the exit of a position
  * realized by then (the series stops where its bridge does). The company lines are indexed to the
  * entry figures; `markIndex` is the Locked mark that counts for the quarter (lockedNear, the
- * valuation board's rule) per 100 of the capital invested by the quarter's period end. A figure
- * that is missing, or whose base is not positive, is null: never carried and never zero.
+ * valuation board's rule) per 100 of the capital it was given for. A figure that is missing, or
+ * whose base is not positive, is null: never carried and never zero.
  */
 export function seriesOf(
-  inputs: PositionInputs,
+  inputs: Pick<PositionInputs, 'flows' | 'valuations' | 'operating'> & {
+    row: Pick<InvestmentBaseRow, 'exitDate'>;
+  },
   asOf: string,
   toleranceDays: number,
 ): ValueCreationSeriesPoint[] {
@@ -379,6 +392,7 @@ export function seriesOf(
   if (entry !== null)
     points.push({ periodEnd: entry.periodEnd, isEntry: true, ...company(entry), markIndex: null });
   const marks = inputs.valuations.filter((v) => v.periodEnd <= asOf);
+  const flows = typedFlows(inputs.flows);
   const quarters = withCalcStatus(inputs.operating)
     .filter(
       (r) =>
@@ -394,16 +408,11 @@ export function seriesOf(
       alignedQuarterEnd(quarter.periodEnd, toleranceDays),
       toleranceDays,
     );
-    const invested = summarizeFlows(
-      inputs.flows
-        .filter((f) => f.flowDate <= quarter.periodEnd)
-        .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount })),
-    ).contributions;
     points.push({
       periodEnd: quarter.periodEnd,
       isEntry: false,
       ...company(quarter),
-      markIndex: str(indexedLevel(mark?.fairValue ?? null, invested)),
+      markIndex: mark === null ? null : markIndexOf(mark, flows, asOf),
     });
   }
   return points;

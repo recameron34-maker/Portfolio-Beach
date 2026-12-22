@@ -251,20 +251,22 @@ export function expectedSeries(
           alignedQuarterEnd(v.periodEnd, toleranceDays) === quarterEnd,
       )
       .sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : -1))[0];
-    const investedByThen = dataset.cashFlows
+    // What the mark counts: every seeded position was paid for before its first mark.
+    const paidByMark = dataset.cashFlows
       .filter(
         (f) =>
           f.investmentId === investment.id &&
           f.status === 'record_status.approved' &&
           f.flowType === 'flow_type.contribution' &&
-          f.flowDate <= q.periodEnd,
+          mark !== undefined &&
+          f.flowDate <= mark.periodEnd,
       )
       .reduce((acc, f) => acc.plus(D(f.amount).abs()), ZERO);
     points.push({
       periodEnd: q.periodEnd,
       isEntry: false,
       ...company(q),
-      markIndex: toDecimalString(indexedLevel(mark?.fairValue ?? null, investedByThen.toString())),
+      markIndex: toDecimalString(indexedLevel(mark?.fairValue ?? null, paidByMark.toString())),
     });
   }
   return points;
