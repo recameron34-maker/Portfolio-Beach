@@ -1383,6 +1383,39 @@ describe('a statement that leaves something open', () => {
   });
 });
 
+describe('the unit of a statement', () => {
+  const figures = async (unit: string, ...amounts: string[]): Promise<string[]> => {
+    const names = ['Total commitment', 'Contributions since inception', 'Ending capital balance'];
+    const { figures } = await told([
+      slipOf(
+        ['Capital Account Statement', 'As of June 30, 2026', unit],
+        names.map((name, index) => [name, amounts[index] ?? '']),
+      ),
+    ]);
+    return figures.slice(1);
+  };
+
+  it('is the one over its amounts, with the quote a word processor sets there', async () => {
+    expect(await figures('(EUR \u2018000)', '15,000', '11,650', '12,400')).toEqual([
+      'total_commitment = 15000 (15000000), p1 "Total commitment 15,000"',
+      'contributions_to_date = 11650 (11650000), p1 "Contributions since inception 11,650"',
+      'ending_capital_balance = 12400 (12400000), p1 "Ending capital balance 12,400"',
+    ]);
+  });
+
+  it.each(['EUR', 'All amounts in EUR'])(
+    'is not taken for whole euros where "%s" stands over amounts too small for an account',
+    async (line) => {
+      const [commitment] = await figures(line, '15,000', '11,650', '12,400');
+      expect(commitment).toBe(
+        'total_commitment ?= 15000 (15000), p1 "Total commitment 15,000". The paper does not name the unit of its amounts, and in whole units the largest would be only 15,000: they may be in thousands.',
+      );
+      const [small] = await figures(line, '650,000', '420,000', '455,300');
+      expect(small).toBe('total_commitment = 650000 (650000), p1 "Total commitment 650,000"');
+    },
+  );
+});
+
 describe('a statement that gives the whole fund and our part of it in one column', () => {
   const OF_THE_WHOLE = 'It is the whole fund\u2019s, and the paper does not give our part of it.';
   const slip = (rows: readonly (readonly [string, string])[], day = 'As of'): PaperPage[] => [

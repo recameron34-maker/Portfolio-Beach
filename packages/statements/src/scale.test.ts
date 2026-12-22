@@ -69,6 +69,35 @@ describe('moneyNote', () => {
   });
 
   it.each([
+    ['(EUR ‘000)', 'EUR, thousands'],
+    ['US$‘000s', 'USD, thousands'],
+    ['(‘000)', 'no currency, thousands'],
+    ['£‘000', 'GBP, thousands'],
+    ['in ‘000s', 'no currency, thousands'],
+  ])('reads %s, with the quote a word processor sets before a word', (text, expected) => {
+    expect(said(text)).toBe(expected);
+  });
+
+  it.each([
+    ['EUR mln', 'EUR, millions'],
+    ['US$ mil.', 'USD, millions'],
+    ['(€ thsd.)', 'EUR, thousands'],
+    ['EUR ths', 'EUR, thousands'],
+    ['USDMM', 'USD, millions'],
+    ['EUR in mio.', 'EUR, millions'],
+    ['in Mio. €', 'EUR, millions'],
+    ['(mln EUR)', 'EUR, millions'],
+    ['M USD', 'USD, millions'],
+    ['in T EUR', 'EUR, thousands'],
+    ['MM€', 'EUR, millions'],
+    ['(US Dollars, 000s)', 'USD, thousands'],
+    ['($1,000s)', '$, thousands'],
+    ["('000 USD)", 'USD, thousands'],
+  ])('reads %s, a unit cut short', (text, expected) => {
+    expect(said(text)).toBe(expected);
+  });
+
+  it.each([
     'LTM revenue rose to $41.2 million',
     'saving customers millions of dollars in fees each year across every market',
     'USD 12.34 million',
@@ -84,6 +113,8 @@ describe('moneyNote', () => {
     'Units outstanding',
     'MAPLE',
     'Total units: 1,234',
+    'Class M USD hedged units',
+    'Invested by a company in MN',
     '',
   ])('takes "%s" for no statement of how amounts are given', (text) => {
     expect(moneyNote(text)).toBeNull();

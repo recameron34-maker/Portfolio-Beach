@@ -5,7 +5,7 @@ import { bankLines } from './bank.js';
 import { BALANCE_KEYS } from './balances.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
-import type { Fact } from './facts.js';
+import type { Assumed, Fact } from './facts.js';
 import type { PaperKind } from './figures.js';
 import { accountsIn, ofKind, otherAccounts, otherKinds, titleOn } from './file.js';
 import type { Account } from './file.js';
@@ -222,22 +222,25 @@ function doubtScale(draft: Draft, kind: PaperKind): void {
   );
 }
 
-/** Below this the largest amount of a paper is more likely printed in thousands than in full. */
-const LEAST: Readonly<Partial<Record<PaperKind, string>>> = {
-  capital_account: '1000000',
-  company_report: '10000000',
-  fund_report: '10000000',
+/**
+ * Below this the largest amount of a paper that names no unit is more likely printed in thousands
+ * than in full. "EUR" alone over the amounts says a little more, and is no unit either.
+ */
+const LEAST: Readonly<Partial<Record<PaperKind, Readonly<Record<Assumed, string>>>>> = {
+  capital_account: { size: '1000000', currency: '100000' },
+  company_report: { size: '10000000', currency: '1000000' },
+  fund_report: { size: '10000000', currency: '1000000' },
 };
 
 /** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
 function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
-  const least = LEAST[kind];
   const plain = facts.filter(
     ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
   );
-  const some = plain.some(({ sized }) => sized);
-  const named = plain.some(({ sized, scale }) => !sized && scale !== null);
-  if (least === undefined || !some || named) return;
+  const assumed = new Set(plain.flatMap(({ assumed }) => assumed ?? []));
+  const named = plain.some(({ assumed, scale }) => assumed === null && scale !== null);
+  const least = LEAST[kind]?.[assumed.has('currency') ? 'currency' : 'size'];
+  if (least === undefined || assumed.size === 0 || named) return;
   const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
     amount === null ? [] : [{ key, amount: D(amount).abs() }],
   );

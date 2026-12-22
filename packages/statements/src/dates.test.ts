@@ -47,7 +47,24 @@ describe('datesIn', () => {
     ['FY2025', '2025-12-31 about'],
     ['FY25', '2025-12-31 about'],
     ['H1 2026', '2026-06-30 about'],
+    ['H1 FY26', '2026-06-30 about'],
+    ['1H26', '2026-06-30 about'],
+    ['2H 2025', '2025-12-31 about'],
+    ['First half of 2026', '2026-06-30 about'],
+    ['9M 2026', '2026-09-30 about'],
+    ['9M26', '2026-09-30 about'],
+    ['Quarter 3, 2026', '2026-09-30 about'],
   ])('reads %s as the last day of what it names', (text, expected) => {
+    expect(only(text)).toBe(expected);
+  });
+
+  it.each([
+    ['Q2 ‘26', '2026-06-30 about'],
+    ['2Q‘26', '2026-06-30 about'],
+    ['Jun ‘26', '2026-06-30 about'],
+    ['FY ‘25', '2025-12-31 about'],
+    ['H1 ‘26', '2026-06-30 about'],
+  ])('reads %s, with the quote a word processor sets before a word', (text, expected) => {
     expect(only(text)).toBe(expected);
   });
 
@@ -111,6 +128,10 @@ describe('periodIn', () => {
     ['1 April to 30 June 2026', '2026-04-01 to 2026-06-30'],
     [`04/01/2026 ${EN} 06/30/2026`, '2026-04-01 to 2026-06-30'],
     ['(Apr-26 - Jun-26)', '2026-04-01 to 2026-06-30'],
+    ['July - September 2026', '2026-07-01 to 2026-09-30'],
+    ['Oct to Mar 2026', '2025-10-01 to 2026-03-31'],
+    ['1H26', '2026-01-01 to 2026-06-30'],
+    ['9M 2026', '2026-01-01 to 2026-09-30'],
     ['October 1 to January 31, 2026', '2025-10-01 to 2026-01-31'],
     ['Q2 2026', '2026-04-01 to 2026-06-30'],
     ['Q2 2026 | June 30, 2026', '2026-04-01 to 2026-06-30'],

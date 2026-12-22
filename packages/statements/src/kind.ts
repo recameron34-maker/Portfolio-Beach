@@ -1,5 +1,5 @@
 import type { Paper, PaperLine } from './paper.js';
-import { plainWords } from './words.js';
+import { plainWords, withPlainQuotes } from './words.js';
 
 /*
  * What kind of paper it is. Its title says so, and a title is a short line of its own at the top:
@@ -47,7 +47,7 @@ const PHRASES: readonly { kind: TitleKind; words: RegExp; own: RegExp }[] = [
   {
     kind: 'report',
     words:
-      /\b(?:quarterly|annual|semi-?annual|half-?year(?:ly)?|interim|monthly) (?:(?:investor|financial|fund|performance|portfolio|company|partner|management|business|valuation|investment) )?(?:report|update|review|letter|financials|results|summary)\b|\b(?:fund|investor|investors'?|limited partner|lp|portfolio company|company|portfolio|performance|financial|monitoring|investment|management|trading|board|valuation) (?:report|update|review|letter|performance|summary|overview)\b|\b(?:report|letter) to (?:the |our )?(?:limited partners|investors|partners|shareholders|members)\b|\b(?:q[1-4]|[1-4]q|h[12]|(?:first|second|third|fourth) quarter)\b[\w ,'/-]{0,24}\b(?:report|update|review|letter|results|performance|financials|summary)\b/i,
+      /\b(?:quarterly|annual|semi-?annual|half-?year(?:ly)?|interim|monthly) (?:(?:investor|financial|fund|performance|portfolio|company|partner|management|business|valuation|investment) )?(?:report|update|review|letter|financials|results|summary)\b|\b(?:fund|investor|investors'?|limited partner|lp|portfolio company|company|portfolio|performance|financial|monitoring|investment|management|trading|board|valuation) (?:report|update|review|letter|performance|summary|overview)\b|\b(?:report|letter) to (?:the |our )?(?:limited partners|investors|partners|shareholders|members)\b|\b(?:q[1-4]|[1-4]q|h[12]|[12]h|(?:first|second) half|(?:first|second|third|fourth) quarter)\b[\w ,'/-]{0,24}\b(?:report|update|review|letter|results|performance|financials|summary)\b/i,
     own: /\b(?:report|letter|update|review)\b/i,
   },
 ];
@@ -119,7 +119,7 @@ const SPACED: readonly [TitleKind, RegExp][] = [
 ];
 
 function phraseIn(printed: string): Pick<Title, 'kind' | 'phrase' | 'netted'> | null {
-  const text = printed.replace(/[\u2018\u2019]/g, "'");
+  const text = withPlainQuotes(printed);
   if (joined(text) !== text) {
     const spaced = SPACED.find(([, words]) => words.test(joined(text)));
     return spaced === undefined
@@ -167,7 +167,7 @@ export function partsOf(paper: Paper, titles: readonly Title[]): PaperPart[] {
     if (open === undefined || title.page <= open.title.page || title.kind === open.title.kind)
       continue;
     const own = PHRASES.find(({ kind }) => kind === title.kind)?.own;
-    if (own?.test(title.text.replace(/[\u2018\u2019]/g, "'")) !== true) continue;
+    if (own?.test(withPlainQuotes(title.text)) !== true) continue;
     open.to = title.page - 1;
     parts.push({ title, from: title.page, to: paper.pages });
   }
