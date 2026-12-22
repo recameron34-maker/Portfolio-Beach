@@ -120,18 +120,19 @@ def holds_from(statement: Row, flows: list[Row]) -> str | None:
     """The day our own account comes to what a statement says; None when it never does.
 
     On the statement's day we may hold more than it says. On one of the days after it, a payment
-    the statement had already counted has to bring us to just what it says.
+    the statement had already counted has to bring us to just what it says. A total it leaves out
+    asks nothing of us.
     """
     stated_in, stated_back = statement["paidIn"], statement["distributions"]
     first = day(statement["asOf"])
     ours = account(flows, first)
-    paid_done = not _short(stated_in, ours.paid_in + ours.beside)
+    paid_done = stated_in is None or not _short(stated_in, ours.paid_in + ours.beside)
     back_done = stated_back is None or not _short(stated_back, ours.received)
     if paid_done and back_done:
         return str(statement["asOf"])
     for ahead in range(1, DAYS_AHEAD + 1):
         then = account(flows, first + timedelta(days=ahead))
-        paid = _same(stated_in, then.paid_in) or _same(stated_in, then.paid_in + then.beside)
+        paid = stated_in is None or any(_same(stated_in, o) for o in _went_in(then))
         paid = paid or (paid_done and then.paid_in == ours.paid_in)
         back = stated_back is None or _same(stated_back, then.received)
         back = back or (back_done and then.received == ours.received)
@@ -173,10 +174,25 @@ def _held_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
     return last(statement["paidIn"], _went_in), last(statement["distributions"], _came_back)
 
 
+def _holds_up_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
+    """The last days whose payments in, and whose payments out, a statement already held.
+
+    One day for both when our account comes to the statement on it, else a day for each total. What
+    it leaves out it cannot have counted ahead: that it holds up to its own day.
+    """
+    met, own = holds_from(statement, flows), day(statement["asOf"])
+    if met is None:
+        return _held_to(statement, flows)
+    return (
+        own if statement["paidIn"] is None else day(met),
+        own if statement["distributions"] is None else day(met),
+    )
+
+
 def _carried(statement: Row, flows: list[Row], until: date) -> tuple[Fraction | None, ...]:
     """A statement's two totals on a later day: our payments they did not hold are added."""
     known = [f for f in flows if day(f["date"]) <= until]
-    in_to, back_to = _held_to(statement, known)
+    in_to, back_to = _holds_up_to(statement, known)
     paid_in, back = statement["paidIn"], statement["distributions"]
     return (
         None if paid_in is None else paid_in + account(known, until, after=in_to).paid_in,

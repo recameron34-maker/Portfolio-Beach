@@ -371,6 +371,7 @@ describe('what was paid in and received, from totals stated without their dates 
   });
 
   it('tells what moved from what the source said both times, and not from what is on record', () => {
+    const june = '2023-06-30';
     // The first statement is held: by more than it says, by a little less, or by fees it counts.
     const held = fc.tuple(fc.integer({ min: -19, max: 100 }), fc.boolean());
     fc.assert(
@@ -382,7 +383,6 @@ describe('what was paid in and received, from totals stated without their dates 
         // Past the 30 days a payment of which the later statement may have counted ahead.
         payments(31, 83, M),
         ([paid, back, mark], [thousandths, inFees], paidSince, backSince, later) => {
-          const june = '2023-06-30';
           const share = (amount: string, of: number): string =>
             D(amount).times(of).div(1000).toFixed(2);
           const flows = [
@@ -411,6 +411,19 @@ describe('what was paid in and received, from totals stated without their dates 
       ),
       { numRuns: 200 },
     );
+    // The first call of all, made days after the statement of June that had counted it: on the day
+    // of a value of June or of September that source had 10,000,000.00 paid in, and not twice that.
+    for (const day of [june, STATED]) {
+      const first = at({
+        flows: [flow('2023-07-10', 'contribution', '10000000.00')],
+        marks: [locked('12000000.00', day)],
+        statements: [
+          says('10000000.00', '0.00', { asOf: june }),
+          says('10000000.00', '1000000.00', { asOf: '2023-12-15' }),
+        ],
+      });
+      expect(first.nav!.toString()).toBe('11000000');
+    }
   });
 
   it('takes each total from the last statement of the source that gives it by the mark', () => {

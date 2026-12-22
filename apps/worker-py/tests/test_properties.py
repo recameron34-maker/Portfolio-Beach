@@ -1272,6 +1272,17 @@ def test_a_value_moves_by_what_the_source_said_both_times(
     assert since == (Fraction(more_paid), Fraction(more_back))
 
 
+def test_a_first_call_the_source_had_counted_is_not_added_to_what_it_said() -> None:
+    """Made ten days after the statement of June: by the day of either value 10.0m was paid in."""
+    june = "2023-06-30"
+    flows = [{"date": "2023-07-10", "kind": "contribution", "amount": "-10000000"}]
+    statements = [said(june, 10_000_000, 0), said("2023-12-15", 10_000_000, 1_000_000)]
+    inp = {"isActive": True, "asOf": "2023-12-22", "flows": flows, "statements": statements}
+    for marked_on in (june, MARKED_ON):
+        marks = [{"periodEnd": marked_on, "state": "Locked", "fairValue": "12000000"}]
+        assert on_date.position_on_date({**inp, "marks": marks})["nav"] == 11_000_000
+
+
 @settings(max_examples=60, deadline=None)
 @given(cents(1, 40_000_000), cents(1, 40_000_000), cents(1, 9_000_000), st.integers(31, 83))
 def test_a_value_with_no_payment_before_it_has_no_multiple_in_any_pool(

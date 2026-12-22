@@ -284,6 +284,20 @@ function addedAfter(said: Said, flows: readonly TypedCashFlow[]): AddedAfter {
   return { paidIn: from(paidIn), received: from(received) };
 }
 
+/**
+ * The days up to which a statement holds what was paid in and what was received: the one on which
+ * the record holds the statement or, with none, the one each total is added to from. Of what it
+ * leaves out it has counted nothing ahead, and that is its own date.
+ */
+function heldUpTo(said: Said, flows: readonly TypedCashFlow[]): AddedAfter {
+  const on = heldOn(said, flows);
+  if (on === null) return addedAfter(said, flows);
+  return {
+    paidIn: said.paidIn === null ? said.asOf : on,
+    received: said.distributions === null ? said.asOf : on,
+  };
+}
+
 /** What was paid in and received after a day, or after one of its own for each, up to another. */
 export interface Moved {
   paidIn: Decimal;
@@ -418,7 +432,7 @@ export function moreLeftAtCost(
 /** What a statement says brought to a later day: its totals, and the payments on record since. */
 function broughtTo(day: IsoDate, said: Said, flows: readonly TypedCashFlow[]): Said {
   const known = flows.filter((f) => f.date <= day);
-  const since = onRecordAfter({ flows: known, asOf: day }, addedAfter(said, known));
+  const since = onRecordAfter({ flows: known, asOf: day }, heldUpTo(said, known));
   return {
     asOf: day,
     paidIn: said.paidIn?.plus(since.paidIn) ?? null,
