@@ -304,6 +304,18 @@ describe('the digits of a rate', () => {
       expect(value!.toString()).toBe(rate);
     }
   });
+  it('are those of the rate itself when it is one of those the search looks at', () => {
+    // At 20.01% these come to nothing to the last bit of a floating point number. The solver before
+    // looked for the root between that rate and the next, and gave the next.
+    const flows = [
+      flow(0, '-10000000000'),
+      flow(365, '3000000000'),
+      flow(730, '-2000000000'),
+      flow(1095, '15363800330.01'),
+    ];
+    expect(xirrBefore(flows).value!.toFixed(4)).toBe('0.2011');
+    expect(xirr(flows).value!.toString()).toBe('0.2001');
+  });
 });
 
 /** One rate at which the value is zero three times over, so that it barely moves on either side. */
@@ -409,6 +421,14 @@ describe('days that come to nothing', () => {
     }
     expect(xirr([...held, flow(5000, '0')]).value!.eq(alone.value!)).toBe(true);
   });
+  it('come to nothing to the last digit, however many digits the payments have', () => {
+    // Fifty digits before the point: a total rounded on the way kept 22.23 of them. The loss of 5.1%
+    // a year read as one of 9.0%, and a receipt with nothing paid for it as a gain of 67.8%.
+    const much = `${'7'.repeat(50)}.77`;
+    const settled = [flow(0, `-${much}`), flow(0, much)];
+    expect(xirr([...settled, ...held]).value!.eq(alone.value!)).toBe(true);
+    expect(xirr([...settled, flow(700, '60')]).reason).toBe('no_root');
+  });
   it('move no rate that only the halvings can find either', () => {
     // There the tolerance on the value decides, so the value is that on the first day with money.
     const steep = flat(1000, 3);
@@ -431,6 +451,71 @@ describe('days that come to nothing', () => {
     for (const day of [365, 3830]) {
       expect(xirr([flow(0, '-0'), flow(day, '60')]).reason).toBe('no_root');
     }
+  });
+});
+
+describe('rates close together', () => {
+  /** Flows so many days apart that come to nothing at each of the rates, and at no other. */
+  const meeting = (apart: number, rates: readonly string[]): CashFlow[] => {
+    // The product of (factor - factor at the rate) over the rates, multiplied out by its powers.
+    const zero = wide('0');
+    const amounts = rates.reduce(
+      (powers, rate) => {
+        const at = wide(rate).plus(1).pow(wide('-1').times(apart).div(365));
+        return [...powers, zero].map((of, i) => (powers[i - 1] ?? zero).minus(of.times(at)));
+      },
+      [wide('1')],
+    );
+    return amounts.map((amount, i) => flow(i * apart, amount.times(1_000_000).toFixed(40)));
+  };
+
+  // Between these rates what comes in and what goes out differ by less than a trillionth. Read as
+  // no difference, two of three rates went unseen and the third was given, and of two neither was.
+  it.each([
+    [1, ['-0.02', '0.0005', '0.02']],
+    [7, ['-0.005', '0.0005', '0.005']],
+    [30, ['-0.001', '0.0005', '0.0015']],
+    [365, ['0.1000999', '0.1001001']],
+    [365, ['2.4999999', '2.5000001']],
+  ])('are told apart where one looked at lies between: %i days, %j', (apart, rates) => {
+    const flows = meeting(apart, rates);
+    expect(xirrBefore(flows).reason).toBe('multiple_irr');
+    expect(xirr(flows).reason).toBe('multiple_irr');
+  });
+  it('give one that stands alone to twelve places, however flat the value lies there', () => {
+    // The other two lie between the same two rates looked at, and are not seen. The middle of a
+    // tenth of a point was within the tolerance here, so 84.52% came out as 84.56%.
+    const { value } = xirr(meeting(1, ['0.8452', '0.8472', '0.8473']));
+    expect(value!.minus('0.8452').abs().toNumber()).toBeLessThan(1e-12);
+  });
+  it('are what a look at every rate would find', () => {
+    // Around 10%, to seven places, and never on a rate looked at (9.81%, 9.91% and so on).
+    const near = fc.integer({ min: 980_001, max: 1_019_999 }).filter((n) => n % 10_000 !== 1_000);
+    const rate = (n: number): string => `${n}e-7`;
+    const step = (n: number): number => Math.floor((n - 1_000) / 10_000);
+    const seen = [0, 0, 0];
+    fc.assert(
+      fc.property(
+        fc.constantFrom(1, 7, 30, 91, 365),
+        fc.uniqueArray(near, { minLength: 1, maxLength: 4 }),
+        (apart, all) => {
+          // Between two rates looked at, an odd number of them turns the sign and an even one hides.
+          const turning = all.filter(
+            (n) => all.filter((m) => step(m) === step(n)).length % 2 === 1,
+          );
+          const steps = new Set(turning.map(step)).size;
+          seen[Math.min(steps, 2)]! += 1;
+          const { value, reason } = xirr(meeting(apart, all.map(rate)));
+          expect(reason).toBe(steps === 0 ? 'no_root' : steps === 1 ? undefined : 'multiple_irr');
+          if (value === null) return;
+          const off = turning.map((n) => value.minus(rate(n)).abs().toNumber());
+          expect(Math.min(...off)).toBeLessThan(1e-12);
+        },
+      ),
+      { numRuns: 250, seed: 91 },
+    );
+    // None, one and several: the property was put to all three.
+    for (const times of seen) expect(times).toBeGreaterThan(10);
   });
 });
 
@@ -515,7 +600,7 @@ describe('the search for where a rate lies', () => {
     fc.assert(
       fc.property(side, side, (coming, going) => {
         const [inflows, outflows] = [sideOf(coming), sideOf(going)];
-        const found = crossings(inflows, outflows, 365);
+        const found = crossings(inflows, outflows, 365, () => expect.unreachable('so near zero'));
         const expected = atEveryRate(inflows, outflows);
         expect(found.map(({ to }) => Math.expm1(to * 365).toFixed(6))).toEqual(
           expected.map((rate) => rate.toFixed(6)),

@@ -2,7 +2,7 @@ import type { CashFlow, DatedAmount } from './cashflows.js';
 import { normalizeFlows } from './cashflows.js';
 import { daysBetween, toDayNumber } from './dates.js';
 import type { Decimal } from './decimal.js';
-import { D, Decimal as Dec, ONE, ZERO, narrow } from './decimal.js';
+import { D, Decimal as Dec, ONE, ZERO, narrow, wide } from './decimal.js';
 import type { Crossing, Side } from './irr-search.js';
 import { crossings, zeroOf } from './irr-search.js';
 
@@ -17,7 +17,7 @@ export type IrrResult =
       reason?: undefined;
       /** True when the span from first to last flow is under one year (docs/08 section 3). */
       shortPeriod: boolean;
-      /** Passes over the flows in decimals. */
+      /** Passes over the flows in decimals, from the place the search found. */
       iterations: number;
     }
   | { value: null; reason: IrrReason; shortPeriod: boolean; iterations: number };
@@ -27,7 +27,10 @@ export interface IrrOptions {
   dayCountBasis?: 365 | 365.25;
   /** The rate to start from, taken when it lies in the bracket the root was found in. */
   initialGuess?: string;
-  /** Absolute NPV tolerance, for the halvings: Newton's steps end when the rate itself stands still. */
+  /**
+   * Absolute NPV tolerance, for the halvings: within it, twelve decimal places of the rate are
+   * enough. Newton's steps end when the rate itself stands still.
+   */
   tolerance?: string;
   /** The most of Newton's steps, never above 12, and then the most halvings. */
   maxIterations?: number;
@@ -48,6 +51,8 @@ const Work = Dec.clone({ precision: 48 });
 const NEWTON_STEPS = 12;
 /** As near as the growth of a day is brought: a rate of 0.01% or more is right to its 34th digit. */
 const SETTLED = new Work('1e-40');
+/** Near enough where the value is within the tolerance: twelve decimal places of any rate. */
+const CLOSE = new Work('1e-17');
 
 /** What a day comes to on one side: as a decimal, and as the number the search weighs. */
 interface DayTotal {
@@ -66,12 +71,15 @@ interface DayNet {
   readonly net: Decimal;
 }
 
-/** The flows of each day added up, from the last day back to the first. */
+/**
+ * The flows of each day added up, from the last day back to the first. The sums are exact: what
+ * rounding left of a day that comes to nothing would count as money.
+ */
 function netByDay(flows: readonly DatedAmount[]): DayNet[] {
   const nets = new Map<number, Decimal>();
   for (const { date, amount } of flows) {
     const day = toDayNumber(date);
-    nets.set(day, (nets.get(day) ?? new Work(0)).plus(amount));
+    nets.set(day, (nets.get(day) ?? wide(ZERO)).plus(amount));
   }
   return [...nets].map(([day, net]) => ({ day, net })).sort((a, b) => b.day - a.day);
 }
@@ -177,7 +185,9 @@ function solve(
   for (let halvings = 0; halvings < maxIterations; halvings++) {
     const middle = low.plus(high).div(2);
     const { net } = valueAt(middle);
-    if (net.abs().lte(tolerance) || high.minus(low).lt(SETTLED)) return { factor: middle, passes };
+    // The tolerance alone says little: where the value is flat, a tenth of a point lies within it.
+    const near = net.abs().lte(tolerance) ? CLOSE : SETTLED;
+    if (high.minus(low).lt(near)) return { factor: middle, passes };
     if (net.isNegative() === crossing.ahead) low = middle;
     else high = middle;
   }
@@ -220,7 +230,11 @@ export function xirr(flows: readonly CashFlow[], options: IrrOptions = {}): IrrR
   const outflows = sideOf(moving, start, true);
   if (inflows === null || outflows === null) return none('no_root', shortPeriod);
 
-  const [crossing, ...others] = crossings(inflows, outflows, basis);
+  const exactSign = (growth: number): number => {
+    const power = powersOf(factorAt(growth));
+    return worth(inflows, power).comparedTo(worth(outflows, power));
+  };
+  const [crossing, ...others] = crossings(inflows, outflows, basis, exactSign);
   if (crossing === undefined) return none('no_root', shortPeriod);
   if (others.length > 0) return none('multiple_irr', shortPeriod);
 
