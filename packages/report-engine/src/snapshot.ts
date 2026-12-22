@@ -248,7 +248,8 @@ const latest = (dates: readonly string[]): string | null =>
  * on that date of its mark, and on the calendar quarter end with none. The flows of a line are
  * those after the end of the quarter before and on or before the end of its own, so every flow is
  * in one line, once: one between a sponsor's close and the calendar quarter end is in the next
- * quarter's.
+ * quarter's. A position exited by the quarter end has no next line and holds nothing, so its
+ * quarter ends on the calendar's, at zero.
  */
 function lineOf(
   position: PositionRecord,
@@ -266,7 +267,9 @@ function lineOf(
   }));
   type Mark = (typeof marks)[number];
   const startMark = lockedNear(marks, quarterStart, toleranceDays);
-  const current = lockedNear(marks, periodEnd, toleranceDays);
+  // Exited by the quarter end, a position holds nothing then (section 2), whatever mark it has.
+  const exited = position.exitDate !== null && position.exitDate <= periodEnd;
+  const current = exited ? null : lockedNear(marks, periodEnd, toleranceDays);
   const recorded = startMark === null ? null : D(startMark.nav);
   const begin = enteredInPeriod ? null : recorded;
 
@@ -300,8 +303,7 @@ function lineOf(
     end = D(current.nav);
     endPeriod = periodEnd;
     endMarkDate = current.periodEnd;
-  } else if (position.exitDate !== null && position.exitDate <= periodEnd) {
-    // Fully exited in the quarter: nothing is left to mark.
+  } else if (exited) {
     end = ZERO;
     endPeriod = periodEnd;
   } else {
