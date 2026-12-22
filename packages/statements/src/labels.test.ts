@@ -118,6 +118,7 @@ describe('readLabel on a statement', () => {
     ['Fair value of your interest', 'balance'],
     ['Net allocation of profits', 'gain'],
     ['Income (loss) allocated', 'gain'],
+    ['Your percentage', 'share'],
     ['Fair value of net assets', 'balance'],
     ['IRR, net of fees and carry', 'net_irr'],
     ['IRR (net of fees)', 'net_irr'],

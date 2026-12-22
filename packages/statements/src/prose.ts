@@ -141,6 +141,11 @@ const OURS =
   /\b(?:you|your|yours|please|the (?:investor|limited partner|undersigned)(?:'s|\u2019s)?)\b/;
 const WHOLE =
   /\b(?:the (?:fund|partnership|general partner|company|vehicle)|aggregate|all (?:partners|investors|limited partners)|its (?:partners|investors)|total commitments|in total)\b/;
+/** "$400,000 (4% of your commitment)" and "$10,000,000 from all partners": the words right behind it. */
+const OURS_BEHIND =
+  /^,? ?\(?(?:(?:or|being|representing|equal to|equivalent to|which (?:is|equals|represents)) )?(?:[\d.]{1,8} ?% )?(?:of|from|to|by) (?:you\b(?! and\b)|your [a-z]+(?: commitment)?)/i;
+const WHOLE_BEHIND =
+  /^,? ?(?:in (?:the )?aggregate |in total )?(?:of|from|to|by) (?:all|its|the) (?:of (?:its|the) )?(?:limited )?(?:partners|investors)\b/i;
 const AFTER = /\b(?:after|following|including|will (?:be|have)|would (?:be|have)|as a result)\b/;
 const BEFORE = /\b(?:before|prior to|excluding|immediately prior)\b/;
 const OPEN = /\b(?:unfunded|undrawn|unpaid|uncalled|remaining)\b/;
@@ -154,19 +159,19 @@ const CALLED =
 const PAID =
   /\b(?:distribut(?:e|es|ed|ion|ions|ing)|receive|proceeds|payment|payable|pay|paid|wired?|portion|share|amount)\b/;
 
+/** Whose an amount is by the words before it, or by those right behind it, which are quoted then. */
+function whoseOf({ before, share, after }: Clause): { scope: Fact['scope']; words: string } {
+  const [ours, whole] = [OURS_BEHIND.exec(after)?.[0], WHOLE_BEHIND.exec(after)?.[0]];
+  if (OURS.test(before + share)) return { scope: 'ours', words: '' };
+  if (ours !== undefined) return { scope: 'ours', words: ours };
+  if (WHOLE.test(before + share)) return { scope: 'fund', words: '' };
+  return whole === undefined ? { scope: null, words: '' } : { scope: 'fund', words: whole };
+}
+
 /** What the words before an amount say it is. */
-function meant(
-  { before, share, after, goesOn }: Clause,
-  last: Meaning | null,
-  payment: boolean,
-): Meaning | null {
-  const scope = OURS.test(before + share)
-    ? 'ours'
-    : WHOLE.test(before + share)
-      ? 'fund'
-      : goesOn
-        ? (last?.scope ?? null)
-        : null;
+function meant(clause: Clause, last: Meaning | null, payment: boolean): Meaning | null {
+  const { before, after, goesOn } = clause;
+  const scope = whoseOf(clause).scope ?? (goesOn ? (last?.scope ?? null) : null);
   const call = AFTER.test(before) ? 'after' : BEFORE.test(before) ? 'before' : null;
   const as = (concept: Concept, span: Fact['span'] = null): Meaning => ({
     concept,
@@ -262,9 +267,10 @@ export function proseFacts(
         const behind = RECALL.exec(clause.after.toLowerCase());
         edge = end + (behind === null ? 0 : behind.index + behind[0].length);
       }
+      const until = Math.max(edge, end + whoseOf(clause).words.length);
       facts.push(
         factOf(read, amount, {
-          found: { page: paragraph.page, quote: quoted(text, clause.start, from, edge) },
+          found: { page: paragraph.page, quote: quoted(text, clause.start, from, until) },
           at: paragraph.first,
           dollar: manner.dollar,
           label: label(''),

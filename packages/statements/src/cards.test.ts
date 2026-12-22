@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
-import { center, left, page, pdfOf } from './test/papers.js';
+import { center, left, page, pdfOf, right } from './test/papers.js';
 import type { Page, PageOptions } from './test/papers.js';
 import { tell } from './test/telling.js';
 
@@ -575,6 +575,49 @@ describe('a line of a fund on a card of its own', () => {
     const read = await figures(cards('14,189,373', true));
     expect(read.filter((line) => line.includes('?='))).toEqual([
       'distributed_to_date ?= 14189373 USD, p1 "14,189,373". The paper does not say whether it is for the period or since inception, and the multiples it prints do not come out with it.',
+    ]);
+  });
+});
+
+describe('rows without a heading under a row of cards', () => {
+  const DEBT = [
+    ['Total debt', '355.0'],
+    ['Cash', '45.0'],
+    ['Net debt', '310.0'],
+  ];
+  const PEOPLE = [
+    ['Customers', '423'],
+    ['Number of employees', '1,240'],
+  ];
+  it.each([
+    ['a line it knows', [...DEBT, ...PEOPLE]],
+    ['a line it does not know', [...PEOPLE, ...DEBT]],
+  ])('are read, though the cards say a time, when they begin with %s', async (_with, rows) => {
+    const sheet = page((p) => {
+      p.text('Trial Cedar Holdings, Inc.', { size: 12 });
+      p.text('Quarterly Company Report', { size: 11 });
+      p.text('Quarter ended June 30, 2026');
+      p.text('(USD in millions)', { leading: 26 });
+      const cards = [center(110), center(290), center(470)];
+      p.rowAt(cards, ['LTM revenue', 'LTM Adjusted EBITDA', 'LTM capital expenditures']);
+      p.rowAt(cards, ['$412.0', '$82.4', '$18.2'], { size: 14, leading: 30 });
+      p.text('Other information');
+      p.stops([left(72), right(560)]);
+      for (const row of rows) p.row(...row);
+    });
+    const told = tell(readPaper(paperOfPdf(await pdfOf(sheet))));
+    expect(told.figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "Quarter ended June 30, 2026"',
+      'revenue_ltm = 412.0 USD_M, p1 "$412.0"',
+      'ebitda_ltm = 82.4 USD_M, p1 "$82.4"',
+      'net_debt = 310.0 USD_M, p1 "Net debt 310.0"',
+      'cash = 45.0 USD_M, p1 "Cash 45.0"',
+      'gross_debt = 355.0 USD_M, p1 "Total debt 355.0"',
+      'capex_ltm = 18.2 USD_M, p1 "$18.2"',
+      'headcount = 1240 COUNT, p1 "Number of employees 1,240"',
+    ]);
+    expect(told.checks).toEqual([
+      'yes Debt less cash: 355.0 of debt - 45.0 of cash = 310.0, as the net debt says (in millions).',
     ]);
   });
 });

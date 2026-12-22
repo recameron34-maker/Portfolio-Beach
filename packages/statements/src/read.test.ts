@@ -98,7 +98,7 @@ describe('a paper that cannot be read', () => {
       page: null,
       quote: null,
       sure: false,
-      why: 'The paper does not state it.',
+      why: 'It was not found on the paper.',
       amount: null,
     });
   });
