@@ -66,13 +66,18 @@ describe('the contacts of a sponsor in the private portal', () => {
       written = [noteFixture(1, { note: 'They raised the first half.' })];
       open('operations', brief);
       const table = await screen.findByRole('table', { name: 'Contacts' });
-      expect(
+      const texts = (role: 'columnheader' | 'cell'): (string | null)[] =>
         within(table)
-          .getAllByRole('columnheader')
-          .map((h) => h.textContent)
-          .slice(0, 4),
-      ).toEqual(['Name', 'Title', 'Email', 'Last contact']);
-      expect(table).toHaveTextContent('Ines HalloranPartnerines.halloran@example.comAug 19, 2025');
+          .getAllByRole(role)
+          .map((cell) => cell.textContent)
+          .slice(0, 4);
+      expect(texts('columnheader')).toEqual(['Name', 'Title', 'Email', 'Last contact']);
+      expect(texts('cell')).toEqual([
+        'Ines Halloran',
+        'Partner',
+        'ines.halloran@example.com',
+        'Aug 19, 2025',
+      ]);
       expect(screen.getByRole('heading', { name: /^Contacts/ })).toBeInTheDocument();
       expect(
         await screen.findByRole('list', {
