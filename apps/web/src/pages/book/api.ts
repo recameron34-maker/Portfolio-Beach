@@ -6,7 +6,14 @@ import {
 } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { z } from 'zod';
-import { bookFile, bookReading, bookRecordCounts, bookRecordList, intakeFile } from '@pb/contracts';
+import {
+  BOOK_RECORDS_AT_ONCE,
+  bookFile,
+  bookReading,
+  bookRecordCounts,
+  bookRecordList,
+  intakeFile,
+} from '@pb/contracts';
 import type {
   BookCommandBody,
   BookEntryBody,
@@ -169,7 +176,7 @@ export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]>
   let cursor: string | null = null;
   do {
     const page: z.infer<typeof bookRecordList> = await api(
-      recordsPath(kind, q, cursor, LIST_LIMIT),
+      recordsPath(kind, q, cursor, BOOK_RECORDS_AT_ONCE),
       bookRecordList,
     );
     records.push(...page.items);

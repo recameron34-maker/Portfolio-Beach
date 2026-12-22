@@ -165,6 +165,16 @@ describe('Download everything as Excel', () => {
     );
   });
 
+  it('reads a long list whole with one request', async () => {
+    const api = mockBookApi();
+    for (let n = 1; n <= 450; n += 1) api.add('client', { client: `Trial Client ${String(n)}` });
+    renderWithQuery(<RecordsPage />);
+    await press();
+    await waitFor(() => expect(downloads).toHaveLength(1), SLOW);
+    const asked = sentRequests().filter(([url]) => url.includes('/book/records/client?'));
+    expect(asked).toHaveLength(1);
+  });
+
   it('asks again for what is on record, so that a change made elsewhere is in it', async () => {
     const api = show();
     await waitFor(async () => expect(await onRecord('Clients')).toBe('2'));
