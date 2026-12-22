@@ -247,6 +247,9 @@ importers:
       '@pb/docx':
         specifier: workspace:*
         version: link:../../packages/docx
+      '@pb/engine':
+        specifier: workspace:*
+        version: link:../engine
       '@pb/pdf':
         specifier: workspace:*
         version: link:../../packages/pdf

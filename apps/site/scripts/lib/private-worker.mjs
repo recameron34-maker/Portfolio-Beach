@@ -24,9 +24,19 @@ const TYPES = {
 export const ORIGIN = 'https://cameroncastle.com';
 export const AREA = `${ORIGIN}/secret/team`;
 
-/** Starts the Worker over the built files of `dist` (apps/site/dist when it is not given). */
+/** What a browser is started with, so that the site's own address leads to a Worker started here. */
+export const browserArguments = (port) => [
+  `--host-resolver-rules=MAP cameroncastle.com 127.0.0.1:${String(port)}`,
+  '--no-proxy-server',
+];
+
+/**
+ * Starts the Worker over the built files of `dist` (apps/site/dist when it is not given). For a
+ * browser it also listens on this machine, with a certificate made up for the run.
+ */
 export async function startPrivateWorker(
   dist = fileURLToPath(new URL('../../dist', import.meta.url)),
+  { listen = false } = {},
 ) {
   const { Miniflare, convertV4MiniflareOptions } = wrangler('miniflare');
   const { build } = wrangler('esbuild');
@@ -48,6 +58,7 @@ export async function startPrivateWorker(
       modules: true,
       script: bundled.outputFiles[0].text,
       compatibilityDate: '2026-10-01',
+      ...(listen ? { host: '127.0.0.1', port: 0, https: true } : {}),
       bindings: { PE_ADMIN_DIGEST: createHash('sha256').update(ownerCode).digest('hex') },
       durableObjects: { PE_TEAM: { className: 'TeamBook', useSQLite: true } },
       serviceBindings: {
@@ -65,7 +76,7 @@ export async function startPrivateWorker(
       },
     }),
   );
-  await worker.ready;
+  const { port } = await worker.ready;
 
   /** One request as a browser at the site sends it. */
   const ask = (method, address, { cookie, headers = {}, body } = {}) =>
@@ -98,5 +109,5 @@ export async function startPrivateWorker(
     if (done.status !== 303) throw new Error(`The sign-in answered ${String(done.status)}.`);
     return cookieOf(done);
   }
-  return { ownerCode, ask, signIn, timeCode, stop: () => worker.dispose() };
+  return { ownerCode, port, ask, signIn, timeCode, stop: () => worker.dispose() };
 }
