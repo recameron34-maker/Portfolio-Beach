@@ -3,7 +3,7 @@ import { addDays, D } from '@pb/calc';
 import { analyticsSummary, investmentPage, watchlist as watchlistSchema } from '@pb/contracts';
 import type { AnalyticsSummary, ExposureBucket, Watchlist } from '@pb/contracts';
 import { evaluateFlags, vehicleByDealType } from '../analytics/analytics.service.js';
-import type { Thresholds, WatchInputs } from '../analytics/analytics.service.js';
+import type { CreditInputs, Thresholds, WatchInputs } from '../analytics/analytics.service.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
 import { startHarness } from './harness.js';
@@ -573,12 +573,16 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     netDebt: '64000000.00',
     ...over,
   });
-  const loanQuarter = (periodEnd: string) => ({
+  const loanQuarter = (
+    periodEnd: string,
+    over: Partial<CreditInputs['rows'][number]> = {},
+  ): CreditInputs['rows'][number] => ({
     periodEnd,
     status: 'record_status.approved',
     isEntrySnapshot: false,
     covenantStatus: 'covenant_status.compliant',
     paymentStatus: 'payment_status.current',
+    ...over,
   });
   /** A position whose only quarter on record is the one to Sep 30, 2026, as a first book loads it. */
   const september = (over: Partial<WatchInputs> = {}): WatchInputs => ({
@@ -677,7 +681,66 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     ]);
     // One figure is enough for the quarter to have come.
     const revenue = { ...words, revenueLtm: '81000000.00' };
-    expect(codesOn('2026-12-22', september({ operating: [june, revenue] }))).toEqual([]);
+    expect(codesOn('2026-12-22', september({ operating: [june, revenue] }))).not.toContain(
+      'late_financials',
+    );
+  });
+
+  it('judges each limit by the newest quarter that gives its figures, and names that quarter', () => {
+    // EBITDA of June is a third under the June before, and net debt is 8 times it.
+    const before = quarter('2025-06-30', { ebitdaLtm: '24000000.00' });
+    const june = quarter('2026-06-30', { netDebt: '128000000.00' });
+    const leverage =
+      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the 6.00x limit';
+    const decline =
+      'ebitda_decline (watch): EBITDA LTM for Jun 30, 2026 fell 33.3% against the same quarter last year (limit 15.0%)';
+    const withSeptember = (over: Partial<OperatingRow>, last = june): string[] =>
+      flagsOn(
+        '2026-12-22',
+        september({
+          operating: [
+            before,
+            last,
+            quarter('2026-09-30', { ebitdaLtm: null, ev: null, netDebt: null, ...over }),
+          ],
+        }),
+      );
+    // September came with its revenue alone: nothing newer is known of EBITDA or of the debt.
+    expect(withSeptember({})).toEqual([leverage, decline]);
+    const loss = quarter('2026-06-30', { ebitdaLtm: '-2000000.00' });
+    expect(withSeptember({}, loss)[0]).toMatch(/^negative_ebitda \(bad\): .* for Jun 30, 2026 is/);
+    // With EBITDA and no net debt, only the leverage still is June's; with both, neither is.
+    const ebitdaLtm = '16000000.00';
+    expect(withSeptember({ ebitdaLtm })).toEqual([leverage]);
+    expect(withSeptember({ ebitdaLtm, netDebt: '64000000.00' })).toEqual([]);
+  });
+
+  it("keeps what a loan's last quarter said of its covenants and payments until a newer one says", () => {
+    const loan = (over: Partial<CreditInputs['rows'][number]>): WatchInputs =>
+      september({
+        dealType: 'deal_type.private_credit',
+        operating: [],
+        credit: {
+          maturityDate: null,
+          rows: [
+            loanQuarter('2026-06-30', {
+              covenantStatus: 'covenant_status.breach',
+              paymentStatus: 'payment_status.deferred',
+            }),
+            loanQuarter('2026-09-30', over),
+          ],
+        },
+      });
+    const breach =
+      'covenant_breach (bad): Covenant status is covenant_status.breach for Jun 30, 2026';
+    const unpaid =
+      'payment_not_current (bad): Payment status is payment_status.deferred for Jun 30, 2026';
+    expect(flagsOn('2026-12-22', loan({ covenantStatus: null, paymentStatus: null }))).toEqual([
+      breach,
+      unpaid,
+    ]);
+    expect(flagsOn('2026-12-22', loan({ covenantStatus: null }))).toEqual([breach]);
+    expect(flagsOn('2026-12-22', loan({}))).toEqual([]);
   });
 
   it('asks a position entered in the quarter that is due for its value and not for figures', () => {

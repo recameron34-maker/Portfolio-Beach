@@ -184,6 +184,11 @@ describe('home dashboard', () => {
     expect(flaggedCounts).toHaveTextContent(
       /^Attention\s*1 needs action\s*1 watch\s*1 clear\s*2 without figures$/,
     );
+    expect(within(flaggedCounts).getByText('1 clear')).toHaveClass('pb-badge-good');
+    const [, noneClear] = await heading({
+      counts: { watch: 1, bad: 1, clear: 0, unknown: 0 },
+    });
+    expect(within(noneClear).getByText('0 clear')).toHaveClass('pb-badge-neutral');
   });
 
   it('never calls a portal with no position clean', async () => {

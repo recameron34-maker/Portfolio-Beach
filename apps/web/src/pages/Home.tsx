@@ -163,7 +163,7 @@ function AttentionCounts({ list }: { list: Watchlist }): ReactNode {
         </>
       ) : null}
       {flagged || clear > 0 ? (
-        <Badge tone="good">
+        <Badge tone={clear > 0 ? 'good' : 'neutral'}>
           {flagged || unknown > 0 ? clear : plural(clear, 'position')} clear
         </Badge>
       ) : null}

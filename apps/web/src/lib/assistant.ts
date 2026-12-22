@@ -19,7 +19,13 @@ import {
   labelOf,
   plural,
 } from './format.js';
-import { checkedCount, cleanTitle, cleanWords, unknownWords } from './watch-words.js';
+import {
+  checkedCount,
+  cleanTitle,
+  cleanWords,
+  unknownWords,
+  WHERE_ON_RECORD,
+} from './watch-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -299,7 +305,11 @@ function attention(watchlist: Watchlist | null): Built {
   if (watchlist.items.length === 0) {
     const clean = cleanWords(watchlist);
     return {
-      paragraphs: [checkedCount(watchlist) === 0 ? clean : `${cleanTitle(watchlist)}. ${clean}`],
+      paragraphs: [
+        checkedCount(watchlist) === 0
+          ? clean
+          : `${cleanTitle(watchlist)}. ${clean} ${WHERE_ON_RECORD}`,
+      ],
       sources,
       complete: true,
     };
