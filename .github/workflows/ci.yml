@@ -115,6 +115,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm --filter @pb/web exec playwright install --with-deps chromium
+      # The API in a browser's worker, under the policy it is served with (decision 0041): half a
+      # minute, and the only place its build and its stand-ins for Node are run where they are used.
+      - run: pnpm --filter @pb/engine check:browser
+        if: matrix.part == 1
       # One run: it includes the tests tagged @a11y. `pnpm test:a11y` runs those alone, for a
       # laptop; running it here as well repeated 29 of the 64 tests and overran the limit.
       - run: pnpm test:e2e --shard=${{ matrix.part }}/3

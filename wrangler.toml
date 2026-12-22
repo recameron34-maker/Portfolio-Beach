@@ -48,7 +48,9 @@ not_found_handling = "404-page"
 [build]
 command = "pnpm --filter @pb/site build:site-only"
 
-# Private synthetic team trial at /secret/team only.
+# The store of the private portal at /secret/team: its seats and sign-ins, the saved books and the
+# uploaded files (decision 0041). Its tables are made and changed by the code, never by a migration
+# here: renaming the class or adding a tag would point the portal at another, empty store.
 [[durable_objects.bindings]]
 name = "PE_TEAM"
 class_name = "TeamBook"

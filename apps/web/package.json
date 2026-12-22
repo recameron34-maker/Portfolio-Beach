@@ -13,6 +13,7 @@
     "test:e2e": "playwright test",
     "test:a11y": "playwright test --grep @a11y",
     "build:preview": "node scripts/build-preview.mjs",
+    "build:private": "node scripts/build-private.mjs",
     "probe:preview": "node scripts/probe-preview.mjs"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "@pb/calc": "workspace:*",
     "@pb/contracts": "workspace:*",
     "@pb/docx": "workspace:*",
+    "@pb/engine": "workspace:*",
     "@pb/pdf": "workspace:*",
     "@pb/pptx": "workspace:*",
     "@pb/report-engine": "workspace:*",
