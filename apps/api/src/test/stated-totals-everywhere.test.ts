@@ -6,6 +6,7 @@ import {
   commitmentList,
   investmentDetail,
   investmentPage,
+  opportunityFit,
   pacingView,
   sponsorDetail,
   valueCreation,
@@ -517,5 +518,71 @@ describe('a sum by group', () => {
     // The pacing page takes its shares of the same NAV, and says the same of it.
     const { exposure } = pacingView.parse(await get('/analytics/pacing', AS_OF, INSIDE));
     expect(exposure).toMatchObject({ activePositions: 8, heldNav: '77900000', withoutValue: 1 });
+  });
+});
+
+describe("a deal's fit with the portfolio", () => {
+  let sponsors: Map<string, string>;
+  /** The fit of a new co-investment deal with a manager, as one person reads it. */
+  const fitWith = async (sponsor: string, who: string) => {
+    const { id } = (
+      await h
+        .http()
+        .post('/api/v1/opportunities')
+        .set('authorization', h.as('deal.one'))
+        .set('idempotency-key', randomUUID())
+        .send({
+          name: `Project ${sponsor}`,
+          companyName: 'Trial Juniper Works',
+          sponsorId: sponsors.get(sponsor),
+          dealType: 'deal_type.co_invest_equity',
+          receivedDate: '2025-06-02',
+          targetCommitment: '7000000.00',
+        })
+        .expect(201)
+    ).body as { id: string };
+    return opportunityFit.parse(await get(`/opportunities/${id}/fit`, AS_OF, who)).inputs;
+  };
+  beforeAll(async () => {
+    const { items } = investmentPage.parse(await get('/investments?limit=200'));
+    sponsors = new Map(items.map((p) => [p.sponsorName, p.sponsorId]));
+  });
+
+  it('says which positions with the manager leave its multiple open, and what the others come to', async () => {
+    const { sponsorPositions, sponsorMoic, sponsorCoverage } = await fitWith(GROWTH, INSIDE);
+    expect({ sponsorPositions, sponsorMoic }).toEqual({ sponsorPositions: 8, sponsorMoic: null });
+    // One has no value and one a value nobody gives the cost of: the manager's own page says so.
+    const { items } = investmentPage.parse(await get('/investments?limit=200', AS_OF, INSIDE));
+    const own = sponsorDetail.parse(
+      await get(
+        `/sponsors/${items.find((p) => p.sponsorName === GROWTH)!.sponsorId}`,
+        AS_OF,
+        INSIDE,
+      ),
+    );
+    expect(sponsorCoverage).toEqual(own.metrics.coverage);
+    expect(sponsorCoverage).toMatchObject({
+      withoutValue: 1,
+      withoutPayments: 1,
+      multiplesOver: { count: 6, grossMoic: '1.4336065574' },
+    });
+  });
+
+  it('counts the held positions that are in no share of NAV, and those that are in no median', async () => {
+    // Paid into the held co-investments: 10.0, 8.0, 6.5, 4.0 and 7.0, so 7.0 in the middle, and
+    // nobody says what went into the other two; one of the five has no value.
+    expect(await fitWith(CAPITAL, INSIDE)).toMatchObject({
+      medianPosition: '7000000',
+      comparablePositions: 5,
+      comparableMissing: 2,
+      withoutValue: 1,
+    });
+    // Outside its wall the value alone is not counted.
+    expect(await fitWith(CAPITAL, OUTSIDE)).toMatchObject({
+      medianPosition: '7000000',
+      comparablePositions: 5,
+      comparableMissing: 1,
+      withoutValue: 1,
+    });
   });
 });

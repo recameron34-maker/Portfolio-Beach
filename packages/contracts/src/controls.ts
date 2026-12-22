@@ -701,12 +701,20 @@ export const opportunityFit = z.object({
     /** Our positions with the sponsor, held and realized, and their pooled gross MOIC. */
     sponsorPositions: z.number().int(),
     sponsorMoic: s.decimalString.nullable(),
+    /**
+     * What those positions leave open and what the rest come to (docs/08 section 18); null when
+     * each has all of it. This and the two counts below take their defaults on parse, so answers
+     * recorded before the fields existed still read.
+     */
+    sponsorCoverage: s.poolCoverage.nullable().default(null),
     commitment: fundCommitmentKind,
     sector: z.string().nullable(),
     sectorShare: s.decimalString.nullable(),
     sponsorShare: s.decimalString.nullable(),
     geography: z.string().nullable(),
     geographyShare: s.decimalString.nullable(),
+    /** Held positions with no Locked valuation: in none of the three shares. */
+    withoutValue: z.number().int().default(0),
     /** As recorded on the deal, in its own currency. */
     targetCommitment: s.decimalString.nullable(),
     currency: z.string(),
@@ -716,6 +724,8 @@ export const opportunityFit = z.object({
      * commitments that have a position, by their amounts (decision 0027).
      */
     comparablePositions: z.number().int(),
+    /** Held positions of that type left out of the median: payments are missing from the record. */
+    comparableMissing: z.number().int().default(0),
     medianPosition: s.decimalString.nullable(),
     /**
      * The target as a multiple of that median, the figure the size score reads; null with no
