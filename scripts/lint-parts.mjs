@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript run by node with no build; the shapes are written as JSDoc */
 /*
  * The parts `pnpm lint` reads the repository in (scripts/lint.mjs), each in a process of its own.
  *
@@ -27,6 +28,9 @@ export const PART_MEMORY_MB = 4096;
  * How many parts are read at once: two where the machine has the memory for two and something
  * beside them, else one after the other. The runner of a private repository has 8 GB, that of a
  * public one 16.
+ *
+ * @param {number} memoryBytes what the machine has
+ * @returns {number}
  */
 export const partsAtOnce = (memoryBytes) =>
   memoryBytes >= 3 * PART_MEMORY_MB * 1024 * 1024 ? 2 : 1;
