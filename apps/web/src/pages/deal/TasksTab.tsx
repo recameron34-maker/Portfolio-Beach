@@ -13,12 +13,12 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, joinList, MISSING, plural } from '../../lib/format.js';
+import { noticeState, openWords } from '../../lib/notices.js';
 import {
   changeRequestTone,
   dueLabel,
   dueTone,
   humanizeState,
-  noticeTone,
   valuationTone,
 } from '../../lib/states.js';
 import { opportunityQuery } from '../pipeline/api.js';
@@ -32,7 +32,7 @@ import './deal.css';
 
 /** What the tab lists, in words: suggested marks only for a reader of them. */
 function sourcesLine(readsSuggestions: boolean): string {
-  return `Valuation versions on their way to Locked, ${readsSuggestions ? 'suggested marks not yet decided, ' : ''}capital notices not yet reconciled, change requests not yet applied or rejected and open diligence tasks appear here.`;
+  return `Valuation versions on their way to Locked, ${readsSuggestions ? 'suggested marks not yet decided, ' : ''}capital notices ${openWords()}, change requests not yet applied or rejected and open diligence tasks appear here.`;
 }
 
 /** The item's name as the link to the page where its next step is taken. */
@@ -69,14 +69,16 @@ function ItemLink({ item }: { item: OpenItem }): ReactNode {
 }
 
 function StateBadge({ item }: { item: OpenItem }): ReactNode {
+  if (item.kind === 'Capital notice') {
+    const { word, tone } = noticeState(item.state);
+    return <Badge tone={tone}>{word}</Badge>;
+  }
   const tone =
     item.kind === 'Valuation'
       ? valuationTone(item.state)
-      : item.kind === 'Capital notice'
-        ? noticeTone(item.state)
-        : item.kind === 'Change request'
-          ? changeRequestTone(item.state)
-          : 'neutral';
+      : item.kind === 'Change request'
+        ? changeRequestTone(item.state)
+        : 'neutral';
   return <Badge tone={tone}>{humanizeState(item.state)}</Badge>;
 }
 
@@ -111,6 +113,7 @@ function ItemsTable({ items }: { items: readonly OpenItem[] }): ReactNode {
                         {dueLabel(item.daysToDue)}
                       </Badge>
                     )}
+                    {item.payment === null ? null : <span className="pb-meta">{item.payment}</span>}
                   </span>
                 )}
               </td>
@@ -184,6 +187,7 @@ export function TasksTab(): ReactNode {
       valuations: valuations.data?.items ?? [],
       suggestions: suggestions.data?.items ?? [],
       notices: notices.data?.items ?? [],
+      toConfirm: notices.data?.toConfirm ?? [],
       requests: requests.data?.items ?? [],
       opportunityId,
       diligenceTasks: opportunity.data?.diligenceTasks ?? [],

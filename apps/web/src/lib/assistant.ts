@@ -19,6 +19,7 @@ import {
   labelOf,
   plural,
 } from './format.js';
+import { isSettled, openWords, paymentNote } from './notices.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -381,10 +382,18 @@ function capital(notices: CapitalNoticePage | null, report: WeeklyReport | null)
   );
   const describe = (n: CapitalNoticeRow): string => {
     const target = n.companyName ?? n.sponsorFundName ?? n.vehicleName;
-    const overdue = n.daysToDue < 0 ? ` (overdue by ${plural(-n.daysToDue, 'day')})` : '';
-    return `${labelOf(n.noticeType)} of ${formatMoneyM(n.amount)} for ${target}, due ${formatDate(n.dueDate)}${overdue}.`;
+    // The weekly report does not say which payments wait to be confirmed, so nothing is said of any.
+    const known = notices === null ? null : paymentNote(n, notices.toConfirm);
+    const said = [
+      n.daysToDue < 0 && !isSettled(n.state) ? `overdue by ${plural(-n.daysToDue, 'day')}` : null,
+      known === null ? null : known.charAt(0).toLowerCase() + known.slice(1),
+    ].filter((one) => one !== null);
+    const aside = said.length === 0 ? '' : ` (${said.join(', ')})`;
+    return `${labelOf(n.noticeType)} of ${formatMoneyM(n.amount)} for ${target}, due ${formatDate(n.dueDate)}${aside}.`;
   };
-  const head = `${plural(rows.length, 'capital notice')} ${rows.length === 1 ? 'needs' : 'need'} attention as of ${asOf}: not yet reconciled, or due within the alert window (from ${picked.from}).`;
+  // The report lists a notice round its due date whatever became of it; the notices only what is open.
+  const which = `${openWords()}${notices === null ? ', or due within the alert window' : ''}`;
+  const head = `${plural(rows.length, 'capital notice')} ${rows.length === 1 ? 'needs' : 'need'} attention as of ${asOf}: ${which} (from ${picked.from}).`;
   const lines = rows.slice(0, LIMIT).map(describe);
   const rest = rows.length - LIMIT;
   const tail: string[] = [];

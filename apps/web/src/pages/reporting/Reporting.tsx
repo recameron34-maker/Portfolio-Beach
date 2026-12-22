@@ -37,10 +37,10 @@ import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { dueLabel, humanizeState, noticeTone } from '../../lib/states.js';
+import { isSettled, noticeState } from '../../lib/notices.js';
+import { dueLabel } from '../../lib/states.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
-import { isSettled } from '../capital/notices.js';
 import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { NAV_BASIS } from '../../lib/value-words.js';
@@ -294,7 +294,7 @@ function CapitalActivity({ report }: { report: ShownReport }): ReactNode {
                   </td>
                   <NumCell>{formatMoneyM(n.amount)}</NumCell>
                   <td>
-                    <Badge tone={noticeTone(n.state)}>{humanizeState(n.state)}</Badge>
+                    <Badge tone={noticeState(n.state).tone}>{noticeState(n.state).word}</Badge>
                   </td>
                 </tr>
               ))}

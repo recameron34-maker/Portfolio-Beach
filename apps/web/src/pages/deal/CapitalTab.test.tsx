@@ -47,7 +47,7 @@ describe('capital activity tab', () => {
     // Latest due date first.
     expect(rows.map((r) => within(r).getAllByRole('cell')[0]?.textContent)).toEqual([
       'Jul 2, 2025Due in 2 days',
-      'Jun 28, 2025Overdue by 2 days',
+      'Jun 28, 2025Overdue by 2 daysNo payment on record',
       'Jul 30, 2024',
     ]);
     expect(rows[0]).toHaveTextContent('Capital call$1.3M-Ticket approved');

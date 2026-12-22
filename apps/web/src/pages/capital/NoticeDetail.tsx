@@ -35,13 +35,13 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatDateTime, labelOf, MISSING } from '../../lib/format.js';
+import { isSettled, noticeState, noticeSteps } from '../../lib/notices.js';
 import {
   commandLabel,
   commandOptions,
   dueLabel,
   dueTone,
   humanizeState,
-  noticeTone,
 } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import {
@@ -53,14 +53,7 @@ import {
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { DraftTicketDialog } from './DraftTicketDialog.js';
-import {
-  ALERT_DAYS_BEFORE_DUE,
-  cashFlowTone,
-  isSettled,
-  noticeAmount,
-  noticeSubject,
-  progressSteps,
-} from './notices.js';
+import { ALERT_DAYS_BEFORE_DUE, cashFlowTone, noticeAmount, noticeSubject } from './notices.js';
 import {
   ALERT_WORDS,
   BLOCKER_WORDS,
@@ -98,20 +91,6 @@ const FORWARD: ReadonlySet<CapitalNoticeCommand> = new Set([
   'confirmFunding',
   'reconcile',
 ]);
-
-/** The seven states of docs/18 section 3 in the shared step strip. */
-function ProgressStrip({ state }: { state: CapitalNoticeState }): ReactNode {
-  return (
-    <StepStrip
-      label="Notice progress"
-      steps={progressSteps(state).map((step) => ({
-        key: step.state,
-        label: humanizeState(step.state),
-        status: step.status,
-      }))}
-    />
-  );
-}
 
 /**
  * The hold and the SEC-12.4 alerts in one block under the header, each line a dot, a word and
@@ -416,7 +395,7 @@ function CommandBlock({
         onSuccess: (updated) =>
           onLog.record(
             'good',
-            `${labelOf(updated.noticeType)} for ${noticeSubject(updated)} is now ${humanizeState(updated.state)} ${resultSuffix()}`,
+            `${labelOf(updated.noticeType)} for ${noticeSubject(updated)} is now ${noticeState(updated.state).word} ${resultSuffix()}`,
           ),
         onError: (error) =>
           onLog.record('bad', `${commandLabel(option.command)}: ${describeActionError(error)}`),
@@ -436,7 +415,7 @@ function CommandBlock({
     <div className="pb-command-block" data-testid="notice-workflow">
       {options.length === 0 ? (
         <p className="pb-meta">
-          {humanizeState(notice.state)} is the last step; nothing further to do.
+          {noticeState(notice.state).word} is the last step; nothing further to do.
         </p>
       ) : (
         <div className="pb-command-row">
@@ -502,6 +481,7 @@ function NoticeBody({
 }): ReactNode {
   const log = useActionLog();
   const subject = noticeSubject(notice);
+  const state = noticeState(notice.state);
   const splits = Object.entries(notice.split);
   return (
     <>
@@ -509,7 +489,7 @@ function NoticeBody({
         testId="notice-banner"
         crumbs={TRAIL}
         title={`${labelOf(notice.noticeType)}: ${subject}`}
-        titleAside={<Badge tone={noticeTone(notice.state)}>{humanizeState(notice.state)}</Badge>}
+        titleAside={<Badge tone={state.tone}>{state.word}</Badge>}
         meta={
           <span className="pb-meta-list">
             <span>{notice.vehicleName}</span>
@@ -522,7 +502,10 @@ function NoticeBody({
         }
       />
       <CommandBlock notice={notice} roles={roles} onLog={log} />
-      <ProgressStrip state={notice.state} />
+      <StepStrip
+        label="Notice progress"
+        steps={noticeSteps(notice.state, notice.ticket?.state ?? null)}
+      />
       <HoldsAndAlerts notice={notice} />
       <div ref={balanceTiles} className="pb-tiles" data-testid="notice-tiles">
         <StatTile

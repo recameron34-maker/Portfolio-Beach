@@ -1,5 +1,6 @@
 import type {
   CapitalNoticeRow,
+  CapitalNoticeState,
   ChangeRequestRow,
   DiligenceTask,
   ValuationRow,
@@ -13,9 +14,12 @@ import {
   valuationSuggestionMachine,
 } from '@pb/workflows';
 import type { Machine } from '@pb/workflows';
+import { privateMode } from '../../app/env.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
+import { isSettled, paymentNote } from '../../lib/notices.js';
 import { rolesLabel } from '../../lib/states.js';
-import { isSettled } from './data.js';
+import { BOOK_ROLES } from '../book/book.js';
+import { isStepHere } from '../capital/notices.js';
 
 /*
  * The open work on one position (the workspace's Tasks tab): the records of the built modules
@@ -48,6 +52,8 @@ export interface OpenItem {
   dueDate: string | null;
   /** Days from the as-of date to the due date, for a notice that is not settled yet. */
   daysToDue: number | null;
+  /** What is known of the payment of a notice that is overdue or waits for a person to confirm it. */
+  payment: string | null;
   /** Who the step ahead is with: the roles the table names, or the task's owner. Null when nobody is named. */
   nextWith: string | null;
   /** Why the item is the reader's: their role may take the step ahead, or they own the task. */
@@ -59,6 +65,8 @@ export interface OpenWorkInput {
   /** Empty for a role that does not read suggestions: none is asked for. */
   suggestions: readonly ValuationSuggestionRow[];
   notices: readonly CapitalNoticeRow[];
+  /** The notices among them that a payment on record could answer, for a person to say. */
+  toConfirm: readonly string[];
   requests: readonly ChangeRequestRow[];
   /** The opportunity the position came from; null when it predates the pipeline. */
   opportunityId: string | null;
@@ -75,19 +83,30 @@ const SYSTEM_ROLE = 'service';
 
 /**
  * The roles the transition table gives a step ahead from a state: a move to a later state in the
- * machine's own order. A send-back is not a step ahead, and a state at rest has none. `aside` is
- * a command that is nobody's to wait for.
+ * machine's own order. A send-back is not a step ahead, and a state at rest has none. `counts`
+ * leaves out a command that is no step of the record's own.
  */
 function rolesAhead<S extends string, C extends string>(
   machine: Machine<S, C>,
   state: S,
-  aside?: C,
+  counts: (command: C) => boolean = () => true,
 ): string[] {
   const at = machine.states.indexOf(state);
   const roles = machine.transitions
-    .filter((t) => t.from === state && t.command !== aside && machine.states.indexOf(t.to) > at)
+    .filter((t) => t.from === state && counts(t.command) && machine.states.indexOf(t.to) > at)
     .flatMap((t) => t.roles);
   return [...new Set(roles)];
+}
+
+/**
+ * Who a notice waits for: whoever says whether a payment on record is its own, where one might be;
+ * else whoever takes its next step. In the private portal, where no ticket is drafted, a notice
+ * that has been reviewed has none left: it is with whoever puts a payment on record.
+ */
+function noticeRoles(state: CapitalNoticeState, toConfirm: boolean): readonly string[] {
+  if (toConfirm) return rolesAhead(capitalNoticeMachine, state, (command) => command === 'settle');
+  const own = rolesAhead(capitalNoticeMachine, state, isStepHere);
+  return own.length === 0 && privateMode && !isSettled(state) ? BOOK_ROLES.enter : own;
 }
 
 function nextStep(roles: readonly string[], reader: Reader): Pick<OpenItem, 'nextWith' | 'yours'> {
@@ -125,6 +144,7 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
       state: v.state,
       dueDate: null,
       daysToDue: null,
+      payment: null,
       ...nextStep(rolesAhead(valuationMachine, v.state), reader),
     });
   }
@@ -139,12 +159,12 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
       state: g.state,
       dueDate: null,
       daysToDue: null,
+      payment: null,
       ...nextStep(roles, reader),
     });
   }
   for (const n of input.notices) {
-    // A payment settles a notice once it is on record: that is no step of the notice's own.
-    const roles = rolesAhead(capitalNoticeMachine, n.state, 'settle');
+    const roles = noticeRoles(n.state, input.toConfirm.includes(n.id));
     if (roles.length === 0) continue;
     items.push({
       key: `notice-${n.id}`,
@@ -154,6 +174,7 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
       state: n.state,
       dueDate: n.dueDate,
       daysToDue: isSettled(n.state) ? null : n.daysToDue,
+      payment: paymentNote(n, input.toConfirm),
       ...nextStep(roles, reader),
     });
   }
@@ -168,6 +189,7 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
       state: r.state,
       dueDate: null,
       daysToDue: null,
+      payment: null,
       ...nextStep(roles, reader),
     });
   }
@@ -182,6 +204,7 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
         state: t.status,
         dueDate: t.dueDate,
         daysToDue: null,
+        payment: null,
         nextWith: t.owner?.name ?? null,
         yours: t.owner?.id === reader.userId ? 'owner' : null,
       });
