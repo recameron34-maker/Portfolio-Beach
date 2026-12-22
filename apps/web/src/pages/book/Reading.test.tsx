@@ -157,6 +157,23 @@ describe('What was read', () => {
     );
   });
 
+  it('moves on to the next row when the one that was left out is gone', async () => {
+    await open(STAND_IN_FILES.holdings);
+    const names = (): HTMLElement[] =>
+      within(card('rows')).getAllByRole('button', { name: / in (?:Sample|Trial) / });
+    const [, row, next] = names();
+    if (row === undefined || next === undefined) throw new Error('there are three rows');
+    await userEvent.click(row);
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Leave this row out',
+      }),
+    );
+    await waitFor(() => expect(row).toHaveFocus());
+    await waitFor(() => expect(row).not.toBeInTheDocument(), { timeout: 3000 });
+    expect(next).toHaveFocus();
+  });
+
   it('asks once for what a sheet does not say, and the rows only name it', async () => {
     await open(STAND_IN_FILES.tracker);
     const asked = card('to-settle');
@@ -206,6 +223,12 @@ describe('What was read', () => {
     // Another answer can still be typed, and the button stays where it was.
     fireEvent.change(within(asked).getByLabelText('As of'), { target: { value: '2026-06-30' } });
     expect(same).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('counts thousands of rows as every other count is written', async () => {
+    await open(STAND_IN_FILES.large);
+    const views = within(card('rows')).getByRole('group', { name: 'Which rows' });
+    expect(within(views).getByRole('button', { name: 'All 2,000' })).toBeInTheDocument();
   });
 
   it('offers the values of a list for a word the list does not have', async () => {
