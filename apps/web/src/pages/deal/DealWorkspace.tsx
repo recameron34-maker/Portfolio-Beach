@@ -53,6 +53,13 @@ function DealBanner({
   actions: ReactNode;
 }): ReactNode {
   const bought = entryDay(d);
+  // A new position has no figure yet, and so no date either.
+  const asOf =
+    d.navDate !== null
+      ? `Last valued ${formatDate(d.navDate)}`
+      : d.latestPeriodEnd !== null
+        ? `As of ${formatDate(d.latestPeriodEnd)}`
+        : null;
   return (
     <PageHeader
       testId="detail-banner"
@@ -73,11 +80,7 @@ function DealBanner({
           <span>
             {bought === null ? NO_INVESTMENT_DATE : `Investment date ${formatMonthYear(bought)}`}
           </span>
-          <span>
-            {d.navDate === null
-              ? `As of ${formatDate(d.latestPeriodEnd)}`
-              : `Last valued ${formatDate(d.navDate)}`}
-          </span>
+          {asOf === null ? null : <span>{asOf}</span>}
         </span>
       }
       actions={actions}
