@@ -66,10 +66,14 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---- The page ----------------------------------------------------------------------------------
 
-const browser = await chromium.launch(
-  process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
-);
-const page = await browser.newPage();
+// A person's computer keeps another time and speaks another language than a server, and no answer
+// may depend on either: Node, which this is compared with, runs on the settings of the machine.
+const ELSEWHERE = { timeZone: 'America/Chicago', locale: 'de-DE' };
+const browser = await chromium.launch({
+  env: { ...process.env, TZ: ELSEWHERE.timeZone },
+  ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
+});
+const page = await browser.newPage({ locale: ELSEWHERE.locale });
 page.on('console', (message) => complaints.push(`${message.type()}: ${message.text()}`));
 page.on('pageerror', (error) => complaints.push(`error: ${error.message}`));
 page.on('request', (request) => {
@@ -153,6 +157,11 @@ try {
   await openWorker(manifest.worker);
   const empty = await start();
   strictEqual(empty.migration, manifest.migration);
+  const settings = await page.workers()[0].evaluate(() => {
+    const { timeZone, locale } = new Intl.DateTimeFormat().resolvedOptions();
+    return { timeZone, locale };
+  });
+  deepStrictEqual(settings, ELSEWHERE);
   started('an empty book', empty);
   answered(await timed(`its ${LISTS.length} lists`, () => readLists(send)));
 

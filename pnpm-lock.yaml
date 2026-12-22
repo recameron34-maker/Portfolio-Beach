@@ -159,9 +159,6 @@ importers:
       '@pb/api':
         specifier: workspace:*
         version: link:../api
-      '@pb/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
       '@pb/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -190,6 +187,9 @@ importers:
       '@pb/calc':
         specifier: workspace:*
         version: link:../../packages/calc
+      '@pb/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@pb/docx':
         specifier: workspace:*
         version: link:../../packages/docx
@@ -208,15 +208,9 @@ importers:
       '@playwright/test':
         specifier: 1.65.2
         version: 1.65.2
-      '@types/supertest':
-        specifier: 7.2.1
-        version: 7.2.1
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
-      supertest:
-        specifier: 7.3.2
-        version: 7.3.2
 
   apps/site:
     devDependencies:

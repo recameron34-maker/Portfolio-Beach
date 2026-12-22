@@ -15,6 +15,7 @@ export interface Seat {
 
 export interface EngineStart {
   seat: Seat;
+  /** The team's name. Nothing of the API prints one today, so nothing is done with it yet. */
   organization: string;
   /** The saved book to open; null starts an empty one. */
   book: Uint8Array | null;

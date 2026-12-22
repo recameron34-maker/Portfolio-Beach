@@ -60,7 +60,7 @@ function peopleOf(seat: Seat): SeatPerson[] {
 
 /**
  * Puts the people of a seat on record, or their new name. A seat already on record under its
- * name writes nothing, so a book that was only read is the same book.
+ * name writes nothing, so a book that was only opened is the same book.
  */
 export async function takeSeat(db: DbHandle, seat: Seat): Promise<void> {
   const { appUser } = schema;
