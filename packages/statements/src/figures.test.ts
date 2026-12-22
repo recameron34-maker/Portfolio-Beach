@@ -16,13 +16,19 @@ describe('PAPER_KINDS', () => {
   it('names the figures of the two papers the review page knows as their schemas do', () => {
     const named = (figures: readonly { key: string; label: string; kind: string }[]): string[] =>
       figures.map(({ key, label, kind }) => `${key} | ${label} | ${kind}`);
-    const statement = named(schemas.capital_account_statement!.fields);
-    expect(named(PAPER_KINDS.capital_account.figures).slice(0, statement.length)).toEqual(
-      statement,
+    const asked = Object.values(PAPER_KINDS).flatMap(({ kind, schema, figures }) =>
+      schema === null
+        ? []
+        : [[kind, schema.id, named(figures.filter(({ key }) => schema.keys.includes(key)))]],
     );
-    expect(named(PAPER_KINDS.company_report.figures)).toEqual(
-      named(schemas.quarterly_financials!.fields),
-    );
+    expect(asked).toEqual([
+      [
+        'capital_account',
+        'capital_account_statement',
+        named(schemas.capital_account_statement!.fields),
+      ],
+      ['company_report', 'quarterly_financials', named(schemas.quarterly_financials!.fields)],
+    ]);
   });
 
   it('fills only fields the record has, each at most once, and names each figure once', () => {
