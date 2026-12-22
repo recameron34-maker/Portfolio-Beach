@@ -1121,6 +1121,27 @@ describe('the underwritten base case of a position: recording, confirming and re
         [draft.id],
       ),
     ).toBe(3);
+    // The plan is kept by date beside the terms, as it was and as it is (rule 6).
+    const row = (periodEnd: string, revenue: string, ebitda: string, netDebt: string | null) => ({
+      periodEnd,
+      revenueLtm: revenue,
+      ebitdaLtm: ebitda,
+      netDebt,
+    });
+    const figures = [
+      row('2021-03-31', '120000000.00', '24000000.00', '70000000.00'),
+      row('2023-03-31', '150000000.00', '31500000.00', '60000000.00'),
+      row('2026-03-31', '190000000.00', '42000000.00', null),
+    ];
+    const kept = await h.runtime.db.query<{ plan: unknown }>(
+      "select details -> 'plan' as plan from audit.event where entity = 'mon.underwriting_case' and entity_id = $1 order by id",
+      [draft.id],
+    );
+    expect(kept.map(({ plan: it }) => it)).toEqual([
+      figures,
+      { before: figures, after: figures },
+      null,
+    ]);
     // A Confirmed case keeps its figures: it is not edited and not confirmed twice.
     const late = await edit('deal.two', draft.id, body).expect(409);
     expect(detailOf(late)).toBe(

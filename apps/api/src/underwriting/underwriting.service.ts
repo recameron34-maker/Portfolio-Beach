@@ -2,20 +2,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, max } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { CALC_VERSION, underwritingComparison } from '@pb/calc';
-import {
-  UNDERWRITING_REFUSALS,
-  entryCaseOf,
-  isCaseDateAllowed,
-  isComparableVersion,
-  underwritingBodyIssues,
-} from '@pb/contracts';
+import { UNDERWRITING_REFUSALS, entryCaseOf, isComparableVersion } from '@pb/contracts';
 import type {
   UnderwritingCaseBody,
   UnderwritingCaseVersion,
   UnderwritingCommandBody,
   UnderwritingRead,
   UnderwritingRevenueBounds,
-  UnderwritingVersionRef,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -40,7 +33,18 @@ import {
   underwritingFormOf,
 } from './comparison.js';
 import type { UnderwritingDefinitions } from './comparison.js';
-import { loadVersionRefs, loadVersions } from './rows.js';
+import {
+  CASE_ENTITY,
+  checkEdit,
+  checkNewDraft,
+  claimCase,
+  insertDraft,
+  precondition,
+  rewriteDraft,
+  transition,
+} from './drafts.js';
+import type { CaseRecord } from './drafts.js';
+import { loadVersions } from './rows.js';
 
 /*
  * Performance against the sponsor's underwritten base case (docs/04 M9, docs/08 section 11,
@@ -73,14 +77,12 @@ import { loadVersionRefs, loadVersions } from './rows.js';
 
 const kase = schema.underwritingCase;
 const point = schema.underwritingCasePoint;
-const ENTITY = 'mon.underwriting_case';
 const INVESTMENT_NOT_FOUND = 'Investment not found';
 const CASE_NOT_FOUND = 'Base case not found';
 const VERSION_NOT_FOUND = 'Base case version not found';
 /** The partial unique index of migration 0021: one Draft per position. */
 const ONE_DRAFT_INDEX = 'underwriting_case_one_draft_idx';
 
-type CaseRecord = typeof kase.$inferSelect;
 type Audit = (entry: AuditEntry) => Promise<void>;
 
 /** The settings the writes read of config/definitions.json, beside the tolerances of the read. */
@@ -88,39 +90,9 @@ interface Definitions extends UnderwritingDefinitions {
   unitSanityBoundsUsd?: { revenueMin?: unknown; revenueMax?: unknown };
 }
 
-/** A refusal of a create, an edit or a command on its preconditions (422), in the machine's wording. */
-const precondition = (detail: string): ProblemError =>
-  new ProblemError(422, 'workflow-precondition', detail);
-
-/** A refusal because of where the record stands (409). */
-const transition = (detail: string): ProblemError =>
-  new ProblemError(409, 'workflow-transition', detail);
-
-/** The prototype keeps US dollars only: a body that names another currency is refused, never converted. */
-function requireDollars(body: UnderwritingCaseBody): void {
-  if (body.currency !== undefined && body.currency !== 'USD')
-    throw precondition(UNDERWRITING_REFUSALS.currency);
-}
-
 /** Whether a case names where its figures come from (SEC-9.4): a document, or a note with words in it. */
 const hasSource = (record: Pick<CaseRecord, 'sourceDocumentId' | 'sourceNote'>): boolean =>
   record.sourceDocumentId !== null || (record.sourceNote ?? '').trim().length > 0;
-
-/** The terms of a case as the audit trail keeps them, read back from the row written (rule 6). */
-const termsOf = (record: CaseRecord): Record<string, unknown> => ({
-  caseDate: record.caseDate,
-  plannedExitDate: record.plannedExitDate,
-  exitMultiple: record.exitMultiple,
-  grossMoic: record.grossMoic,
-  grossIrr: record.grossIrr,
-  underwrittenYield: record.underwrittenYield,
-  annualLossRate: record.annualLossRate,
-  sourceDocumentId: record.sourceDocumentId,
-  sourcePage: record.sourcePage,
-  sourceLocator: record.sourceLocator,
-  hasSourceNote: record.sourceNote !== null,
-  enteredBy: record.enteredBy,
-});
 
 @Injectable()
 export class UnderwritingService {
@@ -228,53 +200,14 @@ export class UnderwritingService {
           .where(eq(schema.investment.id, investmentId))
       )[0];
       if (position === undefined) throw new ProblemError(404, 'not-found', INVESTMENT_NOT_FOUND);
-      const form = underwritingFormOf(position.dealType);
-      if (form === null) throw precondition(UNDERWRITING_REFUSALS.noBaseCase);
-      const issues = underwritingBodyIssues(form, body, bounds);
-      if (issues.length > 0) throw new ProblemError(400, 'validation', 'Invalid body', issues);
-      requireDollars(body);
-
-      const others = await this.versionRefs(tx, position.id);
-      if (others.some((v) => v.state === 'Draft'))
-        throw transition(UNDERWRITING_REFUSALS.draftExists);
-      const version = others.reduce((highest, v) => Math.max(highest, v.version), 0) + 1;
-      if (version > 1 && body.revisionReason === undefined)
-        throw precondition(UNDERWRITING_REFUSALS.reasonRequired);
-      if (!isCaseDateAllowed(body.caseDate, others))
-        throw precondition(UNDERWRITING_REFUSALS.caseDate);
+      const checked = await checkNewDraft(tx, position, body, bounds);
       await this.requireSourceDocument(tx, position.id, body.sourceDocumentId);
-
-      const inserted = (
-        await tx
-          .insert(kase)
-          .values({
-            investmentId: position.id,
-            version,
-            form,
-            ...this.columnsOf(form, body),
-            revisionReason: version === 1 ? null : (body.revisionReason ?? null),
-            enteredBy: principal.userId,
-            enteredAt: new Date(this.adapters.clock.now()),
-          })
-          .returning()
-      )[0];
-      if (inserted === undefined) throw new Error('the base case insert returned no row');
-      await this.writePoints(tx, inserted.id, body);
-      await audit({
-        action: 'underwriting_case.create',
-        entity: ENTITY,
-        entityId: inserted.id,
-        ...(inserted.revisionReason === null ? {} : { reason: inserted.revisionReason }),
-        details: {
-          investmentId: position.id,
-          investmentNumber: position.investmentNumber,
-          version,
-          form,
-          state: { before: null, after: inserted.state },
-          terms: termsOf(inserted),
-          points: body.points?.length ?? 0,
-        },
-      });
+      const inserted = await insertDraft(
+        { tx, audit, userId: principal.userId, at: this.now() },
+        position,
+        checked,
+        body,
+      );
       return this.versionOrThrow(tx, position.id, inserted.id);
     });
   }
@@ -299,41 +232,14 @@ export class UnderwritingService {
       const locked = (await tx.select().from(kase).where(eq(kase.id, id)).for('update'))[0];
       if (locked === undefined) throw new ProblemError(404, 'not-found', CASE_NOT_FOUND);
       requireFreshRow(ifMatch, locked.rowVersion, 'underwriting_case');
-      if (locked.state !== 'Draft') throw transition(UNDERWRITING_REFUSALS.notDraft(locked.state));
-      const form = locked.form === 'credit' ? 'credit' : 'equity';
-      const issues = underwritingBodyIssues(form, body, bounds);
-      if (issues.length > 0) throw new ProblemError(400, 'validation', 'Invalid body', issues);
-      requireDollars(body);
-      if (locked.version > 1 && body.revisionReason === undefined)
-        throw precondition(UNDERWRITING_REFUSALS.reasonRequired);
-      const others = (await this.versionRefs(tx, locked.investmentId)).filter(
-        (v) => v.version !== locked.version,
-      );
-      if (!isCaseDateAllowed(body.caseDate, others))
-        throw precondition(UNDERWRITING_REFUSALS.caseDate);
+      const form = await checkEdit(tx, locked, body, bounds);
       await this.requireSourceDocument(tx, locked.investmentId, body.sourceDocumentId);
-
-      // The case first, naming its editor; then the points, which are written only under a Draft.
-      const written = await this.claim(tx, locked, {
-        ...this.columnsOf(form, body),
-        revisionReason: locked.version === 1 ? null : (body.revisionReason ?? null),
-        enteredBy: principal.userId,
-        enteredAt: new Date(this.adapters.clock.now()),
-      });
-      const replaced = await tx.delete(point).where(eq(point.caseId, id)).returning();
-      await this.writePoints(tx, id, body);
-      await audit({
-        action: 'underwriting_case.edit',
-        entity: ENTITY,
-        entityId: id,
-        details: {
-          investmentId: locked.investmentId,
-          version: locked.version,
-          state: { before: locked.state, after: written.state },
-          terms: { before: termsOf(locked), after: termsOf(written) },
-          points: { before: replaced.length, after: body.points?.length ?? 0 },
-        },
-      });
+      await rewriteDraft(
+        { tx, audit, userId: principal.userId, at: this.now() },
+        locked,
+        form,
+        body,
+      );
       return this.versionOrThrow(tx, locked.investmentId, id);
     });
   }
@@ -367,10 +273,10 @@ export class UnderwritingService {
       const state = { before: from, after: result.to };
 
       if (body.command !== 'confirm') {
-        await this.claim(tx, locked, { state: result.to, withdrawnReason: body.reason });
+        await claimCase(tx, locked, { state: result.to, withdrawnReason: body.reason });
         await audit({
           action: `underwriting_case.${body.command}`,
-          entity: ENTITY,
+          entity: CASE_ENTITY,
           entityId: id,
           reason: body.reason,
           details: { investmentId: locked.investmentId, version: locked.version, state },
@@ -380,14 +286,14 @@ export class UnderwritingService {
 
       await this.requirePlanWithinExit(tx, locked);
       const superseded = await this.supersedeSameDate(tx, audit, principal, locked);
-      await this.claim(tx, locked, {
+      await claimCase(tx, locked, {
         state: result.to,
         confirmedBy: principal.userId,
-        confirmedAt: new Date(this.adapters.clock.now()),
+        confirmedAt: this.now(),
       });
       await audit({
         action: 'underwriting_case.confirm',
-        entity: ENTITY,
+        entity: CASE_ENTITY,
         entityId: id,
         details: {
           investmentId: locked.investmentId,
@@ -431,10 +337,10 @@ export class UnderwritingService {
         record: { correctedBySameDate: old.caseDate === confirming.caseDate },
       });
       if (!step.ok) throw workflowProblem(step);
-      await this.claim(tx, old, { state: step.to });
+      await claimCase(tx, old, { state: step.to });
       await audit({
         action: 'underwriting_case.supersede',
-        entity: ENTITY,
+        entity: CASE_ENTITY,
         entityId: old.id,
         details: {
           investmentId: old.investmentId,
@@ -482,57 +388,6 @@ export class UnderwritingService {
     if (found === undefined) throw precondition(UNDERWRITING_REFUSALS.sourceDocument);
   }
 
-  /** The columns a body sets, for its form: what the other form holds is null, never a leftover. */
-  private columnsOf(form: 'equity' | 'credit', body: UnderwritingCaseBody) {
-    return {
-      caseDate: body.caseDate,
-      plannedExitDate: body.plannedExitDate,
-      exitMultiple: form === 'equity' ? (body.exitMultiple ?? null) : null,
-      grossMoic: body.grossMoic,
-      grossIrr: body.grossIrr,
-      underwrittenYield: form === 'credit' ? (body.underwrittenYield ?? null) : null,
-      annualLossRate: form === 'credit' ? (body.annualLossRate ?? null) : null,
-      note: body.note ?? null,
-      sourceDocumentId: body.sourceDocumentId ?? null,
-      sourcePage: body.sourcePage ?? null,
-      sourceLocator: body.sourceLocator ?? null,
-      sourceNote: body.sourceNote ?? null,
-    };
-  }
-
-  private async writePoints(tx: Tx, caseId: string, body: UnderwritingCaseBody): Promise<void> {
-    const points = body.points ?? [];
-    if (points.length === 0) return;
-    await tx.insert(point).values(points.map((p) => ({ ...p, caseId })));
-  }
-
-  /** Writes with a guard on the state and row version read under the lock, and hands back the row written. */
-  private async claim(
-    tx: Tx,
-    locked: CaseRecord,
-    values: Partial<typeof kase.$inferInsert>,
-  ): Promise<CaseRecord> {
-    const written = (
-      await tx
-        .update(kase)
-        .set(values)
-        .where(
-          and(
-            eq(kase.id, locked.id),
-            eq(kase.state, locked.state),
-            eq(kase.rowVersion, locked.rowVersion),
-          ),
-        )
-        .returning()
-    )[0];
-    if (written === undefined) throw transition(UNDERWRITING_REFUSALS.raced);
-    return written;
-  }
-
-  private async versionRefs(tx: Tx, investmentId: string): Promise<UnderwritingVersionRef[]> {
-    return (await loadVersionRefs(tx, [investmentId])).get(investmentId) ?? [];
-  }
-
   private async versionOrThrow(
     tx: Tx,
     investmentId: string,
@@ -541,6 +396,10 @@ export class UnderwritingService {
     const found = (await loadVersions(tx, investmentId)).find((v) => v.id === id);
     if (found === undefined) throw new ProblemError(404, 'not-found', CASE_NOT_FOUND);
     return found;
+  }
+
+  private now(): Date {
+    return new Date(this.adapters.clock.now());
   }
 
   /** `unitSanityBoundsUsd`: the revenue a plan point may hold, never a default in code. */
