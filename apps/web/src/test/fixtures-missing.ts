@@ -1,6 +1,6 @@
+import { BOOK_NEEDS, HELD_BACK } from '@pb/contracts';
 import type {
   BookKind,
-  BookLine,
   BookNeed,
   BookValues,
   HeldBack,
@@ -278,40 +278,39 @@ const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
   ],
 };
 
-/** How many need each, and everything that rests on it. */
-const LINES: readonly Omit<BookLine, 'has'>[] = [
-  { need: 'value', of: 14, restsOnIt: ['value', 'multiple', 'irr'] },
-  {
-    need: 'payments',
-    of: 14,
-    restsOnIt: ['paid_in', 'received', 'multiple', 'irr', 'holding_period', 'unfunded'],
-  },
-  { need: 'received', of: 12, restsOnIt: ['received', 'multiple'] },
-  { need: 'entry_date', of: 12, restsOnIt: ['holding_period', 'vintage', 'earlier_dates'] },
-  { need: 'quarter', of: 11, restsOnIt: ['company_figures', 'value_creation', 'plan'] },
-  { need: 'entry_quarter', of: 11, restsOnIt: ['value_creation', 'entry_metrics'] },
-  { need: 'base_case', of: 12, restsOnIt: ['plan'] },
-  { need: 'company', of: 12, restsOnIt: ['sector', 'region'] },
-  { need: 'commitment_amount', of: 2, restsOnIt: ['unfunded'] },
-  { need: 'commitment_date', of: 2, restsOnIt: ['earlier_dates'] },
-  { need: 'client_share', of: 3, restsOnIt: ['client_figures'] },
-];
+/** How many need each. */
+const OF: Record<BookNeed, number> = {
+  value: 14,
+  payments: 14,
+  received: 12,
+  entry_date: 12,
+  quarter: 11,
+  entry_quarter: 11,
+  base_case: 12,
+  company: 12,
+  commitment_amount: 2,
+  commitment_date: 2,
+  client_share: 3,
+};
 
 /** The answer for that book, with the gaps of some needs alone where they are named. */
-export function missingFixture(needs?: readonly BookNeed[]): MissingData {
-  const itemsOf = (need: BookNeed): readonly MissingItem[] =>
-    needs === undefined || needs.includes(need) ? ITEMS[need] : [];
+export function missingFixture(needs: readonly BookNeed[] = BOOK_NEEDS): MissingData {
   const heldBackBy = (items: readonly MissingItem[]): number =>
     items.reduce((sum, { holdsBack }) => sum + holdsBack.length, 0);
+  const lacking = BOOK_NEEDS.filter((need) => needs.includes(need) && ITEMS[need].length > 0);
   return {
     asOf: MISSING_AS_OF,
-    lines: LINES.map((line) => ({ ...line, has: line.of - itemsOf(line.need).length })),
-    gaps: LINES.map(({ need, restsOnIt }) => ({ need, restsOnIt, items: [...itemsOf(need)] }))
-      .filter(({ items }) => items.length > 0)
+    lines: BOOK_NEEDS.map((need) => ({
+      need,
+      has: OF[need] - (lacking.includes(need) ? ITEMS[need].length : 0),
+      of: OF[need],
+    })),
+    gaps: lacking
+      .map((need) => ({ need, items: [...ITEMS[need]] }))
       .sort((a, b) => heldBackBy(b.items) - heldBackBy(a.items))
-      .map(({ need, restsOnIt, items }) => ({
+      .map(({ need, items }) => ({
         need,
-        holdsBack: restsOnIt.filter((one) =>
+        holdsBack: HELD_BACK.filter((one) =>
           items.some(({ holdsBack }) => holdsBack.includes(one)),
         ),
         items,

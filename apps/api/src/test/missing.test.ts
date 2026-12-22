@@ -349,10 +349,8 @@ describe('a book with one position of each gap', () => {
       // The program closes for good next year: until then no share of it is final.
       client_share: '1 of 3',
     });
-    for (const line of data.lines) {
-      expect(line.restsOnIt.length).toBeGreaterThan(0);
+    for (const line of data.lines)
       expect(itemsOf(data, line.need), line.need).toHaveLength(line.of - line.has);
-    }
   });
 
   it('puts first the gap that holds back most, and in it the position that lacks most', () => {
@@ -374,11 +372,8 @@ describe('a book with one position of each gap', () => {
       'Trial Dune Logistics',
       'Trial Elder Software',
     ]);
-    for (const { need, holdsBack, items } of data.gaps) {
-      const rests = data.lines.find((line) => line.need === need)?.restsOnIt ?? [];
-      expect(new Set(items.flatMap((item) => item.holdsBack))).toEqual(new Set(holdsBack));
-      for (const one of holdsBack) expect(rests, need).toContain(one);
-    }
+    for (const { need, holdsBack, items } of data.gaps)
+      expect(new Set(items.flatMap((item) => item.holdsBack)), need).toEqual(new Set(holdsBack));
   });
 
   const co = (number: string, company: string): BookValues => ({

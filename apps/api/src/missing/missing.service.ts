@@ -44,12 +44,7 @@ export class MissingService {
         gaps.reduce((sum, { holdsBack }) => sum + holdsBack.length, 0);
       return {
         asOf,
-        lines: needs.map(({ need, of, gaps }) => ({
-          need,
-          has: of - gaps.length,
-          of,
-          restsOnIt: [...RESTS_ON[need]],
-        })),
+        lines: needs.map(({ need, of, gaps }) => ({ need, has: of - gaps.length, of })),
         gaps: needs
           .filter(({ gaps }) => gaps.length > 0)
           .sort((a, b) => heldBackBy(b.gaps) - heldBackBy(a.gaps))

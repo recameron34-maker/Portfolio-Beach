@@ -62,16 +62,9 @@ export const HELD_BACK = [
 export const heldBack = z.enum(HELD_BACK);
 export type HeldBack = z.infer<typeof heldBack>;
 
-/** One line of what the book holds. */
+/** One line of what the book holds: how many have it, of how many that need it. */
 export const bookLine = z
-  .object({
-    need: bookNeed,
-    /** How many have it, of how many that need it. */
-    has: z.number().int().min(0),
-    of: z.number().int().min(1),
-    /** Everything that rests on it, whether or not anything lacks it. */
-    restsOnIt: z.array(heldBack).min(1),
-  })
+  .object({ need: bookNeed, has: z.number().int().min(0), of: z.number().int().min(1) })
   .strict();
 export type BookLine = z.infer<typeof bookLine>;
 
@@ -118,7 +111,7 @@ export type MissingItem = z.infer<typeof missingItem>;
 export const missingGap = z
   .object({
     need: bookNeed,
-    /** What any of its items holds back, in the order of `restsOnIt`. */
+    /** What any of its items holds back. */
     holdsBack: z.array(heldBack).min(1),
     /** The one that holds back most first. */
     items: z.array(missingItem).min(1),

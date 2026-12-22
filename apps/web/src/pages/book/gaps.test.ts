@@ -5,7 +5,7 @@ import { gapRows } from './gaps.js';
 
 /** Each row on a line: its kind, what it is of, and the cells that somebody has to fill in. */
 const linesOf = (...needs: BookNeed[]): string[] =>
-  gapRows(missingFixture(needs.length === 0 ? undefined : needs).gaps).map(
+  gapRows((needs.length === 0 ? missingFixture() : missingFixture(needs)).gaps).map(
     ({ kind, values, open }) =>
       `${kind} ${values.investmentNumber ?? values.company ?? values.fund ?? values.client ?? ''}: ${open.join(', ')}`,
   );
