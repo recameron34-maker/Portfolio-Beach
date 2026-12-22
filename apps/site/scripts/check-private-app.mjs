@@ -147,6 +147,10 @@ async function sit(office, size, cookie) {
   }
   const page = await context.newPage();
   const complaints = [];
+  /** The requests that have no answer yet. */
+  const open = new Set();
+  page.on('request', (request) => open.add(request));
+  page.on('requestfinished', (request) => open.delete(request));
   page.on('pageerror', (error) => complaints.push(`an error: ${error.message}`));
   page.on('console', (message) => {
     // A request that failed is told below, with its address.
@@ -154,45 +158,56 @@ async function sit(office, size, cookie) {
       complaints.push(`in the console: ${message.text()}`);
   });
   page.on('requestfailed', (request) => {
-    complaints.push(`${request.failure()?.errorText ?? 'failed'}: ${request.url()}`);
+    open.delete(request);
+    complaints.push(`${request.failure()?.errorText ?? 'failed'}: ${called(request)}`);
   });
   page.on('response', (response) => {
     if (response.status() >= 400)
-      complaints.push(
-        `${String(response.status())}: ${response.request().method()} ${response.url()}`,
-      );
+      complaints.push(`${String(response.status())}: ${called(response.request())}`);
   });
-  return { page, complaints, context, main: page.getByRole('main') };
+  return { page, complaints, open, context, main: page.getByRole('main') };
+}
+const called = (request) => `${request.method()} ${request.url()}`;
+
+/**
+ * Waits until the page has a heading, or says that it failed, has loaded nothing for a moment and
+ * has an answer to all it asked. One that never comes is told, and is not waited for again.
+ */
+async function settled({ page, open, complaints }) {
+  const until = Date.now() + 60_000;
+  do {
+    await page.waitForFunction(
+      () => {
+        const { document, performance } = globalThis;
+        const busy =
+          document.querySelector('main h1, main [data-testid="error-state"]') === null ||
+          document.querySelector('.pb-skeleton, [aria-busy="true"]') !== null;
+        if (busy) globalThis.quietSince = undefined;
+        else globalThis.quietSince ??= performance.now();
+        const quiet = !busy && performance.now() - globalThis.quietSince > 250;
+        if (quiet) globalThis.quietSince = undefined;
+        return quiet;
+      },
+      undefined,
+      { timeout: 60_000, polling: 50 },
+    );
+  } while (open.size > 0 && Date.now() < until);
+  complaints.push(...[...open].map((request) => `no answer: ${called(request)}`));
+  open.clear();
 }
 
-/** Waits until the page has a heading, or says that it failed, and has loaded nothing for a moment. */
-const settled = (page) =>
-  page.waitForFunction(
-    () => {
-      const { document, performance } = globalThis;
-      const busy =
-        document.querySelector('main h1, main [data-testid="error-state"]') === null ||
-        document.querySelector('.pb-skeleton, [aria-busy="true"]') !== null;
-      if (busy) globalThis.quietSince = undefined;
-      else globalThis.quietSince ??= performance.now();
-      return !busy && performance.now() - globalThis.quietSince > 250;
-    },
-    undefined,
-    { timeout: 60_000, polling: 50 },
-  );
-
 /** Goes to a page of the portal, as a click on a link does. */
-async function go({ page }, address) {
-  await page.evaluate((to) => {
-    globalThis.quietSince = undefined;
+async function go(person, address) {
+  await person.page.evaluate((to) => {
     globalThis.location.hash = to;
   }, `#${address}`);
-  await settled(page);
+  await settled(person);
 }
 
 /** Looks at the page that is open: what anyone at it would call broken goes among the faults. */
-async function look({ page, complaints }, where) {
-  await settled(page);
+async function look(person, where) {
+  const { page, complaints } = person;
+  await settled(person);
   const seen = await page.evaluate(() => {
     const root = globalThis.document.documentElement;
     const main = globalThis.document.querySelector('main');
@@ -259,7 +274,8 @@ async function everyPage(person, addresses, at) {
 // ---- What a person does --------------------------------------------------------------------------
 
 /** Signs in over the pages: the code, then a code from the authenticator that they pair. */
-async function signIn({ page, complaints }, office, code, organization) {
+async function signIn(person, office, code, organization) {
+  const { page, complaints } = person;
   await page.goto(`${AREA}/app/`);
   await page.getByLabel('PE access code').fill(code);
   await page.getByRole('button', { name: 'Login' }).click();
@@ -269,7 +285,7 @@ async function signIn({ page, complaints }, office, code, organization) {
     .getByLabel('Six-digit code')
     .fill(await office.timeCode(key, Math.floor(Date.now() / 30_000)));
   await page.getByRole('button', { name: 'Verify' }).click();
-  await settled(page);
+  await settled(person);
   // The sign-in page itself comes with a refusal, which is right.
   complaints.splice(0);
 }
@@ -283,7 +299,8 @@ async function give(person, name, mimeType, bytes) {
     .setInputFiles({ name, mimeType, buffer: Buffer.from(bytes) });
   await check(person, name);
 }
-async function check({ page }, name) {
+async function check(person, name) {
+  const { page } = person;
   await page
     .getByTestId('files-to-add')
     .getByRole('listitem')
@@ -291,14 +308,15 @@ async function check({ page }, name) {
     .getByRole('button', { name: /^Check and add/ })
     .click();
   await page.getByRole('heading', { level: 1, name }).waitFor();
-  await settled(page);
+  await settled(person);
 }
 /** Adds the rows that were read, and waits for the page that says what became of them. */
-async function add({ page, main }) {
+async function add(person) {
+  const { page, main } = person;
   await main.getByRole('button', { name: /^Add (?:to the book|[\d,]+ rows?)$/ }).click();
   await page.waitForURL(/#\/data\/files\/[0-9a-f-]{36}$/);
   await main.getByText(/rows? added to the book\./).waitFor();
-  await settled(page);
+  await settled(person);
 }
 
 /** Home, against the figures worked out by hand. */
