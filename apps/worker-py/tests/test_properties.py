@@ -2783,8 +2783,8 @@ def test_shares_of_one_base_sum_to_one_whatever_the_order(
         least = Fraction(line["share"])
         most = least if line["key"] in apart else (Fraction(line["amount"]) + free) / whole
         slack = Fraction(5, 10**11)
-        low = Fraction(line["low"] or 0)
-        high = Fraction(1) if line["high"] is None else Fraction(line["high"])
+        low = Fraction(0 if line["low"] is None else line["low"])
+        high = Fraction(1 if line["high"] is None else line["high"])
         if line["status"] == "below":
             assert most < low + slack
         elif line["status"] == "above":
