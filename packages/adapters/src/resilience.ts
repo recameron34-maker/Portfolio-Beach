@@ -2,7 +2,13 @@ import type { Clock } from './clock.js';
 import type { KillSwitchReader } from './types.js';
 
 export type AdapterErrorCode =
-  'timeout' | 'circuit_open' | 'kill_switch' | 'exhausted' | 'not_idempotent';
+  | 'timeout'
+  | 'circuit_open'
+  | 'kill_switch'
+  | 'exhausted'
+  | 'not_idempotent'
+  /** The other side could not be asked at all. The message says so in words a person can act on. */
+  | 'unreachable';
 
 export class AdapterError extends Error {
   constructor(

@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { AdapterError } from '@pb/adapters';
 import type {
   AccountingSystem,
   Adapter,
@@ -26,34 +28,54 @@ export interface FilePort {
   put(sha256: string, bytes: Uint8Array): Promise<void>;
 }
 
+const KEPT_FILES = 'documents.kept_files';
 const NOT_KEPT = 'This file is not kept here.';
+/** How the store says why it refuses: a sentence for the person. */
+const refusal = z.object({ error: z.string().min(1) });
+
+/**
+ * The store gave no answer about the file. That is not the same as a file that is not there, and
+ * the API tells the two apart by this error: it shows the person its words.
+ */
+const notAnswered = (message: string, cause?: unknown): AdapterError =>
+  new AdapterError(message, 'unreachable', KEPT_FILES, { cause });
+
+/** What the network gives, or why it did not. */
+const reached = <T>(work: Promise<T>): Promise<T> =>
+  work.catch((cause: unknown) => {
+    throw notAnswered(
+      'The kept files could not be reached. Check the connection and try again.',
+      cause,
+    );
+  });
+
+/** What the store was asked to do, as a sentence says it afterwards. */
+type Asked = 'read' | 'saved';
+
+/** The words for a refusal that came without any. */
+function wordsFor(status: number, asked: Asked): string {
+  if (status === 401) return 'Your session has ended. Sign in again.';
+  if (status === 413) return 'This file is too large to keep here.';
+  return `The file could not be ${asked} (${status}). Try again.`;
+}
 
 /** The kept files at `<address>/<hash>`, with the session of the page that opened the engine. */
 export function filesAt(address: string, send: typeof fetch = fetch): FilePort {
   const base = address.replace(/\/$/, '');
-  const ask = async (name: string, init: RequestInit): Promise<Response> => {
-    const verb = init.method === 'PUT' ? 'saved' : 'read';
-    let answer: Response;
-    try {
-      answer = await send(`${base}/${name}`, init);
-    } catch (cause) {
-      throw new Error('The kept files could not be reached. Check the connection and try again.', {
-        cause,
-      });
-    }
+  const ask = async (asked: Asked, name: string, init: RequestInit): Promise<Response> => {
+    const answer = await reached(send(`${base}/${name}`, init));
     if (answer.ok) return answer;
-    if (answer.status === 401) throw new Error('Your session has ended. Sign in again.');
-    if (answer.status === 404 && verb === 'read') throw new Error(NOT_KEPT);
-    if (answer.status === 413) throw new Error('This file is too large to keep here.');
-    throw new Error(`The file could not be ${verb} (${answer.status}). Try again.`);
+    if (answer.status === 404 && asked === 'read') throw new Error(NOT_KEPT);
+    const said = refusal.safeParse(await answer.json().catch(() => null));
+    throw notAnswered(said.data?.error ?? wordsFor(answer.status, asked));
   };
   return {
     async get(name) {
-      const answer = await ask(name, { method: 'GET' });
-      return new Uint8Array(await answer.arrayBuffer());
+      const answer = await ask('read', name, { method: 'GET' });
+      return new Uint8Array(await reached(answer.arrayBuffer()));
     },
     async put(name, bytes) {
-      await ask(name, {
+      await ask('saved', name, {
         method: 'PUT',
         headers: { 'content-type': 'application/octet-stream' },
         body: bytes as Uint8Array<ArrayBuffer>,
@@ -67,7 +89,7 @@ const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes)
 /** The document store over the kept files. A document's id is the hash of its content. */
 function keptDocuments(files: FilePort, clock: Clock): DocumentStore {
   return {
-    info: { name: 'documents.kept_files', kind: 'real', killSwitch: 'adapter.documents' },
+    info: { name: KEPT_FILES, kind: 'real', killSwitch: 'adapter.documents' },
     // No folder is watched here: a document comes in by being added.
     list: () => Promise.resolve([]),
     async read(id) {

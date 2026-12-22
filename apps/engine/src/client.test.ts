@@ -145,6 +145,36 @@ describe('the engine as the page has it', () => {
     await expect(client.start(input)).rejects.toThrow('already');
   });
 
+  /** A page whose engine gives these answers, one after another. */
+  const answeredWith = async (...answers: unknown[]): Promise<EngineClient> => {
+    const engine = { request: () => Promise.resolve(answers.shift()) } as unknown as Engine;
+    const client = clientOf(new HereWorker(() => Promise.resolve(engine)));
+    clients.push(client);
+    await client.start(input);
+    return client;
+  };
+
+  it('hands over an answer without the memory it lies in', async () => {
+    // Two answers in one piece of memory, as Node's small buffers are and a file's parts can be.
+    const both = Buffer.from('first second');
+    const client = await answeredWith(
+      { status: 200, headers: {}, body: both.subarray(0, 5) },
+      { status: 200, headers: {}, body: both.subarray(6) },
+    );
+    for (const expected of ['first', 'second'])
+      expect(new TextDecoder().decode((await client.request(me)).body)).toBe(expected);
+    expect(both.toString()).toBe('first second');
+  });
+
+  it('says so when an answer cannot be handed over, so nobody waits for it', async () => {
+    const client = await answeredWith({
+      status: 200,
+      headers: { made: () => 'by mistake' },
+      body: new Uint8Array(1),
+    });
+    await expect(client.request(me)).rejects.toBeInstanceOf(EngineError);
+  });
+
   it('says so when it is asked before it was started', async () => {
     const client = clientOf(new HereWorker(start));
     clients.push(client);

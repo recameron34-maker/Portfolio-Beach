@@ -40,8 +40,8 @@ export function serveEngine(port: EnginePort, start: StartEngine): void {
       }
       case 'request': {
         const { status, headers, body } = await (await started()).request(ask.input);
-        // Its own copy, because what is handed over is taken from whoever else looks at it.
-        return { status, headers, body: body.slice() };
+        // Its own copy, because the memory that is handed over is gone for whoever else looks at it.
+        return { status, headers, body: new Uint8Array(body) };
       }
       case 'book':
         return (await started()).book();
@@ -52,13 +52,13 @@ export function serveEngine(port: EnginePort, start: StartEngine): void {
   };
 
   port.onmessage = ({ data: ask }) => {
-    answerTo(ask).then(
-      (answer) => {
+    answerTo(ask)
+      .then((answer) => {
         const bytes =
           answer instanceof Uint8Array ? answer : answer && 'body' in answer && answer.body;
         port.postMessage({ id: ask.id, answer }, bytes ? [bytes.buffer] : []);
-      },
-      (error: unknown) => port.postMessage({ id: ask.id, problem: problemOf(error) }, []),
-    );
+      })
+      // Also for an answer that could not be handed over: the page waits for one or the other.
+      .catch((error: unknown) => port.postMessage({ id: ask.id, problem: problemOf(error) }, []));
   };
 }

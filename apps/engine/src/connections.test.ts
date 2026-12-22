@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { assertProductionSafe, FixedClock, healthOf } from '@pb/adapters';
+import { AdapterError, assertProductionSafe, FixedClock, healthOf } from '@pb/adapters';
 import type { AdapterSet, AiModelClient, IdentityProvider } from '@pb/adapters';
 import { ADAPTER_SLOTS } from '@pb/contracts';
 import { connectionsOf, filesAt } from './connections.js';
@@ -163,5 +163,50 @@ describe('kept files over HTTP', () => {
     await expect(files.get(name)).rejects.toThrow('could not be read (503). Try again');
     await expect(files.get(name)).rejects.toThrow('could not be reached');
     await expect(files.put(name, bytes)).rejects.toThrow('too large');
+  });
+
+  it("give the store's own sentence when it has one", async () => {
+    const said = (status: number, error: unknown): Response => Response.json({ error }, { status });
+    const { send } = answering(
+      said(507, 'There is no room for more files.'),
+      said(403, 'Your access is to read only.'),
+      said(401, 'Someone else is signed in now.'),
+      said(500, { stack: 'at worker.js' }),
+      new Response('<h1>Bad gateway</h1>', { status: 502 }),
+    );
+    const files = filesAt('/pe/files', send);
+    await expect(files.put(name, bytes)).rejects.toThrow(/^There is no room for more files\.$/);
+    await expect(files.put(name, bytes)).rejects.toThrow(/^Your access is to read only\.$/);
+    await expect(files.get(name)).rejects.toThrow(/^Someone else is signed in now\.$/);
+    await expect(files.get(name)).rejects.toThrow('could not be read (500). Try again');
+    await expect(files.get(name)).rejects.toThrow('could not be read (502). Try again');
+  });
+
+  it('tell a file that is not there from a store that gave no file', async () => {
+    const cut = new ReadableStream<Uint8Array>({
+      start: (stream) => {
+        stream.enqueue(bytes);
+        stream.error(new TypeError('terminated'));
+      },
+    });
+    const { send } = answering(
+      new Response(null, { status: 404 }),
+      new Response(cut),
+      new Response(null, { status: 401 }),
+      new Response(null, { status: 404 }),
+      new TypeError('Failed to fetch'),
+    );
+    const files = filesAt('/pe/files', send);
+    // The API says of the first that the document is gone, and of the others what they say.
+    const failure = (work: Promise<unknown>): Promise<unknown> =>
+      work.then(
+        () => 'nothing failed',
+        (error: unknown) => (error instanceof AdapterError ? error.code : 'not there'),
+      );
+    expect(await failure(files.get(name))).toBe('not there');
+    expect(await failure(files.get(name))).toBe('unreachable');
+    expect(await failure(files.get(name))).toBe('unreachable');
+    expect(await failure(files.put(name, bytes))).toBe('unreachable');
+    expect(await failure(files.put(name, bytes))).toBe('unreachable');
   });
 });

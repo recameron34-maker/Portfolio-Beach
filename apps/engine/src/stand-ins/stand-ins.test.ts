@@ -54,6 +54,7 @@ describe('Buffer', () => {
   it('reads text in every encoding as Node does, odd characters too', () => {
     for (const [encoding, alphabet] of [
       ['utf8', WORDS],
+      ['latin1', WORDS],
       ['base64', BASE64],
       ['base64url', BASE64],
       ['hex', HEX],
@@ -66,7 +67,7 @@ describe('Buffer', () => {
   });
 
   it('writes bytes in every encoding as Node does, damaged text too', () => {
-    for (const encoding of ['utf8', 'base64', 'base64url', 'hex'] as const)
+    for (const encoding of ['utf8', 'latin1', 'base64', 'base64url', 'hex'] as const)
       for (const bytes of drawn(200, () => someBytes(draw(40))))
         expect(PageBuffer.from(bytes).toString(encoding)).toBe(
           Buffer.from(bytes).toString(encoding),
@@ -83,8 +84,50 @@ describe('Buffer', () => {
     expect([...view]).toEqual([...bytes.subarray(4, 10)]);
     expect(copy[4] === 1 && copy[5] === 2).toBe(false);
     expect(view.toString('hex')).toBe(hexOf(bytes.subarray(4, 10)));
-    // A part of one is one too, as it is in Node.
+    // A part of one is one too, as it is in Node, and shares its memory.
     expect(view.subarray(0, 2)).toBeInstanceOf(PageBuffer);
+    const [part, nodePart] = [copy.slice(-6, -2), Buffer.from(copy).slice(-6, -2)];
+    expect(hexOf(part)).toBe(hexOf(nodePart));
+    part[0] = 7;
+    expect(copy[14]).toBe(7);
+  });
+
+  it('finds a text, other bytes or one byte where Node does', () => {
+    const alphabet = ['a', 'b', '\u00e9'];
+    for (const value of drawn(400, () => text(alphabet, 12))) {
+      const [mine, node] = [PageBuffer.from(value), Buffer.from(value)];
+      const [looked, from] = [text(alphabet, 3), draw(40) - 20];
+      const said = JSON.stringify({ value, looked, from });
+      expect(mine.includes(looked), said).toBe(node.includes(looked));
+      for (const encoding of ['utf8', 'latin1'] as const) {
+        expect(mine.indexOf(looked, encoding), said).toBe(node.indexOf(looked, encoding));
+        expect(mine.indexOf(looked, from, encoding), said).toBe(
+          node.indexOf(looked, from, encoding),
+        );
+        expect(mine.includes(looked, from, encoding), said).toBe(
+          node.includes(looked, from, encoding),
+        );
+      }
+      expect(mine.indexOf(PageBuffer.from(looked), from), said).toBe(
+        node.indexOf(Buffer.from(looked), from),
+      );
+      expect(mine.indexOf(0x61, from), said).toBe(node.indexOf(0x61, from));
+    }
+  });
+
+  it('refuses what it would answer otherwise than Node, and does not guess', () => {
+    // The API is compiled against Node's own types, so nothing but this stops such a call.
+    const bytes = PageBuffer.from('abcabc') as unknown as Buffer;
+    for (const call of [
+      () => bytes.toString('utf16le'),
+      () => PageBuffer.from('abc', 'ascii' as 'utf8'),
+      () => bytes.indexOf('a', 0, 'ucs2'),
+      () => bytes.lastIndexOf('a'),
+      () => bytes.fill('x'),
+    ])
+      expect(call).toThrow('is not available inside the page');
+    expect(bytes.lastIndexOf(0x61)).toBe(3);
+    expect(hexOf(PageBuffer.from('abc').fill(0, 1))).toBe('610000');
   });
 
   it('joins and measures', () => {
