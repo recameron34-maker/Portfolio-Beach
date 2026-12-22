@@ -434,7 +434,7 @@ const NOTICE_WORDS = {
 
 // Its figures.
 
-function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperNames): Draft {
+function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor, company }: PaperNames): Draft {
   const sheet = sheets[kind]();
   switch (kind) {
     case 'capital_account':
@@ -444,7 +444,7 @@ function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperName
     case 'distribution':
       return readNotice(sheet, true, investor.value);
     case 'company_report':
-      return readCompany(sheet);
+      return readCompany(sheet, company.value);
     case 'fund_report': {
       const draft = readFund(sheet, fund.value, investor.value);
       readHoldings(sheets.company_report(), draft);

@@ -430,6 +430,36 @@ describe('the names on a paper', () => {
     ).toEqual([]);
   });
 
+  it('names the company at the head of the paper before what stands over its figures', async () => {
+    const under = (...columns: string[]): Promise<string[]> =>
+      names((p) => {
+        const at = [left(72), ...columns.map((_, index) => right(320 + index * 110))];
+        p.text('Trial Juniper Logistics, Inc.');
+        p.text('Company Report');
+        p.text('September 30, 2026');
+        p.rowAt(at, ['', ...columns]);
+        p.rowAt(at, ['LTM revenue', ...columns.map(() => '100.0')]);
+        p.rowAt(at, ['LTM EBITDA', ...columns.map(() => '20.0')]);
+      }, 'company_report');
+    const company = ['company?: Trial Juniper Logistics, Inc. (Trial Juniper Logistics, Inc.)'];
+    expect(await under('Northern Region')).toEqual(company);
+    expect(await under('Retail', 'Wholesale')).toEqual(company);
+  });
+
+  it('names no investor from the funds over the columns of a report', async () => {
+    const at = [left(72), right(340), right(540)];
+    expect(
+      await names((p) => {
+        p.text('Sample Oak Buyout Fund IV, L.P.');
+        p.text('Quarterly Report');
+        p.text('September 30, 2026');
+        p.rowAt(at, ['', 'Sample Oak Buyout Fund III, L.P.', 'Sample Oak Buyout Fund IV, L.P.']);
+        p.rowAt(at, ['Commitments', '450.0', '600.0']);
+        p.rowAt(at, ['Net asset value', '510.0', '439.6']);
+      }, 'fund_report'),
+    ).toEqual(['fund: Sample Oak Buyout Fund IV, L.P. (Sample Oak Buyout Fund IV, L.P.)']);
+  });
+
   it('names nobody from a greeting to everybody', async () => {
     expect(
       await names((p) => {

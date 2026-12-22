@@ -1,6 +1,6 @@
 import { figureUnder } from './dated.js';
 import type { PaperKind } from './figures.js';
-import { scopeOf } from './headings.js';
+import { isSetOver, scopeOf, wordsOver } from './headings.js';
 import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
 import { isBareTitle } from './kind.js';
@@ -13,7 +13,6 @@ import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
-import { isSetOver } from './headings.js';
 import type { Concept } from './vocabulary.js';
 import { plainWords, together } from './words.js';
 
@@ -805,13 +804,17 @@ function atTheHead(
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
   const stop = lines.findIndex(({ prose, figures }) => prose || figures);
   const taken = new Set([...known.values()].map(({ value }) => value));
-  // A name set over the title and again under it is one name.
-  const heads = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
-    ({ name }, index, found) =>
-      !taken.has(name) &&
-      !SERVICE.test(name) &&
-      found.findIndex((other) => other.name === name) === index,
+  const alone = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
+    ({ name }) => !taken.has(name) && !SERVICE.test(name),
   );
+  const placesOf = (one: string): number[] =>
+    alone.flatMap(({ name }, index) => (name === one ? [index] : []));
+  // A name set over the title and again under it is one name.
+  const single = alone.filter(({ name }, index) => placesOf(name)[0] === index);
+  // "Retail | Wholesale" over figures stands by itself as well, and is what those are of.
+  const over = new Set(sheet.tables.flatMap(({ headings }) => headings.map(wordsOver)));
+  const free = single.filter(({ name }) => !over.has(name) || placesOf(name).length > 1);
+  const heads = free.length > 0 ? free : single;
   const firms = heads.filter(({ name }) => FIRM.test(name) && !/\bfund\b/i.test(name));
   const others = heads.filter((head) => !firms.includes(head));
   const out: NameFound[] = firms.slice(0, 1).map((head) => ({ role: 'manager', ...head }));

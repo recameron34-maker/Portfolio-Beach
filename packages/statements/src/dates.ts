@@ -62,6 +62,8 @@ function monthOf(word: string): number | null {
   return at === -1 ? null : at + 1;
 }
 
+export const isMonthName = (word: string): boolean => monthOf(word) !== null;
+
 /** The first month a text names, with a day or without one: "ends June 30", "30 June", "6/30". */
 export function monthIn(text: string): number | null {
   for (const [word, first, second] of text.matchAll(
