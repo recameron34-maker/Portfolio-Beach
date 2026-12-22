@@ -84,23 +84,32 @@ export function dialogSurfaceMotion(reduced: boolean): DialogSurfaceMotion {
   };
 }
 
-/** The keyframes of the phone drawer: 16px in from the start edge, fading. */
-const DRAWER_OFF = { opacity: 0, transform: 'translate3d(-16px, 0, 0)' };
+/** The edge a drawer stands at: the phone navigation at the start, a record's panel at the end. */
+type DrawerEdge = 'start' | 'end';
+
+/** The keyframes of a drawer: 16px in from its own edge, fading. */
+const DRAWER_OFF = {
+  start: { opacity: 0, transform: 'translate3d(-16px, 0, 0)' },
+  end: { opacity: 0, transform: 'translate3d(16px, 0, 0)' },
+};
 const DRAWER_ON = { opacity: 1, transform: 'translate3d(0, 0, 0)' };
 
 /** The drawer's enter and exit, as Fluent's presence motion takes them. */
-export function drawerMotion(reduced: boolean): {
+export function drawerMotion(
+  reduced: boolean,
+  edge: DrawerEdge = 'start',
+): {
   enter: { keyframes: (typeof DRAWER_ON)[]; duration: number; easing: string };
   exit: { keyframes: (typeof DRAWER_ON)[]; duration: number; easing: string };
 } {
   return {
     enter: {
-      keyframes: [DRAWER_OFF, DRAWER_ON],
+      keyframes: [DRAWER_OFF[edge], DRAWER_ON],
       duration: reduced ? 0 : MOTION.enter,
       easing: EASE.standard,
     },
     exit: {
-      keyframes: [DRAWER_ON, DRAWER_OFF],
+      keyframes: [DRAWER_ON, DRAWER_OFF[edge]],
       duration: reduced ? 0 : MOTION.fast,
       easing: EASE.exit,
     },
@@ -108,11 +117,11 @@ export function drawerMotion(reduced: boolean): {
 }
 
 /**
- * The phone navigation drawer (an OverlayDrawer's surfaceMotion): it slides 16px in from the start
- * edge and fades in, and leaves faster than it came; under reduced motion it appears and goes at once.
+ * A drawer over the page (an OverlayDrawer's surfaceMotion): it slides 16px in from its edge and
+ * fades in, and leaves faster than it came; under reduced motion it appears and goes at once.
  */
-export const DrawerSlide = createPresenceComponent<{ reduced: boolean }>(({ reduced }) =>
-  drawerMotion(reduced),
+export const DrawerSlide = createPresenceComponent<{ reduced: boolean; edge?: DrawerEdge }>(
+  ({ reduced, edge }) => drawerMotion(reduced, edge),
 );
 
 /** The props a row takes while it washes: the attribute styles.css animates, and its clearing. */

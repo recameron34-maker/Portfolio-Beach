@@ -136,6 +136,8 @@ export interface UnfundedChart {
   bars: BarDatum[];
   /** Commitments left out because no cash flow is recorded, so unfunded is not known. */
   omitted: number;
+  /** Commitments left out because payments are missing from the record. */
+  missing: number;
   /** Labels of the bars that read below zero: called beyond the commitment. */
   overCalled: string[];
 }
@@ -147,6 +149,8 @@ export interface UnfundedChart {
  */
 export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart {
   const known = rows.filter((r) => r.unfunded !== null);
+  const open = rows.filter((r) => r.unfunded === null);
+  const missing = open.filter((r) => r.payments === 'missing').length;
   const perFund = new Map<string, number>();
   for (const r of known) perFund.set(r.sponsorFundName, (perFund.get(r.sponsorFundName) ?? 0) + 1);
   const used = new Set<string>();
@@ -169,7 +173,8 @@ export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   return {
     bars,
-    omitted: rows.length - known.length,
+    omitted: open.length - missing,
+    missing,
     overCalled: labelled.filter(({ row }) => isOverCalled(row)).map(({ label }) => label),
   };
 }
@@ -177,13 +182,16 @@ export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart
 /** The plain-language caveats under the chart: what is left out and what reads below zero. */
 export function unfundedCaveats(chart: UnfundedChart): string[] {
   const out: string[] = [];
-  if (chart.omitted > 0) {
-    out.push(
-      chart.omitted === 1
-        ? '1 commitment has no recorded cash flow, so its unfunded is not known and it is left out.'
-        : `${plural(chart.omitted, 'commitment')} have no recorded cash flow, so their unfunded is not known and they are left out.`,
-    );
-  }
+  const leftOut = (n: number, what: string): void => {
+    if (n > 0)
+      out.push(
+        n === 1
+          ? `1 commitment has ${what}, so its unfunded is not known and it is left out.`
+          : `${plural(n, 'commitment')} have ${what}, so their unfunded is not known and they are left out.`,
+      );
+  };
+  leftOut(chart.omitted, 'no recorded cash flow');
+  leftOut(chart.missing, 'payments missing from the record');
   if (chart.overCalled.length > 0) {
     const names = chart.overCalled.join(', ');
     out.push(

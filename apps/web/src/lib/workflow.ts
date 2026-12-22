@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { previewMode } from '../app/env.js';
 import { rolesLabel } from './states.js';
 
@@ -54,10 +54,24 @@ export interface ActionLog {
   record: (tone: ActionEntry['tone'], text: string) => void;
 }
 
+/** Empties the log of each page on screen. */
+const onScreen = new Set<() => void>();
+/** Something that was done was not kept after all: no page goes on saying it was. */
+export function clearActionLogs(): void {
+  for (const clear of onScreen) clear();
+}
+
 /** Results of the actions taken on a page, kept in memory only: they clear when the page reloads. */
 export function useActionLog(): ActionLog {
   const [entries, setEntries] = useState<ActionEntry[]>([]);
   const next = useRef(1);
+  useEffect(() => {
+    const clear = (): void => setEntries([]);
+    onScreen.add(clear);
+    return () => {
+      onScreen.delete(clear);
+    };
+  }, []);
   const record = useCallback((tone: ActionEntry['tone'], text: string) => {
     const id = next.current;
     next.current += 1;

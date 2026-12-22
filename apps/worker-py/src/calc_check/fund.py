@@ -14,8 +14,7 @@ from fractions import Fraction
 from typing import Any
 
 from calc_check import marks as mk
-from calc_check import on_date
-from calc_check.irr import Flow, xirr
+from calc_check import on_date, payments
 from calc_check.suggestion import cents, travels
 
 Row = dict[str, Any]
@@ -107,18 +106,40 @@ def distribution_parts(notice_amount: str, funded_amount: str, parts: list[Row] 
 # ---- 13.2 ----
 
 
-def _irr(flows: list[Flow], worth_known: bool) -> tuple[Fraction | None, str | None]:
-    """The IRR over the flows and its flag (docs/08 section 3); none without a value."""
-    if not worth_known:
-        return None, "no_valuation"
-    found = xirr(flows)
-    if found.value is None:
-        return None, found.reason
-    return Fraction(found.value), "short_period" if found.short_period else None
+def _open_to_call(inp: Row, known: bool) -> Fraction | None:
+    """What may still be called: off our own account while it is whole, else as somebody says.
+
+    Where nothing is known of the payments a statement may still say what is open.
+    """
+    until, statements = date.fromisoformat(inp["asOf"]), inp.get("statements") or []
+
+    def since(paid_to: str, back_to: str) -> tuple[Fraction, Fraction]:
+        called = payments.account(inp["flows"], until, after=date.fromisoformat(paid_to))
+        back = payments.account(inp["flows"], until, after=date.fromisoformat(back_to))
+        return called.paid_in, back.again
+
+    if not known:
+        last = payments.latest([s for s in statements if s["unfunded"] is not None], until)
+        if last is None:
+            return None
+        called, again = since(last["asOf"], last["asOf"])
+        return Fraction(last["unfunded"]) - called + again
+    ours = payments.totals(inp["flows"], statements, inp["asOf"])
+    said = ours["statement"]
+    whole = ours["basis"] == "dated" and ours["moreBack"] is None
+    if not whole and said["unfunded"] is not None:
+        # Off the day each total holds our payments up to, a call it counted ahead among them.
+        called, again = since(*(ours["addedAfter"] or (ours["heldFrom"], ours["heldFrom"])))
+        return Fraction(said["unfunded"]) - called + again
+    again = ours["recallable"]
+    if again is None:
+        again = since(*ours["addedAfter"])[1]
+    return Fraction(inp["commitment"]) - Fraction(ours["paidIn"]) + Fraction(again)
 
 
 def commitment_account(inp: Row) -> Row:
-    """Rule 13.2: our figures on a commitment at a date, from its flows and its position's marks."""
+    """Rule 13.2: our figures on a commitment at a date, from its flows, what is stated of them
+    (section 18) and its position's marks."""
     _known_characters(inp["flows"])
     limit = date.fromisoformat(inp["asOf"])
     # A position realized on or before the day holds nothing: 0, never its last mark.
@@ -127,53 +148,56 @@ def commitment_account(inp: Row) -> Row:
     flows = [f for f in inp["flows"] if date.fromisoformat(f["date"]) <= limit]
     ours = on_date.position_on_date({**inp, "marks": inp["marks"] or [], "isActive": not realized})
     nav, reported = ours["nav"], ours["reported"]
-    rate, flag = _irr(ours["returnFlows"], nav is not None)
+    alone = on_date.pooled_figures([ours])
+    # Nothing on record and nothing stated is nothing known, never a zero.
+    known = bool(flows) or ours["stated"] is not None
+    distributed = ours["received"] if known else None
     out: Row = {
-        "paidIn": None,
-        "distributed": None,
-        "recallable": None,
-        "unfunded": None,
-        "incomeToDate": None,
-        "returnOfCapitalToDate": None,
-        "realisedGainToDate": None,
-        "otherToDate": None,
-        "notSplitToDate": None,
+        "paidIn": travels(ours["paidIn"]) if known else None,
+        "distributed": travels(distributed),
+        "recallable": travels(ours["recallable"]) if known else None,
+        "unfunded": travels(_open_to_call(inp, known and ours["missing"] is None)),
+        **dict.fromkeys([*_SUM_KEYS.values(), "notSplitToDate"]),
         "nav": travels(nav),
         "navDate": None if reported is None else reported["date"],
         "markReason": "no_position"
         if inp["marks"] is None
         else ("no_locked_mark" if nav is None else None),
         "reported": on_date.reported_as_it_travels(reported),
-        "dpi": None,
-        "rvpi": None,
-        "tvpi": None,
-        "irr": None,
-        "irrFlag": flag,
+        "dpi": alone["dpi"],
+        "rvpi": alone["rvpi"],
+        "tvpi": alone["tvpi"],
+        "irr": alone["grossIrr"],
+        "irrFlag": alone["irrFlag"],
+        "payments": ours["payments"],
+        "stated": on_date.stated_as_it_travels(ours["stated"]),
     }
-    if not flows:
+    if distributed is None:
         return out
-    paid_in = sum((_size(f["amount"]) for f in flows if f["kind"] == "contribution"), Fraction(0))
-    received = [f for f in flows if f["kind"] in on_date.RECEIVED]
-    distributed = sum((_size(f["amount"]) for f in received), Fraction(0))
-    again = sum((_size(f["amount"]) for f in flows if f["kind"] == "recallable"), Fraction(0))
-    out["paidIn"] = travels(paid_in)
-    out["distributed"] = travels(distributed)
-    out["recallable"] = travels(again)
-    out["unfunded"] = travels(Fraction(inp["commitment"]) - paid_in + again)
+    # A total somebody states was never split: only what came after it has a character.
+    split_after = date.min
+    if ours["addedAfter"] is not None:
+        split_after = date.fromisoformat(ours["addedAfter"][1])
+    received = [
+        f
+        for f in flows
+        if f["kind"] in payments.RECEIVED and date.fromisoformat(f["date"]) > split_after
+    ]
+    told = Fraction(0)
     for character, key in _SUM_KEYS.items():
-        out[key] = travels(
-            sum((_size(f["amount"]) for f in received if f["character"] == character), Fraction(0))
-        )
-    out["notSplitToDate"] = travels(
-        sum((_size(f["amount"]) for f in received if f["character"] is None), Fraction(0))
-    )
-    if paid_in != 0:
-        out["dpi"] = travels(distributed / paid_in)
-        if nav is not None:
-            out["rvpi"] = travels(nav / paid_in)
-            out["tvpi"] = travels((distributed + nav) / paid_in)
-    out["irr"] = travels(rate)
+        part = sum((_size(f["amount"]) for f in received if f["character"] == character), 0)
+        out[key] = travels(Fraction(part))
+        told += part
+    out["notSplitToDate"] = travels(distributed - told)
     return out
+
+
+def stated_answers(inp: Row) -> Row:
+    """Positions, pools and commitments with totals stated beside their payments (section 18)."""
+    return {
+        **on_date.answers(inp, stated=True),
+        "accounts": [commitment_account(account) for account in inp["accounts"]],
+    }
 
 
 # ---- 13.3 ----
@@ -225,7 +249,7 @@ def income_yield(inp: Row, window_quarters: int, tolerance_days: int) -> Row:
     inside = [
         f
         for f in inp["flows"]
-        if f["kind"] in on_date.RECEIVED and first < date.fromisoformat(f["date"]) <= last
+        if f["kind"] in payments.RECEIVED and first < date.fromisoformat(f["date"]) <= last
     ]
     if any(f["character"] is None for f in inside):
         out["reason"] = "parts_missing"

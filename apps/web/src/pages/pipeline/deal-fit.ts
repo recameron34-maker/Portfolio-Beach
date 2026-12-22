@@ -11,6 +11,7 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { coverageNotes } from '../../lib/value-words.js';
 
 /*
  * What the "Portfolio fit" card says about each measure (docs/08 section 8, decision 0018). The
@@ -82,9 +83,10 @@ function basisOf(measure: FitMeasure, fit: OpportunityFit, deal: FitDeal): strin
       if (i.sponsorPositions === 0) return `We have no position with ${sponsor} to judge by.`;
       const ours = `Our ${plural(i.sponsorPositions, 'position')} with ${sponsor}`;
       const verb = i.sponsorPositions === 1 ? 'has' : 'have';
-      return measure.score === null
-        ? `${ours} ${verb} no calculable MOIC yet.`
-        : `${ours} ${verb} a pooled gross MOIC of ${formatMoic(i.sponsorMoic)}.`;
+      if (measure.score !== null)
+        return `${ours} ${verb} a pooled gross MOIC of ${formatMoic(i.sponsorMoic)}.`;
+      const open = { count: i.sponsorPositions, coverage: i.sponsorCoverage };
+      return [`${ours} ${verb} no calculable MOIC yet.`, ...coverageNotes(open, false)].join(' ');
     }
     case 'fund_relationship':
       if (i.commitment === 'fund')
@@ -125,9 +127,13 @@ function basisOf(measure: FitMeasure, fit: OpportunityFit, deal: FitDeal): strin
       if (measure.missing === 'no_target_commitment')
         return `The target of ${target} is not in the currency the positions are held in, and nothing is converted.`;
       const type = labelOf(deal.dealType);
+      const missing = i.comparableMissing;
+      const lack = `${missing === 1 ? 'has' : 'have'} payments missing from the record.`;
       if (i.medianPosition === null || i.sizeRatio === null)
-        return `No held ${type} position has invested capital to compare the target with.`;
-      return `The target of ${target} is ${formatMoic(i.sizeRatio)} the median held ${type} position (${formatMoneyM(i.medianPosition)} across ${plural(i.comparablePositions, 'position')}).`;
+        return missing === 0
+          ? `No held ${type} position has invested capital to compare the target with.`
+          : `There is no median to compare the target with: ${plural(missing, `held ${type} position`)} ${lack}`;
+      return `The target of ${target} is ${formatMoic(i.sizeRatio)} the median held ${type} position (${formatMoneyM(i.medianPosition)} across ${plural(i.comparablePositions, 'position')}).${missing === 0 ? '' : ` ${missing} more ${lack}`}`;
     }
   }
 }

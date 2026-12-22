@@ -1,3 +1,4 @@
+import { AdapterError } from '@pb/adapters';
 import type { DocumentStore } from '@pb/adapters';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
@@ -42,6 +43,18 @@ export class DocumentMissingError extends Error {
   }
 }
 
+/** The bytes of an indexed item, as the store has them; DocumentMissingError when it has them no longer. */
+export async function storedBytes(
+  store: Pick<DocumentStore, 'read'>,
+  sourceItemId: string,
+): Promise<Uint8Array> {
+  try {
+    return await store.read(sourceItemId);
+  } catch (cause) {
+    throw new DocumentMissingError({ cause });
+  }
+}
+
 /**
  * An indexed item read from the store and parsed within the configured limits. Throws
  * DocumentMissingError when the store refuses the item and the reader's PdfError as it is; a
@@ -53,19 +66,27 @@ export async function readStoredDocument(
   settings: Pick<DocumentDefinitions, 'maxPdfBytes' | 'maxPages'>,
   sourceItemId: string,
 ): Promise<PdfDocument> {
-  let bytes: Uint8Array;
-  try {
-    bytes = await store.read(sourceItemId);
-  } catch (cause) {
-    throw new DocumentMissingError({ cause });
-  }
-  return readDocument(bytes, settings);
+  return readDocument(await storedBytes(store, sourceItemId), settings);
 }
 
-/** A failed read as the route's problem: 404 for a vanished item, 422 for one the reader refuses; any other error is rethrown. */
+/** The store could not be asked at all, which says nothing about what it holds: its own plain words, as a 503. Any other error is rethrown. */
+export function storeProblem(error: unknown): ProblemError {
+  if (!(error instanceof AdapterError)) throw error;
+  return new ProblemError(
+    503,
+    'upstream',
+    error.code === 'unreachable'
+      ? error.message
+      : 'The documents cannot be reached at the moment. Try again in a minute.',
+  );
+}
+
+/** A failed read as the route's problem: 404 for a vanished item, 503 for a store that cannot be asked, 422 for one the reader refuses; any other error is rethrown. */
 export function storedDocumentProblem(error: unknown): ProblemError {
   if (error instanceof DocumentMissingError)
-    return new ProblemError(404, 'not-found', error.message);
+    return error.cause instanceof AdapterError
+      ? storeProblem(error.cause)
+      : new ProblemError(404, 'not-found', error.message);
   if (isPdfError(error)) return unreadableProblem(error);
   throw error;
 }

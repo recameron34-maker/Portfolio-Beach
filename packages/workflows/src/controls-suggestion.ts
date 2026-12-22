@@ -302,7 +302,10 @@ export interface ReferenceOnHand {
     previousQuarter: boolean;
     ageQuarters: number;
   } | null;
-  /** True when an approved cash flow is dated after the mark's period end and on or before the quarter end. */
+  /**
+   * True when cash moved after the mark's period end and on or before the quarter end: an approved
+   * cash flow says so, or the totals stated since (docs/08 section 18).
+   */
   flowsSince: boolean;
   /** The approved figures of the quarter the mark reports for; null when there are none. */
   quarter: QuarterOnRecord | null;
@@ -625,7 +628,7 @@ export interface SuggestionSources {
   statement: StatementOnHand | null;
   report: ReportOnHand | null;
   reference: ReferenceOnHand;
-  /** The approved contributions on the position on or before the period end (`summarizeFlows`). */
+  /** What the record says was paid into the position on or before the period end (docs/08 section 18). */
   recordContributions: string;
 }
 

@@ -282,6 +282,11 @@ def _position_on_date(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> No
     _fail_on(uw.differences(on_date.answers(inp), exp, "on date"))
 
 
+def _stated_totals(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    # The rate of a record that holds what is stated among them, to the tenth place.
+    _fail_on(uw.differences(fund.stated_answers(inp), exp, "stated"))
+
+
 def _refused(run: Callable[[], object], code: str, what: str) -> None:
     try:
         run()
@@ -680,6 +685,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "gain_by_driver": _gain,
     "value_creation_rollup": _rollup,
     "position_on_date": _position_on_date,
+    "stated_totals": _stated_totals,
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
     "pacing_and_exposure": _pacing_and_exposure,

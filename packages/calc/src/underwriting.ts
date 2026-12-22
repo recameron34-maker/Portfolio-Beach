@@ -13,6 +13,7 @@ import {
   heldAsItTravels,
   toDecimalString,
 } from './decimal.js';
+import type { PaymentsBasis } from './payments.js';
 import type { IrrFlag } from './pooled.js';
 import { PLAN_METRICS } from './terms.js';
 import type {
@@ -294,6 +295,8 @@ export interface UnderwritingInputs {
   bridgeNotCalculable: ActualBridgeReason | null;
   /** Our signed flows on or before the as-of date (docs/08 section 1), without the terminal value. */
   flows: readonly CashFlow[];
+  /** How the payments behind our figures are known (docs/08 section 18): the path needs each date. */
+  payments: PaymentsBasis;
   invested: DecimalInput | null;
   distributions: DecimalInput | null;
   /**
@@ -448,6 +451,8 @@ function returnsAgainstPlan(
   let pathNotCalculable: PlanPathReason | null = null;
   if (!inputs.isActive) against = target;
   else if (compareIso(inputs.asOf, base.plannedExitDate) > 0) pathNotCalculable = 'past_plan_end';
+  else if (inputs.payments === 'missing') pathNotCalculable = 'payments_missing';
+  else if (inputs.payments === 'stated') pathNotCalculable = 'undated_flows';
   else if (inputs.invested === null || inputs.distributions === null || D(inputs.invested).isZero())
     pathNotCalculable = 'no_invested_capital';
   else {

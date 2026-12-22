@@ -80,6 +80,8 @@ export interface PromoteQuarterInput {
   /** The row the reviewer was shown (the staged row's target); else any row at (investment, period end). */
   targetId?: string | null;
   figures: QuarterlyFigures;
+  /** The currency of a quarter the promotion creates; US dollars when left out. A quarter on record keeps its own. */
+  currency?: string;
   approval: QuarterApproval;
   lineage?: QuarterLineage;
   narrative?: QuarterNarrative;
@@ -213,7 +215,7 @@ export async function promoteQuarterlyPerformance(
         ...input.approval,
         ...lineage,
         isEntrySnapshot: false,
-        currency: 'USD',
+        currency: input.currency ?? 'USD',
         highlights: narrative.highlights ?? [],
         commentary: narrative.commentary ?? null,
       })

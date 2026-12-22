@@ -1,6 +1,8 @@
 import type {
   ClassifierEvidence,
+  DocumentAddResult,
   DocumentCommandBody,
+  DocumentFileEnding,
   DocumentIndexResult,
   DocumentReviewStatus,
   DocumentSummary,
@@ -9,11 +11,18 @@ import type {
   ExpectedDocumentStatus,
   Taxonomy,
 } from '@pb/contracts';
-import { documentReviewStatus, expectedDocumentStatus, ROUTES } from '@pb/contracts';
+import {
+  documentFileEnding,
+  documentReviewStatus,
+  expectedDocumentStatus,
+  ROUTES,
+  UPLOADS_FOLDER,
+} from '@pb/contracts';
 import { isCalendarDate, isQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { isStatementHoldReason, STATEMENT_HOLD_REASONS } from '@pb/validation';
 import { formatDate, formatPct, labelOf, MISSING } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
+import { previewMode, privateMode } from '../../app/env.js';
 
 /*
  * Pure helpers of the documents pages (docs/04 M3, docs/18 section 6, decision 0012): words,
@@ -21,16 +30,40 @@ import { humanizeState } from '../../lib/states.js';
  * lib/states.ts. Nothing here reads the network or the DOM.
  */
 
-/** The page headers' context lines. */
-export const DOCUMENTS_META =
-  'Indexed from the document store, tagged by the classifier, reviewed by a person';
-export const REVIEW_QUEUE_META =
-  'Documents the classifier was not sure about: a person names the type and the links';
+/** The page headers' context lines. The private portal has no store to index (decision 0041). */
+export const DOCUMENTS_META = privateMode
+  ? 'Statements, notices, reports and other files, with what each one is about'
+  : 'Indexed from the document store, tagged by the classifier, reviewed by a person';
+export const REVIEW_QUEUE_META = privateMode
+  ? 'Documents whose type is not certain: a person names the type and the links'
+  : 'Documents the classifier was not sure about: a person names the type and the links';
 export const EXPECTED_META =
   'What each position and sponsor fund owes for a quarter, and whether it has arrived';
 
-/** The read-only sentences for the roles the write routes refuse. */
-export const INDEX_READ_ONLY = 'Operations indexes documents; your role reads the hub.';
+/** What the hub says while it holds nothing, to a person who can change that and to one who cannot. */
+export const NO_DOCUMENTS = privateMode
+  ? {
+      title: 'No documents yet',
+      toFill:
+        'Add capital account statements, notices and reports. Each file is kept here, next to the figures read from it.',
+      toWait: 'Every file added to the portal appears here with its type and what it is about.',
+    }
+  : {
+      title: 'No documents indexed yet',
+      toFill: 'Index the document store; every item it holds appears here with its classification.',
+      toWait:
+        'Operations indexes the document store; every item it holds appears here with its classification.',
+    };
+export const REVIEW_QUEUE_EMPTY = privateMode
+  ? 'A document whose type is not certain waits here until a person says what it is.'
+  : 'Every indexed document was classified above the confidence threshold. A document the classifier is unsure about appears here until a person classifies it.';
+
+/** The read-only sentences for the roles the write routes refuse. The demo adds none by hand. */
+export const HUB_READ_ONLY = previewMode
+  ? 'Operations indexes documents; your role reads the hub.'
+  : privateMode
+    ? 'An editor adds documents; you can read them.'
+    : 'The deal team and operations add documents; your role reads them.';
 export const CLASSIFY_READ_ONLY =
   'The deal team and operations classify documents; your role reads them.';
 export const GENERATE_READ_ONLY =
@@ -119,6 +152,54 @@ export function sizeText(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
+/** How a document arrived: the folder of the store it was found in, or by hand. */
+export function folderText(folder: string): string {
+  return folder === UPLOADS_FOLDER ? 'Added by hand' : folder;
+}
+
+const FILE_KINDS: Record<DocumentFileEnding, string> = {
+  pdf: 'a PDF',
+  xlsx: 'an Excel workbook',
+  docx: 'a Word document',
+  pptx: 'a PowerPoint deck',
+  csv: 'a CSV file',
+};
+
+type FileFacts = Pick<DocumentSummary, 'fileName' | 'pageCount'>;
+
+/** The browser's own reader shows it. */
+export const isPdf = (doc: Pick<DocumentSummary, 'fileName'>): boolean =>
+  documentFileEnding(doc.fileName) === 'pdf';
+
+/** Why a document has no text to show, or null for one whose text can be asked for. */
+export function noTextLine(doc: FileFacts): string | null {
+  if (doc.pageCount !== null || isPdf(doc)) return null;
+  const ending = documentFileEnding(doc.fileName);
+  return `This is ${ending === null ? 'not a PDF' : FILE_KINDS[ending]}, and only the text of a PDF is shown here. Download it to read it.`;
+}
+
+/** What came of a file a person added. Nothing here names what they may not open (SEC-5.3). */
+export function addedLine({ document, alreadyHere }: DocumentAddResult): string {
+  if (document === null) return 'This file is kept already, among documents you cannot open.';
+  if (alreadyHere)
+    return `This file was here already, as ${document.title}, and stays filed as it was.`;
+  const added = `${document.title} is added to the documents.`;
+  return document.reviewStatus === 'NeedsReview'
+    ? `${added} What kind of document it is could not be told: say so on its page.`
+    : added;
+}
+
+/** Why a person is asked what a document is. */
+export function whyAskedLine(doc: FileFacts): string {
+  if (doc.pageCount !== null)
+    return privateMode
+      ? 'Its text does not say for certain what it is.'
+      : 'The classifier was not sure.';
+  return isPdf(doc)
+    ? 'This PDF could not be read, so nothing has said what it is.'
+    : 'Only a PDF is read, so nothing has said what this file is.';
+}
+
 /** "97%" from a classifier's or an extractor's decimal confidence; the missing placeholder when there is none. */
 export function confidenceText(value: string | null): string {
   return formatPct(value, 0);
@@ -183,6 +264,7 @@ function routeRoles(method: 'POST', path: string): readonly string[] {
   return ROUTES.find((r) => r.method === method && r.path.endsWith(path))?.roles ?? [];
 }
 
+export const ADD_ROLES: readonly string[] = routeRoles('POST', '/v1/documents');
 export const INDEX_ROLES: readonly string[] = routeRoles('POST', '/documents/index');
 export const CLASSIFY_ROLES: readonly string[] = routeRoles('POST', '/documents/{id}/commands');
 export const GENERATE_ROLES: readonly string[] = routeRoles('POST', '/expected-documents/generate');
@@ -190,6 +272,7 @@ export const GENERATE_ROLES: readonly string[] = routeRoles('POST', '/expected-d
 const holdsAny = (roles: readonly string[], allowed: readonly string[]): boolean =>
   roles.some((r) => allowed.includes(r));
 
+export const mayAdd = (roles: readonly string[]): boolean => holdsAny(roles, ADD_ROLES);
 export const mayIndex = (roles: readonly string[]): boolean => holdsAny(roles, INDEX_ROLES);
 export const mayClassify = (roles: readonly string[]): boolean => holdsAny(roles, CLASSIFY_ROLES);
 export const mayGenerate = (roles: readonly string[]): boolean => holdsAny(roles, GENERATE_ROLES);

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { closingDetail, documentPage, opportunityDetail, problemDetails } from '@pb/contracts';
 import type { ClosingDetail, OpportunityDetail } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
@@ -17,9 +17,10 @@ import { apiCall, indexDocuments, loadDataset, signInAs, switchTo } from './fixt
  * tie-out and is told one client line is not shown, review finding D1-06), and cannot close the
  * deal before confirming; once confirmed, the checklist and the
  * lines stay as confirmed until operations reopen the closing with a reason and confirm again;
- * then the deal closes. The new position shows in the grid and its workspace carries the close
- * date (which no longer moves), the tasks and the decision. Every refusal is proven twice: on the
- * page (the disabled action names the rule) and at the API (422 workflow-precondition).
+ * then the deal closes into a position for each of the two vehicles that received something. Both
+ * show in the grid, and the workspace of the larger carries the close date (which no longer
+ * moves), the tasks and the decision. Every refusal is proven twice: on the page (the disabled
+ * action names the rule) and at the API (422 workflow-precondition).
  */
 const d = loadDataset();
 const full = generateDataset({ profile: 'small', seed: 42 });
@@ -34,7 +35,7 @@ const deal = idOf(
   full.opportunities.find((o) => o.id === sourcedId),
   'opportunity tagged sourced_deal',
 );
-/** The two vehicles the closing allocates to (the position closes into the one with the larger line). */
+/** The two vehicles the closing allocates to: the deal closes into a position in each. */
 const [vehicleA, vehicleB] = full.vehicles;
 if (vehicleA === undefined || vehicleB === undefined)
   throw new Error('the dataset has one vehicle');
@@ -104,6 +105,13 @@ async function choose(page: Page, combobox: ReturnType<Page['getByRole']>, optio
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
+/** Chooses a document by its title, as a person does: the newest stands first in the list. */
+async function chooseDocument(page: Page, field: ReturnType<Page['getByRole']>, title: string) {
+  await field.click();
+  await page.getByRole('option', { name: title }).first().click();
+  await expect(field).toHaveValue(title);
+}
+
 test('a deal moves from Sourced to Closed through the diligence gate and the closing checklist, and becomes a position', async ({
   page,
 }) => {
@@ -118,7 +126,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     'ops.one',
     documentPage,
   );
-  const documentId = idOf(documents.items[0]?.id, 'document in the hub');
+  const { id: documentId, title: documentTitle } = idOf(documents.items[0], 'document in the hub');
 
   // The board: the sourced deal sits in the Sourced column; its card opens the opportunity.
   await page.goto('/pipeline');
@@ -182,7 +190,8 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     await page.getByRole('button', { name: `Complete, ${task.title}`, exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Complete task');
-    if (i === 0) await dialog.getByLabel('Evidence document id').fill(documentId);
+    if (i === 0)
+      await chooseDocument(page, dialog.getByRole('combobox', { name: 'Evidence' }), documentTitle);
     await dialog.getByRole('button', { name: 'Complete', exact: true }).click();
     await expect(opportunityStatus(page)).toContainText(`${task.title} is now Done`);
     await expect(page.getByTestId(`diligence-task-${task.id}`)).toContainText('Done');
@@ -287,7 +296,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     await page.getByRole('button', { name: `Receive, ${item.label}`, exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Receive item');
-    await dialog.getByLabel('Document id').fill(documentId);
+    await chooseDocument(page, dialog.getByRole('combobox', { name: 'Document' }), documentTitle);
     await dialog.getByRole('button', { name: 'Receive', exact: true }).click();
     await expect(closingStatus(page)).toContainText(`${item.label} is now Received`);
     const row = page.getByTestId(`closing-item-${item.itemCode}`);
@@ -444,7 +453,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   });
   await receiveOpenItem.click();
   const lateDialog = page.getByRole('dialog');
-  await lateDialog.getByLabel('Document id').fill(documentId);
+  await chooseDocument(page, lateDialog.getByRole('combobox', { name: 'Document' }), documentTitle);
   await lateDialog.getByRole('button', { name: 'Receive', exact: true }).click();
   await expect(closingStatus(page)).toContainText(`${openItem.label} is now Received`);
   await expect(confirm).toBeEnabled();
@@ -453,7 +462,8 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     `Closing confirmed for ${shownDate(closeDate)}; the record is Ops confirmed`,
   );
 
-  // Confirmed, every gate reads clear: operations closes the deal and it becomes a position.
+  // Confirmed, every gate reads clear: operations closes the deal, and it becomes a position in
+  // each vehicle that received something (docs/18 section 4).
   await page.goto(`/pipeline/${sourcedId}`);
   await expect(page.getByTestId('opportunity-gates')).toContainText(
     'Every required closing item is received or waived.',
@@ -461,20 +471,27 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   await expect(page.getByTestId('opportunity-gates')).toContainText(
     'Operations confirmed the closing.',
   );
-  await advance(page, 'Closed and converted into a position');
+  await advance(page, 'Closed and opened');
   const closed = await detail(page, 'ops.one');
   expect(closed.stage).toBe('Closed');
   const investmentId = idOf(closed.investmentId ?? undefined, 'position the deal converted into');
-  await expect(
-    page.getByTestId('opportunity-gates').getByRole('link', { name: 'open the deal workspace' }),
-  ).toHaveAttribute('href', `/portfolio/${investmentId}`);
+  const opened = page.getByTestId('deal-positions').getByRole('table', { name: 'Positions' });
+  const inVehicle = (name: string): Locator =>
+    opened.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+  await expect(opened.getByRole('row')).toHaveCount(3);
+  await expect(inVehicle(vehicleA.name)).toContainText('$10.0M');
+  await expect(inVehicle(vehicleB.name)).toContainText('$1.0M');
+  // The deal itself points to the larger of the two.
+  await expect(inVehicle(vehicleA.name).locator(`a[href="/portfolio/${investmentId}"]`)).toHaveText(
+    /^INV-\d+$/,
+  );
 
-  // The new position: in the grid by its company name, and its workspace carries the close date
-  // on the Closing tab and the tasks and decision on the Diligence tab, read only.
+  // The new positions: in the grid by their company name, and the workspace of one carries the
+  // close date on the Closing tab and the tasks and decision on the Diligence tab, read only.
   await page.goto('/portfolio');
   await expect(page.getByTestId('portfolio-grid')).toBeVisible();
   await page.getByLabel('Search').fill(deal.companyName);
-  await expect(page.getByTestId('portfolio-count')).toHaveText(/^1 of \d+ positions shown$/);
+  await expect(page.getByTestId('portfolio-count')).toHaveText(/^2 of \d+ positions shown$/);
   await expect(page.getByTestId('portfolio-grid')).toContainText(deal.companyName);
   await page.goto(`/portfolio/${investmentId}/closing`);
   await expect(page.getByTestId('detail-banner')).toContainText(deal.companyName);

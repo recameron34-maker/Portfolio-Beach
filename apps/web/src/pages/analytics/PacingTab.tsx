@@ -15,6 +15,7 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import {
   MISSING,
   formatDate,
@@ -25,7 +26,7 @@ import {
   withSign,
 } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
-import { NAV_BASIS } from '../../lib/value-words.js';
+import { leftOutNote, NAV_BASIS } from '../../lib/value-words.js';
 
 /*
  * Pacing and targets (docs/04 M17, docs/08 section 14, decision 0033): the commitments of each
@@ -159,10 +160,17 @@ function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
   const label = `Commitments by vintage against plan, ${vehicle.vehicleName}`;
   const notes = vehicleNotes(vehicle);
   const total = vehicle.total;
+  // The amount is of the commitments that sit in a year, so they are the ones counted beside it.
+  const { noVintage, otherCurrency } = vehicle.apart;
+  const placed = vehicle.commitments - noVintage.count - otherCurrency.count;
   return (
     <Card testId="pacing-vehicle">
       <SectionHeader
-        aside={`${formatMoneyMIn(vehicle.committedAllYears, vehicle.currency)} in ${plural(vehicle.commitments, 'commitment')} by fund vintage`}
+        aside={
+          placed === 0
+            ? 'No commitment placed by fund vintage'
+            : `${formatMoneyMIn(vehicle.committedAllYears, vehicle.currency)} in ${plural(placed, 'commitment')} by fund vintage`
+        }
       >
         {vehicle.vehicleName}
       </SectionHeader>
@@ -313,7 +321,12 @@ export function PacingTab(): ReactNode {
           `Held NAV ${formatMoneyM(exposure.heldNav)}`,
           NAV_BASIS,
         ]}
-        note="Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV. Every figure counts only the commitments and positions you may read."
+        note={[
+          'Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV. Every figure counts only the commitments and positions you may read.',
+          leftOutNote([{ withoutValue: exposure.withoutValue, withoutPayments: 0 }], false),
+        ]
+          .filter((words) => words !== null)
+          .join(' ')}
       />
       {view.vehicles.length === 0 ? (
         <Card>
@@ -321,6 +334,7 @@ export function PacingTab(): ReactNode {
             title="No fund commitments to show"
             detail="No vehicle has a fund commitment you may read by this date, and no plan is set for one."
           />
+          <AddFilesLine />
         </Card>
       ) : (
         view.vehicles.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} />)

@@ -9,6 +9,7 @@ import {
   VALUATION_SUGGESTION_STATES,
   extractionRunDetail,
   intakeImportResult,
+  investmentDetail,
   problemDetails,
   valuationRow,
   valuationSuggestionPage,
@@ -1139,6 +1140,34 @@ describe('valuation suggestions: the statement first, a second statement and a t
     expect(scaled.workings.inputs.map((input) => [input.key, input.value, input.edited])).toEqual([
       ['ending_capital_balance', '83760000', false],
       ['investor_share_pct', '0.2500', true],
+    ]);
+  });
+
+  it('reads what was paid in from the totals of a schedule where the payments have no dates', async () => {
+    // docs/08 section 18: the schedule of each quarter says more was paid in than is on record,
+    // and 1,500,000.00 of it between the last Locked mark and this quarter.
+    const { id } = k.investment(STALE);
+    const mark = (await k.open('ops.one', STALE, q2))!.currentMark!;
+    expect(mark).toMatchObject({ periodEnd: '2025-03-31' });
+    for (const [asOf, paidIn] of [
+      ['2025-03-31', '45000000'],
+      [q2, '46500000'],
+    ])
+      await k.rows(
+        `insert into mon.position_statement (investment_id, as_of, source_kind, paid_in, distributions, status)
+         values ($1, $2, 'schedule', $3, 0, 'record_status.approved')`,
+        [id, asOf, paidIn],
+      );
+    const position = investmentDetail.parse(
+      (await k.get('ops.one', `/api/v1/investments/${id}?asOf=${q2}`).expect(200)).body,
+    );
+    expect(position).toMatchObject({ payments: 'stated', invested: '46500000' });
+    const row = (await k.open('ops.one', STALE, q2))!;
+    // The record says what the position's own page says.
+    expect(row.checks?.contributionsCheck.record).toBe('46500000');
+    // Money moved since the mark, so the sponsor's report cannot scale it.
+    expect(row.crossChecks.map((c) => [c.basis, c.value, c.reason])).toEqual([
+      ['sponsor_equity_value', null, 'flows_since_reference_mark'],
     ]);
   });
 });

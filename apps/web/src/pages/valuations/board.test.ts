@@ -13,6 +13,7 @@ import {
   refusalFixture,
   rolePrincipal,
   valuationDetailFixture,
+  valuationMethodTaxonomyFixture,
   valuationPageFixture,
   POSITION_ID,
   valuationRowFixture,
@@ -41,7 +42,7 @@ import {
   latestFirst,
   lastMethodOf,
   lockedBy,
-  methodCodes,
+  methodChoices,
   missingMarks,
   openForNewVersion,
   periodCounts,
@@ -191,12 +192,23 @@ describe('valuation board helpers', () => {
     expect(filterRows(rows, { ...base, search: 'inv-0012' })).toHaveLength(2);
   });
 
-  it('offers the methods present in the rows and the vehicle names, with a fallback to the rows', () => {
-    expect(methodCodes(valuationRows())).toEqual([
-      'valuation_method.market_multiple',
-      'valuation_method.par_plus_accrued',
-      'valuation_method.sponsor_mark',
+  it('offers every active method of the lists, and one a version already has though it is retired', () => {
+    const { domains } = valuationMethodTaxonomyFixture();
+    const active = ['sponsor_mark', 'market_multiple', 'dcf', 'par_plus_accrued'].map(
+      (code) => `valuation_method.${code}`,
+    );
+    expect(methodChoices(domains, null)).toEqual(active);
+    expect(methodChoices(domains, 'valuation_method.dcf')).toEqual(active);
+    expect(methodChoices(domains, 'valuation_method.retired_method')).toEqual([
+      'valuation_method.retired_method',
+      ...active,
     ]);
+    // Until the lists are read, the method on record stands alone.
+    expect(methodChoices([], 'valuation_method.dcf')).toEqual(['valuation_method.dcf']);
+    expect(methodChoices([], null)).toEqual([]);
+  });
+
+  it('offers the vehicle names, with a fallback to the rows', () => {
     expect(vehicleNames(undefined, valuationRows())).toEqual([
       'Beach Co-Invest Fund I',
       'Beach Co-Invest Fund III',

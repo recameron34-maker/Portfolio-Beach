@@ -89,6 +89,9 @@ importers:
       '@pb/report-engine':
         specifier: workspace:*
         version: link:../../packages/report-engine
+      '@pb/statements':
+        specifier: workspace:*
+        version: link:../../packages/statements
       '@pb/validation':
         specifier: workspace:*
         version: link:../../packages/validation

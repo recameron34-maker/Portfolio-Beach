@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { AnalyticsSummary } from '@pb/contracts';
+import type { AnalyticsSummary, PooledMetrics } from '@pb/contracts';
 import { analyticsQuery } from '../../app/queries.js';
 import { HorizontalBars, LineChart, SharedScale } from '../../components/charts/index.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
   EmptyState,
   NumCell,
+  ReasonCell,
   PageContext,
   PageSkeleton,
   SectionHeader,
@@ -26,11 +28,39 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import {
+  NAV_BASIS,
+  NO_LOCKED_VALUATION,
+  openReasons,
+  POOLED_IRR_BASIS,
+} from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+
+/** Whose payments the flows by year do not hold: they are totals without dates, or missing. */
+function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
+  if (coverage === null) return null;
+  const { withoutDates, withoutPayments } = coverage;
+  const parts = [
+    ...(withoutDates === 0
+      ? []
+      : [
+          `what was paid into ${plural(withoutDates, 'position')} is known only as a total, without dates`,
+        ]),
+    ...(withoutPayments === 0
+      ? []
+      : [
+          `${plural(withoutPayments, 'position')} ${withoutPayments === 1 ? 'has' : 'have'} payments missing from the record`,
+        ]),
+  ];
+  if (parts.length === 0) return null;
+  const said = parts.join(', and ');
+  return `Only dated payments are in these figures. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+}
 
 function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
+  const leftOut = flowsLeftOut(summary.totals.coverage);
   const years = summary.flowsByYear;
   const last = years[years.length - 1];
   if (last === undefined) {
@@ -39,8 +69,9 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
         <SectionHeader>Cash flows</SectionHeader>
         <EmptyState
           title="No cash flows"
-          detail="Approved investment-level cash flows appear here by calendar year."
+          detail={`Approved investment-level cash flows appear here by calendar year.${leftOut === null ? '' : ` ${leftOut}`}`}
         />
+        <AddFilesLine />
       </Card>
     );
   }
@@ -111,8 +142,22 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           </tbody>
         </table>
       </TableWrap>
+      {leftOut === null ? null : (
+        <p className="pb-meta pb-analytics-note" data-testid="flows-left-out">
+          {leftOut}
+        </p>
+      )}
     </Card>
   );
+}
+
+/** A share is of the whole active NAV, which one active position without a value leaves open. */
+const NO_SHARE = 'Not calculable: an active position has no Locked valuation';
+
+function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
+  if (first.nav === null) return 'No active position has a Locked valuation.';
+  const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of active NAV`;
+  return `The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}${share}.`;
 }
 
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
@@ -143,7 +188,7 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
             }))}
             kind="money"
             valueColumn="NAV"
-            summary={`The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}, ${formatPct(first.navShare)} of active NAV.`}
+            summary={largestWords(first)}
             testId="performance-top-positions"
           />
           <TableWrap label="Largest positions">
@@ -173,9 +218,15 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
                       {narrow ? <span className="pb-cell-sub">{p.investmentNumber}</span> : null}
                     </td>
                     <td className={narrow ? 'pb-col-text' : undefined}>{p.vehicleName}</td>
-                    <NumCell>{formatMoneyM(p.nav)}</NumCell>
-                    <NumCell>{formatPct(p.navShare)}</NumCell>
-                    <NumCell>{formatMoic(p.grossMoic)}</NumCell>
+                    <ReasonCell text={formatMoneyM(p.nav)} why={NO_LOCKED_VALUATION} />
+                    <ReasonCell
+                      text={formatPct(p.navShare)}
+                      why={p.nav === null ? NO_LOCKED_VALUATION : NO_SHARE}
+                    />
+                    <ReasonCell
+                      text={formatMoic(p.grossMoic)}
+                      why={openReasons({ ...p, irrFlag: null }).grossMoic}
+                    />
                   </tr>
                 ))}
               </tbody>
@@ -218,6 +269,7 @@ export function PerformanceAnalyticsTab(): ReactNode {
           hint={irrFlagHint(t.irrFlag) ?? POOLED_IRR_BASIS}
         />
       </div>
+      <CoverageNote metrics={t} />
       <NavTrendCard points={summary.navSeries} testId="performance-nav-series" />
       <CashFlowsCard summary={summary} />
       <TopPositionsCard summary={summary} />

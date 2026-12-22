@@ -10,9 +10,11 @@ import {
   closingGate,
   confirmRefusal,
   diligenceGate,
+  fundCommitmentGate,
   icDecisionApproved,
   icGateDecision,
   icRoundStart,
+  largestShare,
   latestReopen,
   missingReceived,
   missingReceivedRefusal,
@@ -21,6 +23,7 @@ import {
   tieOut,
   tieOutFromTotals,
   totalsForReader,
+  vehicleShares,
 } from './controls-closing.js';
 import type { ChecklistItem, GateTask, RoundDecision, StageMove } from './controls-closing.js';
 
@@ -459,5 +462,78 @@ describe('the IC decision gate (M7)', () => {
     );
     // A deal that never reached IC has no round: nothing counts.
     expect(icDecisionApproved([before], [])).toBe(false);
+  });
+});
+
+describe('what a deal becomes when it closes (docs/18 section 4)', () => {
+  const alder = { id: 'v-1', name: 'Alder Fund' };
+  const birch = { id: 'v-2', name: 'Birch Fund' };
+  const cedar = { id: 'v-3', name: 'Cedar Fund' };
+
+  it('is a share for each vehicle that received something: its lines added up, by name', () => {
+    expect(
+      vehicleShares([
+        { vehicle: cedar, received: '100.10' },
+        { vehicle: birch, received: '0.00' },
+        { vehicle: alder, received: '5000000.00' },
+        { vehicle: cedar, received: '0.20' },
+        { vehicle: birch, received: null },
+      ]),
+    ).toEqual([
+      { vehicle: alder, amount: '5000000.00' },
+      { vehicle: cedar, amount: '100.30' },
+    ]);
+    expect(vehicleShares([])).toEqual([]);
+  });
+
+  it('names the largest share, the first by name where two are equal', () => {
+    const share = (vehicle: typeof alder, amount: string) => ({ vehicle, amount });
+    expect(largestShare([share(alder, '9.00'), share(birch, '10.00')])?.vehicle).toBe(birch);
+    expect(largestShare([share(alder, '10.00'), share(birch, '10.00')])?.vehicle).toBe(alder);
+    expect(largestShare([])).toBeUndefined();
+  });
+});
+
+describe('the commitments a deal into a fund becomes (docs/18 section 4)', () => {
+  const FUND = 'deal_type.primary_fund';
+  const gate = (over: Partial<Parameters<typeof fundCommitmentGate>[0]> = {}) =>
+    fundCommitmentGate({
+      dealType: FUND,
+      stage: 'Approved',
+      sponsorFundId: 'fund-1',
+      committed: [],
+      ...over,
+    });
+
+  it('stands from Approved until the deal closes, and for a deal into a fund alone', () => {
+    expect(gate()).toEqual({ ok: true, reason: null });
+    expect(gate({ stage: 'Closing' })).toEqual({ ok: true, reason: null });
+    for (const stage of [
+      'Sourced',
+      'Screening',
+      'Prescreen',
+      'Diligence',
+      'IC',
+      'Closed',
+      'Passed',
+    ])
+      expect(gate({ stage, sponsorFundId: null }), stage).toBeNull();
+    expect(gate({ dealType: 'deal_type.co_invest_equity', sponsorFundId: null })).toBeNull();
+  });
+
+  it('asks for the fund', () => {
+    expect(gate({ sponsorFundId: null })).toEqual({
+      ok: false,
+      reason: 'Name the fund this commitment is to.',
+    });
+  });
+
+  it('names the vehicles that already have a commitment to the fund, and what to do', () => {
+    expect(gate({ committed: ['Alder Fund'] })?.reason).toBe(
+      'Alder Fund already has a commitment to this fund. Raise the amount of that commitment instead, and leave the vehicle out of this deal.',
+    );
+    expect(gate({ committed: ['Alder Fund', 'Birch Fund'] })?.reason).toBe(
+      'Alder Fund and Birch Fund already have a commitment to this fund. Raise the amounts of those commitments instead, and leave the vehicles out of this deal.',
+    );
   });
 });

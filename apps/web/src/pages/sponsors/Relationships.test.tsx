@@ -87,7 +87,7 @@ describe('contacts and interactions of a sponsor', () => {
 
   it('lists the contacts with their counters and the timeline newest first, each summary marked a draft', async () => {
     mockApi({ [CONTACTS]: ok(contactsFixture()), [INTERACTIONS]: ok(interactionsFixture()) });
-    renderWithQuery(<SponsorRelationships sponsorId={SPONSOR} />);
+    renderWithQuery(<SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} />);
 
     const table = await screen.findByRole('table', { name: 'Contacts' });
     expect(
@@ -148,7 +148,7 @@ describe('contacts and interactions of a sponsor', () => {
       [CONTACTS]: ok({ items: [] }),
       [INTERACTIONS]: ok({ items: [], nextCursor: null }),
     });
-    renderWithQuery(<SponsorRelationships sponsorId={SPONSOR} />);
+    renderWithQuery(<SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} />);
     expect(await screen.findByTestId('sponsor-contacts-empty')).toHaveTextContent(
       'No contacts on record',
     );
@@ -161,7 +161,7 @@ describe('contacts and interactions of a sponsor', () => {
 
   it('tells a role that reads no personal data who does, once, with no list', async () => {
     mockApi({ [CONTACTS]: failing(403, CONTACTS), [INTERACTIONS]: failing(403, INTERACTIONS) });
-    renderWithQuery(<SponsorRelationships sponsorId={SPONSOR} />);
+    renderWithQuery(<SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} />);
     const section = await screen.findByTestId('sponsor-relationship');
     expect(section).toHaveTextContent('Contacts and interactions: not visible to your role');
     expect(section).toHaveTextContent(
@@ -179,7 +179,7 @@ describe('contacts and interactions of a sponsor', () => {
       [CONTACTS]: ok(contactsFixture()),
       [INTERACTIONS]: ok({ ...interactionsFixture(), nextCursor: 'bmV4dA' }),
     });
-    renderWithQuery(<SponsorRelationships sponsorId={SPONSOR} />);
+    renderWithQuery(<SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} />);
     expect(await screen.findByTestId('sponsor-interactions-more')).toHaveTextContent(
       'The latest 4 interactions are listed; older ones are not shown on this page.',
     );
@@ -187,7 +187,9 @@ describe('contacts and interactions of a sponsor', () => {
 
   it('in brief, on a deal: the contacts, the latest three interactions and a link to the rest', async () => {
     mockApi({ [CONTACTS]: ok(contactsFixture()), [INTERACTIONS]: ok(interactionsFixture()) });
-    renderWithQuery(<SponsorRelationships sponsorId={SPONSOR} brief />);
+    renderWithQuery(
+      <SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} brief />,
+    );
     const section = await screen.findByTestId('sponsor-relationship');
     const table = await within(section).findByRole('table', { name: 'Contacts' });
     expect(
@@ -212,7 +214,7 @@ describe('contacts and interactions of a sponsor', () => {
 
   it('keeps the contacts when the interactions cannot load, and says which list failed', async () => {
     mockApi({ [CONTACTS]: ok(contactsFixture()) });
-    renderWithQuery(<SponsorRelationships sponsorId={SPONSOR} />);
+    renderWithQuery(<SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} />);
     expect(await screen.findByRole('table', { name: 'Contacts' })).toBeInTheDocument();
     expect(await screen.findByTestId('sponsor-interactions-unavailable')).toHaveTextContent(
       'The interactions could not load',

@@ -10,7 +10,6 @@ import {
   formatPct,
   joinList,
   labelOf,
-  MISSING,
   plural,
 } from '../lib/format.js';
 import { UnavailableState } from './UnavailableState.js';
@@ -20,39 +19,48 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   StatTile,
   TableWrap,
 } from './ui.js';
 import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
 import { balanceTiles } from '../lib/tiles.js';
+import { coverageNotes } from '../lib/value-words.js';
 
 const ENTITLED = `Client data is visible to ${WHO_READS_EVERY_CLIENT}, and to the investor relations users entitled to each client.`;
 
-/**
- * A figure of a vehicle's row. A share the client has no figure for carries the row's reason on its
- * placeholder, under the pointer and for a screen reader, as the package positions do.
- */
-function ShareTd({ text, why }: { text: string; why: string | undefined }): ReactNode {
-  if (text !== MISSING || why === undefined) return <NumCell>{text}</NumCell>;
-  return (
-    <td className="num is-missing" title={why}>
-      {text}
-      <span className="pb-visually-hidden"> {why}</span>
-    </td>
-  );
+/** Why some share of a vehicle's figures is open, in a sentence; null when none is. */
+function openShare(v: ClientSummary['vehicles'][number]): string | null {
+  if (v.invested !== null && v.distributions !== null && v.nav !== null) return null;
+  if (v.ownershipPct === null) return 'no ownership share on record.';
+  const notes = coverageNotes({ count: v.positions, coverage: v.coverage }, false);
+  return notes.length === 0 ? 'no position with figures on record.' : notes.join(' ');
+}
+
+/** Which totals of a client are open, to begin the sentence that says why; all four are "Totals". */
+function openTotals(t: ClientSummary['totals']): string {
+  const open = [
+    { what: 'invested share', value: t.invested },
+    { what: 'distributions share', value: t.distributions },
+    { what: 'NAV share', value: t.nav },
+    { what: 'gross MOIC', value: t.grossMoic },
+  ].flatMap(({ what, value }) => (value === null ? [what] : []));
+  if (open.length === 4) return 'Totals';
+  const words = joinList(open);
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function ClientCard({ client }: { client: ClientSummary }): ReactNode {
   const reasonId = useId();
   const t = client.totals;
-  // A total is not calculable while a vehicle's share is not (no ownership yet, or no pooled figures).
-  const unknown = client.vehicles
-    .filter((v) => v.invested === null || v.distributions === null || v.nav === null)
-    .map((v) => v.vehicleName);
+  // A total is not calculable while a vehicle's share is not.
+  const open = client.vehicles.flatMap((v) => {
+    const reason = openShare(v);
+    return reason === null ? [] : [`${v.vehicleName}: ${reason}`];
+  });
   // Said once, under the strip; each total it leaves out points to it.
-  const why =
-    unknown.length === 0 ? undefined : `Totals not calculable: no share for ${joinList(unknown)}.`;
+  const why = open.length === 0 ? undefined : `${openTotals(t)} not calculable. ${open.join(' ')}`;
   const reasonFor = (value: string | null): string | undefined =>
     value === null && why !== undefined ? reasonId : undefined;
   const bases = client.reportingBases.map((b) => labelOf(b)).join(', ');
@@ -103,9 +111,8 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
           </thead>
           <tbody>
             {client.vehicles.map((v) => {
-              const rowWhy = unknown.includes(v.vehicleName)
-                ? `Not calculable: no share for ${v.vehicleName}`
-                : undefined;
+              const reason = openShare(v);
+              const rowWhy = reason === null ? undefined : `Not calculable: ${reason}`;
               const shares = [
                 formatPct(v.ownershipPct),
                 formatMoneyM(v.invested),
@@ -121,8 +128,9 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
                   </td>
                   <NumCell>{formatMoneyM(v.commitment)}</NumCell>
                   <NumCell>{String(v.closingNumber)}</NumCell>
+                  {/* A share the client has no figure for carries the row's reason. */}
                   {shares.map((text, i) => (
-                    <ShareTd key={i} text={text} why={rowWhy} />
+                    <ReasonCell key={i} text={text} why={rowWhy} />
                   ))}
                 </tr>
               );
@@ -144,9 +152,12 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
  */
 export function ClientLookThrough({
   note,
+  whenEmpty,
 }: {
   /** A sentence after the last client, such as how a share is worked out. */
   note?: string | undefined;
+  /** What stands under the words that there is no client to show. */
+  whenEmpty?: ReactNode;
 } = {}): ReactNode {
   const q = useQuery({ ...clientsQuery, placeholderData: keepPreviousData });
   if (q.isPending) return <PageSkeleton tiles={5} rows={3} />;
@@ -171,6 +182,7 @@ export function ClientLookThrough({
     return (
       <Card>
         <EmptyState title="No entitled clients" detail={ENTITLED} testId="clients-empty" />
+        {whenEmpty}
       </Card>
     );
   }

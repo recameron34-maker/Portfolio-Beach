@@ -149,9 +149,11 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'audit trail',
         recordFirst: true,
         paths: [
-          withQuery('/api/v1/audit/events', { limit: AUDIT_LIMIT }),
-          ...investmentIds.map((id) =>
-            withQuery('/api/v1/audit/events', { entityId: id, limit: AUDIT_LIMIT }),
+          // As both pages open, and with what was only opened (auditQuery in src/app/queries.ts).
+          ...[undefined, ...investmentIds].flatMap((entityId) =>
+            ['changes', undefined].map((show) =>
+              withQuery('/api/v1/audit/events', { entityId, limit: AUDIT_LIMIT, show }),
+            ),
           ),
         ],
       },

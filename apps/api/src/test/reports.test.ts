@@ -415,6 +415,8 @@ describe('weekly report (M12)', () => {
             distributions: sum('distributions'),
             nav: vehicle.lines.some((l) => l.nav === null) ? null : sum('nav'),
             flows: [],
+            // Every position of the made-up book has its payments on record.
+            payments: 'dated',
           }),
         );
         expect([pooled.invested, pooled.distributions, pooled.nav], row.vehicleName).toEqual([

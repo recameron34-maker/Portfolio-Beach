@@ -13,6 +13,12 @@ export interface AuditEntry {
   details?: Record<string, unknown>;
 }
 
+/** Writes one event, or many in the order given: a file of thousands of rows writes them together. */
+export type AuditWriter = (entry: AuditEntry | readonly AuditEntry[]) => Promise<void>;
+
+/** Events written by one statement when many are given. */
+const EVENTS_AT_ONCE = 500;
+
 /** Every business query runs inside withUserContext so Postgres RLS sees the caller (SEC-5.1). */
 @Injectable()
 export class DbService {
@@ -29,7 +35,7 @@ export class DbService {
   run<T>(
     principal: Principal,
     requestId: string,
-    fn: (tx: Tx, audit: (entry: AuditEntry) => Promise<void>) => Promise<T>,
+    fn: (tx: Tx, audit: AuditWriter) => Promise<T>,
     options?: UserTransactionOptions,
   ): Promise<T> {
     return withUserContext(
@@ -37,9 +43,19 @@ export class DbService {
       { userId: principal.userId, roles: principal.roles, clientIds: principal.clientIds },
       (tx) =>
         fn(tx, async (entry) => {
-          await tx.execute(sql`
+          if ('action' in entry) {
+            await tx.execute(sql`
           insert into audit.event (actor_id, actor_type, action, entity, entity_id, reason, request_id, details)
           values (${principal.userId}, 'user', ${entry.action}, ${entry.entity}, ${entry.entityId ?? null}, ${entry.reason ?? null}, ${requestId}, ${JSON.stringify(entry.details ?? {})}::jsonb)`);
+            return;
+          }
+          for (let i = 0; i < entry.length; i += EVENTS_AT_ONCE)
+            await tx.execute(sql`
+          insert into audit.event (actor_id, actor_type, action, entity, entity_id, reason, request_id, details)
+          select ${principal.userId}::uuid, 'user', e.item->>'action', e.item->>'entity',
+            (e.item->>'entityId')::uuid, e.item->>'reason', ${requestId}, coalesce(e.item->'details', '{}'::jsonb)
+          from jsonb_array_elements(${JSON.stringify(entry.slice(i, i + EVENTS_AT_ONCE))}::jsonb) with ordinality as e(item, n)
+          order by e.n`);
         }),
       options,
     );

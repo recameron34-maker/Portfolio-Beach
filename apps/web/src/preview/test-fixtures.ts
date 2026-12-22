@@ -360,7 +360,7 @@ export function generatedWorld(
       orphanInvestments: 0,
       openExceptions: 0,
       staleInvestments: 0,
-      staleAfterDays: 75,
+      financialsDue: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
       vehiclesWithOwnershipGap: [],
       latestValuationQuarter: marks.quarterEnd,
       lockedValuationsLatestQuarter: marks.locked,
@@ -470,6 +470,8 @@ export function investmentFixture(
     isActive: true,
     invested: '1000.00',
     distributions: '0.00',
+    payments: 'dated',
+    stated: null,
     nav: '1100.00',
     holdingPeriodYears: '2.2465753425',
     navDate: '2025-03-31',
@@ -1480,7 +1482,7 @@ export function buildWorld(
   const o = IDS.opportunity;
   // Every recorded deal holds vehicle lines only, so each reader is shown every line: the totals
   // are those of the lines, with none hidden.
-  const recordedDeals: Omit<OpportunityDetail, 'allocationTotals'>[] = [
+  const recordedDeals: Omit<OpportunityDetail, 'allocationTotals' | 'positions'>[] = [
     {
       ...opportunityRow(o.sourced, 'Sourced'),
       source: 'Sponsor introduction',
@@ -1499,6 +1501,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1519,6 +1522,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1547,6 +1551,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1567,6 +1572,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1592,6 +1598,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1622,6 +1629,7 @@ export function buildWorld(
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
+        fundCommitment: null,
       },
     },
     {
@@ -1656,12 +1664,27 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
   ];
   const opportunities: OpportunityDetail[] = recordedDeals.map((d) => ({
     ...d,
     allocationTotals: totalsForReader(allocationTotals(d.allocations), d.allocations.length),
+    positions:
+      d.investmentId === null
+        ? []
+        : [
+            {
+              investmentId: d.investmentId,
+              investmentNumber: 'INV-0001',
+              commitmentId: null,
+              vehicle: { id: IDS.vehicle, name: 'Test Vehicle I' },
+              amount: allocationTotals(d.allocations).received,
+              hasPayments: true,
+              hasValue: true,
+            },
+          ],
   }));
   const rowOf = (d: OpportunityDetail): OpportunityRow => {
     const {
@@ -1674,6 +1697,7 @@ export function buildWorld(
       allocationTotals: _at,
       closing: _c,
       gates: _g,
+      positions: _pos,
       ...row
     } = d;
     return row;
@@ -1700,15 +1724,18 @@ export function buildWorld(
       sponsorTier: 'sponsor_tier.active',
       sponsorPositions: 3,
       sponsorMoic: '1.6',
+      sponsorCoverage: null,
       commitment: 'fund',
       sector: d.sector,
       sectorShare: '0.2',
       sponsorShare: '0.05',
       geography: d.geography,
       geographyShare: '0.35',
+      withoutValue: 0,
       targetCommitment: null,
       currency: d.currency,
       comparablePositions: 12,
+      comparableMissing: 0,
       medianPosition: '12000000',
       sizeRatio: null,
     },

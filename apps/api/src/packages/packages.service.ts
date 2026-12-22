@@ -68,6 +68,7 @@ import {
   reportingPackageMachine,
 } from '@pb/workflows';
 import type { PackagePositionCounts, PackagePriorRelease } from '@pb/workflows';
+import type { KeptFile } from '../common/attachment.js';
 import { configDecimal, configInteger } from '../common/definitions.js';
 import { isSerializationFailure } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
@@ -154,13 +155,6 @@ interface PackageBook {
   counts: PackagePositionCounts;
   released: { periodEnd: string; version: number; content: unknown }[];
   priorRelease: PackagePriorRelease;
-}
-
-/** The bytes of a kept file or a review copy with what the response says about them. */
-export interface KeptFile {
-  fileName: string;
-  mediaType: string;
-  bytes: Uint8Array;
 }
 
 /**

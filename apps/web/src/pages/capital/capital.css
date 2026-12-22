@@ -59,7 +59,7 @@
   width: 1%;
   white-space: nowrap;
 }
-/* The NAV's second line, the date its mark is for, sits under the figure at the same edge. */
+/* A figure's second line, the date its mark is for, say, sits under it at the same edge. */
 .pb-cap-commitments td.num > .pb-cell-sub {
   justify-content: flex-end;
 }

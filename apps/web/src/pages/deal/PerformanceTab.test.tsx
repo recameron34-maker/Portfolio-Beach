@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import type { Principal } from '@pb/contracts';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
@@ -489,6 +490,44 @@ describe('realization outlook card', () => {
       // The reason is for one edit only; the form asks for a new one.
       expect(screen.getByLabelText('Reason')).toHaveValue('');
       expect(document.body.textContent).not.toContain(EM_DASH);
+    },
+  );
+
+  it(
+    'puts nothing back that somebody else set meanwhile: a field nobody typed in follows the record',
+    TIMEOUT,
+    async () => {
+      let recorded = outlookFixture();
+      mockApi(routes(['deal_team'], { [DEAL_PATHS.outlook]: () => ok(recorded) }));
+      renderWithQuery(<PerformanceTab />);
+      const form = await screen.findByTestId('outlook-form');
+      const note = within(form).getByLabelText('Note');
+      const someoneElseSets = (overrides: Partial<typeof recorded>): void => {
+        recorded = outlookFixture(overrides);
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      };
+      await userEvent.clear(note);
+      await userEvent.type(note, 'Two bidders remain.');
+      someoneElseSets({ outlook: 'full', horizonMonths: 24, note: 'Sale signed.' });
+      await waitFor(() => expect(outlookTable()).toHaveTextContent('Within 24 months'));
+      expect(within(form).getByRole('combobox', { name: 'Outlook' })).toHaveTextContent('Full');
+      expect(note).toHaveValue('Two bidders remain.');
+
+      await userEvent.type(within(form).getByLabelText('Reason'), 'Call with the sponsor');
+      await userEvent.click(within(form).getByRole('button', { name: 'Set outlook' }));
+      await waitFor(() => expect(within(form).getByLabelText('Reason')).toHaveValue(''), TIMEOUT);
+      expect(sentPuts()[0]![1]).toMatchObject({
+        outlook: 'full',
+        horizonMonths: 24,
+        note: 'Two bidders remain.',
+      });
+      // What was typed is saved, so the note follows the record again too.
+      someoneElseSets({ note: 'One bidder remains.' });
+      await waitFor(() => expect(note).toHaveValue('One bidder remains.'));
+      focusManager.setFocused(undefined);
     },
   );
 

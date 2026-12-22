@@ -110,6 +110,7 @@ export function saltmarsh(overrides: Partial<ValueCreationPosition> = {}): Value
     },
     notCalculable: null,
     invested: '10000000',
+    payments: 'dated',
     nav: '22500000',
     reported: marked('22500000'),
     distributions: '2000000',

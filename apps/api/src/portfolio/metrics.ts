@@ -20,12 +20,22 @@ import {
   pooledOnDate,
   positionOnDate,
   reportedAsItTravels,
+  poolCoverage,
   sameQuarterPriorYear,
+  statedAsItTravels,
   toDecimalString,
   valueOnDate,
   yoyGrowth,
 } from '@pb/calc';
-import type { IrrFlag, PositionOnDate, ReportedFacts, TypedCashFlow } from '@pb/calc';
+import type {
+  IrrFlag,
+  PaymentsBasis,
+  PositionOnDate,
+  ReportedFacts,
+  StatedFacts,
+  StatedTotals,
+  TypedCashFlow,
+} from '@pb/calc';
 import type { PooledMetrics, SeriesPoint } from '@pb/contracts';
 
 export interface FlowRow {
@@ -42,9 +52,31 @@ export interface ValuationRow {
   method: string;
 }
 
+/** What the figures of a position are worked out from, and whether it is held on the as-of date. */
+export interface PositionInput {
+  /** Its approved cash flows. */
+  flows: readonly FlowRow[];
+  /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
+  statements: readonly StatedTotals[];
+  valuations: readonly ValuationRow[];
+  isActive: boolean;
+}
+
+/** The same with the dates it was held between. */
+export interface DatedPosition extends PositionInput {
+  entryDate: string;
+  /** `stated` when a person or a file gave the entry date, `first_on_record` when it is only the first date known. */
+  entryDateBasis: string;
+  exitDate: string | null;
+}
+
 export interface PositionMetrics {
   invested: string | null;
   distributions: string | null;
+  /** How the payments behind the figures are known (docs/08 section 18). */
+  payments: PaymentsBasis;
+  /** What a statement says of them, whether the figures rest on it or the record holds it. */
+  stated: StatedFacts | null;
   /** The value on the as-of date: the latest Locked mark brought to it by the cash since. */
   nav: string | null;
   /** The date of that mark. */
@@ -55,7 +87,10 @@ export interface PositionMetrics {
   grossIrr: string | null;
   /** no_valuation: something still held has no Locked mark, so there is no terminal value. */
   irrFlag: IrrFlag;
-  /** First contribution to the exit (realized) or the as-of date (held), in 365-day years (docs/08 section 2). */
+  /**
+   * First contribution to the exit (realized) or the as-of date (held), in 365-day years (docs/08
+   * section 2); from the entry date as it was given where the payments are not all on record.
+   */
   holdingPeriodYears: string | null;
   calcVersion: string;
 }
@@ -67,44 +102,56 @@ export const str = toDecimalString;
 export const typedFlows = (flows: readonly FlowRow[]): TypedCashFlow[] =>
   flows.map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
 
-/** A position's cash and its value on the as-of date (docs/08 section 2, "Value on a date"). */
+/** A position's payments and its value on the as-of date (docs/08 sections 2 and 18). */
 const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
   positionOnDate({
     flows: typedFlows(p.flows),
+    statements: p.statements,
     marks: p.valuations,
     asOf,
     isActive: p.isActive,
   });
 
+/** The entry date as a person or a file gave it; null while it is only the first date known. */
+export const statedEntryDate = ({
+  entryDate,
+  entryDateBasis,
+}: Pick<DatedPosition, 'entryDate' | 'entryDateBasis'>): string | null =>
+  entryDateBasis === 'stated' ? entryDate : null;
+
 /**
- * Gross deal-level metrics from approved cash flows and the latest Locked valuation (docs/08
- * section 2): a pool of this one position, so a position and every view that pools it answer by
- * one rule.
+ * The day a holding period starts: the first contribution, while every payment is on record.
+ * Where some are not, the first one on record is not the first there was, and the entry date
+ * counts if somebody stated it.
  */
-export function positionMetrics(
-  flows: readonly FlowRow[],
-  valuations: readonly ValuationRow[],
-  asOf: string,
-  isActive: boolean,
-  exitDate: string | null,
-): PositionMetrics {
-  const position = onDate({ flows, valuations, isActive }, asOf);
+const heldSince = (p: DatedPosition, held: PositionOnDate): string | null =>
+  held.payments === 'dated' ? held.totals.firstContributionDate : statedEntryDate(p);
+
+/**
+ * Gross deal-level metrics from what was paid in and received and the latest Locked valuation
+ * (docs/08 sections 2 and 18): a pool of this one position, so a position and every view that
+ * pools it answer by one rule.
+ */
+export function positionMetrics(position: DatedPosition, asOf: string): PositionMetrics {
+  const held = onDate(position, asOf);
   const { invested, distributions, nav, grossMoic, grossIrr, irrFlag } = pooledFigures(
-    pooledOnDate([position]),
+    pooledOnDate([held]),
   );
   return {
     invested,
     distributions,
+    payments: held.payments,
+    stated: statedAsItTravels(held.stated),
     nav,
-    navDate: position.reported?.date ?? null,
-    reported: reportedAsItTravels(position.reported),
+    navDate: held.reported?.date ?? null,
+    reported: reportedAsItTravels(held.reported),
     grossMoic,
     grossIrr,
     irrFlag,
     holdingPeriodYears: str(
       holdingPeriodYears(
-        position.totals.firstContributionDate,
-        isActive ? asOf : (exitDate ?? asOf),
+        heldSince(position, held),
+        position.isActive ? asOf : (position.exitDate ?? asOf),
       ),
     ),
     calcVersion: CALC_VERSION,
@@ -236,12 +283,6 @@ export function creditView(
   };
 }
 
-export interface PositionInput {
-  flows: readonly FlowRow[];
-  valuations: readonly ValuationRow[];
-  isActive: boolean;
-}
-
 /**
  * Pooled gross metrics over a set of positions (vehicle, sponsor, client slice, whole portfolio):
  * what was paid in and received and the value on the as-of date, summed, and one IRR over what
@@ -252,14 +293,18 @@ export interface PositionInput {
  * A set with no position at all (the primary program, a sponsor the caller holds nothing with, a
  * reader behind every wall) has nothing to pool: every figure is null, never 0, and the IRR flag
  * says why (docs/06 section 3). One held position with no Locked mark leaves the pool without a
- * NAV, a MOIC and an IRR (CLAUDE.md rule 10). The rule is pooledOnDate of @pb/calc, and the value
- * creation cohorts pool by its pooledReturns too, so every view that pools gets its answer there.
+ * NAV, a MOIC and an IRR (CLAUDE.md rule 10), and one whose payments are not known leaves it
+ * without what was paid in, what was received and every multiple; `coverage` says how many
+ * positions leave what open and what the others come to (docs/08 section 18). The rule is
+ * pooledOnDate of @pb/calc, and the value creation cohorts pool by its pooledReturns too, so every
+ * view that pools gets its answer there.
  */
 export function pooledPositionMetrics(
   positions: readonly PositionInput[],
   asOf: string,
 ): PooledMetrics {
-  return pooledFigures(pooledOnDate(positions.map((p) => onDate(p, asOf))));
+  const held = positions.map((p) => onDate(p, asOf));
+  return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
 }
 
 export interface NavSeriesOptions {
@@ -269,13 +314,11 @@ export interface NavSeriesOptions {
   toleranceDays: number;
 }
 
-/** A position as the NAV series needs it: its cash, its valuation versions and the dates it was held between. */
-export interface NavSeriesPosition {
-  flows: readonly FlowRow[];
-  valuations: readonly ValuationRow[];
-  entryDate: string;
-  exitDate: string | null;
-}
+/** A position as the NAV series needs it: what moves its value, its valuation versions and the dates it was held between. */
+export type NavSeriesPosition = Pick<
+  DatedPosition,
+  'flows' | 'statements' | 'valuations' | 'entryDate' | 'exitDate'
+>;
 
 /**
  * NAV at each calendar quarter end, oldest first, the latest `quarters` points: the NAV date rule
@@ -324,7 +367,7 @@ export function lockedNavSeries(
         if (reportsFor <= periodEnd && (latest === null || v.periodEnd > latest.periodEnd))
           latest = v;
       if (latest === null) return { periodEnd, value: null };
-      total = total.plus(valueOnDate(latest, flows, periodEnd).value);
+      total = total.plus(valueOnDate(latest, flows, periodEnd, p.statements).value);
     }
     return { periodEnd, value: str(total) };
   });

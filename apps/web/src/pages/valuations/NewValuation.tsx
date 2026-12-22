@@ -13,10 +13,12 @@ import {
   Input,
   Option,
 } from '@fluentui/react-components';
+import { useQuery } from '@tanstack/react-query';
 import type { InvestmentSummary } from '@pb/contracts';
 import type { ValuationCreateBody } from '../../app/mutations.js';
+import { taxonomyQuery } from '../../app/queries.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
-import { fairValueProblem } from './board.js';
+import { fairValueProblem, methodChoices } from './board.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 
 const positionLabel = (p: InvestmentSummary): string => `${p.investmentNumber} ${p.companyName}`;
@@ -31,7 +33,6 @@ const positionLabel = (p: InvestmentSummary): string => `${p.investmentNumber} $
 export function NewValuationDialog({
   positions,
   period,
-  methods,
   methodFor,
   initialInvestmentId,
   onCancel,
@@ -39,7 +40,6 @@ export function NewValuationDialog({
 }: {
   positions: readonly InvestmentSummary[];
   period: string;
-  methods: readonly string[];
   /** The method the position was last marked with, offered as the default. */
   methodFor: (investmentId: string) => string | null;
   initialInvestmentId: string | null;
@@ -52,6 +52,8 @@ export function NewValuationDialog({
   );
   const [fairValue, setFairValue] = useState('');
   const [touched, setTouched] = useState(false);
+  const taxonomy = useQuery(taxonomyQuery);
+  const methods = methodChoices(taxonomy.data?.domains ?? [], method === '' ? null : method);
   const position = positions.find((p) => p.id === investmentId);
   const valueText = fairValue.trim();
   const valueProblem = fairValueProblem(valueText);

@@ -36,7 +36,10 @@ import {
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { irrFlagHint } from '../../lib/labels.js';
 import { dueLabel, humanizeState, noticeTone } from '../../lib/states.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { POSITIONS } from '../book/nothing-on-record.js';
 import { isSettled } from '../capital/notices.js';
 import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -44,7 +47,9 @@ import { NAV_BASIS } from '../../lib/value-words.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
 import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
-import { PipelineSection, ScheduleSection } from './WeeklySections.js';
+import { PipelineSection, ScheduleSection, SumCells } from './WeeklySections.js';
+import { allLines, openFiguresNote } from './weekly-open.js';
+import type { ScheduleLines } from './weekly-open.js';
 import './reporting.css';
 
 /**
@@ -56,26 +61,36 @@ type ShownReport = WeeklyReport | WeeklyIssueDetail['report'];
 
 function SummaryTiles({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
+  const open = openFiguresNote(allLines(report.schedule), s);
   return (
-    <div ref={balanceTiles} className="pb-tiles" data-testid="weekly-tiles">
-      <StatTile label="Active positions" value={String(s.activeInvestments)} />
-      <StatTile label="Invested" value={formatMoneyM(s.invested)} />
-      <StatTile label="Distributions" value={formatMoneyM(s.distributions)} />
-      <StatTile label="NAV" value={formatMoneyM(s.nav)} hint={NAV_BASIS} />
-      <StatTile label="DPI" value={formatMoic(s.dpi)} hint="Distributions / invested" />
-      <StatTile label="TVPI" value={formatMoic(s.tvpi)} hint="(Distributions + NAV) / invested" />
-      <StatTile label="Gross MOIC" value={formatMoic(s.grossMoic)} />
-      <StatTile
-        label="Gross IRR"
-        value={irrDisplay(s)}
-        hint={s.irrFlag === null ? 'Pooled cash flows' : `Flag: ${s.irrFlag.replace(/_/g, ' ')}`}
-      />
-    </div>
+    <>
+      <div ref={balanceTiles} className="pb-tiles" data-testid="weekly-tiles">
+        <StatTile label="Active positions" value={String(s.activeInvestments)} />
+        <StatTile label="Invested" value={formatMoneyM(s.invested)} />
+        <StatTile label="Distributions" value={formatMoneyM(s.distributions)} />
+        <StatTile label="NAV" value={formatMoneyM(s.nav)} hint={NAV_BASIS} />
+        <StatTile label="DPI" value={formatMoic(s.dpi)} hint="Distributions / invested" />
+        <StatTile label="TVPI" value={formatMoic(s.tvpi)} hint="(Distributions + NAV) / invested" />
+        <StatTile label="Gross MOIC" value={formatMoic(s.grossMoic)} />
+        <StatTile
+          label="Gross IRR"
+          value={irrDisplay(s)}
+          hint={irrFlagHint(s.irrFlag) ?? 'Pooled cash flows'}
+        />
+      </div>
+      {open === null ? null : (
+        <p className="pb-meta pb-tiles-note" data-testid="weekly-open">
+          {open}
+        </p>
+      )}
+    </>
   );
 }
 
 function ByVehicle({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
+  const linesOf = (id: string): ScheduleLines =>
+    allLines((report.schedule ?? []).filter((v) => v.vehicleId === id));
   return (
     <Card>
       <SectionHeader aside={`${plural(report.byVehicle.length, 'vehicle')} with active positions`}>
@@ -107,10 +122,7 @@ function ByVehicle({ report }: { report: ShownReport }): ReactNode {
                     <span className="pb-cell-sub">{labelOf(v.vehicleType)}</span>
                   </td>
                   <NumCell>{String(v.count)}</NumCell>
-                  <NumCell>{formatMoneyM(v.invested)}</NumCell>
-                  <NumCell>{formatMoneyM(v.distributions)}</NumCell>
-                  <NumCell>{formatMoneyM(v.nav)}</NumCell>
-                  <NumCell>{formatMoic(v.grossMoic)}</NumCell>
+                  <SumCells sums={v} lines={linesOf(v.vehicleId)} />
                 </tr>
               ))}
             </tbody>
@@ -119,10 +131,7 @@ function ByVehicle({ report }: { report: ShownReport }): ReactNode {
               <tr>
                 <th scope="row">Total</th>
                 <NumCell>{String(s.activeInvestments)}</NumCell>
-                <NumCell>{formatMoneyM(s.invested)}</NumCell>
-                <NumCell>{formatMoneyM(s.distributions)}</NumCell>
-                <NumCell>{formatMoneyM(s.nav)}</NumCell>
-                <NumCell>{formatMoic(s.grossMoic)}</NumCell>
+                <SumCells sums={s} lines={allLines(report.schedule)} />
               </tr>
             </tfoot>
           </table>
@@ -438,6 +447,11 @@ export function WeeklyReportPage(): ReactNode {
         actions={<PrintAction />}
       />
       {tabs}
+      {r.summary.activeInvestments === 0 ? (
+        <div className="pb-no-print">
+          <AddFilesLine without={POSITIONS} />
+        </div>
+      ) : null}
       <ReportSections report={r} issued={false} />
       <IssuedReports report={r} />
     </>
@@ -570,6 +584,7 @@ export function ClientsPage(): ReactNode {
       <TabNav label="Reporting" items={REPORTING_TABS} />
       <ClientLookThrough
         note={"Shares are the vehicle's pooled figures times the client's ownership percentage."}
+        whenEmpty={<AddFilesLine without={['client']} />}
       />
     </>
   );

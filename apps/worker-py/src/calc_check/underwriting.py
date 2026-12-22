@@ -192,6 +192,9 @@ def returns(case: dict[str, Any], inp: dict[str, Any], irr_tolerance: Fraction) 
         against = target
     elif inp["asOf"] > case["plannedExitDate"]:
         reason = "past_plan_end"
+    elif inp.get("payments", "dated") != "dated":
+        # The path compounds each payment from its own day (section 18).
+        reason = "payments_missing" if inp["payments"] == "missing" else "undated_flows"
     elif inp["invested"] is None or inp["distributions"] is None or Fraction(inp["invested"]) == 0:
         reason = "no_invested_capital"
     else:

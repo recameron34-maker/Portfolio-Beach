@@ -12,8 +12,10 @@ import type { ClassifierOutput, DocumentFileName } from '@pb/ai';
 import { D, addDays, daysBetween } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import {
+  DOCUMENT_FILES,
   documentCommandBody,
   documentDefinitions,
+  documentFileEnding,
   documentListQuery,
   expectedDocumentGenerateBody,
   expectedDocumentListQuery,
@@ -50,7 +52,7 @@ import { documentSamplePath } from '../book.js';
 import type { BookDocument, BookInvestment, BookSponsorFund, PreviewBook } from '../book.js';
 import { sha256Hex } from '../hash.js';
 import { browserInflate } from '../inflate.js';
-import { jsonResponse, problem, workflowProblem } from '../problems.js';
+import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { latestRunOf } from '../state.js';
 import type { PreviewState, SimDocument, SimDocumentPage, SimExpectedDocument } from '../state.js';
 import {
@@ -394,7 +396,10 @@ function pagesOf(doc: PdfDocument): SimDocumentPage[] {
 }
 
 /** The bundled bytes of an item of the store, fetched as a static asset beside the page. */
-async function readItem(ctx: SimContext, item: BookDocument): Promise<Uint8Array | null> {
+async function readItem(
+  ctx: SimContext,
+  item: Pick<BookDocument, 'fileName'>,
+): Promise<Uint8Array | null> {
   const asset = await ctx.fetchAsset(documentSamplePath(item.fileName));
   if (!asset.ok) return null;
   return new Uint8Array(await asset.arrayBuffer());
@@ -770,19 +775,19 @@ export const indexDocumentsRoute = defineSimRoute({
 
 /* ---- The lists, the detail and the pages ---- */
 
-/** The words of a text as `plainto_tsquery('simple')` would see them: lower case, split on anything that is not a letter or a digit. */
+/** The words of a text as the database's `simple` search sees them: lower case, split on anything that is not a letter or a digit. */
 const wordsOf = (text: string): string[] =>
   text
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== '');
 
-/** Every word of the query must be a word of the title, the file name or the text excerpt (the API's search_text). */
+/** Every word of the query must begin a word of the title, the file name or the text excerpt (the API's search_text). */
 function matchesQuery(doc: SimDocument, q: string): boolean {
   const wanted = wordsOf(q);
-  if (wanted.length === 0) return true;
-  const words = new Set(wordsOf(`${doc.title} ${doc.fileName} ${doc.textExcerpt ?? ''}`));
-  return wanted.every((w) => words.has(w));
+  if (wanted.length === 0) return false;
+  const words = wordsOf(`${doc.title} ${doc.fileName} ${doc.textExcerpt ?? ''}`);
+  return wanted.every((w) => words.some((word) => word.startsWith(w)));
 }
 
 function documentPageOf(
@@ -881,6 +886,36 @@ export const documentPagesRoute = defineSimRoute({
       pages: doc.pages.map((p) => ({ number: p.number, lines: [...p.lines] })),
     };
     return jsonResponse(200, body, { simulated: true });
+  },
+});
+
+/**
+ * GET /api/v1/documents/{id}/file: the made-up document as it is bundled beside the page, for
+ * whoever may see its row. One the page cannot fetch answers as a store that cannot be asked.
+ */
+export const documentFileRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/documents/{id}/file',
+  what: 'file',
+  body: null,
+  handle: async (req, ctx) => {
+    const instance = req.url.pathname;
+    const doc = visibleDocument(ctx, req.credential, req.params.id ?? '');
+    if (doc === undefined) return notFound(instance);
+    const bytes = await readItem(ctx, doc);
+    if (bytes === null)
+      return problem(
+        503,
+        'upstream',
+        'The documents cannot be reached at the moment. Try again in a minute.',
+        { instance, simulated: true },
+      );
+    const ending = documentFileEnding(doc.fileName);
+    return bytesResponse(bytes, {
+      mediaType: ending === null ? 'application/octet-stream' : DOCUMENT_FILES[ending],
+      fileName: doc.fileName,
+      simulated: true,
+    });
   },
 });
 

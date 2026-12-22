@@ -5,12 +5,15 @@ import type { MockRoutes } from '../test/api-mock.js';
 import {
   analyticsFixture,
   capitalNoticePageFixture,
+  COVERAGE_LINE,
   dataHealthFixture,
   ID,
   noticeFixture,
+  openPooledFixture,
   pooledFixture,
   principalFixture,
   watchlistFixture,
+  withoutFiguresFixture,
 } from '../test/fixtures.js';
 import { renderWithQuery } from '../test/render.js';
 import { homeRows, ROLE_FOCUS } from '../lib/role-focus.js';
@@ -79,10 +82,14 @@ describe('home dashboard', () => {
     expect(within(counts).getByText('1 needs action')).toBeInTheDocument();
     expect(within(counts).getByText('1 watch')).toBeInTheDocument();
     expect(within(counts).getByText('3 clear')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the watchlist' })).toHaveAttribute(
-      'href',
-      '/portfolio/watchlist',
+    const watchlistLink = screen.getByRole('link', { name: 'Open the watchlist' });
+    expect(watchlistLink).toHaveAttribute('href', '/portfolio/watchlist');
+    // How many positions were looked at, on the line that leads to all of them.
+    expect(watchlistLink.closest('p')).toHaveTextContent(
+      '2 of 5 positions flagged as of Jun 30, 2025. Open the watchlist for the limits and every flag.',
     );
+    // The limits have their page; here they are listed only when nothing is flagged.
+    expect(screen.queryByRole('table', { name: 'Monitoring thresholds' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('group', { name: 'Exposure by vehicle' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'NAV by quarter' })).toBeInTheDocument();
@@ -105,6 +112,112 @@ describe('home dashboard', () => {
     ]);
     expect(rows[2]).toHaveTextContent('1');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('says under exposure by vehicle which positions are in no bar', async () => {
+    const summary = analyticsFixture();
+    const [first, second] = summary.exposures.vehicle;
+    if (first === undefined || second === undefined) throw new Error('the fixture has two');
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok({
+        ...summary,
+        exposures: {
+          ...summary.exposures,
+          vehicle: [first, { ...second, count: 2, withoutValue: 1, withoutPayments: 1 }],
+        },
+      }),
+    });
+    renderWithQuery(<HomePage />);
+    // The chart is of values alone, so nothing is said of what was paid in.
+    expect(await screen.findByTestId('home-exposure-left-out')).toHaveTextContent(
+      /^1 active position has no Locked valuation, so it is in no NAV here\.$/,
+    );
+  });
+
+  it('says at a glance that a clean book is clean, and what it was checked against', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/monitoring/watchlist': ok(
+        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 5, unknown: 0 } }),
+      ),
+    });
+    renderWithQuery(<HomePage />);
+    const card = await screen.findByTestId('home-attention');
+    expect(await within(card).findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+      ),
+    ).toBeInTheDocument();
+    // One count, not three of which two are zero.
+    const heading = within(card).getByRole('heading', { name: /^Attention/ });
+    expect(heading).toHaveTextContent(/^Attention\s*5 positions clear$/);
+    const limits = within(card).getByRole('table', { name: 'Monitoring thresholds' });
+    expect(limits).toHaveTextContent('Net debt / EBITDA, maximum');
+    expect(limits).toHaveTextContent('Due now: Mar 31, 2025, since Jun 14, 2025');
+    // A book with one quarter has nothing for a decline or a markdown to be tested on.
+    expect(
+      within(card).getByRole('link', { name: 'Open the watchlist' }).closest('p'),
+    ).toHaveTextContent(
+      /^A limit is tested where the figures for it are on record\. Open the watchlist for everything that raises a flag\.$/,
+    );
+  });
+
+  it('calls no position clear whose company has reported nothing, flagged list or not', async () => {
+    const heading = async (
+      over: Parameters<typeof watchlistFixture>[0],
+    ): Promise<[card: HTMLElement, heading: HTMLElement]> => {
+      cleanup();
+      mockApi({ ...routes(), '/api/v1/monitoring/watchlist': ok(watchlistFixture(over)) });
+      renderWithQuery(<HomePage />);
+      const card = await screen.findByTestId('home-attention');
+      await within(card).findByRole('link', { name: 'Open the watchlist' });
+      return [card, within(card).getByRole('heading', { name: /^Attention/ })];
+    };
+    const withoutFigures = withoutFiguresFixture();
+    const [clean, cleanCounts] = await heading({
+      items: [],
+      withoutFigures,
+      counts: { watch: 0, bad: 0, clear: 3, unknown: 2 },
+    });
+    expect(cleanCounts).toHaveTextContent(/^Attention\s*3 clear\s*2 without figures$/);
+    expect(within(clean).getByText('No position is flagged')).toBeInTheDocument();
+    expect(clean).not.toHaveTextContent('Nothing needs attention');
+    expect(clean).toHaveTextContent(
+      'none is flagged. 2 of them have no quarterly figures since entry, so what their companies report could not be checked.',
+    );
+    expect(clean).toHaveTextContent(
+      'Open the watchlist for everything that raises a flag and the positions without figures.',
+    );
+    // Nothing is clear in a book without one quarter: no green count of any kind.
+    const [none, noneCounts] = await heading({
+      items: [],
+      withoutFigures,
+      counts: { watch: 0, bad: 0, clear: 0, unknown: 2 },
+    });
+    expect(noneCounts).toHaveTextContent(/^Attention\s*2 without figures$/);
+    expect(none).toHaveTextContent('None of them has quarterly figures since entry');
+    const [, flaggedCounts] = await heading({
+      withoutFigures,
+      counts: { watch: 1, bad: 1, clear: 1, unknown: 2 },
+    });
+    expect(flaggedCounts).toHaveTextContent(
+      /^Attention\s*1 needs action\s*1 watch\s*1 clear\s*2 without figures$/,
+    );
+  });
+
+  it('never calls a portal with no position clean', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/monitoring/watchlist': ok(
+        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 0, unknown: 0 } }),
+      ),
+    });
+    renderWithQuery(<HomePage />);
+    const card = await screen.findByTestId('home-attention');
+    expect(await within(card).findByText('No positions to check')).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/clear|Nothing needs attention/);
   });
 
   it('leads with the work of the signed-in role: what it does, and a link to each place it does it', async () => {
@@ -156,6 +269,28 @@ describe('home dashboard', () => {
     );
   });
 
+  it('leads with the figures for a person who works every desk, and names them in one word', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/auth/me': ok({
+        ...principalFixture(),
+        roles: ['operations', 'deal_team', 'investor_relations', 'approver', 'platform_admin'],
+      }),
+      '/api/v1/capital-notices?limit=200': ok(capitalNoticePageFixture([])),
+    });
+    renderWithQuery(<HomePage />);
+    const tiles = await screen.findByTestId('home-tiles');
+    expect(
+      screen.getByText(
+        'As of Jun 30, 2025. Emerson Marchetti, portfolio team. Figures cover the positions visible to you.',
+      ),
+    ).toBeInTheDocument();
+    const work = screen.getByTestId('home-work');
+    expect(tiles.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(work).getByText('Portfolio team')).toBeInTheDocument();
+    expect(within(work).getAllByRole('link')[0]).toHaveTextContent('Add files');
+  });
+
   it('shows a role only the sections it uses: investor relations has no capital activity or data health card', async () => {
     mockApi({
       ...routes(),
@@ -166,7 +301,7 @@ describe('home dashboard', () => {
     expect(screen.getByTestId('home-work')).toHaveTextContent('Investor relations');
     expect(screen.getByTestId('home-attention')).toBeInTheDocument();
     expect(screen.queryByTestId('home-capital')).not.toBeInTheDocument();
-    expect(screen.queryByText(/stale positions/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/late figures/i)).not.toBeInTheDocument();
   });
 
   it('pairs half-width cards that follow each other, and gives every other section its own row', () => {
@@ -243,6 +378,19 @@ describe('home dashboard', () => {
     expect(irr).toHaveTextContent(
       'Not meaningful: the cash flows cover less than the minimum period',
     );
+  });
+
+  it('says which positions leave the figures open, and what the others come to', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok(analyticsFixture({ active: openPooledFixture() })),
+    });
+    renderWithQuery(<HomePage />);
+    const tiles = await screen.findByTestId('home-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: payments are missing from the record',
+    );
+    expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
   it('keeps the rest of the dashboard when analytics is not visible to the role', async () => {

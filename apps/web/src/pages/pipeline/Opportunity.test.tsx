@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Button } from '@fluentui/react-components';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import type { OpportunityDetail } from '@pb/contracts';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
@@ -19,6 +20,7 @@ import {
   PIPE_PATHS,
   taxonomyFixture,
 } from '../../test/fixtures-pipeline.js';
+import { DEAL_DOCUMENT_ID, dealDocumentPageFixture } from '../../test/fixtures-deal.js';
 import {
   refusalFixture,
   rolePrincipal,
@@ -32,7 +34,7 @@ import { OpportunityPage } from './Opportunity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: params.id }),
@@ -366,6 +368,7 @@ describe('opportunity page', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     });
     const state = stateful(approved);
@@ -420,14 +423,16 @@ describe('opportunity page', () => {
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(after('done')),
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskCommercial)]: ok(reopened),
       [PIPE_PATHS.tasks(OPP_ID.diligence)]: ok(opportunityDetailFixture()),
+      '/api/v1/documents': ok(dealDocumentPageFixture()),
     });
     await screen.findByTestId('opportunity-detail');
     await userEvent.click(button('Complete, Legal due diligence summary'));
     const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/Evidence document id/), 'not-a-uuid');
-    expect(within(dialog).getByRole('button', { name: 'Complete' })).toBeDisabled();
-    await userEvent.clear(within(dialog).getByLabelText(/Evidence document id/));
-    await userEvent.type(within(dialog).getByLabelText(/Evidence document id/), PIPE_ID.document);
+    expect(dialog).toHaveTextContent('Optional: the document that shows the task is done.');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Evidence' }));
+    await userEvent.click(
+      await screen.findByRole('option', { name: /^Meridian Data Partners quarterly/ }, TIMEOUT),
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Complete' }));
     await dialogClosed();
     expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
@@ -458,7 +463,7 @@ describe('opportunity page', () => {
     expect(sentPosts()).toEqual([
       [
         PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal),
-        { command: 'complete', evidenceDocumentId: PIPE_ID.document },
+        { command: 'complete', evidenceDocumentId: DEAL_DOCUMENT_ID.report },
       ],
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskCommercial), { command: 'reopen' }],
       [
@@ -514,6 +519,7 @@ describe('opportunity page', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     });
     const state = stateful(atIc);
@@ -694,6 +700,67 @@ describe('opportunity page', () => {
       ],
     ]);
   }, 30_000);
+
+  describe('with lines typed and not saved yet', () => {
+    const deal = closingOpportunityFixture();
+    const saved = (requested: string): Partial<OpportunityDetail> => ({
+      allocations: deal.allocations.map((a) =>
+        a.id === PIPE_ID.allocationB ? { ...a, requested } : a,
+      ),
+    });
+    const requested = (): HTMLElement => screen.getByRole('textbox', { name: 'Requested, line 2' });
+    const overtaken = (): HTMLElement | null => screen.queryByTestId('allocations-overtaken');
+    /** Types over the second line's amount; the answer brings in what somebody else saved. */
+    async function typing(): Promise<(changes: Partial<OpportunityDetail>) => void> {
+      const state = stateful(deal);
+      open(['deal_team'], deal, {
+        [PIPE_PATHS.opportunity(OPP_ID.closing)]: state.get,
+        [PIPE_PATHS.allocations(OPP_ID.closing)]: () =>
+          state.set({ ...deal, ...saved('7500000.00') }),
+      });
+      await screen.findByTestId('opportunity-detail');
+      await userEvent.clear(requested());
+      await userEvent.type(requested(), '7500000');
+      return (changes) => {
+        state.set({ ...deal, ...changes });
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      };
+    }
+    afterEach(() => {
+      focusManager.setFocused(undefined);
+    });
+
+    it('keeps them when something else about the deal changed', async () => {
+      const someoneElse = await typing();
+      someoneElse({ name: 'Project Cove II', rowVersion: deal.rowVersion + 1 });
+      await screen.findByRole('heading', { level: 1, name: /Project Cove II/ });
+      expect(requested()).toHaveValue('7500000');
+      expect(overtaken()).toBeNull();
+    });
+
+    it('shows the lines somebody else saved, and says that the typed ones are gone', async () => {
+      const someoneElse = await typing();
+      // The lines are replaced as a list, and the deal keeps its row version: saved from here, the
+      // typed ones would put the old amounts back over the new ones.
+      someoneElse(saved('9000000.00'));
+      await waitFor(() => expect(requested()).toHaveValue('9000000.00'));
+      expect(overtaken()).toHaveTextContent(
+        'Someone else saved these lines while you were typing, so they show what is saved now. Check them, then type your change again.',
+      );
+      await userEvent.type(requested(), '{Backspace}');
+      expect(overtaken()).toBeNull();
+    });
+
+    it('takes their own save for what it is', async () => {
+      await typing();
+      await userEvent.click(button('Save allocations'));
+      await waitFor(() => expect(requested()).toHaveValue('7500000.00'));
+      expect(overtaken()).toBeNull();
+    });
+  });
 
   it('shows a viewer the closing deal read only with every action naming its role', async () => {
     // As the API answers a viewer: the vehicle line, not the client line, and the deal's totals.
@@ -901,6 +968,7 @@ describe('opportunity page', () => {
             confirmed: false,
             ok: false,
           },
+          fundCommitment: null,
         },
       }),
     );
@@ -927,7 +995,21 @@ describe('opportunity page', () => {
       [PIPE_PATHS.opportunity(OPP_ID.closing)]: state.get,
       [PIPE_PATHS.commands(OPP_ID.closing)]: () =>
         state.set(
-          confirmedOpportunityFixture({ stage: 'Closed', investmentId: PIPE_ID.investment }),
+          confirmedOpportunityFixture({
+            stage: 'Closed',
+            investmentId: PIPE_ID.investment,
+            positions: [
+              {
+                investmentId: PIPE_ID.investment,
+                investmentNumber: 'INV-0040',
+                commitmentId: null,
+                vehicle: { id: VS_ID.vehicleCoInvest, name: 'Sample Beach Co-Invest I' },
+                amount: '20000000.00',
+                hasPayments: false,
+                hasValue: false,
+              },
+            ],
+          }),
         ),
     });
     await screen.findByTestId('opportunity-detail');
@@ -945,7 +1027,7 @@ describe('opportunity page', () => {
     expect(live).not.toHaveAttribute('title');
     await userEvent.click(live);
     expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
-      'Project Cove is now Closed and converted into a position',
+      'Project Cove is now Closed and opened 1 position',
     );
     expect(sentPosts()).toEqual([[PIPE_PATHS.commands(OPP_ID.closing), { command: 'advance' }]]);
   }, 30_000);
@@ -998,6 +1080,7 @@ describe('opportunity page', () => {
         diligence: { requiredOpen: 1, ok: false, carriedOver: 2 },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: false, confirmed: true, ok: false },
+        fundCommitment: null,
       },
     });
     open(['deal_team'], reopened);

@@ -3,7 +3,13 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { sponsorDetail, sponsorPage } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { ID } from '../../test/fixtures.js';
+import {
+  COVERAGE_LINE,
+  ID,
+  openPooledFixture,
+  openPositions,
+  reasonsIn,
+} from '../../test/fixtures.js';
 import {
   fundCommitmentFixture,
   NOT_CALCULABLE,
@@ -227,9 +233,28 @@ describe('sponsor 360', () => {
     ).toHaveAttribute('href', `/portfolio/vehicles/${VS_ID.vehicleSma}`);
     const smaRow = rowWith(commitments, 'Client Gamma Insurance');
     expect(within(smaRow).getByText('$8.0M')).toBeInTheDocument();
-    expect(within(smaRow).getAllByText('-')).toHaveLength(2);
+    // The figures of a commitment read as on the commitments page.
+    expect(
+      within(commitments)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Vehicle',
+      'Sponsor fund',
+      'Client',
+      'Committed',
+      'Called',
+      'Distributed',
+      'Unfunded',
+      'NAV',
+      'TVPI',
+      'IRR',
+    ]);
+    // No cash flow and no value yet: placeholders, never a zero.
+    for (const cell of within(smaRow).getAllByRole('cell').slice(4))
+      expect(cell).toHaveClass('is-missing');
     const primaryRow = rowWith(commitments, 'Kelpwood Fund I');
-    expect(within(primaryRow).getByText('-')).toHaveClass('is-missing');
+    expect(within(primaryRow).getAllByRole('cell')[2]).toHaveClass('is-missing');
     expect(
       within(commitments).getByRole('rowheader', { name: 'Total' }).closest('tr'),
     ).toHaveTextContent('$33.0M');
@@ -302,6 +327,47 @@ describe('sponsor 360', () => {
       within(commitments).queryByRole('columnheader', { name: 'Client' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/no recorded cash flow yet shows -/)).not.toBeInTheDocument();
+  });
+
+  it('says which positions leave the figures open, and what the others come to', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok(
+        sponsorDetailFixture({ metrics: openPooledFixture() }),
+      ),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+  });
+
+  it('says in its positions why each open figure is open, and in their total', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok(
+        sponsorDetailFixture({ positions: openPositions(), metrics: openPooledFixture() }),
+      ),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const table = await screen.findByRole('table', { name: 'Our positions' });
+    expect(reasonsIn(table, 'Trial Elm Software')).toMatchObject({
+      Invested: 'Payments missing from the record',
+      'Gross MOIC': 'Payments missing from the record',
+    });
+    expect(reasonsIn(table, 'Trial Dune Foods')['Gross MOIC']).toBe(
+      'What was received is not on record',
+    );
+    expect(reasonsIn(table, 'Trial Iris Tools')).toMatchObject({
+      NAV: 'No Locked valuation',
+      'Gross MOIC': 'No Locked valuation',
+    });
+    expect(table.querySelector('tfoot td')).toHaveAttribute(
+      'title',
+      'Not calculable: 1 of 2 positions has payments missing from the record',
+    );
   });
 
   it('says when no active position has a NAV yet', async () => {

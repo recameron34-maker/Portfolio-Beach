@@ -1,0 +1,293 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Link, useParams } from '@tanstack/react-router';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Button, Input, Label } from '@fluentui/react-components';
+import type { BookKind, BookRecord } from '@pb/contracts';
+import { BOOK_KIND_SPECS } from '@pb/validation';
+import { previewMode } from '../../app/env.js';
+import { meQuery } from '../../app/queries.js';
+import {
+  EmptyLine,
+  KeyValueTable,
+  PageHeader,
+  RowsSkeleton,
+  TableWrap,
+  Toolbar,
+} from '../../components/ui.js';
+import { UnavailableState } from '../../components/UnavailableState.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
+import { formatDate, MISSING } from '../../lib/format.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from './AddFilesLine.js';
+import { recordsQuery } from './api.js';
+import {
+  canUse,
+  countOf,
+  fieldsUsed,
+  isBookKind,
+  isFigure,
+  lowerFirst,
+  toldColumns,
+  valueText,
+} from './book.js';
+import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
+import { PAUSE_MS, usePaused } from './held-files.js';
+import { OwnDataOnly } from './OwnDataOnly.js';
+import { RecordButton } from './RecordButton.js';
+import { AboutRecord, RecordPanel } from './RecordPanel.js';
+import { RecordsForOthers } from './Records.js';
+import { SidePanel } from './SidePanel.js';
+import './book.css';
+
+const RECORDS_CRUMB = [{ label: 'Records', to: '/data/records' }];
+
+/** Everything one record holds, for a role that reads the records and does not change them. */
+function RecordView({
+  kind,
+  record,
+  onClosed,
+}: {
+  kind: BookKind;
+  record: BookRecord;
+  onClosed: () => void;
+}): ReactNode {
+  return (
+    <SidePanel
+      title={record.title}
+      meta={<AboutRecord kind={kind} record={record} />}
+      onClosed={onClosed}
+    >
+      <KeyValueTable
+        label="What it holds"
+        columns={1}
+        rows={fieldsUsed(kind, [record]).map((field) => ({
+          label: field.label,
+          value: valueText(field, record.values[field.key], record.values.currency ?? null),
+        }))}
+      />
+    </SidePanel>
+  );
+}
+
+/** The records of the list, each with the figures its kind is told by. Its name opens it. */
+function RecordTable({
+  kind,
+  records,
+  open,
+  busy,
+  onOpen,
+}: {
+  kind: BookKind;
+  records: readonly BookRecord[];
+  /** The record whose panel is open. */
+  open: string | null;
+  busy: boolean;
+  onOpen: (record: BookRecord) => void;
+}): ReactNode {
+  const { label, plural } = BOOK_KIND_SPECS[kind];
+  const columns = toldColumns(kind, (key) =>
+    records.some((record) => typeof record.values[key] === 'string'),
+  );
+  return (
+    <TableWrap label={plural} busy={busy}>
+      <table className="pb-table" aria-label={plural}>
+        <thead>
+          <tr>
+            <th scope="col">{label}</th>
+            {columns.map((field) => (
+              <th key={field.key} scope="col" className={isFigure(field) ? 'num' : undefined}>
+                {field.label}
+              </th>
+            ))}
+            <th scope="col">Came from</th>
+            <th scope="col">Last changed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {records.map((record) => (
+            <tr key={record.id} className={record.id === open ? 'is-selected' : undefined}>
+              <td className="pb-book-row-what">
+                <button
+                  type="button"
+                  className="pb-book-row-name"
+                  aria-haspopup="dialog"
+                  onClick={() => onOpen(record)}
+                >
+                  {record.title}
+                </button>
+              </td>
+              {columns.map((field) => (
+                <td key={field.key} className={isFigure(field) ? 'num' : 'pb-nowrap'}>
+                  {valueText(field, record.values[field.key], record.values.currency ?? null)}
+                </td>
+              ))}
+              <td className="pb-book-source">{record.source ?? MISSING}</td>
+              <td className="pb-nowrap">
+                {record.updatedAt === null ? MISSING : formatDate(record.updatedAt.slice(0, 10))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}
+
+/** How many the list shows: "12 cash flows", "1 company matches "harbor"", "The first 100 clients, by name". */
+function howMany(kind: BookKind, n: number, sought: string, more: boolean): string {
+  const many = countOf(kind, n);
+  const matches = sought === '' ? '' : ` ${n === 1 ? 'matches' : 'match'} "${sought}"`;
+  if (!more) return `${many}${matches}`;
+  return sought === '' ? `The first ${many}, by name` : `The first ${many} that match "${sought}"`;
+}
+
+function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] }): ReactNode {
+  const { label, plural, says } = BOOK_KIND_SPECS[kind];
+  const log = useActionLog();
+  const [typed, setTyped] = useState('');
+  const paused = usePaused(typed.trim(), PAUSE_MS);
+  // An emptied search needs no pause: all of them are shown at once.
+  const sought = typed.trim() === '' ? '' : paused;
+  const list = useInfiniteQuery({
+    ...recordsQuery(kind, sought),
+    placeholderData: keepPreviousData,
+  });
+  const records = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const [open, setOpen] = useState<BookRecord | null>(null);
+  const searchId = useId();
+  const table = useRef<HTMLDivElement>(null);
+  /** How many were shown when more were asked for: the reader goes on from there. */
+  const from = useRef<number | null>(null);
+  const shown = records.length;
+  useEffect(() => {
+    if (from.current === null || shown <= from.current) return;
+    const names = table.current?.querySelectorAll<HTMLElement>('.pb-book-row-name');
+    names?.[from.current]?.focus();
+    from.current = null;
+  }, [shown]);
+
+  const mayEnter = canUse(roles, 'enter');
+  const isSearching = typed.trim() !== sought || list.isPlaceholderData;
+  const isEmpty = !list.isPending && !list.isError && shown === 0 && sought === '';
+  const add = <RecordButton kind={kind} primary onSaid={log.record} />;
+  return (
+    <>
+      <PageHeader
+        crumbs={RECORDS_CRUMB}
+        title={plural}
+        meta={mayEnter && !isEmpty ? `${says} Open one to change it.` : says}
+        actions={mayEnter ? add : undefined}
+      />
+      <ActionStatus latest={log.latest} testId="record-status" />
+      {isEmpty ? (
+        <>
+          <EmptyLine title={`No ${lowerFirst(plural)} on record yet`} />
+          <AddFilesLine />
+        </>
+      ) : (
+        <Toolbar
+          end={
+            <span className="pb-meta" aria-live="polite">
+              {list.isPending || list.isError
+                ? ''
+                : isSearching
+                  ? 'Searching'
+                  : shown === 0
+                    ? ''
+                    : howMany(kind, shown, sought, list.hasNextPage)}
+            </span>
+          }
+        >
+          <div className="pb-field">
+            <Label htmlFor={searchId}>Search by name</Label>
+            <Input
+              id={searchId}
+              className="pb-w-l"
+              type="search"
+              value={typed}
+              autoComplete="off"
+              onChange={(_e, data) => setTyped(data.value)}
+            />
+          </div>
+        </Toolbar>
+      )}
+      {list.isPending ? (
+        <RowsSkeleton rows={8} label={`Loading the ${lowerFirst(plural)}`} />
+      ) : list.isError && !list.isFetchNextPageError ? (
+        <CouldNotLoad query={list} subject={plural} />
+      ) : isEmpty ? null : shown === 0 ? (
+        <EmptyLine
+          title={`No ${lowerFirst(label)} matches "${sought}"`}
+          detail="Clear the search to see all of them."
+        />
+      ) : (
+        <div ref={table}>
+          <RecordTable
+            kind={kind}
+            records={records}
+            open={open?.id ?? null}
+            busy={isSearching}
+            onOpen={setOpen}
+          />
+          {list.isFetchNextPageError ? (
+            <UnavailableState error={list.error} subject="The rest of the list" inline />
+          ) : null}
+          {list.hasNextPage ? (
+            <p>
+              <Button
+                disabledFocusable={list.isFetchingNextPage}
+                onClick={() => {
+                  from.current = shown;
+                  void list.fetchNextPage();
+                }}
+              >
+                {list.isFetchingNextPage ? 'Loading more' : 'Show more'}
+              </Button>
+            </p>
+          ) : null}
+        </div>
+      )}
+      {open === null ? null : mayEnter ? (
+        <RecordPanel
+          key={open.id}
+          kind={kind}
+          record={open}
+          onSaid={log.record}
+          onClosed={() => setOpen(null)}
+        />
+      ) : (
+        <RecordView key={open.id} kind={kind} record={open} onClosed={() => setOpen(null)} />
+      )}
+    </>
+  );
+}
+
+function KindInAddress(): ReactNode {
+  const { kind } = useParams({ from: '/app/data/records/$kind' });
+  const me = useQuery(meQuery);
+  if (me.data === undefined) return <UntilKnown me={me} rows={8} />;
+  if (!isBookKind(kind))
+    return (
+      <>
+        <PageHeader crumbs={RECORDS_CRUMB} title="Records" />
+        <EmptyLine title="There is no such kind of record" />
+        <p>
+          <Link to="/data/records">See every kind</Link>
+        </p>
+      </>
+    );
+  const { roles } = me.data;
+  if (canUse(roles, 'records')) return <RecordList key={kind} kind={kind} roles={roles} />;
+  return (
+    <>
+      <PageHeader crumbs={RECORDS_CRUMB} title={BOOK_KIND_SPECS[kind].plural} />
+      <RecordsForOthers />
+    </>
+  );
+}
+
+/** The records of one kind (decision 0041, D6): found by name, and each opened to be changed. */
+export function RecordListPage(): ReactNode {
+  return previewMode ? <OwnDataOnly title="Records" /> : <KindInAddress />;
+}

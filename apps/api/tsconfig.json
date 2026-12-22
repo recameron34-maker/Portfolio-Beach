@@ -18,6 +18,7 @@
     { "path": "../../packages/contracts" },
     { "path": "../../packages/pdf" },
     { "path": "../../packages/report-engine" },
+    { "path": "../../packages/statements" },
     { "path": "../../packages/workflows" },
     { "path": "../../packages/validation" },
     { "path": "../../packages/xlsx" },

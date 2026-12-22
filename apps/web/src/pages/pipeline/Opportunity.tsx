@@ -32,9 +32,11 @@ import {
 import { humanizeState } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { EditRecordButton } from '../book/RecordButton.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
 import { DealFitCard } from './DealFit.js';
+import { DealPositionsCard } from './DealPositions.js';
 import { DiligenceTasksCard } from './DiligenceTasks.js';
 import { IcDecisionsCard } from './IcDecisions.js';
 import {
@@ -91,7 +93,7 @@ export function StageWord({
 
 /**
  * The gates the stage commands check (docs/18 sections 4 and 12), each a dot and a sentence, and
- * where the deal went once it settled: the pass with its reason, or the position it became.
+ * for a deal that was passed the reason.
  */
 function GatesCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   return (
@@ -106,15 +108,6 @@ function GatesCard({ detail }: { detail: OpportunityDetail }): ReactNode {
             { label: 'Note', value: detail.passNote ?? MISSING },
           ]}
         />
-      ) : null}
-      {detail.stage === 'Closed' && detail.investmentId !== null ? (
-        <p className="pb-pipe-outcome">
-          Converted into a position:{' '}
-          <Link to="/portfolio/$id" params={{ id: detail.investmentId }}>
-            open the deal workspace
-          </Link>
-          .
-        </p>
       ) : null}
       <ul className="pb-pipe-gates">
         {gateLines(detail.gates, detail.closing !== null).map((g) => (
@@ -259,6 +252,10 @@ function Body({
           <span className="pb-pipe-head-actions">
             <StageWord stage={detail.stage} daysInStage={detail.daysInStage} />
             <StageActions detail={detail} roles={roles} log={log} />
+            {/* A closed deal lives on in its positions, and one that was passed is history. */}
+            {detail.stage === 'Closed' || detail.stage === 'Passed' ? null : (
+              <EditRecordButton kind="deal" id={detail.id} name={detail.name} onSaid={log.record} />
+            )}
             <SimulatedBadge />
           </span>
         }
@@ -300,6 +297,7 @@ function Body({
           }
         />
       </div>
+      <DealPositionsCard detail={detail} onSaid={log.record} />
       <GatesCard detail={detail} />
       <DiligenceTasksCard
         opportunityId={detail.id}
@@ -323,7 +321,6 @@ function Body({
           totals={detail.allocationTotals}
           targetCommitment={detail.targetCommitment}
           closing={detail.closing}
-          rowVersion={detail.rowVersion}
           roles={roles}
           log={log}
           lock={allocationsLock(detail.stage, detail.closing)}
@@ -339,8 +336,8 @@ function Body({
 
 /**
  * One opportunity (docs/04 M5): the stage and its commands of docs/18 section 4 in the header, the
- * stage strip and figures, the gates the commands check (the operations confirmation of the
- * closing among them), the diligence tasks, IC decisions beside the allocations (read only while
+ * stage strip and figures, the positions a closed deal became, the gates the commands check (the
+ * operations confirmation of the closing among them), the diligence tasks, IC decisions beside the allocations (read only while
  * the closing is confirmed), the portfolio fit, stage history and the closing summary with the
  * way to the closing page.
  */

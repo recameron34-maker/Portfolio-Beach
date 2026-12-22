@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
@@ -74,6 +75,17 @@ export async function settled(page: Page): Promise<void> {
       );
     await Promise.race([Promise.all(finite), new Promise((resolve) => setTimeout(resolve, 5_000))]);
   });
+}
+
+/** The rule ids and node counts axe reports as serious or critical on the page as it stands. */
+export async function seriousViolations(page: Page): Promise<string[]> {
+  await settled(page);
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  return results.violations
+    .filter((v) => v.impact === 'critical' || v.impact === 'serious')
+    .map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
 }
 
 /** Switches the acting user through the shell's role switcher (the prototype's sign-in). */

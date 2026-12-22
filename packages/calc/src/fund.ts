@@ -2,10 +2,11 @@ import type { TypedCashFlow } from './cashflows.js';
 import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { CalcError, D, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
-import { dpi, rvpi, tvpi, unfunded, valueChange } from './multiples.js';
+import { unfunded, valueChange } from './multiples.js';
+import type { PaymentRecord, PaymentsBasis, StatedFacts, StatedTotals } from './payments.js';
+import { latestStatement, onRecordAfter, paymentsOnDate, statedAsItTravels } from './payments.js';
 import { lockedNear } from './periods.js';
 import type { IrrFlag } from './pooled.js';
-import { flaggedIrr } from './pooled.js';
 import { qtdGainLoss } from './rollforward.js';
 import type { StatementTolerances } from './suggestion.js';
 import { previousQuarterEnd, quartersBetween } from './suggestion.js';
@@ -22,7 +23,7 @@ import type {
   ReportedChangeReason,
 } from './terms.js';
 import type { ReportedFacts, ValuedMark } from './value.js';
-import { positionOnDate, reportedAsItTravels, returnFlows } from './value.js';
+import { pooledOnDate, positionOnDate, reportedAsItTravels } from './value.js';
 
 /*
  * Fund commitments and credit funds (docs/08 section 13, decision 0027): what we hold in a fund an
@@ -156,8 +157,13 @@ export type FundMark = ValuedMark;
 export interface CommitmentAccountInput {
   /** The commitment's amount. */
   commitment: DecimalInput;
-  /** The commitment's approved cash flows; one dated after `asOf` is left out. */
+  /** The commitment's approved cash flows; one dated after `asOf` is left out of every figure. */
   flows: readonly FundFlow[];
+  /**
+   * The approved statements of what was called and distributed; none when left out. Those dated
+   * after `asOf`, with the flows after it, show whether the record is whole (docs/08 section 18).
+   */
+  statements?: readonly StatedTotals[];
   asOf: IsoDate;
   /** The marks of the commitment's position, in any state; null when it has no position. */
   marks: readonly FundMark[] | null;
@@ -170,12 +176,18 @@ export interface CommitmentAccountInput {
 
 /** Our figures on one commitment (rule 13.2), each as it travels. */
 export interface CommitmentAccount {
-  /** The contributions called and paid. Null, as every figure of the flows is, with no approved flow. */
+  /**
+   * The contributions called and paid. Null, as every figure of the flows is, with no approved flow
+   * and no statement, and where a value rests on payments nobody recorded or stated.
+   */
   paidIn: string | null;
   /** Everything received, what may be called again included. */
   distributed: string | null;
   recallable: string | null;
-  /** Commitment less paid-in plus recallable, as it comes out: below zero when more was called than committed. */
+  /**
+   * Commitment less paid-in plus recallable, as it comes out: below zero when more was called than
+   * committed. Where a payment is not on record, what a statement says may still be called.
+   */
   unfunded: string | null;
   incomeToDate: string | null;
   returnOfCapitalToDate: string | null;
@@ -200,6 +212,10 @@ export interface CommitmentAccount {
   /** The IRR over the flows up to the date the mark is counted from, with the mark as the last. */
   irr: string | null;
   irrFlag: IrrFlag;
+  /** How the payments behind these figures are known (docs/08 section 18). */
+  payments: PaymentsBasis;
+  /** The statement in force, whether the figures rest on it or the record holds it; null with none. */
+  stated: StatedFacts | null;
 }
 
 /** True for a flow that counts as distributed (`summarizeFlows`): for a commitment, a distribution or a recallable one. */
@@ -210,89 +226,105 @@ const isDistributed = (flow: TypedCashFlow): boolean =>
   flow.kind === 'principal';
 
 /**
+ * What may still be called on a date. While every payment is on record it is the commitment less
+ * what was paid in plus what may be called again. Where some are not, what a statement says may
+ * still be called counts, less what was called and plus what may be called again since; without
+ * that it is worked out from what is known. A statement that says nothing else still says this
+ * where nothing of the payments is known (`isKnown`).
+ */
+function openOn(commitment: DecimalInput, record: PaymentRecord, isKnown: boolean): Decimal | null {
+  const { paidIn, recallable, statement, heldOn, addedAfter, moreReceived } =
+    paymentsOnDate(record);
+  const said = isKnown
+    ? statement
+    : latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
+  const isWhole = addedAfter === null && moreReceived === null;
+  const open = said?.unfunded ?? null;
+  if (isKnown && (isWhole || open === null)) {
+    const since = addedAfter === null ? null : onRecordAfter(record, addedAfter).recallable;
+    return unfunded(commitment, paidIn, recallable ?? since ?? ZERO);
+  }
+  if (said === null || open === null) return null;
+  // A payment it counted ahead is in what it says may still be called, as in its totals.
+  const ahead = isKnown ? (addedAfter ?? heldOn) : null;
+  const since = onRecordAfter(record, ahead ?? said.asOf);
+  return D(open).minus(since.paidIn).plus(since.recallable);
+}
+
+/**
  * Rule 13.2: our account on a commitment at a date, from its amount, its approved flows on or
- * before the date and, when it has a position, that position's marks. The NAV and the IRR are
- * those of any position on a date (value.ts): the latest Locked mark brought to the date by the
- * cash since, and the IRR ending in that mark. Paid-in, distributed, recallable, unfunded, DPI,
- * RVPI and TVPI are the existing functions. What was distributed is also summed by its character,
- * and what was never split by none: the five add up to distributed.
+ * before the date, what is stated of them (section 18) and, when it has a position, that
+ * position's marks. The NAV, the multiples and the IRR are those of any position on a date
+ * (value.ts): the latest Locked mark brought to the date by the cash since, and the IRR ending in
+ * that mark. What was distributed is also summed by its character, and what was never split by
+ * none: the five add up to distributed. A stated total has no character.
  *
- * With no approved flow every figure of the flows is null, never 0 (decision 0008). With no
- * position, or no Locked mark, the NAV, RVPI, TVPI and IRR are null with the reason. A position
- * realized on or before the date holds nothing, as every realized position (section 2): the NAV
- * is 0 with no date and no reason, never its last mark, and the IRR is over the cash alone.
- * Unfunded is answered as it comes out, also below zero; nothing is floored. A flow whose
- * character is not one of the four codes is refused.
+ * With no approved flow and no statement every figure of the flows is null, never 0 (decision
+ * 0008). With no position, or no Locked mark, the NAV, RVPI, TVPI and IRR are null with the
+ * reason. A position realized on or before the date holds nothing, as every realized position
+ * (section 2): the NAV is 0 with no date and no reason, never its last mark, and the IRR is over
+ * the cash alone. Unfunded is answered as it comes out, also below zero; nothing is floored. A
+ * flow whose character is not one of the four codes is refused.
  */
 export function commitmentAccount(input: CommitmentAccountInput): CommitmentAccount {
   knownCharacters(input.flows);
-  const flows = input.flows.filter((flow) => flow.date <= input.asOf);
+  const { asOf } = input;
+  const flows = input.flows.filter((flow) => flow.date <= asOf);
+  const statements = input.statements ?? [];
   const held = positionOnDate({
-    flows,
+    flows: input.flows,
     // A commitment with no position is one with no mark, never a realized one.
     marks: input.marks ?? [],
-    asOf: input.asOf,
-    isActive: input.marks === null || input.exitDate === null || input.exitDate > input.asOf,
+    statements,
+    asOf,
+    isActive: input.marks === null || input.exitDate === null || input.exitDate > asOf,
   });
-  const { nav, reported } = held;
-  const markReason: CommitmentMarkReason | null =
-    nav !== null ? null : input.marks === null ? 'no_position' : 'no_locked_mark';
-  const { grossIrr, irrFlag } = flaggedIrr(returnFlows(held.signed, reported), nav !== null);
-  const marked = {
-    nav: travels(nav),
-    navDate: reported?.date ?? null,
-    markReason,
-    reported: reportedAsItTravels(reported),
-  };
+  const { nav, reported, payments, stated, addedAfter, totals } = held;
+  // Nothing is on record and nobody states anything: no figure of the flows, never a zero.
+  const nothing = flows.length === 0 && stated === null;
+  const distributed = nothing ? null : totals.distributions;
 
-  if (flows.length === 0) {
-    return {
-      paidIn: null,
-      distributed: null,
-      recallable: null,
-      unfunded: null,
-      incomeToDate: null,
-      returnOfCapitalToDate: null,
-      realisedGainToDate: null,
-      otherToDate: null,
-      notSplitToDate: null,
-      ...marked,
-      dpi: null,
-      rvpi: null,
-      tvpi: null,
-      irr: null,
-      irrFlag,
-    };
-  }
-
-  const summary = held.totals;
   const byCharacter = new Map<DistributionCharacter, Decimal>();
-  let notSplit = ZERO;
+  let split = ZERO;
   for (const flow of flows) {
-    if (!isDistributed(flow)) continue;
+    if (!isDistributed(flow) || flow.character === null) continue;
+    // What is in a stated total is not split, whatever is on record of it.
+    if (addedAfter !== null && flow.date <= addedAfter.received) continue;
     const amount = D(flow.amount).abs();
-    if (flow.character === null) notSplit = notSplit.plus(amount);
-    else byCharacter.set(flow.character, (byCharacter.get(flow.character) ?? ZERO).plus(amount));
+    byCharacter.set(flow.character, (byCharacter.get(flow.character) ?? ZERO).plus(amount));
+    split = split.plus(amount);
   }
-  const sumOf = (character: DistributionCharacter): string =>
-    travels(byCharacter.get(character) ?? ZERO);
+  const sumOf = (character: DistributionCharacter): string | null =>
+    distributed === null ? null : travels(byCharacter.get(character) ?? ZERO);
+  const { dpi, rvpi, tvpi, grossIrr, irrFlag } = pooledOnDate([held]);
 
   return {
-    paidIn: travels(summary.contributions),
-    distributed: travels(summary.distributions),
-    recallable: travels(summary.recallable),
-    unfunded: travels(unfunded(input.commitment, summary.contributions, summary.recallable)),
+    paidIn: nothing ? null : travels(totals.contributions),
+    distributed: travels(distributed),
+    recallable: nothing ? null : travels(totals.recallable),
+    unfunded: travels(
+      openOn(
+        input.commitment,
+        { flows: input.flows, statements, asOf },
+        !nothing && payments !== 'missing',
+      ),
+    ),
     incomeToDate: sumOf('income'),
     returnOfCapitalToDate: sumOf('return_of_capital'),
     realisedGainToDate: sumOf('realized_gain'),
     otherToDate: sumOf('other'),
-    notSplitToDate: travels(notSplit),
-    ...marked,
-    dpi: travels(dpi(summary.distributions, summary.contributions)),
-    rvpi: nav === null ? null : travels(rvpi(nav, summary.contributions)),
-    tvpi: nav === null ? null : travels(tvpi(summary.distributions, nav, summary.contributions)),
+    notSplitToDate: distributed === null ? null : travels(distributed.minus(split)),
+    nav: travels(nav),
+    navDate: reported?.date ?? null,
+    markReason: nav !== null ? null : input.marks === null ? 'no_position' : 'no_locked_mark',
+    reported: reportedAsItTravels(reported),
+    dpi: travels(dpi),
+    rvpi: travels(rvpi),
+    tvpi: travels(tvpi),
     irr: travels(grossIrr),
     irrFlag,
+    payments,
+    stated: statedAsItTravels(stated),
   };
 }
 

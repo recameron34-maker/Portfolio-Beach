@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D, ZERO, toDecimalString, turnBands, valueChange, valueCreationRollup } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
+import type { Decimal, StatedTotals } from '@pb/calc';
 import {
   investmentPage,
   investmentValueCreation,
@@ -1223,6 +1223,7 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
   const indexOf = (
     [periodEnd, fairValue]: [string, string],
     paid: [string, string][],
+    statements: StatedTotals[] = [],
   ): string | null | undefined =>
     seriesOf(
       {
@@ -1252,6 +1253,7 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
           flowType: 'flow_type.contribution',
           amount: `-${amount}`,
         })),
+        statements,
       },
       '2025-07-20',
       7,
@@ -1273,5 +1275,28 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
   it('sets the mark of a closing beside the payment that followed it, and has none without one', () => {
     expect(indexOf(['2025-06-30', '10000000.00'], [['2025-07-03', '10000000.00']])).toBe('100');
     expect(indexOf(['2025-06-30', '10000000.00'], [])).toBeNull();
+  });
+
+  it('counts what was paid in as a statement gives it, and nothing where payments are missing', () => {
+    const said = (asOf: string, paidIn: string): StatedTotals => ({
+      asOf,
+      source: 'schedule',
+      paidIn,
+      cost: null,
+      distributions: '0.00',
+      recallable: null,
+      unfunded: null,
+    });
+    const mark: [string, string] = ['2025-06-30', '14400000.00'];
+    expect(indexOf(mark, [], [said('2025-06-30', '12000000.00')])).toBe('120');
+    // One of March, and the payment since: 14.4M on 12.0M.
+    expect(indexOf(mark, [['2025-05-15', '2000000.00']], [said('2025-03-31', '10000000.00')])).toBe(
+      '120',
+    );
+    // One dated after the mark says that more was paid than is on record: by the mark, nobody knows.
+    expect(
+      indexOf(mark, [['2024-01-15', '2000000.00']], [said('2025-07-15', '12000000.00')]),
+    ).toBeNull();
+    expect(indexOf(mark, [FIRST], [said('2025-07-15', '12000000.00')])).toBe('120');
   });
 });

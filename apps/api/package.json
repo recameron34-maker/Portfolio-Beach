@@ -22,6 +22,7 @@
     "@pb/db": "workspace:*",
     "@pb/pdf": "workspace:*",
     "@pb/report-engine": "workspace:*",
+    "@pb/statements": "workspace:*",
     "@pb/validation": "workspace:*",
     "@pb/workflows": "workspace:*",
     "@pb/xlsx": "workspace:*",

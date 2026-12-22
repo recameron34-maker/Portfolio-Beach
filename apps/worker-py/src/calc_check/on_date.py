@@ -2,7 +2,8 @@
 
 An implementation of its own, in exact fractions on calendar dates: the last Locked mark is an
 account that opens on the day it is counted from, payments in are added to it and money back is
-taken out, and the IRR ends in that opening balance on that day. The TypeScript library
+taken out, and the IRR ends in that opening balance on that day. What was paid in and received is
+our own payments or what a source states of them (payments.py, section 18). The TypeScript library
 (packages/calc/src/value.ts) states the same rule over its own sums; nothing is shared.
 """
 
@@ -13,28 +14,19 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any
 
-from calc_check import CTX, rollup
+from calc_check import CTX, payments, rollup
 from calc_check.irr import Flow
+from calc_check.payments import BESIDE, PAID_IN, RECEIVED
+from calc_check.payments import day as _day
+from calc_check.payments import size as _size
 from calc_check.suggestion import travels
 
 Row = dict[str, Any]
 
-# What a flow of each kind is to us: paid into the value, received out of it, or paid beside it.
-PAID_IN = ("contribution",)
-RECEIVED = ("distribution", "recallable", "interest", "principal")
-BESIDE = ("fee", "expense")
-
 # A call is paid within about two weeks of its notice: a month after a mark is well past that.
 DAYS_TO_PAY = 30
-
-
-def _day(iso: str) -> date:
-    return date.fromisoformat(iso)
-
-
-def _size(flow: Row) -> Fraction:
-    """The size of a stored flow: money out is stored below zero, money in above."""
-    return abs(Fraction(flow["amount"]))
+# And what it bought is worth neither more than twice what was paid nor less than half of it.
+OF_ONE_SIZE = 2
 
 
 def _decimal(value: Fraction) -> Decimal:
@@ -51,57 +43,174 @@ def latest_locked(marks: list[Row], as_of: str) -> Row | None:
     return next(m for m in counts if _day(m["periodEnd"]) == last)
 
 
-def value_on_date(mark: Row, flows: list[Row], as_of: str) -> tuple[Fraction, Row]:
-    """What a mark is worth on a later day, and the account it was worked out on."""
-    opening = Fraction(mark["fairValue"])
-    known = [f for f in flows if _day(f["date"]) <= _day(as_of)]
-    opens = mark["periodEnd"]
+def _paid_by(flows: list[Row], as_of: str) -> list[Row]:
+    return [f for f in flows if _day(f["date"]) <= _day(as_of)]
+
+
+def _that_moved(flows: list[Row]) -> list[Row]:
+    """The payments on record, without the lines of zero: nothing moved on their dates."""
+    return [f for f in flows if _size(f) != 0]
+
+
+def _bought(mark: Row, known: list[Row]) -> date:
+    """The day of the first payment, when it bought what a mark above zero shows; else its own."""
+    opening, own = Fraction(mark["fairValue"]), _day(mark["periodEnd"])
     moved = sorted(_day(f["date"]) for f in known if f["kind"] not in BESIDE)
-    payments = sorted(_day(f["date"]) for f in known if f["kind"] in PAID_IN)
-    # A mark above zero with no money in or out before it is what the first payment bought, when
-    # that payment follows within the month. Otherwise it rests on payments nobody recorded.
-    if opening > 0 and payments and moved[0] > _day(opens):
-        if (payments[0] - _day(opens)).days <= DAYS_TO_PAY:
-            opens = payments[0].isoformat()
-    since = [f for f in known if _day(f["date"]) > _day(opens)]
-    paid_in = sum((_size(f) for f in since if f["kind"] in PAID_IN), Fraction(0))
-    received = sum((_size(f) for f in since if f["kind"] in RECEIVED), Fraction(0))
+    calls = sorted(_day(f["date"]) for f in known if f["kind"] in PAID_IN)
+    # With no money in or out before it, a mark is what the first payment bought when that payment
+    # follows within the month and is of one size with it. Otherwise it rests on payments nobody
+    # recorded.
+    if not calls or moved[0] <= own or (calls[0] - own).days > DAYS_TO_PAY:
+        return own
+    first = calls[0]
+    bought = sum(_size(f) for f in known if _day(f["date"]) == first and f["kind"] in PAID_IN)
+    small, large = sorted((opening, Fraction(bought)))
+    return first if large <= OF_ONE_SIZE * small else own
+
+
+def _holds_to(mark: Row, known: list[Row], statements: list[Row], paid: Row) -> tuple[date, date]:
+    """The last days whose payments in, and whose payments out, the account of a mark holds."""
+    own = _day(mark["periodEnd"])
+    if Fraction(mark["fairValue"]) <= 0:
+        return own, own
+    # The value on a statement that had already counted a payment made days later holds it too,
+    # whatever is stated after it.
+    in_to, back_to = payments.held_by_a_value(statements, known, mark["periodEnd"])
+    if paid["basis"] == "stated":
+        return in_to, back_to
+    bought = _bought(mark, known)
+    return max(in_to, bought), max(back_to, bought)
+
+
+def value_on_date(
+    mark: Row, flows: list[Row], as_of: str, statements: list[Row] | None = None
+) -> tuple[Fraction, Row, bool]:
+    """What a mark is worth on a later day, the account it was worked out on, and whether a rate
+    can end in it: not while the totals have no dates, nor where money moved before the day the
+    account opens on that the mark does not hold, for no day has both then."""
+    opening, own = Fraction(mark["fairValue"]), str(mark["periodEnd"])
+    known = _paid_by(_that_moved(flows), as_of)
+    said = statements or []
+    paid = payments.totals(_that_moved(flows), said, as_of)
+    held = _holds_to(mark, known, said, paid)
+    opens = max(held)
+    outside = [
+        payments.account(known, opens, after=held[0]).paid_in,
+        payments.account(known, opens, after=held[1]).received,
+    ]
+    on_one_day = paid["basis"] == "dated" and not any(outside)
+    paid_in, received = payments.moved(known, said, paid, own, held, as_of)
     balance = opening + paid_in - received
-    return max(balance, Fraction(0)), {
-        "amount": opening,
-        "date": mark["periodEnd"],
-        "countedFrom": opens,
-        "paidInSince": paid_in,
-        "receivedSince": received,
-        "usedUp": balance < 0,
-    }
+    return (
+        max(balance, Fraction(0)),
+        {
+            "amount": opening,
+            "date": own,
+            "countedFrom": opens.isoformat() if on_one_day else own,
+            "paidInSince": paid_in,
+            "receivedSince": received,
+            "usedUp": balance < 0,
+        },
+        on_one_day,
+    )
+
+
+def _gap(inp: Row, known: Row) -> Row | None:
+    """What shows that some payment is neither on record nor stated, and its day; None with none.
+
+    The first money back, or the first value above zero, that no payment on record came before:
+    what was paid before either is missing for good, and no later payment, value or sale puts it
+    there. Only somebody who states the totals does; and somebody who first states them on a later
+    day may show that they are short on this one too. One who leaves out what was paid in is heard
+    last: more came back than we know of, or more is left at cost than ever went in.
+    """
+    everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+
+    def shown(by: str, on: str | None) -> Row | None:
+        return None if on is None else {"shownBy": by, "date": on}
+
+    at_cost = shown(
+        "statement", payments.more_left_at_cost(everything, statements, known, inp["asOf"])
+    )
+    if known["statement"] is not None:
+        return at_cost
+    first_told = payments.next_falls_short(everything, statements, inp["asOf"])
+    if first_told is not None:
+        return shown("statement", first_told)
+    flows = _paid_by(everything, inp["asOf"])
+
+    def unpaid(by: date) -> bool:
+        return payments.account(flows, by).paid_in == 0
+
+    back = min((f["date"] for f in flows if f["kind"] in RECEIVED), key=_day, default=None)
+    if back is not None and unpaid(_day(back)):
+        return shown("receipt", back)
+    worth = [
+        m
+        for m in inp["marks"]
+        if m["state"] == "Locked"
+        and _day(m["periodEnd"]) <= _day(inp["asOf"])
+        and Fraction(m["fairValue"]) > 0
+    ]
+    earliest = min(worth, key=lambda m: _day(m["periodEnd"]), default=None)
+    if earliest is not None and unpaid(_holds_to(earliest, flows, statements, known)[0]):
+        return shown("mark", earliest["periodEnd"])
+    return shown("statement", known["moreBack"]) or at_cost
 
 
 def position_on_date(inp: Row) -> Row:
     """What a position has paid in, received and is worth on a day, and what its IRR runs over."""
-    flows = [f for f in inp["flows"] if _day(f["date"]) <= _day(inp["asOf"])]
+    everything = _that_moved(inp["flows"])
+    flows = _paid_by(everything, inp["asOf"])
+    statements = inp.get("statements") or []
     signed: list[Flow] = [
         (f["date"], _decimal(_size(f) if f["kind"] in RECEIVED else -_size(f))) for f in flows
     ]
     nav: Fraction | None = Fraction(0)
     reported: Row | None = None
+    has_an_end = True
     if inp["isActive"]:
         mark = latest_locked(inp["marks"], inp["asOf"])
         if mark is None:
             nav = None
         else:
-            nav, reported = value_on_date(mark, flows, inp["asOf"])
+            nav, reported, on_one_day = value_on_date(mark, everything, inp["asOf"], statements)
+            # Money that used the value up is the whole of the return.
+            has_an_end = on_one_day or reported["usedUp"]
     runs_over = signed
     if reported is not None and not reported["usedUp"]:
         opens = reported["countedFrom"]
         runs_over = [f for f in signed if _day(f[0]) <= _day(opens)]
         runs_over.append((opens, _decimal(reported["amount"])))
+    known = payments.totals(everything, statements, inp["asOf"])
+    gap = _gap(inp, known)
+    # Somebody else says that more came back: how much did, nobody can say then.
+    told_all = gap is None and known["moreBack"] is None
+    whole = told_all and known["basis"] == "dated" and has_an_end
+    paid_on = [f["date"] for f in flows if f["kind"] in PAID_IN]
     return {
-        "paidIn": sum((_size(f) for f in flows if f["kind"] in PAID_IN), Fraction(0)),
-        "received": sum((_size(f) for f in flows if f["kind"] in RECEIVED), Fraction(0)),
+        "payments": "missing" if gap is not None else ("dated" if whole else "stated"),
+        "missing": gap,
+        "paidIn": known["paidIn"] if gap is None else None,
+        "received": known["received"] if told_all else None,
+        "recallable": known["recallable"] if told_all else None,
+        "firstPaidOn": min(paid_on, key=_day, default=None) if whole else None,
+        "stated": known["statement"],
+        "addedAfter": known["addedAfter"] if gap is None else None,
         "nav": nav,
         "reported": reported,
         "returnFlows": runs_over,
+    }
+
+
+def stated_as_it_travels(statement: Row | None) -> Row | None:
+    if statement is None:
+        return None
+    return {
+        "asOf": statement["asOf"],
+        "source": statement["source"],
+        "paidIn": travels(statement["paidIn"]),
+        "distributions": travels(statement["distributions"]),
     }
 
 
@@ -114,14 +223,18 @@ def reported_as_it_travels(reported: Row | None) -> Row | None:
 
 def pooled_figures(positions: list[Row]) -> Row:
     """The pooled returns of positions worked out on one day, as they travel."""
-    held = [p["nav"] for p in positions]
-    nav = None if None in held else sum(held, Fraction(0))
+
+    def whole(key: str) -> Decimal | None:
+        figures = [p[key] for p in positions]
+        return None if None in figures else _decimal(sum(figures, Fraction(0)))
+
     pool = rollup.pooled(
         len(positions),
-        _decimal(sum((p["paidIn"] for p in positions), Fraction(0))),
-        _decimal(sum((p["received"] for p in positions), Fraction(0))),
-        None if nav is None else _decimal(nav),
+        whole("paidIn"),
+        whole("received"),
+        whole("nav"),
         [flow for p in positions for flow in p["returnFlows"]],
+        rollup.least_known([p["payments"] for p in positions]),
     )
     return {
         key: travels(Fraction(value)) if isinstance(value, Decimal) else value
@@ -129,20 +242,57 @@ def pooled_figures(positions: list[Row]) -> Row:
     }
 
 
-def answers(inp: Row) -> Row:
-    """Each position on its day, and each pool, as the fixture and the cross-check state them."""
+RATE = ("count", "grossIrr", "irrFlag")
+
+
+def coverage(positions: list[Row]) -> Row | None:
+    """What a pool leaves open and what the rest of it comes to; None when nothing is open."""
+    worth = [p for p in positions if p["nav"] is not None]
+    multiples = [p for p in worth if p["paidIn"] is not None and p["received"] is not None]
+    dated = [p for p in worth if p["payments"] == "dated"]
+    if len(multiples) == len(dated) == len(positions):
+        return None
+
+    def rest(part: list[Row]) -> Row | None:
+        return pooled_figures(part) if 0 < len(part) < len(positions) else None
+
+    over, rate = rest(multiples), rest(dated)
+    return {
+        "withoutValue": len(positions) - len(worth),
+        "withoutPayments": sum(1 for p in positions if p["payments"] == "missing"),
+        "withoutDistributions": sum(
+            1 for p in positions if p["paidIn"] is not None and p["received"] is None
+        ),
+        "withoutDates": sum(1 for p in positions if p["payments"] == "stated"),
+        "multiplesOver": None
+        if over is None
+        else {k: v for k, v in over.items() if k == "count" or k not in RATE},
+        "irrOver": None if rate is None else {k: rate[k] for k in RATE},
+    }
+
+
+def answers(inp: Row, stated: bool = False) -> Row:
+    """Each position on its day, and each pool, as the fixtures and the cross-check state them;
+    with how their payments are known, and what shows that some are missing, when statements are
+    among them (section 18)."""
 
     def on(name: str, as_of: str) -> Row:
         return position_on_date({**inp["positions"][name], "asOf": as_of})
 
-    cases = [on(c["position"], c["asOf"]) for c in inp["cases"]]
+    def case(p: Row) -> Row:
+        answer = {**pooled_figures([p]), "reported": reported_as_it_travels(p["reported"])}
+        if stated:
+            answer["payments"] = p["payments"]
+            answer["missing"] = p["missing"]
+            answer["firstContributionDate"] = p["firstPaidOn"]
+            answer["stated"] = stated_as_it_travels(p["stated"])
+        return answer
+
+    def pool(positions: list[Row]) -> Row:
+        answer = pooled_figures(positions)
+        return {**answer, "coverage": coverage(positions)} if stated else answer
+
     return {
-        "cases": [
-            {**pooled_figures([p]), "reported": reported_as_it_travels(p["reported"])}
-            for p in cases
-        ],
-        "pools": [
-            pooled_figures([on(name, pool["asOf"]) for name in pool["positions"]])
-            for pool in inp["pools"]
-        ],
+        "cases": [case(on(c["position"], c["asOf"])) for c in inp["cases"]],
+        "pools": [pool([on(name, p["asOf"]) for name in p["positions"]]) for p in inp["pools"]],
     }

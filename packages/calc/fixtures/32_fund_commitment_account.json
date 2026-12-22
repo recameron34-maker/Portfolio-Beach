@@ -2146,7 +2146,9 @@
         "rvpi": "0.9438297872",
         "tvpi": "1.084893617",
         "irr": "0.1022458099",
-        "irrFlag": null
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "32427000",
@@ -2166,7 +2168,9 @@
         "rvpi": null,
         "tvpi": null,
         "irr": null,
-        "irrFlag": "no_valuation"
+        "irrFlag": "no_valuation",
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "23500000",
@@ -2186,7 +2190,9 @@
         "rvpi": null,
         "tvpi": null,
         "irr": null,
-        "irrFlag": "no_valuation"
+        "irrFlag": "no_valuation",
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": null,
@@ -2213,7 +2219,9 @@
         "rvpi": null,
         "tvpi": null,
         "irr": null,
-        "irrFlag": "insufficient_flows"
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "stated": null
       },
       {
         "paidIn": null,
@@ -2233,7 +2241,9 @@
         "rvpi": null,
         "tvpi": null,
         "irr": null,
-        "irrFlag": "no_valuation"
+        "irrFlag": "no_valuation",
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "19000000",
@@ -2260,7 +2270,9 @@
         "rvpi": "0.8926315789",
         "tvpi": "0.9852631579",
         "irr": "-0.1627680964",
-        "irrFlag": "short_period"
+        "irrFlag": "short_period",
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "23500000",
@@ -2287,7 +2299,9 @@
         "rvpi": "0.9438297872",
         "tvpi": "1.084893617",
         "irr": "0.1022458099",
-        "irrFlag": null
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "1000000",
@@ -2314,7 +2328,9 @@
         "rvpi": "1.02",
         "tvpi": "1.07",
         "irr": "0.0618472434",
-        "irrFlag": "short_period"
+        "irrFlag": "short_period",
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "1000000",
@@ -2334,7 +2350,9 @@
         "rvpi": "0",
         "tvpi": "1.21",
         "irr": "0.1",
-        "irrFlag": null
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "1000000",
@@ -2361,7 +2379,9 @@
         "rvpi": "1.15",
         "tvpi": "1.15",
         "irr": "0.0724833314",
-        "irrFlag": null
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null
       },
       {
         "paidIn": "1000000",
@@ -2388,7 +2408,9 @@
         "rvpi": "0",
         "tvpi": "1.21",
         "irr": "0.1",
-        "irrFlag": null
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null
       }
     ],
     "yields": [

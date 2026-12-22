@@ -16,7 +16,6 @@ import {
   Input,
   Option,
 } from '@fluentui/react-components';
-import { uuid } from '@pb/contracts';
 import type { DiligenceTask, DiligenceTaskCommandBody } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
@@ -27,6 +26,8 @@ import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useCreateDiligenceTask, useDiligenceTaskCommand } from './api.js';
+import { DocumentField } from '../documents/DocumentField.js';
+import type { ChosenDocument } from '../documents/DocumentField.js';
 import {
   carriedOverNote,
   isIsoDate,
@@ -40,7 +41,7 @@ import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../com
 
 type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task: DiligenceTask };
 
-/** Completing a task may name the hub document that evidences it; the id is optional. */
+/** Completing a task may name the document that shows it. */
 function EvidenceDialog({
   task,
   onCancel,
@@ -50,9 +51,7 @@ function EvidenceDialog({
   onCancel: () => void;
   onSubmit: (evidenceDocumentId: string | null) => void;
 }): ReactNode {
-  const [documentId, setDocumentId] = useState('');
-  const id = documentId.trim();
-  const ok = id === '' || uuid.safeParse(id).success;
+  const [evidence, setEvidence] = useState<ChosenDocument | null>(null);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -67,36 +66,25 @@ function EvidenceDialog({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (ok) onSubmit(id === '' ? null : id);
+            onSubmit(evidence?.id ?? null);
           }}
         >
           <DialogBody>
             <DialogTitle>Complete task</DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">{task.title}</p>
-              <FluentField
-                label="Evidence document id"
-                {...(ok
-                  ? {
-                      hint: 'Optional: the id of the hub document that evidences the task. Leave it blank to complete without evidence.',
-                    }
-                  : {
-                      validationState: 'error' as const,
-                      validationMessage: 'That is not a document id from the document hub.',
-                    })}
-              >
-                <Input
-                  className="pb-pipe-id"
-                  value={documentId}
-                  onChange={(_e, d) => setDocumentId(d.value)}
-                />
-              </FluentField>
+              <DocumentField
+                label="Evidence"
+                hint="Optional: the document that shows the task is done."
+                value={evidence}
+                onChange={setEvidence}
+              />
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit" disabled={!ok}>
+              <Button appearance="primary" type="submit">
                 Complete
               </Button>
             </DialogActions>
