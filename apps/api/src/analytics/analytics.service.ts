@@ -367,7 +367,7 @@ function topPositions(
     }));
 }
 
-/** What shows that payments are missing (docs/08 section 18), in words; `more`: what of is stated. */
+/** What shows that payments are missing (docs/08 section 18), in words; `more`: of which total a statement gives more. */
 const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string, more: string) => string> =
   {
     receipt: (date) => `No payment is on record before the first money received, on ${date}`,
@@ -376,7 +376,7 @@ const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string, more: 
       `The statement of ${date} says that more was ${more} than is on record`,
   };
 
-/** The same of a position: a statement gives more of what was paid in, of what was received or of both. */
+/** The same of a position, from the day of the statement that each of its totals falls short of. */
 export function paymentsMissing(
   { shownBy, date }: MissingPayments,
   { paidIn, received }: DayOfEach,
