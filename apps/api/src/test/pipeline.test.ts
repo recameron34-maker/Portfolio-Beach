@@ -755,6 +755,7 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         distributions: null,
         nav: null,
         navDate: null,
+        reported: null,
         grossMoic: null,
         grossIrr: null,
         irrFlag: 'no_valuation',

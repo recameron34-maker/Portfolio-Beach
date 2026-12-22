@@ -14,6 +14,8 @@ describe('labels', () => {
   it('names every watch flag and falls back to the code for an unknown one', () => {
     expect(watchFlagLabel('leverage_above_max')).toBe('Leverage above limit');
     expect(watchFlagLabel('no_locked_valuation')).toBe('No Locked valuation');
+    expect(watchFlagLabel('value_used_up')).toBe('No value left');
+    expect(watchFlagLabel('payments_missing')).toBe('Payments missing');
     expect(watchFlagLabel('something_new')).toBe('Something new');
   });
 
@@ -53,7 +55,7 @@ describe('labels', () => {
   it('explains an IRR flag in plain words', () => {
     expect(irrFlagHint(null)).toBeUndefined();
     expect(irrFlagHint('short_period')).toBe(
-      'Not meaningful: held for less than the minimum period',
+      'Not meaningful: the cash flows cover less than the minimum period',
     );
     expect(irrFlagHint('no_root')).toBe('Not calculable: no rate fits the cash flows');
     expect(irrFlagHint('other_flag')).toBe('Not calculable: other flag');

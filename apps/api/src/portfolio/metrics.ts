@@ -7,7 +7,6 @@ import {
   currentYield,
   ebitdaMargin,
   evToEbitda,
-  flaggedIrr,
   flowKindOf,
   holdingPeriodYears,
   interestCoverage,
@@ -15,18 +14,18 @@ import {
   latestQuarterEndOnOrBefore,
   leverageThroughTranche,
   loanToValue,
-  moic,
   netDebtToEbitda,
   nextQuarterEnd,
   pooledFigures,
-  pooledReturns,
+  pooledOnDate,
+  positionOnDate,
+  reportedAsItTravels,
   sameQuarterPriorYear,
-  summarizeFlows,
   toDecimalString,
-  toSignedFlows,
+  valueOnDate,
   yoyGrowth,
 } from '@pb/calc';
-import type { CashFlow, IrrFlag, TypedCashFlow } from '@pb/calc';
+import type { IrrFlag, PositionOnDate, ReportedFacts, TypedCashFlow } from '@pb/calc';
 import type { PooledMetrics, SeriesPoint } from '@pb/contracts';
 
 export interface FlowRow {
@@ -46,8 +45,12 @@ export interface ValuationRow {
 export interface PositionMetrics {
   invested: string | null;
   distributions: string | null;
+  /** The value on the as-of date: the latest Locked mark brought to it by the cash since. */
   nav: string | null;
+  /** The date of that mark. */
   navDate: string | null;
+  /** That mark and what moved since; null once realized and while there is no Locked mark. */
+  reported: ReportedFacts | null;
   grossMoic: string | null;
   grossIrr: string | null;
   /** no_valuation: something still held has no Locked mark, so there is no terminal value. */
@@ -60,33 +63,24 @@ export interface PositionMetrics {
 /** Decimal to the contract's decimal string (@pb/calc toDecimalString); null stays null. */
 export const str = toDecimalString;
 
-/** Latest Locked valuation on or before the as-of date: the NAV date rule (docs/03 section 4). */
-export function latestLockedValuation(
-  valuations: readonly ValuationRow[],
-  asOf: string,
-): ValuationRow | null {
-  let best: ValuationRow | null = null;
-  for (const v of valuations) {
-    if (v.state !== 'Locked' || v.periodEnd > asOf) continue;
-    if (best === null || v.periodEnd > best.periodEnd) best = v;
-  }
-  return best;
-}
+/** Approved flows as the calculation library reads them. */
+export const typedFlows = (flows: readonly FlowRow[]): TypedCashFlow[] =>
+  flows.map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
+
+/** A position's cash and its value on the as-of date (docs/08 section 2, "Value on a date"). */
+const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
+  positionOnDate({
+    flows: typedFlows(p.flows),
+    marks: p.valuations,
+    asOf,
+    isActive: p.isActive,
+  });
 
 /**
- * The gross IRR over signed flows that already end in the NAV, and its flag, by the one rule of
- * @pb/calc (flaggedIrr): while something still held has no Locked mark the NAV is not calculable,
- * and an IRR without it would be an invented number (CLAUDE.md rule 10), so there is none.
+ * Gross deal-level metrics from approved cash flows and the latest Locked valuation (docs/08
+ * section 2): a pool of this one position, so a position and every view that pools it answer by
+ * one rule.
  */
-function grossIrrOf(
-  signed: readonly CashFlow[],
-  navCalculable: boolean,
-): Pick<PositionMetrics, 'grossIrr' | 'irrFlag'> {
-  const { grossIrr, irrFlag } = flaggedIrr(signed, navCalculable);
-  return { grossIrr: str(grossIrr), irrFlag };
-}
-
-/** Gross deal-level metrics from approved cash flows and the latest Locked valuation (docs/08). */
 export function positionMetrics(
   flows: readonly FlowRow[],
   valuations: readonly ValuationRow[],
@@ -94,28 +88,24 @@ export function positionMetrics(
   isActive: boolean,
   exitDate: string | null,
 ): PositionMetrics {
-  const typed: TypedCashFlow[] = flows
-    .filter((f) => f.flowDate <= asOf)
-    .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
-  const summary = summarizeFlows(typed);
-  const nav = isActive ? latestLockedValuation(valuations, asOf) : null;
-  const invested = summary.contributions.isZero() ? null : summary.contributions;
-  // A realized position holds nothing, so its NAV is 0; an active one without a Locked mark has
-  // no NAV, and nothing that needs one (MOIC, IRR) is calculable either.
-  const navValue = nav === null ? (isActive ? null : D('0')) : D(nav.fairValue);
-  const grossMoic =
-    invested === null || navValue === null ? null : moic(summary.distributions, navValue, invested);
-  const signed = toSignedFlows(typed);
-  if (nav !== null) signed.push({ date: asOf, amount: nav.fairValue });
+  const position = onDate({ flows, valuations, isActive }, asOf);
+  const { invested, distributions, nav, grossMoic, grossIrr, irrFlag } = pooledFigures(
+    pooledOnDate([position]),
+  );
   return {
-    invested: str(invested),
-    distributions: invested === null ? null : str(summary.distributions),
-    nav: str(navValue),
-    navDate: nav?.periodEnd ?? null,
-    grossMoic: str(grossMoic),
-    ...grossIrrOf(signed, navValue !== null),
+    invested,
+    distributions,
+    nav,
+    navDate: position.reported?.date ?? null,
+    reported: reportedAsItTravels(position.reported),
+    grossMoic,
+    grossIrr,
+    irrFlag,
     holdingPeriodYears: str(
-      holdingPeriodYears(summary.firstContributionDate, isActive ? asOf : (exitDate ?? asOf)),
+      holdingPeriodYears(
+        position.totals.firstContributionDate,
+        isActive ? asOf : (exitDate ?? asOf),
+      ),
     ),
     calcVersion: CALC_VERSION,
   };
@@ -254,47 +244,22 @@ export interface PositionInput {
 
 /**
  * Pooled gross metrics over a set of positions (vehicle, sponsor, client slice, whole portfolio):
- * flows are pooled, NAV is the sum of each active position's latest Locked mark, and the IRR runs
- * over the pooled flows plus the summed NAV as a terminal flow (docs/08 sections 2 and 3). Pooled
- * flows can change sign more than once, so the IRR flag matters. Never a JS number for money.
+ * what was paid in and received and the value on the as-of date, summed, and one IRR over what
+ * each position's own IRR runs over, each value on its own date (docs/08 sections 2 and 3).
+ * Pooled flows can change sign more than once, so the IRR flag matters. Never a JS number for
+ * money.
  *
  * A set with no position at all (the primary program, a sponsor the caller holds nothing with, a
  * reader behind every wall) has nothing to pool: every figure is null, never 0, and the IRR flag
- * says why (docs/06 section 3). This sums the typed flows and the Locked marks; the multiples,
- * the terminal flow and the IRR are pooledReturns of @pb/calc, the rule the value creation
- * cohorts pool by too, so every view that pools gets its answer from that one function.
+ * says why (docs/06 section 3). One held position with no Locked mark leaves the pool without a
+ * NAV, a MOIC and an IRR (CLAUDE.md rule 10). The rule is pooledOnDate of @pb/calc, and the value
+ * creation cohorts pool by its pooledReturns too, so every view that pools gets its answer there.
  */
 export function pooledPositionMetrics(
   positions: readonly PositionInput[],
   asOf: string,
 ): PooledMetrics {
-  const typed: TypedCashFlow[] = [];
-  let navSum = ZERO;
-  let unmarked = false;
-  for (const p of positions) {
-    for (const f of p.flows) {
-      if (f.flowDate <= asOf)
-        typed.push({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount });
-    }
-    if (p.isActive) {
-      const nav = latestLockedValuation(p.valuations, asOf);
-      if (nav === null) unmarked = true;
-      else navSum = navSum.plus(nav.fairValue);
-    }
-  }
-  const summary = summarizeFlows(typed);
-  return pooledFigures(
-    pooledReturns({
-      count: positions.length,
-      contributions: summary.contributions,
-      distributions: summary.distributions,
-      // Realized positions hold nothing (0). One active position with no Locked mark leaves the
-      // pool's NAV unknown: counting it as 0 would understate NAV and invent MOIC and IRR (rule 10).
-      nav: unmarked ? null : navSum,
-      flows: toSignedFlows(typed),
-      asOf,
-    }),
-  );
+  return pooledFigures(pooledOnDate(positions.map((p) => onDate(p, asOf))));
 }
 
 export interface NavSeriesOptions {
@@ -304,8 +269,9 @@ export interface NavSeriesOptions {
   toleranceDays: number;
 }
 
-/** A position as the NAV series needs it: its valuation versions and the dates it was held between. */
+/** A position as the NAV series needs it: its cash, its valuation versions and the dates it was held between. */
 export interface NavSeriesPosition {
+  flows: readonly FlowRow[];
   valuations: readonly ValuationRow[];
   entryDate: string;
   exitDate: string | null;
@@ -317,14 +283,16 @@ export interface NavSeriesPosition {
  * charts NAV by quarter (analytics, vehicle detail).
  *
  * Every position held on a quarter end (entered on or before it, not exited by it) counts at its
- * latest Locked mark reporting for that quarter or an earlier one. A mark within `toleranceDays`
- * of a calendar quarter end reports for it (alignedQuarterEnd, the prior-year tolerance of docs/08
- * section 5), so a sponsor closing its books a few days early or late lands on the quarter; a mark
- * further from any quarter end reports from the next one. A position whose sponsor missed a
- * quarter is carried at its earlier mark, as the NAV tiles carry it, so a missing mark never shows
- * as a fall. A quarter end at which a held position has no Locked mark at all is not calculable
- * (null), never a partial sum (CLAUDE.md rule 10). Only marks dated on or before the as-of date
- * count, and the series ends at the last quarter end on or before it.
+ * latest Locked mark reporting for that quarter or an earlier one, brought to the quarter end by
+ * the cash since (valueOnDate). A mark within `toleranceDays` of a calendar quarter end reports
+ * for it (alignedQuarterEnd, the prior-year tolerance of docs/08 section 5), so a sponsor closing
+ * its books a few days early or late lands on the quarter; a mark further from any quarter end
+ * reports from the next one. A position whose sponsor missed a quarter is carried at its earlier
+ * mark and the cash since, as the NAV tiles carry it, so a missing mark never shows as a fall and
+ * the last point of a quarter end is the tile. A quarter end at which a held position has no
+ * Locked mark at all is not calculable (null), never a partial sum (CLAUDE.md rule 10). Only marks
+ * dated on or before the as-of date count, and the series ends at the last quarter end on or
+ * before it.
  */
 export function lockedNavSeries(
   positions: readonly NavSeriesPosition[],
@@ -335,6 +303,7 @@ export function lockedNavSeries(
   const last = latestQuarterEndOnOrBefore(asOf);
   const marked = positions.map((p) => ({
     p,
+    flows: typedFlows(p.flows),
     marks: p.valuations
       .filter((v) => v.state === 'Locked' && v.periodEnd <= asOf)
       .map((v) => ({ v, reportsFor: alignedQuarterEnd(v.periodEnd, options.toleranceDays) })),
@@ -348,14 +317,14 @@ export function lockedNavSeries(
   for (let q = containingQuarterEnd(first); q <= last; q = nextQuarterEnd(q)) quarterEnds.push(q);
   return quarterEnds.slice(-options.quarters).map((periodEnd) => {
     let total = ZERO;
-    for (const { p, marks } of marked) {
+    for (const { p, flows, marks } of marked) {
       if (p.entryDate > periodEnd || (p.exitDate !== null && p.exitDate <= periodEnd)) continue;
       let latest: ValuationRow | null = null;
       for (const { v, reportsFor } of marks)
         if (reportsFor <= periodEnd && (latest === null || v.periodEnd > latest.periodEnd))
           latest = v;
       if (latest === null) return { periodEnd, value: null };
-      total = total.plus(latest.fairValue);
+      total = total.plus(valueOnDate(latest, flows, periodEnd).value);
     }
     return { periodEnd, value: str(total) };
   });

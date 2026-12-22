@@ -29,6 +29,7 @@ import { Badge, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
 import { POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
+import { navBasis } from '../lib/value-words.js';
 import {
   formatDate,
   formatMoic,
@@ -145,6 +146,8 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 100,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
+    // Which Locked valuation the figure rests on, and the cash since (docs/08 section 2).
+    tooltipValueGetter: (p) => (p.data === undefined ? null : navBasis(p.data)),
   },
   {
     field: 'grossMoic',

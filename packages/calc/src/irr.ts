@@ -162,6 +162,10 @@ export function xirr(flows: readonly CashFlow[], options: IrrOptions = {}): IrrR
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
   if (!first || !last) throw new Error('unreachable');
+  // No time passes between flows on one date: either no rate fits them or every rate does.
+  if (first.date === last.date) {
+    return { value: null, reason: 'insufficient_flows', shortPeriod: false, iterations: 0 };
+  }
   const shortPeriod = daysBetween(first.date, last.date) < 365;
 
   const amounts = sorted.map((f) => f.amount);

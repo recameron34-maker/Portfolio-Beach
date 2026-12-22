@@ -43,6 +43,7 @@ import {
 import { irrFlagHint } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -212,7 +213,7 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
             hint="Contributions to date"
           />
           <StatTile label="Distributions" value={formatMoneyM(m.distributions)} />
-          <StatTile label="NAV" value={formatMoneyM(m.nav)} hint="Locked marks only" />
+          <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
         </div>
       </div>
       <div role="group" aria-labelledby={ids.returns} className="pb-tiles-group">
@@ -234,7 +235,7 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
           <StatTile
             label="Gross IRR"
             value={irrDisplay(m)}
-            hint={irrFlagHint(m.irrFlag) ?? 'Pooled cash flows, XIRR'}
+            hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
           />
         </div>
       </div>

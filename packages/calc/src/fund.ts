@@ -1,10 +1,8 @@
 import type { TypedCashFlow } from './cashflows.js';
-import { summarizeFlows, toSignedFlows } from './cashflows.js';
 import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { CalcError, D, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
 import { dpi, rvpi, tvpi, unfunded, valueChange } from './multiples.js';
-import type { MarkRow } from './periods.js';
 import { lockedNear } from './periods.js';
 import type { IrrFlag } from './pooled.js';
 import { flaggedIrr } from './pooled.js';
@@ -23,6 +21,8 @@ import type {
   RecallablesBasis,
   ReportedChangeReason,
 } from './terms.js';
+import type { ReportedFacts, ValuedMark } from './value.js';
+import { positionOnDate, reportedAsItTravels, returnFlows } from './value.js';
 
 /*
  * Fund commitments and credit funds (docs/08 section 13, decision 0027): what we hold in a fund an
@@ -149,10 +149,8 @@ export interface FundFlow extends TypedCashFlow {
   character: DistributionCharacter | null;
 }
 
-/** A mark of the position that carries a commitment's value. */
-export interface FundMark extends MarkRow {
-  fairValue: DecimalInput;
-}
+/** A mark of the position that carries a commitment's value: a mark as every position's is read. */
+export type FundMark = ValuedMark;
 
 /** What rule 13.2 reads. */
 export interface CommitmentAccountInput {
@@ -186,17 +184,20 @@ export interface CommitmentAccount {
   /** What was distributed with no parts set. The five add up to `distributed`. */
   notSplitToDate: string | null;
   /**
-   * The position's latest Locked mark on or before the date; 0 for a position realized by the
-   * date; null with `markReason`.
+   * The position's value on the date (docs/08 section 2): its latest Locked mark, plus what was
+   * called and less what was distributed since; 0 for a position realized by the date; null with
+   * `markReason`.
    */
   nav: string | null;
   /** The period end of that mark; null with no mark, and for a realized position. */
   navDate: IsoDate | null;
   markReason: CommitmentMarkReason | null;
+  /** The mark behind the NAV and what moved since; null with no mark, and for a realized position. */
+  reported: ReportedFacts | null;
   dpi: string | null;
   rvpi: string | null;
   tvpi: string | null;
-  /** The IRR over the flows with the mark as the last flow, on the as-of date. */
+  /** The IRR over the flows up to the date the mark is counted from, with the mark as the last. */
   irr: string | null;
   irrFlag: IrrFlag;
 }
@@ -208,22 +209,13 @@ const isDistributed = (flow: TypedCashFlow): boolean =>
   flow.kind === 'interest' ||
   flow.kind === 'principal';
 
-/** The latest Locked mark on or before a date; on equal period ends the first listed. */
-function latestLockedOnOrBefore(marks: readonly FundMark[], asOf: IsoDate): FundMark | null {
-  let best: FundMark | null = null;
-  for (const mark of marks) {
-    if (mark.state !== 'Locked' || mark.periodEnd > asOf) continue;
-    if (best === null || mark.periodEnd > best.periodEnd) best = mark;
-  }
-  return best;
-}
-
 /**
  * Rule 13.2: our account on a commitment at a date, from its amount, its approved flows on or
- * before the date and, when it has a position, that position's latest Locked mark on or before
- * the date. Paid-in, distributed, recallable, unfunded, DPI, RVPI, TVPI and the IRR are the
- * existing functions over those flows with the mark as terminal value. What was distributed is
- * also summed by its character, and what was never split by none: the five add up to distributed.
+ * before the date and, when it has a position, that position's marks. The NAV and the IRR are
+ * those of any position on a date (value.ts): the latest Locked mark brought to the date by the
+ * cash since, and the IRR ending in that mark. Paid-in, distributed, recallable, unfunded, DPI,
+ * RVPI and TVPI are the existing functions. What was distributed is also summed by its character,
+ * and what was never split by none: the five add up to distributed.
  *
  * With no approved flow every figure of the flows is null, never 0 (decision 0008). With no
  * position, or no Locked mark, the NAV, RVPI, TVPI and IRR are null with the reason. A position
@@ -234,18 +226,24 @@ function latestLockedOnOrBefore(marks: readonly FundMark[], asOf: IsoDate): Fund
  */
 export function commitmentAccount(input: CommitmentAccountInput): CommitmentAccount {
   knownCharacters(input.flows);
-  const realized = input.marks !== null && input.exitDate !== null && input.exitDate <= input.asOf;
-  const mark =
-    input.marks === null || realized ? null : latestLockedOnOrBefore(input.marks, input.asOf);
-  const markReason: CommitmentMarkReason | null =
-    input.marks === null ? 'no_position' : realized || mark !== null ? null : 'no_locked_mark';
-  const nav = realized ? ZERO : mark === null ? null : D(mark.fairValue);
   const flows = input.flows.filter((flow) => flow.date <= input.asOf);
-  const signed = toSignedFlows(flows);
-  // The mark of a position still held is the last flow; a realized one ended with its cash.
-  if (mark !== null) signed.push({ date: input.asOf, amount: D(mark.fairValue) });
-  const { grossIrr, irrFlag } = flaggedIrr(signed, nav !== null);
-  const marked = { nav: travels(nav), navDate: mark?.periodEnd ?? null, markReason };
+  const held = positionOnDate({
+    flows,
+    // A commitment with no position is one with no mark, never a realized one.
+    marks: input.marks ?? [],
+    asOf: input.asOf,
+    isActive: input.marks === null || input.exitDate === null || input.exitDate > input.asOf,
+  });
+  const { nav, reported } = held;
+  const markReason: CommitmentMarkReason | null =
+    nav !== null ? null : input.marks === null ? 'no_position' : 'no_locked_mark';
+  const { grossIrr, irrFlag } = flaggedIrr(returnFlows(held.signed, reported), nav !== null);
+  const marked = {
+    nav: travels(nav),
+    navDate: reported?.date ?? null,
+    markReason,
+    reported: reportedAsItTravels(reported),
+  };
 
   if (flows.length === 0) {
     return {
@@ -267,7 +265,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     };
   }
 
-  const summary = summarizeFlows(flows);
+  const summary = held.totals;
   const byCharacter = new Map<DistributionCharacter, Decimal>();
   let notSplit = ZERO;
   for (const flow of flows) {

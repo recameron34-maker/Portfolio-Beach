@@ -101,7 +101,9 @@ describe('base case card: figures in words', () => {
       'A figure is missing at entry or in this quarter.',
     );
     expect(PROGRESS_REASON_TEXT.non_positive_ebitda).toBe('EBITDA is zero or less.');
-    expect(irrReasonText('short_period')).toBe('Held under a year, so the IRR is not judged.');
+    expect(irrReasonText('short_period')).toBe(
+      'The cash flows cover under a year, so the IRR is not judged.',
+    );
     expect(irrReasonText('no_valuation')).toBe('No locked valuation yet.');
     for (const flag of ['multiple_irr', 'no_root', 'same_sign', 'no_convergence'] as const)
       expect(irrReasonText(flag)).toBe('The cash flows give no single IRR.');
@@ -186,7 +188,7 @@ describe('base case card: the tiles', () => {
     expect(irrTile(returnsOf({ irrFlag: 'short_period', irrStatus: null }), '0.2')).toEqual({
       label: 'Gross IRR against plan',
       value: 'NM',
-      hint: 'Held under a year, so the IRR is not judged.',
+      hint: 'The cash flows cover under a year, so the IRR is not judged.',
       status: null,
     });
     expect(

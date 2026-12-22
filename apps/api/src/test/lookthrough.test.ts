@@ -69,6 +69,13 @@ describe('look-through reconcile (M2 lookthrough-reconcile, decision 0010): diff
     // head.one are its members, deal.one is outside it.
     clean = lookthroughExtract(aliased(h.dataset), { scenario: 'clean' });
     defects = lookthroughExtract(aliased(h.dataset), { scenario: 'defects' });
+    // Money that came back after a position's last mark leaves its value and not the mark, and the
+    // provider states what the manager reported: every row below still ties (docs/08 section 2).
+    await h.runtime.db.query(
+      `insert into mon.cash_flow (investment_id, flow_date, flow_type, amount, status)
+       values ($1, '2025-05-20', 'flow_type.distribution', '2500000.00', 'record_status.approved')`,
+      [h.dataset.scenarios.stale_valuation![0]!],
+    );
     recordBefore = await record();
   });
   afterAll(async () => {

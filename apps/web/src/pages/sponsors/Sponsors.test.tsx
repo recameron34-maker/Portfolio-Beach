@@ -175,9 +175,9 @@ describe('sponsor 360', () => {
     const tile = (label: string): HTMLElement => within(tiles).getByRole('group', { name: label });
     expect(tile('Positions')).toHaveTextContent('21 active');
     expect(tile('Invested')).toHaveTextContent('$35.5M');
-    expect(tile('NAV')).toHaveTextContent('$8.7M');
+    expect(tile('NAV')).toHaveTextContent('$8.7MLocked marks, with cash since');
     expect(tile('Gross MOIC')).toHaveTextContent('1.15x');
-    expect(tile('Gross IRR')).toHaveTextContent('2.3%Pooled cash flows, XIRR');
+    expect(tile('Gross IRR')).toHaveTextContent('2.3%Pooled cash flows to each Locked mark, XIRR');
     expect(tile('Committed')).toHaveTextContent('$33.0M2 commitments');
 
     // Only the active position with a NAV is charted; the realized one carries no NAV.

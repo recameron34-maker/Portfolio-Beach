@@ -1,7 +1,7 @@
 {
   "id": "28_underwriting_comparison",
   "function": "underwriting_comparison",
-  "note": "The comparison against the underwritten base case, by hand (docs/08 section 11, rules 4 to 6), with tolerances of 5% on plan and 2 points of IRR. The company is the worked example of section 8: entry snapshot 2021-06-30 with revenue 200,000,000, EBITDA 40,000,000, EV 400,000,000 (10.0x) and net debt 150,000,000. Case 1, worked example 2: planned exit 2026-06-30 at 11.0x with EBITDA 80,000,000 and net debt 100,000,000, so EV 880,000,000; planned EBITDA growth (80 - 40) x 10.0 = 400,000,000, multiple expansion (880 - 400) - 400 = 80,000,000, debt paydown 50,000,000, total 530,000,000; the actual bridge at 2024-06-30 is 250,000,000, 65,000,000 and 30,000,000, total 345,000,000; progress 0.625, 0.8125, 0.6 and 345 / 530 = 0.6509433962; 1,096 of 1,826 days, 0.6002190581. The quarter of 2024-06-30 lies 366 of 1,096 days between the plan dates 2023-06-30 and 2026-06-30: EBITDA 56,000,000 + 24,000,000 x 366 / 1,096 = 64,014,598.5401459854, revenue 250,000,000 + 70,000,000 x 366 / 1,096 = 273,375,912.4087591241, net debt 130,000,000 - 30,000,000 x 366 / 1,096 = 119,981,751.8248175182. The series holds the three plan dates and the approved quarters up to the current one; the quarter of 2024-09-30 is dated after it and is left out. We invested 10,000,000 on 2021-06-30, received 2,000,000 on 2023-06-30 and hold a NAV of 22,500,000: MOIC 2.45; the path value at 20% is 10,000,000 x 1.2^(1096/365) - 2,000,000 x 1.2^(366/365). Case 2, worked example 3, as of 2023-06-30 on a plan date: 10,000,000 in, 1,000,000 back 730 days on and a NAV of 12,000,000; MOIC 1.3, IRR sqrt(1.3) - 1 = 0.1401754251, gap -0.0598245749, behind; path value 10,000,000 x 1.44 - 1,000,000 = 13,400,000, path MOIC 1.44, gap -0.14. The actual bridge with an EV of 580,000,000 is (55 - 40) x 10 = 150,000,000, (580 - 400) - 150 = 30,000,000 and 20,000,000, total 200,000,000: progress 0.375, 0.375, 0.4 and 200 / 530 = 0.3773584906; 730 of 1,826 days. Cases 3 and 4, worked example 4: a loan of 10,000,000 at par on 2021-06-30 paying 1,000,000 on each anniversary, underwritten at 10%, as of 2023-06-30. At par the IRR is 10%, on plan, and the path value 12,100,000 - 1,100,000 - 1,000,000 = 10,000,000, path MOIC 1.2, gap 0. Marked at 9,000,000 the MOIC is 1.1, the gap -0.1 and the IRR 0.0512492197 (10x^2 - x - 10 = 0), 0.0487507803 under: behind. A loan carries its returns and its yield to maturity as given, and nothing else. Case 5: a plan whose net debt rises to 160,000,000 plans a debt paydown of -10,000,000, so that driver has no progress; an actual multiple expansion of -40,000,000 against a planned 80,000,000 is -0.5; total 240 / 470 = 0.5106382979. Case 6: an exit at the entry multiple and the entry net debt plans exactly 0 for both, so neither has progress; total 240 / 400 = 0.6. With no Locked valuation there is no MOIC and no IRR, so no gap; the path still stands. Case 7: a plan that ended on 2023-12-31 (10.5x, EBITDA 62,000,000, net debt 125,000,000: planned 220,000,000, 31,000,000 and 25,000,000, total 276,000,000) read on 2024-06-30: no plan figure for the quarter and no path; progress 250 / 220, 65 / 31, 30 / 25 and 345 / 276 = 1.25, with 1,096 of 914 days passed. Case 8: realized on 2023-12-31 for 24,000,000 after 2,000,000 earlier: MOIC 2.6 against an underwritten 2.5 at exit, a gap of 0.1; no path and no reason. Its current quarter is the one at its exit. Case 9: no entry snapshot, so no bridge either way and no time passed; the quarter is still set against plan. Case 10: the plan point on the planned exit has no net debt, so there is no planned bridge; the actual one stands. Case 11: as of 2021-09-30 there is no approved quarter and nothing has been invested: no metrics, the series holds the plan dates alone, the planned bridge stands and there is no path. Case 12: an EBITDA of zero at the planned exit has no multiple, so no planned bridge. Case 13: case 1 with its entry snapshot dated 2024-09-30, after the current quarter of 2024-06-30. The planned bridge reads the figures of the snapshot, not its date, and the actual bridge, the quarter against plan and the returns are inputs or dated otherwise, so every figure is as in case 1; but none of the planned time has begun (-92 of 638 days), so there is no time passed. The gross IRR of cases 1, 5, 7, 9, 10, 12 and 13 (0.360867922) and of case 8 (0.4742687072) are inputs, solved by bisection at 60 digits; every other figure is plain arithmetic.",
+  "note": "The comparison against the underwritten base case, by hand (docs/08 section 11, rules 4 to 6), with tolerances of 5% on plan and 2 points of IRR. The company is the worked example of section 8: entry snapshot 2021-06-30 with revenue 200,000,000, EBITDA 40,000,000, EV 400,000,000 (10.0x) and net debt 150,000,000. Case 1, worked example 2: planned exit 2026-06-30 at 11.0x with EBITDA 80,000,000 and net debt 100,000,000, so EV 880,000,000; planned EBITDA growth (80 - 40) x 10.0 = 400,000,000, multiple expansion (880 - 400) - 400 = 80,000,000, debt paydown 50,000,000, total 530,000,000; the actual bridge at 2024-06-30 is 250,000,000, 65,000,000 and 30,000,000, total 345,000,000; progress 0.625, 0.8125, 0.6 and 345 / 530 = 0.6509433962; 1,096 of 1,826 days, 0.6002190581. The quarter of 2024-06-30 lies 366 of 1,096 days between the plan dates 2023-06-30 and 2026-06-30: EBITDA 56,000,000 + 24,000,000 x 366 / 1,096 = 64,014,598.5401459854, revenue 250,000,000 + 70,000,000 x 366 / 1,096 = 273,375,912.4087591241, net debt 130,000,000 - 30,000,000 x 366 / 1,096 = 119,981,751.8248175182. The series holds the three plan dates and the approved quarters up to the current one; the quarter of 2024-09-30 is dated after it and is left out. We invested 10,000,000 on 2021-06-30, received 2,000,000 on 2023-06-30 and hold a NAV of 22,500,000: MOIC 2.45; the path value at 20% is 10,000,000 x 1.2^(1096/365) - 2,000,000 x 1.2^(366/365). Case 2, worked example 3, as of 2023-06-30 on a plan date: 10,000,000 in, 1,000,000 back 730 days on and a NAV of 12,000,000; MOIC 1.3, IRR sqrt(1.3) - 1 = 0.1401754251, gap -0.0598245749, behind; path value 10,000,000 x 1.44 - 1,000,000 = 13,400,000, path MOIC 1.44, gap -0.14. The actual bridge with an EV of 580,000,000 is (55 - 40) x 10 = 150,000,000, (580 - 400) - 150 = 30,000,000 and 20,000,000, total 200,000,000: progress 0.375, 0.375, 0.4 and 200 / 530 = 0.3773584906; 730 of 1,826 days. Cases 3 and 4, worked example 4: a loan of 10,000,000 at par on 2021-06-30 paying 1,000,000 on each anniversary, underwritten at 10%, as of 2023-06-30. At par the IRR is 10%, on plan, and the path value 12,100,000 - 1,100,000 - 1,000,000 = 10,000,000, path MOIC 1.2, gap 0. Marked at 9,000,000 the MOIC is 1.1, the gap -0.1 and the IRR 0.0512492197 (10x^2 - x - 10 = 0), 0.0487507803 under: behind. A loan carries its returns and its yield to maturity as given, and nothing else. Case 5: a plan whose net debt rises to 160,000,000 plans a debt paydown of -10,000,000, so that driver has no progress; an actual multiple expansion of -40,000,000 against a planned 80,000,000 is -0.5; total 240 / 470 = 0.5106382979. Case 6: an exit at the entry multiple and the entry net debt plans exactly 0 for both, so neither has progress; total 240 / 400 = 0.6. With no Locked valuation there is no MOIC and no IRR, so no gap; the path still stands. Case 7: a plan that ended on 2023-12-31 (10.5x, EBITDA 62,000,000, net debt 125,000,000: planned 220,000,000, 31,000,000 and 25,000,000, total 276,000,000) read on 2024-06-30: no plan figure for the quarter and no path; progress 250 / 220, 65 / 31, 30 / 25 and 345 / 276 = 1.25, with 1,096 of 914 days passed. Case 8: realized on 2023-12-31 for 24,000,000 after 2,000,000 earlier: MOIC 2.6 against an underwritten 2.5 at exit, a gap of 0.1; no path and no reason. Its current quarter is the one at its exit. Case 9: no entry snapshot, so no bridge either way and no time passed; the quarter is still set against plan. Case 10: the plan point on the planned exit has no net debt, so there is no planned bridge; the actual one stands. Case 11: as of 2021-09-30 there is no approved quarter and nothing has been invested: no metrics, the series holds the plan dates alone, the planned bridge stands and there is no path. Case 12: an EBITDA of zero at the planned exit has no multiple, so no planned bridge. Case 13: case 1 with its entry snapshot dated 2024-09-30, after the current quarter of 2024-06-30. The planned bridge reads the figures of the snapshot, not its date, and the actual bridge, the quarter against plan and the returns are inputs or dated otherwise, so every figure is as in case 1; but none of the planned time has begun (-92 of 638 days), so there is no time passed. The gross IRR of cases 1, 5, 7, 9, 10, 12 and 13 (0.360867922) and of case 8 (0.4742687072) are inputs, solved by bisection at 60 digits; every other figure is plain arithmetic. Three cases set the path on the date our IRR is: worked example 3b (a mark of 14,400,000 at 2023-06-30, 730 days on, an IRR of exactly the underwritten 20%, and 2,400,000 received since: path value 14,400,000 at the mark, 12,000,000 on 2023-09-30, path MOIC 1.44); the same with 2,000,000 also called since (14,400,000 + 2,000,000 - 2,400,000 = 14,000,000 over 12,000,000 paid in, path MOIC 16,400,000 / 12,000,000); and a mark that the cash used up (14,400,000 received 730 days on), where the IRR is over the cash alone and the path is read on the as-of date: 1.2^(92/365) x (10,000,000 x 1.44 - 14,400,000) = 0, path MOIC 1.44. In each our IRR is the plan's, so both gaps are zero.",
   "tolerance": "1e-20",
   "input": {
     "tolerances": {
@@ -98,6 +98,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "22500000",
+            "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
           "irrFlag": null,
@@ -175,6 +183,14 @@
           ],
           "invested": "10000000",
           "distributions": "1000000",
+          "reported": {
+            "amount": "12000000",
+            "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "1.3",
           "grossIrr": "0.1401754251",
           "irrFlag": null,
@@ -214,6 +230,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "10000000",
+            "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "1.2",
           "grossIrr": "0.1",
           "irrFlag": null,
@@ -253,6 +277,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "9000000",
+            "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "1.1",
           "grossIrr": "0.0512492197",
           "irrFlag": null,
@@ -342,6 +374,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "22500000",
+            "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
           "irrFlag": null,
@@ -431,6 +471,7 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": null,
           "grossMoic": null,
           "grossIrr": null,
           "irrFlag": "no_valuation",
@@ -520,6 +561,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "22500000",
+            "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
           "irrFlag": null,
@@ -613,6 +662,7 @@
           ],
           "invested": "10000000",
           "distributions": "26000000",
+          "reported": null,
           "grossMoic": "2.6",
           "grossIrr": "0.4742687072",
           "irrFlag": null,
@@ -697,6 +747,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "22500000",
+            "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
           "irrFlag": null,
@@ -786,6 +844,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "22500000",
+            "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
           "irrFlag": null,
@@ -844,6 +910,7 @@
           "flows": [],
           "invested": null,
           "distributions": null,
+          "reported": null,
           "grossMoic": null,
           "grossIrr": null,
           "irrFlag": "insufficient_flows",
@@ -933,6 +1000,14 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "22500000",
+            "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
           "irrFlag": null,
@@ -1028,8 +1103,275 @@
           ],
           "invested": "10000000",
           "distributions": "2000000",
+          "reported": {
+            "amount": "22500000",
+            "date": "2024-06-30",
+            "countedFrom": "2024-06-30",
+            "paidInSince": "0",
+            "receivedSince": "0",
+            "usedUp": false
+          },
           "grossMoic": "2.45",
           "grossIrr": "0.360867922",
+          "irrFlag": null,
+          "yieldToMaturity": null
+        }
+      },
+      {
+        "case": {
+          "form": "equity",
+          "plannedExitDate": "2026-06-30",
+          "exitMultiple": "11.0",
+          "grossMoic": "2.5",
+          "grossIrr": "0.2",
+          "points": [
+            {
+              "periodEnd": "2021-06-30",
+              "revenueLtm": "200000000.00",
+              "ebitdaLtm": "40000000.00",
+              "netDebt": "150000000.00"
+            },
+            {
+              "periodEnd": "2023-06-30",
+              "revenueLtm": "250000000.00",
+              "ebitdaLtm": "56000000.00",
+              "netDebt": "130000000.00"
+            },
+            {
+              "periodEnd": "2026-06-30",
+              "revenueLtm": "320000000.00",
+              "ebitdaLtm": "80000000.00",
+              "netDebt": "100000000.00"
+            }
+          ]
+        },
+        "inputs": {
+          "asOf": "2023-09-30",
+          "isActive": true,
+          "entry": {
+            "periodEnd": "2021-06-30",
+            "revenueLtm": "200000000.00",
+            "ebitdaLtm": "40000000.00",
+            "ev": "400000000.00",
+            "netDebt": "150000000.00"
+          },
+          "current": {
+            "periodEnd": "2023-06-30",
+            "revenueLtm": "240000000.00",
+            "ebitdaLtm": "55000000.00",
+            "netDebt": "130000000.00"
+          },
+          "quarters": [
+            {
+              "periodEnd": "2023-06-30",
+              "revenueLtm": "240000000.00",
+              "ebitdaLtm": "55000000.00",
+              "netDebt": "130000000.00"
+            }
+          ],
+          "bridge": {
+            "ebitdaGrowth": "150000000",
+            "multipleExpansion": "30000000",
+            "debtPaydown": "20000000",
+            "total": "200000000"
+          },
+          "bridgeNotCalculable": null,
+          "flows": [
+            {
+              "date": "2021-06-30",
+              "amount": "-10000000"
+            },
+            {
+              "date": "2023-08-15",
+              "amount": "2400000"
+            }
+          ],
+          "invested": "10000000",
+          "distributions": "2400000",
+          "reported": {
+            "amount": "14400000",
+            "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
+            "paidInSince": "0",
+            "receivedSince": "2400000",
+            "usedUp": false
+          },
+          "grossMoic": "1.44",
+          "grossIrr": "0.2",
+          "irrFlag": null,
+          "yieldToMaturity": null
+        }
+      },
+      {
+        "case": {
+          "form": "equity",
+          "plannedExitDate": "2026-06-30",
+          "exitMultiple": "11.0",
+          "grossMoic": "2.5",
+          "grossIrr": "0.2",
+          "points": [
+            {
+              "periodEnd": "2021-06-30",
+              "revenueLtm": "200000000.00",
+              "ebitdaLtm": "40000000.00",
+              "netDebt": "150000000.00"
+            },
+            {
+              "periodEnd": "2023-06-30",
+              "revenueLtm": "250000000.00",
+              "ebitdaLtm": "56000000.00",
+              "netDebt": "130000000.00"
+            },
+            {
+              "periodEnd": "2026-06-30",
+              "revenueLtm": "320000000.00",
+              "ebitdaLtm": "80000000.00",
+              "netDebt": "100000000.00"
+            }
+          ]
+        },
+        "inputs": {
+          "asOf": "2023-09-30",
+          "isActive": true,
+          "entry": {
+            "periodEnd": "2021-06-30",
+            "revenueLtm": "200000000.00",
+            "ebitdaLtm": "40000000.00",
+            "ev": "400000000.00",
+            "netDebt": "150000000.00"
+          },
+          "current": {
+            "periodEnd": "2023-06-30",
+            "revenueLtm": "240000000.00",
+            "ebitdaLtm": "55000000.00",
+            "netDebt": "130000000.00"
+          },
+          "quarters": [
+            {
+              "periodEnd": "2023-06-30",
+              "revenueLtm": "240000000.00",
+              "ebitdaLtm": "55000000.00",
+              "netDebt": "130000000.00"
+            }
+          ],
+          "bridge": {
+            "ebitdaGrowth": "150000000",
+            "multipleExpansion": "30000000",
+            "debtPaydown": "20000000",
+            "total": "200000000"
+          },
+          "bridgeNotCalculable": null,
+          "flows": [
+            {
+              "date": "2021-06-30",
+              "amount": "-10000000"
+            },
+            {
+              "date": "2023-07-31",
+              "amount": "-2000000"
+            },
+            {
+              "date": "2023-08-15",
+              "amount": "2400000"
+            }
+          ],
+          "invested": "12000000",
+          "distributions": "2400000",
+          "reported": {
+            "amount": "14400000",
+            "date": "2023-06-30",
+            "countedFrom": "2023-06-30",
+            "paidInSince": "2000000",
+            "receivedSince": "2400000",
+            "usedUp": false
+          },
+          "grossMoic": "1.3666666667",
+          "grossIrr": "0.2",
+          "irrFlag": null,
+          "yieldToMaturity": null
+        }
+      },
+      {
+        "case": {
+          "form": "equity",
+          "plannedExitDate": "2026-06-30",
+          "exitMultiple": "11.0",
+          "grossMoic": "2.5",
+          "grossIrr": "0.2",
+          "points": [
+            {
+              "periodEnd": "2021-06-30",
+              "revenueLtm": "200000000.00",
+              "ebitdaLtm": "40000000.00",
+              "netDebt": "150000000.00"
+            },
+            {
+              "periodEnd": "2023-06-30",
+              "revenueLtm": "250000000.00",
+              "ebitdaLtm": "56000000.00",
+              "netDebt": "130000000.00"
+            },
+            {
+              "periodEnd": "2026-06-30",
+              "revenueLtm": "320000000.00",
+              "ebitdaLtm": "80000000.00",
+              "netDebt": "100000000.00"
+            }
+          ]
+        },
+        "inputs": {
+          "asOf": "2023-09-30",
+          "isActive": true,
+          "entry": {
+            "periodEnd": "2021-06-30",
+            "revenueLtm": "200000000.00",
+            "ebitdaLtm": "40000000.00",
+            "ev": "400000000.00",
+            "netDebt": "150000000.00"
+          },
+          "current": {
+            "periodEnd": "2023-06-30",
+            "revenueLtm": "240000000.00",
+            "ebitdaLtm": "55000000.00",
+            "netDebt": "130000000.00"
+          },
+          "quarters": [
+            {
+              "periodEnd": "2023-06-30",
+              "revenueLtm": "240000000.00",
+              "ebitdaLtm": "55000000.00",
+              "netDebt": "130000000.00"
+            }
+          ],
+          "bridge": {
+            "ebitdaGrowth": "150000000",
+            "multipleExpansion": "30000000",
+            "debtPaydown": "20000000",
+            "total": "200000000"
+          },
+          "bridgeNotCalculable": null,
+          "flows": [
+            {
+              "date": "2021-06-30",
+              "amount": "-10000000"
+            },
+            {
+              "date": "2023-06-30",
+              "amount": "14400000"
+            }
+          ],
+          "invested": "10000000",
+          "distributions": "14400000",
+          "reported": {
+            "amount": "14000000",
+            "date": "2023-03-31",
+            "countedFrom": "2023-03-31",
+            "paidInSince": "0",
+            "receivedSince": "14400000",
+            "usedUp": true
+          },
+          "grossMoic": "1.44",
+          "grossIrr": "0.2",
           "irrFlag": null,
           "yieldToMaturity": null
         }
@@ -2853,6 +3195,426 @@
           "grossMoic": "2.45",
           "moicOnPath": "1.6887434582",
           "moicGap": "0.7612565418",
+          "pathNotCalculable": null
+        },
+        "yieldToMaturity": null
+      },
+      {
+        "quarter": "2023-06-30",
+        "metrics": [
+          {
+            "metric": "ebitda",
+            "actual": "55000000",
+            "plan": "56000000",
+            "interpolated": false,
+            "variance": "-1000000",
+            "variancePct": "-0.0178571429",
+            "status": "on_plan",
+            "notCalculable": null
+          },
+          {
+            "metric": "revenue",
+            "actual": "240000000",
+            "plan": "250000000",
+            "interpolated": false,
+            "variance": "-10000000",
+            "variancePct": "-0.04",
+            "status": "on_plan",
+            "notCalculable": null
+          },
+          {
+            "metric": "net_debt",
+            "actual": "130000000",
+            "plan": "130000000",
+            "interpolated": false,
+            "variance": "0",
+            "variancePct": "0",
+            "status": "on_plan",
+            "notCalculable": null
+          }
+        ],
+        "headline": "on_plan",
+        "series": [
+          {
+            "metric": "ebitda",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "40000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "55000000",
+                "plan": "56000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "80000000",
+                "interpolated": false
+              }
+            ]
+          },
+          {
+            "metric": "revenue",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "200000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "240000000",
+                "plan": "250000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "320000000",
+                "interpolated": false
+              }
+            ]
+          },
+          {
+            "metric": "net_debt",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "150000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "130000000",
+                "plan": "130000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "100000000",
+                "interpolated": false
+              }
+            ]
+          }
+        ],
+        "valueCreation": {
+          "planned": {
+            "ebitdaGrowth": "400000000",
+            "multipleExpansion": "80000000",
+            "debtPaydown": "50000000",
+            "total": "530000000"
+          },
+          "actual": {
+            "ebitdaGrowth": "150000000",
+            "multipleExpansion": "30000000",
+            "debtPaydown": "20000000",
+            "total": "200000000"
+          },
+          "progress": {
+            "ebitdaGrowth": "0.375",
+            "multipleExpansion": "0.375",
+            "debtPaydown": "0.4",
+            "total": "0.3773584906"
+          },
+          "timePassed": "0.3997809419",
+          "notCalculable": null
+        },
+        "returns": {
+          "grossIrr": "0.2",
+          "irrGap": "0",
+          "irrStatus": "on_plan",
+          "irrFlag": null,
+          "grossMoic": "1.44",
+          "moicOnPath": "1.44",
+          "moicGap": "0",
+          "pathNotCalculable": null
+        },
+        "yieldToMaturity": null
+      },
+      {
+        "quarter": "2023-06-30",
+        "metrics": [
+          {
+            "metric": "ebitda",
+            "actual": "55000000",
+            "plan": "56000000",
+            "interpolated": false,
+            "variance": "-1000000",
+            "variancePct": "-0.0178571429",
+            "status": "on_plan",
+            "notCalculable": null
+          },
+          {
+            "metric": "revenue",
+            "actual": "240000000",
+            "plan": "250000000",
+            "interpolated": false,
+            "variance": "-10000000",
+            "variancePct": "-0.04",
+            "status": "on_plan",
+            "notCalculable": null
+          },
+          {
+            "metric": "net_debt",
+            "actual": "130000000",
+            "plan": "130000000",
+            "interpolated": false,
+            "variance": "0",
+            "variancePct": "0",
+            "status": "on_plan",
+            "notCalculable": null
+          }
+        ],
+        "headline": "on_plan",
+        "series": [
+          {
+            "metric": "ebitda",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "40000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "55000000",
+                "plan": "56000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "80000000",
+                "interpolated": false
+              }
+            ]
+          },
+          {
+            "metric": "revenue",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "200000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "240000000",
+                "plan": "250000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "320000000",
+                "interpolated": false
+              }
+            ]
+          },
+          {
+            "metric": "net_debt",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "150000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "130000000",
+                "plan": "130000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "100000000",
+                "interpolated": false
+              }
+            ]
+          }
+        ],
+        "valueCreation": {
+          "planned": {
+            "ebitdaGrowth": "400000000",
+            "multipleExpansion": "80000000",
+            "debtPaydown": "50000000",
+            "total": "530000000"
+          },
+          "actual": {
+            "ebitdaGrowth": "150000000",
+            "multipleExpansion": "30000000",
+            "debtPaydown": "20000000",
+            "total": "200000000"
+          },
+          "progress": {
+            "ebitdaGrowth": "0.375",
+            "multipleExpansion": "0.375",
+            "debtPaydown": "0.4",
+            "total": "0.3773584906"
+          },
+          "timePassed": "0.3997809419",
+          "notCalculable": null
+        },
+        "returns": {
+          "grossIrr": "0.2",
+          "irrGap": "0",
+          "irrStatus": "on_plan",
+          "irrFlag": null,
+          "grossMoic": "1.3666666667",
+          "moicOnPath": "1.3666666667",
+          "moicGap": "0",
+          "pathNotCalculable": null
+        },
+        "yieldToMaturity": null
+      },
+      {
+        "quarter": "2023-06-30",
+        "metrics": [
+          {
+            "metric": "ebitda",
+            "actual": "55000000",
+            "plan": "56000000",
+            "interpolated": false,
+            "variance": "-1000000",
+            "variancePct": "-0.0178571429",
+            "status": "on_plan",
+            "notCalculable": null
+          },
+          {
+            "metric": "revenue",
+            "actual": "240000000",
+            "plan": "250000000",
+            "interpolated": false,
+            "variance": "-10000000",
+            "variancePct": "-0.04",
+            "status": "on_plan",
+            "notCalculable": null
+          },
+          {
+            "metric": "net_debt",
+            "actual": "130000000",
+            "plan": "130000000",
+            "interpolated": false,
+            "variance": "0",
+            "variancePct": "0",
+            "status": "on_plan",
+            "notCalculable": null
+          }
+        ],
+        "headline": "on_plan",
+        "series": [
+          {
+            "metric": "ebitda",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "40000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "55000000",
+                "plan": "56000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "80000000",
+                "interpolated": false
+              }
+            ]
+          },
+          {
+            "metric": "revenue",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "200000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "240000000",
+                "plan": "250000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "320000000",
+                "interpolated": false
+              }
+            ]
+          },
+          {
+            "metric": "net_debt",
+            "points": [
+              {
+                "periodEnd": "2021-06-30",
+                "actual": null,
+                "plan": "150000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2023-06-30",
+                "actual": "130000000",
+                "plan": "130000000",
+                "interpolated": false
+              },
+              {
+                "periodEnd": "2026-06-30",
+                "actual": null,
+                "plan": "100000000",
+                "interpolated": false
+              }
+            ]
+          }
+        ],
+        "valueCreation": {
+          "planned": {
+            "ebitdaGrowth": "400000000",
+            "multipleExpansion": "80000000",
+            "debtPaydown": "50000000",
+            "total": "530000000"
+          },
+          "actual": {
+            "ebitdaGrowth": "150000000",
+            "multipleExpansion": "30000000",
+            "debtPaydown": "20000000",
+            "total": "200000000"
+          },
+          "progress": {
+            "ebitdaGrowth": "0.375",
+            "multipleExpansion": "0.375",
+            "debtPaydown": "0.4",
+            "total": "0.3773584906"
+          },
+          "timePassed": "0.3997809419",
+          "notCalculable": null
+        },
+        "returns": {
+          "grossIrr": "0.2",
+          "irrGap": "0",
+          "irrStatus": "on_plan",
+          "irrFlag": null,
+          "grossMoic": "1.44",
+          "moicOnPath": "1.44",
+          "moicGap": "0",
           "pathNotCalculable": null
         },
         "yieldToMaturity": null

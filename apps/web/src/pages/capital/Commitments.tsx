@@ -31,6 +31,7 @@ import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { distinctNames, isOverCalled, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
 import { balanceTiles } from '../../lib/tiles.js';
+import { valueBasis } from '../../lib/value-words.js';
 
 /** Unfunded, with the over-called word on the figure's line when called beyond the commitment. */
 function UnfundedCell({ row }: { row: FundCommitmentRow }): ReactNode {
@@ -46,10 +47,11 @@ function UnfundedCell({ row }: { row: FundCommitmentRow }): ReactNode {
 }
 
 /**
- * The value of a commitment: the latest Locked mark of its position, with the date the mark is
- * for under it. A commitment with no value shows the missing placeholder, never a zero, and says
- * why to a pointer and to a screen reader: it has no position, its position has no Locked mark,
- * or it is client-directed and no mark is kept for it.
+ * The value of a commitment: the latest Locked mark of its position with the cash since, and under
+ * it the date the mark is for and what moved. One whose position is realized holds nothing: 0 with
+ * no mark behind it (docs/08 section 2). A commitment with no value shows the missing placeholder,
+ * never a zero, and says why to a pointer and to a screen reader: it has no position, its position
+ * has no Locked mark, or it is client-directed and no mark is kept for it.
  */
 function NavCell({ row }: { row: FundCommitmentRow }): ReactNode {
   const why = row.nav === null ? (noMarkTitle(row.markReason) ?? 'No value on record.') : null;
@@ -65,7 +67,9 @@ function NavCell({ row }: { row: FundCommitmentRow }): ReactNode {
   return (
     <td className="num">
       {formatMoneyM(row.nav)}
-      <span className="pb-cell-sub">Locked {formatDate(row.navDate)}</span>
+      <span className="pb-cell-sub">
+        {row.navDate === null ? 'Realized' : valueBasis(row.reported)}
+      </span>
     </td>
   );
 }

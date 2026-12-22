@@ -37,6 +37,7 @@ import {
   plural,
 } from '../lib/format.js';
 import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
+import { NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
@@ -70,7 +71,7 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
         label="Current NAV"
         value={formatMoneyM(a.nav)}
         hint="Locked marks"
-        title="Latest Locked valuations"
+        title={NAV_BASIS}
         figure={
           navPoints.length >= 2 ? (
             <Sparkline
@@ -102,7 +103,7 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
         label="Gross IRR"
         value={irrDisplay(a)}
         hint={irrFlagHint(a.irrFlag) ?? 'Pooled, XIRR'}
-        title="Pooled cash flows, XIRR"
+        title={POOLED_IRR_BASIS}
       />
     </div>
   );
@@ -308,7 +309,7 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
           <HorizontalBars
             title="Exposure by vehicle"
             heading
-            subtitle="Locked marks only"
+            subtitle={NAV_BASIS}
             data={vehicles}
             kind="money"
             valueColumn="NAV"

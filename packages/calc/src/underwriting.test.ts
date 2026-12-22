@@ -27,10 +27,12 @@ import {
 } from './index.js';
 import type {
   CashFlow,
+  Decimal,
   PlanFigures,
   PlanMetric,
   PlanMetricRow,
   PlanStatus,
+  ReportedFacts,
   UnderwritingCase,
   UnderwritingInputs,
   UnderwritingTolerances,
@@ -439,6 +441,21 @@ const LOAN: UnderwritingCase = {
 
 const QUARTER = point('2024-06-30', '260000000.00', '65000000.00', '120000000.00');
 
+/** The mark behind our NAV, with what moved since; nothing did unless a test says so. */
+const markOf = (
+  countedFrom: string,
+  amount: Decimal | string,
+  since: Partial<ReportedFacts> = {},
+): ReportedFacts => ({
+  amount: String(amount),
+  date: countedFrom,
+  countedFrom,
+  paidInSince: '0',
+  receivedSince: '0',
+  usedUp: false,
+  ...since,
+});
+
 /** Worked example 2 with the position of worked example 3 a year on. */
 const INPUTS: UnderwritingInputs = {
   asOf: '2024-06-30',
@@ -459,6 +476,7 @@ const INPUTS: UnderwritingInputs = {
   ],
   invested: '10000000',
   distributions: '2000000',
+  reported: markOf('2024-06-30', '22500000'),
   grossMoic: '2.45',
   grossIrr: '0.360867922',
   irrFlag: null,
@@ -478,6 +496,7 @@ const LOAN_INPUTS: UnderwritingInputs = {
     { date: '2023-06-30', amount: '1000000' },
   ],
   distributions: '2000000',
+  reported: markOf('2023-06-30', '9000000'),
   grossMoic: '1.1',
   grossIrr: '0.0512492197',
   yieldToMaturity: '0.14320',
@@ -695,7 +714,16 @@ describe('returns against plan (rule 5)', () => {
           const grossMoic = toDecimalString(moic(distributions, nav, invested));
           const answer = underwritingComparison(
             { ...LOAN, plannedExitDate: asOf, grossIrr: r },
-            { ...LOAN_INPUTS, asOf, flows, invested, distributions, grossMoic, grossIrr: null },
+            {
+              ...LOAN_INPUTS,
+              asOf,
+              flows,
+              invested,
+              distributions,
+              reported: markOf(asOf, nav),
+              grossMoic,
+              grossIrr: null,
+            },
             TOLERANCES,
           ).returns;
           expect(answer.pathNotCalculable).toBeNull();
@@ -718,6 +746,74 @@ describe('returns against plan (rule 5)', () => {
     );
   });
 
+  it('reads the path on the date our IRR is, and carries it on by the cash since as the mark is', () => {
+    fc.assert(
+      fc.property(
+        positionFlows,
+        underwrittenRate,
+        fc.array(fc.tuple(fc.integer({ min: 1, max: 200 }), fc.boolean(), money(1, 900_000)), {
+          maxLength: 4,
+        }),
+        (position, r, later) => {
+          // The mark is the path's own value on its date, so our IRR is the underwritten one.
+          const mark = pathValue(position.flows, r, position.asOf);
+          const sum = (called: boolean): Decimal =>
+            later.reduce((acc, [, c, a]) => (c === called ? acc.plus(a) : acc), D('0'));
+          const [paidInSince, receivedSince] = [sum(true), sum(false)];
+          const nav = mark.plus(paidInSince).minus(receivedSince);
+          // A mark that was used up has no value to carry: the next test.
+          fc.pre(nav.gte(0));
+          const invested = D(position.invested).plus(paidInSince);
+          const distributions = D(position.distributions).plus(receivedSince);
+          const asOf = addDays(position.asOf, 200);
+          const answer = underwritingComparison(
+            { ...LOAN, plannedExitDate: asOf, grossIrr: r },
+            {
+              ...LOAN_INPUTS,
+              asOf,
+              flows: [
+                ...position.flows,
+                ...later.map(([day, called, a]) => ({
+                  date: addDays(position.asOf, day),
+                  amount: called ? `-${a}` : a,
+                })),
+              ],
+              invested,
+              distributions,
+              reported: markOf(position.asOf, mark, {
+                paidInSince: String(paidInSince),
+                receivedSince: String(receivedSince),
+              }),
+              grossMoic: toDecimalString(moic(distributions, nav, invested)),
+              grossIrr: r,
+            },
+            TOLERANCES,
+          ).returns;
+          expect([answer.irrGap, answer.moicGap]).toEqual(['0', '0']);
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  it('reads the path on the as-of date over every flow where our IRR is over the cash alone', () => {
+    // 14,400,000 back 730 days on is 20% a year, whatever day the page is read; the mark is used up.
+    const cash = {
+      flows: [
+        { date: '2021-06-30', amount: '-10000000' },
+        { date: '2023-06-30', amount: '14400000' },
+      ],
+      distributions: '14400000',
+      reported: markOf('2023-03-31', '14000000', { receivedSince: '14400000', usedUp: true }),
+      grossMoic: '1.44',
+      grossIrr: '0.2',
+    };
+    for (const asOf of ['2023-06-30', '2023-09-30', '2024-06-30']) {
+      const { returns } = compare({ ...cash, asOf });
+      expect([returns.irrGap, returns.moicOnPath, returns.moicGap]).toEqual(['0', '1.44', '0']);
+    }
+  });
+
   it('never lowers the MOIC gap for a higher NAV, nor the status for a higher IRR', () => {
     fc.assert(
       fc.property(
@@ -737,6 +833,7 @@ describe('returns against plan (rule 5)', () => {
                 flows,
                 invested,
                 distributions,
+                reported: markOf(asOf, nav),
                 grossMoic: toDecimalString(moic(distributions, nav, invested)),
                 grossIrr: D(String(irrBp)).div(10000),
               },

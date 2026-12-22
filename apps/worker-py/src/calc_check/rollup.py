@@ -8,7 +8,7 @@ TypeScript library allows for the ten places its figures travel with.
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import Decimal, localcontext
 from typing import Any
 
 from calc_check import CTX
@@ -24,7 +24,6 @@ REASONS = (
     "no_gain",
 )
 PARTS = ("ebitdaGrowth", "multipleExpansion", "debtPaydown", "other")
-CENT = Decimal("0.01")
 
 Row = dict[str, Any]
 
@@ -40,9 +39,8 @@ def pooled(
     distributions: Decimal,
     nav: Decimal | None,
     flows: list[Flow],
-    as_of: str,
 ) -> dict[str, Decimal | int | str | None]:
-    """Multiples over the sums; the IRR over the flows, ending in the NAV on the as-of date."""
+    """Multiples over the sums; the IRR over the flows, the value of each position among them."""
     empty: dict[str, Decimal | int | str | None] = {
         key: None for key in ("invested", "distributions", "nav", "dpi", "rvpi", "tvpi")
     }
@@ -60,16 +58,10 @@ def pooled(
     if nav is None:
         flag = "no_valuation"
     else:
-        signed = list(flows)
-        if nav != 0:
-            signed.append((as_of, nav.quantize(CENT, rounding=ROUND_HALF_UP)))
-        if len(signed) < 2:
-            flag = "insufficient_flows"
-        else:
-            result = xirr(signed)
-            irr = result.value
-            short = "short_period" if result.short_period else None
-            flag = result.reason if irr is None else short
+        result = xirr(flows)
+        irr = result.value
+        short = "short_period" if result.short_period else None
+        flag = result.reason if irr is None else short
     with localcontext(CTX):
         total = None if nav is None or not paid else (distributions + nav) / contributions
         return {
@@ -125,12 +117,23 @@ def portfolio(rows: list[Row]) -> dict[str, Any]:
         }
 
 
-def cohort(band: dict[str, str | None], members: list[Row], as_of: str) -> dict[str, Any]:
-    flows: list[Flow] = [(f["date"], Decimal(f["amount"])) for r in members for f in r["flows"]]
+def _runs_over(row: Row) -> list[Flow]:
+    """The flows of a row up to the day its mark is counted from, then the mark; else every one."""
+    every: list[Flow] = [(f["date"], Decimal(f["amount"])) for f in row["flows"]]
+    mark = row["reported"]
+    if mark is None or mark["usedUp"]:
+        return every
+    on, amount = mark["countedFrom"], Decimal(mark["amount"])
+    return [*(f for f in every if f[0] <= on), (on, amount)]
+
+
+def cohort(band: dict[str, str | None], members: list[Row]) -> dict[str, Any]:
+    amounts = [Decimal(f["amount"]) for r in members for f in r["flows"]]
+    flows = [flow for r in members for flow in _runs_over(r)]
     held = [r for r in members if r["isActive"]]
     nav = None if any(r["nav"] is None for r in held) else _total([r["nav"] for r in held])
     with localcontext(CTX):
-        received = sum((amount for _, amount in flows if amount > 0), Decimal(0))
+        received = sum((amount for amount in amounts if amount > 0), Decimal(0))
         weighed = [
             (Decimal(r["invested"]), Decimal(r["growth"]["ebitdaGrowth"]))
             for r in members
@@ -140,19 +143,15 @@ def cohort(band: dict[str, str | None], members: list[Row], as_of: str) -> dict[
         growth = None if weight == 0 else sum((w * g for w, g in weighed), Decimal(0)) / weight
     return {
         **band,
-        **pooled(
-            len(members), _total([r["invested"] for r in members]), received, nav, flows, as_of
-        ),
+        **pooled(len(members), _total([r["invested"] for r in members]), received, nav, flows),
         "ebitdaGrowth": growth,
         "ebitdaGrowthPositions": len(weighed),
     }
 
 
-def rollup(
-    rows: list[Row], bands: dict[str, list[dict[str, str | None]]], as_of: str
-) -> dict[str, Any]:
+def rollup(rows: list[Row], bands: dict[str, list[dict[str, str | None]]]) -> dict[str, Any]:
     def cohorts(name: str, key: str) -> list[dict[str, Any]]:
-        return [cohort(b, [r for r in rows if r[key] == b["key"]], as_of) for b in bands[name]]
+        return [cohort(b, [r for r in rows if r[key] == b["key"]]) for b in bands[name]]
 
     return {
         "portfolio": portfolio(rows),

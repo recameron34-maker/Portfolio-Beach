@@ -457,7 +457,7 @@ describe('the schedule of investments of the weekly report', () => {
     expect(shown(tidewater[4]!)).toBe('NM');
     expect(tidewater[4]).toHaveAttribute(
       'title',
-      'Not meaningful: held for less than the minimum period',
+      'Not meaningful: the cash flows cover less than the minimum period',
     );
   });
 

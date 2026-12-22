@@ -86,7 +86,7 @@ describe('home dashboard', () => {
 
     expect(screen.getByRole('group', { name: 'Exposure by vehicle' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'NAV by quarter' })).toBeInTheDocument();
-    expect(screen.getAllByText('Locked marks only').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Locked marks, with cash since').length).toBeGreaterThan(0);
     // A chart's title is its section's heading: no second heading over either chart.
     expect(screen.queryByRole('heading', { name: 'Exposure' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /^Trend/ })).not.toBeInTheDocument();
@@ -240,7 +240,9 @@ describe('home dashboard', () => {
     const tiles = await screen.findByTestId('home-tiles');
     const irr = within(tiles).getByRole('group', { name: 'Gross IRR' });
     expect(irr).toHaveTextContent('NM');
-    expect(irr).toHaveTextContent('Not meaningful: held for less than the minimum period');
+    expect(irr).toHaveTextContent(
+      'Not meaningful: the cash flows cover less than the minimum period',
+    );
   });
 
   it('keeps the rest of the dashboard when analytics is not visible to the role', async () => {

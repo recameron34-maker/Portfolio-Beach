@@ -103,6 +103,7 @@ export function fundCommitmentFixture(
     investmentNumber: null,
     nav: null,
     navDate: null,
+    reported: null,
     markReason: 'no_position',
     ...overrides,
   };

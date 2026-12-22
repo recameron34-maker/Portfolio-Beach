@@ -33,6 +33,7 @@ import {
 import { irrFlagHint } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   filterSponsors,
   fundSizeLabel,
@@ -216,7 +217,7 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
         hint={`${sponsor.activeInvestments} active`}
       />
       <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
-      <StatTile label="NAV" value={formatMoneyM(m.nav)} hint="Locked marks only" />
+      <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
       <StatTile
         label="Gross MOIC"
         value={formatMoic(m.grossMoic)}
@@ -225,14 +226,14 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
       <StatTile
         label="Gross IRR"
         value={irrDisplay(m)}
-        hint={irrFlagHint(m.irrFlag) ?? 'Pooled cash flows, XIRR'}
+        hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
       />
       <CommittedTile sponsor={sponsor} />
     </div>
   );
 }
 
-/** NAV per active position, Locked marks only. */
+/** NAV per active position with a Locked mark. */
 function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   const { bars, withoutNav } = navByPosition(sponsor.positions);
   const top = bars[0];
@@ -247,7 +248,7 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
       ) : (
         <HorizontalBars
           title="NAV by position"
-          subtitle="Locked marks only"
+          subtitle={NAV_BASIS}
           data={bars}
           kind="money"
           valueColumn="NAV"

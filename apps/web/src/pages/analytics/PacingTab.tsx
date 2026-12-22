@@ -25,6 +25,7 @@ import {
   withSign,
 } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { NAV_BASIS } from '../../lib/value-words.js';
 
 /*
  * Pacing and targets (docs/04 M17, docs/08 section 14, decision 0033): the commitments of each
@@ -310,7 +311,7 @@ export function PacingTab(): ReactNode {
           `As of ${formatDate(view.asOf)}`,
           plural(view.vehicles.length, 'vehicle'),
           `Held NAV ${formatMoneyM(exposure.heldNav)}`,
-          'Locked marks only',
+          NAV_BASIS,
         ]}
         note="Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV. Every figure counts only the commitments and positions you may read."
       />

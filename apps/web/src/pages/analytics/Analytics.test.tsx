@@ -108,7 +108,7 @@ describe('analytics tabs', () => {
     expect(context).not.toBeNull();
     expect(
       [...context!.querySelectorAll('.pb-page-context-items > span')].map((s) => s.textContent),
-    ).toEqual(['As of Jun 30, 2025', '2 active positions', 'Locked marks only']);
+    ).toEqual(['As of Jun 30, 2025', '2 active positions', 'Locked marks, with cash since']);
     expect(context).toContainElement(screen.getByRole('group', { name: 'Group by' }));
     // No section title on the page repeats the tab's name; the tab is still a heading for a
     // reader who moves by headings, so the charts and the table under it have an entry.

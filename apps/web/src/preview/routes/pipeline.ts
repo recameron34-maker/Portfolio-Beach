@@ -530,9 +530,10 @@ function convert(
     distributions: null,
     nav: null,
     navDate: null,
+    reported: null,
     grossMoic: null,
     grossIrr: null,
-    irrFlag: 'insufficient_flows',
+    irrFlag: 'no_valuation',
     // No commitment is written by this conversion, so none is linked to the position.
     commitmentId: null,
     // As the API answers it: the strategy of the fund, for a fund commitment's position only.

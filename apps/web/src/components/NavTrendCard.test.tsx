@@ -21,7 +21,9 @@ describe('NavTrendCard', () => {
       />,
     );
     expect(screen.getByRole('group', { name: 'NAV by quarter' })).toBeInTheDocument();
-    expect(screen.getByText('Each at its latest Locked mark, last 4 quarters')).toBeInTheDocument();
+    expect(
+      screen.getByText('Each at its latest Locked mark with cash since, last 4 quarters'),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('nav-gaps')).toHaveTextContent(
       'Not calculable for Q4 2024: a position held then had no Locked mark for that quarter or an earlier one.',
     );

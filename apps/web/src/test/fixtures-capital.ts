@@ -11,7 +11,7 @@ import type {
   WireInstructionPage,
   WireInstructionRow,
 } from '@pb/contracts';
-import { AS_OF, ID, noticeFixture } from './fixtures.js';
+import { AS_OF, ID, markBehind, noticeFixture } from './fixtures.js';
 import { USER_ID } from './fixtures-valuations.js';
 
 /* Contract-shaped synthetic fixtures for the capital activity pages (docs/12 section 4: synthetic data only). */
@@ -397,7 +397,7 @@ export function commitmentFixture(overrides: Partial<FundCommitmentRow> = {}): F
 }
 
 function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
-  return {
+  const row: Omit<FundCommitmentRow, 'reported'> = {
     id: COMMITMENT_ID.kelpwood,
     vehicleId: PRIMARY_VEHICLE,
     vehicleName: 'Beach Primary Program',
@@ -422,6 +422,7 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
     markReason: 'no_position',
     ...overrides,
   };
+  return { ...row, reported: overrides.reported ?? markBehind(row) };
 }
 
 /**
