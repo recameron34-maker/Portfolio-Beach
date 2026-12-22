@@ -92,8 +92,9 @@ const { outputFiles, metafile } = await build({
   minify: true,
   // So that an error in the log says what it is.
   keepNames: true,
-  legalComments: 'inline',
-  charset: 'utf8',
+  legalComments: 'external',
+  // Plain letters only: the file reads the same whatever a server says of its encoding.
+  charset: 'ascii',
   metafile: true,
   logLevel: 'warning',
   inject: [join(compiled, 'stand-ins', 'globals.js')],
@@ -113,11 +114,23 @@ if (mocks.length > 0 || outside.length > 0)
     `Not to be shipped: ${[...mocks, ...outside.map(({ path }) => path)].join(', ')}`,
   );
 
-const worker = put('worker', '.js', outputFiles[0].contents);
+const fileOf = (ending) => outputFiles.find(({ path }) => path.endsWith(ending));
+// What the authors of the libraries inside ask to be kept with them. An address in one is written
+// out, so that the check for people's addresses can go over everything the site holds.
+const notices = put(
+  'notices',
+  '.txt',
+  fileOf('.LEGAL.txt').text.replace(/([\w.+-]+)@([\w-]+\.[\w.-]+)/g, '$1 at $2'),
+);
+const worker = put(
+  'worker',
+  '.js',
+  `/*! The notices of the libraries inside are in ${notices} */\n${fileOf('.js').text}`,
+);
 const manifest = { worker, files: Object.values(files), migration: loadMigrations().at(-1).id };
 writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
-for (const name of [worker, ...manifest.files])
+for (const name of [worker, notices, ...manifest.files])
   console.error(
     `${relative(process.cwd(), join(out, name))}  ${(readFileSync(join(out, name)).length / 1e6).toFixed(2)} MB`,
   );
