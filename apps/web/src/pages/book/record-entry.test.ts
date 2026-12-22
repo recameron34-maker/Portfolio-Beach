@@ -528,6 +528,23 @@ describe('what a form did', () => {
     );
   });
 
+  it('ends a changed text that ends in a period of its own with no second one', () => {
+    const file = row('fund', {
+      effect: 'changed',
+      changes: [
+        {
+          label: 'Fund',
+          field: 'fund',
+          before: 'Sample Quarry Credit Fund II',
+          after: 'Sample Quarry Credit Fund II, L.P.',
+        },
+      ],
+    });
+    expect(enteredWords('fund', file, { fund: 'x' }, true)).toBe(
+      'Sponsor fund changed: Example Growth Partners III. Fund from Sample Quarry Credit Fund II to Sample Quarry Credit Fund II, L.P.',
+    );
+  });
+
   const kept = (field: string, message: string): BookRow['findings'][number] => ({
     code: 'kept',
     severity: 'note',

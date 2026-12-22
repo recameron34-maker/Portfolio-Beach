@@ -53,6 +53,21 @@ it('says inside the frame that an address has no page, with the way on', async (
   expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
 });
 
+it('says in the browser tab which page is open, and of a record only what kind it is', async () => {
+  openTheApp();
+  const titles: [string, string][] = [
+    ['/data/taxonomy', 'Taxonomy · Portfolio Beach'],
+    ['/portfolio/6f1d/valuations?asOf=2025-06-30', 'Valuations · Investment · Portfolio Beach'],
+    ['/portfolio-of-last-year/42', 'No page here · Portfolio Beach'],
+  ];
+  for (const [address, title] of titles) {
+    router.history.push(address);
+    await waitFor(() => {
+      expect(document.title).toBe(title);
+    });
+  }
+});
+
 it('has the pages of the private portal in no other build', async () => {
   openTheApp();
   for (const own of ['/guide', '/team']) {

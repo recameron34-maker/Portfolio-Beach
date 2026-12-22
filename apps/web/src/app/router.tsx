@@ -96,6 +96,7 @@ import { TradeTicketsPage } from '../pages/capital/TradeTickets.js';
 import { WireInstructionPage } from '../pages/capital/WireInstruction.js';
 import { WireRegisterPage } from '../pages/capital/WireRegister.js';
 import { previewMode, privateMode } from './env.js';
+import { tabTitle } from './page-names.js';
 import { getCredential } from './session.js';
 
 const rootRoute = createRootRoute({
@@ -414,6 +415,11 @@ export const router = createRouter({
   // The router's own answer to a page that fails takes the frame away with the page.
   defaultErrorComponent: PageFailed,
   ...(previewMode || privateMode ? { history: createHashHistory() } : {}),
+});
+
+// The browser's tab, its history and a screen reader say which page is open.
+router.subscribe('onResolved', () => {
+  document.title = tabTitle(router.state.matches.at(-1)?.fullPath);
 });
 
 declare module '@tanstack/react-router' {

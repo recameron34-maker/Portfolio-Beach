@@ -96,7 +96,7 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
       'On plan',
       [plan.onPlanTolerance, plan.irrTolerance],
       (by, points) =>
-        `Within ${share(by)} of the base case, or ${share(points).replace('%', ' points')} for an IRR`,
+        `Within ${share(by)} of the base case, or ${share(points).replace(/%$/, ' points')} for an IRR`,
     ),
     ...limit(
       'A notice due soon',
