@@ -529,6 +529,20 @@ export function tablesOf(grid: BookGrid): GridTable[] {
   });
 }
 
+/** One row as headings, whatever its cells look like. */
+function plainHeader(sheet: Sheet, row: number): Header {
+  const columns = sheet
+    .filled(row)
+    .map((column) => ({ column, heading: readHeading(sheet.row(row)[column]?.text ?? ''), row }));
+  return { top: row, bottom: row, columns, score: 0, facts: false };
+}
+
+/** The table with its headings on one row for certain (zero-based), and all that is under it. */
+export function plainTable(grid: BookGrid, row: number): GridTable {
+  const sheet = new Sheet(grid);
+  return tableOf(sheet, plainHeader(sheet, row), 0, grid.rows.length, new Set());
+}
+
 /**
  * The table whose headings stand on the row a person named (zero-based), in the part of the
  * sheet from `top` to `end`. Its headings are two rows deep only where they plainly are.
@@ -536,10 +550,7 @@ export function tablesOf(grid: BookGrid): GridTable[] {
 export function tableUnder(grid: BookGrid, row: number, top: number, end: number): GridTable {
   const sheet = new Sheet(grid);
   const look = sheet.look(row);
-  const cells = sheet
-    .filled(row)
-    .map((column) => ({ column, heading: readHeading(sheet.row(row)[column]?.text ?? ''), row }));
-  const plain: Header = { top: row, bottom: row, columns: cells, score: 0, facts: false };
+  const plain = plainHeader(sheet, row);
   const found = look === null ? plain : headerAt(sheet, row, look);
   // Whatever is found around it, the row the person named is where the headings end.
   const header = found.bottom === row || found.top === row ? found : plain;

@@ -62,6 +62,18 @@ export interface SheetFacts {
   names: Fact[];
 }
 
+/** For a table that says everything itself. */
+export const NO_FACTS: SheetFacts = {
+  days: [],
+  start: null,
+  open: [],
+  otherDays: [],
+  unit: null,
+  currency: null,
+  labelled: new Map(),
+  names: [],
+};
+
 /** A line of text outside the table. */
 interface Line {
   text: string;
