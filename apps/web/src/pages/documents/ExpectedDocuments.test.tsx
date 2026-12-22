@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { addDays } from '@pb/calc';
 import { REMINDER_REFUSALS } from '@pb/workflows';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
@@ -338,6 +339,7 @@ describe('what is late, by the manager to ask', () => {
       const sending = '00000000-0000-4000-8000-000000000941';
       mockApi(
         chasing({
+          [LATE]: ok(lateFixture(readerDay())),
           [REMIND]: ok({ sendingId: sending, sentOn: readerDay(), recorded: 1 }),
         }),
       );
@@ -393,6 +395,30 @@ describe('what is late, by the manager to ask', () => {
       expect(screen.queryByTestId('late-reminder')).not.toBeInTheDocument();
     },
   );
+
+  it.each([
+    // The API keeps UTC days: near midnight the reader's calendar is a day ahead of it, or behind.
+    ['the reader\u2019s own day', addDays(readerDay(), -1), readerDay()],
+    ['the portal\u2019s day where the two are further apart', '2025-10-29', '2025-10-29'],
+  ])('dates the reminder by %s', TIMEOUT, async (_which, asOf, sentOn) => {
+    mockApi(
+      chasing({
+        [LATE]: ok(lateFixture(asOf)),
+        [REMIND]: ok({
+          sendingId: '00000000-0000-4000-8000-000000000942',
+          sentOn,
+          recorded: 1,
+        }),
+      }),
+    );
+    renderWithQuery(<ExpectedDocumentsPage />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Write a reminder to Marram Equity Partners' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Record that you sent it' }));
+    await screen.findByText(/^Recorded: Marram Equity Partners was asked/);
+    expect(sentPosts().map(([, body]) => body)).toEqual([expect.objectContaining({ sentOn })]);
+  });
 
   it(
     'asks for at least one paper, and works for a manager with no contact on record',

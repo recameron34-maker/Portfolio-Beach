@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Dropdown, Label, Option, Textarea } from '@fluentui/react-components';
 import type { LateDocuments } from '@pb/contracts';
-import { paperWords, reminderText } from '@pb/workflows';
+import { paperWords, readersDay, reminderText } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
 import { describeActionError, useRecordReminder } from '../../app/mutations.js';
 import { lateDocumentsQuery } from '../../app/queries.js';
@@ -28,11 +28,14 @@ const NOBODY = '';
 function Reminder({
   manager,
   from,
+  today,
   log,
   onDone,
 }: {
   manager: Manager;
   from: string;
+  /** The day it is sent on: today. */
+  today: string;
   log: ActionLog;
   onDone: () => void;
 }): ReactNode {
@@ -54,7 +57,7 @@ function Reminder({
         sponsorId: manager.sponsorId,
         contactId: contact?.id ?? null,
         lines: asked.map(({ id }) => id),
-        sentOn: readerDay(),
+        sentOn: today,
       },
       {
         onSuccess: ({ recorded }) => {
@@ -168,10 +171,12 @@ function Reminder({
 function ManagerRow({
   manager,
   from,
+  today,
   log,
 }: {
   manager: Manager;
   from: string;
+  today: string;
   log: ActionLog;
 }): ReactNode {
   const [open, setOpen] = useState(false);
@@ -194,7 +199,13 @@ function ManagerRow({
         )}
       </div>
       {open ? (
-        <Reminder manager={manager} from={from} log={log} onDone={() => setOpen(false)} />
+        <Reminder
+          manager={manager}
+          from={from}
+          today={today}
+          log={log}
+          onDone={() => setOpen(false)}
+        />
       ) : (
         <ul className="pb-late-lines">
           {manager.items.map((row) => (
@@ -238,7 +249,13 @@ export function LateByManager({ from }: { from: string }): ReactNode {
       ) : (
         <ul className="pb-late-managers">
           {q.data.managers.map((manager) => (
-            <ManagerRow key={manager.sponsorId} manager={manager} from={from} log={log} />
+            <ManagerRow
+              key={manager.sponsorId}
+              manager={manager}
+              from={from}
+              today={readersDay(readerDay(), q.data.asOf)}
+              log={log}
+            />
           ))}
         </ul>
       )}

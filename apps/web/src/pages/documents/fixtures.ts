@@ -311,11 +311,11 @@ export function expectedDocuments(): ExpectedDocument[] {
 }
 
 /** What of the tracker's rows is late, by the manager to ask: the one waited for longest first. */
-export function lateFixture(): LateDocuments {
+export function lateFixture(asOf = '2025-10-29'): LateDocuments {
   const rows = expectedDocuments();
   const of = (id: string): ExpectedDocument[] => rows.filter((row) => row.id === id);
   return {
-    asOf: '2025-10-29',
+    asOf,
     managers: [
       {
         sponsorId: VS_ID.sponsorKelpwood,
