@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   analyticsSummary,
+  approvedStatistic,
   clientList,
   commitmentList,
   investmentDetail,
@@ -476,6 +477,26 @@ describe('a position whose investment date nobody gave', () => {
     expect(await refusalOf('EV-009', '2024-12-31')).toBe(
       'valuation: the investment was not yet held at this period end',
     );
+  });
+
+  it('leaves the number of co-investments completed open at a day it may have been bought by', async () => {
+    const propose = (asOf: string) =>
+      h
+        .http()
+        .post('/api/v1/approved-statistics')
+        .set('authorization', h.as('ir.one'))
+        .set('idempotency-key', randomUUID())
+        .send({ name: 'co_investments_completed', asOf, expiresAt: '2026-12-31' });
+    // Five were bought by the end of 2024: EV-002, EV-003, EV-004, EV-006 and EV-007. EV-009 was
+    // bought after it, EV-001 and EV-008 are each on a wall and never count, and of EV-005
+    // nobody says.
+    const { body } = await propose('2024-12-31').expect(422);
+    expect(problemDetails.parse(body).detail).toBe(
+      'Co-investments completed as of Dec 31, 2024 cannot be stated: 5 are on record by that date, and it would be 6 if every position with no investment date on record had been bought by then. Give those dates first.',
+    );
+    // At the end of March the record holds them all, whenever they were bought.
+    const stated = approvedStatistic.parse((await propose(Q1).expect(201)).body);
+    expect(stated).toMatchObject({ value: '7', state: 'Proposed' });
   });
 });
 
