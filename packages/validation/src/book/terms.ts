@@ -11,7 +11,7 @@ import type { BookLists } from './reading.js';
 /** Words by code, each separated by a bar. The code's own name and its label need no entry. */
 const WORDS: Readonly<Record<string, string>> = {
   'deal_type.co_invest_equity':
-    'co invest|coinvest|co investment|coinvestment|co investments|equity co investment|direct co investment|co invest equity|co investment equity|direct equity|direct',
+    'co invest|coinvest|co investment|coinvestment|co investments|equity co investment|direct co investment|direct co invest|co invest equity|co investment equity|direct equity|direct',
   'deal_type.cv_single_asset':
     'continuation fund|continuation vehicle|cv|gp led|gp led secondary|single asset cv|single asset continuation fund|single asset continuation vehicle|single asset gp led|single asset',
   'deal_type.cv_multi_asset':

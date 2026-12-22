@@ -30,17 +30,26 @@ const NAMES: Readonly<Record<string, string>> = {
   'US DOLLARS': 'USD',
   'U.S. DOLLAR': 'USD',
   'U.S. DOLLARS': 'USD',
+  'UNITED STATES DOLLAR': 'USD',
   'UNITED STATES DOLLARS': 'USD',
   CA$: 'CAD',
   C$: 'CAD',
   CAD$: 'CAD',
+  'CANADIAN DOLLAR': 'CAD',
   'CANADIAN DOLLARS': 'CAD',
   A$: 'AUD',
   AU$: 'AUD',
+  'AUSTRALIAN DOLLAR': 'AUD',
   'AUSTRALIAN DOLLARS': 'AUD',
   NZ$: 'NZD',
+  'NEW ZEALAND DOLLAR': 'NZD',
+  'NEW ZEALAND DOLLARS': 'NZD',
   HK$: 'HKD',
+  'HONG KONG DOLLAR': 'HKD',
+  'HONG KONG DOLLARS': 'HKD',
   S$: 'SGD',
+  'SINGAPORE DOLLAR': 'SGD',
+  'SINGAPORE DOLLARS': 'SGD',
   R$: 'BRL',
   MX$: 'MXN',
   NT$: 'TWD',
@@ -51,7 +60,9 @@ const NAMES: Readonly<Record<string, string>> = {
   STERLING: 'GBP',
   'POUND STERLING': 'GBP',
   'POUNDS STERLING': 'GBP',
+  'BRITISH POUND': 'GBP',
   'BRITISH POUNDS': 'GBP',
+  'GB POUNDS': 'GBP',
   '\u00a5': 'JPY',
   YEN: 'JPY',
   'JAPANESE YEN': 'JPY',
@@ -59,11 +70,17 @@ const NAMES: Readonly<Record<string, string>> = {
   RMB: 'CNY',
   CNH: 'CNY',
   RENMINBI: 'CNY',
+  'CHINESE YUAN': 'CNY',
   'SWISS FRANC': 'CHF',
   'SWISS FRANCS': 'CHF',
   SFR: 'CHF',
+  'SWEDISH KRONA': 'SEK',
+  'NORWEGIAN KRONE': 'NOK',
+  'DANISH KRONE': 'DKK',
   '\u20aa': 'ILS',
   '\u20b9': 'INR',
+  'INDIAN RUPEE': 'INR',
+  'INDIAN RUPEES': 'INR',
   '\u20a9': 'KRW',
 };
 
@@ -79,6 +96,22 @@ export function currencyNamed(text: string): string | null {
 
 /** Whether a code is one a bare dollar sign can stand for. */
 export const isDollar = (code: string): boolean => DOLLAR_CURRENCIES.has(code);
+
+/**
+ * The currency of a cell that holds nothing else. It may say it more than once ("USD ($)",
+ * "GBP - British pound"): then every part must name the same one.
+ */
+export function currencyOfCell(text: string): string | null {
+  const whole = currencyNamed(text);
+  if (whole !== null) return whole;
+  let parts = text.split(/[()[\]/,;:]| - /).filter((part) => part.trim() !== '');
+  if (parts.length < 2) parts = text.trim().split(/\s+/);
+  const named = new Set(parts.map(currencyNamed));
+  // A bare sign beside a dollar of some country is that country's.
+  if ([...named].some((code) => code !== null && isDollar(code))) named.delete(DOLLAR);
+  const [only = null] = named;
+  return named.size === 1 ? only : null;
+}
 
 /** The code of a currency `currencyNamed` gave: "$" alone is the book's dollar, or the US one when the book has none. */
 export function bookCurrencyOf(named: string, bookCurrency: string): string {
