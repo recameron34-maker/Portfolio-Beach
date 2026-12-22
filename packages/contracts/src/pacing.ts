@@ -4,11 +4,11 @@ import { z } from 'zod';
 import { decimalString, isoDate, taxonomyCodeOf, uuid } from './schemas.js';
 
 /*
- * config/pacing.json (docs/04 M17, docs/08 section 14, decision 0033): the plan each vehicle's
- * commitments are set beside, by vintage year, and the target ranges the shares of held NAV are
- * set beside. Config, never code: an installation's own values go in the pacing.json of its
- * config folder. Money and shares are decimal strings, never numbers. What the file leaves out
- * has no plan or no range, and none is assumed.
+ * config/pacing.json (docs/04 M17, docs/08 section 14, decision 0033): the target ranges the
+ * shares of held NAV are set beside, and the plan by vintage year of a vehicle that has none on
+ * record (mon.pacing_plan, decision 0041 D22). Config, never code: an installation's own values
+ * go in the pacing.json of its config folder. Money and shares are decimal strings, never
+ * numbers. What the file leaves out has no plan or no range, and none is assumed.
  */
 
 /** The base an exposure share is taken of: our value of the active positions (docs/08 section 2). */
@@ -97,8 +97,8 @@ export function pacingPlanFor(config: PacingConfig, vehicleName: string): Pacing
  * problem of the file is named, and never by the name it gives: a vehicle's name is business
  * content, and the logs that carry these carry none (CLAUDE.md 3c). Empty when the record holds
  * every one. A plan meets its vehicle only by the exact name (pacingPlanFor), so a plan under a
- * name the record lacks would stand beside nothing and never be shown: whoever reads the file
- * refuses it then.
+ * name the record lacks stands beside nothing and is never shown: whoever reads the file says so
+ * in the log. It is no fault of the book, whose own plans are on record.
  */
 export function pacingPlansOffRecord(
   config: PacingConfig,
@@ -113,8 +113,8 @@ export function pacingPlansOffRecord(
 
 /*
  * The pacing view (GET /analytics/pacing): what rules 14.1 and 14.2 answer over the commitments
- * and the held NAV the caller may read, beside the plan and the ranges of config. Actuals against
- * a plan, never a forecast. Every figure is the caller's own: nothing in the answer says whether
+ * and the held NAV the caller may read, beside the plan and the ranges. Actuals against a plan,
+ * never a forecast. Every figure is the caller's own: nothing in the answer says whether
  * the record holds more than the caller reads, because a wall never reveals that a record exists
  * (SEC-5.3). The page says so in words, to every reader alike.
  */
@@ -139,8 +139,10 @@ export const pacingVehicle = z.object({
   vehicleName: z.string(),
   /** The vehicle's currency: every figure of the vehicle is in it, and nothing else is added. */
   currency: z.string().length(3),
-  /** Whether config holds a plan under this vehicle's name. */
+  /** Whether the vehicle has a plan: the one on record, or else the one config holds under its name. */
   hasPlan: z.boolean(),
+  /** Whether that plan is the one on record, which is read whole in place of the one of config. */
+  planOnRecord: z.boolean().default(false),
   /** The commitments counted: those of the vehicle the caller may read, made by the date. */
   commitments: z.number().int(),
   /** Every year with a commitment or a plan figure, earliest first. */
@@ -185,7 +187,7 @@ export type PacingExposureLine = z.infer<typeof pacingExposureLine>;
 
 export const pacingView = z.object({
   asOf: isoDate,
-  /** The vehicles with a commitment the caller may read, and for a caller entitled to every client those with a plan in config, by name. */
+  /** The vehicles with a commitment the caller may read, and for a caller entitled to every client those with only a plan, by name. */
   vehicles: z.array(pacingVehicle),
   exposure: z.object({
     base: z.enum(EXPOSURE_BASES),
