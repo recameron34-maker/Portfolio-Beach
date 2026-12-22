@@ -289,17 +289,29 @@ const dataExceptionsRoute = createRoute({
 });
 const dataExceptionRoute = child('/data/exceptions/$id', ExceptionDetailPage);
 
-/** The private portal's versions and team (decision 0041); any other build has no such page. */
-const teamRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/team',
-  component: lazyRouteComponent(() => import('../private/TeamPage.js')),
-  pendingComponent: PageSkeleton,
-  beforeLoad: () => {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
-    if (!privateMode) throw notFound();
-  },
-});
+/** A page only the private portal has (decision 0041): in any other build its address has none. */
+const ofPrivatePortal = <P extends string>(
+  path: P,
+  component: ReturnType<typeof lazyRouteComponent>,
+) =>
+  createRoute({
+    getParentRoute: () => appRoute,
+    path,
+    component,
+    pendingComponent: PageSkeleton,
+    beforeLoad: () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+      if (!privateMode) throw notFound();
+    },
+  });
+const guideRoute = ofPrivatePortal(
+  '/guide',
+  lazyRouteComponent(() => import('../private/GuidePage.js')),
+);
+const teamRoute = ofPrivatePortal(
+  '/team',
+  lazyRouteComponent(() => import('../private/TeamPage.js')),
+);
 
 /** Any other address: said inside the frame, so the way to every page is still there. */
 const unknownRoute = child('$', PageNotFound);
@@ -389,6 +401,7 @@ const routeTree = rootRoute.addChildren([
     dataLookthroughRunRoute,
     dataExceptionsRoute,
     dataExceptionRoute,
+    guideRoute,
     teamRoute,
     unknownRoute,
   ]),

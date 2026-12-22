@@ -73,6 +73,7 @@ describe('the frame of every private page', () => {
     expect(screen.queryByText(/Prototype/)).toBeNull();
     const own = within(screen.getByRole('group', { name: 'Private portal' }));
     expect(own.getByRole('link', { name: 'Versions and team' })).toHaveAttribute('href', '/team');
+    expect(own.getByRole('link', { name: 'Guide' })).toHaveAttribute('href', '/guide');
   });
 
   it('keeps the keyboard on the button for a second look, there and back', async () => {

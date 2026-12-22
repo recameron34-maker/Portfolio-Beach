@@ -52,3 +52,13 @@ it('says inside the frame that an address has no page, with the way on', async (
   expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
 });
+
+it('has the pages of the private portal in no other build', async () => {
+  openTheApp();
+  for (const own of ['/guide', '/team']) {
+    router.history.push('/data/taxonomy');
+    expect(await screen.findByText('The taxonomy')).toBeInTheDocument();
+    router.history.push(own);
+    expect(await screen.findByText('There is no page at this address')).toBeInTheDocument();
+  }
+});

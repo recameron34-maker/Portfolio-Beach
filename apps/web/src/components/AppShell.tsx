@@ -31,6 +31,7 @@ import {
   Home16Regular,
   Navigation20Regular,
   PuzzlePiece16Regular,
+  QuestionCircle16Regular,
   Scales16Regular,
   Settings16Regular,
   SignOut20Regular,
@@ -51,7 +52,7 @@ import type { NavLink } from '../lib/role-focus.js';
 import { RoleFocusContext } from '../lib/role-focus-context.js';
 import { userLabel } from '../lib/roles.js';
 import { DeskContext } from '../private/desk-context.js';
-import { TEAM_LINK } from '../private/nav.js';
+import { GUIDE_LINK, PRIVATE_LINKS, TEAM_LINK } from '../private/nav.js';
 import { DrawerSlide, useReducedMotion } from './motion.js';
 import { byRole, initialsOf, roleWords } from './people.js';
 import { PageSkeleton } from './ui.js';
@@ -94,6 +95,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/data/weekly': <CalendarWorkWeek16Regular />,
   '/data/lookthrough': <Eye16Regular />,
   '/data/exceptions': <Warning16Regular />,
+  [GUIDE_LINK.to]: <QuestionCircle16Regular />,
   [TEAM_LINK.to]: <History16Regular />,
 };
 
@@ -293,7 +295,7 @@ export function AppShell(): ReactNode {
         <NavGroup
           id="pb-nav-private"
           label="Private portal"
-          links={[TEAM_LINK]}
+          links={PRIVATE_LINKS}
           onNavigate={onNavigate}
         />
       )}
