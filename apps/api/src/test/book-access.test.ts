@@ -452,6 +452,31 @@ describe('a wall around investments', () => {
     }
   });
 
+  it('is not given away by the same money on record under it', async () => {
+    const paid = { date: '2024-08-30', contribution: '310000.00' };
+    const call = {
+      noticeType: 'notice_type.capital_call',
+      vehicle: CO_INVEST,
+      issueDate: '2025-05-12',
+      dueDate: '2025-05-27',
+      amount: '320000.00',
+    };
+    await takeAndApprove(inside, [
+      { kind: 'cash_flow', values: { investmentNumber: 'SB-001', ...paid } },
+      { kind: 'notice', values: { company: CEDAR, ...call } },
+    ]);
+    // The two again, for an investment in the same vehicle that anyone may read.
+    const told = await outside.read([
+      { kind: 'cash_flow', values: { investmentNumber: 'SB-002', ...paid } },
+      { kind: 'notice', values: { company: 'Sample Harbor Foods', ...call } },
+    ]);
+    expect(told.rows.map((row) => [row.effect, row.findings.map((f) => f.code)])).toEqual([
+      ['new', []],
+      ['new', []],
+    ]);
+    silent(told);
+  });
+
   it('leaves a form about what is behind it for whoever may read it', async () => {
     const before = await countOf(h, 'mon.valuation');
     const sent = await outside.enter({

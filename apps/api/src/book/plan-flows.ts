@@ -20,7 +20,12 @@ import { isWalled } from './record.js';
  */
 
 export const FLOW_PLANNERS = {
-  cash_flow: { link: linkFlow, alsoRead: besideLedger, compare: compareFlow, settle: settleFlows },
+  cash_flow: {
+    link: linkFlow,
+    alsoRead: (plan) => heldBeside(plan, 'cash_flow'),
+    compare: compareFlow,
+    settle: settleFlows,
+  },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 /* ---- What the row says moved ---- */
@@ -468,14 +473,14 @@ function sheetsOf(plan: Plan): ReadonlyMap<string, Sheet> {
 }
 
 /**
- * Everything the vehicles of a ledger hold: a flow that was put under the wrong investment is
- * still on record there, also when the corrected ledger has no other row of it.
+ * Everything held by the vehicles that a file's flows, or its notices, are of: what was put under
+ * the wrong investment is still on record there, also when the corrected file has no other row of it.
  */
-function besideLedger(plan: Plan): Holder[] {
+export function heldBeside(plan: Plan, kind: 'cash_flow' | 'notice'): Holder[] {
   const vehicles = new Set(
-    plan.rows.flatMap(({ kind, recordId, subject }) =>
-      kind === 'cash_flow' && recordId === null && subject !== null && isHolder(subject)
-        ? [subject.vehicle]
+    plan.rows.flatMap((row) =>
+      row.kind === kind && row.recordId === null && row.subject !== null && isHolder(row.subject)
+        ? [row.subject.vehicle]
         : [],
     ),
   );
@@ -497,7 +502,10 @@ function sameMoney(plan: Plan, sheets: ReadonlyMap<string, Sheet>): Set<string> 
   const byMoney = new Map<string, Left[]>();
   const moneyOf = ({ date, amount }: { date: string; amount: string }): string =>
     `${date}|${unsigned(amount)}`;
-  for (const holder of new Set([...plan.rows.map((row) => row.subject), ...besideLedger(plan)])) {
+  for (const holder of new Set([
+    ...plan.rows.map((row) => row.subject),
+    ...heldBeside(plan, 'cash_flow'),
+  ])) {
     if (holder === null || !isHolder(holder)) continue;
     for (const flow of plan.figures.flows.get(holder.id) ?? []) {
       if (plan.taken.has(flow.id)) continue;
