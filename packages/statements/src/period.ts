@@ -2,7 +2,7 @@ import { addDays, compareIso, dateWords, parseIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
 import { datesIn, periodIn, withoutDates } from './dates.js';
 import type { FoundPeriod } from './dates.js';
-import { datedLabels } from './dated.js';
+import { datedLabels, endOf } from './dated.js';
 import type { DatedLabel } from './dated.js';
 import type { Manner, Piece, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
@@ -41,9 +41,8 @@ export function periodOf(
   manner: Manner,
 ): PaperPeriod {
   const dated = datedLabels(lines, manner);
-  const labelled = dated
-    .filter(({ name }) => name === 'period_end')
-    .map((one) => ofLabel(paper, one));
+  const ends = dated.filter(({ name }) => name === 'period_end');
+  const labelled = ends.map((one) => ofLabel(paper, one));
   // "Statement date: June 30, 2026" is the date of the statement and no title.
   const others = new Set(dated.filter(({ name }) => name !== 'period_end').map((one) => one.at));
   const titled = titleLines(lines, manner)
@@ -64,7 +63,13 @@ export function periodOf(
     const longest = said.find(
       ({ period }) => period.end === first.period.end && period.start !== null,
     );
-    return answer(paper, first.period.end, first, why, longest ?? first, dated);
+    // "Period end" beside a title of the same day is the plainer place to look it up.
+    const plain = ends.find(
+      (one) =>
+        one.date.exact && endOf(one) === first.period.end && plainWords(one.label).length > 0,
+    );
+    const cited = plain === undefined ? first : ofLabel(paper, plain);
+    return answer(paper, first.period.end, cited, why, longest ?? first, dated);
   }
   const closing = closingDay(paper, lines, tables);
   if (closing !== null) return answer(paper, closing.iso, closing.found, null, null, dated);

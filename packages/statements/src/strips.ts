@@ -1,0 +1,149 @@
+import { addDays, addMonths, formatIso, parseIso } from '@pb/calc';
+import type { IsoDate } from '@pb/calc';
+import { isStock } from './facts.js';
+import type { Fact, Span } from './facts.js';
+import { groupedBy } from './groups.js';
+import { kindsOf } from './headings.js';
+import { rollOf } from './roll.js';
+import type { Roll } from './roll.js';
+import type { Sheet } from './sheet.js';
+import type { Concept } from './vocabulary.js';
+
+/*
+ * The figures that belong together: one column of a statement, or one row where the fields stand
+ * across. Whose they are is said over the column, over the group of rows, or by a name; when a
+ * paper sets one investor beside the whole fund, the one with a name of its own is the investor.
+ */
+
+/** Ours, not said, the whole vehicle's, or somebody else's (its general partner's). */
+export type Owner = 'ours' | 'unknown' | 'whole' | 'other';
+
+export interface Strip {
+  table: number;
+  owner: Owner;
+  /** The investor or vehicle it is named after, when a paper lists several. */
+  account: string | null;
+  /** The total over the accounts above it. */
+  total: boolean;
+  facts: Fact[];
+}
+
+/** The part of a strip that is of one time: the account over the quarter, or over the year. */
+export interface TimedStrip extends Strip {
+  /** The time of its movements, as its heading or its labels have it. */
+  span: Span | null;
+  /** The first day of that time, where it is said or follows from "quarter" or "year to date". */
+  start: IsoDate | null;
+  roll: Roll;
+}
+
+/** Text over a column that names nobody. */
+const NOBODY = new Set(
+  (
+    'amount amounts value values total totals balance balances figure figures actual actuals ' +
+    'audited unaudited note notes percent purpose description item items details'
+  ).split(' '),
+);
+
+/** The name over a column that says nothing else: "Sample Beach Co-Invest I". */
+export function nameOver({ heading, across }: Pick<Fact, 'heading' | 'across'>): string | null {
+  const text = heading.text.trim();
+  if (across || kindsOf(heading).length > 0) return null;
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  return words.length === 0 || words.every((word) => NOBODY.has(word)) ? null : text;
+}
+
+/** The figures of the paper's own time, in the columns and rows they belong together in. */
+export function stripsOf({ facts: all }: Sheet): Strip[] {
+  const facts = all.filter(({ prior, basis }) => prior === null && basis === null);
+  return [...groupedBy(facts, ({ table }) => table).values()].flatMap((table) => {
+    const names = new Set(table.flatMap((fact) => nameOver(fact) ?? []));
+    const scoped = new Set(table.flatMap(({ heading }) => heading.scope ?? []));
+    const listed = names.size > 1 && scoped.size === 0;
+    const accountOf = (fact: Fact): string | null =>
+      fact.account ?? (listed ? nameOver(fact) : null);
+    const groups = groupedBy(table, (fact) =>
+      [
+        fact.across ? `row ${String(fact.row)}` : `column ${String(fact.column)}`,
+        accountOf(fact) ?? '',
+        String(fact.section.total),
+      ].join('|'),
+    );
+    return [...groups.values()].flatMap((group) =>
+      byOwner(group, scoped).flatMap(({ owner, own }): Strip[] => {
+        const [first] = own;
+        if (first === undefined) return [];
+        const total = first.section.total || (first.across && first.total);
+        return [{ table: first.table, owner, account: accountOf(first), total, facts: own }];
+      }),
+    );
+  });
+}
+
+/** The strips by time: the movements of each with the balances they stand between. */
+export const timedStripsOf = (strips: readonly Strip[], end: IsoDate | null): TimedStrip[] =>
+  strips.flatMap((strip) =>
+    timesOf(strip.facts).map((span) => {
+      const facts = strip.facts.filter(
+        ({ name, span: own }) => isStock(name.concept) || own === null || own === span,
+      );
+      const roll = rollOf(facts.filter(({ kind }) => kind === 'plain'));
+      return { ...strip, span, start: startOf(span, strip.facts, end), facts, roll };
+    }),
+  );
+
+/** A column is one owner's, whatever some of its labels leave open; where they name two, it is parted. */
+function byOwner(
+  group: readonly Fact[],
+  scoped: ReadonlySet<Fact['scope']>,
+): { owner: Owner; own: Fact[] }[] {
+  const [first] = group;
+  if (first === undefined) return [];
+  const others = [...scoped].some((scope) => scope !== 'ours');
+  const beside: Owner =
+    (nameOver(first) ?? first.account) === null
+      ? 'unknown'
+      : scoped.has('ours')
+        ? 'other'
+        : others
+          ? 'ours'
+          : 'unknown';
+  const ownerOf = ({ scope }: Fact): Owner =>
+    scope === null ? beside : scope === 'ours' ? 'ours' : scope === 'gp' ? 'other' : 'whole';
+  const owners = groupedBy(group, ownerOf);
+  const known = [...owners.keys()].filter((owner) => owner !== 'unknown');
+  const [only] = known;
+  if (known.length < 2) return [{ owner: only ?? 'unknown', own: [...group] }];
+  return [...owners].map(([owner, own]) => ({ owner, own }));
+}
+
+const MOVING: ReadonlySet<Concept> = new Set<Concept>([
+  'contributions',
+  'distributions',
+  'gain',
+  'net_change',
+]);
+
+/** The times the movements of a strip are of: one for a column of its own, several where the labels say. */
+function timesOf(group: readonly Fact[]): (Span | null)[] {
+  const moving = group.filter(({ name }) => !isStock(name.concept));
+  const spans = [...new Set(moving.map(({ span }) => span))];
+  const said = spans.filter((span) => span !== null);
+  // "Contributions to date" beside "Contributions" is a line of its own, not the time of the strip.
+  const own = said.filter((span) => span !== 'to_date' || said.length === spans.length);
+  // Lines that name no time are of the paper's own, so beside "in the period" they are of it too.
+  const open = moving.some(({ name, span }) => span === null && MOVING.has(name.concept));
+  const short = own.some((span) => span === 'period' || span === 'quarter' || span === 'month');
+  return [...(own.length === 0 || (open && !short) ? [null] : []), ...own];
+}
+
+/** The first day of a time that ends with the paper's own. */
+function startOf(span: Span | null, facts: readonly Fact[], end: IsoDate | null): IsoDate | null {
+  if (span === null || end === null) return null;
+  const said = facts.find((fact) => fact.span === span && fact.heading.start !== null);
+  if (said !== undefined) return said.heading.start;
+  const { year, month } = parseIso(end);
+  if (span === 'year') return formatIso({ year, month: 1, day: 1 });
+  if (span === 'month') return formatIso({ year, month, day: 1 });
+  return span === 'quarter' ? addMonths(addDays(end, 1), -3) : null;
+}

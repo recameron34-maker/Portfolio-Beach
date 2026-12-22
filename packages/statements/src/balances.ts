@@ -1,0 +1,382 @@
+import { ZERO, dateWords } from '@pb/calc';
+import type { DecimalValue } from '@pb/calc';
+import { alsoSays, choose, figureOf, sameFigure } from './answers.js';
+import type { Candidate } from './answers.js';
+import { doubt, isUnread, note } from './draft.js';
+import type { Draft } from './draft.js';
+import { roomFor, wholeUnits } from './facts.js';
+import type { Fact } from './facts.js';
+import type { PaperPeriod } from './period.js';
+import { gap } from './reading.js';
+import type { ReadFigure } from './reading.js';
+import { rollOf } from './roll.js';
+import type { Roll } from './roll.js';
+import { listed, shownFor } from './say.js';
+import type { Sheet } from './sheet.js';
+import { timedStripsOf } from './strips.js';
+import type { Strip, TimedStrip } from './strips.js';
+import type { Concept } from './vocabulary.js';
+
+/*
+ * The five lines that carry an account from the start of its period to the end. They are always
+ * taken from one column, because only the figures of one column add up: ours before one that does
+ * not say whose it is, and the time the paper is for before a longer or a shorter one.
+ */
+
+export const BALANCE_KEYS = [
+  'beginning_capital_balance',
+  'contributions_in_period',
+  'distributions_in_period',
+  'net_gain_loss',
+  'ending_capital_balance',
+] as const;
+
+export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draft): void {
+  const { period } = sheet;
+  const timed = timedStripsOf(strips, period.end);
+  const owned = strips.some(({ owner }) => owner === 'ours');
+  const rank = (strip: TimedStrip): number[] => [
+    strip.owner === 'whole' ? 2 : strip.owner === 'unknown' && owned ? 1 : 0,
+    rankOfTime(strip, period),
+    strip.roll.check === null ? 1 : 0,
+    strip.total ? 1 : 0,
+  ];
+  const able = timed
+    .filter((strip) => strip.owner !== 'other' && rankOfTime(strip, period) < NEVER && tells(strip))
+    .map((strip) => ({ strip, rank: rank(strip), ties: strip.roll.check?.agrees === true }))
+    .toSorted((a, b) => compare(a.rank, b.rank) || Number(b.ties) - Number(a.ties));
+  const [first] = able;
+  if (first === undefined) {
+    readApart(sheet, strips, draft);
+    return;
+  }
+  const { strip: best } = first;
+  const equals = able.filter((one) => compare(one.rank, first.rank) === 0).map((one) => one.strip);
+  const accounts = [...new Set(equals.flatMap(({ account }) => account ?? []))];
+  if (accounts.length > 1) {
+    leaveOut(draft, severalAccounts(accounts));
+    return;
+  }
+  const roll = pooled(best, equals);
+  answer(roll, draft);
+  readParts(best.facts, roll, draft);
+  if (roll.opening === null || roll.closing === null) readApart(sheet, strips, draft);
+  if (roll.check !== null) {
+    draft.checks.push({ name: 'Opening to closing balance', ...roll.check });
+    if (!roll.check.agrees)
+      doubt(draft, BALANCE_KEYS, 'The lines between the two balances do not add up.');
+  }
+  sayRival(best, equals, draft);
+  checkClosings(best, timed, draft);
+  if (best.owner === 'whole') readShare(strips, draft);
+  else noteShare(strips, draft);
+  sayTime(best, period, draft);
+}
+
+const compare = (a: readonly number[], b: readonly number[]): number =>
+  a.map((value, index) => value - (b[index] ?? 0)).find((difference) => difference !== 0) ?? 0;
+
+/** A strip says something of the period when it has a movement, or a balance at its start. */
+const tells = ({ roll }: TimedStrip): boolean =>
+  roll.opening !== null ||
+  roll.contributions.length + roll.distributions.length + roll.gain.length > 0;
+
+const NEVER = 9;
+/** How well a time answers "in the period": the paper's own first, and never since inception. */
+function rankOfTime({ span, start }: TimedStrip, period: PaperPeriod): number {
+  if (span === 'to_date' || span === 'ltm') return NEVER;
+  if (span === null || span === 'period') return 1;
+  if (start !== null && start === period.start) return 0;
+  return { quarter: period.start === null ? 0 : 2, month: 3, year: 4 }[span];
+}
+
+export const severalAccounts = (accounts: readonly string[], total = false): string =>
+  `The statement lists ${String(accounts.length)} accounts, ${listed(accounts)}, and ${total ? 'no total' : 'does not say which is ours'}.`;
+
+function leaveOut(draft: Draft, why: string): void {
+  for (const key of BALANCE_KEYS) draft.figures[key] = gap(why);
+  note(draft, why);
+}
+
+/** The account of a strip, with what stands apart from it: the balances on a page of their own, or one card a figure. */
+function pooled(best: TimedStrip, equals: readonly TimedStrip[]): Roll {
+  if (best.roll.opening !== null && best.roll.closing !== null) return best.roll;
+  const facts = [...new Set(equals.flatMap((strip) => strip.facts))].filter(
+    ({ kind }) => kind === 'plain',
+  );
+  const isAt = (moment: Fact['moment']) => (fact: Fact) =>
+    fact.name.concept === 'balance' && fact.moment === moment;
+  const [opening, ...others] = facts.filter(isAt('opening'));
+  const [closing, ...more] = facts.filter(isAt('closing'));
+  if (opening === undefined || closing === undefined) return best.roll;
+  const roll = rollOf([opening, ...facts.filter(({ moment }) => moment === null), closing]);
+  const alone = others.length + more.length === 0;
+  return roll.check?.agrees === true || (alone && roll.gain.length > 0) ? roll : best.roll;
+}
+
+// The answers.
+
+function answer(roll: Roll, draft: Draft): void {
+  const add = (fact: Fact): DecimalValue | undefined => roll.adds.get(fact);
+  const minus = (fact: Fact): DecimalValue | undefined => add(fact)?.neg();
+  const { figures } = draft;
+  figures.beginning_capital_balance = balance(roll.opening);
+  figures.ending_capital_balance = balance(roll.closing);
+  figures.contributions_in_period = whole(roll.contributions, add, 'contributions');
+  figures.distributions_in_period = whole(roll.distributions, minus, 'distributions');
+  figures.net_gain_loss = gainOf(roll);
+}
+
+const balance = (fact: Fact | null): ReadFigure =>
+  fact === null ? gap() : figureOf({ fact }, 'money');
+
+type Adds = (fact: Fact) => DecimalValue | undefined;
+
+/** A movement one line gives, or why it is not answered when several lines make it up. */
+export function whole(facts: readonly Fact[], adds: Adds, what: string): ReadFigure {
+  const [only] = facts;
+  if (only === undefined) return gap();
+  if (facts.length === 1) return figureOf({ fact: only, adds: adds(only) }, 'money');
+  return gap(`The paper gives the ${what} in parts and no total: ${partsOf(facts, adds)}.`);
+}
+
+/** "Realized gain 500,000 and Management fees -45,000, together 455,000". */
+function partsOf(facts: readonly Fact[], adds: Adds): string {
+  const { show, unit } = shownFor(facts);
+  const parts = facts.map((fact) => `${nameOn(fact)} ${show(adds(fact) ?? ZERO)}`);
+  const sum = facts.reduce((total, fact) => total.plus(adds(fact) ?? ZERO), ZERO);
+  return `${listed(parts)}, together ${show(sum)}${unit}`;
+}
+/** A line's own words, without the colon they may end in. */
+export const nameOn = ({ label, heading, across }: Fact): string => {
+  const text = (across ? heading.text : label.text).trim();
+  return text.endsWith(':') ? text.slice(0, -1).trim() : text;
+};
+
+function gainOf({ gain, beside, adds, check }: Roll): ReadFigure {
+  const add: Adds = (fact) => adds.get(fact);
+  const [only] = gain;
+  if (only === undefined || gain.length > 1) return whole(gain, add, 'gain');
+  const why =
+    beside.length > 0
+      ? `This is before what the paper lists beside it: ${partsOf([only, ...beside], add)}.`
+      : only.name.concept === 'gain' || check?.agrees === true
+        ? null
+        : `The paper calls it "${nameOn(only)}" and gives no net gain.`;
+  return figureOf({ fact: only, adds: add(only), doubt: why }, 'money');
+}
+
+/** What the gain is made of. A cost is answered as what it costs, however it is printed. */
+const PARTS: readonly { key: string; concept: Concept; cost: boolean }[] = [
+  { key: 'fees_in_period', concept: 'fees_and_expenses', cost: true },
+  { key: 'management_fees', concept: 'management_fees', cost: true },
+  { key: 'partnership_expenses', concept: 'partnership_expenses', cost: true },
+  { key: 'carried_interest', concept: 'carried_interest', cost: true },
+  { key: 'investment_income', concept: 'income', cost: false },
+  { key: 'realized_gain', concept: 'realized', cost: false },
+  { key: 'unrealized_gain', concept: 'unrealized', cost: false },
+];
+
+function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
+  const from = roll.opening === null ? -1 : facts.indexOf(roll.opening);
+  const to = roll.closing === null ? -1 : facts.indexOf(roll.closing);
+  const between = (from >= 0 && to > from ? facts.slice(from + 1, to) : facts).filter(
+    ({ under, single, moment }) =>
+      !single &&
+      moment === null &&
+      under?.concept !== 'contributions' &&
+      under?.concept !== 'distributions',
+  );
+  const costs = new Set(PARTS.filter(({ cost }) => cost).map(({ concept }) => concept));
+  const minus = between.some(
+    ({ name, value }) => costs.has(name.concept) && value?.startsWith('-') === true,
+  );
+  for (const { key, concept, cost } of PARTS) {
+    const found = between.filter(({ name }) => name.concept === concept);
+    const [first] = found;
+    if (first === undefined) continue;
+    const adds: Adds = (fact) => {
+      const value = wholeUnits(fact);
+      return cost && minus ? value?.neg() : (value ?? undefined);
+    };
+    draft.figures[key] = found.every((fact) => sameFigure(fact, first))
+      ? figureOf({ fact: first, adds: adds(first) }, 'money')
+      : gap(`The paper has several lines for it: ${partsOf(found, adds)}.`);
+  }
+  const fees = between.filter(
+    ({ name }) => costs.has(name.concept) && name.concept !== 'carried_interest',
+  );
+  if (isUnread(draft, 'fees_in_period') && fees.length > 1)
+    draft.figures.fees_in_period = gap(
+      'The paper gives fees and expenses on lines of their own and no total.',
+    );
+}
+
+/** Balances that stand apart from the lines of the period, as a summary has them. */
+function readApart({ facts }: Sheet, strips: readonly Strip[], draft: Draft): void {
+  const owned = strips.some(({ owner }) => owner === 'ours');
+  const all = strips.filter(({ owner }) => owner !== 'other');
+  const accounts = [
+    ...new Set(all.flatMap(({ account, total }) => (total ? [] : (account ?? [])))),
+  ];
+  const before = facts.filter(({ moment, prior }) => moment === 'opening' && prior === 'period');
+  for (const [key, moment] of [
+    ['beginning_capital_balance', 'opening'],
+    ['ending_capital_balance', 'closing'],
+  ] as const) {
+    if (!isUnread(draft, key)) continue;
+    const isIt = (fact: Fact): boolean =>
+      fact.name.concept === 'balance' &&
+      fact.kind === 'plain' &&
+      fact.label.carry !== 'gross' &&
+      // "Net asset value" on a statement is the one it is made for, though it does not say so.
+      (fact.moment === moment || (moment === 'closing' && fact.moment === null && !fact.name.bare));
+    const candidates = all.flatMap(({ facts: own, owner, total }) =>
+      own.filter(isIt).map((fact): Candidate => ({
+        fact,
+        rank: owner === 'whole' ? 2 : owner === 'unknown' && owned ? 1 : 0,
+        order: (fact.moment === null ? 1 : 0) + (total ? 2 : 0),
+      })),
+    );
+    if (moment === 'opening')
+      candidates.push(...before.filter(isIt).map((fact) => ({ fact, rank: 1 })));
+    if (candidates.length === 0) continue;
+    if (accounts.length > 1) draft.figures[key] = gap(severalAccounts(accounts));
+    else draft.figures[key] = choose(candidates)?.figure ?? gap();
+  }
+}
+
+// What speaks against them.
+
+/** Another column that could as well be ours, or the same account told differently elsewhere. */
+function sayRival(best: TimedStrip, equals: readonly TimedStrip[], draft: Draft): void {
+  const rival = equals.find((other) => other !== best && differs(best.roll, other.roll));
+  if (rival === undefined) return;
+  const [mine, theirs] = differs(best.roll, rival.roll) ?? [];
+  if (mine === undefined || theirs === undefined) return;
+  const why =
+    rival.table === best.table && best.facts[0]?.across !== true
+      ? `Two columns could both be ours, and nothing over them says which: "${mine.found.quote}" in one, "${theirs.found.quote}" in the other.`
+      : alsoSays(mine, theirs);
+  note(draft, why);
+  doubt(draft, BALANCE_KEYS, why);
+}
+
+/** The first figure two accounts both state and state differently. */
+function differs(a: Roll, b: Roll): [Fact, Fact] | null {
+  const pairs = [
+    [a.closing, b.closing],
+    [a.opening, b.opening],
+    [a.gain[0], b.gain[0]],
+    [a.contributions[0], b.contributions[0]],
+    [a.distributions[0], b.distributions[0]],
+  ] as const;
+  const odd = pairs.find(
+    ([one, two]) =>
+      one !== null &&
+      one?.name.concept === two?.name.concept &&
+      one !== undefined &&
+      two &&
+      !sameFigure(one, two),
+  );
+  const [one, two] = odd ?? [];
+  return one && two ? [one, two] : null;
+}
+
+/** The quarter, the year and the time since inception all end on the same day, so on the same balance. */
+function checkClosings(best: TimedStrip, strips: readonly TimedStrip[], draft: Draft): void {
+  const { closing } = best.roll;
+  const value = closing === null ? null : wholeUnits(closing);
+  if (closing === null || value === null) return;
+  const others = strips.filter(
+    ({ table, owner, account, total, span }) =>
+      table === best.table &&
+      owner === best.owner &&
+      account === best.account &&
+      total === best.total &&
+      span !== best.span,
+  );
+  const closings = others.flatMap(({ roll }) => roll.closing ?? []);
+  const odd = closings.find((other) => other !== closing && !sameFigure(other, closing));
+  const columns = new Set([closing, ...closings].map(({ column }) => column));
+  if (columns.size < 2) return;
+  const { show, unit } = shownFor([closing, ...closings]);
+  const other = odd === undefined ? null : wholeUnits(odd);
+  draft.checks.push({
+    name: 'One closing balance in every column',
+    agrees: odd === undefined,
+    says:
+      other === null
+        ? `The ${String(columns.size)} columns that end on this day all close on ${show(value)}${unit}.`
+        : `One column closes on ${show(value)} and another on ${show(other)}: ${show(other.minus(value).abs())} apart${unit}.`,
+  });
+  if (odd !== undefined)
+    doubt(
+      draft,
+      ['ending_capital_balance'],
+      'Another column for the same day closes on another balance.',
+    );
+}
+
+const sharesIn = (strips: readonly Strip[]): Fact[] =>
+  strips.flatMap(({ facts }) =>
+    facts.filter(({ name, kind }) => name.concept === 'share' && kind === 'percent'),
+  );
+
+/** Balances of the whole vehicle are of use only with our share of it. */
+function readShare(strips: readonly Strip[], draft: Draft): void {
+  const share = choose(
+    sharesIn(strips).map((fact) => ({ fact, rank: 0 })),
+    'percent',
+  );
+  if (share === null) {
+    leaveOut(
+      draft,
+      'The balances are those of the whole vehicle, and the paper gives neither our share nor our own account.',
+    );
+    return;
+  }
+  draft.figures.investor_share_pct = share.figure;
+  note(draft, 'The balances are those of the whole vehicle, and the paper gives our share of it.');
+}
+
+function noteShare(strips: readonly Strip[], draft: Draft): void {
+  const [share] = sharesIn(strips);
+  if (share === undefined) return;
+  const why = `The paper prints a share, "${share.found.quote}", beside balances that are taken as our own.`;
+  note(draft, why);
+  draft.figures.investor_share_pct = gap(why);
+}
+
+/** Says which time the lines are for when it is not the one the paper is for. */
+function sayTime({ span, start }: TimedStrip, period: PaperPeriod, draft: Draft): void {
+  if (span !== 'year' && span !== 'month' && span !== 'quarter') return;
+  if (start === null || start === period.start) return;
+  const time = { year: 'the year to date', month: 'the last month', quarter: 'the quarter' }[span];
+  if (period.start === null && span === 'quarter') return;
+  note(
+    draft,
+    `The lines of the period are for ${time}, from ${dateWords(start)}: the paper gives no others.`,
+  );
+  if (period.start !== null)
+    doubt(
+      draft,
+      BALANCE_KEYS.filter((key) => key !== 'ending_capital_balance'),
+      `It is for ${time}, and the paper is for the time from ${dateWords(period.start)}.`,
+    );
+}
+
+/** The amounts of some lines added up, or null when the unit of one is not known. */
+export function sumOf(facts: readonly Fact[]): DecimalValue | null {
+  let sum = ZERO;
+  for (const fact of facts) {
+    const value = fact.value === null ? ZERO : wholeUnits(fact);
+    if (value === null) return null;
+    sum = sum.plus(value.abs());
+  }
+  return sum;
+}
+
+/** Whether two amounts are one, within what rounding their lines can do. */
+export const meets = (a: DecimalValue, b: DecimalValue, facts: readonly Fact[]): boolean =>
+  a.minus(b).abs().lte(roomFor(facts));

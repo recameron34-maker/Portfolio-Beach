@@ -1,4 +1,4 @@
-import { addDays, addYears, parseIso, toDollars } from '@pb/calc';
+import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
 import { dayBefore } from './dates.js';
@@ -77,6 +77,15 @@ export const unitOf = (scale: Scale): MoneyUnit => UNITS[scale];
 export function wholeUnits(fact: Pick<Fact, 'value' | 'scale'>): DecimalValue | null {
   if (fact.value === null || fact.scale === null) return null;
   return toDollars(fact.value, UNITS[fact.scale]);
+}
+
+/** Half of the last printed place of every line, and never less than one unit. */
+export function roomFor(facts: readonly Fact[]): DecimalValue {
+  const half = facts.reduce((total, { scale, places }) => {
+    const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
+    return total.plus(unit.div(D('10').pow(places)).div('2'));
+  }, ZERO);
+  return half.gt('1') ? half : D('1');
 }
 
 export interface Clock {
@@ -223,6 +232,9 @@ const STOCKS: ReadonlySet<Concept> = new Set<Concept>([
   'share',
 ]);
 
+/** A figure that stands at a moment, where the others happened over a stretch of time. */
+export const isStock = (concept: Concept): boolean => STOCKS.has(concept);
+
 type Time = Pick<Fact, 'moment' | 'span' | 'months' | 'prior'>;
 type Timed = Pick<Label, 'when' | 'prior' | 'asOf' | 'start'> & { year?: number | null };
 
@@ -271,7 +283,7 @@ function timeOf(
   { listed, single }: { listed: boolean; single: boolean },
 ): Time {
   const { label, section } = row;
-  const stock = STOCKS.has(concept);
+  const stock = isStock(concept);
   const opens = clock.start === null ? null : dayBefore(clock.start);
   // A balance with its own day in the label is the opening one or the closing one, not an old one,
   // and a payment on a day of the paper's time is none of an earlier time.
@@ -320,7 +332,7 @@ function momentOn(
 
 /** "Capital contributions, April 15, 2026": one payment, and not the sum of the quarter. */
 const isPayment = (label: Label, concept: Concept, clock: Clock): boolean =>
-  !STOCKS.has(concept) && label.asOf !== null && label.start === null && label.asOf !== clock.end;
+  !isStock(concept) && label.asOf !== null && label.start === null && label.asOf !== clock.end;
 
 // What it is in.
 

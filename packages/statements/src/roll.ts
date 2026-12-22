@@ -1,9 +1,8 @@
-import { D, ZERO } from '@pb/calc';
+import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
-import type { Scale } from './amounts.js';
-import { wholeUnits } from './facts.js';
+import { roomFor, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
-import { said } from './say.js';
+import { shownFor } from './say.js';
 import type { Concept } from './vocabulary.js';
 
 /*
@@ -93,15 +92,6 @@ export function rollOf(facts: readonly Fact[]): Roll {
   const way = ways.find(fits) ?? plain;
   const roll = sorted(way);
   return { opening, closing, ...roll, check: checkOf(roll, opening, closing, off(way), fits(way)) };
-}
-
-/** Half of the last printed place of every line, and never less than one unit. */
-export function roomFor(facts: readonly Fact[]): DecimalValue {
-  const half = facts.reduce((total, { scale, places }) => {
-    const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
-    return total.plus(unit.div(D('10').pow(places)).div('2'));
-  }, ZERO);
-  return half.gt('1') ? half : D('1');
 }
 
 // Which lines stand between the two balances.
@@ -283,13 +273,6 @@ function sorted(
 
 // What it says.
 
-const SCALES: Readonly<Record<Scale, string | null>> = {
-  ones: null,
-  thousands: 'in thousands',
-  millions: 'in millions',
-  billions: 'in billions',
-};
-
 function checkOf(
   roll: Pick<Roll, 'contributions' | 'distributions' | 'gain' | 'beside' | 'adds'>,
   opening: Fact,
@@ -297,13 +280,8 @@ function checkOf(
   off: DecimalValue,
   agrees: boolean,
 ): { agrees: boolean; says: string } {
-  const all = [opening, closing, ...roll.adds.keys()];
-  const [scale] = new Set(all.map((fact) => fact.scale));
-  const same = all.every((fact) => fact.scale === scale);
-  const unit = same && scale !== null && scale !== undefined ? scale : 'ones';
-  const one = wholeUnits({ value: '1', scale: unit }) ?? D('1');
-  const places = Math.max(...all.map((fact) => (fact.scale === unit ? fact.places : 0)));
-  const show = (value: DecimalValue): string => said(value.abs().div(one), places);
+  const { show: signed, unit } = shownFor([opening, closing, ...roll.adds.keys()]);
+  const show = (value: DecimalValue): string => signed(value.abs());
   const sum = (facts: readonly Fact[]): DecimalValue =>
     facts.reduce((total, fact) => total.plus(roll.adds.get(fact) ?? ZERO), ZERO);
   const term = (facts: readonly Fact[], words: (value: DecimalValue) => string): string => {
@@ -315,7 +293,7 @@ function checkOf(
   const start = wholeUnits(opening) ?? ZERO;
   const end = wholeUnits(closing) ?? ZERO;
   const left = [
-    `${start.lt(ZERO) ? '-' : ''}${show(start)} at the start`,
+    `${signed(start)} at the start`,
     term(roll.contributions, () => 'contributed'),
     term(roll.distributions, () => 'distributed'),
     term(flows, () => 'of cash in and out'),
@@ -327,12 +305,8 @@ function checkOf(
           : 'of net gain',
     ),
   ].join('');
-  const made = end.plus(off);
-  const result = `${made.lt(ZERO) ? '-' : ''}${show(made)}`;
-  const printed = `${end.lt(ZERO) ? '-' : ''}${show(end)}`;
-  const tail = SCALES[unit] === null ? '.' : ` (${SCALES[unit] ?? ''}).`;
   const verdict = off.isZero()
-    ? `, as the paper says${tail}`
-    : `, and the paper says ${printed}: ${show(off)} apart${agrees ? `, which rounding explains` : ''}${tail}`;
-  return { agrees, says: `${left} = ${result}${verdict}` };
+    ? 'as the paper says'
+    : `and the paper says ${signed(end)}: ${show(off)} apart${agrees ? ', which rounding explains' : ''}`;
+  return { agrees, says: `${left} = ${signed(end.plus(off))}, ${verdict}${unit}.` };
 }
