@@ -1,12 +1,12 @@
-import { problemDetails, ROUTES } from '@pb/contracts';
+import { ROUTES } from '@pb/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookDesk, CHECK_MS, LONGEST_WAIT_MS, PAUSE_MS } from './desk.js';
+import { BookDesk, CHECK_MS, LONGEST_WAIT_MS, PAUSE_MS, SEEN_MS } from './desk.js';
 import type { Engine, EngineRequest, EngineResponse } from './engine.js';
 import { jsonOf, withNewIds } from './replay.js';
 import { RefusedError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { API, names, SmallEngine, SmallStore } from './test-portal.js';
-import { noteOf, OTHER_SUBJECT, subjectOf } from './what.js';
+import { noteOf, OTHER_SUBJECT, subjectOf, subjectWithRecord } from './what.js';
 
 const ID = (n: number): string => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -17,7 +17,10 @@ interface Portal {
   engines: SmallEngine[];
   onNewBook: ReturnType<typeof vi.fn>;
 }
-async function opened(prepare: (store: SmallStore) => void = () => undefined): Promise<Portal> {
+async function opened(
+  prepare: (store: SmallStore) => void = () => undefined,
+  engine: (made: number) => SmallEngine = () => new SmallEngine(),
+): Promise<Portal> {
   const store = new SmallStore();
   prepare(store);
   const engines: SmallEngine[] = [];
@@ -25,7 +28,7 @@ async function opened(prepare: (store: SmallStore) => void = () => undefined): P
   const desk = await BookDesk.open({
     server: store as unknown as PrivateServer,
     makeEngine: (): Promise<Engine> => {
-      engines.push(new SmallEngine());
+      engines.push(engine(engines.length));
       return Promise.resolve(engines.at(-1)!);
     },
     onNewBook,
@@ -210,8 +213,8 @@ describe('two people at once', () => {
     expect(desk.view.news).toMatchObject({
       kept: 1,
       lost: [
-        { what: 'Valuations', why: 'Someone changed the record first.' },
-        { what: 'Valuations', why: 'It followed a change that no longer applies.' },
+        { what: 'Valuations (my first)', why: 'Someone changed the record first.' },
+        { what: 'Valuations (my second)', why: 'It followed a change that no longer applies.' },
       ],
     });
     expect(saved(store)).toEqual(['their word', 'my other']);
@@ -226,7 +229,7 @@ describe('two people at once', () => {
     store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs', version: 2 }]);
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
     expect(saved(store)).toEqual(['theirs', 'beside it']);
-    expect(desk.view.news).toMatchObject({ kept: 1, lost: [{ what: 'Valuations' }] });
+    expect(desk.view.news).toMatchObject({ kept: 1, lost: [{ what: 'Valuations (mine)' }] });
   });
 
   it('puts no decision on a record that someone else changed meanwhile, and says so', async () => {
@@ -247,7 +250,7 @@ describe('two people at once', () => {
     expect(saved(store)).toEqual(['worth 120', 'approved', 'a note on it']);
     expect(desk.view.news).toMatchObject({
       kept: 2,
-      lost: [{ what: 'Valuations', why: expect.stringContaining('changed') as string }],
+      lost: [{ what: 'Valuations (approved)', why: 'Someone changed the record first.' }],
     });
   });
 
@@ -260,7 +263,10 @@ describe('two people at once', () => {
     store.saveAs('Robin Sample', [{ id: ID(1), name: 'worth 105', version: 2 }]);
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
     expect(saved(store)).toEqual(['worth 105']);
-    expect(desk.view.news).toMatchObject({ kept: 0, lost: [{ what: 'Valuations' }] });
+    expect(desk.view.news).toMatchObject({
+      kept: 0,
+      lost: [{ what: 'Valuations (worth 115)' }],
+    });
   });
 
   it('takes a decision about several records as one: none of them, when one was changed', async () => {
@@ -289,20 +295,50 @@ describe('two people at once', () => {
     store.saveAs('Robin Sample', [{ id: ID(1), name: 'worth 120', version: 2 }]);
     const [engine] = engines;
     const reopen = engine!.reopen.bind(engine);
-    const clicked: Promise<EngineResponse>[] = [];
+    let clicked: Promise<[PromiseSettledResult<unknown>, PromiseSettledResult<unknown>]>;
     engine!.reopen = async (book) => {
       // Pressed while the newer version is on its way: the page still shows the old figure.
-      clicked.push(desk.request(ask('POST', `${API}/${ID(1)}/commands`, { name: 'approved' })));
-      clicked.push(desk.request(ask('POST', API, { name: 'a note', of: ID(1) })));
+      clicked = Promise.allSettled([
+        desk.request(ask('POST', `${API}/${ID(1)}/commands`, { name: 'approved' })),
+        add(desk, 'a note', ID(1)),
+      ]);
       await reopen(book);
     };
     await desk.check();
-    const [decided, noted] = await Promise.all(clicked);
-    // Read by the pages as "Someone changed this record first".
-    expect(decided!.status).toBe(412);
-    expect(problemDetails.parse(jsonOf(decided!.body)).detail).toContain('newer version');
-    expect(noted!.status).toBe(201);
+    const [decided, noted] = await clicked!;
+    expect(decided).toMatchObject({
+      status: 'rejected',
+      reason: { message: expect.stringContaining('A newer version was opened') as string },
+    });
+    expect(noted.status).toBe('fulfilled');
     expect(names(engine!)).toEqual(['worth 120', 'a note']);
+  });
+
+  it('takes no decision before the page shows the newer version and it could be seen', async () => {
+    const { desk, store, engines, onNewBook } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'seen' }]);
+    });
+    let drawn = (): void => undefined;
+    onNewBook.mockReturnValue(
+      new Promise<void>((resolve) => {
+        drawn = resolve;
+      }),
+    );
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'not seen yet' }]);
+    await desk.check();
+    const decide = (): Promise<EngineResponse> =>
+      desk.request(ask('POST', `${API}/${ID(1)}/commands`, { name: 'decided' }));
+    // The page still shows the version before it.
+    await expect(decide()).rejects.toThrow('this was not done. Look at it and do it again.');
+    // What only adds something says nothing about a figure on the page.
+    expect(statusOf(await desk.request(ask('POST', API, { name: 'added' })))).toBe(201);
+    drawn();
+    await vi.advanceTimersByTimeAsync(0);
+    // The figures changed under the finger that was about to press.
+    await expect(decide()).rejects.toThrow('this was not done');
+    await vi.advanceTimersByTimeAsync(SEEN_MS);
+    expect(statusOf(await decide())).toBe(200);
+    expect(names(engines[0]!)).toEqual(['decided', 'added']);
   });
 
   it('shows a page no half-opened book: a read waits until the changes are on top', async () => {
@@ -333,6 +369,7 @@ describe('two people at once', () => {
     };
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
     expect(saved(store)).toEqual(['theirs again', 'mine']);
+    await vi.advanceTimersByTimeAsync(SEEN_MS);
     const answer = await desk.request(ask('PATCH', `${API}/${mine}`, { name: 'mine, corrected' }));
     expect(answer.status).toBe(200);
     expect(names(engines[0]!)).toEqual(['theirs again', 'mine, corrected']);
@@ -482,13 +519,31 @@ describe('when the store does not answer', () => {
 });
 
 describe('when the engine stops', () => {
+  const STOPS = 'The portal stopped in this tab and starts again by itself.';
+  const TOO_MUCH = ask('GET', `${API}?everything`);
+  /** Stops when it is asked for everything, as an engine does whose answer is too large for the tab. */
+  class FragileEngine extends SmallEngine {
+    override request(input: EngineRequest): Promise<EngineResponse> {
+      if (input.path === TOO_MUCH.path) this.dead = true;
+      return super.request(input);
+    }
+  }
+  /** Over such engines, a page that asks for everything again as soon as the next one is there. */
+  const openedTooMuch = async (): Promise<Portal> => {
+    const portal = await opened(undefined, () => new FragileEngine());
+    portal.onNewBook.mockImplementation(() => {
+      portal.desk.request(TOO_MUCH).catch(() => undefined);
+    });
+    return portal;
+  };
+
   it('starts another one and puts the unsaved changes on the saved book', async () => {
     const { desk, store, engines } = await opened((kept) => {
       kept.saveAs('Robin Sample', [{ id: ID(1), name: 'saved' }]);
     });
     await add(desk, 'mine');
     engines[0]!.dead = true;
-    await expect(desk.request(ask('GET', API))).rejects.toThrow('The worker stopped.');
+    await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
     expect(engines).toHaveLength(2);
     expect(names(engines[1]!)).toEqual(['saved', 'mine']);
@@ -504,7 +559,7 @@ describe('when the engine stops', () => {
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
     expect(saved(store)).toEqual(['one']);
     engines[0]!.dead = true;
-    await expect(desk.request(ask('GET', API))).rejects.toThrow('The worker stopped.');
+    await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
     await vi.advanceTimersByTimeAsync(CHECK_MS);
     expect(names(engines[1]!)).toEqual(['one']);
     expect(saved(store)).toEqual(['one']);
@@ -517,7 +572,7 @@ describe('when the engine stops', () => {
     });
     store.reachable = false;
     engines[0]!.dead = true;
-    await expect(desk.request(ask('GET', API))).rejects.toThrow('The worker stopped.');
+    await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
     await vi.advanceTimersByTimeAsync(0);
     expect(desk.view.trouble).toEqual({ kind: 'unreachable' });
     store.reachable = true;
@@ -531,7 +586,7 @@ describe('when the engine stops', () => {
     await add(desk, 'mine');
     engines[0]!.dead = true;
     store.seat = { ...store.seat, id: 'seat-2', name: 'Kim Reader' };
-    await expect(desk.request(ask('GET', API))).rejects.toThrow('The worker stopped.');
+    await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
     expect(store.kept).toEqual([]);
     expect(desk.view.trouble).toEqual({ kind: 'someone-else', name: 'Kim Reader' });
@@ -546,12 +601,125 @@ describe('when the engine stops', () => {
       kept.saveAs('Robin Sample', [{ id: ID(1), name: 'saved' }]);
     });
     engines[0]!.dead = true;
-    await expect(desk.copy()).rejects.toThrow('The worker stopped.');
+    await expect(desk.copy()).rejects.toThrow(STOPS);
     await vi.advanceTimersByTimeAsync(0);
     expect(engines).toHaveLength(2);
     expect(JSON.parse(new TextDecoder().decode(await desk.copy()))).toMatchObject([
       { name: 'saved' },
     ]);
+  });
+
+  it('tells the page plainly, and lets what is asked meanwhile wait for the next one', async () => {
+    const { desk, engines } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'saved' }]);
+    });
+    engines[0]!.dead = true;
+    await expect(desk.request(ask('POST', API, { name: 'lost' }))).rejects.toThrow(
+      `${STOPS} This was not done: try it again in a moment.`,
+    );
+    const [read, written] = await Promise.all([
+      desk.request(ask('GET', API)),
+      desk.request(ask('POST', API, { name: 'meanwhile' })),
+    ]);
+    expect([read, written].map(statusOf)).toEqual([200, 201]);
+    expect(engines).toHaveLength(2);
+    expect(names(engines[1]!)).toEqual(['saved', 'meanwhile']);
+  });
+
+  it('is asked nothing more once it left a question without an answer', async () => {
+    const { desk, store, engines } = await opened();
+    let arrived = (): void => undefined;
+    const save = store.save.bind(store);
+    store.save = async (...given) => {
+      const answer = await save(...given);
+      await new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
+      return answer;
+    };
+    await add(desk, 'one');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    await add(desk, 'two');
+    // It lives on and has made the record, but its answer could not be handed over.
+    const request = engines[0]!.request.bind(engines[0]);
+    engines[0]!.request = async (input) => {
+      await request(input);
+      throw new Error('Array buffer allocation failed');
+    };
+    await expect(desk.request(ask('POST', API, { name: 'not done' }))).rejects.toThrow(STOPS);
+    store.save = save;
+    arrived();
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['one', 'two']);
+  });
+
+  it('saves what was asked while it was started again, when the page leaves', async () => {
+    const { desk, store, engines } = await opened();
+    await add(desk, 'before');
+    engines[0]!.dead = true;
+    await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
+    const adding = add(desk, 'meanwhile');
+    await desk.saveNow();
+    await adding;
+    expect(saved(store)).toEqual(['before', 'meanwhile']);
+    expect(desk.waiting).toBe(0);
+  });
+
+  it('saves what was waiting before the page asks again for what stopped it', async () => {
+    const { desk, store } = await openedTooMuch();
+    await add(desk, 'mine');
+    await expect(desk.request(TOO_MUCH)).rejects.toThrow(STOPS);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['mine']);
+  });
+
+  it('is not started again without end: the person is told, and may ask for another try', async () => {
+    const { desk, engines, onNewBook } = await openedTooMuch();
+    await expect(desk.request(TOO_MUCH)).rejects.toThrow(STOPS);
+    await vi.advanceTimersByTimeAsync(20 * CHECK_MS);
+    expect(engines.length).toBeLessThan(5);
+    expect(desk.view.trouble).toMatchObject({
+      kind: 'stopped',
+      message: expect.stringContaining('keeps stopping') as string,
+    });
+    onNewBook.mockReset();
+    await desk.tryAgain();
+    expect(desk.view.trouble).toBeNull();
+    expect(statusOf(await desk.request(ask('GET', API)))).toBe(200);
+  });
+
+  it('is started again as often as it takes when it ran well in between', async () => {
+    const { desk, engines } = await opened();
+    for (let n = 1; n <= 6; n += 1) {
+      engines.at(-1)!.dead = true;
+      await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
+      await vi.advanceTimersByTimeAsync(4 * CHECK_MS);
+      expect(desk.view.trouble).toBeNull();
+      expect(engines).toHaveLength(n + 1);
+    }
+  });
+
+  it('says which changes did not come back, although nobody saved', async () => {
+    class RefusingEngine extends SmallEngine {
+      override request(): Promise<EngineResponse> {
+        return Promise.resolve({ status: 409, headers: {}, body: new Uint8Array() });
+      }
+    }
+    const { desk, engines } = await opened(undefined, (made) =>
+      made === 0 ? new SmallEngine() : new RefusingEngine(),
+    );
+    await add(desk, 'mine');
+    engines[0]!.dead = true;
+    await expect(desk.request(ask('GET', API))).rejects.toThrow(STOPS);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(desk.view).toMatchObject({
+      unsaved: 0,
+      news: {
+        book: null,
+        kept: 0,
+        lost: [{ what: 'Valuations (mine)', why: 'The portal refused it.' }],
+      },
+    });
   });
 
   it('is not started again once the page has left', async () => {
@@ -574,7 +742,7 @@ describe('when the engine stops', () => {
     await vi.advanceTimersByTimeAsync(PAUSE_MS);
     make.mockRestore();
     expect(desk.view).toMatchObject({ unsaved: 1, trouble: { kind: 'stopped', message: newer } });
-    await expect(desk.request(ask('GET', API))).rejects.toThrow('stopped working in this tab');
+    await expect(desk.request(ask('GET', API))).rejects.toThrow('has stopped in this tab');
     // A page that stopped is covered like any other when the sign-in ends.
     store.signedIn = false;
     await desk.check();
@@ -675,7 +843,7 @@ describe('what an owner does with the versions', () => {
     await desk.request(ask('PATCH', `${API}/${ID(1)}`, { name: 'mine' }, { 'if-match': '1' }));
     store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs', version: 2 }]);
     await desk.goBack(1);
-    expect(desk.view.news).toMatchObject({ lost: [{ what: 'Valuations' }] });
+    expect(desk.view.news).toMatchObject({ lost: [{ what: 'Valuations (mine)' }] });
   });
 
   it('sees what someone saved in the moment they went back', async () => {
@@ -699,5 +867,22 @@ describe('the words for a change', () => {
     expect(unnamed).toEqual([]);
     expect(subjectOf('/api/v1/book/files/1/commands?x=1')).toBe('Files and records');
     expect(noteOf(['Pipeline', 'Valuations', 'Pipeline'])).toBe('Pipeline (2), Valuations');
+  });
+
+  it('say which record, as far as the answer names it', () => {
+    const named = (answer: unknown): string => subjectWithRecord('Valuations', answer);
+    expect(
+      named({
+        id: ID(1),
+        companyName: 'Trial Cedar Holdings',
+        vehicleName: 'Sample Beach Co-Invest I',
+        periodEnd: '2025-06-30',
+      }),
+    ).toBe('Valuations (Trial Cedar Holdings, Sample Beach Co-Invest I, Jun 30, 2025)');
+    expect(named({ client: { id: ID(2), name: 'Example Client' }, periodEnd: '2025-06-30' })).toBe(
+      'Valuations (Example Client, Jun 30, 2025)',
+    );
+    expect(named({ results: [{ id: ID(1) }], name: null })).toBe('Valuations');
+    expect(named(undefined)).toBe('Valuations');
   });
 });

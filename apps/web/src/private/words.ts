@@ -1,4 +1,4 @@
-import type { DeskView } from './desk.js';
+import type { DeskView, News } from './desk.js';
 import type { SeatRole } from './engine.js';
 import type { LostChange } from './replay.js';
 import type { SavedBook } from './server.js';
@@ -70,7 +70,7 @@ export function saveSign(view: DeskView): SaveSign {
         return {
           tone: 'bad',
           words: 'Stopped',
-          detail: `${trouble.message} Reload the page to go on.${waiting}`,
+          detail: `The portal has stopped in this tab. ${trouble.message}${waiting}`,
         };
       case 'signed-out':
       case 'someone-else':
@@ -91,7 +91,15 @@ export function saveSign(view: DeskView): SaveSign {
   };
 }
 
-/** The same lost change once, with how often: "Valuations (2): someone changed it". */
+/** Why the page shows another version than a moment ago. `own` is the name of the reader. */
+export function newsLine({ book }: News, own: string): string {
+  if (book === null)
+    return 'The portal stopped in this tab and was started again on the last saved version.';
+  const who = book.by === own ? 'You saved changes elsewhere' : `${book.by} saved changes`;
+  return `${who} on ${momentOf(book.at)}, and this page shows them now.`;
+}
+
+/** The same lost change once, with how often: "Valuations: someone changed it (2 changes)". */
 export function lostLines(lost: readonly LostChange[]): string[] {
   const counts = new Map<string, number>();
   for (const { what, why } of lost) {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCredential, getCredential, setCredential } from '../app/session.js';
 import { FocusManagerHost } from '../test/focus-manager.js';
 import { BookDesk } from './desk.js';
+import type { DeskView } from './desk.js';
 import { DeskContext } from './desk-context.js';
 import type { Engine } from './engine.js';
 import { leavePortal } from './leave.js';
@@ -30,6 +31,12 @@ async function deskOver(store: SmallStore): Promise<BookDesk> {
     makeEngine: (): Promise<Engine> => Promise.resolve(new SmallEngine()),
     onNewBook: () => undefined,
   });
+}
+/** A desk that says this of itself, for the words of a state. */
+async function deskSaying(view: Partial<DeskView>): Promise<BookDesk> {
+  const desk = await deskOver(new SmallStore());
+  vi.spyOn(desk, 'view', 'get').mockReturnValue({ ...desk.view, ...view });
+  return desk;
 }
 function show(desk: BookDesk, ui: ReactNode, client = new QueryClient()) {
   return render(
@@ -224,12 +231,90 @@ describe('while the portal is open', () => {
     show(desk, <PrivateNotices />);
     const news = screen.getByTestId('private-news');
     expect(news).toHaveTextContent('Robin Sample saved changes on');
-    expect(news).toHaveTextContent('Your 1 change went on top of them.');
+    expect(news).toHaveTextContent('Your 1 unsaved change is kept.');
     expect(within(news).getByRole('listitem')).toHaveTextContent(
-      'Valuations: Someone changed the record first.',
+      'Valuations (one): Someone changed the record first.',
     );
     await userEvent.click(within(news).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('private-news')).toBeNull();
+  });
+
+  it('says whose version it is: a colleague’s, their own from elsewhere, or the last one again', async () => {
+    const book = { version: 2, base: 1, at: 1_000, by: 'Alex Example', note: '', bytes: 1 };
+    const lost = [{ what: 'Valuations', why: 'The portal refused it.' }];
+    const words = async (news: DeskView['news']): Promise<string> => {
+      const { unmount } = show(await deskSaying({ news }), <PrivateNotices />);
+      const said = screen.getByTestId('private-news').textContent;
+      unmount();
+      return said;
+    };
+    expect(await words({ book: { ...book, by: 'Robin Sample' }, kept: 0, lost: [] })).toMatch(
+      /^Robin Sample saved changes on .*, and this page shows them now\./,
+    );
+    expect(await words({ book, kept: 2, lost: [] })).toMatch(
+      /^You saved changes elsewhere on .*, and this page shows them now\. Your 2 unsaved changes are kept\./,
+    );
+    expect(await words({ book: null, kept: 0, lost })).toMatch(
+      /^The portal stopped in this tab and was started again on the last saved version\./,
+    );
+  });
+
+  it('is heard as well as seen, and leaves the keyboard on the page once it is dismissed', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    show(
+      desk,
+      <main id="main" tabIndex={-1}>
+        <PrivateNotices />
+      </main>,
+    );
+    store.saveAs('Robin Sample', [{ id: ID, name: 'theirs' }]);
+    // Only what appears inside a region that was there before is read out.
+    const region = document.querySelector('[aria-live="polite"]');
+    await act(() => desk.check());
+    expect(within(region as HTMLElement).getByTestId('private-news')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('says what a stop means for the changes in the tab, and tries again before anything is lost', async () => {
+    const trouble = {
+      kind: 'stopped',
+      message: 'This book was saved by a newer version.',
+    } as const;
+    const { unmount } = show(await deskSaying({ trouble }), <PrivateNotices />);
+    expect(screen.getByTestId('portal-stopped')).toHaveTextContent(
+      /^The portal has stopped in this tab\. This book was saved by a newer version\. *Try again *Reload the page$/,
+    );
+    unmount();
+    const desk = await deskSaying({ trouble, unsaved: 2 });
+    const again = vi.spyOn(desk, 'tryAgain').mockResolvedValue();
+    show(desk, <PrivateNotices />);
+    expect(screen.getByTestId('portal-stopped')).toHaveTextContent(
+      'Your last 2 changes are not saved and are only in this tab: try again before you reload it.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('says on the page what the store refuses, how to keep the work, and tries again', async () => {
+    const desk = await deskSaying({
+      trouble: { kind: 'refused', message: 'The book is larger than the private store takes.' },
+      unsaved: 1,
+    });
+    const again = vi.spyOn(desk, 'tryAgain').mockResolvedValue();
+    show(desk, <PrivateNotices />);
+    const refused = screen.getByTestId('save-refused');
+    expect(refused).toHaveTextContent(
+      'The private store did not take your last change: The book is larger than the private store takes.',
+    );
+    expect(refused).toHaveTextContent('It is only in this tab. Do not close it');
+    expect(within(refused).getByRole('link', { name: 'Versions and team' })).toHaveAttribute(
+      'href',
+      '/team',
+    );
+    await userEvent.click(within(refused).getByRole('button', { name: 'Try again' }));
+    expect(again).toHaveBeenCalledTimes(1);
   });
 });
 

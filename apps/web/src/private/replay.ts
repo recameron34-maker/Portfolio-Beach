@@ -2,6 +2,7 @@ import { IF_MATCH_HEADER, problemDetails } from '@pb/contracts';
 import { ApiError } from '../api/client.js';
 import { describeActionError } from '../app/mutations.js';
 import type { EngineRequest, EngineResponse } from './engine.js';
+import { subjectWithRecord } from './what.js';
 
 /**
  * Putting changes on top of a version someone else saved (decision 0041, D3): the same requests
@@ -191,7 +192,7 @@ export async function putOnTop(
     };
     const why = await again();
     if (why === null) continue;
-    lost.push({ what: subject, why });
+    lost.push({ what: subjectWithRecord(subject, answer), why });
     for (const id of named) behind.add(id);
     const { id: made } = isObject(answer) ? answer : {};
     if (isId(made) && !named.includes(made)) unmade.add(made);
