@@ -9,8 +9,9 @@ import type { Harness } from './harness.js';
 
 /*
  * A team's first book, loaded on December 22 with the quarter to September 30 (docs/04 M9,
- * decision 0041 D15). There is no newer quarter to have on that day, so a clean book reads as
- * clean, that day and every day until the year end's quarter is due on March 16. Asked the way a
+ * decision 0041 D15). There is no newer quarter to have on that day, so nothing in it is flagged,
+ * that day and every day until the year end's quarter is due on March 16; and the one position
+ * without a quarter of its company is named apart, for nobody could look at it. Asked the way a
  * reader asks: the watchlist, which Home shows as well, and Data health.
  */
 
@@ -90,13 +91,23 @@ const healthOn = async (asOf?: string): Promise<DataHealth> =>
   dataHealth.parse(await get(`data-health${asOf === undefined ? '' : `?asOf=${asOf}`}`));
 const flagsOf = ({ items }: Watchlist): Record<string, string[]> =>
   Object.fromEntries(items.map((i) => [i.companyName, i.flags.map((f) => f.code)]));
+const withoutFigures = (list: Watchlist): string[] => list.withoutFigures.map((p) => p.companyName);
 
 describe('a book with the September quarter, loaded in December', () => {
-  it('is clean on the day it is loaded', async () => {
+  it('raises nothing on the day it is loaded, and calls no company clear that it knows nothing of', async () => {
     const list = await listOn();
     expect(list.asOf).toBe(LOADED);
     expect(list.items).toEqual([]);
-    expect(list.counts).toEqual({ watch: 0, bad: 0, clear: 5 });
+    expect(list.counts).toEqual({ watch: 0, bad: 0, clear: 4, unknown: 1 });
+    expect(list.withoutFigures).toEqual([
+      {
+        investmentId: expect.any(String),
+        investmentNumber: 'DU-004',
+        companyName: 'Trial Birch Clinics',
+        vehicleName: CO_INVEST,
+        dealType: 'deal_type.co_invest_equity',
+      },
+    ]);
     const september = { quarterEnd: '2026-09-30', since: '2026-12-14', days: 75 };
     expect(list.due).toEqual({ valuation: september, financials: september });
   });
@@ -115,11 +126,13 @@ describe('a book with the September quarter, loaded in December', () => {
       'Trial Cedar Holdings': both,
       'Sample Harbor Foods': both,
       'Trial Fern Logistics': both,
-      // No quarter was ever given: that is said on Data health, and here only the value is late.
+      // No quarter was ever given, so only the value is late: that there is none is said apart.
       'Trial Birch Clinics': ['stale_valuation'],
       // A fund commitment has a value and no figures of a company.
       [FUND]: ['stale_valuation'],
     });
+    expect(withoutFigures(list)).toEqual(['Trial Birch Clinics']);
+    expect(list.counts).toEqual({ watch: 5, bad: 0, clear: 0, unknown: 0 });
     const says = (company: string): string[] =>
       list.items.find((i) => i.companyName === company)?.flags.map((f) => f.message) ?? [];
     expect(says('Sample Harbor Foods')[0]).toBe(
@@ -157,6 +170,9 @@ describe('a book that leaves something open', () => {
     holding('DU-102', { company: 'Sample Willow Foods', entryDate: '2022-02-17' }),
     quarter('Sample Willow Foods', '2026-06-30'),
     quarter('Sample Willow Foods', '2026-09-30', { commentary: 'The company reports in January.' }),
+    // And words are all there is of this one.
+    holding('DU-103', { company: 'Trial Alder Dental', entryDate: '2022-02-17' }),
+    quarter('Trial Alder Dental', '2026-09-30', { commentary: 'No report has come yet.' }),
   ];
   beforeAll(async () => {
     await takeAndApprove(bookAs(h, 'ops.one'), OPEN);
@@ -172,7 +188,12 @@ describe('a book that leaves something open', () => {
         ],
       ]),
     );
-    // Data health counts the two, and Trial Birch Clinics, which has no quarter at all.
-    expect((await healthOn()).staleInvestments).toBe(3);
+  });
+
+  it('names who has no figures at all, and counts them with the late ones on Data health', async () => {
+    const list = await listOn();
+    expect(withoutFigures(list)).toEqual(['Trial Birch Clinics', 'Trial Alder Dental']);
+    expect(list.counts).toEqual({ watch: 2, bad: 0, clear: 4, unknown: 2 });
+    expect((await healthOn()).staleInvestments).toBe(4);
   });
 });

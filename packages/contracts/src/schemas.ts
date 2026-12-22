@@ -436,7 +436,7 @@ export const dataHealth = z.object({
   openExceptions: z.number().int(),
   /**
    * Active positions that owe the figures of their company or loan and have none approved for the
-   * quarter that is due: the late ones of the watchlist and those with nothing on record at all.
+   * quarter that is due: the late ones of the watchlist and those it lists as withoutFigures.
    */
   staleInvestments: z.number().int(),
   /** The quarter staleInvestments was judged by. */
@@ -1245,14 +1245,16 @@ export const watchFlag = z.object({
   threshold: decimalString.nullable(),
 });
 
-export const watchlistItem = z.object({
+export const watchlistPosition = z.object({
   investmentId: uuid,
   investmentNumber: z.string(),
   companyName: z.string(),
   vehicleName: z.string(),
   dealType: z.string(),
-  flags: z.array(watchFlag),
 });
+export type WatchlistPosition = z.infer<typeof watchlistPosition>;
+
+export const watchlistItem = watchlistPosition.extend({ flags: z.array(watchFlag) });
 export type WatchlistItem = z.infer<typeof watchlistItem>;
 
 export const watchlist = z.object({
@@ -1261,7 +1263,19 @@ export const watchlist = z.object({
   /** The quarters lateness was judged by: a value's (stale_valuation), a company's or loan's figures' (late_financials). */
   due: z.object({ valuation: dueQuarter, financials: dueQuarter }),
   items: z.array(watchlistItem),
-  counts: z.object({ watch: z.number().int(), bad: z.number().int(), clear: z.number().int() }),
+  /**
+   * The positions that owe the figures of their company or loan and have given none since entry:
+   * no flag says so, and nothing of what the company reports was there to look at. One of them can
+   * be flagged as well, for its value or its payments.
+   */
+  withoutFigures: z.array(watchlistPosition),
+  /** Every position held on the day, once. `unknown`: no flag, and one of withoutFigures, so not clear. */
+  counts: z.object({
+    watch: z.number().int(),
+    bad: z.number().int(),
+    clear: z.number().int(),
+    unknown: z.number().int(),
+  }),
   calcVersion: z.string(),
 });
 export type Watchlist = z.infer<typeof watchlist>;

@@ -21,7 +21,7 @@ import {
   plural,
 } from './format.js';
 import { coverageNotes, leftOutNote, openReasons } from './value-words.js';
-import { checkedCount, cleanTitle, cleanWords } from './watch-words.js';
+import { checkedCount, cleanTitle, cleanWords, unknownWords } from './watch-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -302,7 +302,7 @@ const severity = (item: WatchlistItem): number =>
 function attention(watchlist: Watchlist | null): Built {
   const sources = [SOURCES.watchlist, SOURCES.portfolio];
   if (watchlist === null) return missing('The watchlist', sources);
-  const { bad, watch, clear } = watchlist.counts;
+  const { bad, watch, clear, unknown } = watchlist.counts;
   const asOf = formatDate(watchlist.asOf);
   if (watchlist.items.length === 0) {
     const clean = cleanWords(watchlist);
@@ -312,7 +312,8 @@ function attention(watchlist: Watchlist | null): Built {
       complete: true,
     };
   }
-  const head = `As of ${asOf}, ${plural(bad, 'position')} ${bad === 1 ? 'carries' : 'carry'} a bad flag, ${watch} a watch flag and ${clear} ${clear === 1 ? 'has' : 'have'} none.`;
+  const none = clear + unknown;
+  const head = `As of ${asOf}, ${plural(bad, 'position')} ${bad === 1 ? 'carries' : 'carry'} a bad flag, ${watch} a watch flag and ${none} ${none === 1 ? 'has' : 'have'} none.${unknownWords(none, unknown)}`;
   const ranked = [...watchlist.items].sort(
     (a, b) => severity(b) - severity(a) || a.investmentNumber.localeCompare(b.investmentNumber),
   );

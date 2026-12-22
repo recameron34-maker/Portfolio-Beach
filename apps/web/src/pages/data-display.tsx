@@ -41,6 +41,7 @@ export function dataCheckRows(h: DataHealth): CheckRow[] {
       // Judged by the quarter that is due, as the watchlist is. The words name the quarter and
       // claim nothing of it, so they read right beside a zero as well.
       detail: `Quarter to ${formatDate(h.financialsDue.quarterEnd)}, due since ${formatDate(h.financialsDue.since)}`,
+      action: h.staleInvestments > 0 ? <Link to="/portfolio/watchlist">See which</Link> : undefined,
     },
     {
       // The quarter is named so the count can be held against the valuation board, which counts

@@ -48,7 +48,7 @@ import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
 import { humanizeState, noticeTone } from '../lib/states.js';
 import { balanceTiles } from '../lib/tiles.js';
-import { checkedCount, cleanTitle, cleanWords } from '../lib/watch-words.js';
+import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../lib/watch-words.js';
 
 /** What gives Home something to show: with none of it the page leads with how to fill the portal. */
 const SHOWS_FROM = [...POSITIONS, 'notice'] as const;
@@ -145,22 +145,29 @@ function AttentionRow({ item }: { item: WatchlistItem }): ReactNode {
 }
 
 /**
- * The watchlist's counts in one line of dots for the section's aside. A clean list is one count:
- * two zeros before it would be read as something to look into.
+ * The watchlist's counts in one line of dots for the section's aside. A clean list has no zeros
+ * before its count: they would be read as something to look into. A position without figures is
+ * counted apart, for nobody knows whether it is clear.
  */
 function AttentionCounts({ list }: { list: Watchlist }): ReactNode {
-  const { counts } = list;
-  if (list.items.length === 0)
-    return checkedCount(list) === 0 ? null : (
-      <Badge tone="good">{plural(counts.clear, 'position')} clear</Badge>
-    );
+  const { bad, watch, clear, unknown } = list.counts;
+  const flagged = list.items.length > 0;
   return (
     <span className="pb-count-dots">
-      <Badge tone={counts.bad > 0 ? 'bad' : 'neutral'}>
-        {counts.bad} {counts.bad === 1 ? 'needs' : 'need'} action
-      </Badge>
-      <Badge tone={counts.watch > 0 ? 'watch' : 'neutral'}>{counts.watch} watch</Badge>
-      <Badge tone="good">{counts.clear} clear</Badge>
+      {flagged ? (
+        <>
+          <Badge tone={bad > 0 ? 'bad' : 'neutral'}>
+            {bad} {bad === 1 ? 'needs' : 'need'} action
+          </Badge>
+          <Badge tone={watch > 0 ? 'watch' : 'neutral'}>{watch} watch</Badge>
+        </>
+      ) : null}
+      {flagged || clear > 0 ? (
+        <Badge tone="good">
+          {flagged || unknown > 0 ? clear : plural(clear, 'position')} clear
+        </Badge>
+      ) : null}
+      {unknown > 0 ? <Badge>{unknown} without figures</Badge> : null}
     </span>
   );
 }
@@ -178,7 +185,11 @@ function AttentionBody({ data }: { data: Watchlist }): ReactNode {
       <>
         <EmptyState title={cleanTitle(data)} detail={cleanWords(data, true)} />
         {checked === 0 ? null : <WatchLimits list={data} columns={1} />}
-        <p className="pb-meta">{link} for everything that raises a flag.</p>
+        <p className="pb-meta">
+          {checked === 0 ? '' : `${WHERE_ON_RECORD} `}
+          {link} for everything that raises a flag
+          {data.counts.unknown === 0 ? '' : ' and the positions without figures'}.
+        </p>
       </>
     );
   return (

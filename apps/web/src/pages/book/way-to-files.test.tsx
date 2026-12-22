@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import type { Principal } from '@pb/contracts';
+import type { Principal, Watchlist } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
-import { analyticsFixture, investmentPageFixture, watchlistFixture } from '../../test/fixtures.js';
+import {
+  analyticsFixture,
+  investmentPageFixture,
+  watchlistFixture,
+  withoutFiguresFixture,
+} from '../../test/fixtures.js';
 import { commitmentListFixture, noticePageFixture } from '../../test/fixtures-capital.js';
 import {
   DEAL_ID,
@@ -185,7 +190,7 @@ const DRAWN: Record<string, EmptyPage> = {
     others: {
       '/api/v1/monitoring/watchlist': watchlistFixture({
         items: [],
-        counts: { watch: 0, bad: 0, clear: 0 },
+        counts: { watch: 0, bad: 0, clear: 0, unknown: 0 },
       }),
     },
     says: /No positions to check/,
@@ -293,6 +298,36 @@ describe('a page with nothing on it', () => {
       expect(screen.queryByRole('link', LINK)).toBeNull();
     },
   );
+});
+
+describe('the positions without figures', () => {
+  const without = (withoutFigures: Watchlist['withoutFigures']): EmptyPage => ({
+    Page: WatchlistPage,
+    others: {
+      '/api/v1/monitoring/watchlist': watchlistFixture({
+        items: [],
+        counts: { watch: 0, bad: 0, clear: 0, unknown: withoutFigures.length },
+        withoutFigures,
+      }),
+    },
+    says: /^Positions without figures$/,
+  });
+
+  it('lead to the files with their quarters, but for a loan, whose quarters no file takes in', async () => {
+    const both = withoutFiguresFixture();
+    open(without(both), { empty: false });
+    const link = await screen.findByRole('link', LINK);
+    expect(link).toHaveAttribute('href', '/data/add');
+    expect(link.parentElement).toHaveTextContent(
+      'Add files with their quarters from the workbooks your team keeps.',
+    );
+    cleanup();
+    const loans = without(both.filter((p) => p.dealType === 'deal_type.private_credit'));
+    open(loans, { empty: false });
+    await answered(loans);
+    expect(screen.getByText(/The quarters of a loan cannot be put in/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', LINK)).toBeNull();
+  });
 });
 
 describe('the portfolio with nothing on it', () => {

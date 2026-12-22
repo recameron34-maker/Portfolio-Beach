@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { D } from '@pb/calc';
+import { addDays, D } from '@pb/calc';
 import { analyticsSummary, investmentPage, watchlist as watchlistSchema } from '@pb/contracts';
 import type { AnalyticsSummary, ExposureBucket, Watchlist } from '@pb/contracts';
 import { evaluateFlags, vehicleByDealType } from '../analytics/analytics.service.js';
@@ -429,8 +429,9 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       }
       expect(w.counts.bad).toBe(ranks.filter((r) => r === 0).length);
       expect(w.counts.watch).toBe(ranks.filter((r) => r === 1).length);
-      expect(w.counts.bad + w.counts.watch + w.counts.clear).toBe(activeVisibleToViewer());
-      expect(w.counts.clear).toBeGreaterThan(0);
+      const { bad, watch, clear, unknown } = w.counts;
+      expect(bad + watch + clear + unknown).toBe(activeVisibleToViewer());
+      expect(clear).toBeGreaterThan(0);
       const audit = await h.runtime.db.query<{ n: number }>(
         "select count(*)::int as n from audit.event where action = 'watchlist.read' and request_id = 'req-watchlist-audit-1'",
       );
@@ -438,8 +439,8 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
     });
 
     it('includes the walled position in the active count for a wall member', async () => {
-      const member = await watchlistFor('deal.three');
-      expect(member.counts.bad + member.counts.watch + member.counts.clear).toBe(
+      const { bad, watch, clear, unknown } = (await watchlistFor('deal.three')).counts;
+      expect(bad + watch + clear + unknown).toBe(
         h.dataset.investments.filter((i) => i.isActive).length,
       );
     });
@@ -731,6 +732,62 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     expect(codesOn('2027-03-15', september({ operating: [] }))).toEqual([]);
     // Without any value there is no NAV at all, which stays the harder flag of the two.
     expect(codesOn('2026-12-22', september({ valuations: [] }))).toEqual(['no_locked_valuation']);
+  });
+
+  it('flags one position on the right days of two years, and on no other', () => {
+    // Held since May 2024, with the day each quarter's figures were approved and the day its value
+    // was Locked: some early, some on the very day they are due, some late, and the last never.
+    const given: readonly [quarterEnd: string, figures: string | null, value: string][] = [
+      ['2024-09-30', '2024-11-22', '2024-12-05'],
+      ['2024-12-31', '2025-04-08', '2025-03-10'],
+      ['2025-03-31', '2025-05-29', '2025-06-20'],
+      ['2025-06-30', '2025-09-13', '2025-09-12'],
+      ['2025-09-30', '2026-01-20', '2025-12-14'],
+      ['2025-12-31', '2026-03-31', '2026-04-02'],
+      ['2026-03-31', '2026-06-10', '2026-06-13'],
+      ['2026-06-30', '2026-08-25', '2026-10-01'],
+      ['2026-09-30', null, '2026-12-20'],
+    ];
+    // Counted by hand on the calendar: from the 75th day after a quarter ended to the day before
+    // it was approved.
+    const byHand: readonly [first: string, last: string, code: string, due: string][] = [
+      ['2025-03-16', '2025-04-07', 'late_financials', 'Dec 31, 2024'],
+      ['2025-06-14', '2025-06-19', 'stale_valuation', 'Mar 31, 2025'],
+      ['2025-12-14', '2026-01-19', 'late_financials', 'Sep 30, 2025'],
+      ['2026-03-16', '2026-03-30', 'late_financials', 'Dec 31, 2025'],
+      ['2026-03-16', '2026-04-01', 'stale_valuation', 'Dec 31, 2025'],
+      ['2026-09-13', '2026-09-30', 'stale_valuation', 'Jun 30, 2026'],
+      ['2026-12-14', '2026-12-19', 'stale_valuation', 'Sep 30, 2026'],
+      ['2026-12-14', '2026-12-31', 'late_financials', 'Sep 30, 2026'],
+    ];
+    const days = { all: 0, late_financials: 0, stale_valuation: 0 };
+    for (let day = '2025-01-01'; day <= '2026-12-31'; day = addDays(day, 1)) {
+      // What was on record that evening.
+      const onRecord = september({
+        entryDate: '2024-05-20',
+        flows: [
+          { flowDate: '2024-05-20', flowType: 'flow_type.contribution', amount: '-9000000.00' },
+        ],
+        valuations: given
+          .filter(([, , value]) => value <= day)
+          .map(([quarterEnd]) => lockedMark(quarterEnd, '11000000.00')),
+        operating: given
+          .filter(([, figures]) => figures !== null && figures <= day)
+          .map(([quarterEnd]) => quarter(quarterEnd)),
+      });
+      const flags = evaluateFlags(onRecord, day, thresholds, new Map());
+      const due = byHand.filter(([first, last]) => first <= day && day <= last);
+      expect(flags.map((f) => f.code).sort(), day).toEqual(due.map(([, , code]) => code).sort());
+      for (const [, , code, quarterEnd] of due)
+        expect(flags.find((f) => f.code === code)?.message, day).toMatch(
+          new RegExp(`^The (value|figures) for ${quarterEnd} ha`),
+        );
+      days.all += 1;
+      for (const { code } of flags)
+        if (code === 'late_financials' || code === 'stale_valuation') days[code] += 1;
+    }
+    // 23 + 37 + 15 + 18 days of late figures, 6 + 17 + 18 + 6 of a late value.
+    expect(days).toEqual({ all: 730, late_financials: 93, stale_valuation: 47 });
   });
 
   it('gives values and figures a number of days of their own', () => {

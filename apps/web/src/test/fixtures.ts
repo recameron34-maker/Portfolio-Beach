@@ -20,6 +20,7 @@ export const ID = {
   inv1: '00000000-0000-4000-8000-000000000001',
   inv2: '00000000-0000-4000-8000-000000000002',
   inv3: '00000000-0000-4000-8000-000000000003',
+  inv4: '00000000-0000-4000-8000-000000000004',
   user: '00000000-0000-4000-8000-0000000000aa',
   vehicle1: '00000000-0000-4000-8000-0000000000b1',
   vehicle2: '00000000-0000-4000-8000-0000000000b2',
@@ -423,10 +424,31 @@ export function watchlistFixture(overrides: Partial<Watchlist> = {}): Watchlist 
         ],
       },
     ],
-    counts: { watch: 1, bad: 1, clear: 3 },
+    withoutFigures: [],
+    counts: { watch: 1, bad: 1, clear: 3, unknown: 0 },
     calcVersion: '0.1.0',
     ...overrides,
   };
+}
+
+/** A company and a loan that have given no quarter since entry, as the watchlist names them. */
+export function withoutFiguresFixture(): Watchlist['withoutFigures'] {
+  return [
+    {
+      investmentId: ID.inv3,
+      investmentNumber: 'INV-0011',
+      companyName: 'Sample Juniper Clinics',
+      vehicleName: 'Beach Co-Invest Fund I',
+      dealType: 'deal_type.co_invest_equity',
+    },
+    {
+      investmentId: ID.inv4,
+      investmentNumber: 'INV-0015',
+      companyName: 'Trial Cedar Holdings',
+      vehicleName: 'Beach Private Credit I',
+      dealType: 'deal_type.private_credit',
+    },
+  ];
 }
 
 export function dataHealthFixture(): DataHealth {

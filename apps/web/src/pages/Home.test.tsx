@@ -13,6 +13,7 @@ import {
   pooledFixture,
   principalFixture,
   watchlistFixture,
+  withoutFiguresFixture,
 } from '../test/fixtures.js';
 import { renderWithQuery } from '../test/render.js';
 import { homeRows, ROLE_FOCUS } from '../lib/role-focus.js';
@@ -138,7 +139,7 @@ describe('home dashboard', () => {
     mockApi({
       ...routes(),
       '/api/v1/monitoring/watchlist': ok(
-        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 5 } }),
+        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 5, unknown: 0 } }),
       ),
     });
     renderWithQuery(<HomePage />);
@@ -146,7 +147,7 @@ describe('home dashboard', () => {
     expect(await within(card).findByText('Nothing needs attention')).toBeInTheDocument();
     expect(
       within(card).getByText(
-        'All 5 positions held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
       ),
     ).toBeInTheDocument();
     // One count, not three of which two are zero.
@@ -155,16 +156,62 @@ describe('home dashboard', () => {
     const limits = within(card).getByRole('table', { name: 'Monitoring thresholds' });
     expect(limits).toHaveTextContent('Net debt / EBITDA, maximum');
     expect(limits).toHaveTextContent('Due now: Mar 31, 2025, since Jun 14, 2025');
+    // A book with one quarter has nothing for a decline or a markdown to be tested on.
     expect(
       within(card).getByRole('link', { name: 'Open the watchlist' }).closest('p'),
-    ).toHaveTextContent('Open the watchlist for everything that raises a flag.');
+    ).toHaveTextContent(
+      /^A limit is tested where the figures for it are on record\. Open the watchlist for everything that raises a flag\.$/,
+    );
+  });
+
+  it('calls no position clear whose company has reported nothing, flagged list or not', async () => {
+    const heading = async (
+      over: Parameters<typeof watchlistFixture>[0],
+    ): Promise<[card: HTMLElement, heading: HTMLElement]> => {
+      cleanup();
+      mockApi({ ...routes(), '/api/v1/monitoring/watchlist': ok(watchlistFixture(over)) });
+      renderWithQuery(<HomePage />);
+      const card = await screen.findByTestId('home-attention');
+      await within(card).findByRole('link', { name: 'Open the watchlist' });
+      return [card, within(card).getByRole('heading', { name: /^Attention/ })];
+    };
+    const withoutFigures = withoutFiguresFixture();
+    const [clean, cleanCounts] = await heading({
+      items: [],
+      withoutFigures,
+      counts: { watch: 0, bad: 0, clear: 3, unknown: 2 },
+    });
+    expect(cleanCounts).toHaveTextContent(/^Attention\s*3 clear\s*2 without figures$/);
+    expect(within(clean).getByText('No position is flagged')).toBeInTheDocument();
+    expect(clean).not.toHaveTextContent('Nothing needs attention');
+    expect(clean).toHaveTextContent(
+      'none is flagged. 2 of them have no quarterly figures since entry, so what their companies report could not be checked.',
+    );
+    expect(clean).toHaveTextContent(
+      'Open the watchlist for everything that raises a flag and the positions without figures.',
+    );
+    // Nothing is clear in a book without one quarter: no green count of any kind.
+    const [none, noneCounts] = await heading({
+      items: [],
+      withoutFigures,
+      counts: { watch: 0, bad: 0, clear: 0, unknown: 2 },
+    });
+    expect(noneCounts).toHaveTextContent(/^Attention\s*2 without figures$/);
+    expect(none).toHaveTextContent('None of them has quarterly figures since entry');
+    const [, flaggedCounts] = await heading({
+      withoutFigures,
+      counts: { watch: 1, bad: 1, clear: 1, unknown: 2 },
+    });
+    expect(flaggedCounts).toHaveTextContent(
+      /^Attention\s*1 needs action\s*1 watch\s*1 clear\s*2 without figures$/,
+    );
   });
 
   it('never calls a portal with no position clean', async () => {
     mockApi({
       ...routes(),
       '/api/v1/monitoring/watchlist': ok(
-        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 0 } }),
+        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 0, unknown: 0 } }),
       ),
     });
     renderWithQuery(<HomePage />);
