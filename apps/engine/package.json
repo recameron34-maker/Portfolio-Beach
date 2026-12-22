@@ -32,6 +32,7 @@
     "@pb/api": "workspace:*",
     "@pb/contracts": "workspace:*",
     "@pb/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "fflate": "0.8.4",
     "pino": "10.4.0",
     "reflect-metadata": "0.2.2",
@@ -40,7 +41,10 @@
   },
   "devDependencies": {
     "@nestjs/platform-express": "12.6.3",
+    "@pb/calc": "workspace:*",
+    "@pb/docx": "workspace:*",
     "@pb/pdf": "workspace:*",
+    "@pb/pptx": "workspace:*",
     "@pb/synthetic": "workspace:*",
     "@pb/xlsx": "workspace:*",
     "@playwright/test": "1.65.2",

@@ -59,7 +59,7 @@ const bookEnvelope = z.object({
   sequences: z.array(tableName.extend({ value: z.string().regex(/^\d+$/) })),
 });
 
-type BookEnvelope = z.infer<typeof bookEnvelope>;
+export type BookEnvelope = z.infer<typeof bookEnvelope>;
 type BookTable = z.infer<typeof bookTable>;
 type OwnTable = Omit<BookTable, 'rows' | 'copy'>;
 
@@ -104,9 +104,9 @@ const streamed = (
   step: CompressionStream | DecompressionStream,
 ): globalThis.Response => new Response(new Blob([content]).stream().pipeThrough(step));
 
-/** The whole book as a file. It is read in one transaction, so it is one moment of the record. */
-export async function writeBook(db: DbHandle): Promise<Uint8Array> {
-  const envelope = await clientOf(db).transaction(async (tx): Promise<BookEnvelope> => {
+/** Everything a book holds, read in one transaction: one moment of the record. */
+export function readBook(db: DbHandle): Promise<BookEnvelope> {
+  return clientOf(db).transaction(async (tx): Promise<BookEnvelope> => {
     await tx.exec(PLAIN_TEXT);
     const tables: BookTable[] = [];
     for (const table of await tablesOf(tx)) {
@@ -123,12 +123,19 @@ export async function writeBook(db: DbHandle): Promise<Uint8Array> {
     if (migration === undefined) throw new Error('This database has no migrations to name.');
     return { format: BOOK_FORMAT, migration, tables, sequences: sequences.rows };
   });
-  const file = streamed(JSON.stringify(envelope), new CompressionStream('gzip'));
+}
+
+/** What was read of a book, as its file. */
+export async function packBook(book: BookEnvelope): Promise<Uint8Array> {
+  const file = streamed(JSON.stringify(book), new CompressionStream('gzip'));
   return new Uint8Array(await file.arrayBuffer());
 }
 
+/** The whole book as a file. */
+export const writeBook = async (db: DbHandle): Promise<Uint8Array> => packBook(await readBook(db));
+
 /** Reads the file and checks its form; the rows are checked by the database when they go in. */
-async function readBook(bytes: Uint8Array): Promise<BookEnvelope> {
+async function unpackBook(bytes: Uint8Array): Promise<BookEnvelope> {
   let content: unknown;
   try {
     // The compression carries a checksum, so a cut or changed file already fails here.
@@ -228,7 +235,7 @@ export async function openBook(
   options: OpenBookOptions = {},
 ): Promise<DbHandle> {
   const migrations = [...(options.migrations ?? loadMigrations())];
-  const book = bytes === null ? null : await readBook(bytes);
+  const book = bytes === null ? null : await unpackBook(bytes);
   const steps = book === null ? migrations : stepsOf(book, migrations);
   const db = await (options.createDatabase?.(steps) ?? createDb({ kind: 'pglite' }));
   try {

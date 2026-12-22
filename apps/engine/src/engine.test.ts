@@ -1,0 +1,351 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createLogger } from '@pb/api/dist/common/logging.js';
+import { ROUTES, problemDetails } from '@pb/contracts';
+import { loadMigrations } from '@pb/db';
+import type { SyntheticDataset } from '@pb/db';
+import { generateDataset } from '@pb/synthetic';
+import { openBook, readBook } from './book-file.js';
+import type { FilePort } from './connections.js';
+import { Engine } from './engine.js';
+import type { EngineParts } from './engine.js';
+import type { EngineResponse, EngineStart, SeatRole } from './protocol.js';
+import { makeReadyMade, readyMadeOr } from './ready-made.js';
+import { configFolder } from './test/configured.js';
+import { jsonOf, textOf } from './test/over-http.js';
+import { LISTS, ask, makeReports, openFile, readLists } from './test/walk.js';
+
+const NIL = '00000000-0000-4000-8000-000000000000';
+/** The two lists nobody is given here: the made-up people, and the register of wire instructions. */
+const OFF_HERE = ['404 /api/v1/auth/mock-users', '409 /api/v1/wire-instructions'];
+const noFiles: FilePort = {
+  get: () => Promise.reject(new Error('This file is not kept here.')),
+  put: () => Promise.reject(new Error('Nothing is kept in this test.')),
+};
+
+describe('the engine', () => {
+  let parts: EngineParts;
+  let dataset: SyntheticDataset;
+  let removeConfig: () => void;
+  const running: Engine[] = [];
+
+  beforeAll(async () => {
+    const migrations = loadMigrations();
+    const config = configFolder();
+    removeConfig = config.remove;
+    dataset = generateDataset({ profile: 'small', seed: 42 });
+    parts = {
+      configDir: config.path,
+      migrations,
+      createDatabase: readyMadeOr(await makeReadyMade(migrations), migrations),
+      files: noFiles,
+      logger: createLogger('silent'),
+    };
+  });
+  afterAll(async () => {
+    for (const engine of running) await engine.close();
+    removeConfig();
+  });
+
+  const start = async (over: Partial<EngineStart> & { role?: SeatRole } = {}): Promise<Engine> => {
+    const { role = 'owner', ...input } = over;
+    const engine = await Engine.start(
+      {
+        seat: { id: `trial-${role}`, name: 'Alex Example', role },
+        organization: 'Example Capital',
+        book: null,
+        filesUrl: '/files',
+        ...input,
+      },
+      parts,
+    );
+    running.push(engine);
+    return engine;
+  };
+  const sending = (engine: Engine) => engine.request.bind(engine);
+
+  /** A new opportunity, which needs a manager on record first. */
+  const opportunity = (sponsorId: string, name: string) => ({
+    name,
+    companyName: 'Trial Cedar Holdings',
+    sponsorId,
+    dealType: 'deal_type.co_invest_equity',
+    receivedDate: '2026-01-15',
+  });
+  const post = (
+    engine: Engine,
+    path: string,
+    body: unknown,
+    key: string,
+    who = 'seat',
+  ): Promise<EngineResponse> =>
+    engine.request({
+      method: 'POST',
+      path,
+      headers: {
+        authorization: `Bearer ${who}`,
+        'content-type': 'application/json',
+        'idempotency-key': key,
+      },
+      body: JSON.stringify(body),
+    });
+
+  describe('over an empty book', () => {
+    let engine: Engine;
+    beforeAll(async () => {
+      engine = await start();
+    });
+
+    it("starts under production's rules, for the seat it was started with", async () => {
+      expect(engine.migration).toBe(loadMigrations().at(-1)?.id);
+      const me = (await ask(sending(engine), 'seat', 'GET', '/api/v1/auth/me', 200)).json();
+      expect(me).toMatchObject({ displayName: 'Alex Example', mockIdentity: false });
+      const second = (
+        await ask(sending(engine), 'second-look', 'GET', '/api/v1/auth/me', 200)
+      ).json();
+      expect(second).toMatchObject({ displayName: 'Alex Example, second look' });
+      // No made-up person is offered or let in.
+      await ask(sending(engine), 'seat', 'GET', '/api/v1/auth/mock-users', 404);
+      const { status } = await engine.request({
+        method: 'GET',
+        path: '/api/v1/auth/me',
+        headers: { authorization: 'Bearer ops.one' },
+        body: null,
+      });
+      expect(status).toBe(401);
+    });
+
+    it("answers every page's first request, with what the page expects of it", async () => {
+      const refused: string[] = [];
+      for (const route of ROUTES.filter((r) => LISTS.includes(r.path) && r.method === 'GET')) {
+        const { shape = {} } = (route.query ?? {}) as { shape?: object };
+        // The pages ask for the longest page of a list.
+        const path = 'limit' in shape ? `${route.path}?limit=200` : route.path;
+        const answer = await engine.request({
+          method: 'GET',
+          path,
+          headers: { authorization: 'Bearer seat' },
+          body: null,
+        });
+        if (answer.status !== 200) refused.push(`${answer.status} ${route.path}`);
+        else if (route.responseContentType === undefined) route.response.parse(jsonOf(answer));
+      }
+      expect(refused).toEqual(OFF_HERE);
+    });
+
+    it('says on the health page what is not connected', async () => {
+      const ready = (await ask(sending(engine), 'seat', 'GET', '/health/ready', 200)).json() as {
+        status: string;
+        checks: Record<string, { ok: boolean; detail?: string }>;
+      };
+      expect(ready.status).toBe('ok');
+      expect(ready.checks['mail.not_connected']?.detail).toBe('Not connected: mailbox');
+      expect(ready.checks['reader.not_connected']?.detail).toBe('Not connected: reader');
+    });
+  });
+
+  describe('over a book with records', () => {
+    let engine: Engine;
+    beforeAll(async () => {
+      engine = await start({ dataset });
+    });
+
+    it('answers as an empty one does, with what is in it', async () => {
+      const refused = [...(await readLists(sending(engine)))]
+        .filter(([, answer]) => !answer.startsWith('200 '))
+        .map(([path, answer]) => `${answer.slice(0, 3)} ${path}`);
+      expect(refused).toEqual(OFF_HERE);
+      const investments = (
+        await ask(sending(engine), 'seat', 'GET', '/api/v1/investments?limit=1', 200)
+      ).json() as { items: unknown[] };
+      expect(investments.items).toHaveLength(1);
+    });
+
+    it('answers every wire route as switched off, the same to every caller', async () => {
+      const wires = ROUTES.filter((route) => route.path.includes('/wire-instructions'));
+      expect(wires).toHaveLength(4);
+      const answers = new Set<string>();
+      for (const { method, path } of wires)
+        for (const who of ['seat', 'second-look', 'nobody'])
+          for (const id of [NIL, 'not-an-id']) {
+            const { status, headers, body } = await engine.request({
+              method,
+              path: path.replace('{id}', id),
+              headers: { authorization: `Bearer ${who}`, 'content-type': 'application/json' },
+              // Not even read: it would be refused as no JSON.
+              body: method === 'POST' ? '{"accountNumber":' : null,
+            });
+            const problem = problemDetails.parse(jsonOf({ status, headers, body }));
+            expect(problem.instance).toBe(path.replace('{id}', id));
+            answers.add(`${status} ${headers['content-type']} ${problem.type} ${problem.detail}`);
+          }
+      expect([...answers]).toEqual([
+        '409 application/problem+json; charset=utf-8 https://portfolio-beach.example/problems/kill-switch The register of wire instructions is switched off: this portal does not keep bank details.',
+      ]);
+    });
+
+    it('keeps no bank details of the made-up register either', async () => {
+      const db = await openBook(await engine.book(), parts);
+      const rows = await db.query(
+        'select distinct bank_details_enc as kept from mon.wire_instruction',
+      );
+      expect(rows).toEqual([{ kept: 'Bank details are not kept here.' }]);
+      await db.close();
+    });
+
+    it('keeps the rules that need two people, with one person in two seats', async () => {
+      const send = sending(engine);
+      const register = '/api/v1/approved-statistics';
+      const proposal = {
+        name: 'co_investments_completed',
+        asOf: '2023-12-31',
+        expiresAt: '2030-06-30',
+      };
+      const { id } = (await ask(send, 'seat', 'POST', register, 201, proposal)).json() as {
+        id: string;
+      };
+      const approve = { command: 'approve' };
+      // The owner holds the approver's role too, and is still the one who proposed it.
+      const own = await post(engine, `${register}/${id}/commands`, approve, 'own-approval-1');
+      expect(own.status).toBeGreaterThanOrEqual(403);
+      expect(own.status).toBeLessThan(500);
+      const second = (
+        await ask(send, 'second-look', 'POST', `${register}/${id}/commands`, 200, approve)
+      ).json();
+      expect(second).toMatchObject({ state: 'Approved' });
+    });
+
+    it('makes one of each report file, and each opens', async () => {
+      const files = await makeReports(sending(engine), dataset);
+      const opened: Record<string, string[]> = {};
+      for (const file of files)
+        (opened[file.name.slice(file.name.lastIndexOf('.') + 1)] ??= []).push(await openFile(file));
+      expect(Object.keys(opened).toSorted()).toEqual(['docx', 'pdf', 'pptx', 'xlsx']);
+      expect(opened.xlsx).toHaveLength(2);
+      for (const contents of Object.values(opened))
+        for (const content of contents) expect(content).not.toMatch(/\b0 /);
+    });
+  });
+
+  describe('saving and opening', () => {
+    const sponsorsOf = async (engine: Engine): Promise<{ id: string; name: string }[]> =>
+      (
+        (await ask(sending(engine), 'seat', 'GET', '/api/v1/sponsors', 200)).json() as {
+          items: { id: string; name: string }[];
+        }
+      ).items;
+    const names = async (engine: Engine): Promise<string[]> =>
+      (
+        (await ask(sending(engine), 'seat', 'GET', '/api/v1/opportunities', 200)).json() as {
+          items: { name: string }[];
+        }
+      ).items.map((item) => item.name);
+
+    it('opens what was written, for another seat too, and goes on from there', async () => {
+      const first = await start({ dataset });
+      const [sponsor] = await sponsorsOf(first);
+      const created = await post(
+        first,
+        '/api/v1/opportunities',
+        opportunity(sponsor?.id ?? '', 'Trial Harbor, first look'),
+        'saved-key-0001',
+      );
+      expect(created.status, textOf(created)).toBe(201);
+
+      const book = await first.book();
+      const other = await start({ role: 'reviewer', book });
+      expect(await names(other)).toContain('Trial Harbor, first look');
+
+      // Opening it wrote nothing but the reviewer, who is new to it: one person, one event.
+      const lines = async (bytes: Uint8Array): Promise<Map<string, number>> => {
+        const db = await openBook(bytes, parts);
+        const { tables } = await readBook(db);
+        await db.close();
+        return new Map(
+          tables.flatMap((table) =>
+            table.copy.split('\n').map((line, i) => [`${table.name} ${i} ${line}`, 1] as const),
+          ),
+        );
+      };
+      const before = await lines(book);
+      const added = [...(await lines(await other.book())).keys()].filter(
+        (line) => !before.has(line),
+      );
+      expect(added.filter((line) => !line.endsWith(' ')).map((line) => line.split(' ')[0])).toEqual(
+        ['event', 'app_user'],
+      );
+    });
+
+    it('answers a request sent again after the book was saved and opened, and does it once', async () => {
+      const first = await start({ dataset });
+      const [sponsor] = await sponsorsOf(first);
+      const body = opportunity(sponsor?.id ?? '', 'Trial Harbor, sent twice');
+      const send = (engine: Engine, content: unknown = body) =>
+        post(engine, '/api/v1/opportunities', content, 'sent-twice-0001');
+      const answer = await send(first);
+      expect(answer.status).toBe(201);
+
+      const later = await start({ book: await first.book() });
+      const again = await send(later);
+      expect(again.status).toBe(201);
+      expect(again.headers['idempotency-replayed']).toBe('true');
+      expect(jsonOf(again)).toEqual(jsonOf(answer));
+      expect((await names(later)).filter((name) => name === body.name)).toHaveLength(1);
+      // Another request under the same key is not the one that was answered.
+      expect((await send(later, { ...body, name: 'Trial Harbor, other' })).status).toBe(422);
+    });
+
+    it('waits for what was asked before it is written', async () => {
+      const engine = await start({ dataset });
+      const [sponsor] = await sponsorsOf(engine);
+      const wanted = Array.from({ length: 6 }, (_, i) => `Trial Harbor ${i + 1}`);
+      const answers = wanted.map((name, i) =>
+        post(
+          engine,
+          '/api/v1/opportunities',
+          opportunity(sponsor?.id ?? '', name),
+          `waiting-000${i}`,
+        ),
+      );
+      const written = engine.book();
+      const db = await openBook(await written, parts);
+      for (const answer of await Promise.all(answers)) expect(answer.status).toBe(201);
+      const saved = await db.query<{ name: string }>(
+        `select name from deal.opportunity where name like 'Trial Harbor%' order by name`,
+      );
+      expect(saved.map((row) => row.name)).toEqual(wanted);
+      // Every one is finished: its key has its answer, so none is refused as half done later.
+      expect(
+        await db.query(
+          'select count(*)::int as n from ops.idempotency_key where response_status is null',
+        ),
+      ).toEqual([{ n: 0 }]);
+      await db.close();
+    });
+
+    it('puts another book in place of this one, and keeps this one when it is refused', async () => {
+      const engine = await start({ dataset });
+      expect((await sponsorsOf(engine)).length).toBeGreaterThan(0);
+      const book = await engine.book();
+      await expect(engine.reopen(new Uint8Array([1, 2, 3]))).rejects.toThrow('damaged');
+      expect((await sponsorsOf(engine)).length).toBeGreaterThan(0);
+
+      await engine.reopen(null);
+      expect(await sponsorsOf(engine)).toEqual([]);
+      const me = (await ask(sending(engine), 'seat', 'GET', '/api/v1/auth/me', 200)).json();
+      expect(me).toMatchObject({ displayName: 'Alex Example' });
+      await engine.reopen(book);
+      expect((await sponsorsOf(engine)).length).toBeGreaterThan(0);
+    });
+  });
+
+  it('refuses a seat it cannot tell the role or the name of', async () => {
+    const seat = { id: 'x', name: 'Sam Sample', role: 'admin' as SeatRole };
+    await expect(start({ seat })).rejects.toThrow('a role this version of the app does not know');
+    await expect(start({ seat: { ...seat, role: 'owner', name: ' ' } })).rejects.toThrow('no name');
+  });
+
+  it('covers the lists of the whole route table', () => {
+    expect(LISTS).toContain('/api/v1/investments');
+    expect(new Set(LISTS).size).toBe(LISTS.length);
+  });
+});

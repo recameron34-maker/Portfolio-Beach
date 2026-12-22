@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import type {
+  AccountingSystem,
+  Adapter,
+  AdapterSet,
+  AiModelClient,
+  BenchmarkProvider,
+  Clock,
+  DocumentStore,
+  FileDrop,
+  IdentityProvider,
+  LookThroughProvider,
+  MailSource,
+} from '@pb/adapters';
+
+/*
+ * What the private portal reaches outside itself (decision 0041, D3 and D11): the sign-in of the
+ * private area (seats.ts) and the kept files. Everything else is not connected here. That is a
+ * connection of its own kind, not a stand-in: it holds nothing, so nothing made up can come from
+ * it, and its check says that it is absent (rule 13; decision 0028, D3).
+ */
+
+/** Where the files are kept, each under the SHA-256 of its content. */
+export interface FilePort {
+  get(sha256: string): Promise<Uint8Array>;
+  put(sha256: string, bytes: Uint8Array): Promise<void>;
+}
+
+const NOT_KEPT = 'This file is not kept here.';
+
+/** The kept files at `<address>/<hash>`, with the session of the page that opened the engine. */
+export function filesAt(address: string, send: typeof fetch = fetch): FilePort {
+  const base = address.replace(/\/$/, '');
+  const ask = async (name: string, init: RequestInit): Promise<Response> => {
+    const verb = init.method === 'PUT' ? 'saved' : 'read';
+    let answer: Response;
+    try {
+      answer = await send(`${base}/${name}`, init);
+    } catch (cause) {
+      throw new Error('The kept files could not be reached. Check the connection and try again.', {
+        cause,
+      });
+    }
+    if (answer.ok) return answer;
+    if (answer.status === 401) throw new Error('Your session has ended. Sign in again.');
+    if (answer.status === 404 && verb === 'read') throw new Error(NOT_KEPT);
+    if (answer.status === 413) throw new Error('This file is too large to keep here.');
+    throw new Error(`The file could not be ${verb} (${answer.status}). Try again.`);
+  };
+  return {
+    async get(name) {
+      const answer = await ask(name, { method: 'GET' });
+      return new Uint8Array(await answer.arrayBuffer());
+    },
+    async put(name, bytes) {
+      await ask(name, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: bytes as Uint8Array<ArrayBuffer>,
+      });
+    },
+  };
+}
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+/** The document store over the kept files. A document's id is the hash of its content. */
+function keptDocuments(files: FilePort, clock: Clock): DocumentStore {
+  return {
+    info: { name: 'documents.kept_files', kind: 'real', killSwitch: 'adapter.documents' },
+    // No folder is watched here: a document comes in by being added.
+    list: () => Promise.resolve([]),
+    async read(id) {
+      if (!/^[0-9a-f]{64}$/.test(id)) throw new Error(NOT_KEPT);
+      const bytes = await files.get(id);
+      if (sha256(bytes) !== id)
+        throw new Error('This file has changed since it was put here, so it is not shown.');
+      return bytes;
+    },
+    async put(folder, name, bytes) {
+      const contentHash = sha256(bytes);
+      await files.put(contentHash, bytes);
+      return {
+        id: contentHash,
+        name,
+        folder,
+        sizeBytes: bytes.byteLength,
+        contentHash,
+        modifiedAt: clock.now(),
+      };
+    },
+    healthCheck: () => Promise.resolve({ ok: true }),
+  };
+}
+
+interface Absent extends Adapter {
+  /** What anything but a list answers. */
+  readonly refuse: () => Promise<never>;
+}
+
+const absent = (name: string, killSwitch: string, what: string): Absent => ({
+  info: { name: `${name}.not_connected`, kind: 'real', killSwitch },
+  healthCheck: () => Promise.resolve({ ok: true, detail: `Not connected: ${what}` }),
+  refuse: () => Promise.reject(new Error(`No ${what} is connected here.`)),
+});
+
+const noMail: MailSource = {
+  ...absent('mail', 'adapter.mail', 'mailbox'),
+  listMessages: () => Promise.resolve([]),
+};
+const noLookThrough: LookThroughProvider = {
+  ...absent('look_through', 'adapter.lookthrough', 'look-through provider'),
+  fetchExposures: () => Promise.resolve([]),
+};
+const noBenchmarks: BenchmarkProvider = {
+  ...absent('benchmarks', 'adapter.benchmarks', 'index provider'),
+  indexSeries: () => Promise.resolve([]),
+};
+
+const noAccounting = (): AccountingSystem => {
+  const none = absent('accounting', 'adapter.accounting', 'accounting system');
+  return {
+    ...none,
+    listExports: () => Promise.resolve([]),
+    readExport: none.refuse,
+    writeUpload: none.refuse,
+  };
+};
+
+const noDrop = (name: string, killSwitch: string, what: string): FileDrop => {
+  const none = absent(name, killSwitch, what);
+  return {
+    ...none,
+    listFiles: () => Promise.resolve([]),
+    readText: none.refuse,
+    readBytes: none.refuse,
+  };
+};
+
+const noReader = (): AiModelClient => {
+  const none = absent('reader', 'ai.extraction', 'reader');
+  return { ...none, complete: none.refuse };
+};
+
+export interface Connections {
+  /** Who is asking (seats.ts). */
+  identity: IdentityProvider;
+  files: FilePort;
+  clock: Clock;
+  /**
+   * What reads a document's figures. This is the one place a reader is put in: the reader of
+   * statements by their labels (decision 0041, D10) comes here, and nothing else changes.
+   */
+  reader?: AiModelClient;
+}
+
+/** Every connection of the private portal. Each is real, so production's own rule holds for them. */
+export function connectionsOf({
+  identity,
+  files,
+  clock,
+  reader = noReader(),
+}: Connections): AdapterSet {
+  return {
+    clock,
+    identity,
+    documents: keptDocuments(files, clock),
+    mail: noMail,
+    accounting: noAccounting(),
+    weeklyDrop: noDrop('weekly_drop', 'adapter.weekly_drop', 'folder for weekly files'),
+    opsDrop: noDrop('operations_drop', 'adapter.ops_drop', 'folder for operations workbooks'),
+    lookThrough: noLookThrough,
+    ai: reader,
+    benchmarks: noBenchmarks,
+  };
+}

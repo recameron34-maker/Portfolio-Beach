@@ -165,6 +165,9 @@ importers:
       '@pb/db':
         specifier: workspace:*
         version: link:../../packages/db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.6.1)(@types/pg@8.23.1)(pg@8.23.1)
       fflate:
         specifier: 0.8.4
         version: 0.8.4
@@ -184,9 +187,18 @@ importers:
       '@nestjs/platform-express':
         specifier: 12.6.3
         version: 12.6.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(rxjs@7.8.2)
+      '@pb/calc':
+        specifier: workspace:*
+        version: link:../../packages/calc
+      '@pb/docx':
+        specifier: workspace:*
+        version: link:../../packages/docx
       '@pb/pdf':
         specifier: workspace:*
         version: link:../../packages/pdf
+      '@pb/pptx':
+        specifier: workspace:*
+        version: link:../../packages/pptx
       '@pb/synthetic':
         specifier: workspace:*
         version: link:../../tools/synthetic
