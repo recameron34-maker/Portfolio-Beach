@@ -351,6 +351,14 @@
   overflow-wrap: anywhere;
 }
 
+/* ---- Records ---- */
+
+/* A file, a row and a sheet in at most two lines, also where the table scrolls in its frame. */
+.pb-book-source {
+  min-width: 24ch;
+  overflow-wrap: anywhere;
+}
+
 /* ---- The panel for one row or one form ---- */
 
 .fui-OverlayDrawer.pb-drawer.pb-book-panel {

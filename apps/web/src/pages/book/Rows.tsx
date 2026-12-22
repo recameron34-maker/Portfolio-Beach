@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Button, Input, Label } from '@fluentui/react-components';
 import { ChevronDown20Regular, ChevronUp20Regular } from '@fluentui/react-icons';
 import type { BookFinding, BookKind, BookLink, BookRow, BookSheet } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
 import { groupThousands, MISSING, plural } from '../../lib/format.js';
@@ -18,6 +18,7 @@ import {
   findingTone,
   fixedFrom,
   isAskedAbove,
+  isFigure,
   isNearInFile,
   lowerFirst,
   matchesText,
@@ -26,7 +27,7 @@ import {
   STANDING_TONES,
   STANDING_WORDS,
   standingOf,
-  TOLD_BY,
+  toldColumns,
   valueText,
 } from './book.js';
 import { saidOnce, waitsFor } from './row-views.js';
@@ -67,21 +68,15 @@ function RowState({ row, by }: { row: BookRow; by: By }): ReactNode {
   return <Badge tone={STANDING_TONES[standing]}>{STANDING_WORDS[standing]}</Badge>;
 }
 
-const isFigure = (field: Pick<BookField, 'type'>): boolean =>
-  ['amount', 'signed', 'percent', 'multiple', 'count'].includes(field.type);
-
-/** The columns of a sheet: what its kind is told by, each only when some row of it has something there. */
-function columnsFor(kind: BookKind, rows: readonly BookRow[]): BookField[] {
-  return TOLD_BY[kind].flatMap((key) => {
-    const field = bookField(kind, key);
-    const used = rows.some(
+/** The columns of a sheet, with one for what a row should have had there and has not. */
+const columnsFor = (kind: BookKind, rows: readonly BookRow[]): BookField[] =>
+  toldColumns(kind, (key) =>
+    rows.some(
       (row) =>
         typeof row.values[key] === 'string' ||
         row.findings.some((finding) => finding.field === key && finding.severity === 'error'),
-    );
-    return field === undefined || !used ? [] : [field];
-  });
-}
+    ),
+  );
 
 /** One thing said about a row, with the cell it is about. */
 export function FindingLine({ finding }: { finding: BookFinding }): ReactNode {

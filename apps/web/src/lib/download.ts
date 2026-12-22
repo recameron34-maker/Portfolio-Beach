@@ -23,3 +23,8 @@ export function downloadBytes(
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
+/** "Download started: 2025-q2-gross-v1.xlsx": the page started it and cannot see whether the browser kept it. */
+export function downloadStartedWords(fileName: string): string {
+  return `Download started: ${fileName}`;
+}

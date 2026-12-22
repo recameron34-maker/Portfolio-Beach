@@ -29,7 +29,7 @@ const NOTHING_TYPED: Typed = {};
 const MANY_FIELDS = 8;
 
 /** What a record on record is told by: its sort, where it came from last, and when. */
-function About({ kind, record }: { kind: BookKind; record: BookRecord }): ReactNode {
+export function AboutRecord({ kind, record }: { kind: BookKind; record: BookRecord }): ReactNode {
   return (
     <span className="pb-meta-list">
       <span>{BOOK_KIND_SPECS[kind].label}</span>
@@ -221,7 +221,7 @@ export function RecordPanel({
   return (
     <SidePanel
       title={title}
-      meta={record === null ? (about ?? spec.says) : <About kind={kind} record={record} />}
+      meta={record === null ? (about ?? spec.says) : <AboutRecord kind={kind} record={record} />}
       wide={fieldsShown(kind, fixed, record).length > MANY_FIELDS}
       mayClose={mayClose}
       onClosed={onClosed}
