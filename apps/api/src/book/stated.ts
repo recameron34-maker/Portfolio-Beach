@@ -145,18 +145,8 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
       before: locked.method,
       after: method,
     });
-  if (!differs.has('value') && !otherMethod) {
-    const note = row.values.note ?? null;
-    if (kind === null && note !== null && note !== locked?.note)
-      finding(
-        row,
-        'note',
-        'note_not_kept',
-        'The note stays with this file: what is locked is not changed for a note alone.',
-        'note',
-      );
-    return;
-  }
+  if (own && kind === null) plan.noteOf(row);
+  if (!differs.has('value') && !otherMethod) return;
   if (!mayLock(plan, row, position, asOf)) return;
   if (locked !== undefined)
     finding(
@@ -198,11 +188,8 @@ function keepStatement(
   if (differs.size === 0 && (!own || replaces !== null)) return;
   const gives = Object.keys(given).filter((key) => given[key] !== null);
   if (replaces === null) {
-    const figures = gives.filter((key) => STATED_FIGURES.has(key));
-    if (figures.length === 0) {
-      if (gives.includes('note')) noteStays(row);
-      return;
-    }
+    // A note with no figure to stand beside stays on its row, and is shown from there (notes.ts).
+    if (!gives.some((key) => STATED_FIGURES.has(key))) return;
     // A value alone in a schedule is locked and is no statement, unless there is nothing to lock it on.
     if (!own && position !== null && gives.every((key) => key === 'value')) return;
   }
@@ -215,16 +202,6 @@ export function keptAsOne(row: DraftRow, twin: DraftRow, what: string): void {
   const message = `${rowWords(twin, row)} is about the same ${what}: the two are kept as one.`;
   finding(row, 'note', 'same_record', message);
 }
-
-export const noteStays = (row: DraftRow): void => {
-  finding(
-    row,
-    'note',
-    'note_not_kept',
-    'The note stays with this file: there is no figure at a date to keep it beside.',
-    'note',
-  );
-};
 
 /** What a client's own account is worth is what was stated: nothing of it is locked or counted in the book. */
 function onlyStated(row: DraftRow, kind: StatementKind | null): void {

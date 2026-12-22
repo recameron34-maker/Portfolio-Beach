@@ -10,6 +10,7 @@ import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { FIGURE_RECORDS } from './records-figures.js';
 import { PARTY_RECORDS } from './records-parties.js';
 import { POSITION_RECORDS } from './records-positions.js';
+import { NOTED_BY_ROW, notesFromRows } from './notes.js';
 import type { Text } from './model.js';
 import { pageOf } from './paper.js';
 import { LOCATOR, cameFrom } from './staged.js';
@@ -134,17 +135,33 @@ export async function loadValuesOf(
   ids: readonly string[],
 ): Promise<ReadonlyMap<string, BookValues>> {
   if (ids.length === 0) return new Map();
-  const rows = await rowsOf(tx, kind, asked({ limit: ids.length }, ids));
+  const rows = await withNotes(tx, kind, await rowsOf(tx, kind, asked({ limit: ids.length }, ids)));
   return new Map(rows.map(({ id, values }) => [id, everyField(kind, values)]));
+}
+
+/** The records with what was said beside them, where they keep no note of their own (notes.ts). */
+async function withNotes(tx: Tx, kind: BookKind, rows: RecordRow[]): Promise<RecordRow[]> {
+  if (!BOOK_KIND_SPECS[kind].fields.some(({ key }) => key === 'note')) return rows;
+  const byRow = NOTED_BY_ROW.has(kind);
+  const asked = rows.filter(({ values }) => byRow || (values.note ?? null) === null);
+  const notes = await notesFromRows(
+    tx,
+    asked.map(({ id, locator = null, values: { asOf = null } }) => ({ id, locator, asOf })),
+  );
+  return rows.map((row) => {
+    const note = notes.get(row.id);
+    return note === undefined ? row : { ...row, values: { ...row.values, note } };
+  });
 }
 
 async function toRecords(
   tx: Tx,
   kind: BookKind,
-  rows: readonly RecordRow[],
+  found: RecordRow[],
   lists: BookLists,
 ): Promise<BookRecord[]> {
-  const sources = await sourcesOf(tx, rows);
+  const sources = await sourcesOf(tx, found);
+  const rows = await withNotes(tx, kind, found);
   return rows.map(({ id, updatedAt, values: given }) => {
     const values = everyField(kind, given);
     return {

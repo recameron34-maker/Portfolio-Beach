@@ -220,7 +220,7 @@ describe('a value', () => {
     await ops.post('entries', edit({ value: '1.00' }, 'Not mine')).expect(404);
     const [now] = await listed('mark', 'cedar');
     const again = { ...edit({}), recordId: now?.id ?? '' };
-    // The method alone is a new version too, and a note alone changes nothing that is locked.
+    // The method alone is a new version too. A note alone changes nothing that is locked, and is kept.
     const method = await head.enter({
       ...again,
       values: { method: 'valuation_method.cost' },
@@ -231,8 +231,14 @@ describe('a value', () => {
     ]);
     const [last] = await listed('mark', 'cedar');
     const noted = await head.enter({ ...again, recordId: last?.id ?? '', values: { note: 'Why' } });
-    expect(effectsOf(noted.rows)).toEqual(['unchanged']);
-    expect(codesOf(noted.rows[0])).toEqual(['note_not_kept']);
+    expect(changesOf(noted.rows[0])).toEqual(['Note: none to Why']);
+    expect(codesOf(noted.rows[0])).toEqual([]);
+    const [withNote] = await listed('mark', 'cedar');
+    expect([withNote?.id, withNote?.values.note]).toEqual([last?.id, 'Why']);
+    expect((await eventsOf(h, last?.id)).at(-1)).toMatchObject({
+      action: 'valuation.update',
+      details: { note: { before: null, after: 'Why' } },
+    });
     const moved = problemDetails.parse(
       (
         await head
@@ -565,6 +571,31 @@ describe('a capital account statement', () => {
     expect(problemDetails.parse(moved.body).detail).toBe(
       'This form is about the statement at Mar 31, 2025. Add the one at Jun 30, 2025 as a new statement.',
     );
+  });
+});
+
+describe('a note with no figure to stand beside', () => {
+  it('is shown with the commitment its row is about, until a statement has one of its own', async () => {
+    const from = (values: BookValues): GivenRow => ({
+      kind: 'commitment',
+      values: { fund: FUND_FOUR, vehicle: PROGRAM, committed: '20000000.00', ...values },
+    });
+    const note = async (): Promise<string | null | undefined> =>
+      (await ops.records('commitment', '?q=IV')).items.find(
+        ({ values }) => values.vehicle === PROGRAM && values.client === null,
+      )?.values.note;
+    const file = await takeAndApprove(ops, [from({ note: 'Fund tracker.xlsx, row 14' })]);
+    expect(file.rows.flatMap(codesOf)).toEqual([]);
+    expect(await note()).toBe('Fund tracker.xlsx, row 14');
+    // A note about an earlier day is not one about the figures of the latest.
+    await takeAndApprove(ops, [from({ asOf: '2025-06-30', paidIn: '9000000.00' })]);
+    expect(await note()).toBe('Fund tracker.xlsx, row 14');
+    await takeAndApprove(ops, [from({ asOf: '2024-12-31', note: 'Q4 tracker, row 9' })]);
+    expect(await note()).toBe('Fund tracker.xlsx, row 14');
+    await takeAndApprove(ops, [
+      from({ asOf: '2025-06-30', paidIn: '9000000.00', note: 'Q2 tracker, row 11' }),
+    ]);
+    expect(await note()).toBe('Q2 tracker, row 11');
   });
 });
 

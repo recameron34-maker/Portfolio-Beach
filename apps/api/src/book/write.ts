@@ -4,7 +4,7 @@ import { ProblemError } from '../common/problem.js';
 import { aboutOf } from './staged.js';
 import { writeStatements } from './statement.js';
 import { writeValues } from './write-figures.js';
-import { writeFlows } from './write-flows.js';
+import { writeFlows, writeNotes } from './write-flows.js';
 import { writeNotices } from './write-notices.js';
 import { writeParties, writeRelations } from './write-parties.js';
 import { writePositions } from './write-positions.js';
@@ -37,6 +37,7 @@ export async function writeApproved(approval: Approval): Promise<void> {
     work.newOf('client').map(({ entity }) => entity.id),
   );
   await writeValues(work);
+  writeNotes(work);
   await refreshAfterQuarters(work);
   await approval.audit(work.events);
   await work.asSystem(() => claimRows(work));

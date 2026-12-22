@@ -52,14 +52,6 @@ function ledgerOf(plan: Plan): Ledger {
 function linkFlow(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'date');
   linkFigure(plan, row, row.values.date ?? null);
-  noteStaysBehind(row, 'a cash flow');
-}
-
-/** What is said beside a flow or a notice is in the file and in the audit trail, and not on the record. */
-export function noteStaysBehind(row: DraftRow, what: string): void {
-  if ((row.values.note ?? null) === null) return;
-  const message = `The note stays with this file: ${what} keeps none of its own.`;
-  finding(row, 'note', 'note_not_kept', message, 'note');
 }
 
 /** What each amount of the row was, as far as the ledger says it. */
@@ -299,7 +291,9 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
     { date, flowType: type, amount: unsigned(amount) },
     { from, to: holder },
   );
-  if (row.changes.length === 0) return;
+  const isChanged = row.changes.length > 0;
+  plan.noteOf(row);
+  if (!isChanged) return;
   if (out)
     finding(
       row,

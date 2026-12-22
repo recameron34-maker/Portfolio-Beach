@@ -80,6 +80,8 @@ export interface PlanInput {
   tie: TieTolerances;
   /** From where on the figures of a company cannot be in one unit. */
   sanity: SanityLimits;
+  /** What was said last beside each record a form gives another note, by the record's id (notes.ts). */
+  notes: ReadonlyMap<string, Text>;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts
@@ -201,6 +203,14 @@ export class Plan {
    */
   speaks(row: DraftRow, field: string): boolean {
     return (row.values[field] ?? null) !== null || (row.recordId !== null && row.given.has(field));
+  }
+
+  /** A note stands on the row that gave it, so the form of a record changes it by its own row (notes.ts). */
+  noteOf(row: DraftRow): void {
+    if (row.recordId === null || !this.input.notes.has(row.recordId)) return;
+    const before = this.input.notes.get(row.recordId) ?? null;
+    const after = row.values.note ?? null;
+    if (before !== after) row.changes.push({ label: 'Note', field: 'note', before, after });
   }
 
   /**

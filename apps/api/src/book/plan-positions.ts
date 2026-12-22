@@ -25,7 +25,7 @@ import type { Commitment, DraftRow, Entity, Holder, Party, Position, Text } from
 import { fundSponsor } from './plan-parties.js';
 import type { FactOptions, KindPlanner, Plan } from './plan.js';
 import { PositionLinks } from './positions.js';
-import { STATED_FIGURES, compareStated, noteStays } from './stated.js';
+import { STATED_FIGURES, compareStated } from './stated.js';
 
 /*
  * The rows that say what the vehicles hold and what they committed to funds: a schedule of
@@ -308,7 +308,7 @@ function compareHolding(plan: Plan, row: DraftRow): void {
   else compareInvestment(plan, stating, holder);
   stating.done();
   plan.share(row, 'ownership');
-  const asOf = dateOfFigures(row);
+  const asOf = dateOfFigures(plan, row);
   if (asOf === null) return;
   beforeItBegan(row, holder, asOf, 'asOf');
   if (isWorthMore(row)) afterItEnded(row, holder, asOf, 'asOf');
@@ -538,7 +538,7 @@ function compareCommitment(plan: Plan, row: DraftRow): void {
     if (plan.speaks(row, field)) stating.fact(commitment.fund, field);
   stating.done();
   if (row.opens.has(commitment)) otherAccount(plan, row, commitment);
-  const asOf = dateOfFigures(row, ['committed']);
+  const asOf = dateOfFigures(plan, row, ['committed']);
   if (asOf !== null) {
     beforeItBegan(row, commitment, asOf, 'asOf');
     compareStated(plan, row, { holder: commitment, kind: 'schedule', asOf, except: ['committed'] });
@@ -549,7 +549,7 @@ function compareCommitment(plan: Plan, row: DraftRow): void {
 /* ---- The date its figures are of ---- */
 
 /** Figures belong to a date: without one they cannot be kept, and the row says which are waiting for it. */
-function dateOfFigures(row: DraftRow, except: readonly string[] = []): Text {
+function dateOfFigures(plan: Plan, row: DraftRow, except: readonly string[] = []): Text {
   const asOf = row.values.asOf ?? null;
   if (asOf !== null) return asOf;
   const given = bookFieldsOf(row.kind).filter(
@@ -565,7 +565,7 @@ function dateOfFigures(row: DraftRow, except: readonly string[] = []): Text {
       `As of is missing: ${joinList(given.map((f) => f.label.toLowerCase()))} ${given.length === 1 ? 'is' : 'are'} for a date. Give it here, or once for the whole sheet.`,
       'asOf',
     );
-  else if ((row.values.note ?? null) !== null) noteStays(row);
+  else plan.noteOf(row);
   return null;
 }
 

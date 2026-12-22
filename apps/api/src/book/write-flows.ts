@@ -3,8 +3,9 @@ import { sql } from 'drizzle-orm';
 import { D } from '@pb/calc';
 import { schema } from '@pb/db';
 import { inChunks, updateEach } from '../common/batch.js';
-import { holderName, keyOf } from './model.js';
-import type { FlowOnRecord, FlowWrite } from './model.js';
+import { holderName, isHolder, keyOf } from './model.js';
+import type { FlowOnRecord, FlowWrite, Text } from './model.js';
+import { TARGET_ENTITY } from './staged.js';
 import { notWritten } from './work.js';
 import type { ApprovedRow, Work } from './work.js';
 
@@ -129,8 +130,24 @@ async function correctFlows(work: Work, flows: readonly Correction[]): Promise<v
   }
 }
 
-/** The note of a row: a flow and a notice have no place for one, so the trail keeps it. */
-export const noted = (row: ApprovedRow): { note?: string } => {
+/** The note of a row: a flow and a notice have no place for one, so the trail keeps it, with what it was. */
+export const noted = (row: ApprovedRow): { note?: string | { before: Text; after: Text } } => {
+  const changed = row.changes.find(({ field }) => field === 'note');
+  if (changed !== undefined) return { note: { before: changed.before, after: changed.after } };
   const note = row.values.note ?? null;
   return note === null ? {} : { note };
 };
+
+/** A form that gives a record another note and nothing else writes no figure: the trail says what it did. */
+export function writeNotes(work: Work): void {
+  for (const row of work.approval.rows) {
+    const { recordId, subject } = row;
+    if (recordId === null || !row.changes.some(({ field }) => field === 'note')) continue;
+    if (row.writes.some(({ what }) => what !== 'fact')) continue;
+    const table = TARGET_ENTITY[row.kind];
+    work.event(`${table.replace(/^\w+\./, '')}.update`, table, recordId, row, {
+      ...(subject !== null && isHolder(subject) ? { about: holderName(subject) } : {}),
+      ...noted(row),
+    });
+  }
+}

@@ -5,7 +5,7 @@ import { fmtAmount } from '../common/format.js';
 import { linkFigure } from './holders.js';
 import { finding, hasError, holderName, isHolder, mention } from './model.js';
 import type { DraftRow, Holder, NoticeOnRecord, NoticeWrite } from './model.js';
-import { compareFields, givenTwice, heldBeside, noteStaysBehind } from './plan-flows.js';
+import { compareFields, givenTwice, heldBeside } from './plan-flows.js';
 import type { KindPlanner, Plan } from './plan.js';
 import { isWalled } from './record.js';
 
@@ -33,7 +33,6 @@ type NoticeSays = Omit<NoticeWrite, 'what' | 'holder' | 'corrects' | 'movedFrom'
 function linkNotice(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'issueDate');
   linkFigure(plan, row, row.values.issueDate ?? null);
-  noteStaysBehind(row, 'a notice');
 }
 
 function compareNotice(plan: Plan, row: DraftRow): void {
@@ -158,9 +157,11 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, says: NoticeSays
   row.figureIsNew = false;
   const { noticeType, issueDate, dueDate, amount } = on;
   compareFields(row, { noticeType, issueDate, dueDate, amount }, { ...says }, { from, to: holder });
-  if (row.changes.length === 0) return;
+  const changed = [...row.changes];
+  plan.noteOf(row);
+  if (changed.length === 0) return;
   if (!NOT_REVIEWED.has(on.state)) return finding(row, 'error', 'taken_on', takenOn(on));
-  if (on.inParts && row.changes.some(({ field }) => field !== 'issueDate' && field !== 'dueDate'))
+  if (on.inParts && changed.some(({ field }) => field !== 'issueDate' && field !== 'dueDate'))
     return finding(
       row,
       'error',
