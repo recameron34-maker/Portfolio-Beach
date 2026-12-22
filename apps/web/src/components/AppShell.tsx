@@ -334,14 +334,19 @@ export function AppShell(): ReactNode {
           </Suspense>
         )}
         <span className="pb-topbar-spacer" />
-        {me.data !== undefined ? (
+        {/* The name is read again when the owner changes seats: the button that was pressed stays. */}
+        {me.data !== undefined || PRIVATE !== null ? (
           <>
             <div className="pb-topbar-identity">
-              {narrow ? null : <Initials name={me.data.displayName} />}
-              <span className="pb-topbar-user" data-testid="current-user">
-                {me.data.displayName}
-              </span>
-              {narrow ? null : <RoleSwitcher />}
+              {me.data === undefined ? null : (
+                <>
+                  {narrow ? null : <Initials name={me.data.displayName} />}
+                  <span className="pb-topbar-user" data-testid="current-user">
+                    {me.data.displayName}
+                  </span>
+                  {narrow ? null : <RoleSwitcher />}
+                </>
+              )}
               {narrow || PRIVATE === null ? null : (
                 <Suspense fallback={null}>
                   <PRIVATE.SeatSwitch />
@@ -405,11 +410,15 @@ export function AppShell(): ReactNode {
           <DrawerBody className="pb-drawer-body">
             {mock ? <p className="pb-drawer-note">{PROTOTYPE_SENTENCE}</p> : null}
             {navigation(closeDrawer)}
-            {me.data !== undefined ? (
+            {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">
-                <Initials name={me.data.displayName} />
-                <span className="pb-drawer-user">{me.data.displayName}</span>
-                <RoleSwitcher />
+                {me.data === undefined ? null : (
+                  <>
+                    <Initials name={me.data.displayName} />
+                    <span className="pb-drawer-user">{me.data.displayName}</span>
+                    <RoleSwitcher />
+                  </>
+                )}
                 {PRIVATE === null ? null : (
                   <Suspense fallback={null}>
                     <PRIVATE.SeatSwitch />

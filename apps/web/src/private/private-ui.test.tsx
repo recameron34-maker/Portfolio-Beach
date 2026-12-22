@@ -429,9 +429,8 @@ describe('while the portal is open', () => {
     show(desk, <PrivateNotices />);
     const refused = screen.getByTestId('save-refused');
     expect(refused).toHaveTextContent(
-      'The private store did not take your last change: The book is larger than the private store takes.',
+      'Your last change is only in this tab: the private store did not take it. The book is larger than the private store takes. Do not close the tab: you can download a copy under Versions and team.',
     );
-    expect(refused).toHaveTextContent('It is only in this tab. Do not close it');
     expect(within(refused).getByRole('link', { name: 'Versions and team' })).toHaveAttribute(
       'href',
       '/team',
@@ -646,10 +645,43 @@ describe('versions and team', () => {
     expect(screen.queryByText(/Select the code and copy it yourself/)).toBeNull();
   });
 
-  it('names roles and room in its own words', () => {
+  it('names roles, people and room in its own words', async () => {
     expect(activityDetail('Robin Sample · reader')).toBe('Robin Sample, viewer');
     expect(activityDetail('Robin Sample')).toBe('Robin Sample');
     expect([0, 1, 3 * 1024 * 1024].map(sizeOf)).toEqual(['0 KB', '1 KB', '3.0 MB']);
+    const store = people(new SmallStore());
+    store.seat = { ...store.seat, role: 'owner' };
+    const [robin] = await store.members();
+    const desk = await deskOver(store);
+    for (const [count, words] of [
+      [1, '1 person'],
+      [2, '2 people'],
+    ] as const) {
+      store.members.mockResolvedValue(
+        Array.from({ length: count }, (_none, n) => ({ ...robin!, id: `m${String(n)}` })),
+      );
+      const { unmount } = show(desk, <TeamPage />);
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('says whether everything is saved, and which version is on the page', async () => {
+    const store = people(new SmallStore());
+    store.saveAs('Robin Sample', [{ id: ID, name: 'first' }]);
+    const desk = await deskOver(store);
+    show(desk, <TeamPage />);
+    const now = screen.getByRole('table', { name: 'Now' });
+    const says = (label: string): HTMLElement =>
+      within(now).getByRole('rowheader', { name: label }).nextElementSibling as HTMLElement;
+    expect(says('Your changes')).toHaveTextContent(/^Saved$/);
+    expect(says('You are on')).toHaveTextContent('Version 1, saved by Robin Sample');
+    store.reachable = false;
+    await act(async () => {
+      await desk.request(write);
+      await desk.saveNow();
+    });
+    expect(says('Your changes')).toHaveTextContent('1 change not saved yet.');
   });
 
   it('shows each role what it may use', async () => {

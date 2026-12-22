@@ -422,7 +422,9 @@ p:last-child {
   color: var(--pb-muted-strong);
 }
 .fui-Button.pb-topbar-signout {
+  flex: none;
   min-width: 0;
+  white-space: nowrap;
   color: var(--pb-muted-strong);
   font-weight: 500;
 }

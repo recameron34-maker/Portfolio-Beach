@@ -230,7 +230,10 @@ function Now(): ReactNode {
       <KeyValueTable
         label="Now"
         rows={[
-          { label: 'Saving', value: sign.detail },
+          {
+            label: 'Your changes',
+            value: view.trouble === null && view.unsaved === 0 ? sign.words : sign.detail,
+          },
           { label: 'You are on', value: versionLine(view.book) },
           {
             label: 'Signed in as',
@@ -477,7 +480,13 @@ function People(): ReactNode {
   const address = new URL('./', window.location.href).href;
   return (
     <Card>
-      <SectionHeader aside={list.data === undefined ? undefined : plural(members.length, 'person')}>
+      <SectionHeader
+        aside={
+          list.data === undefined
+            ? undefined
+            : `${String(members.length)} ${members.length === 1 ? 'person' : 'people'}`
+        }
+      >
         People with access
       </SectionHeader>
       <Notice>

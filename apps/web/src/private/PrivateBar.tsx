@@ -88,7 +88,7 @@ function Halted(): ReactNode {
   if (trouble?.kind === 'refused' && unsaved > 0)
     return (
       <Notice tone="bad" testId="save-refused">
-        {`The private store did not take your ${last}: ${trouble.message} ${unsaved === 1 ? 'It is' : 'They are'} only in this tab. Do not close it: you can download a copy under `}
+        {`Your ${last} ${unsaved === 1 ? 'is' : 'are'} only in this tab: the private store did not take ${unsaved === 1 ? 'it' : 'them'}. ${trouble.message} Do not close the tab: you can download a copy under `}
         <Link to="/team">Versions and team</Link>
         {'. '}
         <span className="pb-notice-action">{tryAgain}</span>
