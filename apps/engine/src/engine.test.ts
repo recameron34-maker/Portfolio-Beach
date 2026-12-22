@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
-import { ROUTES, problemDetails } from '@pb/contracts';
+import { ROUTES, noteVersionList, problemDetails, sponsorInteraction } from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
 import type { DbHandle, SyntheticDataset } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
@@ -277,6 +277,44 @@ describe('the engine', () => {
       expect(added.filter((line) => !line.endsWith(' ')).map((line) => line.split(' ')[0])).toEqual(
         ['event', 'app_user'],
       );
+    });
+
+    it('keeps what was written down about a call, and lets its writer alone put it right', async () => {
+      const first = await start({ dataset });
+      const [sponsor] = await sponsorsOf(first);
+      const at = `/api/v1/sponsors/${sponsor?.id ?? ''}/interactions`;
+      const call = { type: 'call', occurredOn: '2026-01-15', contactIds: [] };
+      const json = async (
+        engine: Engine,
+        method: string,
+        path: string,
+        body?: unknown,
+        status = 200,
+      ): Promise<unknown> =>
+        (await ask(sending(engine), 'seat', method, path, status, body)).json();
+      const written = sponsorInteraction.parse(
+        await json(first, 'POST', at, { ...call, note: 'They raised 400 so far.' }, 201),
+      );
+      const alone = `/api/v1/interactions/${written.id}`;
+      const corrected = { ...call, note: 'They raised 450 so far.' };
+      await json(first, 'PATCH', alone, corrected);
+
+      // Another person reads it with its writer's name, and changes nothing about it.
+      const other = await start({ role: 'editor', book: await first.book() });
+      const read = sponsorInteraction.parse(await json(other, 'GET', alone));
+      expect(read).toMatchObject({
+        note: 'They raised 450 so far.',
+        capturedBy: 'Alex Example',
+        isYours: false,
+      });
+      await json(other, 'PATCH', alone, { ...call, note: 'They raised 500 so far.' }, 404);
+
+      const later = await start({ book: await other.book() });
+      expect(noteVersionList.parse(await json(later, 'GET', `${alone}/versions`)).items).toEqual([
+        expect.objectContaining({ note: 'They raised 400 so far.' }),
+      ]);
+      const again = await json(later, 'PATCH', alone, { ...call, note: 'They raised 500 so far.' });
+      expect(sponsorInteraction.parse(again)).toMatchObject({ id: written.id, isYours: true });
     });
 
     it('answers a request sent again after the book was saved and opened, and does it once', async () => {

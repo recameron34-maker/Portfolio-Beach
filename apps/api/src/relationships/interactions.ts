@@ -86,7 +86,7 @@ async function attendees(
 }
 
 /** A next step as its table holds it. */
-interface StepRow {
+export interface StepRow {
   id: string;
   title: string;
   dueDate: string | null;

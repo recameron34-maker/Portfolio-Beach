@@ -67,6 +67,16 @@ export class NotesController {
     return this.add(principal, req, 'position', id, body);
   }
 
+  @Get('interactions/:id')
+  @Roles('deal_team', 'approver', 'operations', 'auditor')
+  one(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<SponsorInteraction> {
+    return this.notes.one(principal, req.id ?? 'unknown', id);
+  }
+
   @Patch('interactions/:id')
   @Roles('deal_team', 'approver', 'operations')
   correct(
@@ -109,6 +119,16 @@ export class NotesController {
   ): Promise<OpenNextStepList> {
     const parsed = parseOrProblem(nextStepListQuery, query, 'query');
     return { items: await this.steps.open(principal, req.id ?? 'unknown', parsed) };
+  }
+
+  @Get('next-steps/:id')
+  @Roles('deal_team', 'approver', 'operations', 'auditor')
+  nextStep(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<NextStep> {
+    return this.steps.one(principal, req.id ?? 'unknown', id);
   }
 
   @Post('next-steps/:id/commands')

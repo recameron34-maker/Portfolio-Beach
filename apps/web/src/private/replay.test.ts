@@ -206,6 +206,24 @@ describe('what no longer applies', () => {
     expect(await why(answer(500, 'no problem document'))).toBe('The portal refused it.');
   });
 
+  it('is told in the words of whoever wrote them: they stand nowhere else now', async () => {
+    const note = 'They want an answer by Friday.';
+    const lostFrom = async (made: EngineRequest): Promise<string[]> => {
+      const refused = problem(404, 'Opportunity not found');
+      const { lost } = await putOnTop([change(made)], NONE, nothing, () =>
+        Promise.resolve(refused),
+      );
+      return lost.map((one) => one.why);
+    };
+    const address = `/api/v1/opportunities/${A}/interactions`;
+    expect(await lostFrom(request('POST', address, { type: 'call', note }))).toEqual([
+      `Opportunity not found. You had written: ${note}`,
+    ]);
+    expect(await lostFrom(request('POST', address, { type: 'call', note: '' }))).toEqual([
+      'Opportunity not found',
+    ]);
+  });
+
   it('is a decision about a record that reads otherwise now', async () => {
     const address = `/api/v1/opportunities/${A}`;
     const deal = { id: A, rowVersion: 3, stage: 'IC Approved', tasks: [{ id: B, title: 'Call' }] };

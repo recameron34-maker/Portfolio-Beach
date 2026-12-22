@@ -240,11 +240,13 @@ describe('what a person writes down about a call or a meeting (decision 0041, D2
       const everything = await listed(who, `sponsors/${sponsorId}`);
       expect(JSON.stringify(everything), who).not.toContain(secret);
       expect(JSON.stringify(everything), who).not.toContain('Project Floodgate');
+      await refused(ask(who, 'get', `interactions/${note.id}`), 404);
       await refused(ask(who, 'get', `interactions/${note.id}/versions`), 404);
       expect(
         (await steps(who)).map(({ title }) => title),
         who,
       ).not.toContain('Ask for more time');
+      await refused(ask(who, 'get', `next-steps/${note.nextStep!.id}`), 404);
       await refused(ask(who, 'get', `next-steps?opportunityId=${walled.id}`), 404);
     }
     // Nor by a figure: the contact who was there counts as seen before.
@@ -428,6 +430,41 @@ describe('what a person writes down about a call or a meeting (decision 0041, D2
     await refused(move('deal.two', 'not-an-id', 'complete'), 404);
   });
 
+  it('is read alone as its lists show it, and so is its next step in any state', async () => {
+    const note = await write(
+      'deal.one',
+      `opportunities/${deal.id}`,
+      words('They want an answer this month.', {
+        nextStep: { title: 'Give an answer', dueDate: today, ownerId: idOf('deal.two') },
+      }),
+    );
+    const alone = async (who: string, id: string): Promise<SponsorInteraction> =>
+      sponsorInteraction.parse(await read(ask(who, 'get', `interactions/${id}`)));
+    expect(await alone('deal.one', note.id)).toEqual(note);
+    expect(await alone('auditor', note.id)).toEqual({
+      ...note,
+      isYours: false,
+      nextStep: { ...note.nextStep, isYours: false },
+    });
+    // One that was captured is read the same way.
+    const captured = (await listed('deal.two', `sponsors/${sponsorId}`)).items.find(
+      (one) => one.note === null,
+    );
+    if (captured === undefined) throw new Error('nothing was captured with the busiest sponsor');
+    expect(await alone('deal.two', captured.id)).toEqual(captured);
+    const step = async (who: string) =>
+      nextStep.parse(await read(ask(who, 'get', `next-steps/${note.nextStep!.id}`)));
+    expect(await step('deal.two')).toEqual(note.nextStep);
+    await read(move('deal.two', note.nextStep!.id, 'complete'));
+    expect(await step('deal.two')).toEqual({ ...note.nextStep, state: 'done' });
+    for (const path of ['interactions', 'next-steps']) {
+      await refused(ask('deal.one', 'get', `${path}/${NO_SUCH_ID}`), 404);
+      await refused(ask('deal.one', 'get', `${path}/not-an-id`), 404);
+    }
+    await refused(ask('viewer', 'get', `interactions/${note.id}`), 403);
+    await refused(ask('viewer', 'get', `next-steps/${note.nextStep!.id}`), 403);
+  });
+
   it('has its next step put right, dropped or followed by another when it is corrected', async () => {
     const at = `sponsors/${sponsorId}`;
     const give = (title: string, who: string, days: number) => ({
@@ -486,7 +523,9 @@ describe('what a person writes down about a call or a meeting (decision 0041, D2
     for (const who of ['deal.one', 'deal.two']) {
       expect(await notesOf(who, at)).not.toContain('Written on the wrong deal.');
       expect((await steps(who)).map(({ title }) => title)).not.toContain('A step of no use');
+      await refused(ask(who, 'get', `interactions/${note.id}`), 404);
       await refused(ask(who, 'get', `interactions/${note.id}/versions`), 404);
+      await refused(ask(who, 'get', `next-steps/${note.nextStep!.id}`), 404);
       await refused(move(who, note.nextStep!.id, 'reopen'), 404);
     }
     const [row] = await query<{ note: string | null; people: number; state: string }>(

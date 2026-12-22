@@ -14,6 +14,7 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { NOTE_ENTITY, aboutOf, onRecord, stepOf } from './interactions.js';
+import type { StepRow } from './interactions.js';
 import { aboutSubject, subjectOf } from './subject.js';
 
 /*
@@ -25,6 +26,7 @@ import { aboutSubject, subjectOf } from './subject.js';
 const { appUser, interaction, investment, opportunity, sponsor, task } = schema;
 const company = schema.portfolioCompany;
 const NOT_FOUND = 'Next step not found';
+const missing = (): ProblemError => new ProblemError(404, 'not-found', NOT_FOUND);
 /** More than anybody has open at once: the list has no pages. */
 const MOST_SHOWN = 200;
 
@@ -50,6 +52,33 @@ export async function moveStep(
     details: { taskId: step.id, state: { before: step.state, after: result.to } },
   });
   return result.to;
+}
+
+/** A step with the note it came from, and who wrote that. */
+interface StepOnRecord extends StepRow {
+  noteId: string;
+  writerId: string;
+}
+
+/** The step, or a 404 where the caller may not read its note. */
+async function stepOnRecord(tx: Tx, id: string): Promise<StepOnRecord> {
+  const [step] = await tx
+    .select({
+      id: task.id,
+      title: task.title,
+      dueDate: task.dueDate,
+      ownerId: task.ownerId,
+      owner: appUser.displayName,
+      state: task.state,
+      noteId: interaction.id,
+      writerId: interaction.capturedBy,
+    })
+    .from(task)
+    .innerJoin(appUser, eq(appUser.id, task.ownerId))
+    .innerJoin(interaction, eq(interaction.id, task.regardingId))
+    .where(and(eq(task.id, id), eq(task.regardingEntity, NOTE_ENTITY), onRecord));
+  if (step === undefined) throw missing();
+  return step;
 }
 
 @Injectable()
@@ -140,7 +169,6 @@ export class NextStepsService {
   ): Promise<NextStep> {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const missing = (): ProblemError => new ProblemError(404, 'not-found', NOT_FOUND);
       // Locked before its state is read: two people finish it once.
       const [locked] = await tx
         .select({ id: task.id })
@@ -148,27 +176,23 @@ export class NextStepsService {
         .where(and(eq(task.id, id), eq(task.regardingEntity, NOTE_ENTITY)))
         .for('update');
       if (locked === undefined) throw missing();
-      const [held] = await tx
-        .select({
-          id: task.id,
-          title: task.title,
-          dueDate: task.dueDate,
-          ownerId: task.ownerId,
-          owner: appUser.displayName,
-          state: task.state,
-          noteId: interaction.id,
-          writerId: interaction.capturedBy,
-        })
-        .from(task)
-        .innerJoin(appUser, eq(appUser.id, task.ownerId))
-        .innerJoin(interaction, eq(interaction.id, task.regardingId))
-        .where(and(eq(task.id, locked.id), onRecord));
-      if (held === undefined) throw missing();
+      const held = await stepOnRecord(tx, locked.id);
       const state = await moveStep(tx, audit, principal, held, command);
-      const today = this.adapters.clock.today();
-      const moved = stepOf({ principal, today }, { ...held, state }, held.writerId);
-      if (moved === null) throw missing();
-      return moved;
+      return this.shown(principal, { ...held, state });
     });
+  }
+
+  /** One next step in whatever state it is in. */
+  async one(principal: Principal, requestId: string, id: string): Promise<NextStep> {
+    requireUuid(id, NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx) =>
+      this.shown(principal, await stepOnRecord(tx, id)),
+    );
+  }
+
+  private shown(principal: Principal, step: StepOnRecord): NextStep {
+    const shown = stepOf({ principal, today: this.adapters.clock.today() }, step, step.writerId);
+    if (shown === null) throw missing();
+    return shown;
   }
 }

@@ -102,7 +102,7 @@ export class NotesService {
       });
       if (body.nextStep)
         await giveStep(tx, audit, written.id, body.nextStep, await peopleFor(tx, walled));
-      return this.answer(tx, principal, written.id);
+      return this.read(tx, principal, written.id);
     });
   }
 
@@ -168,8 +168,14 @@ export class NotesService {
         });
       }
       if (body.nextStep !== undefined) await settleStep(tx, audit, principal, held, body.nextStep);
-      return this.answer(tx, principal, id);
+      return this.read(tx, principal, id);
     });
+  }
+
+  /** One interaction, captured or written by hand, as the lists show it. */
+  async one(principal: Principal, requestId: string, id: string): Promise<SponsorInteraction> {
+    requireUuid(id, NOT_FOUND);
+    return this.db.run(principal, requestId, (tx) => this.read(tx, principal, id));
   }
 
   /** What a note said before each correction, the latest first. */
@@ -212,12 +218,11 @@ export class NotesService {
     });
   }
 
-  /** The note as its writer reads it once it is written. */
-  private async answer(tx: Tx, principal: Principal, id: string): Promise<SponsorInteraction> {
+  private async read(tx: Tx, principal: Principal, id: string): Promise<SponsorInteraction> {
     const reader = { principal, today: this.adapters.clock.today() };
     const { items } = await readInteractions(tx, reader, eq(interaction.id, id), { limit: 1 });
     const [note] = items;
-    if (note === undefined) throw new ProblemError(500, 'internal', 'The note was not found again');
+    if (note === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
     return note;
   }
 

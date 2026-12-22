@@ -41,6 +41,16 @@ export const NOTE_ROUTES: readonly RouteDefinition[] = [
   ...about('opportunities', 'a deal', ''),
   ...about('investments', 'a position', ', with those about the deal it came from'),
   {
+    method: 'GET',
+    path: `${API_PREFIX}/interactions/{id}`,
+    summary:
+      'One interaction as the lists show it: what a person wrote down with its next step, or what was captured (404 when not visible)',
+    tags: ['relationships'],
+    roles: s.RELATIONSHIP_READ_ROLES,
+    auth: true,
+    response: s.sponsorInteraction,
+  },
+  {
     method: 'PATCH',
     path: `${API_PREFIX}/interactions/{id}`,
     summary:
@@ -80,6 +90,15 @@ export const NOTE_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: n.nextStepListQuery,
     response: n.openNextStepList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/next-steps/{id}`,
+    summary: 'One next step, open or not (404 when its note is not visible)',
+    tags: ['relationships'],
+    roles: s.RELATIONSHIP_READ_ROLES,
+    auth: true,
+    response: s.nextStep,
   },
   {
     method: 'POST',
