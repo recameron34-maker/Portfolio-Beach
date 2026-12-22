@@ -45,30 +45,37 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
     ],
   ];
   return (
-    <TableWrap label="Financial performance">
-      <table className="pb-table pb-table-short" aria-label="Financial performance">
-        <thead>
-          <tr>
-            <th>Metric</th>
-            <th className="num">LTM / Current ({formatDate(o.periodEnd)})</th>
-            <th className="num">
-              Prior year ({p === null ? 'not on record' : formatDate(p.periodEnd)})
-            </th>
-            <th className="num">YoY</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([metric, current, prior, yoy]) => (
-            <tr key={metric}>
-              <td className="pb-nowrap">{metric}</td>
-              <NumCell>{current}</NumCell>
-              <NumCell>{prior}</NumCell>
-              <NumCell>{yoy}</NumCell>
+    <>
+      <TableWrap label="Financial performance">
+        <table className="pb-table pb-table-short" aria-label="Financial performance">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th className="num">LTM / Current ({formatDate(o.periodEnd)})</th>
+              <th className="num">
+                Prior year ({p === null ? 'not on record' : formatDate(p.periodEnd)})
+              </th>
+              <th className="num">YoY</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
+          </thead>
+          <tbody>
+            {rows.map(([metric, current, prior, yoy]) => (
+              <tr key={metric}>
+                <td className="pb-nowrap">{metric}</td>
+                <NumCell>{current}</NumCell>
+                <NumCell>{prior}</NumCell>
+                <NumCell>{yoy}</NumCell>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {p === null ? (
+        <p className="pb-meta">
+          Year on year growth is not calculable: the same quarter a year earlier is not on record.
+        </p>
+      ) : null}
+    </>
   );
 }
 

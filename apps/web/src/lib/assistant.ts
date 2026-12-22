@@ -7,7 +7,7 @@ import type {
   WatchlistItem,
   WeeklyReport,
 } from '@pb/contracts';
-import { ZERO, toDecimalString, valueChange } from '@pb/calc';
+import { ZERO, addDays, toDecimalString, valueChange } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import {
   formatDate,
@@ -19,6 +19,7 @@ import {
   labelOf,
   plural,
 } from './format.js';
+import { checkedCount, cleanTitle, cleanWords } from './watch-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -42,7 +43,17 @@ export const QUESTIONS: readonly FixedQuestion[] = [
   {
     id: 'attention',
     text: 'Which positions need attention?',
-    keywords: ['watchlist', 'watch', 'flag', 'flagged', 'risk', 'problem', 'breach', 'covenant'],
+    keywords: [
+      'watchlist',
+      'watch',
+      'flag',
+      'flagged',
+      'risk',
+      'problem',
+      'breach',
+      'covenant',
+      'late',
+    ],
   },
   {
     id: 'nav',
@@ -286,8 +297,9 @@ function attention(watchlist: Watchlist | null): Built {
   const { bad, watch, clear } = watchlist.counts;
   const asOf = formatDate(watchlist.asOf);
   if (watchlist.items.length === 0) {
+    const clean = cleanWords(watchlist);
     return {
-      paragraphs: [`No position you can see carries a monitoring flag as of ${asOf}.`],
+      paragraphs: [checkedCount(watchlist) === 0 ? clean : `${cleanTitle(watchlist)}. ${clean}`],
       sources,
       complete: true,
     };
@@ -394,8 +406,12 @@ function capital(notices: CapitalNoticePage | null, report: WeeklyReport | null)
   return { paragraphs: [head, ...lines, ...tail], sources, complete: true };
 }
 
-function stale(report: WeeklyReport | null): Built {
-  const sources = [SOURCES.weekly, SOURCES.valuations];
+/**
+ * The report asks for a value of its own quarter from the day the quarter ends (docs/08 section
+ * 7), the watchlist from the day it is due (docs/04 M9). Between the two the answer says so.
+ */
+function stale(report: WeeklyReport | null, watchlist: Watchlist | null): Built {
+  const sources: AssistantSource[] = [SOURCES.weekly, SOURCES.valuations];
   if (report === null) return missing('The weekly report', sources);
   const period = formatDate(report.periodEnd);
   const asOf = formatDate(report.asOf);
@@ -413,6 +429,14 @@ function stale(report: WeeklyReport | null): Built {
     .map((s) => `${s.investmentNumber} ${s.companyName}: ${s.footnote}`);
   const rest = items.length - LIMIT;
   const tail = rest > 0 ? [`${rest} more are listed in the weekly report.`] : [];
+  const due = watchlist?.due.valuation;
+  if (due !== undefined && due.quarterEnd < report.periodEnd) {
+    const from = formatDate(addDays(report.periodEnd, due.days));
+    tail.push(
+      `Values for ${period} are due from ${from}; until then the watchlist does not count them as late.`,
+    );
+    sources.push(SOURCES.watchlist);
+  }
   return { paragraphs: [head, ...lines, ...tail], sources, complete: true };
 }
 
@@ -526,7 +550,7 @@ export function answerQuestion(id: QuestionId, inputs: AssistantInputs): Assista
       case 'capital':
         return capital(inputs.capitalNotices, inputs.weeklyReport);
       case 'stale':
-        return stale(inputs.weeklyReport);
+        return stale(inputs.weeklyReport, inputs.watchlist);
       case 'sector':
         return sector(inputs.analytics);
       case 'realized':

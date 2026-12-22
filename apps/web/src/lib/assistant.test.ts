@@ -62,6 +62,7 @@ describe('matching a typed question onto a fixed one', () => {
       ['realized multiples', 'realized'],
       ['which positions need attention', 'attention'],
       ['any covenant breaches?', 'attention'],
+      ['whose quarterly figures are late', 'attention'],
     ];
     for (const [text, id] of cases) expect(matchQuestion(text)?.question.id, text).toBe(id);
   });
@@ -89,6 +90,19 @@ describe('answers assembled from the recorded figures', () => {
       'PB-0012 Dune Logistics (Beach Co-Invest Fund I): Locked fair value',
     );
     expect(a.sources.map((s) => s.to)).toEqual(['/portfolio/watchlist', '/portfolio']);
+  });
+
+  it('says how many positions were checked when none is flagged, and never that none is a clean book', () => {
+    const none = (clear: number) =>
+      answerQuestion('attention', {
+        ...inputs(),
+        watchlist: watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear } }),
+      });
+    expect(none(5).complete).toBe(true);
+    expect(none(5).paragraphs).toEqual([
+      'Nothing needs attention. All 5 positions held on Jun 30, 2025 were checked and none is flagged.',
+    ]);
+    expect(none(0).paragraphs).toEqual(['No position was held on Jun 30, 2025.']);
   });
 
   it('states NAV, the quarter move and the largest movers', () => {
@@ -197,6 +211,34 @@ describe('answers assembled from the recorded figures', () => {
       weeklyReport: weeklyReportFixture({ staleValuations: [] }),
     });
     expect(clean.paragraphs[0]).toContain('Every active position has a Locked valuation');
+    expect(clean.paragraphs).toHaveLength(1);
+  });
+
+  it("says from when the report's own quarter is due, so a value nobody can have yet is not taken for late", () => {
+    // The weekly report asks for a value of its own quarter from the day it ends; the watchlist
+    // asks for it from the day it is due.
+    const { due } = watchlistFixture();
+    const a = answerQuestion('stale', inputs());
+    expect(a.paragraphs.at(-1)).toBe(
+      'Values for Jun 30, 2025 are due from Sep 13, 2025; until then the watchlist does not count them as late.',
+    );
+    expect(a.sources.map((s) => s.to)).toEqual([
+      '/reporting',
+      '/valuations',
+      '/portfolio/watchlist',
+    ]);
+    const once = (watchlist: AssistantInputs['watchlist']) =>
+      answerQuestion('stale', { ...inputs(), watchlist });
+    // Due already, or not known: the answer is the report's list as it is.
+    const reached = { quarterEnd: '2025-06-30', since: '2025-09-13', days: 75 };
+    for (const watchlist of [
+      watchlistFixture({ asOf: '2025-09-13', due: { ...due, valuation: reached } }),
+      null,
+    ]) {
+      const b = once(watchlist);
+      expect(b.paragraphs.join(' ')).not.toContain('are due from');
+      expect(b.sources.map((s) => s.to)).toEqual(['/reporting', '/valuations']);
+    }
   });
 
   it('ranks sectors by NAV share', () => {

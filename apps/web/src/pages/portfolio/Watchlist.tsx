@@ -7,12 +7,12 @@ import type { Watchlist, WatchlistItem } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import { watchlistQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { WatchLimits } from '../../components/WatchLimits.js';
 import {
   Badge,
   Card,
   EmptyState,
   Field,
-  KeyValueTable,
   PageHeader,
   PageSkeleton,
   SectionHeader,
@@ -21,10 +21,11 @@ import {
   TabNav,
   Toolbar,
 } from '../../components/ui.js';
-import { formatDate, formatMultiple, formatPct, labelOf, plural } from '../../lib/format.js';
+import { formatDate, labelOf, plural } from '../../lib/format.js';
 import { watchFlagLabel } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { checkedCount, cleanTitle, cleanWords } from '../../lib/watch-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 
@@ -36,39 +37,12 @@ const SEVERITY_LABELS: Record<Severity, string> = {
   watch: 'Watch',
 };
 
-/** Readable names for the thresholds; an unknown one shows as it came. */
-const THRESHOLD_LABELS: Record<string, string> = {
-  netDebtToEbitdaMax: 'Net debt / EBITDA, maximum',
-  ebitdaYoYDeclinePct: 'EBITDA decline year on year',
-  markdownPct: 'Markdown against the prior Locked mark',
-  missingFinancialsDays: 'Without approved financials for',
-  maturityWithinMonths: 'Maturity within',
-};
-
-/** The decimals a plain decimal carries ("6.25" has two); null for any other spelling. */
-function decimalsOf(text: string): number | null {
-  const m = /^\d+(?:\.(\d+))?$/.exec(text);
-  return m === null ? null : (m[1]?.length ?? 0);
-}
-
 /**
- * A threshold in the reader's units, from the unit its name carries: a share as a percentage,
- * months and days as words, the leverage limit as a multiple. Any other value shows as recorded.
- * A limit is never rounded: the flags were tested against the value as configured, so 6.25 reads
- * "6.25x" and 0.1275 reads "12.75%". One decimal is the least shown ("6.0x", "15.0%").
+ * What the table of limits cannot say: a figure that is not on record is not tested, and what
+ * raises a flag with no limit to set. With it the page says everything a clean list was checked for.
  */
-function thresholdText(key: string, value: number | string): string {
-  const text = String(value);
-  const decimals = decimalsOf(text);
-  if (key.endsWith('Pct'))
-    return decimals === null ? text : formatPct(text, Math.max(1, decimals - 2));
-  if (key === 'netDebtToEbitdaMax')
-    return decimals === null ? text : decimals <= 1 ? formatMultiple(text) : `${text}x`;
-  const n = typeof value === 'number' ? value : Number.NaN;
-  if (Number.isInteger(n) && key.endsWith('Months')) return plural(n, 'month');
-  if (Number.isInteger(n) && key.endsWith('Days')) return plural(n, 'day');
-  return text;
-}
+const CHECKED_WITHOUT_A_LIMIT =
+  'A limit is tested where the figures for it are on record. Also flagged: no value on record or none left, payments missing from the record, EBITDA at or below zero, and for a loan a covenant breached or waived, a payment not current or a maturity passed.';
 
 const needsAction = (item: WatchlistItem): boolean => item.flags.some((f) => f.severity === 'bad');
 
@@ -156,10 +130,20 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
     severity === 'all'
       ? data.items
       : data.items.filter((i) => (severity === 'bad' ? needsAction(i) : !needsAction(i)));
-  const total = data.items.length + data.counts.clear;
+  const checked = checkedCount(data);
+  const none = data.items.length === 0;
+  const outOf = none
+    ? `None of ${plural(checked, 'position')}`
+    : `${shown.length} of ${data.items.length} flagged`;
   return (
     <>
+      {/* How many positions were looked at comes first: the three counts after it add up to it. */}
       <div ref={balanceTiles} className="pb-tiles" data-testid="watchlist-tiles">
+        <StatTile
+          label="Positions checked"
+          value={String(checked)}
+          hint={`Held on ${formatDate(data.asOf)}`}
+        />
         <StatTile
           label="Needs action"
           value={String(data.counts.bad)}
@@ -172,66 +156,68 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
           hint="Watch-level flags only"
           tone={data.counts.watch > 0 ? 'watch' : undefined}
         />
-        <StatTile label="Clear" value={String(data.counts.clear)} hint="No flags" tone="good" />
-        {/* The hint is the only place the page says how many active positions were tested. */}
         <StatTile
-          label="Flagged positions"
-          value={String(data.items.length)}
-          hint={`of ${plural(total, 'active position')}`}
+          label="Clear"
+          value={String(data.counts.clear)}
+          hint="No flags"
+          tone={data.counts.clear > 0 ? 'good' : undefined}
         />
       </div>
       <Card>
-        <SectionHeader aside={`${shown.length} of ${data.items.length} flagged`}>
-          Flagged positions
-        </SectionHeader>
-        <Toolbar>
-          <Field>
-            <Label htmlFor="watchlist-severity">Severity</Label>
-            <Dropdown
-              id="watchlist-severity"
-              value={SEVERITY_LABELS[severity]}
-              selectedOptions={[severity]}
-              onOptionSelect={(_e, d) => {
-                if (d.optionValue !== undefined && isSeverity(d.optionValue)) {
-                  setSeverity(d.optionValue);
-                }
-              }}
-            >
-              {(Object.keys(SEVERITY_LABELS) as Severity[]).map((key) => (
-                <Option key={key} value={key}>
-                  {SEVERITY_LABELS[key]}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
-        </Toolbar>
-        {data.items.length === 0 ? (
+        <SectionHeader aside={checked === 0 ? undefined : outOf}>Flagged positions</SectionHeader>
+        {none ? (
           <>
             <EmptyState
-              title="Nothing flagged"
-              detail="No active position breaches a monitoring threshold."
+              title={cleanTitle(data)}
+              detail={
+                checked === 0
+                  ? cleanWords(data)
+                  : `${cleanWords(data)} The limits are listed below.`
+              }
             />
-            {total === 0 ? <AddFilesLine without={POSITIONS} /> : null}
+            {checked === 0 ? <AddFilesLine without={POSITIONS} /> : null}
           </>
-        ) : shown.length === 0 ? (
-          <EmptyState
-            title="Nothing at this severity"
-            detail="Choose another severity to see the other flagged positions."
-          />
         ) : (
-          <FlaggedTable items={shown} />
+          <>
+            <Toolbar>
+              <Field>
+                <Label htmlFor="watchlist-severity">Severity</Label>
+                <Dropdown
+                  id="watchlist-severity"
+                  value={SEVERITY_LABELS[severity]}
+                  selectedOptions={[severity]}
+                  onOptionSelect={(_e, d) => {
+                    if (d.optionValue !== undefined && isSeverity(d.optionValue)) {
+                      setSeverity(d.optionValue);
+                    }
+                  }}
+                >
+                  {(Object.keys(SEVERITY_LABELS) as Severity[]).map((key) => (
+                    <Option key={key} value={key}>
+                      {SEVERITY_LABELS[key]}
+                    </Option>
+                  ))}
+                </Dropdown>
+              </Field>
+            </Toolbar>
+            {shown.length === 0 ? (
+              <EmptyState
+                title="Nothing at this severity"
+                detail="Choose another severity to see the other flagged positions."
+              />
+            ) : (
+              <FlaggedTable items={shown} />
+            )}
+          </>
         )}
       </Card>
       <Card>
         <SectionHeader>Monitoring thresholds</SectionHeader>
-        <KeyValueTable
-          label="Monitoring thresholds"
-          rows={Object.entries(data.thresholds).map(([key, value]) => ({
-            label: THRESHOLD_LABELS[key] ?? key,
-            value: thresholdText(key, value),
-          }))}
-        />
-        <p className="pb-meta">Each flag above names the limit it was tested against.</p>
+        <WatchLimits list={data} />
+        <p className="pb-meta">
+          {none ? '' : 'Each flag above names the limit it was tested against. '}
+          {CHECKED_WITHOUT_A_LIMIT}
+        </p>
       </Card>
     </>
   );

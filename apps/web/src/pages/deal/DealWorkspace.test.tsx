@@ -675,6 +675,30 @@ describe('overview tab (the one-pager body)', () => {
     expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
   });
 
+  it('says why growth is not calculable when the quarter a year earlier is not on record', async () => {
+    const { operating } = dealDetailFixture();
+    if (operating === null) throw new Error('the fixture has figures');
+    const why =
+      'Year on year growth is not calculable: the same quarter a year earlier is not on record.';
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({
+          operating: { ...operating, revenueYoy: null, ebitdaYoy: null, priorYear: null },
+        }),
+      ),
+    });
+    renderWithQuery(<InvestmentDetailPage />);
+    const financials = await screen.findByRole('table', { name: 'Financial performance' });
+    expect(financials).toHaveTextContent('Prior year (not on record)');
+    expect(screen.getByText(why)).toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    renderWithQuery(<InvestmentDetailPage />);
+    await screen.findByRole('table', { name: 'Financial performance' });
+    expect(screen.queryByText(why)).not.toBeInTheDocument();
+  });
+
   it('shows the credit terms in place of financial performance for a credit position', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(creditDetailFixture()) });
     renderWithQuery(<InvestmentDetailPage />);

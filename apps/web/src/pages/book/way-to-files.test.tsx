@@ -188,7 +188,7 @@ const DRAWN: Record<string, EmptyPage> = {
         counts: { watch: 0, bad: 0, clear: 0 },
       }),
     },
-    says: /Nothing flagged/,
+    says: /No positions to check/,
   },
   Monitoring: {
     Page: MonitoringPage,
