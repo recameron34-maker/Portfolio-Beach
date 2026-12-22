@@ -841,7 +841,7 @@ describe('What was read of a PDF', () => {
       sheets: reading.sheets.map((sheet) => ({
         ...sheet,
         needs: [
-          { field: 'vehicle', label: 'Vehicle', reason: 'The paper does not state it.' },
+          { field: 'vehicle', label: 'Vehicle', reason: 'It was not found on the paper.' },
           ...sheet.needs,
         ],
       })),
@@ -934,7 +934,7 @@ describe('What was read of a PDF', () => {
     ]);
     await userEvent.click(screen.getByRole('option', { name: 'Capital account statement' }));
     await waitFor(() => expect(asked).toHaveTextContent('Closing balance'), { timeout: 3000 });
-    expect(asked).toHaveTextContent('Closing balance. The paper does not state it.');
+    expect(asked).toHaveTextContent('Closing balance. It was not found on the paper.');
     // Nothing was read of it: no table of headings over nothing.
     expect(card('rows')).toHaveTextContent('Nothing on the paper for');
     expect(within(card('rows')).queryByRole('table')).toBeNull();

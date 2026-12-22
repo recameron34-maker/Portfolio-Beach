@@ -412,7 +412,7 @@ describe('what is asked of the person', () => {
       field: null,
       cell: null,
     };
-    const needs = [{ field: 'cost', label: 'Cost', reason: 'The paper does not state it.' }];
+    const needs = [{ field: 'cost', label: 'Cost', reason: 'It was not found on the paper.' }];
     const rows = [row({ effect: 'problem', findings: [lacks] })];
     expect(hasOwnProblem(rows[0] ?? row(), [sheet({ needs })])).toBe(false);
     expect(hasOwnProblem(rows[0] ?? row(), [sheet()])).toBe(true);

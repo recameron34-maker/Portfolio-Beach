@@ -1117,7 +1117,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       field: field.key,
       label: field.label,
       reason: isPaper
-        ? 'The paper does not state it.'
+        ? 'It was not found on the paper.'
         : `This sheet has no column for ${field.label.toLowerCase()}.`,
     });
     const asked: BookSheet['needs'] = [
