@@ -12,7 +12,6 @@ import {
   latestPeriod,
   latestQuarterEndOnOrBefore,
   lockedNear,
-  positionOnDate,
   valueChange,
   yearOf,
 } from '@pb/calc';
@@ -20,7 +19,6 @@ import type { DayOfEach, Decimal, MissingPayments, PeriodRow, StatedTotals } fro
 import type {
   AnalyticsSummary,
   ExposureBucket,
-  InvestmentSummary,
   InvestmentValueCreation,
   ValueCreation,
   ValueCreationFilters,
@@ -42,16 +40,18 @@ import {
   figuresInput,
   heldOn,
   loadInvestmentRows,
+  loadInvestmentsOnRecord,
+  loadInvestmentsWithFigures,
   loadInvestmentsWithMetrics,
 } from '../portfolio/loaders.js';
-import type { InvestmentBaseRow } from '../portfolio/loaders.js';
+import type { InvestmentBaseRow, InvestmentFigures } from '../portfolio/loaders.js';
 import {
   lockedNavSeries,
+  onDate,
   operatingView,
   pooledPositionMetrics,
   statedEntryDate,
   str,
-  typedFlows,
 } from '../portfolio/metrics.js';
 import type { FlowRow, OperatingRow, OperatingView, ValuationRow } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
@@ -88,7 +88,7 @@ type WatchFlag = WatchlistItem['flags'][number];
 /** One visible investment with everything the aggregate views derive from (loaders.ts). */
 interface Position {
   row: InvestmentBaseRow;
-  summary: InvestmentSummary;
+  summary: InvestmentFigures;
   flows: FlowRow[];
   valuations: ValuationRow[];
 }
@@ -252,7 +252,7 @@ export async function loadCompanyExposures(
   labels: ReadonlyMap<string, string>;
   cuts: Record<'sector' | 'geography', ExposureBucket[]>;
 }> {
-  const active = (await loadInvestmentsWithMetrics(tx, asOf)).filter((p) => p.row.isActive);
+  const active = (await loadInvestmentsWithFigures(tx, asOf)).filter((p) => p.row.isActive);
   const labels = await loadLabels(tx);
   const activeNav = sumCalculable(active, navOf);
   return {
@@ -398,13 +398,7 @@ function cashFlags(
   input: Pick<WatchInputs, 'flows' | 'statements' | 'valuations'>,
   asOf: string,
 ): WatchFlag[] {
-  const { reported, missing, shortOf } = positionOnDate({
-    flows: typedFlows(input.flows),
-    statements: input.statements,
-    marks: input.valuations,
-    asOf,
-    isActive: true,
-  });
+  const { reported, missing, shortOf } = onDate({ ...input, isActive: true }, asOf);
   const flags: WatchFlag[] = [];
   if (reported?.usedUp === true) {
     const received = str(reported.receivedSince)!;
@@ -824,7 +818,7 @@ export class AnalyticsService {
       'priorYearPeriodEndToleranceDays',
     );
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const positions = await loadInvestmentsWithMetrics(tx, asOf);
+      const positions = await loadInvestmentsWithFigures(tx, asOf);
       const labels = await loadLabels(tx);
       const active = positions.filter((p) => p.row.isActive);
       const realized = positions.filter((p) => !p.row.isActive);
@@ -996,7 +990,7 @@ export class AnalyticsService {
     const thresholds = this.thresholds();
     const due = dueOn(asOf, thresholds);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
+      const positions = await loadInvestmentsOnRecord(tx, asOf, heldOn(asOf));
       const labels = await loadLabels(tx);
       const quarterly = await loadQuarterly(
         tx,

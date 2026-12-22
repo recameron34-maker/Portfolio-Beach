@@ -5,8 +5,8 @@ import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { FUND_COMMITMENT_DEAL_TYPE } from './commitment-position.js';
-import { positionMetrics } from './metrics.js';
-import type { DatedPosition, FlowRow, ValuationRow } from './metrics.js';
+import { positionFigures, positionMetrics } from './metrics.js';
+import type { DatedPosition, FlowRow, PositionFigures, ValuationRow } from './metrics.js';
 import { loadStatements } from './statements.js';
 import type { StatementRow } from './statements.js';
 
@@ -273,17 +273,23 @@ export function headOffice(
   return { city, country, latitude: Number(latitude), longitude: Number(longitude) };
 }
 
+/** A grid row without the return of its position, for a page that shows none. */
+export type InvestmentFigures = Omit<InvestmentSummary, 'grossIrr' | 'irrFlag'>;
+
 /** A visible position as of a date with what its figures are worked out from. */
-export interface LoadedPosition {
+export interface LoadedPosition<Summary = InvestmentSummary> {
   row: InvestmentBaseRow;
-  summary: InvestmentSummary;
+  summary: Summary;
   flows: FlowRow[];
   statements: StatementRow[];
   valuations: ValuationRow[];
 }
 
+/** The same as it stands on record, before any figure is worked out. */
+export type PositionOnRecord = Omit<LoadedPosition, 'summary'>;
+
 /** A loaded position as the metrics read it: the one place its parts are handed on from. */
-export const figuresInput = (p: OnRecord & Pick<LoadedPosition, 'row'>): DatedPosition => ({
+export const figuresInput = (p: PositionOnRecord): DatedPosition => ({
   flows: p.flows,
   statements: p.statements,
   valuations: p.valuations,
@@ -293,15 +299,8 @@ export const figuresInput = (p: OnRecord & Pick<LoadedPosition, 'row'>): DatedPo
   exitDate: p.row.exitDate,
 });
 
-/**
- * The grid row: base columns (with the vehicle and sponsor ids pages link to) plus the calculated
- * position metrics as of a date. The fund and company ids stay with the detail.
- */
-export function summarizeInvestment(
-  row: InvestmentBaseRow,
-  record: OnRecord,
-  asOf: string,
-): InvestmentSummary {
+/** Base columns (with the vehicle and sponsor ids pages link to) and the figures worked out. */
+function gridRow<Figures extends PositionFigures>(row: InvestmentBaseRow, figures: Figures) {
   const {
     sponsorFundId: _f,
     companyId: _c,
@@ -313,26 +312,35 @@ export function summarizeInvestment(
     hqLongitude,
     ...base
   } = row;
-  const metrics = positionMetrics(figuresInput({ row, ...record }), asOf);
   return {
     ...base,
     // The fund's strategy is a fact of the position only where the position is the fund itself.
     fundStrategy: row.dealType === FUND_COMMITMENT_DEAL_TYPE ? sponsorFundStrategy : null,
     hq: headOffice(hqCity, hqCountry, hqLatitude, hqLongitude),
-    vintage: yearOf(metrics.entryDate),
-    ...metrics,
+    vintage: yearOf(figures.entryDate),
+    ...figures,
   };
 }
 
 /**
- * Everything the aggregate views need for the visible investments that exist as of a date, loaded
- * in a few batched queries, each row's isActive saying whether it is held on that date.
+ * The grid row: base columns plus the calculated position metrics as of a date. The fund and
+ * company ids stay with the detail.
  */
-export async function loadInvestmentsWithMetrics(
+export const summarizeInvestment = (
+  row: InvestmentBaseRow,
+  record: OnRecord,
+  asOf: string,
+): InvestmentSummary => gridRow(row, positionMetrics(figuresInput({ row, ...record }), asOf));
+
+/**
+ * The visible investments that exist as of a date with what is on record of each, loaded in a few
+ * batched queries, each row's isActive saying whether it is held on that date.
+ */
+export async function loadInvestmentsOnRecord(
   tx: Tx,
   asOf: string,
   where?: SQL,
-): Promise<LoadedPosition[]> {
+): Promise<PositionOnRecord[]> {
   const rows = (await loadInvestmentRows(tx, { where: and(enteredBy(asOf), where) })).map((r) =>
     asOfStatus(r, asOf),
   );
@@ -340,8 +348,28 @@ export async function loadInvestmentsWithMetrics(
     tx,
     rows.map((r) => r.id),
   );
-  return rows.map((row) => {
-    const record = recordOf(row.id);
-    return { row, summary: summarizeInvestment(row, record, asOf), ...record };
-  });
+  return rows.map((row) => ({ row, ...recordOf(row.id) }));
+}
+
+/** The same with the figures of each but its return: for an aggregate view that shows none. */
+export async function loadInvestmentsWithFigures(
+  tx: Tx,
+  asOf: string,
+  where?: SQL,
+): Promise<LoadedPosition<InvestmentFigures>[]> {
+  const positions = await loadInvestmentsOnRecord(tx, asOf, where);
+  return positions.map((p) => ({
+    ...p,
+    summary: gridRow(p.row, positionFigures(figuresInput(p), asOf)),
+  }));
+}
+
+/** The same with everything a grid row shows. */
+export async function loadInvestmentsWithMetrics(
+  tx: Tx,
+  asOf: string,
+  where?: SQL,
+): Promise<LoadedPosition[]> {
+  const positions = await loadInvestmentsOnRecord(tx, asOf, where);
+  return positions.map((p) => ({ ...p, summary: summarizeInvestment(p.row, p, asOf) }));
 }

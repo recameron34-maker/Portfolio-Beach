@@ -53,7 +53,7 @@ import {
   yieldToMaturity,
   yoyGrowth,
 } from './index.js';
-import { travels } from './decimal.js';
+import { travels, wide } from './decimal.js';
 import type {
   CashFlow,
   DistributionCharacter,
@@ -73,6 +73,16 @@ describe('decimal input discipline', () => {
   it('rejects non-finite values', () => {
     expect(() => D('Infinity')).toThrow(CalcError);
     expect(() => D('abc')).toThrow();
+    expect(() => D(D('1').div('0'))).toThrow(CalcError);
+  });
+  it('hands back a decimal of its own as it is, and takes over one of another precision', () => {
+    const own = D('1').div('3');
+    expect(D(own)).toBe(own);
+    const finer = wide('1').div('3');
+    expect(finer.sd()).toBeGreaterThan(own.sd());
+    // Every digit of it is kept, and what is worked out with it has the library's own again.
+    expect(D(finer).eq(finer)).toBe(true);
+    expect(D(finer).times('1').eq(own)).toBe(true);
   });
 });
 

@@ -25,12 +25,25 @@ import {
   movedSince,
   moreToldNext,
   onRecordBetween,
+  onRecordBy,
   paymentsOnDate,
   totalsHeldOn,
 } from './payments.js';
 import type { MarkRow } from './periods.js';
-import type { PooledFigures, PooledReturns } from './pooled.js';
-import { pooledFigures, pooledReturns, sumOfAll } from './pooled.js';
+import type {
+  PooledFigures,
+  PooledMultipleFigures,
+  PooledMultiples,
+  PooledReturns,
+  PoolTotals,
+} from './pooled.js';
+import {
+  pooledFigures,
+  pooledMultipleFigures,
+  pooledMultiples,
+  pooledReturns,
+  sumOfAll,
+} from './pooled.js';
 
 /*
  * A position's value and its cash on one date (docs/08 section 2, "Value on a date", decision
@@ -90,13 +103,11 @@ function givenFor(
   { flows, asOf }: PaymentRecord,
 ): IsoDate {
   const amount = D(fairValue);
-  const known = flows.filter((f) => f.date <= asOf);
-  const first = summarizeFlows(known).firstContributionDate;
+  const first = onRecordBy(flows, asOf).firstContributionDate;
   if (first === null || first <= periodEnd) return periodEnd;
   if (daysBetween(periodEnd, first) > FIRST_PAYMENT_DAYS) return periodEnd;
-  if (!summarizeFlows(known.filter((f) => f.date <= periodEnd)).distributions.isZero())
-    return periodEnd;
-  const paid = summarizeFlows(known.filter((f) => f.date === first)).contributions;
+  if (!onRecordBy(flows, periodEnd).distributions.isZero()) return periodEnd;
+  const paid = summarizeFlows(flows.filter((f) => f.date === first)).contributions;
   const ofOneSize =
     amount.lte(paid.times(FIRST_PAYMENT_RATIO)) && paid.lte(amount.times(FIRST_PAYMENT_RATIO));
   return ofOneSize ? first : periodEnd;
@@ -394,17 +405,27 @@ export function returnFlows(
   return [...moved.filter((f) => f.date <= countedFrom), { date: countedFrom, amount }];
 }
 
+const sumsOf = (
+  positions: readonly PositionOnDate[],
+): Pick<PoolTotals, 'count' | 'contributions' | 'distributions' | 'nav'> => ({
+  count: positions.length,
+  contributions: sumOfAll(positions.map((p) => p.totals.contributions)),
+  distributions: sumOfAll(positions.map((p) => p.totals.distributions)),
+  nav: sumOfAll(positions.map((p) => p.nav)),
+});
+
 /** The pooled returns of a set of positions, each on the same date (docs/08 sections 2 and 3). */
 export function pooledOnDate(positions: readonly PositionOnDate[]): PooledReturns {
   return pooledReturns({
-    count: positions.length,
-    contributions: sumOfAll(positions.map((p) => p.totals.contributions)),
-    distributions: sumOfAll(positions.map((p) => p.totals.distributions)),
-    nav: sumOfAll(positions.map((p) => p.nav)),
+    ...sumsOf(positions),
     flows: positions.flatMap((p) => returnFlows(p.signed, p.reported)),
     payments: leastKnown(positions.map((p) => p.payments)),
   });
 }
+
+/** The same without the IRR, for whoever does not show it: that one is most of the work. */
+export const multiplesOnDate = (positions: readonly PositionOnDate[]): PooledMultiples =>
+  pooledMultiples(sumsOf(positions));
 
 /** What a pool leaves open, and what the rest of it comes to (docs/08 section 18). */
 export interface PoolCoverage {
@@ -417,7 +438,7 @@ export interface PoolCoverage {
   /** Positions whose payments are stated as totals, so no IRR can be worked out over them. */
   withoutDates: number;
   /** The multiples over the positions that lack none of the first three; null when none does or every one. */
-  multiplesOver: Omit<PooledFigures, 'grossIrr' | 'irrFlag'> | null;
+  multiplesOver: PooledMultipleFigures | null;
   /** The IRR over the positions with a value and dated payments; null when that is none or every one. */
   irrOver: Pick<PooledFigures, 'count' | 'grossIrr' | 'irrFlag'> | null;
 }
@@ -433,17 +454,9 @@ export function poolCoverage(positions: readonly PositionOnDate[]): PoolCoverage
   );
   const dated = positions.filter((p) => p.nav !== null && p.payments === 'dated');
   if (whole.length === positions.length && dated.length === positions.length) return null;
-  const some = (part: readonly PositionOnDate[]): PooledFigures | null =>
-    part.length === 0 || part.length === positions.length
-      ? null
-      : pooledFigures(pooledOnDate(part));
-  const over = some(whole);
-  const rate = some(dated);
-  let multiplesOver: PoolCoverage['multiplesOver'] = null;
-  if (over !== null) {
-    const { grossIrr: _irr, irrFlag: _flag, ...multiples } = over;
-    multiplesOver = multiples;
-  }
+  const isSome = (part: readonly PositionOnDate[]): boolean =>
+    part.length > 0 && part.length < positions.length;
+  const rate = isSome(dated) ? pooledFigures(pooledOnDate(dated)) : null;
   return {
     withoutValue: count((p) => p.nav === null),
     withoutPayments: count((p) => p.payments === 'missing'),
@@ -451,7 +464,7 @@ export function poolCoverage(positions: readonly PositionOnDate[]): PoolCoverage
       (p) => p.totals.contributions !== null && p.totals.distributions === null,
     ),
     withoutDates: count((p) => p.payments === 'stated'),
-    multiplesOver,
+    multiplesOver: isSome(whole) ? pooledMultipleFigures(multiplesOnDate(whole)) : null,
     irrOver:
       rate === null ? null : { count: rate.count, grossIrr: rate.grossIrr, irrFlag: rate.irrFlag },
   };
