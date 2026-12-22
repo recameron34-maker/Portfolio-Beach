@@ -244,17 +244,6 @@ export function CommitmentsPage(): ReactNode {
   const t = list.totals;
   const vehicles = distinctNames(list.items.map((r) => r.vehicleName));
   const rows = vehicle === '' ? list.items : list.items.filter((r) => r.vehicleName === vehicle);
-  // A commitment with no recorded cash flow counts in Committed only. Each tile that leaves one
-  // out says how many it covers (a count of rows, never a sum), so Committed less Called is not
-  // read as Unfunded.
-  const all = list.items.length;
-  const basis = (hint: string, field: 'called' | 'distributed' | 'unfunded'): string => {
-    const known = list.items.filter((r) => r[field] !== null).length;
-    return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
-  };
-  const noFlow = list.items.filter(
-    (r) => r.called === null && r.distributed === null && r.unfunded === null,
-  ).length;
   const header = (
     <>
       <PageHeader
@@ -268,7 +257,7 @@ export function CommitmentsPage(): ReactNode {
       <RecordResult log={log} />
     </>
   );
-  if (all === 0)
+  if (list.items.length === 0)
     return (
       <>
         {header}
@@ -281,6 +270,17 @@ export function CommitmentsPage(): ReactNode {
         </Card>
       </>
     );
+  // A commitment with no recorded cash flow counts in Committed only. Each tile that leaves one
+  // out says how many it covers (a count of rows, never a sum), so Committed less Called is not
+  // read as Unfunded.
+  const all = list.items.length;
+  const basis = (hint: string, field: 'called' | 'distributed' | 'unfunded'): string => {
+    const known = list.items.filter((r) => r[field] !== null).length;
+    return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
+  };
+  const noFlow = list.items.filter(
+    (r) => r.called === null && r.distributed === null && r.unfunded === null,
+  ).length;
   return (
     <>
       {header}
