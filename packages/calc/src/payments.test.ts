@@ -956,7 +956,7 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
           if (next.payments === 'dated') expect(next).toEqual(alone);
           // One that says nothing of what was paid in shows nothing.
           expect(asked([{ ...says(stated, null), paidIn: null }])).toEqual(alone);
-          // An earlier one the record holds vouches for the payments up to it.
+          // An earlier one vouches for the payments up to it, and for a mark of its day or before.
           const before = { ...says(paid, null), asOf: '2023-06-30' };
           expect(asked([before, says(stated, null)]).payments).toBe('dated');
         },
@@ -979,6 +979,51 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     });
     expect(read(says('10000000.00', '3000000.00')).payments).toBe('missing');
     expect(read(says('12000000.00', '0.00')).payments).toBe('missing');
+  });
+
+  it('a value later than the statement in force leaves open what only the next one tells', () => {
+    fc.assert(
+      fc.property(
+        cents(M, 20 * M),
+        cents(0, 5 * M),
+        cents(M, 60 * M),
+        cents(0, 9 * M),
+        cents(0, 9 * M),
+        fc.boolean(),
+        (paid, back, value, called, returned, isOnRecord) => {
+          const flows = isOnRecord
+            ? [flow(START, 'contribution', paid), flow('2020-06-30', 'distribution', back)]
+            : [];
+          const total = (first: string, more: string) => D(first).plus(more).toFixed(2);
+          const asked = (statements: StatedTotals[]) =>
+            positionOnDate({
+              flows,
+              marks: [locked(value, '2023-07-31')],
+              statements: [{ ...says(paid, back), asOf: '2023-06-30' }, ...statements],
+              asOf: '2023-08-15',
+              isActive: true,
+            });
+          const isMore = (first: string, more: string) =>
+            D(total(first, more)).times('0.98').gt(first);
+          const alone = asked([]);
+          const next = asked([says(total(paid, called), total(back, returned))]);
+          expect(next.nav).toEqual(alone.nav);
+          expect(next.reported).toEqual(alone.reported);
+          if (isMore(paid, called)) {
+            expect(next.missing).toEqual({ shownBy: 'statement', date: STATED });
+          } else if (isMore(back, returned)) {
+            // Both say what was paid in: it is certain, whatever came back between them.
+            expect(next.missing).toBeNull();
+            expect(next.payments).toBe('stated');
+            expect(next.totals.contributions).toEqual(alone.totals.contributions);
+            expect(next.totals.distributions).toBeNull();
+          } else {
+            expect(next).toEqual(alone);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 
   it('a statement that is silent on what was paid in still shows that payments are missing', () => {

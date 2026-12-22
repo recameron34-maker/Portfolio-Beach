@@ -115,7 +115,22 @@ def value_on_date(
     )
 
 
-def _gap(inp: Row, known: Row) -> Row | None:
+def _told_next(inp: Row, known: Row) -> Row | None:
+    """What the next statement says more of than we know, where it has to be heard at all.
+
+    Totals stated by the day answer for what was paid up to their own, and for a value of that day
+    or before. A value given after them may hold what was paid since.
+    """
+    everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+    counts = known["statement"]
+    if counts is not None:
+        mark = latest_locked(inp["marks"], inp["asOf"]) if inp["isActive"] else None
+        if mark is None or _day(mark["periodEnd"]) <= _day(counts["asOf"]):
+            return None
+    return payments.told_next(everything, statements, known, inp["asOf"])
+
+
+def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     """What shows that some payment is neither on record nor stated, and its day; None with none.
 
     The first money back, or the first value above zero, that no payment on record came before:
@@ -123,6 +138,9 @@ def _gap(inp: Row, known: Row) -> Row | None:
     there. Only somebody who states the totals does; and somebody who first states them on a later
     day may show that they are short on this one too. One who leaves out what was paid in is heard
     last: more came back than we know of, or more is left at cost than ever went in.
+
+    With totals stated by the day it takes more paid in, or more left at cost: when only more came
+    back, that alone is open.
     """
     everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
 
@@ -132,11 +150,11 @@ def _gap(inp: Row, known: Row) -> Row | None:
     at_cost = shown(
         "statement", payments.more_left_at_cost(everything, statements, known, inp["asOf"])
     )
-    if known["statement"] is not None:
+    counts = known["statement"] is not None
+    if told is not None and (told["paidIn"] or (told["received"] and not counts)):
+        return shown("statement", told["asOf"])
+    if counts:
         return at_cost
-    first_told = payments.next_falls_short(everything, statements, inp["asOf"])
-    if first_told is not None:
-        return shown("statement", first_told)
     flows = _paid_by(everything, inp["asOf"])
 
     def unpaid(by: date) -> bool:
@@ -183,9 +201,11 @@ def position_on_date(inp: Row) -> Row:
         runs_over = [f for f in signed if _day(f[0]) <= _day(opens)]
         runs_over.append((opens, _decimal(reported["amount"])))
     known = payments.totals(everything, statements, inp["asOf"])
-    gap = _gap(inp, known)
+    told = _told_next(inp, known)
+    gap = _gap(inp, known, told)
     # Somebody else says that more came back: how much did, nobody can say then.
-    told_all = gap is None and known["moreBack"] is None
+    more_back = known["moreBack"] is not None or (told is not None and told["received"])
+    told_all = gap is None and not more_back
     whole = told_all and known["basis"] == "dated" and has_an_end
     paid_on = [f["date"] for f in flows if f["kind"] in PAID_IN]
     return {
