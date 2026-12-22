@@ -293,6 +293,11 @@ export const READ_MATRIX: Record<string, Row> = {
   // the open fund, the supersession among them.
   'mon.fund_holding_value': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
   'mon.fund_holding_value_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // What a vehicle plans to commit in a year (migration 0059): everyone reads the pooled
+  // commitment of the vehicle, so everyone reads its plan, the superseded one and the one in
+  // force. A vehicle with none they read is in terms.test.ts. Three images in the history.
+  'mon.pacing_plan': row(2, 2, 2, 2, 2, 2, 2, 2, 2),
+  'mon.pacing_plan_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The change history of a vehicle, a sponsor, a fund and a company (migration 0057) reads like
   // every history table, one image per insert; a sponsor's past, and that of its funds with their
   // terms, stay inside the sponsor's wall: one of two sponsors, two of three funds.
@@ -1367,6 +1372,21 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete what the open fund holds at a date',
     sql: `delete from mon.fund_holding_value where id = '${ids.fundHoldingValueOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'plan what a vehicle commits in a year',
+    sql: `insert into mon.pacing_plan (vehicle_id, year, target_commitments) values ('${ids.vehicle}', 2026, 50000000)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'supersede what a vehicle plans to commit in a year',
+    sql: `update mon.pacing_plan set status = 'record_status.superseded' where id = '${ids.pacingPlanOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete what a vehicle plans to commit in a year',
+    sql: `delete from mon.pacing_plan where id = '${ids.pacingPlanOpen}'`,
     allowed: [],
   },
 ];

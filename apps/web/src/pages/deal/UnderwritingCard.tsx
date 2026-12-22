@@ -74,7 +74,7 @@ import {
 } from './underwriting.js';
 import type { PlanMetric, PlanProgress, PlanTile } from './underwriting.js';
 import { isStaleCase, underwritingQuery, useUnderwritingCommand } from './underwriting-api.js';
-import { draftOf, emptyDraft, planFieldLabel } from './underwriting-form.js';
+import { draftOf, emptyDraft, planFieldLabel, planGapNote } from './underwriting-form.js';
 import { UnderwritingForm } from './UnderwritingForm.js';
 import './deal.css';
 
@@ -251,7 +251,7 @@ function SourceValue({ source }: { source: UnderwritingCaseVersion['source'] }):
   return source.note ?? MISSING;
 }
 
-/** The plan of an equity case as it was recorded, date by date. */
+/** The plan of an equity case as it was recorded, date by date; nothing for a case without one. */
 function PlanTable({
   version,
   label,
@@ -300,6 +300,11 @@ export function CaseBlock({
   children?: ReactNode;
 }): ReactNode {
   const loan = version.form === 'credit';
+  // Of a confirmed case that stops before its exit, the value creation above says so itself.
+  const gap =
+    version.points.length === 0 || version.state === 'Draft'
+      ? planGapNote(version.form, version)
+      : null;
   const terms = (
     <KeyValueTable
       label={`${label}, terms`}
@@ -345,6 +350,7 @@ export function CaseBlock({
           <div>{terms}</div>
           <div>
             <PlanTable version={version} label={`${label}, plan`} />
+            {gap === null ? null : <p className="pb-meta pb-deal-note">{gap}</p>}
           </div>
         </div>
       )}

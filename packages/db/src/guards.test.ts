@@ -605,7 +605,7 @@ describe('database guards', () => {
         );
     });
 
-    it('rejects a confirmation by the person who last changed the figures, one with no source and one with no plan', async () => {
+    it('rejects a confirmation by the person who last changed the figures, and one with no source', async () => {
       const id = 'd0000000-0000-4000-8000-0000000000a1';
       const points = (last: string): string =>
         `insert into mon.underwriting_case_point (case_id, period_end, ebitda_ltm) values ('${id}', '2024-06-30', 30000000), ('${id}', '${last}', 44000000)`;
@@ -647,29 +647,29 @@ describe('database guards', () => {
         ]),
         /check constraint/,
       );
-      // An equity case with no plan, with one point, or whose last point is not the planned exit.
-      await expectDbRejection(
-        rolledBack([draft(withSource), confirm(u.approver)]),
-        /two plan points or more/,
-      );
-      await expectDbRejection(
-        rolledBack([
-          draft(withSource),
-          `insert into mon.underwriting_case_point (case_id, period_end, ebitda_ltm) values ('${id}', '2028-06-30', 44000000)`,
-          confirm(u.approver),
-        ]),
-        /two plan points or more/,
-      );
-      await expectDbRejection(
-        rolledBack([draft(withSource), points('2027-06-30'), confirm(u.approver)]),
-        /the last on its planned exit/,
-      );
       // A document of the position is a source too.
       await rolledBack([
         draft({ id: `'${id}'`, source_document_id: `'${ids.documentOpen}'`, source_page: '3' }),
         points('2028-06-30'),
         confirm(u.approver),
       ]);
+    });
+
+    // Migration 0059: a case may be its returns alone, and what nobody gave stays a gap.
+    it('confirms an equity case with the plan it has, and none that runs past its planned exit', async () => {
+      const id = 'd0000000-0000-4000-8000-0000000000a1';
+      const plan = (...dates: string[]): string =>
+        `insert into mon.underwriting_case_point (case_id, period_end, ebitda_ltm) values ${dates.map((date) => `('${id}', '${date}', 30000000)`).join(', ')}`;
+      const confirm = `update mon.underwriting_case set state = 'Confirmed', confirmed_by = '${u.approver}', confirmed_at = now() where id = '${id}'`;
+      const withSource = { id: `'${id}'`, source_note: `'Sponsor model, deal team shared drive'` };
+      await rolledBack([draft(withSource), confirm]);
+      await rolledBack([draft(withSource), plan('2028-06-30'), confirm]);
+      // Year ends that stop before the exit, as a team keeps them.
+      await rolledBack([draft(withSource), plan('2024-12-31', '2025-12-31'), confirm]);
+      await expectDbRejection(
+        rolledBack([draft(withSource), plan('2024-12-31', '2028-12-31'), confirm]),
+        /no plan date after its planned exit/,
+      );
     });
 
     it('lets a confirmation change nothing but who confirmed the case and when', async () => {

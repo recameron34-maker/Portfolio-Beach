@@ -356,6 +356,22 @@ export const fundHoldingValue = mon.table('fund_holding_value', {
   ...standardColumns,
 });
 
+/**
+ * What a vehicle plans to commit to funds of one vintage year (migration 0059, docs/08 section 14,
+ * decision 0041 D22). A year planned at nothing is zero; a changed plan supersedes the row.
+ */
+export const pacingPlan = mon.table('pacing_plan', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  vehicleId: uuid('vehicle_id').notNull(),
+  year: integer('year').notNull(),
+  targetCommitments: money('target_commitments').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  status: text('status').notNull().default('record_status.draft'),
+  ...lineageColumns,
+  ...approvalColumns,
+  ...standardColumns,
+});
+
 export const realizationOutlook = mon.table('realization_outlook', {
   id: uuid('id').primaryKey().defaultRandom(),
   investmentId: uuid('investment_id').notNull().unique(),

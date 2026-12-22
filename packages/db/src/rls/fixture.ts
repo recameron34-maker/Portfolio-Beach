@@ -287,6 +287,10 @@ export const ids = {
   fundHoldingValueReplaced: 'f5700000-0000-4000-8000-000000000002',
   fundHoldingValueOpen: 'f5700000-0000-4000-8000-000000000003',
   fundHoldingValueWalled: 'f5700000-0000-4000-8000-000000000004',
+  // What the vehicle plans to commit in a year (migration 0059, decision 0041 D22): planned twice,
+  // the later plan in force.
+  pacingPlanReplaced: 'f5900000-0000-4000-8000-000000000001',
+  pacingPlanOpen: 'f5900000-0000-4000-8000-000000000002',
 } as const;
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
@@ -867,5 +871,13 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into mon.fund_holding_value (id, sponsor_fund_id, portfolio_company_id, as_of, cost, value, ownership, status, source_locator, approved_by, approved_at) values
       ('${ids.fundHoldingValueOpen}', '${ids.sponsorFund}', '${ids.company1}', '2024-06-30', 60000000, 90000000, 0.62, 'record_status.approved', 'Fund holdings row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
       ('${ids.fundHoldingValueWalled}', '${ids.sponsorFundWalled}', '${ids.company2}', '2024-06-30', 40000000, 52000000, 0.55, 'record_status.approved', 'Fund holdings row 3', '${u.operations}', '2024-08-01T09:00:00Z');
+  `);
+  // What the vehicle plans to commit in 2025 (migration 0059).
+  await handle.exec(`
+    insert into mon.pacing_plan (id, vehicle_id, year, target_commitments, status, source_locator, approved_by, approved_at) values
+      ('${ids.pacingPlanReplaced}', '${ids.vehicle}', 2025, 40000000, 'record_status.approved', 'Commitment plan row 2', '${u.operations}', '2024-07-20T09:00:00Z');
+    update mon.pacing_plan set status = 'record_status.superseded' where id = '${ids.pacingPlanReplaced}';
+    insert into mon.pacing_plan (id, vehicle_id, year, target_commitments, status, source_locator, approved_by, approved_at) values
+      ('${ids.pacingPlanOpen}', '${ids.vehicle}', 2025, 50000000, 'record_status.approved', 'Commitment plan row 2', '${u.operations}', '2024-08-01T09:00:00Z');
   `);
 }

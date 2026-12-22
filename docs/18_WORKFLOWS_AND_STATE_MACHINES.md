@@ -173,7 +173,7 @@ What operations confirmed stays as confirmed: while the closing is OpsConfirmed,
 | From | To | Who | Preconditions |
 |---|---|---|---|
 | (new) | Draft | Deal Team | The position is a co-investment, a continuation vehicle or a direct loan (a fund commitment has no base case); no other Draft exists for the position; from version 2 a reason for the revision; a case date that is a Confirmed case's (a correction) or later than every Confirmed case's (a re-underwriting) |
-| Draft | Confirmed | Deal Team, Approver (not the person who last changed the figures) | `confirm`: the case names its source, a document of the position or a note on where the model is held (SEC-9.4); an equity case has its plan, two points or more with the last on the planned exit |
+| Draft | Confirmed | Deal Team, Approver (not the person who last changed the figures) | `confirm`: the case names its source, a document of the position or a note on where the model is held (SEC-9.4); no plan date is later than the planned exit. The case is confirmed with the plan it has, by year or for one date, up to the exit or stopping before it, or none: what the sponsor did not give is not calculable, never asked for as if it were on record (decision 0041 D22) |
 | Draft | Withdrawn | Deal Team | `withdraw`: reason required |
 | Confirmed | Superseded | System actor | `supersede`: a later version with the same case date is being confirmed (`correctedBySameDate`). A step of that confirmation, in the same transaction and before it, so the position never holds two Confirmed cases for one date; nobody sends it |
 | Confirmed | Withdrawn | Approver | `retire`: reason required; for a case confirmed in error |

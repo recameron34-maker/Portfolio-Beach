@@ -651,7 +651,7 @@ const hasSource = (row: UnderwritingCaseVersion): boolean =>
 /**
  * POST /api/v1/underwriting-cases/{id}/commands (deal team, approver): confirm, withdraw and
  * retire through underwritingCaseMachine. A confirmation names the caller, who is never the
- * person who last changed the figures, needs the plan of an equity case, and first supersedes
+ * person who last changed the figures, refuses a plan that runs past its exit, and first supersedes
  * the Confirmed case with the same case date: the system's row of the table, taken here as the
  * API takes it and never sent by anybody. Everything that can refuse comes before the first
  * change, so a refused command leaves every version as it was.
@@ -699,12 +699,8 @@ export const underwritingCaseCommandRoute = defineSimRoute({
       return answered(ctx, next, 200);
     }
 
-    if (
-      row.form === 'equity' &&
-      (row.points.length < 2 ||
-        row.points[row.points.length - 1]?.periodEnd !== row.plannedExitDate)
-    )
-      return precondition(UNDERWRITING_REFUSALS.planRequired, instance);
+    if (row.points.some((point) => point.periodEnd > row.plannedExitDate))
+      return precondition(UNDERWRITING_REFUSALS.planPastExit, instance);
     const corrected = [...cases.values()].filter(
       (v) =>
         v.investmentId === row.investmentId &&

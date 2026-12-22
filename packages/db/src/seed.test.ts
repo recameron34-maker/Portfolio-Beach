@@ -852,7 +852,7 @@ describe('the seed loader and the underwritten base cases (migration 0021)', () 
         loadSyntheticDataset(handle, withCases([equity(1, { confirmedBy: DEAL })])),
         /check constraint/,
       );
-      // Confirmed with no source (SEC-9.4), and an equity case whose plan stops short of its exit.
+      // Confirmed with no source (SEC-9.4), and an equity case whose plan runs past its exit.
       await expectDbRejection(
         loadSyntheticDataset(handle, withCases([equity(1, { sourceNote: null })])),
         /check constraint/,
@@ -860,9 +860,9 @@ describe('the seed loader and the underwritten base cases (migration 0021)', () 
       await expectDbRejection(
         loadSyntheticDataset(
           handle,
-          withCases([equity(1, { points: [point('2021-12-31', '24000000.00')] })]),
+          withCases([equity(1, { points: [point('2035-12-31', '24000000.00')] })]),
         ),
-        /two plan points or more/,
+        /no plan date after its planned exit/,
       );
       const rows = await handle.query<{ n: number }>(
         'select (select count(*) from mon.underwriting_case)::int + (select count(*) from mon.underwriting_case_point)::int as n',

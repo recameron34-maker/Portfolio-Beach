@@ -25,9 +25,10 @@ export interface PlanRowDraft {
 
 /**
  * A base case as typed. The last plan row is the planned exit: its date is the planned exit
- * date, never typed a second time, so the two cannot disagree. A loan has no exit multiple and
- * no plan rows; an equity case has no yield and no loss rate. What the other form holds is left
- * as it is and never sent.
+ * date, never typed a second time, so the two cannot disagree. Its figures may stay empty, and so
+ * may the whole plan: what the sponsor did not give is a gap, not an entry to ask for (docs/18
+ * section 13). A loan has no exit multiple and no plan rows; an equity case has no yield and no
+ * loss rate. What the other form holds is left as it is and never sent.
  */
 export interface CaseDraft {
   caseDate: string;
@@ -52,7 +53,17 @@ export interface CaseDraft {
 
 const EMPTY_ROW: PlanRowDraft = { periodEnd: '', revenue: '', ebitda: '', netDebt: '' };
 
-/** A new case: nothing typed, and the two plan rows every case needs. */
+/**
+ * The plan rows without those nothing was typed in; the planned exit stays, last. A row of the form
+ * is then a point of the body, so a refusal that names a point names the row it was typed in.
+ */
+export const filledRows = (rows: readonly PlanRowDraft[]): PlanRowDraft[] =>
+  rows.filter(
+    ({ periodEnd, revenue, ebitda, netDebt }, i) =>
+      i === rows.length - 1 || `${periodEnd}${revenue}${ebitda}${netDebt}`.trim() !== '',
+  );
+
+/** A new case: nothing typed, a row for a plan date and the row of the planned exit. */
 export function emptyDraft(): CaseDraft {
   return {
     caseDate: '',
@@ -85,7 +96,8 @@ const percentOf = (rate: string | null): string =>
 
 /**
  * The form filled from a version on record: a Draft being edited, or the case a revision starts
- * from. A revision keeps the figures and the source and asks for its own reason.
+ * from. A revision keeps the figures and the source and asks for its own reason. The last row is the
+ * planned exit, and only a plan date on that day fills it.
  */
 export function draftOf(
   version: UnderwritingCaseVersion,
@@ -97,7 +109,8 @@ export function draftOf(
     ebitda: millionsOf(p.ebitdaLtm),
     netDebt: millionsOf(p.netDebt),
   }));
-  while (rows.length < 2) rows.push({ ...EMPTY_ROW });
+  if (rows.at(-1)?.periodEnd !== version.plannedExitDate) rows.push({ ...EMPTY_ROW });
+  if (rows.length < 2) rows.unshift({ ...EMPTY_ROW });
   return {
     caseDate: version.caseDate,
     plannedExitDate: version.plannedExitDate,
@@ -196,6 +209,15 @@ export function bodyOf(
   rows.forEach((row, i) => {
     // The last row is the planned exit: its date is the one given above.
     const periodEnd = i === last ? plannedExitDate : row.periodEnd.trim();
+    const figures = {
+      revenue: dollarsOf(row.revenue),
+      ebitda: dollarsOf(row.ebitda),
+      netDebt: dollarsOf(row.netDebt),
+    };
+    const { revenue, ebitda, netDebt } = figures;
+    const bare = revenue === null && ebitda === null && netDebt === null;
+    // A row nothing was typed in says nothing.
+    if (bare && periodEnd === '') return;
     const dated = ISO_DATE.test(periodEnd);
     if (!dated && i !== last) errors[`rows.${i}.periodEnd`] = 'Give the plan date.';
     else if (dated && before !== null && periodEnd <= before)
@@ -204,20 +226,14 @@ export function bodyOf(
           ? 'Every plan date is before the planned exit.'
           : 'Plan dates are in order, each later than the one before.';
     if (dated) before = periodEnd;
-    const figures = {
-      revenue: dollarsOf(row.revenue),
-      ebitda: dollarsOf(row.ebitda),
-      netDebt: dollarsOf(row.netDebt),
-    };
+    // A plan may stop before the exit: the row of the exit is then empty.
+    if (bare && i === last) return;
     for (const key of ['revenue', 'ebitda', 'netDebt'] as const)
       if (figures[key] === undefined) errors[`rows.${i}.${key}`] = AMOUNT_WORDS;
-    const { revenue, ebitda, netDebt } = figures;
-    if (revenue === null && ebitda === null && netDebt === null)
-      errors[`rows.${i}.figures`] = 'Give at least one of revenue, EBITDA and net debt.';
+    if (bare) errors[`rows.${i}.figures`] = 'Give at least one of revenue, EBITDA and net debt.';
     if (revenue !== undefined && ebitda !== undefined && netDebt !== undefined)
       points.push({ periodEnd, revenueLtm: revenue, ebitdaLtm: ebitda, netDebt });
   });
-  if (!loan && rows.length < 2) errors.rows = 'A base case has two plan dates or more.';
 
   const sourceDocumentId = draft.sourceDocumentId.trim();
   const sourcePage = draft.sourcePage.trim();
@@ -297,6 +313,22 @@ export function planFieldLabel(path: string): string | null {
   const row = `Plan date ${Number(match[1]) + 1}`;
   const field = match[2] === undefined ? undefined : POINT_FIELDS[match[2]];
   return field === undefined ? row : `${row}, ${field}`;
+}
+
+/**
+ * What a plan leaves out and so cannot be compared, as sentences: the whole plan, or the planned
+ * exit that value creation is measured to. Null for a plan that reaches its exit, and for a loan.
+ */
+export function planGapNote(
+  form: CaseForm,
+  plan: { plannedExitDate: string; points: readonly { periodEnd: string }[] },
+): string | null {
+  if (form === 'credit') return null;
+  if (plan.points.length === 0)
+    return 'It has no plan dates, so revenue, EBITDA, net debt and value creation are not compared with a plan. The IRR and the MOIC are.';
+  return plan.points.at(-1)?.periodEnd === plan.plannedExitDate
+    ? null
+    : 'The plan has no figures at the planned exit, so value creation is not compared with it.';
 }
 
 /** An amount in dollars in full, with its cents: "200000000.00" is "$200,000,000.00". Exact, from the text. */

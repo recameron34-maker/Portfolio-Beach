@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, max, sql } from 'drizzle-orm';
+import { and, asc, eq, max } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { CALC_VERSION, underwritingComparison } from '@pb/calc';
 import {
@@ -378,7 +378,7 @@ export class UnderwritingService {
         return this.versionOrThrow(tx, locked.investmentId, id);
       }
 
-      if (locked.form === 'equity') await this.requirePlan(tx, locked);
+      await this.requirePlanWithinExit(tx, locked);
       const superseded = await this.supersedeSameDate(tx, audit, principal, locked);
       await this.claim(tx, locked, {
         state: result.to,
@@ -447,16 +447,21 @@ export class UnderwritingService {
     return corrected.map((old) => old.version);
   }
 
-  /** An equity case is confirmed with its plan: two points or more, the last on the planned exit. */
-  private async requirePlan(tx: Tx, record: CaseRecord): Promise<void> {
+  /**
+   * A case is confirmed with the plan it has: by year or for one date, up to the planned exit or
+   * stopping before it, or none. What is not there is not calculable (docs/08 section 11). A plan
+   * that runs past its own exit is a mistake in one of the two dates.
+   */
+  private async requirePlanWithinExit(tx: Tx, record: CaseRecord): Promise<void> {
     const plan = (
       await tx
-        .select({ points: sql<number>`count(*)::int`, last: max(point.periodEnd) })
+        .select({ last: max(point.periodEnd) })
         .from(point)
         .where(eq(point.caseId, record.id))
     )[0];
-    if (plan === undefined || plan.points < 2 || plan.last !== record.plannedExitDate)
-      throw precondition(UNDERWRITING_REFUSALS.planRequired);
+    const last = plan?.last ?? null;
+    if (last !== null && last > record.plannedExitDate)
+      throw precondition(UNDERWRITING_REFUSALS.planPastExit);
   }
 
   /** A source document is one of the position's, as the caller may read it; anything else is one refusal. */

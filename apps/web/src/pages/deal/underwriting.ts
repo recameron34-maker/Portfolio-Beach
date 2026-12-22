@@ -73,7 +73,7 @@ export const METRIC_REASON_TEXT: Readonly<
 > = {
   no_current_quarter: 'No approved quarter to compare.',
   before_plan_start: 'Before the plan starts.',
-  past_plan_end: 'After the plan ends.',
+  past_plan_end: 'After the last plan date.',
   missing_plan_figure: 'The plan has no figure here.',
   missing_actual: 'No approved figure this quarter.',
   non_positive_plan: 'The plan figure is zero or less.',
@@ -88,7 +88,8 @@ export const PROGRESS_REASON_TEXT: Readonly<
   no_current_quarter: METRIC_REASON_TEXT.no_current_quarter,
   missing_figures: 'A figure is missing at entry or in this quarter.',
   non_positive_ebitda: 'EBITDA is zero or less.',
-  missing_plan_figure: METRIC_REASON_TEXT.missing_plan_figure,
+  // The planned bridge runs to the planned exit, which a plan may stop before.
+  missing_plan_figure: 'The plan has no EBITDA or net debt at the planned exit.',
 };
 
 /** Said of our own payments, by the path and by the IRR alike (docs/08 section 18). */
@@ -99,7 +100,7 @@ const UNDATED_FLOWS = 'What was paid in is known only as a total, without dates.
 export const PATH_REASON_TEXT: Readonly<
   Record<NonNullable<PlanReturns['pathNotCalculable']>, string>
 > = {
-  past_plan_end: METRIC_REASON_TEXT.past_plan_end,
+  past_plan_end: 'After the plan ends.',
   payments_missing: PAYMENTS_MISSING,
   undated_flows: UNDATED_FLOWS,
   no_invested_capital: 'Nothing invested by this date.',

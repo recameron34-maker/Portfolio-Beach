@@ -357,7 +357,7 @@ export const underwritingCaseBody = z
     /** A loan only. */
     underwrittenYield: rateAboveMinusOne.optional(),
     annualLossRate: lossRate.optional(),
-    /** Equity: two or more, in date order, the last on the planned exit. */
+    /** Equity: the plan by date, in order and none past the planned exit; left out when there is none. */
     points: z.array(underwritingPointBody).max(UNDERWRITING_MAX_POINTS).optional(),
     /**
      * The currency of every figure; US dollars when left out. A code is accepted here so that
@@ -412,10 +412,12 @@ export interface UnderwritingRevenueBounds {
 
 /**
  * What a body lacks or should not carry for the form of its position, as validation issues (400).
- * Equity: an exit multiple, two plan points or more with the last on the planned exit, revenue
- * inside the bounds (a figure typed in millions, 200 for 200,000,000, is refused and never
- * guessed), and no yield or loss rate. Credit: an underwritten yield, and no exit multiple or
- * plan points. An empty list means the body is good for the form.
+ * Equity: an exit multiple, no plan date past the planned exit, revenue inside the bounds (a figure
+ * typed in millions, 200 for 200,000,000, is refused and never guessed), and no yield or loss
+ * rate. The plan may stop before the exit or be missing: what it does not say is not calculable
+ * (docs/08 section 11), and is never asked for as if it were on record (decision 0041, D22).
+ * Credit: an underwritten yield, and no exit multiple or plan points. An empty list means the body
+ * is good for the form.
  */
 export function underwritingBodyIssues(
   form: z.infer<typeof underwritingForm>,
@@ -442,13 +444,13 @@ export function underwritingBodyIssues(
     issues.push({ path: 'underwrittenYield', message: 'Only a loan has an underwritten yield' });
   if (body.annualLossRate !== undefined)
     issues.push({ path: 'annualLossRate', message: 'Only a loan has a loss rate' });
-  if (points.length < 2)
-    issues.push({ path: 'points', message: 'An equity base case has two plan points or more' });
-  else if (points[points.length - 1]?.periodEnd !== body.plannedExitDate)
-    issues.push({
-      path: `points.${points.length - 1}.periodEnd`,
-      message: 'The last plan point is dated the planned exit',
-    });
+  points.forEach((p, i) => {
+    if (p.periodEnd > body.plannedExitDate)
+      issues.push({
+        path: `points.${i}.periodEnd`,
+        message: 'A plan date is no later than the planned exit',
+      });
+  });
   const min = D(bounds.revenueMin);
   const max = D(bounds.revenueMax);
   // The bounds in full and in the millions a person types, so the sentence reads on a form that
@@ -507,9 +509,9 @@ export const UNDERWRITING_REFUSALS = {
     "underwriting_case: the case date must be a Confirmed case's (a correction) or later than every Confirmed case's (a re-underwriting)",
   /** 422: one sentence for a document the caller cannot see and for one of another position. */
   sourceDocument: "underwriting_case: the source document is not one of this position's documents",
-  /** 422: an equity case is confirmed with its plan. */
-  planRequired:
-    'underwriting_case: an equity base case is confirmed with two plan points or more, the last on its planned exit',
+  /** 422: the plan of an equity case ends at its planned exit. */
+  planPastExit:
+    'underwriting_case: a plan date is later than the planned exit; edit the Draft before it is confirmed',
   /** 409: another change reached the record first. */
   raced: 'underwriting_case: another change got there first; open the base case again',
 } as const;

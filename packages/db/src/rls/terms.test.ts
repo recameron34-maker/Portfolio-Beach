@@ -4,18 +4,19 @@ import { createDb } from '../client.js';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
 import type { Tx, UserContext } from '../context.js';
+import type { AppRole } from '../roles.js';
 import { loadMigrations, migrate } from '../migrate.js';
 import { createTestDb } from '../testing.js';
 import { expectDbRejection } from '../test-utils.js';
 import { ids, loadFixture } from './fixture.js';
 
 /**
- * Migration 0057 (decision 0041 D22): the terms of a vehicle and of a fund, a head office without
- * its coordinates, the stages of a deal as a list, what a fund holds at a date, and the history of
- * the four records every other one names. Who reads and writes is in the matrix; here is what the
- * tables themselves hold to.
+ * Migrations 0057 and 0059 (decision 0041 D22): the terms of a vehicle and of a fund, a head office
+ * without its coordinates, the stages of a deal as a list, what a fund holds at a date, what a
+ * vehicle plans to commit, and the history of the four records every other one names. Who reads and
+ * writes is in the matrix; here is what the tables themselves hold to.
  */
-describe('terms, fund holdings and the history of the reference records (migration 0057)', () => {
+describe('terms, fund holdings, plans and the history of the reference records (migrations 0057 and 0059)', () => {
   let handle: DbHandle;
   beforeAll(async () => {
     handle = await createTestDb();
@@ -161,6 +162,70 @@ describe('terms, fund holdings and the history of the reference records (migrati
         /immutable/,
         `delete from mon.fund_holding_value where id = '${ids.fundHoldingValueOpen}'`,
       );
+    });
+  });
+
+  describe('mon.pacing_plan', () => {
+    const plan = (vehicle: string, year: number, amount: string, status = 'approved'): string =>
+      `insert into mon.pacing_plan (vehicle_id, year, target_commitments, status) values ('${vehicle}', ${year}, ${amount}, 'record_status.${status}')`;
+
+    it('plans an amount or nothing at all for a year, never less than nothing', async () => {
+      await allowed(plan(ids.vehicle, 2026, '50000000'), plan(ids.vehicle, 2027, '0'));
+      await refused(/check constraint/, plan(ids.vehicle, 2026, '-1'));
+      await refused(/check constraint/, plan(ids.vehicle, 26, '50000000'));
+      await refused(/null value/, plan(ids.vehicle, 2026, 'null'));
+    });
+
+    it('has one plan in force for a vehicle and a year, changed by superseding it', async () => {
+      const change = (set: string, id: string = ids.pacingPlanOpen): string =>
+        `update mon.pacing_plan set ${set} where id = '${id}'`;
+      await refused(/pacing_plan_one_approved/, plan(ids.vehicle, 2025, '60000000'));
+      await allowed(plan(ids.vehicle, 2025, '60000000', 'draft'));
+      await allowed(
+        change("status = 'record_status.superseded'"),
+        plan(ids.vehicle, 2025, '60000000'),
+      );
+      for (const set of ['target_commitments = 1', 'year = 2026', "status = 'record_status.draft'"])
+        await refused(/is approved: it can only be superseded/, change(set));
+      await refused(
+        /superseded and read-only/,
+        change("status = 'record_status.approved'", ids.pacingPlanReplaced),
+      );
+      await refused(/immutable/, `delete from mon.pacing_plan where id = '${ids.pacingPlanOpen}'`);
+    });
+
+    it('is read by whoever reads every client or a commitment of the vehicle, and by nobody else', async () => {
+      // Two vehicles nobody reads through a pooled commitment: one holds a commitment of Client
+      // Alpha alone, the other holds none, so a plan of it proves nothing to a reader by client.
+      const alone = 'f5900000-0000-4000-8000-000000000011';
+      const empty = 'f5900000-0000-4000-8000-000000000012';
+      await handle.exec(`
+        insert into core.vehicle (id, name, vehicle_type) values
+          ('${alone}', 'Sample Account A', 'vehicle_type.client_sma'),
+          ('${empty}', 'Sample Program II', 'vehicle_type.primary_program');
+        insert into core.commitment (vehicle_id, sponsor_fund_id, client_id, amount, commitment_date) values
+          ('${alone}', '${ids.sponsorFund}', '${ids.clientA}', 5000000, '2024-01-31');
+        ${plan(alone, 2025, '10000000')};
+        ${plan(empty, 2025, '20000000')};`);
+      const amounts = (role: AppRole, clientIds: string[] = []): Promise<string[]> =>
+        withUserContext(
+          handle.db,
+          { userId: ids.users.viewer, roles: [role], clientIds },
+          async (tx) => {
+            const read = await tx.execute<{ amount: string }>(
+              sql.raw(
+                `select target_commitments::text as amount from mon.pacing_plan where vehicle_id in ('${alone}', '${empty}') order by 1`,
+              ),
+            );
+            return read.rows.map(({ amount }) => amount);
+          },
+        );
+      for (const role of ['operations', 'deal_team', 'approver', 'auditor', 'service'] as const)
+        expect(await amounts(role), role).toEqual(['10000000.00', '20000000.00']);
+      expect(await amounts('investor_relations', [ids.clientA])).toEqual(['10000000.00']);
+      expect(await amounts('investor_relations', [ids.clientB])).toEqual([]);
+      for (const role of ['viewer', 'platform_admin'] as const)
+        expect(await amounts(role), role).toEqual([]);
     });
   });
 

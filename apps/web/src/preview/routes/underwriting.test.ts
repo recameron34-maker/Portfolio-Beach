@@ -696,16 +696,16 @@ describe('preview: recording a base case (docs/18 section 13)', () => {
     expect(problemDetails.parse(blank.json).errors).toEqual([
       { path: 'revisionReason', message: 'Needs at least 3 characters that are not spaces' },
     ]);
-    const onePoint = await send(
+    const pastExit = await send(
       f,
       DEAL.externalId,
       'POST',
       readOf(IDS.open),
-      body({ points: body().points!.slice(0, 1), underwrittenYield: '0.1' }),
+      body({ plannedExitDate: '2025-12-31', underwrittenYield: '0.1' }),
     );
-    expect(problemDetails.parse(onePoint.json).errors?.map((e) => e.path)).toEqual([
+    expect(problemDetails.parse(pastExit.json).errors?.map((e) => e.path)).toEqual([
       'underwrittenYield',
-      'points',
+      'points.1.periodEnd',
     ]);
     const send422 = (overrides: Partial<UnderwritingCaseBody>): Promise<Answer> =>
       send(f, DEAL.externalId, 'POST', readOf(IDS.open), body(overrides));

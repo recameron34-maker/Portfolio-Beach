@@ -490,13 +490,8 @@ describe('recording a base case', () => {
     );
     const paths = (form: 'equity' | 'credit', body: Record<string, unknown>): string[] =>
       underwritingBodyIssues(form, underwritingCaseBody.parse(body), bounds).map((i) => i.path);
-    // Equity: an exit multiple and a plan that ends on the planned exit; nothing of a loan's.
+    // Equity: an exit multiple; nothing of a loan's.
     expect(paths('equity', { ...equity, exitMultiple: undefined })).toEqual(['exitMultiple']);
-    expect(paths('equity', { ...equity, points: undefined })).toEqual(['points']);
-    expect(paths('equity', { ...equity, points: [point('2026-06-30')] })).toEqual(['points']);
-    expect(
-      paths('equity', { ...equity, points: [point('2021-06-30'), point('2025-06-30')] }),
-    ).toEqual(['points.1.periodEnd']);
     expect(paths('equity', { ...equity, ...credit, exitMultiple: '11.0' })).toEqual([
       'underwrittenYield',
       'annualLossRate',
@@ -507,6 +502,29 @@ describe('recording a base case', () => {
     ]);
     expect(paths('credit', equity)).toEqual(['underwrittenYield', 'exitMultiple', 'points']);
     expect(paths('credit', { ...credit, points: [] })).toEqual([]);
+  });
+
+  it('takes an equity case with the plan it has, up to the planned exit and never past it', () => {
+    const issues = (...points: ReturnType<typeof point>[]) =>
+      underwritingBodyIssues('equity', underwritingCaseBody.parse({ ...equity, points }), bounds);
+    // The returns alone, one date, and year ends that stop before the exit (decision 0041, D22).
+    expect(
+      underwritingBodyIssues(
+        'equity',
+        underwritingCaseBody.parse({ ...equity, points: undefined }),
+        bounds,
+      ),
+    ).toEqual([]);
+    expect(issues()).toEqual([]);
+    expect(issues(point('2024-12-31'))).toEqual([]);
+    expect(issues(point('2024-12-31'), point('2025-12-31'))).toEqual([]);
+    expect(issues(point('2025-12-31'), point('2026-06-30'))).toEqual([]);
+    expect(issues(point('2025-12-31'), point('2026-12-31'), point('2027-12-31'))).toEqual(
+      [1, 2].map((at) => ({
+        path: `points.${at}.periodEnd`,
+        message: 'A plan date is no later than the planned exit',
+      })),
+    );
   });
 
   it('refuses revenue outside the bounds of config, so a figure typed in millions is never guessed', () => {
