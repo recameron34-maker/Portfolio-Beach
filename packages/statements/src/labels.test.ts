@@ -285,6 +285,17 @@ describe('readLabel on a notice', () => {
     expect(said('LP Unfunded Balance (Prior to Current Notice)')).toBe('unfunded, before call');
     expect(said('LP Unfunded Balance (Including Current Notice)')).toBe('unfunded, after call');
     expect(said('Contributed before this call')).toBe('contributions, before call');
+    expect(said('Unfunded commitment (not including this call)')).toBe('unfunded, before call');
+    expect(said('Unfunded commitment before giving effect to this call')).toBe(
+      'unfunded, before call',
+    );
+    expect(said('Unfunded commitment net of this drawdown')).toBe('unfunded, after call');
+    const called = 'Capital contributions called to date, including this call';
+    expect(said(called)).toBe('contributions, to_date, after call');
+    expect(said(called, CALL_WORDS)).toBe('amount, to_date, after call');
+    expect(said('Available for future drawdowns after this call', CALL_WORDS)).toBe(
+      'unfunded, after call',
+    );
     expect(said('Unfunded commitment following this capital call')).toBe('unfunded, after call');
   });
 });

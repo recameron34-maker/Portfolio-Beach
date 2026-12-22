@@ -1,4 +1,5 @@
-import { left, page, right } from './papers.js';
+import { measureText } from '@pb/pdf';
+import { center, left, page, right } from './papers.js';
 import type { PaperPage } from './papers.js';
 import { PAY_TO } from './pay-to.js';
 
@@ -101,6 +102,49 @@ export const NOTICES = {
       p.text('Sincerely,');
       p.text('Example Growth GP III, LLC');
       p.text('General Partner');
+    }),
+  ],
+
+  /** As a word processor sets it: dots run from each label to its figure, and a sentence leads into each list. */
+  dottedCall: (): PaperPage[] => [
+    page((p) => {
+      p.middle('Example Birch Growth Fund II, L.P.');
+      p.middle('c/o Example Birch Management LLC', { leading: 30 });
+      p.text('August 3, 2026', { leading: 24 });
+      p.text('To: Sample Beach Co-Invest I, L.P.');
+      p.text('Re: Capital Call Notice No. 9', { leading: 24 });
+      p.text(
+        'Pursuant to Section 3.2 of the Amended and Restated Agreement of Limited Partnership of',
+      );
+      p.text(
+        'Example Birch Growth Fund II, L.P. (the "Partnership"), dated as of March 14, 2022, the',
+      );
+      p.text(
+        'General Partner hereby calls capital from the Limited Partners in the aggregate amount of',
+      );
+      p.text(
+        '$42,500,000, of which your share is $1,062,500.00. Payment is due on or before Monday,',
+      );
+      p.text('August 17, 2026. Your share of the capital call is made up as follows:', {
+        leading: 20,
+      });
+      const dotted = (label: string, figure: string): void => {
+        const dots = Math.floor((468 - measureText(label + figure, 'Helvetica', 10)) / 2.78);
+        p.text(`${label}${'.'.repeat(dots)}${figure}`);
+      };
+      dotted('Investment in Trial Cedar Holdings, Inc.', '$937,500.00');
+      dotted('Management fee, July 1 to December 31, 2026', '100,000.00');
+      dotted('Partnership expenses', '25,000.00');
+      dotted('Total amount due', '$1,062,500.00');
+      p.skip(10);
+      p.text('After giving effect to this capital call, your commitment stands as follows:');
+      dotted('Capital commitment', '$12,500,000.00');
+      dotted('Remaining unfunded commitment', '$4,187,500.00');
+      p.skip(10);
+      p.text('Please wire your contribution to the account below:');
+      p.row('Bank', PAY_TO.bank);
+      p.row('ABA number', '000 000 000');
+      p.row('Account number', PAY_TO.spaced);
     }),
   ],
 
@@ -248,6 +292,34 @@ export const NOTICES = {
       p.row('Cumulative distributions including this distribution', '$4,985,000');
       p.row('Unfunded commitment before this distribution', '$3,000,000');
       p.row('Unfunded commitment after this distribution', '$3,250,000');
+    }),
+  ],
+
+  /** Two tables under each other: the first ends in a column of yes and no, where the second has its figures. */
+  answeredDistribution: (): PaperPage[] => [
+    page((p) => {
+      p.text('Sample Quarry Credit Fund II, L.P.', { size: 14, leading: 20 });
+      p.text('Notice of Distribution', { size: 12, leading: 24 });
+      p.stops([left(72), left(290)]);
+      p.row('Limited Partner', 'Sample Beach Co-Invest I, L.P.');
+      p.row('Notice Date', 'July 24, 2026');
+      p.row('Distribution Date', 'July 31, 2026');
+      p.row('Distribution Number', '14');
+      p.skip(12);
+      p.stops([left(76), right(290), right(400), center(460)]);
+      p.row('Component', 'Total Partnership', 'Your Share', 'Recallable');
+      p.row('Return of capital', '$18,000,000.00', '$900,000.00', 'Yes');
+      p.row('Interest income', '2,400,000.00', '120,000.00', 'No');
+      p.row('Realized gain', '600,000.00', '30,000.00', 'No');
+      p.row('Less: withholding tax', '(160,000.00)', '(8,000.00)', '');
+      p.row('Net distribution', '$20,840,000.00', '$1,042,000.00', '');
+      p.skip(12);
+      p.text('Your position after this distribution:');
+      p.stops([left(72), right(500)]);
+      p.row('Commitment', '$10,000,000.00');
+      p.row('Unfunded commitment (including recallable', '$2,150,000.00');
+      p.text('amounts)');
+      p.row('Cumulative distributions', '$5,871,000.00');
     }),
   ],
 

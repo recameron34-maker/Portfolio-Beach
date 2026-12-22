@@ -59,6 +59,8 @@ describe('moneyNote', () => {
     '$1,000',
     'Contributions to date',
     '10 000',
+    '000 000 000',
+    '000 12',
     'a commitment of 25,000,000',
     'The dollar was weaker in the quarter',
     '',

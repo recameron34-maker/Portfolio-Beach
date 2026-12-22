@@ -93,6 +93,25 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('takes a name out of the agreement or the office it stands behind', async () => {
+    expect(
+      await names((p) => {
+        p.text('RE: Capital Call Notice No. 9');
+        p.text(
+          'Pursuant to Section 3.2 of the Amended and Restated Agreement of Limited Partnership',
+        );
+        p.text(
+          'of Example Birch Growth Fund II, L.P. (the "Partnership"), Example Birch Management LLC,',
+        );
+        p.text('as General Partner of Example Birch Growth Fund II, L.P., calls capital from the');
+        p.text('Limited Partners, among them the Pension Fund of Sample City (the "Investor").');
+      }),
+    ).toEqual([
+      'fund: Example Birch Growth Fund II, L.P. (Example Birch Growth Fund II, L.P.)',
+      'investor: Pension Fund of Sample City (Pension Fund of Sample City)',
+    ]);
+  });
+
   it('reads the manager from the signature and the fund from the subject', async () => {
     expect(
       await names((p) => {

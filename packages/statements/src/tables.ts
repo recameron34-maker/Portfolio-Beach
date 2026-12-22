@@ -185,6 +185,8 @@ interface Stretch {
   first: number;
   last: number;
   columns: Place[];
+  /** Where "Yes" and "No" stand on its rows: a column too, and none of figures. */
+  answers: Place[];
 }
 
 function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
@@ -201,14 +203,16 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
     if (line.prose) close();
     else if (line.figures) {
       const figures = line.pieces.filter((piece) => piece.amount !== null);
-      const grown: Place[] | null = open === null ? null : grow(open.columns, figures);
+      const grown: Place[] | null =
+        open === null ? null : grow(open.columns, figures, open.answers);
       if (open !== null && grown !== null) {
         open.columns = grown;
         open.last = index;
       } else {
         close();
-        open = { first: index, last: index, columns: grow([], figures) ?? figures };
+        open = { first: index, last: index, columns: grow([], figures) ?? figures, answers: [] };
       }
+      open.answers.push(...line.pieces.filter(({ text }) => YES_OR_NO.test(text)));
     } else if (
       open !== null &&
       (isHeadingLine(line, regionOf(open.columns), label) ||
@@ -236,8 +240,14 @@ function opensColumns(
   return fresh.length > 0 && isHeadingLine(at(stream, index), regionOf(fresh), label);
 }
 
+const YES_OR_NO = /^(?:yes|no|y|n)$/i;
+
 /** The columns with a line's figures taken in, or null when the line does not stand in them. */
-function grow(columns: readonly Place[], figures: readonly Piece[]): Place[] | null {
+function grow(
+  columns: readonly Place[],
+  figures: readonly Piece[],
+  answers: readonly Place[] = [],
+): Place[] | null {
   const out = columns.map((column) => ({ ...column }));
   const taken = new Set<Place>();
   for (const { left, right } of figures) {
@@ -245,6 +255,7 @@ function grow(columns: readonly Place[], figures: readonly Piece[]): Place[] | n
     const [column] = over;
     if (over.length > 1 || (column !== undefined && taken.has(column))) return null;
     if (column === undefined) {
+      if (answers.some((answer) => overlap(answer, { left, right }) > 0)) return null;
       const added = { left, right };
       out.push(added);
       taken.add(added);

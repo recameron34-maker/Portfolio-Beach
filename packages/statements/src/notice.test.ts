@@ -78,6 +78,33 @@ describe('a capital call', () => {
     });
   });
 
+  it('reads a letter whose lists run in dots, with a sentence that leads into each', async () => {
+    expect(await told(NOTICES.dottedCall())).toEqual({
+      kind: 'capital_call in USD: Re: Capital Call Notice No. 9',
+      names: [
+        'fund = Example Birch Growth Fund II, L.P., p1 "Example Birch Growth Fund II, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "To: Sample Beach Co-Invest I, L.P."',
+        'company = Trial Cedar Holdings, Inc., p1 "Investment in Trial Cedar Holdings, Inc."',
+      ],
+      figures: [
+        'notice_date ?= 2026-08-03 DATE, p1 "August 3, 2026". It stands at the head of the paper without a label.',
+        'due_date = 2026-08-17 DATE, p1 "Payment is due on or before Monday, August 17, 2026"',
+        'amount = 1062500.00 USD, p1 "of which your share is $1,062,500.00"',
+        'investments = 937500.00 USD, p1 "Investment in Trial Cedar Holdings, Inc......................................................................................$937,500.00"',
+        'management_fees = 100000.00 USD, p1 "Management fee, July 1 to December 31, 2026...........................................................................100,000.00"',
+        'partnership_expenses = 25000.00 USD, p1 "Partnership expenses.....................................................................................................................25,000.00"',
+        'total_commitment = 12500000.00 USD, p1 "Capital commitment...............................................................................................................$12,500,000.00"',
+        'remaining_commitment = 4187500.00 USD, p1 "Remaining unfunded commitment...........................................................................................$4,187,500.00"',
+      ],
+      missing: 'other cumulative_called recallable',
+      checks: [
+        'yes Parts of the call: 937,500.00 for investments + 100,000.00 for management fees + 25,000.00 for expenses = 1,062,500.00, as the amount says.',
+        'yes Due date after notice date: The money is due 14 days after the date of the notice.',
+      ],
+      notes: [PAY_NOTE],
+    });
+  });
+
   it('reads the standard form, with a part called outside the commitment', async () => {
     expect(await told(NOTICES.formCall())).toEqual({
       kind: 'capital_call in USD: Capital Call & Distribution Notice',
@@ -198,6 +225,49 @@ describe('a capital call', () => {
       'remaining_commitment: none, p1 "Your unfunded commitment before this call $4,000,000". The paper gives it before this call and not after.',
     ]);
   });
+
+  it.each([
+    [
+      'After giving effect to this capital call, the status of your commitment is as follows:',
+      'remaining_commitment = 4100000 USD, p1 "Remaining commitment 4,100,000"',
+    ],
+    [
+      'Before this capital call the status of your commitment with the Partnership was as follows:',
+      'remaining_commitment: none, p1 "Remaining commitment 4,100,000". The paper gives it before this call and not after.',
+    ],
+    [
+      'The table shows your commitment to the Partnership, not including this capital call:',
+      'remaining_commitment: none, p1 "Remaining commitment 4,100,000". The paper gives it before this call and not after.',
+    ],
+    [
+      'Your commitment, inclusive of the current drawdown, is set out in the table that follows:',
+      'remaining_commitment = 4100000 USD, p1 "Remaining commitment 4,100,000"',
+    ],
+    [
+      'The status of your commitment with the Partnership and its parallel funds is as follows:',
+      'remaining_commitment ?= 4100000 USD, p1 "Remaining commitment 4,100,000". The paper does not say whether this call is in it.',
+    ],
+  ])(
+    'knows from the sentence over a table when its balances stand: "%s"',
+    async (lead, expected) => {
+      const { figures } = await told([
+        page((p) => {
+          p.text('Capital Call Notice');
+          p.text(
+            'Your share of the capital call of the Partnership is set out in the table below:',
+          );
+          p.row('Investments', '$850,000');
+          p.row('Management fees', '50,000');
+          p.row('Total amount due', '$900,000');
+          p.skip(8);
+          p.text(lead);
+          p.row('Commitment', '$10,000,000');
+          p.row('Remaining commitment', '4,100,000');
+        }),
+      ]);
+      expect(figures.filter((figure) => figure.startsWith('remaining'))).toEqual([expected]);
+    },
+  );
 
   it('says by how much the parts miss the amount, and that the days are the wrong way round', async () => {
     const { figures, checks } = await told(NOTICES.wrongCall());
@@ -322,6 +392,35 @@ describe('a distribution', () => {
         'return_of_capital realized_gain income carried_interest total_commitment cumulative_distributed remaining_commitment',
       checks: [
         'yes Parts of the payment: 420,000 before what is kept back - 25,000 of other items - 12,000 of tax withheld = 383,000, as the amount says.',
+        'yes Due date after notice date: The money is due 7 days after the date of the notice.',
+      ],
+      notes: [],
+    });
+  });
+
+  it('reads two tables of which the first ends in a column of yes and no', async () => {
+    expect(await told(NOTICES.answeredDistribution())).toEqual({
+      kind: 'distribution in USD: Notice of Distribution',
+      names: [
+        'fund = Sample Quarry Credit Fund II, L.P., p1 "Sample Quarry Credit Fund II, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Limited Partner Sample Beach Co-Invest I, L.P."',
+      ],
+      figures: [
+        'notice_date = 2026-07-24 DATE, p1 "Notice Date July 24, 2026"',
+        'due_date = 2026-07-31 DATE, p1 "Distribution Date July 31, 2026"',
+        'amount = 1042000.00 USD, p1 "Net distribution $20,840,000.00 $1,042,000.00"',
+        'return_of_capital = 900000.00 USD, p1 "Return of capital $18,000,000.00 $900,000.00"',
+        'realized_gain = 30000.00 USD, p1 "Realized gain 600,000.00 30,000.00"',
+        'income = 120000.00 USD, p1 "Interest income 2,400,000.00 120,000.00"',
+        'withheld = 8000.00 USD, p1 "Less: withholding tax (160,000.00) (8,000.00)"',
+        'total_commitment = 10000000.00 USD, p1 "Commitment $10,000,000.00"',
+        'cumulative_distributed = 5871000.00 USD, p1 "Cumulative distributions $5,871,000.00"',
+        'remaining_commitment = 2150000.00 USD, p1 "Unfunded commitment (including recallable $2,150,000.00"',
+        'recallable = 900000.00 USD, p1 "Return of capital $18,000,000.00 $900,000.00"',
+      ],
+      missing: 'other carried_interest',
+      checks: [
+        'yes Parts of the payment: 900,000.00 of capital returned + 30,000.00 of gain + 120,000.00 of income - 8,000.00 of tax withheld = 1,042,000.00, as the amount says.',
         'yes Due date after notice date: The money is due 7 days after the date of the notice.',
       ],
       notes: [],

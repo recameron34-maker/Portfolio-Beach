@@ -68,9 +68,9 @@ function currenciesIn(text: string): CurrencyMention[] {
   return found.sort((a, b) => a.from - b.from);
 }
 
-/** "000", "'000", "000s", "000's" at a place, where no figure stands before or goes on. */
+/** "000", "'000", "000s", "000's" at a place, where no figure stands before or goes on: "000 123 456". */
 function thousandsAt(text: string, at: number): number | null {
-  const match = /^[ ]?['\u2019]?000(?:['\u2019]?s)?(?![\d.,]*\d)(?![A-Za-z])/.exec(
+  const match = /^[ ]?['\u2019]?000(?:['\u2019]?s)?(?![\d.,]*\d)(?! \d)(?![A-Za-z])/.exec(
     text.slice(at, at + 9),
   );
   return match === null ? null : at + match[0].length;

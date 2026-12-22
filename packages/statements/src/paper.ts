@@ -322,6 +322,8 @@ const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b
 /** Dots, lines and bars that lead the eye across the page: never part of what is written. */
 const LEADER = /^(?:[.·…_]+|[-=]{4,}|\|+)$/;
 const LEADERS = /[.·…_]{3,}/g;
+/** The end of a name that is written with a stop. */
+const SHORTENED = /^(?:(?:inc|ltd|corp|cos?)|\p{L}(?:\.\p{L})+)$/iu;
 
 interface Piece {
   text: string;
@@ -335,16 +337,17 @@ function piecesOf(word: Word): Piece[] {
   const share = (word.right - word.left) / word.text.length;
   const pieces: Piece[] = [];
   let from = 0;
-  const add = (to: number): void => {
-    const text = word.text.slice(from, to);
+  const add = (text: string, to: number): void => {
     if (text !== '')
       pieces.push({ text, left: word.left + from * share, right: word.left + to * share });
   };
-  for (const leader of word.text.matchAll(LEADERS)) {
-    add(leader.index);
-    from = leader.index + leader[0].length;
+  for (const { index, 0: leader } of word.text.matchAll(LEADERS)) {
+    const text = word.text.slice(from, index);
+    // "Inc.........$937,500": the first of the dots is the name's own.
+    add(SHORTENED.test(text) && leader.startsWith('.') ? `${text}.` : text, index);
+    from = index + leader.length;
   }
-  add(word.text.length);
+  add(word.text.slice(from), word.text.length);
   return pieces;
 }
 

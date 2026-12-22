@@ -507,6 +507,17 @@ function nameAfter(text: string): string | null {
 
 const JOINING = new Set(['of', 'and', '&', 'de', 'la', 'le', 'for', 'the']);
 
+/** What a name stands behind and is no part of it: the agreement it is in, the office held for it. */
+const LEADING =
+  /^(?:.*\b(?:agreement|section|article|clause|notice|behalf|statement|report|terms|interests?)|(?:(?:the|a|each|sole|managing) )*(?:limited partnership|(?:general|limited) partners?|(?:investment |managing )?(?:manager|member|adviser|advisor)|administrator))$/i;
+
+/** "the Agreement of Limited Partnership of Example Birch Growth Fund II, L.P." without the agreement. */
+function pastOffice(name: string): string {
+  const parts = name.split(/ (?=(?:of|for|in|to) )/);
+  const last = parts.findLastIndex((part) => LEADING.test(part.replace(/^(?:of|for|in|to) /, '')));
+  return cutStart(parts.slice(last + 1).join(' '), ' ').replace(/^(?:of|for|in|to) (?:the )?/, '');
+}
+
 /** The capitalized words that end a text: "... of Example Growth Partners III, L.P." */
 function nameBefore(text: string): string | null {
   const words = text.trim().split(' ');
@@ -518,7 +529,7 @@ function nameBefore(text: string): string | null {
     from -= 1;
   }
   while (from < words.length && JOINING.has((words[from] ?? '').toLowerCase())) from += 1;
-  const name = cutEnd(words.slice(from).join(' '), ' ,;:');
+  const name = pastOffice(cutEnd(words.slice(from).join(' '), ' ,;:'));
   return name.length > 3 && /[a-z]/i.test(name) ? name : null;
 }
 

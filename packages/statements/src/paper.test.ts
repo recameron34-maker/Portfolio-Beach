@@ -185,6 +185,23 @@ describe('paperOfPdf', () => {
     expect(paper.lines[0]!.text).toBe('Capital contributions ................. 1,234,567');
   });
 
+  it('leaves a name the stop it ends with where the dots to its figure begin', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.text('Investment in Trial Cedar Holdings, Inc...............$937,500.00');
+          p.text('Paid to Example Growth Partners III, L.P..............$100,000.00');
+          p.text('Partnership expenses...................$25,000.00');
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['Investment in Trial Cedar Holdings, Inc.', '$937,500.00'],
+      ['Paid to Example Growth Partners III, L.P.', '$100,000.00'],
+      ['Partnership expenses', '$25,000.00'],
+    ]);
+  });
+
   it('leaves a small raised mark out of the figure it stands on', async () => {
     const paper = paperOfPdf(
       await pieces(

@@ -414,8 +414,25 @@ const EVENTS = [
 ];
 for (const the of ['this', 'current', 'the current', 'present'])
   for (const event of EVENTS) {
-    const after = ['after', 'including', 'following', 'post', 'after giving effect to'];
-    const before = ['before', 'prior to', 'excluding', 'pre'];
+    const after = [
+      'after',
+      'including',
+      'inclusive of',
+      'following',
+      'reflecting',
+      'net of',
+      'post',
+      'after giving effect to',
+    ];
+    const before = [
+      'before',
+      'prior to',
+      'excluding',
+      'exclusive of',
+      'not including',
+      'pre',
+      'before giving effect to',
+    ];
     say(
       { call: 'after' },
       after.map((word) => `${word} ${the} ${event}`),

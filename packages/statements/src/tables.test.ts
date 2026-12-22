@@ -229,6 +229,27 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('takes a column of yes and no for no column of the figures further down', async () => {
+    const read = await rows((p) => {
+      const stops = [left(72), right(340), right(440), right(520)];
+      p.rowAt(stops, ['Component', 'Total fund', 'Your share', 'Recallable']);
+      p.rowAt(stops, ['Management fees', '900,000', '45,000', 'Yes']);
+      p.rowAt(stops, ['Investment income', '120,000', '6,000', 'No']);
+      p.text('Your position after this distribution:');
+      p.rowAt([left(72), right(540)], ['Commitment', '10,000,000']);
+      p.rowAt([left(72), right(540)], ['Unfunded commitment (including recallable', '2,150,000']);
+      p.text('amounts)');
+      p.rowAt([left(72), right(540)], ['Cumulative distributions', '5,871,000']);
+    });
+    expect(read).toEqual([
+      'management_fees: 900000 [fund] | 45000 [ours]',
+      'income: 120000 [fund] | 6000 [ours]',
+      'commitment: 10000000',
+      'unfunded: 2150000',
+      'distributions, to_date: 5871000',
+    ]);
+  });
+
   it('starts a new table where new headings stand', async () => {
     const read = await rows(
       (p) => {
