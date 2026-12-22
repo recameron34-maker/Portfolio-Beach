@@ -42,7 +42,7 @@ export function unknownWords(of: number, unknown: number): string {
 /**
  * The sentence under the title: every position the reader can see that was held on the day was
  * checked, and how many that is. A page with the limits under the sentence (WatchLimits) says that
- * they are what was checked against.
+ * they are what was checked against, and WHERE_ON_RECORD beside them; without them it ends here.
  */
 export function cleanWords(list: Watchlist, limitsBelow = false): string {
   const held = `held on ${formatDate(list.asOf)}`;
@@ -53,5 +53,6 @@ export function cleanWords(list: Watchlist, limitsBelow = false): string {
     n === 1
       ? `The one position you can see that was ${held} was ${by} and is not flagged.`
       : `${n === 2 ? 'Both' : `All ${n}`} positions you can see that were ${held} were ${by} and none is flagged.`;
-  return `${checked}${unknownWords(n, list.counts.unknown)}`;
+  const words = `${checked}${unknownWords(n, list.counts.unknown)}`;
+  return limitsBelow ? words : `${words} ${WHERE_ON_RECORD}`;
 }
