@@ -419,7 +419,11 @@ export function seriesOf(
   return points;
 }
 
-/** The export's columns, in order: identity, the company at entry and now, the bridge, then ours. */
+/**
+ * The export's columns, in order: identity, the company at entry and now, the bridge, then ours.
+ * How the payments of a position are known (docs/08 section 18) came last, so that the others
+ * stay where a reader of the file has them.
+ */
 export const VALUE_CREATION_CSV_COLUMNS = [
   'investmentNumber',
   'companyName',
@@ -483,6 +487,7 @@ export const VALUE_CREATION_CSV_COLUMNS = [
   'entryMultipleBand',
   'entryLeverageBand',
   'investmentId',
+  'payments',
 ] as const;
 type CsvColumn = (typeof VALUE_CREATION_CSV_COLUMNS)[number];
 
@@ -555,6 +560,7 @@ function csvCells(
     entryMultipleBand: multipleLabels.get(p.entryMultipleBand) ?? p.entryMultipleBand,
     entryLeverageBand: leverageLabels.get(p.entryLeverageBand) ?? p.entryLeverageBand,
     investmentId: p.id,
+    payments: p.payments,
   };
 }
 

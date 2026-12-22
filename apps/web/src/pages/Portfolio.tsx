@@ -29,7 +29,7 @@ import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../comp
 import { gridThemes } from '../lib/grid.js';
 import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
-import { irrBasis, navBasis, openReasons, paymentsBasis } from '../lib/value-words.js';
+import { irrBasis, navBasis, openReasons, paymentsBasis, rowNotes } from '../lib/value-words.js';
 import {
   formatDate,
   formatMoic,
@@ -118,6 +118,9 @@ const amountBasis =
   (of: 'invested' | 'distributions') =>
   (row: InvestmentSummary): string | null =>
     openReasons(row)[of] ?? paymentsBasis(row, [row.invested, row.distributions]);
+
+/** The column of the file that has the words for a row's figures. */
+const NOTES = 'notes';
 
 /**
  * Identity first and pinned, then the figures, then the state, then the details: every column the
@@ -219,10 +222,21 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 116,
     valueFormatter: (p) => formatDate(p.value as string),
   },
+  {
+    // In the file alone: the grid says this over each figure.
+    colId: NOTES,
+    headerName: 'Notes',
+    hide: true,
+    valueGetter: (p) => (p.data === undefined ? '' : rowNotes(p.data)),
+  },
 ];
 
-/** The export keeps the columns in the order the file has always had, whatever the grid shows. */
-const EXPORT_COLUMNS: (keyof InvestmentSummary)[] = [
+/**
+ * The export keeps the columns in the order the file has always had, whatever the grid shows, and
+ * ends with what the figures of a row rest on.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- its own test reads the file
+export const EXPORT_COLUMNS: (keyof InvestmentSummary | typeof NOTES)[] = [
   'investmentNumber',
   'companyName',
   'sponsorName',
@@ -235,6 +249,7 @@ const EXPORT_COLUMNS: (keyof InvestmentSummary)[] = [
   'grossMoic',
   'grossIrr',
   'isActive',
+  NOTES,
 ];
 
 /** "12 positions shown", or "3 of 12 positions shown" while a filter hides some of the page. */
