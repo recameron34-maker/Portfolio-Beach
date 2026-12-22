@@ -199,3 +199,7 @@ jobs:
         if: ${{ !cancelled() && steps.built.outcome == 'success' }}
       - run: node apps/site/scripts/check-private-app.mjs --in=firefox
         if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+      # The demo beside it, built already: every page for six of its people, and what it answers.
+      - run: pnpm --filter @pb/web probe:preview
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        env: { PB_PREVIEW_OUT: '${{ github.workspace }}/apps/site/dist/demo' }
