@@ -604,6 +604,42 @@ describe('a distribution', () => {
     });
   });
 
+  it('answers the total of two classes, and none of them for sure without one', async () => {
+    const slip = (heads: readonly string[], rows: readonly (readonly string[])[]): PaperPage[] => [
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Distribution Notice');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.', { leading: 24 });
+        p.stops([left(72), right(320), right(420), right(520)]);
+        p.row(...heads);
+        for (const row of rows) p.row(...row);
+      }),
+    ];
+    const rows = [
+      ['Return of capital', '200,000', '100,000', '300,000'],
+      ['Realized gain', '20,000', '10,000', '30,000'],
+      ['Total distribution', '220,000', '110,000', '330,000'],
+    ];
+    const total = await told(slip(['Amounts in USD', 'Class A', 'Class B', 'Total'], rows));
+    expect(total.figures).toEqual([
+      'amount = 330000 USD, p1 "Total distribution 220,000 110,000 330,000"',
+      'return_of_capital = 300000 USD, p1 "Return of capital 200,000 100,000 300,000"',
+      'realized_gain = 30000 USD, p1 "Realized gain 20,000 10,000 30,000"',
+    ]);
+    const open = await told(
+      slip(
+        ['Amounts in USD', 'Class A', 'Class B'],
+        rows.map((row) => row.slice(0, 3)),
+      ),
+    );
+    const TWO = 'Two columns have an amount of their own, and nothing says which is ours.';
+    expect(open.figures).toEqual([
+      'amount ?= 220000 USD, p1 "Total distribution 220,000". The paper also has "Total distribution 220,000 110,000".',
+      `return_of_capital ?= 200000 USD, p1 "Return of capital 200,000". ${TWO}`,
+      `realized_gain ?= 20000 USD, p1 "Realized gain 20,000". ${TWO}`,
+    ]);
+  });
+
   it('takes capital that may be called again for a line of its own where the sum needs it', async () => {
     const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
       slipOf(['Distribution Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),

@@ -2,7 +2,7 @@ import { D, ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
-import { meets, nameOn } from './balances.js';
+import { NO_TIME, meets, nameOn } from './balances.js';
 import { commitmentLines, readCommitment } from './commitment.js';
 import { doubt, draftOf, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
@@ -306,13 +306,18 @@ export function readFund(paper: Sheet, fund: string | null, investor: string | n
   const own = strips
     .filter(({ owner }) => owner !== 'ours')
     .map((strip) => ({ ...strip, mixed: false }));
-  const draft = standingOf(own);
+  const { draft, silent } = standingOf(own);
   draft.figures.period_end = sheet.period.figures.period_end;
-  holdToAmounts(
+  const proven = holdToAmounts(
     { called: 'called_to_date', distributed: 'distributed_to_date', left: 'net_asset_value' },
     draft,
   );
-  for (const [key, { page, quote }] of Object.entries(standingOf(ours).figures)) {
+  doubt(
+    draft,
+    silent.filter((key) => !proven.includes(key)),
+    NO_TIME,
+  );
+  for (const [key, { page, quote }] of Object.entries(standingOf(ours).draft.figures)) {
     if (page === null || quote === null) continue;
     note(draft, HALVES);
     if (isUnread(draft, key)) draft.figures[key] = gap(OURS, { page, quote });
@@ -320,13 +325,13 @@ export function readFund(paper: Sheet, fund: string | null, investor: string | n
   return draft;
 }
 
-/** Its value, its commitments and its returns. */
-function standingOf(strips: readonly Strip[]): Draft {
+/** Its value, its commitments and its returns, and the lines that do not say what time they are of. */
+function standingOf(strips: readonly Strip[]): { draft: Draft; silent: string[] } {
   const draft = draftOf('fund_report');
   readNetAssets(strips, draft);
-  readCommitment(strips, FUND_LINES, draft, true);
+  const silent = readCommitment(strips, FUND_LINES, draft, true);
   readReturns(strips, draft, true);
-  return draft;
+  return { draft, silent };
 }
 
 /**

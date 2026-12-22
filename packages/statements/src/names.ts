@@ -230,6 +230,8 @@ const FIELD_WORDS = new Set(
     'country region geography currency domicile stage security instrument cost value fair invested'
   ).split(' '),
 );
+/** "For Capital Calls to Finance Purchases": what money is for, in capitals or not. */
+const PURPOSE = /^(?:for|to|by|from|with|used|per|see|pursuant|due|under) /i;
 const ADDRESS =
   /\b(?:street|avenue|road|boulevard|suite|floor|p\.?o\.? box|plaza|tel|phone|fax|email|www)\b|@|\b[A-Z]{2} \d{5}\b/i;
 
@@ -239,6 +241,7 @@ function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
   if (name.length < 2 || name.length > 100 || name.split(' ').length > 14) return null;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(name) || !/\p{Lu}/u.test(name)) return null;
   if (EVERYBODY.test(name) || ADDRESS.test(name)) return null;
+  if (PURPOSE.test(name) && !FORMS.has(wordsOf(name).at(-1) ?? '')) return null;
   if (plainWords(name).every((word) => FIELD_WORDS.has(word))) return null;
   const said = label(name);
   // A date, a period, a unit and the name of a figure are no names of anybody.

@@ -102,6 +102,30 @@ export function ownerIn(text: string): string | null {
   return words.every((word) => WHOSE_WORDS.has(word)) ? null : name;
 }
 
+/** What an account is held in parts of. */
+const PARTS = new Set(
+  (
+    'class classes series tranche tranches sleeve pool compartment main master feeder parallel ' +
+    'aiv aivs blocker onshore offshore alternative'
+  ).split(' '),
+);
+const BESIDE_PARTS = new Set(
+  'fund vehicle entity partnership investment unit units share shares interest interests'.split(
+    ' ',
+  ),
+);
+/** "A", "B-1", "II", "2021". */
+const PART_MARK = /^(?:[a-z]\d?|\d{1,4}[a-z]?|[ivx]{1,5})$/;
+
+/** "Class A", "AIV II", "Parallel Fund": a part of an account, and nobody's name. */
+export function isPart(text: string): boolean {
+  const words: readonly string[] = text.toLowerCase().match(/[a-z\d]+/g) ?? [];
+  return (
+    words.some((word) => PARTS.has(word)) &&
+    words.every((word) => PARTS.has(word) || BESIDE_PARTS.has(word) || PART_MARK.test(word))
+  );
+}
+
 /** Whose figures a heading says these are, or null when it does not say. */
 export function scopeOf(text: string): Scope | null {
   const owner = ownerIn(text);

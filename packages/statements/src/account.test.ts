@@ -3,7 +3,7 @@ import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
-import { pdfOf, slipOf } from './test/papers.js';
+import { left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { STATEMENTS } from './test/statements.js';
 import { tell } from './test/telling.js';
@@ -480,6 +480,165 @@ describe('a capital account statement', () => {
       ],
       notes: [],
     });
+  });
+});
+
+describe('a statement whose lines name no time', () => {
+  const summary = (
+    rows: readonly (readonly [string, string])[],
+    time = 'As of June 30, 2026',
+  ): PaperPage[] => [
+    slipOf(['Capital Account Statement', time, 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
+  ];
+  const SINCE = 'The paper gives it since inception and not for the period.';
+  const NO_TIME = 'The paper does not say whether it is for the period or since inception.';
+
+  it('takes what the commitment proves to be since inception for no more than that', async () => {
+    const { figures } = await told(
+      summary([
+        ['Commitment', '$5,000,000'],
+        ['Contributed', '$3,000,000'],
+        ['Distributed', '$500,000'],
+        ['Unfunded', '$2,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Commitment $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Contributed $3,000,000"',
+      'distributions_to_date = 500000 USD, p1 "Distributed $500,000"',
+      'unfunded_commitment = 2000000 USD, p1 "Unfunded $2,000,000"',
+      `contributions_in_period: none, p1 "Contributed $3,000,000". ${SINCE}`,
+      `distributions_in_period: none, p1 "Distributed $500,000". ${SINCE}`,
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+
+  it('is not sure of the time of a line when nothing proves it', async () => {
+    const quarter = await told(
+      summary(
+        [
+          ['Commitment', '$5,000,000'],
+          ['Contributions', '$300,000'],
+          ['Unfunded commitment', '$2,000,000'],
+          ['Net asset value', '$3,300,000'],
+        ],
+        'Quarter ended June 30, 2026',
+      ),
+    );
+    expect(quarter.figures.filter((figure) => figure.startsWith('contributions'))).toEqual([
+      `contributions_in_period ?= 300000 USD, p1 "Contributions $300,000". ${NO_TIME}`,
+    ]);
+    const alone = await told(
+      summary([
+        ['Contributions', '$3,000,000'],
+        ['Net gain', '$300,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(alone.figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      `contributions_in_period ?= 3000000 USD, p1 "Contributions $3,000,000". ${NO_TIME}`,
+      `net_gain_loss ?= 300000 USD, p1 "Net gain $300,000". ${NO_TIME}`,
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+
+  it('knows that paid-in capital is since inception by its name', async () => {
+    const { figures } = await told(
+      summary([
+        ['Paid-in capital', '$3,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'contributions_to_date = 3000000 USD, p1 "Paid-in capital $3,000,000"',
+      `contributions_in_period: none, p1 "Paid-in capital $3,000,000". ${SINCE}`,
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+});
+
+describe('an account in parts', () => {
+  const classes = (heads: readonly string[], rows: readonly (readonly string[])[]): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement');
+      p.text('Quarter ended June 30, 2026');
+      p.text('Investor: Sample Beach Co-Invest I, L.P.', { leading: 24 });
+      p.stops([left(72), ...heads.slice(1).map((_head, index) => right(300 + index * 80))]);
+      p.row(...heads);
+      for (const row of rows) p.row(...row);
+    }),
+  ];
+  const ROWS = [
+    ['Beginning balance', '1,000,000', '900,000', '1,900,000'],
+    ['Contributions', '100,000', '-', '100,000'],
+    ['Net gain', '50,000', '20,000', '70,000'],
+    ['Ending balance', '1,150,000', '920,000', '2,070,000'],
+  ];
+  const TOTALS = [
+    'beginning_capital_balance = 1900000 USD, p1 "Beginning balance 1,000,000 900,000 1,900,000"',
+    'contributions_in_period = 100000 USD, p1 "Contributions 100,000 - 100,000"',
+    'net_gain_loss = 70000 USD, p1 "Net gain 50,000 20,000 70,000"',
+    'ending_capital_balance = 2070000 USD, p1 "Ending balance 1,150,000 920,000 2,070,000"',
+  ];
+
+  it('answers the total of two classes, and of a fund with the vehicle beside it', async () => {
+    const two = await told(classes(['Amounts in USD', 'Class A', 'Class B', 'Total'], ROWS));
+    expect(two.figures).toEqual(expect.arrayContaining(TOTALS));
+    expect(two.notes).toEqual([
+      'The paper gives Class A and Class B apart. The figures here are their totals.',
+    ]);
+    const vehicles = await told(classes(['Amounts in USD', 'Main Fund', 'AIV II', 'Total'], ROWS));
+    expect(vehicles.figures).toEqual(expect.arrayContaining(TOTALS));
+    expect(vehicles.names).toContain(
+      'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co-Invest I, L.P."',
+    );
+  });
+
+  it('answers the total of classes that stand in rows', async () => {
+    const { figures } = await told(
+      classes(
+        ['Amounts in USD', 'Commitment', 'Contributed', 'Unfunded', 'NAV'],
+        [
+          ['Class A', '3,000,000', '1,800,000', '1,200,000', '1,980,000'],
+          ['Class B', '2,000,000', '1,200,000', '800,000', '1,320,000'],
+          ['Total', '5,000,000', '3,000,000', '2,000,000', '3,300,000'],
+        ],
+      ),
+    );
+    expect(figures).toEqual(
+      expect.arrayContaining([
+        'total_commitment = 5000000 USD, p1 "Total 5,000,000"',
+        'contributions_to_date = 3000000 USD, p1 "Total 5,000,000 3,000,000"',
+        'unfunded_commitment = 2000000 USD, p1 "Total 5,000,000 3,000,000 2,000,000"',
+        'ending_capital_balance = 3300000 USD, p1 "Total 5,000,000 3,000,000 2,000,000 3,300,000"',
+      ]),
+    );
+  });
+
+  it('is not sure of any when they have no total, or one that they do not make', async () => {
+    const [open, total] = await Promise.all([
+      told(
+        classes(
+          ['Amounts in USD', 'Class A', 'Class B'],
+          ROWS.map((row) => row.slice(0, 3)),
+        ),
+      ),
+      told(
+        classes(
+          ['Amounts in USD', 'Class A', 'Class B', 'Total'],
+          [...ROWS.slice(0, 3), ['Ending balance', '1,150,000', '920,000', '2,170,000']],
+        ),
+      ),
+    ]);
+    for (const { figures } of [open, total])
+      expect(
+        figures.filter((figure) => figure.startsWith('ending_capital_balance ?=')),
+      ).toHaveLength(1);
   });
 });
 

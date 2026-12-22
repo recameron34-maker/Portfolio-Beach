@@ -2,7 +2,7 @@ import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
 import { dayBefore, periodIn } from './dates.js';
-import { feesOf, kindsOf, scopeOf } from './headings.js';
+import { feesOf, isPart, kindsOf, scopeOf } from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
@@ -202,6 +202,7 @@ function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
       isDay(label) ||
       words === '' ||
       saysOnly(words) ||
+      isPart(words) ||
       scopeOf(words) !== null ||
       feesOf(words) !== null;
     const account = plain ? section.account : (row.who ?? words);
@@ -288,6 +289,10 @@ function spanOf(said: Timed): Pick<Fact, 'span' | 'months'> {
   if (months !== null && months <= 12) return { span: 'year', months };
   return { span: months === null && asOf < addYears(start, 1) ? 'period' : 'to_date', months };
 }
+
+/** Whether a figure's own label or its column names its time, and not only a title over all of them. */
+export const saysTime = ({ label, heading }: Fact): boolean =>
+  [label, heading].some((said) => spanOf(said).span !== null);
 
 /** Whether a day or a year is the paper's own or an earlier one. */
 function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {

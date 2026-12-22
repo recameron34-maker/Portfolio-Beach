@@ -69,6 +69,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     notes: [
       ...blankNotes(paper),
       ...otherParts(parts, part),
+      ...totalsOf(sheet().parts),
       ...notes,
       ...draft.notes,
       ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
@@ -195,6 +196,12 @@ function sheetsOf(paper: Paper): Sheets {
     distribution: once(() => noticeSheet(paper, true)),
   };
 }
+
+/** "Class A | Class B | Total": which of them is answered. */
+const totalsOf = (parts: readonly string[]): string[] =>
+  parts.length === 0
+    ? []
+    : [`The paper gives ${listed(parts)} apart. The figures here are their totals.`];
 
 interface Settled {
   kind: PaperKind | null;

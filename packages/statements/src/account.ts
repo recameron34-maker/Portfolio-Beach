@@ -1,11 +1,12 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
-import { BALANCE_KEYS, readBalances } from './balances.js';
+import { BALANCE_KEYS, NO_TIME, readBalances } from './balances.js';
 import { commitmentLines, readCommitment } from './commitment.js';
 import { doubt, draftOf } from './draft.js';
 import type { Draft } from './draft.js';
 import { wholeUnits } from './facts.js';
+import { gap } from './reading.js';
 import { readReturns } from './returns.js';
 import { said } from './say.js';
 import type { Sheet } from './sheet.js';
@@ -31,12 +32,28 @@ export function readAccount(
   const strips = stripsOf(sheet);
   Object.assign(draft.figures, sheet.period.figures);
   readBalances(sheet, strips, draft);
-  readCommitment(strips, LINES, draft);
+  const silent = readCommitment(strips, LINES, draft);
+  doubt(draft, silent, NO_TIME);
+  leaveSinceInception(draft, silent);
   readRecallable(strips, draft);
   readReturns(strips, draft);
   doubtSize(draft);
   return draft;
 }
+
+/** What was paid in and out since inception is not what moved in the period as well. */
+function leaveSinceInception({ figures }: Draft, silent: readonly string[]): void {
+  for (const [period, toDate] of [
+    ['contributions_in_period', 'contributions_to_date'],
+    ['distributions_in_period', 'distributions_to_date'],
+  ] as const) {
+    const [one, other] = [figures[period], figures[toDate]];
+    if (one === undefined || one.page === null || one.quote === null) continue;
+    if (silent.includes(toDate) || one.page !== other?.page || one.quote !== other.quote) continue;
+    figures[period] = gap(SINCE_INCEPTION, { page: one.page, quote: one.quote });
+  }
+}
+const SINCE_INCEPTION = 'The paper gives it since inception and not for the period.';
 
 /** How many times what was committed an account may come to before one of the two is hard to believe. */
 const TIMES = '5';

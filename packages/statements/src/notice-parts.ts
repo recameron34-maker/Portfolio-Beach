@@ -151,6 +151,12 @@ export const sumOfParts = (parts: Parts): DecimalValue | null =>
     ? null
     : parts.lines.reduce((sum, line) => sum.plus(valueOf(line, parts)), ZERO).abs();
 
+/** The parts that stand in the column of the amount. */
+export const keysBeside = ({ lines }: Parts, amount: Fact): string[] =>
+  lines.flatMap(({ part, fact }) =>
+    fact.table === amount.table && fact.column === amount.column ? (part.key ?? []) : [],
+  );
+
 export function answerParts(parts: Parts, draft: Draft): void {
   const { payment, lines } = parts;
   for (const { part, fact } of parts.whole)

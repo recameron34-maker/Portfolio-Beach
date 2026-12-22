@@ -1,10 +1,11 @@
+import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
-import { meets, severalAccounts, sumOf, whole } from './balances.js';
+import { meets, nameOn, severalAccounts, sumOf, whole } from './balances.js';
 import { doubt, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
-import { wholeUnits } from './facts.js';
+import { saysTime, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { shownFor } from './say.js';
@@ -39,13 +40,17 @@ export const commitmentLines = (keys: {
   { key: keys.unfunded, concept: 'unfunded', flow: false, words: 'Unfunded commitments' },
 ];
 
+/** "Paid-in capital" stands, as a commitment does; "Contributions" moved, and may be of any time. */
+const STANDS = /\bpaid[- ]in\b|\b(?:called|drawn|contributed|funded) (?:capital|commitments?)\b/i;
+
+/** Answers with the keys of the lines that say no time and that nothing here proves to be since inception. */
 export function readCommitment(
   strips: readonly Strip[],
   lines: readonly CommitmentLine[],
   draft: Draft,
   /** The paper is about the whole vehicle, so its figures are the answer and not a stand-in for ours. */
   ofWhole = false,
-): void {
+): string[] {
   const owned = strips.some(({ owner }) => owner === 'ours');
   const timed = timedStripsOf(strips, { start: null, end: null });
   // A line of the account over the period is no figure since inception.
@@ -62,6 +67,7 @@ export function readCommitment(
         : [],
     ),
   );
+  const proven = new Set(strips.flatMap((strip) => provenIn(strip, rolled)));
   const chosen = new Map<Concept, Fact>();
   for (const { key, concept, flow, words } of lines) {
     const candidates = strips.flatMap((strip): Placed[] =>
@@ -69,9 +75,13 @@ export function readCommitment(
         ? []
         : strip.facts.flatMap((fact): Placed[] => {
             if (conceptOf(fact) !== concept || !isPlain(fact)) return [];
-            const said = !flow || fact.span === 'to_date';
-            const implied = fact.span === null && !rolled.has(fact) && summed.has(fact.table);
-            if (!said && !implied) return [];
+            const open = fact.span === null && !rolled.has(fact);
+            const said =
+              !flow ||
+              fact.span === 'to_date' ||
+              proven.has(fact) ||
+              (open && STANDS.test(nameOn(fact)));
+            if (!said && !(open && summed.has(fact.table))) return [];
             const rank = ofWhole
               ? 0
               : strip.owner === 'whole'
@@ -104,6 +114,40 @@ export function readCommitment(
       doubt(draft, [key], 'It is the whole vehicle\u2019s, and the paper does not give our share.');
   }
   checkUnfunded(strips, chosen, lines, draft);
+  // Beside the commitment a line without a time is since inception, when a sum or a name says so.
+  const flows = lines.flatMap(({ flow, key, concept }) => {
+    const fact = chosen.get(concept);
+    return flow && fact?.span === null && !proven.has(fact) ? [{ key, fact }] : [];
+  });
+  const stands = flows.some(({ fact }) => STANDS.test(nameOn(fact)));
+  return stands ? [] : flows.map(({ key }) => key);
+}
+
+/**
+ * What was committed less what was paid in can still be called only when all of it is counted, so
+ * the lines are since inception where that comes out, whatever time stands over them.
+ */
+function provenIn({ facts }: Strip, rolled: ReadonlySet<Fact>): Fact[] {
+  const of = (...concepts: readonly Concept[]): Fact[] =>
+    facts.filter((fact) => concepts.includes(conceptOf(fact)) && isPlain(fact));
+  const moved = of('contributions', 'distributions').filter(
+    (fact) => !rolled.has(fact) && !saysTime(fact),
+  );
+  const [again] = of('recallable');
+  const proves = moved.some(
+    (paid) =>
+      paid.name.concept === 'contributions' &&
+      of('commitment').some((all) =>
+        of('unfunded').some((open) => {
+          const [whole, less, left] = [all, paid, open].map(wholeUnits);
+          if (!whole || !less || !left || less.isZero()) return false;
+          const rest = whole.minus(less.abs());
+          const ways = [rest, rest.plus((again && wholeUnits(again)?.abs()) ?? ZERO)];
+          return ways.some((way) => meets(way, left, [all, paid, open]));
+        }),
+      ),
+  );
+  return proves ? moved : [];
 }
 
 type Placed = Candidate & { strip: Strip; total: boolean };

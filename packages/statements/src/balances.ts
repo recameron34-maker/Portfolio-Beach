@@ -4,7 +4,7 @@ import { alsoSays, choose, figureOf, sameFigure } from './answers.js';
 import type { Candidate } from './answers.js';
 import { doubt, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
-import { roomFor, wholeUnits } from './facts.js';
+import { roomFor, saysTime, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import type { PaperPeriod } from './period.js';
 import { gap } from './reading.js';
@@ -70,6 +70,9 @@ export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draf
   answer(roll, draft);
   readParts(best.facts, roll, draft);
   if (roll.opening === null || roll.closing === null) readApart(sheet, strips, draft);
+  // Without the balance they start from, only their own words say what time the lines are of.
+  if (roll.opening === null && ![...roll.adds.keys()].some(saysTime))
+    doubt(draft, MOVEMENTS, NO_TIME);
   if (roll.check !== null) {
     draft.checks.push({ name: 'Opening to closing balance', ...roll.check });
     if (!roll.check.agrees)
@@ -81,6 +84,8 @@ export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draf
   if (best.owner !== 'whole') noteShare(strips, draft);
   sayTime(best, period, draft);
 }
+
+export const NO_TIME = 'The paper does not say whether it is for the period or since inception.';
 
 const isOfPartners = ({ facts }: Strip): boolean => facts[0]?.scope === 'partners';
 
@@ -205,6 +210,14 @@ const PARTS: readonly { key: string; concept: Concept; cost: boolean }[] = [
   { key: 'investment_income', concept: 'income', cost: false },
   { key: 'realized_gain', concept: 'realized', cost: false },
   { key: 'unrealized_gain', concept: 'unrealized', cost: false },
+];
+
+/** What moved, and so is of some time. */
+const MOVEMENTS: readonly string[] = [
+  'contributions_in_period',
+  'distributions_in_period',
+  'net_gain_loss',
+  ...PARTS.map(({ key }) => key),
 ];
 
 /** "Net investment loss", "Net operating income (expense)": income less what the fund spent. */

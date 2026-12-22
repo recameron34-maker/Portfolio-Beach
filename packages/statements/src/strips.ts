@@ -3,7 +3,7 @@ import type { IsoDate } from '@pb/calc';
 import { isStock } from './facts.js';
 import type { Clock, Fact, Span } from './facts.js';
 import { groupedBy } from './groups.js';
-import { kindsOf } from './headings.js';
+import { isPart, kindsOf } from './headings.js';
 import { rollOf } from './roll.js';
 import type { Roll } from './roll.js';
 import type { Sheet } from './sheet.js';
@@ -52,7 +52,8 @@ export function nameOver({ heading, across }: Pick<Fact, 'heading' | 'across'>):
   const text = heading.text.trim();
   if (across || kindsOf(heading).length > 0) return null;
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  return words.length === 0 || words.every((word) => NOBODY.has(word)) ? null : text;
+  if (words.length === 0 || words.every((word) => NOBODY.has(word))) return null;
+  return isPart(text) ? null : text;
 }
 
 export const OF_THE_WHOLE =

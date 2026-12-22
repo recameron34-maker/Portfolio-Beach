@@ -97,17 +97,18 @@ function roomOf({ value, amount }: ReadFigure): DecimalValue {
 /**
  * The multiples have to be what the amounts make: what was paid out, and what is left, over what
  * was paid in. A figure taken from the wrong column shows here when it shows nowhere else.
+ * Answers with the keys of the figures it proves.
  */
 export function holdToAmounts(
   keys: { called: string; distributed: string; left: string },
   draft: Draft,
-): void {
+): string[] {
   const { figures } = draft;
   const [called, distributed, left] = [keys.called, keys.distributed, keys.left].map((key) => {
     const figure = figures[key];
     return figure?.value && figure.amount !== null ? figure : null;
   });
-  if (!called?.amount || D(called.amount).isZero()) return;
+  if (!called?.amount || D(called.amount).isZero()) return [];
   const made = [
     { key: 'dpi', name: 'DPI', from: [distributed], words: 'distributed' },
     { key: 'rvpi', name: 'RVPI', from: [left], words: 'of value left' },
@@ -138,7 +139,7 @@ export function holdToAmounts(
       },
     ];
   });
-  if (made.length === 0) return;
+  if (made.length === 0) return [];
   const odd = made.filter(({ agrees }) => !agrees);
   draft.checks.push({
     name: 'Multiples from the amounts',
@@ -151,4 +152,5 @@ export function holdToAmounts(
       [...new Set(odd.flatMap(({ used }) => used))],
       'The amounts do not make the multiple the paper prints.',
     );
+  return odd.length > 0 ? [] : made.flatMap(({ used }) => used);
 }

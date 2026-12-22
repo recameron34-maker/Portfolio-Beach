@@ -225,6 +225,16 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it('takes no words that say what money is for, for a company', async () => {
+    expect(
+      await names((p) => {
+        p.text('Capital Call Notice');
+        p.text('Investments: For Capital Calls to Finance Purchases');
+        p.row('Investments - To Repay Subscription Facility Balances', '312,500.00');
+      }, 'capital_call'),
+    ).toEqual([]);
+  });
+
   it('is sure of a numbered fund that stands alone over its own report', async () => {
     const report = (p: Page): void => {
       p.text('Example Growth Partners III, L.P.');
