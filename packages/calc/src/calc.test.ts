@@ -216,8 +216,8 @@ describe('xirr properties', () => {
     expect(r.reason).toBe('no_root');
     expect(r.shortPeriod).toBe(true);
   });
-  it('falls back to bisection when Newton leaves the bracket', () => {
-    // From a guess of 99 the Newton step on a 50x return jumps below -99.99%, so bisection takes over.
+  it('finds the same rate from a guess far away from it', () => {
+    // 50x in a year from a guess of 9,900%, where a Newton's step on NPV itself jumps below -99.99%.
     const flows = [
       { date: '2020-01-01', amount: '-100' },
       { date: '2021-01-01', amount: '5000' },

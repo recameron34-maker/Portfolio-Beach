@@ -58,6 +58,35 @@ def test_npv_at_irr_is_zero(fs: list[Flow]) -> None:
         assert abs(npv(fs, r.value)) <= Decimal("1e-8")
 
 
+@settings(max_examples=40, deadline=None)
+@given(
+    flows(),
+    st.lists(st.tuples(st.integers(1, 7300), st.integers(0, 5_000_000)), min_size=1, max_size=3),
+)
+def test_days_that_come_to_nothing_move_no_irr(
+    fs: list[Flow], settled: list[tuple[int, int]]
+) -> None:
+    # A zero, or a payment out and back in one day, up to twenty years before the first money.
+    early: list[Flow] = []
+    for days, amount in settled:
+        day = (date(2015, 1, 1) - timedelta(days=days)).isoformat()
+        early += [(day, Decimal(-amount)), (day, Decimal(amount))]
+    alone, beside = xirr(fs), xirr([*early, *fs])
+    assert (beside.value, beside.reason) == (alone.value, alone.reason)
+
+
+def test_a_zero_long_before_a_loss_makes_no_gain_of_it() -> None:
+    held: list[Flow] = [("2020-01-01", Decimal(-100)), ("2021-12-31", Decimal(90))]
+    r = xirr([("2012-01-01", Decimal(0)), *held])
+    assert r.value is not None and abs((1 + r.value) ** 2 - Decimal("0.9")) < Decimal("1e-9")
+
+
+def test_days_that_all_come_to_nothing_have_no_irr() -> None:
+    settled: list[Flow] = [("2020-01-01", Decimal(-100)), ("2020-01-01", Decimal(100))]
+    r = xirr([*settled, ("2022-01-01", Decimal(0))])
+    assert (r.value, r.reason) == (None, "no_root")
+
+
 @given(st.integers(1, 1_000_000), st.integers(0, 1_000_000), st.integers(0, 1_000_000))
 def test_tvpi_is_dpi_plus_rvpi(pi: int, dist: int, nav: int) -> None:
     t = multiples.tvpi(Decimal(dist), Decimal(nav), Decimal(pi))
