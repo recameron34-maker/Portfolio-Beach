@@ -17,7 +17,7 @@ export type IrrResult =
       reason?: undefined;
       /** True when the span from first to last flow is under one year (docs/08 section 3). */
       shortPeriod: boolean;
-      /** Passes over the flows in decimals. */
+      /** Passes over the flows in decimals, from the place the search found. */
       iterations: number;
     }
   | { value: null; reason: IrrReason; shortPeriod: boolean; iterations: number };
@@ -223,7 +223,11 @@ export function xirr(flows: readonly CashFlow[], options: IrrOptions = {}): IrrR
   const outflows = sideOf(moving, start, true);
   if (inflows === null || outflows === null) return none('no_root', shortPeriod);
 
-  const [crossing, ...others] = crossings(inflows, outflows, basis);
+  const exactSign = (growth: number): number => {
+    const power = powersOf(factorAt(growth));
+    return worth(inflows, power).comparedTo(worth(outflows, power));
+  };
+  const [crossing, ...others] = crossings(inflows, outflows, basis, exactSign);
   if (crossing === undefined) return none('no_root', shortPeriod);
   if (others.length > 0) return none('multiple_irr', shortPeriod);
 

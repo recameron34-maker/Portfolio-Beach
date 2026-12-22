@@ -50,12 +50,15 @@ def npv(flows: list[Flow], rate: Decimal, basis: Decimal = Decimal(365)) -> Deci
     if not flows:
         return Decimal(0)
     with localcontext(CTX):
-        years = _years(flows, basis)
-        ln_base = (Decimal(1) + rate).ln()
-        return sum(
-            (a * (-(t * ln_base)).exp() for (_, a), t in zip(flows, years, strict=True)),
-            Decimal(0),
-        )
+        return _npv(flows, _years(flows, basis), rate)
+
+
+def _npv(flows: list[Flow], years: list[Decimal], rate: Decimal) -> Decimal:
+    ln_base = (Decimal(1) + rate).ln()
+    return sum(
+        (a * (-(t * ln_base)).exp() for (_, a), t in zip(flows, years, strict=True)),
+        Decimal(0),
+    )
 
 
 def _dnpv(flows: list[Flow], years: list[Decimal], rate: Decimal) -> Decimal:
@@ -84,47 +87,40 @@ def _sign_changes(amounts: list[Decimal]) -> int:
 
 
 def _scan(flows: list[Flow], years: list[Decimal]) -> list[tuple[Decimal, Decimal]]:
-    """Float scan for sign changes of NPV; brackets are then solved in Decimal."""
+    """Float scan for sign changes of NPV; brackets are then solved in Decimal.
+
+    Where the value is so near zero that rounding could have turned its sign, Decimal tells it.
+    """
     amounts = [float(a) for _, a in flows]
     ts = [float(t) for t in years]
-
-    def f(r: float) -> float:
-        return sum(a * fpow(1 + r, -t) for a, t in zip(amounts, ts, strict=True))
-
     points = [-0.9999 + i * 0.001 for i in range(3001)]
     r = 2.25
     while r <= 100:
         points.append(r)
         r += 0.25
     out: list[tuple[Decimal, Decimal]] = []
-    prev_p: float | None = None
-    prev_sign = 0
+    prev: tuple[Decimal, bool] | None = None
     for p in points:
-        v = f(p)
-        sign = 0 if v == 0 else (-1 if v < 0 else 1)
-        if prev_p is not None and sign != 0 and prev_sign != 0 and sign != prev_sign:
-            out.append((Decimal(f"{prev_p:.6f}"), Decimal(f"{p:.6f}")))
-        if sign != 0:
-            prev_sign = sign
-        prev_p = p
+        rate = Decimal(f"{p:.6f}")
+        terms = [a * fpow(1 + p, -t) for a, t in zip(amounts, ts, strict=True)]
+        near_zero = abs(sum(terms)) <= 1e-10 * sum(map(abs, terms))
+        v = _npv(flows, years, rate) if near_zero else sum(terms)
+        if v == 0:
+            continue
+        if prev is not None and prev[1] != (v < 0):
+            out.append((prev[0], rate))
+        prev = (rate, v < 0)
     return out
 
 
 def _bisect(
     flows: list[Flow], years: list[Decimal], lo: Decimal, hi: Decimal, tol: Decimal
 ) -> Decimal | None:
-    def f(r: Decimal) -> Decimal:
-        ln_base = (Decimal(1) + r).ln()
-        return sum(
-            (a * (-(t * ln_base)).exp() for (_, a), t in zip(flows, years, strict=True)),
-            Decimal(0),
-        )
-
-    flo = f(lo)
+    flo = _npv(flows, years, lo)
     a, b = lo, hi
     for _ in range(400):
         mid = (a + b) / 2
-        fm = f(mid)
+        fm = _npv(flows, years, mid)
         if abs(fm) <= tol or abs(b - a) < Decimal("1e-18"):
             return mid
         if (fm < 0) == (flo < 0):
@@ -159,13 +155,6 @@ def xirr(
         amounts = [a for _, a in flows]
         years = _years(flows, basis)
 
-        def f(r: Decimal) -> Decimal:
-            ln_base = (Decimal(1) + r).ln()
-            return sum(
-                (a * (-(t * ln_base)).exp() for (_, a), t in zip(flows, years, strict=True)),
-                Decimal(0),
-            )
-
         if _sign_changes(amounts) > 1:
             brackets = _scan(flows, years)
             if len(brackets) > 1:
@@ -177,7 +166,7 @@ def xirr(
 
         rate = guess
         for _ in range(max_iterations):
-            fv = f(rate)
+            fv = _npv(flows, years, rate)
             if abs(fv) <= tol:
                 return IrrResult(rate, None, short)
             d = _dnpv(flows, years, rate)
@@ -188,12 +177,12 @@ def xirr(
                 break
             if abs(nxt - rate) < Decimal("1e-18"):
                 rate = nxt
-                if abs(f(rate)) <= tol:
+                if abs(_npv(flows, years, rate)) <= tol:
                     return IrrResult(rate, None, short)
                 break
             rate = nxt
 
-        if (f(LO) < 0) != (f(HI) < 0):
+        if (_npv(flows, years, LO) < 0) != (_npv(flows, years, HI) < 0):
             v = _bisect(flows, years, LO, HI, tol)
             return IrrResult(v, None if v is not None else "no_convergence", short)
         brackets = _scan(flows, years)

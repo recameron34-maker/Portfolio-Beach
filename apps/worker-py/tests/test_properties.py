@@ -80,6 +80,33 @@ def test_a_zero_long_before_a_loss_makes_no_gain_of_it() -> None:
     assert r.value is not None and abs((1 + r.value) ** 2 - Decimal("0.9")) < Decimal("1e-9")
 
 
+def test_an_irr_that_the_search_looks_at_is_found_and_not_the_next_one() -> None:
+    # At 20.01% these come to nothing to the last bit of a floating point number.
+    r = xirr(
+        [
+            ("2019-01-01", Decimal("-10000000000")),
+            ("2020-01-01", Decimal("3000000000")),
+            ("2020-12-31", Decimal("-2000000000")),
+            ("2021-12-31", Decimal("15363800330.01")),
+        ]
+    )
+    assert r.value is not None and abs(r.value - Decimal("0.2001")) < Decimal("1e-12")
+
+
+def _meeting_a_day_apart(*rates: str) -> list[Flow]:
+    """Four flows a day apart that come to nothing at three rates, multiplied out by the factor."""
+    with localcontext(prec=80):
+        a, b, c = ((1 + Decimal(r)) ** (Decimal(-1) / 365) for r in rates)
+        amounts = (-a * b * c, a * b + b * c + c * a, -(a + b + c), Decimal(1))
+        return [(f"2020-01-0{i + 1}", 1_000_000 * x) for i, x in enumerate(amounts)]
+
+
+def test_irrs_close_together_are_told_apart() -> None:
+    # The value is so flat here that a float's last bit has its sign.
+    assert xirr(_meeting_a_day_apart("-0.02", "0.0005", "0.02")).reason == "multiple_irr"
+    assert xirr(_meeting_a_day_apart("0.1", "0.10015", "0.1012")).reason == "multiple_irr"
+
+
 def test_a_day_comes_to_nothing_to_the_last_digit_however_many_its_payments_have() -> None:
     # Fifty digits before the point: a total rounded on the way would keep some of them as money.
     much = "7" * 50 + ".77"

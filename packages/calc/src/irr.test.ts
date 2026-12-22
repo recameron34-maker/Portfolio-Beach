@@ -304,6 +304,18 @@ describe('the digits of a rate', () => {
       expect(value!.toString()).toBe(rate);
     }
   });
+  it('are those of the rate itself when it is one of those the search looks at', () => {
+    // At 20.01% these come to nothing to the last bit of a floating point number. The solver before
+    // looked for the root between that rate and the next, and gave the next.
+    const flows = [
+      flow(0, '-10000000000'),
+      flow(365, '3000000000'),
+      flow(730, '-2000000000'),
+      flow(1095, '15363800330.01'),
+    ];
+    expect(xirrBefore(flows).value!.toFixed(4)).toBe('0.2011');
+    expect(xirr(flows).value!.toString()).toBe('0.2001');
+  });
 });
 
 /** One rate at which the value is zero three times over, so that it barely moves on either side. */
@@ -442,6 +454,36 @@ describe('days that come to nothing', () => {
   });
 });
 
+describe('rates close together', () => {
+  /** Flows so many days apart that come to nothing at each of the rates, and at no other. */
+  const meeting = (apart: number, rates: readonly string[]): CashFlow[] => {
+    // The product of (factor - factor at the rate) over the rates, multiplied out by its powers.
+    const zero = wide('0');
+    const amounts = rates.reduce(
+      (powers, rate) => {
+        const at = wide(rate).plus(1).pow(wide('-1').times(apart).div(365));
+        return [...powers, zero].map((of, i) => (powers[i - 1] ?? zero).minus(of.times(at)));
+      },
+      [wide('1')],
+    );
+    return amounts.map((amount, i) => flow(i * apart, amount.times(1_000_000).toFixed(40)));
+  };
+
+  // Between these rates what comes in and what goes out differ by less than a trillionth. Read as
+  // no difference, two of three rates went unseen and the third was given, and of two neither was.
+  it.each([
+    [1, ['-0.02', '0.0005', '0.02']],
+    [7, ['-0.005', '0.0005', '0.005']],
+    [30, ['-0.001', '0.0005', '0.0015']],
+    [365, ['0.1000999', '0.1001001']],
+    [365, ['2.4999999', '2.5000001']],
+  ])('are told apart where one looked at lies between: %i days, %j', (apart, rates) => {
+    const flows = meeting(apart, rates);
+    expect(xirrBefore(flows).reason).toBe('multiple_irr');
+    expect(xirr(flows).reason).toBe('multiple_irr');
+  });
+});
+
 describe('spans of a lifetime', () => {
   it('are searched as any other: no number runs out of its range', () => {
     // A hundred years at -99.99% is a factor of 10 to the 400th.
@@ -523,7 +565,7 @@ describe('the search for where a rate lies', () => {
     fc.assert(
       fc.property(side, side, (coming, going) => {
         const [inflows, outflows] = [sideOf(coming), sideOf(going)];
-        const found = crossings(inflows, outflows, 365);
+        const found = crossings(inflows, outflows, 365, () => expect.unreachable('so near zero'));
         const expected = atEveryRate(inflows, outflows);
         expect(found.map(({ to }) => Math.expm1(to * 365).toFixed(6))).toEqual(
           expected.map((rate) => rate.toFixed(6)),

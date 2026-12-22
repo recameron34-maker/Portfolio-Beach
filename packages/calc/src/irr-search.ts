@@ -32,7 +32,7 @@ interface Look {
   readonly going: number;
 }
 
-/** A lead no larger than this is rounding: thousands of flows over several decades leave less. */
+/** A lead no larger than this may be all rounding: thousands of flows over decades leave less. */
 const ROUNDING = 1e-12;
 /** Steps to the zero of a lead; a handful is usual, and the halvings among them end the rest. */
 const MOST_STEPS = 100;
@@ -96,9 +96,16 @@ function clearance(lead: number, ahead: number, behind: number, other: Side): nu
 /**
  * Where the lead changes its sign from one of the rates above to the next. Rates at which it is
  * certain to have the sign of the look before are passed over: what is found is what a look at
- * every one of them finds, in a few dozen looks as a rule where that takes 3,393.
+ * every one of them finds, in a few dozen looks as a rule where that takes 3,393. The signs decide
+ * whether there is a rate at all, so one that rounding could have turned is taken from `exactSign`,
+ * which works it out in decimals.
  */
-export function crossings(inflows: Side, outflows: Side, basis: number): Crossing[] {
+export function crossings(
+  inflows: Side,
+  outflows: Side,
+  basis: number,
+  exactSign: (growth: number) => number,
+): Crossing[] {
   const found: Crossing[] = [];
   let last: { growth: number; ahead: boolean } | null = null;
   let place = 0;
@@ -106,16 +113,17 @@ export function crossings(inflows: Side, outflows: Side, basis: number): Crossin
     const growth = yearlyGrowthAt(place) / basis;
     const { lead, coming, going } = look(inflows, outflows, growth);
     place++;
-    // A lead within rounding has no sign to go by, nor to pass over the next rate by.
-    if (Math.abs(lead) <= ROUNDING) continue;
-    const ahead = lead > 0;
+    const certain = Math.max(0, Math.abs(lead) - ROUNDING);
+    const sign = certain > 0 ? lead : exactSign(growth);
+    if (sign === 0) continue;
+    const ahead = sign > 0;
     if (last !== null && last.ahead !== ahead) {
       found.push({ from: last.growth, to: growth, ahead: last.ahead });
     }
     last = { growth, ahead };
     const clear = ahead
-      ? clearance(lead - ROUNDING, coming, going, outflows)
-      : clearance(-lead - ROUNDING, going, coming, inflows);
+      ? clearance(certain, coming, going, outflows)
+      : clearance(certain, going, coming, inflows);
     // Never past the last: a rate of exactly 10,000% is told from none by a look just outside it.
     const next = Math.floor(placeOf(Math.expm1((growth + clear) * basis))) + 1;
     place = Math.max(place, Math.min(next, LAST_PLACE));
