@@ -73,9 +73,9 @@ const NO_FLOWS_YET = 'No approved cash flows on this commitment yet';
  * Stat tiles every tab shares. Equity: invested capital, current NAV, gross MOIC and gross IRR.
  * A direct loan (docs/06 section 2): funded, par, fair value, current yield and gross IRR. A fund
  * commitment's position: committed, called and unfunded, each the figure of its commitment's own
- * row, and the NAV its Locked mark and the cash since give. A figure the row cannot give shows the placeholder with
- * the reason, never a zero, and an unfunded figure below zero carries the over-called word, as on
- * the Commitments board.
+ * row, and the NAV its Locked mark and the cash since give. A figure the row cannot give shows the
+ * placeholder with the reason, never a zero, and an unfunded figure below zero carries the
+ * over-called word, as on the Commitments board.
  */
 function DealTiles({
   detail: d,
