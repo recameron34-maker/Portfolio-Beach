@@ -169,6 +169,37 @@ describe('what the words of a record settle', () => {
     ).toBe('conversion_numerator.stated_amount');
   });
 
+  it('a ratio is the issue price over the conversion price, so it gives the price at which accrued dividends convert', () => {
+    const ratio = {
+      ...SERIES_B,
+      conversionPrice: null,
+      conversionRatioStated: '2',
+      dividendRate: '0.08',
+      accruedOnConversion: 'accrued_on_conversion.converts',
+    };
+    const { terms, settled: why } = read(preferred, ratio);
+    expect(terms).toMatchObject({
+      conversionPrice: '5',
+      conversionRatioStated: '2',
+      conversionNumerator: 'conversion_numerator.issue_price',
+    });
+    expect(why).toContainEqual({ term: 'conversionPrice', by: 'ratio_gives_the_price' });
+    // On a stated amount it is that amount over the price.
+    expect(
+      read(preferred, {
+        ...ratio,
+        preferenceBase: 'preference_base.stated_amount',
+        preferenceStatedAmount: '1000',
+      }).terms,
+    ).toMatchObject({
+      conversionPrice: '500',
+      conversionNumerator: 'conversion_numerator.stated_amount',
+    });
+    // Nothing accrued converts here, so the ratio says all there is to say.
+    for (const other of [{ accruedOnConversion: null }, { originalIssuePrice: null }])
+      expect(read(preferred, { ...ratio, ...other }).terms.conversionPrice).toBeNull();
+  });
+
   it('what is stated is never touched, and with two classes of common the one it converts into is asked for', () => {
     const { terms, settled: why } = read(
       preferred,

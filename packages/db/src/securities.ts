@@ -6,9 +6,10 @@ import * as schema from './schema/index.js';
  * The queries of the securities a position holds in its company (decision 0035, slice S9). They
  * run inside the caller's transaction, so row-level security decides what they return: a reader
  * outside a position's wall, or a role that reads no securities record, gets nothing (the policies
- * of migrations 0060 to 0062). Every query is of one position: records are entered through a
- * position and walled by it (D21), and none is read across positions. The rules read Current
- * versions only (docs/18 section 24); the history of a class reads every version.
+ * of migrations 0060 to 0062). Records are entered through a position and walled by it (D21), so
+ * they are read by position: one for its page, those a file is about for the comparison of its
+ * rows, and never added up across positions. The rules read Current versions only (docs/18
+ * section 24); the history of a class reads every version.
  */
 
 export type SecurityClassRow = typeof schema.securityClass.$inferSelect;
@@ -27,9 +28,9 @@ export interface CapitalTableRecord {
   lines: CapitalTableLineRow[];
 }
 
-/** Every record entered through one position that its rules read: Current versions only. */
-export interface PositionSecurityRecords {
-  /** Every class entered through the position, by short name and then id. */
+/** What was entered through some positions, Current versions only: every row names its position. */
+export interface SecurityRecords {
+  /** Every class entered through them, by short name and then id. */
   classes: SecurityClassRow[];
   /** The Current versions of those classes, by class and then effective date. */
   versions: SecurityClassVersionRow[];
@@ -40,29 +41,47 @@ export interface PositionSecurityRecords {
   events: CapitalEventRow[];
   movements: HoldingMovementRow[];
   vehicleInterests: VehicleInterestRow[];
-  /** The latest word on whether those classes are all the company has; null when nobody has said. */
+  /** The latest word of each position on whether those classes are all the company has. */
+  classLists: ClassListStatementRow[];
+}
+
+/** Every record entered through one position that its rules read. */
+export interface PositionSecurityRecords extends Omit<SecurityRecords, 'classLists'> {
+  /** Null when nobody has said whether those classes are all the company has. */
   classList: ClassListStatementRow | null;
 }
 
 const CURRENT = 'Current';
 
-/** The Current records of a position's securities, as the caller may read them. */
-export async function loadPositionSecurities(
+/** The Current records of some positions' securities, as the caller may read them. */
+export async function loadSecuritiesOf(
   tx: Tx,
-  investmentId: string,
-): Promise<PositionSecurityRecords> {
+  investmentIds: readonly string[],
+): Promise<SecurityRecords> {
   const s = schema;
+  const ids = [...new Set(investmentIds)];
+  if (ids.length === 0)
+    return {
+      classes: [],
+      versions: [],
+      rights: [],
+      tables: [],
+      events: [],
+      movements: [],
+      vehicleInterests: [],
+      classLists: [],
+    };
   const classes = await tx
     .select()
     .from(s.securityClass)
-    .where(eq(s.securityClass.investmentId, investmentId))
+    .where(inArray(s.securityClass.investmentId, ids))
     .orderBy(asc(s.securityClass.shortName), asc(s.securityClass.id));
   const versions = await tx
     .select()
     .from(s.securityClassVersion)
     .where(
       and(
-        eq(s.securityClassVersion.investmentId, investmentId),
+        inArray(s.securityClassVersion.investmentId, ids),
         eq(s.securityClassVersion.state, CURRENT),
       ),
     )
@@ -74,7 +93,7 @@ export async function loadPositionSecurities(
   const rights = await tx
     .select()
     .from(s.securityRight)
-    .where(and(eq(s.securityRight.investmentId, investmentId), eq(s.securityRight.state, CURRENT)))
+    .where(and(inArray(s.securityRight.investmentId, ids), eq(s.securityRight.state, CURRENT)))
     .orderBy(
       asc(s.securityRight.securityClassId),
       asc(s.securityRight.rightType),
@@ -83,7 +102,7 @@ export async function loadPositionSecurities(
   const tableRows = await tx
     .select()
     .from(s.capitalTable)
-    .where(and(eq(s.capitalTable.investmentId, investmentId), eq(s.capitalTable.state, CURRENT)))
+    .where(and(inArray(s.capitalTable.investmentId, ids), eq(s.capitalTable.state, CURRENT)))
     .orderBy(asc(s.capitalTable.asOfDate), asc(s.capitalTable.recordKey));
   const lines =
     tableRows.length === 0
@@ -98,44 +117,51 @@ export async function loadPositionSecurities(
             ),
           )
           .orderBy(asc(s.capitalTableLine.securityClassId));
+  const linesOf = new Map<string, CapitalTableLineRow[]>();
+  for (const line of lines) {
+    const own = linesOf.get(line.capitalTableId);
+    if (own === undefined) linesOf.set(line.capitalTableId, [line]);
+    else own.push(line);
+  }
   const events = await tx
     .select()
     .from(s.capitalEvent)
-    .where(and(eq(s.capitalEvent.investmentId, investmentId), eq(s.capitalEvent.state, CURRENT)))
+    .where(and(inArray(s.capitalEvent.investmentId, ids), eq(s.capitalEvent.state, CURRENT)))
     .orderBy(asc(s.capitalEvent.eventDate), asc(s.capitalEvent.recordKey));
   const movements = await tx
     .select()
     .from(s.holdingMovement)
-    .where(
-      and(eq(s.holdingMovement.investmentId, investmentId), eq(s.holdingMovement.state, CURRENT)),
-    )
+    .where(and(inArray(s.holdingMovement.investmentId, ids), eq(s.holdingMovement.state, CURRENT)))
     .orderBy(asc(s.holdingMovement.movementDate), asc(s.holdingMovement.recordKey));
   const vehicleInterests = await tx
     .select()
     .from(s.vehicleInterest)
-    .where(
-      and(eq(s.vehicleInterest.investmentId, investmentId), eq(s.vehicleInterest.state, CURRENT)),
-    )
+    .where(and(inArray(s.vehicleInterest.investmentId, ids), eq(s.vehicleInterest.state, CURRENT)))
     .orderBy(asc(s.vehicleInterest.asOfDate), asc(s.vehicleInterest.recordKey));
-  const [classList] = await tx
-    .select()
+  const classLists = await tx
+    .selectDistinctOn([s.classListStatement.investmentId])
     .from(s.classListStatement)
-    .where(eq(s.classListStatement.investmentId, investmentId))
-    .orderBy(desc(s.classListStatement.sequence))
-    .limit(1);
+    .where(inArray(s.classListStatement.investmentId, ids))
+    .orderBy(asc(s.classListStatement.investmentId), desc(s.classListStatement.sequence));
   return {
     classes,
     versions,
     rights,
-    tables: tableRows.map((table) => ({
-      table,
-      lines: lines.filter((line) => line.capitalTableId === table.id),
-    })),
+    tables: tableRows.map((table) => ({ table, lines: linesOf.get(table.id) ?? [] })),
     events,
     movements,
     vehicleInterests,
-    classList: classList ?? null,
+    classLists,
   };
+}
+
+/** The Current records of one position's securities, as the caller may read them. */
+export async function loadPositionSecurities(
+  tx: Tx,
+  investmentId: string,
+): Promise<PositionSecurityRecords> {
+  const { classLists, ...records } = await loadSecuritiesOf(tx, [investmentId]);
+  return { ...records, classList: classLists[0] ?? null };
 }
 
 /** A class with every version of its terms and of its rights, oldest first. */

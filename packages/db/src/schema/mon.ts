@@ -597,6 +597,8 @@ export const securityClassVersion = mon.table('security_class_version', {
   valuationCap: money('valuation_cap'),
   /** Shown only. */
   discountRate: rate('discount_rate'),
+  /** What the person who gave the terms wrote beside them. */
+  note: text('note'),
   ...securityRecordSource,
   ...standardColumns,
 });
@@ -618,6 +620,8 @@ export const securityRight = mon.table('security_right', {
   summary: text('summary').notNull(),
   /** Whether the right changes who gets what in a sale of the company today; null while nobody has said. */
   affectsWaterfall: boolean('affects_waterfall'),
+  /** What the person who gave the right wrote beside it. */
+  note: text('note'),
   ...securityRecordSource,
   ...standardColumns,
 });

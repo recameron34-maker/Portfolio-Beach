@@ -33,7 +33,9 @@ type Table = WaterfallStackInput['tables'][number];
 const given = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined;
 
 /** Whether a person's word that the classes on record are all the company has still holds. */
-export function wordOnClasses(records: PositionSecurityRecords): {
+export function wordOnClasses(
+  records: Pick<PositionSecurityRecords, 'classes' | 'versions' | 'classList'>,
+): {
   complete: boolean;
   addedSince: string[];
 } {
@@ -224,6 +226,8 @@ export function stackOn(
         securityType,
         versions: days.map(({ terms }) => ({
           ...terms,
+          // Where the ratio gave the price, the rules read the price: they take one or the other.
+          ...(given(terms.conversionPrice) ? { conversionRatioStated: null } : {}),
           // A note that lacks what no rule asks for gives no figure: it is given up here on terms
           // the rules do ask for, and `lacking` names what is missing.
           ...(lacks.has(id) ? { saleRepaymentMultiple: null, convertible: null } : {}),

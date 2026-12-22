@@ -852,6 +852,7 @@ describe('securities held in a company', () => {
       for (const same of ['series a PREFERRED', 'Series-A  Preferred', 'Series A. Preferred,'])
         await refused('owner', /security_class_name_idx/, classWith({ short_name: `'${same}'` }));
       await allowed('owner', classWith({ short_name: "'Series A2 Preferred'" }));
+      await allowed('owner', classWith({ short_name: "'Series A+ Preferred'" }));
       await refused(
         'owner',
         /short_name_check/,

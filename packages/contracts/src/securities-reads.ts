@@ -123,6 +123,8 @@ export const SETTLED_BY = [
   'has_conversion_terms',
   /** The one class of common on record. */
   'one_common_class',
+  /** A ratio is that amount over the price, so with it the price is known at which what has accrued converts. */
+  'ratio_gives_the_price',
   /** A conversion price divides the issue price, or the stated amount a preference is on. */
   'price_divides_the_issue_price',
   'price_divides_the_stated_amount',
@@ -364,6 +366,8 @@ export const securityRight = z.object({
    * is paid. Null when nobody has said, and then it is read as one that does.
    */
   affectsWaterfall: z.boolean().nullable(),
+  /** What the person who recorded it noted beside it. */
+  note: z.string().nullable(),
   source: recordSource,
 });
 export type SecurityRight = z.infer<typeof securityRight>;
@@ -385,6 +389,9 @@ export const securityHolding = z.object({
   statedIn: z.record(z.string(), uuid),
   /** The terms no record states and its other words settle, each with why. */
   settled: z.array(settledTerm),
+  /** What the person who recorded the version in effect noted beside it, and where it was read. */
+  note: z.string().nullable(),
+  source: recordSource.nullable(),
   /** The Current rights of the class, whatever the date. */
   rights: z.array(securityRight),
   /** All shares of the class on the date, and the day they were counted; null with no count by then. */
@@ -409,6 +416,8 @@ export const securityHolding = z.object({
       perUnit: maybe,
       /** "2:1" when whole, four decimals otherwise. */
       words: z.string().nullable(),
+      /** The same before anything accrued converts with the shares: the ratio the terms state. */
+      stated: z.string().nullable(),
       reason: z.enum(['term_missing', 'instrument_not_modeled']).nullable(),
       missing: z.array(recordLacking),
     })
@@ -648,7 +657,11 @@ const versionLine = {
 };
 
 /** One version of a class's terms, as that version states them. */
-export const securityClassVersionRead = z.object({ ...versionLine, terms: securityTerms });
+export const securityClassVersionRead = z.object({
+  ...versionLine,
+  note: z.string().nullable(),
+  terms: securityTerms,
+});
 
 /** One version of a right of a class; the versions of one right share its key. */
 export const securityRightVersionRead = z.object({
@@ -657,6 +670,7 @@ export const securityRightVersionRead = z.object({
   rightType: z.string(),
   summary: z.string(),
   affectsWaterfall: z.boolean().nullable(),
+  note: z.string().nullable(),
 });
 
 /** GET /security-classes/{id}: every version of a class and of its rights, oldest first. */

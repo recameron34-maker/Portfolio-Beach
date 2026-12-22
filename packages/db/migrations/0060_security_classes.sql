@@ -378,9 +378,9 @@ create table mon.security_class (
   row_version integer not null default 1
 );
 -- One class of a name per position, as the matching compares names (migration 0055): without
--- case, spaces and marks.
+-- case, spaces and marks. A plus is read as the word: Series A+ is another class than Series A.
 create unique index security_class_name_idx on mon.security_class
-  (investment_id, lower(regexp_replace(short_name, '[[:space:][:punct:]]+', '', 'g')));
+  (investment_id, lower(regexp_replace(replace(short_name, '+', 'plus'), '[[:space:][:punct:]]+', '', 'g')));
 call pb.add_standard_columns_trigger('mon.security_class');
 
 create or replace function mon.guard_security_class() returns trigger
@@ -474,6 +474,8 @@ create table mon.security_class_version (
   sale_conversion_price numeric(24,10) check (sale_conversion_price > 0),
   valuation_cap numeric(20,2) check (valuation_cap > 0),
   discount_rate numeric(12,8) check (discount_rate >= 0 and discount_rate < 1),
+  -- What the person who gave the terms wrote beside them, never what a rule reads.
+  note text check (char_length(btrim(note)) between 1 and 4000),
   -- Where it was read (SEC-9.4), the staged row it was promoted from, and the reading of a term
   -- document when it came from one.
   source_document_id uuid references doc.document (id),
@@ -637,6 +639,8 @@ create table mon.security_right (
   -- Whether the right changes who gets what in a sale of the company today; null while nobody
   -- has said, which stops the waterfall as a yes does.
   affects_waterfall boolean,
+  -- What the person who gave the right wrote beside it.
+  note text check (char_length(btrim(note)) between 1 and 4000),
   -- Where it was read (SEC-9.4), the staged row it was promoted from, and the reading of a term
   -- document when it came from one.
   source_document_id uuid references doc.document (id),

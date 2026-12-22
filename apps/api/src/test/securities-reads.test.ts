@@ -142,7 +142,13 @@ describe('the reads reproduce the worked examples from the records', () => {
       held: '80000',
     });
     expect(seriesC.preference).toMatchObject({ perShare: '25', reason: null, missing: [] });
-    expect(seriesC.conversion).toEqual({ perUnit: '1', words: '1:1', reason: null, missing: [] });
+    expect(seriesC.conversion).toEqual({
+      perUnit: '1',
+      words: '1:1',
+      stated: '1:1',
+      reason: null,
+      missing: [],
+    });
     expect(seriesC.cost).toMatchObject({ held: '80000', cost: '2000000', averageCost: '25' });
     expect(seriesC.cost.purchases.map((p) => p.pricePaid)).toEqual(['25']);
     expect(seriesC).toMatchObject({
@@ -199,6 +205,7 @@ describe('every figure a rule cannot give is null beside its reason', () => {
     expect(seed.conversion).toEqual({
       perUnit: null,
       words: null,
+      stated: null,
       reason: 'term_missing',
       missing: [{ record: 'class', key: K.classIds.seed, terms: ['convertible'] }],
     });

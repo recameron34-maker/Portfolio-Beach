@@ -448,6 +448,8 @@ export class SecuritiesService {
           terms: cls.now?.terms ?? null,
           statedIn: { ...cls.now?.statedIn },
           settled: cls.now?.settled ?? [],
+          note: cls.now?.version.note ?? null,
+          source: cls.now === null ? null : sourceOf(cls.now.version),
           rights: records.rights
             .filter((right) => right.securityClassId === cls.id)
             .map((right) => ({
@@ -457,6 +459,7 @@ export class SecuritiesService {
               rightType: right.rightType,
               summary: right.summary,
               affectsWaterfall: right.affectsWaterfall,
+              note: right.note,
               source: sourceOf(right),
             })),
           count:
@@ -628,11 +631,19 @@ export class SecuritiesService {
     classes: ReadonlyMap<string, StackOnDate['input']['classes'][number]>,
     eventsOf: (classId: string) => CapitalEvent[],
   ) {
-    const unit = commonSharesPerUnit(cls, classes, eventsOf, stack.input.asOf);
+    const { asOf } = stack.input;
+    const unit = commonSharesPerUnit(cls, classes, eventsOf, asOf);
     const perUnit = stack.inUnits({ classId: cls.id, ratio: unit.perUnit }).ratio;
+    // What the terms state is the ratio of a share on which nothing accrues.
+    const nothing = { dividendRate: ZERO, accruedOnConversion: 'accrued_on_conversion.forfeited' };
+    const bare = { ...cls, versions: cls.versions.map((v) => ({ ...v, ...nothing })) };
+    const stated = commonSharesPerUnit(bare, classes, eventsOf, asOf).perUnit;
+    const words = (ratio: Decimal | null): string | null =>
+      ratio === null || ratio.isZero() ? null : conversionRatioWords(ratio);
     return {
       perUnit,
-      words: perUnit === null || perUnit.isZero() ? null : conversionRatioWords(perUnit),
+      words: words(perUnit),
+      stated: words(stack.inUnits({ classId: cls.id, ratio: stated }).ratio),
       reason:
         perUnit !== null
           ? null
@@ -685,13 +696,14 @@ export class SecuritiesService {
         investmentId: history.cls.investmentId,
         shortName: history.cls.shortName,
         securityType: history.cls.securityType,
-        versions: history.versions.map((v) => ({ ...lineOf(v), terms: termsOf(v) })),
+        versions: history.versions.map((v) => ({ ...lineOf(v), note: v.note, terms: termsOf(v) })),
         rights: history.rights.map((r) => ({
           ...lineOf(r),
           recordKey: r.recordKey,
           rightType: r.rightType,
           summary: r.summary,
           affectsWaterfall: r.affectsWaterfall,
+          note: r.note,
         })),
       };
     });

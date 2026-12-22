@@ -27,7 +27,7 @@ export const NOTES: readonly string[] = [LOAN_NOTE, CONVERTIBLE_NOTE, SAFE];
 /** The classes a holder may convert (rule 15.6). */
 export const CONVERTING: readonly string[] = [PREFERRED, CONVERTIBLE_NOTE, SAFE];
 /** The classes over another class: what they give is a right to its shares. */
-const OVER_A_CLASS: readonly string[] = [
+export const OVER_A_CLASS: readonly string[] = [
   'security_type.warrant',
   'security_type.option',
   PROFITS_INTEREST,
@@ -228,6 +228,14 @@ export function settled(
     const { conversionPrice, conversionRatioStated, underlyingClassId } = terms;
     if (conversionPrice !== null || conversionRatioStated !== null || underlyingClassId !== null) {
       say('convertible', true, 'has_conversion_terms');
+    }
+  }
+  if (kind === PREFERRED && terms.accruedOnConversion === CONVERTS_WITH_THE_SHARES) {
+    const { conversionRatioStated: ratio, preferenceBase: base } = terms;
+    const divided =
+      base === STATED_AMOUNT ? terms.preferenceStatedAmount : terms.originalIssuePrice;
+    if (ratio !== null && divided !== null) {
+      say('conversionPrice', D(divided).div(ratio).toFixed(), 'ratio_gives_the_price');
     }
   }
   if (kind === PREFERRED && terms.conversionPrice !== null) {
