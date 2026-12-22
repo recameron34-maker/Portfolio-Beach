@@ -379,7 +379,7 @@ describe('opportunity page', () => {
     await screen.findByTestId('opportunity-detail');
     await userEvent.click(button('Advance to Closing, Project Dune'));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Open closing');
+    expect(within(dialog).getByRole('heading', { name: 'Open closing' })).toHaveFocus();
     // A first closing: nothing to say about a record the deal already has.
     expect(within(dialog).queryByTestId('closing-reentry-note')).toBeNull();
     // The commitment starts from the approved IC amount.
