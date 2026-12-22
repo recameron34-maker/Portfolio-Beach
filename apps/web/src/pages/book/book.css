@@ -363,7 +363,8 @@
 
 .fui-OverlayDrawer.pb-drawer.pb-book-panel {
   --fui-Drawer--size: 520px;
-  max-width: 100vw;
+  /* Of what the window shows: 100vw counts the scrollbar's room, and would cut the words off. */
+  max-width: 100%;
   background: var(--pb-ground);
 }
 .fui-OverlayDrawer.pb-drawer.pb-book-panel.is-wide {

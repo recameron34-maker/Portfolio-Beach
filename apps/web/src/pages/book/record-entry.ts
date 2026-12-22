@@ -21,6 +21,19 @@ export type Typed = Readonly<Record<string, string>>;
  * for it nor sends it.
  */
 export type Facts = Readonly<Record<string, string | null>>;
+/**
+ * What a page about one holding settles for a record of it: the names given, and that there is no
+ * other. An investment's number names it alone; a commitment is named by its fund, its vehicle and
+ * the client whose own it is.
+ */
+export const heldBy = (kind: BookKind, named: Facts): Facts => ({
+  ...Object.fromEntries(
+    bookFieldsOf(kind)
+      .filter(({ key, party }) => party !== undefined || key === 'investmentNumber')
+      .map(({ key }) => [key, null]),
+  ),
+  ...named,
+});
 /** What the person said of a name that is close to one on record, by its nameKey: that record, or null for a new one. */
 export type SaidNames = Readonly<Record<string, string | null>>;
 

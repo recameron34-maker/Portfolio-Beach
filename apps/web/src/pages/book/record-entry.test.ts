@@ -8,6 +8,7 @@ import {
   fieldsNeeded,
   fieldsShown,
   groupsAsked,
+  heldBy,
   isTouched,
   namesSaid,
   readForm,
@@ -151,6 +152,22 @@ describe('a new record in a form', () => {
       amount: 'This is needed.',
       investmentNumber: 'Give at least one of Investment number, Company or Sponsor fund.',
     });
+  });
+
+  it('takes from the page whose it is, whole: it asks for no other name', () => {
+    expect(heldBy('cash_flow', { investmentNumber: 'INV-0012' })).toEqual({
+      investmentNumber: 'INV-0012',
+      company: null,
+      fund: null,
+      vehicle: null,
+      client: null,
+    });
+    const commitment = heldBy('cash_flow', { fund: 'Example Growth Partners III', vehicle: 'SB' });
+    expect(commitment).toMatchObject({ investmentNumber: null, company: null, client: null });
+    const asked = fieldsShown('cash_flow', commitment, null).map(({ key }) => key);
+    expect(asked).toContain('date');
+    for (const name of ['investmentNumber', 'company', 'fund', 'vehicle', 'client'])
+      expect(asked).not.toContain(name);
   });
 
   it('starts with what the page knows of it, which is sent as it stands or as it is typed over', () => {

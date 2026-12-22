@@ -1,19 +1,8 @@
 import type { ReactNode } from 'react';
-import type { BookKind, InvestmentDetail } from '@pb/contracts';
-import { bookFieldsOf } from '@pb/validation';
+import type { InvestmentDetail } from '@pb/contracts';
 import { isFundPosition } from '../../lib/labels.js';
 import { EditRecordButton, RecordButton } from './RecordButton.js';
-import type { Facts } from './record-entry.js';
-
-/** A figure of the investment with this number: the number names it alone, so no name is asked for. */
-const ofInvestment = (kind: BookKind, investmentNumber: string): Facts => ({
-  ...Object.fromEntries(
-    bookFieldsOf(kind)
-      .filter((field) => field.party !== undefined)
-      .map((field) => [field.key, null]),
-  ),
-  investmentNumber,
-});
+import { heldBy } from './record-entry.js';
 
 /**
  * What an investment's page offers to those who keep its records (decision 0041): its record to
@@ -40,7 +29,7 @@ export function InvestmentActions({
         <RecordButton
           key={kind}
           kind={kind}
-          fixed={ofInvestment(kind, d.investmentNumber)}
+          fixed={heldBy(kind, { investmentNumber: d.investmentNumber })}
           about={about}
           onSaid={onSaid}
         />
