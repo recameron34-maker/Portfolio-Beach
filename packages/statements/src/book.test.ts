@@ -447,7 +447,7 @@ describe('a capital notice', () => {
       {
         field: 'amount',
         label: 'Amount',
-        reason: `The notice is for 2 accounts: ${both}. Record each on its own.`,
+        reason: `The notice lists 2 accounts: ${both}. Record each of ours on its own.`,
       },
     ]);
     // What is asked is not said again beside the row.
