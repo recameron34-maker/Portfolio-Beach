@@ -160,10 +160,17 @@ function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
   const label = `Commitments by vintage against plan, ${vehicle.vehicleName}`;
   const notes = vehicleNotes(vehicle);
   const total = vehicle.total;
+  // The amount is of the commitments that sit in a year, so they are the ones counted beside it.
+  const { noVintage, otherCurrency } = vehicle.apart;
+  const placed = vehicle.commitments - noVintage.count - otherCurrency.count;
   return (
     <Card testId="pacing-vehicle">
       <SectionHeader
-        aside={`${formatMoneyMIn(vehicle.committedAllYears, vehicle.currency)} in ${plural(vehicle.commitments, 'commitment')} by fund vintage`}
+        aside={
+          placed === 0
+            ? 'No commitment placed by fund vintage'
+            : `${formatMoneyMIn(vehicle.committedAllYears, vehicle.currency)} in ${plural(placed, 'commitment')} by fund vintage`
+        }
       >
         {vehicle.vehicleName}
       </SectionHeader>
