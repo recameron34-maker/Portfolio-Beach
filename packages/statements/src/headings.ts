@@ -58,9 +58,23 @@ const YEAR = /^(?:19|20)\d{2}$/;
 /** A month and a day at the end of a heading, with no year behind them. */
 const OPEN_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},?$/i;
 
+/** Words a phrase about whose figures these are is made of. A name ("Sample Partners LP") has others. */
+const WHOSE_WORDS = new Set(
+  (
+    'you your our the a of in to and all as whole level total fund partnership vehicle limited ' +
+    'general partner partners lp lps gp investor investors member members shareholder shareholders ' +
+    'client share allocation portion interest percentage pro rata incl including excl excluding ' +
+    'account summary position information details activity investment capital holding data ' +
+    'quarter quarterly year month period date since inception current prior previous this last ' +
+    'qtd ytd itd mtd cumulative only s'
+  ).split(' '),
+);
+
 /** Whose figures a heading says these are, or null when it does not say. */
 export function scopeOf(text: string): Scope | null {
   const small = text.toLowerCase().replace(/\u2019/g, "'");
+  const words = small.match(/[a-z]+/g) ?? [];
+  if (words.length === 0 || words.some((word) => !WHOSE_WORDS.has(word))) return null;
   if (/\b(?:you|your|our)\b/.test(small)) return 'ours';
   // "LP's allocation of total fund (incl. GP)": what is shared out does not say whose it is.
   const whose = small
@@ -121,7 +135,8 @@ const ALL_KINDS = Object.keys(KINDS) as Kind[];
 /** A field, a percent sign and a total stand over their own column only. */
 const OWN_COLUMN: ReadonlySet<Kind> = new Set(['percent', 'total', 'name', 'year']);
 
-const kindsOf = (heading: Heading): Kind[] => ALL_KINDS.filter((kind) => KINDS[kind](heading));
+export const kindsOf = (heading: Heading): Kind[] =>
+  ALL_KINDS.filter((kind) => KINDS[kind](heading));
 
 interface Block extends Placed {
   /** The lines it was joined from: 0 is the highest. */
@@ -199,11 +214,10 @@ export function headingsOver(
 ): Heading[] {
   const blocks = blocksOf(lines, label);
   const out: Heading[] = columns.map(() => ({ ...NO_HEADING }));
+  const saying = (kind: Kind): Block[] => blocks.filter((block) => KINDS[kind](block.heading));
+  const fields = saying('name');
   const laid = new Map<Kind, (Block | null)[]>(
-    ALL_KINDS.map((kind) => {
-      const said = blocks.filter((block) => KINDS[kind](block.heading));
-      return [kind, layOn(said, columns, OWN_COLUMN.has(kind))];
-    }),
+    ALL_KINDS.map((kind) => [kind, layOn(saying(kind), columns, OWN_COLUMN.has(kind), fields)]),
   );
   columns.forEach((column, index) => {
     const heading = out[index];
@@ -237,14 +251,18 @@ function layOn(
   blocks: readonly Block[],
   columns: readonly Place[],
   ownColumn: boolean,
+  fields: readonly Block[],
 ): (Block | null)[] {
   if (blocks.length === 0) return columns.map(() => null);
   const pitch = pitchOf(columns);
   const over = columns.map((column) => directlyOver(blocks, column, pitch));
   if (ownColumn || over.every((block) => block !== null)) return over;
-  // A heading higher up that stands over others of its kind is a title of theirs, not one more.
+  // A heading higher up that stands over others of its kind is a title of theirs, not one more,
+  // and what stands under a field's name ("Contributions" over "to date") speaks of that field.
   const rows = blocks.filter(
-    (block) => !blocks.some((other) => other.top > block.bottom && overlap(other, block) > 0),
+    (block) =>
+      !blocks.some((other) => other.top > block.bottom && overlap(other, block) > 0) &&
+      !fields.some((field) => field.bottom < block.top && overlap(field, block) > 0),
   );
   const spread = shareOut(
     rows.toSorted((a, b) => middle(a) - middle(b)),
@@ -283,6 +301,8 @@ function shareOut(
   pitch: number,
 ): (Block | null)[] | null {
   if (blocks.length > columns.length || columns.length > MOST) return null;
+  // Figures set to the right leave their cells half empty: a cell starts where the one before ends.
+  const cells = columns.map((column, index) => columns[index - 1]?.right ?? column.right - pitch);
   let best: { cost: number; owners: (Block | null)[] } | null = null;
   const owners: (Block | null)[] = columns.map(() => null);
   const place = (block: number, from: number, cost: number): void => {
@@ -297,12 +317,14 @@ function shareOut(
     for (let first = from; first < columns.length; first += 1) {
       const skipped = (first - from) * pitch * 0.25;
       for (let last = first; last < columns.length; last += 1) {
-        const [start, end] = [columns[first], columns[last]];
-        if (start === undefined || end === undefined) continue;
-        const group = { left: start.left, right: end.right };
-        const level = Math.abs(heading.left - group.left) <= 1;
+        const [start, end, cell] = [columns[first], columns[last], cells[first]];
+        if (start === undefined || end === undefined || cell === undefined) continue;
+        const level = Math.abs(heading.left - start.left) <= 1;
+        const [figures, boxes] = [start.left, cell].map((from) =>
+          Math.abs(middle(heading) - (from + end.right) / 2),
+        );
         // Of two ways that fit as well, the one whose headings start with their groups is meant.
-        const off = level ? 0 : Math.abs(middle(heading) - middle(group)) + 1;
+        const off = level ? 0 : Math.min(figures ?? pitch, boxes ?? pitch) + 1;
         if (off > pitch) continue;
         owners.fill(heading, first, last + 1);
         place(block + 1, last + 1, cost + skipped + off);

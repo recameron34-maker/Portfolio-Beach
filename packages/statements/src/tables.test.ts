@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import { labelReader, mannerOf, readLines } from './lines.js';
+import { paperOfPdf } from './paper.js';
+import { tablesOf } from './tables.js';
+import type { Heading } from './headings.js';
+import type { Row, Section } from './tables.js';
+import { center, left, page, pdfOf, right } from './test/papers.js';
+import type { Page, PageOptions } from './test/papers.js';
+import { ACCOUNT_WORDS } from './vocabulary.js';
+
+const words = (parts: (string | number | null | undefined | false)[]): string =>
+  parts.filter((part) => part !== null && part !== undefined && part !== false).join(', ');
+const heading = (said: Heading | Section): string =>
+  words([
+    said.name?.concept,
+    said.when,
+    said.prior === null ? null : `prior ${said.prior}`,
+    said.asOf,
+    said.scope,
+    said.total && 'total',
+    said.note === null ? null : `in ${said.note.scale ?? said.note.currency ?? '?'}`,
+    'account' in said && said.account !== null && `account ${said.account}`,
+  ]);
+const figures = (row: Row): string =>
+  row.figures
+    .map(({ amount, heading: over }) => {
+      const said = heading(over);
+      return `${amount.value ?? 'nothing'}${said === '' ? '' : ` [${said}]`}`;
+    })
+    .join(' | ');
+/** A row in one line: its section, its name, and each figure with what stands over it. */
+const brief = (row: Row): string => {
+  const { label } = row;
+  const name = words([label.name?.concept ?? `"${label.text}"`, label.when, label.asOf]);
+  const section = heading(row.section);
+  return `${section === '' ? '' : `{${section}} `}${name}: ${figures(row)}`;
+};
+
+async function rows(draw: (page: Page) => void, options?: PageOptions): Promise<string[]> {
+  const paper = paperOfPdf(await pdfOf(page(draw, options)));
+  const manner = mannerOf(paper);
+  const label = labelReader(ACCOUNT_WORDS, manner.order);
+  return tablesOf(readLines(paper, manner, label), label).flatMap((table) => table.rows.map(brief));
+}
+
+describe('tablesOf', () => {
+  it('reads three periods side by side', async () => {
+    const read = await rows(
+      (p) => {
+        p.middle('Capital Account Statement');
+        p.row('', 'Quarter', 'Year', 'Inception');
+        p.row('', 'to date', 'to date', 'to date');
+        p.row('Beginning balance', '18,420,000', '17,000,000', '-');
+        p.row('Contributions', '2,000,000', '3,000,000', '18,420,000');
+        p.row('Ending balance', '20,940,000', '20,940,000', '20,940,000');
+      },
+      { stops: [left(72), right(340), right(440), right(540)] },
+    );
+    expect(read).toEqual([
+      'balance, opening: 18420000 [quarter] | 17000000 [year] | nothing [to_date]',
+      'contributions: 2000000 [quarter] | 3000000 [year] | 18420000 [to_date]',
+      'balance, closing: 20940000 [quarter] | 20940000 [year] | 20940000 [to_date]',
+    ]);
+  });
+
+  it('joins a label set over two or three lines, with its figure on any of them', async () => {
+    const read = await rows((p) => {
+      p.row("Partners' capital,", '');
+      p.row('beginning of period', '18,420,000');
+      p.row("Net increase in partners' capital", '870,000');
+      p.row('resulting from operations', '');
+      p.row('Net change in unrealized', '');
+      p.row('appreciation (depreciation)', '');
+      p.row('on investments', '500,000');
+      p.row('Unfunded', '');
+      p.row('Commitment', '6,580,000');
+      p.row('Net asset value', '');
+      p.row('', '20,940,000');
+    });
+    expect(read).toEqual([
+      'balance, opening: 18420000',
+      'gain: 870000',
+      'unrealized: 500000',
+      'unfunded: 6580000',
+      'balance: 20940000',
+    ]);
+  });
+
+  it('knows which rows stand under which words', async () => {
+    const read = await rows((p) => {
+      p.text('Commitment summary');
+      p.row('Total commitment', '25,000,000');
+      p.text('Since inception');
+      p.row('Contributions', '18,420,000');
+      p.row('Distributions', '1,000,000');
+      p.text('Contributions for the period:');
+      p.row('   Investments', '1,900,000');
+      p.rowAt([left(90), right(540)], ['Management fees', '100,000']);
+      p.row('Total contributions', '2,000,000');
+    });
+    expect(read).toEqual([
+      'commitment: 25000000',
+      '{to_date} contributions: 18420000',
+      '{to_date} distributions: 1000000',
+      '{contributions, period} "Investments": 1900000',
+      '{contributions, period} management_fees: 100000',
+      '{period} contributions: 2000000',
+    ]);
+  });
+
+  it('parts two tables that stand side by side', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('Since inception', '', 'Current quarter', '');
+        p.row('Commitment', '25,000,000', 'Beginning balance', '18,420,000');
+        p.row('Contributions', '18,420,000', 'Contributions', '2,000,000');
+        p.row('Distributions', '1,000,000', 'Distributions', '350,000');
+        p.row('', '', 'Ending balance', '20,940,000');
+      },
+      { stops: [left(72), right(290), left(320), right(540)] },
+    );
+    expect(read).toEqual([
+      '{to_date} commitment: 25000000',
+      '{to_date} contributions: 18420000',
+      '{to_date} distributions: 1000000',
+      '{quarter} balance, opening: 18420000',
+      '{quarter} contributions: 2000000',
+      '{quarter} distributions: 350000',
+      '{quarter} balance, closing: 20940000',
+    ]);
+  });
+
+  it('reads fields named across the top, with the accounts down the side', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('Investor', 'Commitment', 'Contributions', 'Net asset');
+        p.row('', '', 'to date', 'value');
+        p.row('Sample Beach Co-Invest I', '25,000,000', '18,420,000', '20,940,000');
+        p.row('Sample Beach Co-Invest II', '10,000,000', '7,000,000', '8,000,000');
+        p.row('Total', '35,000,000', '25,420,000', '28,940,000');
+      },
+      { stops: [left(72), right(340), right(440), right(540)] },
+    );
+    expect(read).toEqual([
+      '"Sample Beach Co-Invest I": 25000000 [commitment] | 18420000 [contributions, to_date] | 20940000 [balance]',
+      '"Sample Beach Co-Invest II": 10000000 [commitment] | 7000000 [contributions, to_date] | 8000000 [balance]',
+      '"Total": 35000000 [commitment] | 25420000 [contributions, to_date] | 28940000 [balance]',
+    ]);
+  });
+
+  it('reads figures set as cards, named above or below', async () => {
+    const stops = [center(130), center(300), center(470)];
+    const above = await rows(
+      (p) => {
+        p.row('Commitment', 'Net asset value', 'Net IRR');
+        p.row('$25,000,000', '$20,940,000', '12.5%');
+      },
+      { stops },
+    );
+    const below = await rows(
+      (p) => {
+        p.row('$25,000,000', '$20,940,000', '12.5%');
+        p.row('Commitment', 'Net asset value', 'Net IRR');
+      },
+      { stops },
+    );
+    const cards = ['"": 25000000 [commitment] | 20940000 [balance] | 0.125 [net_irr]'];
+    expect(above).toEqual(cards);
+    expect(below).toEqual(cards);
+  });
+
+  it('starts a new table where new headings stand', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('Account Sample Beach Co-Invest I', 'US$ millions');
+        p.row('Commitment', '25.00');
+        p.row('Account Sample Beach Co-Invest II', 'US$ thousands');
+        p.row('Commitment', '10,000');
+        p.row('Totals', 'US$ millions');
+        p.row('Total commitment', '35.00');
+      },
+      { stops: [left(72), right(540)] },
+    );
+    expect(read).toEqual([
+      '{account Sample Beach Co-Invest I} commitment: 25.00 [in millions]',
+      '{account Sample Beach Co-Invest II} commitment: 10000 [in thousands]',
+      '{total} commitment: 35.00 [in millions]',
+    ]);
+  });
+
+  it('lays our account and the whole fund over their periods', async () => {
+    const read = await rows(
+      (p) => {
+        p.rowAt([center(255), center(465)], ['Limited Partner', 'Total Fund']);
+        p.row('', 'QTD', 'YTD', 'ITD', 'QTD', 'YTD', 'ITD');
+        p.row('Contributions', '20', '30', '184', '200', '300', '1,840');
+      },
+      { stops: [left(40), ...[220, 290, 360, 430, 500, 570].map(right)], size: 9 },
+    );
+    expect(read).toEqual([
+      'contributions: 20 [quarter, ours] | 30 [year, ours] | 184 [to_date, ours] | 200 [quarter, fund] | 300 [year, fund] | 1840 [to_date, fund]',
+    ]);
+  });
+
+  it('takes no heading from a page title or a date beside its own label', async () => {
+    const read = await rows((p) => {
+      p.middle('Example Growth Partners III, L.P.');
+      p.row('Statement date:', 'June 30, 2026');
+      p.row('Vintage', '2021');
+      p.row('Commitment', '25,000,000');
+    });
+    expect(read).toEqual(['commitment: 25000000']);
+  });
+});

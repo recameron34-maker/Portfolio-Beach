@@ -68,13 +68,17 @@ const PROSE_WORDS = 12;
 export function readLines(paper: Paper, manner: Manner, label: LabelReader): ReadLine[] {
   return paper.lines.map((line, at) => {
     const pieces = piecesOf(line.cells, manner, label);
-    const words = pieces.filter((piece) => piece.amount === null);
-    const prose = words.some((piece) => isProse(piece.text, label));
-    const amounts = pieces.filter((piece) => piece.amount !== null);
-    const known = words.some((piece) => label(piece.text).name !== null);
-    const years = amounts.every((piece) => isYear(piece.text));
-    return { at, line, pieces, prose, figures: amounts.length > 0 && !prose && (known || !years) };
+    const prose = pieces.some((piece) => piece.amount === null && isProse(piece.text, label));
+    return { at, line, pieces, prose, figures: !prose && carriesFigures(pieces, label) };
   });
+}
+
+/** Whether pieces hold a figure. Years alone are the heading of a table, unless a known label is beside them. */
+export function carriesFigures(pieces: readonly Piece[], label: LabelReader): boolean {
+  const amounts = pieces.filter((piece) => piece.amount !== null);
+  if (amounts.length === 0) return false;
+  if (amounts.some((piece) => !isYear(piece.text))) return true;
+  return pieces.some((piece) => piece.amount === null && label(piece.text).name !== null);
 }
 
 function isProse(text: string, label: LabelReader): boolean {
@@ -111,6 +115,10 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
     lead = null;
     pieces.push(...partsOf(cell, manner, label));
   }
+  // "1 | Capital contributions | 2,000,000": the number in front counts the lines.
+  const [first, second] = pieces;
+  if (first?.amount?.strong === false && second?.amount === null && /^\d{1,2}$/.test(first.text))
+    pieces.shift();
   return pieces;
 }
 
