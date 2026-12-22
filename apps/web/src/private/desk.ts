@@ -85,6 +85,8 @@ const MOST_STOPS = 3;
 const STOPPED = 'The portal has stopped in this tab. The notice at the top says how to go on.';
 const STARTS_AGAIN = 'The portal stopped in this tab and starts again by itself.';
 const NOT_DONE = `${STARTS_AGAIN} This was not done: try it again in a moment.`;
+/** Going back, or a copy: the store may have taken it before the engine stopped. */
+const LOOK_FIRST = `${STARTS_AGAIN} Look at the saved versions before you do this again.`;
 const KEEPS_STOPPING =
   'The portal keeps stopping in this tab, which may have too little memory. Close other tabs and programs, then try again.';
 const NOT_SAVED_YET = 'Your last changes are not saved yet. Try again when they are.';
@@ -610,6 +612,7 @@ export class BookDesk {
   private tryCopy(bytes: Uint8Array): Promise<void> {
     const work = async (): Promise<void> => {
       if (this.changes.length > 0) throw new RefusedError(NOT_SAVED_YET);
+      if (this.broken) await this.openInEngine(this.standing);
       const refusal = await this.engine.reopen(bytes).then(
         () => null,
         (error: unknown) =>
@@ -635,7 +638,9 @@ export class BookDesk {
         if (!(error instanceof RefusedError)) throw error;
       }
     });
-    if (stopped !== null) throw (stopped as { by: unknown }).by;
+    if (stopped === null) return;
+    const { by } = stopped as { by: unknown };
+    throw by instanceof EngineStoppedError ? new Error(LOOK_FIRST, { cause: by }) : by;
   }
 
   /** The page is leaving: nothing is saved or asked from here on. */
@@ -652,9 +657,14 @@ export type DeskStep =
   | { step: 'reading' | 'starting'; state: Awaited<ReturnType<PrivateServer['state']>> };
 
 /** The engine gave no answer; the message is its own when it is one for a person. */
-export class EngineStoppedError extends Error {
+class EngineStoppedError extends Error {
   constructor(cause: unknown) {
-    super(cause instanceof Error && cause.message !== '' ? cause.message : STOPPED, { cause });
+    super(
+      cause instanceof Error && cause.message !== ''
+        ? cause.message
+        : 'Try again, or reload the page.',
+      { cause },
+    );
     this.name = 'EngineStoppedError';
   }
 }

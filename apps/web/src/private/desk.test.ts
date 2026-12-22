@@ -840,6 +840,57 @@ describe('what an owner does with the versions', () => {
     expect(saved(store)).toEqual(['from the copy', 'meanwhile']);
   });
 
+  it('is told plainly when the portal stopped on the way, and finds a whole book again', async () => {
+    const { desk, store, engines } = await owned();
+    const stopsOnOpening = (): void => {
+      const engine = engines.at(-1)!;
+      engine.reopen = () => {
+        engine.dead = true;
+        return Promise.reject(new Error('It ran out of memory. Reload the page to go on.'));
+      };
+    };
+    const PLAINLY =
+      'The portal stopped in this tab and starts again by itself. Look at the saved versions before you do this again.';
+    stopsOnOpening();
+    await expect(desk.bringCopy(COPY, 'copy.pbbook')).rejects.toThrow(PLAINLY);
+    expect(store.newest).toMatchObject({ version: 1 });
+    expect(names(engines.at(-1)!)).toEqual(['first']);
+    expect(desk.view.trouble).toBeNull();
+
+    await add(desk, 'second');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    stopsOnOpening();
+    await expect(desk.goBack(1)).rejects.toThrow(PLAINLY);
+    // The store had taken it by then, so that is what the page shows.
+    expect(desk.view).toMatchObject({ book: { version: 3 }, trouble: null });
+    expect(names(engines.at(-1)!)).toEqual(['first']);
+  });
+
+  it('opens a good copy also after the portal had stopped and could not start again', async () => {
+    let gone = true;
+    const { desk, store, engines } = await opened(
+      (kept) => {
+        kept.seat = { ...kept.seat, role: 'owner' };
+        kept.saveAs('Robin Sample', [{ id: ID(1), name: 'first' }]);
+      },
+      (made) => {
+        if (made > 0 && gone) throw new Error('');
+        return new SmallEngine();
+      },
+    );
+    engines[0]!.dead = true;
+    await expect(desk.request(ask('GET', API))).rejects.toThrow('starts again by itself');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(desk.view.trouble).toEqual({
+      kind: 'stopped',
+      message: 'Try again, or reload the page.',
+    });
+    gone = false;
+    await desk.bringCopy(COPY, 'copy.pbbook');
+    expect(saved(store)).toEqual(['from the copy']);
+    expect(desk.view.trouble).toBeNull();
+  });
+
   it('keeps the changes that no longer applied on the page until they are read', async () => {
     const { desk, store } = await owned();
     await desk.request(ask('PATCH', `${API}/${ID(1)}`, { name: 'mine' }, { 'if-match': '1' }));
