@@ -61,6 +61,7 @@ The installer, the templates and the pipeline template are specified in decision
 |   |-- web/                      # React + TS + Vite + Fluent UI v9
 |   |-- api/                      # NestJS API (modules mirror docs/04)
 |   |-- worker-ts/                # workflows, integrations, schedulers
+|   |-- engine/                   # the API and its database in a browser's background worker, for the private portal (decision 0041)
 |   |-- worker-py/                # document parsing, calc cross-check, the independent check of report files (decision 0031, D2)
 |   |-- outlook-addin/            # Office add-in (React)
 |   |-- teams-app/                # Teams app manifest, adaptive cards, bot
@@ -72,7 +73,8 @@ The installer, the templates and the pipeline template are specified in decision
 |   |-- calc/                     # XIRR, MOIC, TVPI, DPI, multiples, YoY, quarter matching, credit metrics
 |   |-- adapters/                 # outside-system interfaces + mocks (docs/13 section 3); resilience wrappers
 |   |-- workflows/                # typed state-machine transition tables (docs/18) shared by API and tests
-|   |-- validation/               # shared validation rules (Zod)
+|   |-- validation/               # shared validation rules (Zod); book/ reads the team's own workbooks as rows (decision 0041)
+|   |-- statements/               # reads a capital account statement, a notice and a report from a PDF by its labels, no model (decision 0041)
 |   |-- ai/                       # prompt registry, schemas, model client, redaction, evals
 |   |-- report-engine/            # template binding + QA checks + the file renderer (TypeScript writers in the prototype, decision 0031 D1; Python rendering is the production note of docs/13)
 |   |-- ui/                       # shared components + brand tokens
