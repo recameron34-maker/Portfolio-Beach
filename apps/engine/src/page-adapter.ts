@@ -109,10 +109,11 @@ export class PageAdapter extends AbstractHttpAdapter<null, PageRequest, PageResp
   reply(response: PageResponse, body: unknown, statusCode?: number): unknown {
     if (statusCode !== undefined) response.status(statusCode);
     if (body instanceof StreamableFile) return this.#sendFile(response, body);
-    // Nest sends a bare value as its text, where Express alone would send it as JSON.
-    return ['number', 'boolean', 'bigint'].includes(typeof body)
-      ? response.send(`${body as number | boolean | bigint}`)
-      : response.send(body);
+    if (body === undefined || body === null) return response.send();
+    // Nest sends every object as JSON, bytes too, and a bare value as its text.
+    return typeof body === 'object'
+      ? response.json(body)
+      : response.send(`${body as string | number | boolean | bigint}`);
   }
 
   async #sendFile(response: PageResponse, file: StreamableFile): Promise<void> {
