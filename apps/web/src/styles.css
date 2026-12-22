@@ -548,6 +548,10 @@ p:last-child {
   align-items: center;
   gap: var(--pb-space-2);
 }
+/* Buttons that are only for some roles leave no gap for the others. */
+.pb-banner-actions:empty {
+  display: none;
+}
 /* A page's mark (the monitoring board's postmark) at the far right, across title and meta: a
    little taller than the two, it overhangs them by 2px rather than push the page down. */
 .pb-banner:has(> .pb-banner-mark) {

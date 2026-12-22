@@ -40,6 +40,8 @@ import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
+import { useNothingOnRecord } from './book/nothing-on-record.js';
+import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
 import { humanizeState, noticeTone } from '../lib/states.js';
 import { balanceTiles } from '../lib/tiles.js';
@@ -413,17 +415,25 @@ function StartHereCard(): ReactNode {
 /**
  * The page a person opens every morning. It leads with the work of their role, then shows the
  * sections that role uses, in its order: pooled figures, what needs attention, capital activity,
- * exposure and trend, data health.
+ * exposure and trend, data health. A portal with nothing on record leads with how to fill it.
  */
 export function HomePage(): ReactNode {
   const me = useQuery(meQuery);
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const guide = usePreviewGuide();
-  if (me.isPending || analytics.isPending) return <PageSkeleton tiles={7} rows={3} />;
   const summary = analytics.data;
+  const start = useNothingOnRecord(
+    summary === undefined ? undefined : summary.activeInvestments + summary.realizedInvestments,
+  );
+  if (me.isPending || analytics.isPending || start.isPending)
+    return <PageSkeleton tiles={7} rows={3} />;
   const name = me.data?.displayName;
   const roles = me.data === undefined ? '' : roleWords(me.data.roles);
   const focus = focusOf(me.data?.roles);
+  // With nothing on record there are no figures, and the way to fill the portal stands in their place.
+  const sections = (focus?.home ?? DEFAULT_HOME).filter(
+    (key) => !start.isNothing || key === 'work',
+  );
   const section = (key: HomeSection): ReactNode => {
     switch (key) {
       case 'work':
@@ -452,7 +462,7 @@ export function HomePage(): ReactNode {
           <>
             {summary !== undefined ? `As of ${formatDate(summary.asOf)}. ` : ''}
             {name === undefined ? '' : `${name}${roles === '' ? '' : `, ${roles}`}. `}
-            Figures cover the positions visible to you.
+            {start.isNothing ? null : 'Figures cover the positions visible to you.'}
           </>
         }
         actions={
@@ -468,7 +478,8 @@ export function HomePage(): ReactNode {
           ) : undefined
         }
       />
-      {homeRows(focus?.home ?? DEFAULT_HOME).map((row) =>
+      {start.isNothing ? <StartHere /> : null}
+      {homeRows(sections).map((row) =>
         row.length === 2 ? (
           <div className="pb-two-col" key={row.join('+')}>
             {row.map(section)}

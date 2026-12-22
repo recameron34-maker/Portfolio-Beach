@@ -109,8 +109,9 @@ describe('capital activity board', () => {
     expect(screen.getByText('No notices match these filters')).toBeInTheDocument();
     expect(screen.getByTestId('notice-count')).toHaveTextContent('0 notices shown');
 
+    // The whole list, and who is signed in, whose role says what the header offers: nothing else.
     const urls = sentRequests().map(([url]) => url);
-    expect([...new Set(urls)]).toEqual([NOTICES]);
+    expect([...new Set(urls)].sort()).toEqual(['/api/v1/auth/me', NOTICES]);
   });
 
   it('pages a long register 25 notices at a time and starts again when a filter changes', async () => {

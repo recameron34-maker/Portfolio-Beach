@@ -31,6 +31,8 @@ import {
   MISSING,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   filterSponsors,
   fundSizeLabel,
@@ -93,6 +95,7 @@ function countText(shown: number, total: number, more: boolean): string {
 export function SponsorsPage(): ReactNode {
   const q = useQuery({ ...sponsorsQuery, placeholderData: keepPreviousData });
   const [search, setSearch] = useState('');
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton rows={8} />;
   const items = q.isError ? [] : q.data.items;
   const shown = filterSponsors(items, search);
@@ -113,22 +116,26 @@ export function SponsorsPage(): ReactNode {
           </span>
         }
         actions={
-          listed ? (
-            <span className="pb-sponsors-search">
-              <Label htmlFor="sponsor-search" className="pb-visually-hidden">
-                Search
-              </Label>
-              <Input
-                id="sponsor-search"
-                contentBefore={<Search16Regular />}
-                placeholder="Search sponsors"
-                value={search}
-                onChange={(_e, d) => setSearch(d.value)}
-              />
-            </span>
-          ) : undefined
+          <>
+            {listed ? (
+              <span className="pb-sponsors-search">
+                <Label htmlFor="sponsor-search" className="pb-visually-hidden">
+                  Search
+                </Label>
+                <Input
+                  id="sponsor-search"
+                  contentBefore={<Search16Regular />}
+                  placeholder="Search sponsors"
+                  value={search}
+                  onChange={(_e, d) => setSearch(d.value)}
+                />
+              </span>
+            ) : null}
+            <RecordButton kind="sponsor" primary onSaid={log.record} />
+          </>
         }
       />
+      <RecordResult log={log} />
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Sponsors" testId="sponsors-unavailable" />
       ) : items.length === 0 ? (

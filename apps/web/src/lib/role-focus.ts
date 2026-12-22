@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import focusJson from '../../../../config/role_focus.json';
+import { previewMode } from '../app/env.js';
 import {
   ADMIN_TABS,
   ANALYTICS_TABS,
+  BOOK_LINKS,
   CAPITAL_TABS,
   DATA_LINKS,
   DOCUMENTS_TABS,
@@ -56,6 +58,11 @@ export type RoleFocus = z.infer<typeof roleFocus> & { role: Role };
 /** The configuration as written; a file that does not fit the shape stops the app at start. */
 export const ROLE_FOCUS = focusConfig.parse(focusJson);
 
+/** The Data group of this build: the demo has no files or records of a team's own to lead to. */
+const DATA_GROUP = previewMode ? DATA_LINKS : [...BOOK_LINKS, ...DATA_LINKS];
+const inThisBuild = ({ to }: { to: string }): boolean =>
+  !previewMode || !BOOK_LINKS.some((link) => link.to === to);
+
 /**
  * The focus of a user: that of the first role in the configured precedence that the user holds.
  * A user with no configured role (the service account) has none and sees the usual order.
@@ -64,7 +71,9 @@ export function focusOf(roles: readonly string[] | undefined): RoleFocus | null 
   if (roles === undefined) return null;
   const role = ROLE_FOCUS.precedence.find((r) => roles.includes(r));
   const focus = role === undefined ? undefined : ROLE_FOCUS.roles[role];
-  return role === undefined || focus === undefined ? null : { ...focus, role: role as Role };
+  return role === undefined || focus === undefined
+    ? null
+    : { ...focus, work: focus.work.filter(inThisBuild), role: role as Role };
 }
 
 /** The listed items first, in the listed order, then every other item in its usual order. */
@@ -107,8 +116,8 @@ export function navFor(focus: RoleFocus | null): RoleNav {
     href: focus?.landing[item.to] ?? item.to,
   });
   if (focus === null)
-    return { area: null, focus: NAV_GROUPS.map(link), more: [], data: DATA_LINKS.map(link) };
-  const every = [...NAV_GROUPS, ...DATA_LINKS];
+    return { area: null, focus: NAV_GROUPS.map(link), more: [], data: DATA_GROUP.map(link) };
+  const every = [...NAV_GROUPS, ...DATA_GROUP];
   const own = focus.nav
     .map((to) => every.find((item) => item.to === to))
     .filter((item): item is { to: string; label: string } => item !== undefined);
@@ -119,7 +128,7 @@ export function navFor(focus: RoleFocus | null): RoleNav {
     area: focus.area,
     focus: [...home, ...own].map(link),
     more: rest(NAV_GROUPS),
-    data: rest(DATA_LINKS),
+    data: rest(DATA_GROUP),
   };
 }
 
@@ -143,6 +152,7 @@ export function tabsFor<T extends { to: string }>(
 export const KNOWN_PATHS: ReadonlySet<string> = new Set(
   [
     ...NAV_GROUPS,
+    ...BOOK_LINKS,
     ...DATA_LINKS,
     ...ADMIN_TABS,
     ...ANALYTICS_TABS,

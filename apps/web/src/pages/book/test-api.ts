@@ -1123,6 +1123,14 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     };
     const values: BookValues = { ...before, ...body.values };
     const lacks = (key: string): boolean => (values[key] ?? null) === null;
+    // A number names an investment alone: the record of a figure says which one that is.
+    const number = values.investmentNumber ?? null;
+    const numbered =
+      number === null || body.kind === 'holding'
+        ? undefined
+        : of('holding').find((one) => one.values.investmentNumber === number);
+    for (const key of ['company', 'vehicle'])
+      if (numbered !== undefined && lacks(key)) values[key] = numbered.values[key] ?? null;
     const errors = spec.fields
       .filter((field) => field.required === true && lacks(field.key))
       .map((field) => ({ path: `values.${field.key}`, message: `${field.label} is missing.` }));
@@ -1189,7 +1197,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const from = Number(params.get('cursor') ?? '0');
     /** The names a record can be found by. */
     const names = ({ title, values }: BookRecord): string =>
-      [title, ...bookFieldsOf(kind).map(({ key, type }) => (type === 'name' ? values[key] : ''))]
+      [
+        title,
+        values.investmentNumber,
+        ...bookFieldsOf(kind).map(({ key, type }) => (type === 'name' ? values[key] : '')),
+      ]
         .join(' ')
         .toLowerCase();
     const found = of(kind)

@@ -78,6 +78,12 @@ export const ADMIN_TABS = [
   { to: '/data/intake', label: 'Intake' },
 ];
 
+/** The team's own files and records (decision 0041): first in the Data group, and not in the demo. */
+export const BOOK_LINKS: { label: string; to: string }[] = [
+  { label: 'Add files', to: '/data/add' },
+  { label: 'Records', to: '/data/records' },
+];
+
 /** The Data group of the main navigation (docs/03 section 4, docs/04 M2); icons live in AppShell. */
 export const DATA_LINKS: { label: string; to: string }[] = [
   { label: 'Data health', to: '/data/health' },

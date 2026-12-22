@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { clearCredential, setCredential } from '../../app/session.js';
 import { mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
+import { mockBookApi } from '../../test/book-api.js';
 import { commitmentFixture, commitmentListFixture } from '../../test/fixtures-capital.js';
 import {
   creditDetailFixture,
@@ -327,6 +330,47 @@ describe('deal workspace', () => {
     expect(within(tiles).getByRole('group', { name: 'Current NAV' })).toHaveTextContent(
       '$0.0MRealized Dec 31, 2024',
     );
+  });
+
+  it('lets those who keep the records add a figure from its header, and says under it what came of it', async () => {
+    setCredential('ops.one');
+    mockBookApi({ others: { [DEAL_PATHS.detail]: dealDetailFixture() } });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    await userEvent.click(await within(banner).findByRole('button', { name: 'Add value' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Meridian Data Partners in Beach Co-Invest Fund I');
+    for (const [label, value] of [
+      [/^As of/, '2026-12-31'],
+      [/^Value/, '28,000,000'],
+    ] as const)
+      fireEvent.change(within(dialog).getByLabelText(label, { selector: 'input' }), {
+        target: { value },
+      });
+    const reads = (): number => requested().filter((path) => path === DEAL_PATHS.detail).length;
+    const before = reads();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add value' }));
+    const status = screen.getByTestId('record-status');
+    await waitFor(() => expect(status).toHaveTextContent(/^Value added: /));
+    // Between the header and the tiles, so it is read where the button was pressed.
+    expect(banner.compareDocumentPosition(status)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(status.compareDocumentPosition(screen.getByTestId('deal-tiles'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    // The figures of the page are asked for again.
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    clearCredential();
+  });
+
+  it('offers nothing in its header to a role that keeps no records', async () => {
+    setCredential('viewer.one');
+    mockBookApi({ roles: ['viewer'], others: { [DEAL_PATHS.detail]: dealDetailFixture() } });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    await waitFor(() => expect(requested()).toContain('/api/v1/auth/me'));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(within(banner).queryByRole('button')).toBeNull();
+    clearCredential();
   });
 
   it.each([404, 403] as const)(

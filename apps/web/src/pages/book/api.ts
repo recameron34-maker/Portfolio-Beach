@@ -63,9 +63,12 @@ export const takenInQuery = queryOptions({
   retry: retryUnlessUnavailable,
 });
 
+/** The API looks for this many characters at most; a name cut short finds its record as well. */
+const MOST_SOUGHT = 200;
+
 const recordsPath = (kind: BookKind, q: string, cursor: string | null, limit: number): string => {
   const params = new URLSearchParams({ limit: String(limit) });
-  if (q !== '') params.set('q', q);
+  if (q !== '') params.set('q', q.slice(0, MOST_SOUGHT));
   if (cursor !== null) params.set('cursor', cursor);
   return `/api/v1/book/records/${kind}?${params.toString()}`;
 };
@@ -84,14 +87,24 @@ export function recordsQuery(kind: BookKind, q: string) {
   });
 }
 
-/** Every record of a kind, however many pages they take. */
-export async function everyRecord(kind: BookKind): Promise<BookRecord[]> {
+/** Whether anything of a kind is on record. */
+export function anyRecordQuery(kind: BookKind) {
+  return queryOptions({
+    queryKey: ['book-records', kind, 'any'],
+    queryFn: async () =>
+      (await api(recordsPath(kind, '', null, 1), bookRecordList)).items.length > 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** Every record of a kind that goes by these words, or all of them, however many pages they take. */
+export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]> {
   const records: BookRecord[] = [];
   const asked = new Set<string>();
   let cursor: string | null = null;
   do {
     const page: z.infer<typeof bookRecordList> = await api(
-      recordsPath(kind, '', cursor, LIST_LIMIT),
+      recordsPath(kind, q, cursor, LIST_LIMIT),
       bookRecordList,
     );
     records.push(...page.items);
@@ -108,6 +121,18 @@ export function everyRecordQuery(kind: BookKind) {
   return queryOptions({
     queryKey: ['book-records', kind, 'all'],
     queryFn: () => everyRecord(kind),
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/**
+ * One record by its id, or null when it is not on record. The API finds records by their names, so
+ * the page says a name this one goes by.
+ */
+export function oneRecordQuery(kind: BookKind, id: string, name: string) {
+  return queryOptions({
+    queryKey: ['book-records', kind, 'one', id],
+    queryFn: async () => (await everyRecord(kind, name)).find((one) => one.id === id) ?? null,
     retry: retryUnlessUnavailable,
   });
 }

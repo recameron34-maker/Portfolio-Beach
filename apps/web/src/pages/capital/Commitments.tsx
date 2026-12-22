@@ -26,6 +26,8 @@ import {
 import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
 import { noMarkTitle } from '../../lib/labels.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { distinctNames, isOverCalled, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -220,6 +222,7 @@ export function CommitmentsPage(): ReactNode {
     placeholderData: keepPreviousData,
     retry: retryUnlessUnavailable,
   });
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton tiles={4} rows={8} />;
   if (q.isError) {
     return (
@@ -253,8 +256,15 @@ export function CommitmentsPage(): ReactNode {
   ).length;
   return (
     <>
-      <PageHeader title="Commitments and unfunded" meta={`As of ${formatDate(list.asOf)}`} />
+      <PageHeader
+        title="Commitments and unfunded"
+        meta={`As of ${formatDate(list.asOf)}`}
+        actions={
+          <RecordButton kind="commitment" label="Add commitment" primary onSaid={log.record} />
+        }
+      />
       <TabNav label="Capital activity" items={CAPITAL_TABS} />
+      <RecordResult log={log} />
       <div ref={balanceTiles} className="pb-tiles" data-testid="commitment-tiles">
         <StatTile
           label="Committed"

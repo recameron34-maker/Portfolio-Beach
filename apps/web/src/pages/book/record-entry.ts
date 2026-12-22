@@ -22,8 +22,12 @@ import { nameOf } from './names.js';
 
 /** What was typed, by field. */
 export type Typed = Readonly<Record<string, string>>;
-/** What the page a form opens from has settled already, by field, as the record keeps it. */
-export type Facts = Readonly<Record<string, string>>;
+/**
+ * What the page a form opens from has settled already, by field, as the record keeps it. Null is a
+ * field that another one settles, as an investment's number does its company: the form neither asks
+ * for it nor sends it.
+ */
+export type Facts = Readonly<Record<string, string | null>>;
 /** What the person said of a name that is close to one on record, by its nameKey: that record, or null for a new one. */
 export type SaidNames = Readonly<Record<string, string | null>>;
 
@@ -137,7 +141,9 @@ export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadF
   const start = startOf(kind, record);
   const shown = fieldsShown(kind, fixed, record);
   const needed = fieldsNeeded(kind, fixed, record);
-  const values: Record<string, string | null> = { ...fixed };
+  const values: Record<string, string | null> = Object.fromEntries(
+    Object.entries(fixed).filter(([, value]) => value !== null),
+  );
   const problems: Record<string, string> = {};
   const given = new Set<string>();
   for (const field of shown) {
