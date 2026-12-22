@@ -205,10 +205,10 @@ describe('a validation refusal (review finding WEB-4)', () => {
         investmentId: 'x',
         periodEnd: '2025-02-30',
         method: '',
-        fairValue: '0.00',
+        fairValue: '-1.00',
       }),
     ).toBe(
-      'The request was not valid. Investment: Not in the expected format. Period end: Not a real calendar date. Method: Required. Fair value: Must be above zero.',
+      'The request was not valid. Investment: Not in the expected format. Period end: Not a real calendar date. Method: Required. Fair value: An amount in digits: at most 18 before the decimal point and two after.',
     );
     expect(
       said(valuationCreateBody, {
