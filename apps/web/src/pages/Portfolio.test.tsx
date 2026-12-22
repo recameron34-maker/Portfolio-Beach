@@ -67,6 +67,27 @@ describe('the positions grid', () => {
     expect(told('grossIrr', missing)).toBe('Not calculable: payments are missing from the record');
   });
 
+  it('says of a sale whose money is not on record what is missing, and nothing over what was paid in', () => {
+    const sale = investmentFixture({
+      isActive: false,
+      exitDate: '2024-06-14',
+      payments: 'missing',
+      distributions: null,
+      nav: '0',
+      navDate: null,
+      reported: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'payments_missing',
+    });
+    expect(told('invested', sale)).toBeNull();
+    for (const field of ['distributions', 'grossMoic'] as const)
+      expect(told(field, sale), field).toBe('What was received is not on record');
+    expect(told('nav', sale)).toBe(
+      'Sold on Jun 14, 2024. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    );
+  });
+
   it('does not call stated what the statement leaves out, and says when no value is Locked', () => {
     const [, costAlone, neverValued] = openPositions();
     expect(told('invested', costAlone!)).toBe('Stated for Mar 31, 2025');
@@ -151,5 +172,48 @@ describe('the file of the positions grid', () => {
       'No Locked valuation',
     ]);
     expect(rows[3]!.slice(6, 11)).toEqual([MISSING, MISSING, '$27.4M', MISSING, MISSING]);
+  });
+
+  it('says of a sale what is still owed, or what to add, and nothing once it is settled', () => {
+    const sale = { isActive: false, exitDate: '2023-09-28' };
+    const open = { grossMoic: null, grossIrr: null } as const;
+    const { rows } = fileOf([
+      investmentFixture({ ...sale, nav: '0', navDate: null, reported: null }),
+      investmentFixture({
+        ...sale,
+        nav: '1400000.00',
+        reported: {
+          amount: '1400000.00',
+          date: '2023-12-31',
+          countedFrom: '2023-12-31',
+          paidInSince: '0',
+          receivedSince: '0',
+          usedUp: false,
+        },
+      }),
+      investmentFixture({
+        ...sale,
+        ...open,
+        nav: '0',
+        reported: null,
+        payments: 'missing',
+        distributions: null,
+        irrFlag: 'payments_missing',
+      }),
+      investmentFixture({
+        ...sale,
+        ...open,
+        nav: null,
+        navDate: null,
+        reported: null,
+        irrFlag: 'no_valuation',
+      }),
+    ]);
+    expect(rows.map((row) => row.at(-1))).toEqual([
+      '',
+      'Sold on Sep 28, 2023. $1,400,000 is still owed, valued on Dec 31, 2023.',
+      'Sold on Sep 28, 2023. What was received is not on record: add the payment, or a value of zero if nothing was.',
+      'Sold on Sep 28, 2023. No value is on record: add the payment, or a value for what is still owed.',
+    ]);
   });
 });

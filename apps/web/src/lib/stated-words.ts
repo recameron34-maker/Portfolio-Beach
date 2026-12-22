@@ -1,6 +1,6 @@
 import type { ReportedValue, StatementBeside } from '@pb/contracts';
 import { formatDate, formatMoneyM, formatPct, joinList } from './format.js';
-import { differs, PAYMENTS_MISSING } from './value-words.js';
+import { differs } from './value-words.js';
 
 /*
  * What a source states of a position, and how that stands to what is on record on the same date,
@@ -62,13 +62,14 @@ export function statedValueBasis(
 
 /**
  * Where what may still be called of a fund comes from while payments are missing: the latest
- * statement that gives it, brought to today by the payments since (docs/08 rule 18.7).
+ * statement that gives it, brought to today by the payments since (docs/08 rule 18.7). Null where
+ * none does.
  */
-export function openBasis(unfunded: string, statements: readonly StatementBeside[]): string {
+export function openBasis(unfunded: string, statements: readonly StatementBeside[]): string | null {
   const from = statements.find(({ stated }) => stated.unfunded !== null);
-  if (from === undefined) return PAYMENTS_MISSING;
+  if (from === undefined) return null;
   const since = differs(unfunded, from.stated.unfunded) ? ', with the payments since' : '';
-  return `From the latest statement that gives it, ${formatDate(from.asOf)}${since}. ${PAYMENTS_MISSING}`;
+  return `From the latest statement that gives it, ${formatDate(from.asOf)}${since}`;
 }
 
 /** What a source states besides the figures the two lines compare; null when that is nothing. */

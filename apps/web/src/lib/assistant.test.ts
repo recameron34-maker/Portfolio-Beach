@@ -144,6 +144,24 @@ describe('answers assembled from the recorded figures', () => {
     );
   });
 
+  it('counts what is still owed on sales in the portfolio NAV, and says which part it is', () => {
+    const summary = analyticsFixture();
+    const owed = {
+      ...inputs(),
+      analytics: {
+        ...summary,
+        totals: { ...summary.totals, nav: '41400000' },
+        realized: { ...summary.realized, nav: '1400000' },
+      },
+    };
+    expect(answerQuestion('nav', owed).paragraphs[0]).toContain(
+      'Portfolio NAV is $41.4M as of Jun 30, 2025: $40.0M across 3 active positions, and $1.4M still owed on sales. Over the active positions, invested capital is ',
+    );
+    expect(answerQuestion('realized', owed).paragraphs[0]).toContain(
+      ', with $1.4M still owed on sales, the gross MOIC is ',
+    );
+  });
+
   it('says why a figure of the whole book is open, and what the rest of it comes to', () => {
     const open = openPooledFixture();
     const nav = answerQuestion('nav', {

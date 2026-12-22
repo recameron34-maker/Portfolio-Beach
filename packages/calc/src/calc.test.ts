@@ -726,7 +726,7 @@ describe('fund commitments (docs/08 section 13)', () => {
     );
   });
 
-  it('a position realized by the date holds nothing: the value is 0, never its last mark, and the IRR ends with the cash', () => {
+  it('a position sold and paid for by the date holds nothing: the value is 0, never its last mark, and the IRR ends with the cash', () => {
     const flows: FundFlow[] = [
       { date: '2021-01-01', kind: 'contribution', amount: '-1000000.00', character: null },
       {
@@ -774,7 +774,7 @@ describe('fund commitments (docs/08 section 13)', () => {
       tvpi: '1.21',
       irr: '0.1',
     });
-    // A realized position with no mark at all still holds nothing, with no reason to give.
+    // With no mark at all it still holds nothing, with no reason to give.
     expect(at('2023-03-31', '2023-01-01', [])).toMatchObject({ nav: '0', markReason: null });
     // A commitment with no position has no value whatever the date says.
     expect(at('2023-03-31', '2023-01-01', null)).toMatchObject({

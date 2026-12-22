@@ -60,7 +60,7 @@ export interface PoolTotals {
   contributions: DecimalInput | null;
   /** The distributions, interest, principal and recallable distributions received; null likewise. */
   distributions: DecimalInput | null;
-  /** The value on the date of the positions still held; null while one of them has no Locked mark. */
+  /** The value on the date, what is still owed after a sale included; null while one position has none. */
   nav: DecimalInput | null;
   /** What each position's own IRR runs over (`returnFlows`), taken together: its value among them. */
   flows: readonly CashFlow[];

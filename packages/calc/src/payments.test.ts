@@ -6,6 +6,7 @@ import {
   addDays,
   commitmentAccount,
   isStatedTotal,
+  movedBetween,
   poolCoverage,
   pooledFigures,
   pooledOnDate,
@@ -74,7 +75,7 @@ const locked = (fairValue: string, periodEnd = STATED): ValuedMark => ({
   fairValue,
 });
 const at = (input: Partial<PositionOnDateInput>): PositionOnDate =>
-  positionOnDate({ flows: [], marks: [], asOf: AS_OF, isActive: true, ...input });
+  positionOnDate({ flows: [], marks: [], asOf: AS_OF, exitDate: null, ...input });
 const gainOf = (p: PositionOnDate): Decimal | null =>
   p.nav === null || p.totals.contributions === null || p.totals.distributions === null
     ? null
@@ -961,15 +962,15 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
         first,
         payments(31, 80, 40 * M),
         cents(1, 90 * M),
-        fc.boolean(),
+        fc.constantFrom(null, '2023-12-01'),
         cents(1, 90 * M),
-        (began, later, latest, isActive, paidIn) => {
+        (began, later, latest, exitDate, paidIn) => {
           const flows = 'received' in began ? [flow(STATED, 'distribution', began.received)] : [];
           const marks = 'mark' in began ? [locked(began.mark)] : [];
           const input = {
             flows: [...later, ...flows],
             marks: [...marks, locked(latest, '2023-12-21')],
-            isActive,
+            exitDate,
           };
           const p = at(input);
           expect(p.payments).toBe('missing');
@@ -1024,7 +1025,7 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
           const marks = [locked(value, '2023-06-30')];
           const stated = D(paid).times(percent).div(100).toFixed(2);
           const asked = (statements: StatedTotals[]) =>
-            positionOnDate({ flows, marks, statements, asOf: early, isActive: true });
+            positionOnDate({ flows, marks, statements, asOf: early, exitDate: null });
           const alone = asked([]);
           const next = asked([says(stated, null)]);
           // On its own date the statement is held, or its totals count: it says the same earlier.
@@ -1051,9 +1052,9 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     ];
     const marks = [locked('12000000.00', '2023-06-30')];
     const read = (statement: StatedTotals): PositionOnDate =>
-      positionOnDate({ flows, marks, statements: [statement], asOf: early, isActive: true });
+      positionOnDate({ flows, marks, statements: [statement], asOf: early, exitDate: null });
     expect(read(says('10000000.00', '0.00'))).toEqual({
-      ...positionOnDate({ flows, marks, asOf: early, isActive: true }),
+      ...positionOnDate({ flows, marks, asOf: early, exitDate: null }),
       payments: 'dated',
     });
     expect(read(says('10000000.00', '3000000.00')).payments).toBe('missing');
@@ -1080,7 +1081,7 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
               marks: [locked(value, '2023-07-31')],
               statements: [{ ...says(paid, back), asOf: '2023-06-30' }, ...statements],
               asOf: '2023-08-15',
-              isActive: true,
+              exitDate: null,
             });
           const isMore = (first: string, more: string) =>
             D(total(first, more)).times('0.98').gt(first);
@@ -1296,9 +1297,10 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
         .map(([value, days]) => locked(value, addDays(STATED, days))),
       { maxLength: 2 },
     );
+    const sold = fc.option(fc.integer({ min: 1, max: 83 }).map((days) => addDays(STATED, days)));
     fc.assert(
-      fc.property(payments(1, 83, 20 * M), marks, fc.boolean(), (flows, values, isActive) => {
-        const input = { flows, marks: values, isActive };
+      fc.property(payments(1, 83, 20 * M), marks, sold, (flows, values, exitDate) => {
+        const input = { flows, marks: values, exitDate };
         const { stated: inForce, ...beside } = at({ ...input, statements: [says('0.00', '0.00')] });
         expect(inForce!.paidIn.isZero()).toBe(true);
         expect({ ...beside, stated: null }).toEqual(at(input));
@@ -1311,7 +1313,7 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     const unfunded = at({});
     expect(unfunded.payments).toBe('dated');
     expect(unfunded.totals.contributions!.isZero()).toBe(true);
-    const over = at({ isActive: false });
+    const over = at({ exitDate: '2023-03-31' });
     expect(over.payments).toBe('dated');
     expect(pooledOnDate([over])).toMatchObject({ invested: null, irrFlag: 'insufficient_flows' });
   });
@@ -1657,9 +1659,10 @@ describe('pools with something open (docs/08 section 18)', () => {
       stated,
       payments(1, 83),
       fc.constantFrom('dated', 'stated', 'silent', 'alone', 'unmarked'),
-      fc.boolean(),
+      // Held; sold before the statement's date; or sold since, so that its last value may stand.
+      fc.constantFrom(null, null, '2023-08-15', '2023-11-01'),
     )
-    .map(([[paid, back, mark], later, how, isActive]) => {
+    .map(([[paid, back, mark], later, how, exitDate]) => {
       const marks = how === 'unmarked' ? [] : [locked(mark)];
       const flows =
         how === 'dated' || how === 'unmarked'
@@ -1667,7 +1670,7 @@ describe('pools with something open (docs/08 section 18)', () => {
           : later;
       const statements =
         how === 'stated' ? [says(paid, back)] : how === 'silent' ? [says(paid, null)] : [];
-      return at({ flows, marks, statements, isActive });
+      return at({ flows, marks, statements, exitDate });
     });
 
   it('names the missing value first, then missing payments, then missing dates', () => {
@@ -1707,12 +1710,21 @@ describe('pools with something open (docs/08 section 18)', () => {
         }
         expect(coverage).toMatchObject({
           withoutValue: count(nav),
-          withoutPayments: count((p) => known(p) === 'missing'),
+          withoutPayments: count((p) => p.totals.contributions === null),
+          // What was paid into one whose sale was never paid is known, and in the sum.
           withoutDistributions: count(
             (p) => p.totals.contributions !== null && p.totals.distributions === null,
           ),
           withoutDates: count((p) => known(p) === 'stated'),
         });
+        // Each sum of the pool is open while a count of those it lacks says so, and only then.
+        const whole = pooledFigures(pooledOnDate(positions));
+        const { withoutValue, withoutPayments, withoutDistributions } = coverage!;
+        expect([whole.nav, whole.invested, whole.distributions].map((v) => v === null)).toEqual([
+          withoutValue > 0,
+          withoutPayments > 0,
+          withoutPayments + withoutDistributions > 0,
+        ]);
         const { grossIrr, irrFlag, ...multiples } = pooledFigures(pooledOnDate(complete));
         expect(coverage!.multiplesOver).toEqual(
           complete.length === 0 || complete.length === positions.length ? null : multiples,
@@ -1728,6 +1740,137 @@ describe('pools with something open (docs/08 section 18)', () => {
       }),
       { numRuns: 40 },
     );
+  });
+});
+
+describe('the totals a period opened with (docs/08 rules 18.5 and 18.10)', () => {
+  const QUARTER = '2023-07-01';
+  const JUNE = '2023-06-30';
+  /** Totals of a quarter end, and how much of each was paid in and received in the quarter. */
+  const quarter = fc.tuple(
+    cents(10 * M, 40 * M),
+    cents(0, 30 * M),
+    cents(0, 10 * M),
+    cents(0, 9 * M),
+    fc.integer({ min: 0, max: 100 }),
+  );
+  const period = (called: string | null, back: string | null, periodStart = QUARTER) => ({
+    periodStart,
+    contributionsInPeriod: called,
+    distributionsInPeriod: back,
+  });
+
+  it('are worth a statement of the day before it: the same value, gain and quarter', () => {
+    fc.assert(
+      fc.property(
+        quarter,
+        cents(20 * M, 60 * M),
+        payments(1, 83),
+        fc.integer({ min: 0, max: 7 }),
+        ([paid, back, called, , share], mark, flows, early) => {
+          const returned = D(back).times(share).div(100).toFixed(2);
+          const one = says(paid, back, period(called, returned));
+          const opened = {
+            ...says(D(paid).minus(called).toFixed(2), D(back).minus(returned).toFixed(2)),
+            asOf: JUNE,
+          };
+          const marks = [locked(mark, addDays(JUNE, early))];
+          const [short, long] = [
+            { flows, marks, exitDate: null, statements: [one] },
+            { flows, marks, exitDate: null, statements: [says(paid, back), opened] },
+          ];
+          expect(at(short)).toEqual(at(long));
+          const moved = movedBetween(short, JUNE, STATED);
+          expect(moved.paidIn!.eq(called)).toBe(true);
+          expect(moved.received!.eq(returned)).toBe(true);
+          expect(movedBetween(long, JUNE, STATED)).toEqual(moved);
+          // They are never the totals in force: on the day itself nothing is stated yet.
+          expect(at({ ...short, asOf: JUNE }).stated).toBeNull();
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('say nothing of a quarter that began more than a week after them', () => {
+    fc.assert(
+      fc.property(quarter, fc.integer({ min: 8, max: 400 }), ([paid, back, called], days) => {
+        fc.pre(D(called).gt(ZERO));
+        const start = addDays(JUNE, 1 - days);
+        const statements = [says(paid, back, period(called, '0', start))];
+        const marks = [locked('12000000.00', JUNE)];
+        // The value is brought on from the last word there is, however old, so that it makes no
+        // gain of its own. How much of that went in before June 30 nobody can say, nor a quarter.
+        expect(at({ marks, statements }).nav!.eq(D('12000000').plus(called))).toBe(true);
+        expect(
+          movedBetween({ flows: [], marks, statements, exitDate: null }, JUNE, STATED),
+        ).toEqual({ paidIn: null, received: D('0') });
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('a quarter between two statements that the payments on record do not explain is not known', () => {
+    fc.assert(
+      fc.property(
+        cents(M, 20 * M),
+        cents(M, 9 * M),
+        fc.integer({ min: 0, max: 97 }),
+        (paid, more, share) => {
+          const flows = [
+            flow('2023-08-15', 'contribution', D(more).times(share).div(100).toFixed(2)),
+          ];
+          const then = { ...says(paid, '0'), asOf: '2023-03-31' };
+          const now = { ...says(D(paid).plus(more).toFixed(2), '0'), asOf: '2023-12-31' };
+          const record = { flows, marks: [], statements: [then, now], exitDate: null };
+          const [q2, q3, year] = [
+            movedBetween(record, '2023-03-31', JUNE),
+            movedBetween(record, JUNE, STATED),
+            movedBetween(record, '2023-03-31', '2023-12-31'),
+          ];
+          expect([q2.paidIn, q3.paidIn]).toEqual([null, null]);
+          // Over the whole time between them it is, and nothing came back in any part of it.
+          expect(year.paidIn!.eq(more)).toBe(true);
+          expect([q2, q3, year].every((m) => m.received!.isZero())).toBe(true);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+});
+
+describe('a sale beside totals stated without their dates (docs/08 section 2, After a sale)', () => {
+  it('is not taken for paid by what came back long before the sale', () => {
+    // 98,000,000 came back between the two statements, and the record says when: before the mark.
+    // So nothing of the last 1,000,000 has come back since.
+    const flows = [flow('2023-05-15', 'distribution', '98000000.00')];
+    const statements = [
+      { ...says('50000000.00', '0'), asOf: '2023-03-31' },
+      says('50000000.00', '98000000.00'),
+    ];
+    const sold = at({
+      flows,
+      statements,
+      marks: [locked('1000000.00', '2023-06-30')],
+      exitDate: '2023-10-16',
+    });
+    expect([sold.payments, sold.nav!.toString()]).toEqual(['stated', '1000000']);
+    // With no earlier statement it may have come back since, and nothing says that it did not.
+    const alone = at({
+      flows: [],
+      statements: statements.slice(1),
+      marks: [locked('1000000.00', '2023-06-30')],
+      exitDate: '2023-10-16',
+    });
+    expect(alone.nav!.toString()).toBe('0');
+  });
+
+  it('counts what is stated as received over what is on record while there is no value at all', () => {
+    // The statement counts 1,000,000 back; more is on record, and the paid in falls short of it.
+    const flows = [flow('2023-05-15', 'distribution', '6000000.00')];
+    const statements = [says('10000000.00', '1000000.00')];
+    const sold = at({ flows, statements, exitDate: '2023-10-16' });
+    expect([sold.nav, sold.totals.distributions!.toString()]).toEqual([null, '1000000']);
   });
 });
 

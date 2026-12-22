@@ -621,7 +621,7 @@ describe('creating a Draft valuation', () => {
     expect([first.priorFairValue, first.changePct]).toEqual([null, null]);
   });
 
-  it('applies the guard, visibility, activity and lock rules', async () => {
+  it('applies the guard, visibility and lock rules', async () => {
     const { f } = setup();
     expect(
       (await send(f, USERS.deal.externalId, 'POST', '/api/v1/valuations', createBody())).status,
@@ -646,16 +646,6 @@ describe('creating a Draft valuation', () => {
         )
       ).status,
     ).toBe(201);
-    // A position no longer held is not found, as the API answers it: no hint that it exists.
-    const realized = await send(
-      f,
-      USERS.ops.externalId,
-      'POST',
-      '/api/v1/valuations',
-      createBody({ investmentId: IDS.realized }),
-    );
-    expect(realized.status).toBe(404);
-    expect(problemOf(realized).detail).toBe('Investment not found');
     const locked = await send(
       f,
       USERS.ops.externalId,
@@ -665,6 +655,32 @@ describe('creating a Draft valuation', () => {
     );
     expect(locked.status).toBe(422);
     expect(problemOf(locked).code).toBe('workflow-precondition');
+  });
+
+  it('takes what is still owed for a sold position, and zero from the day it was sold on', async () => {
+    const { f } = setup();
+    const create = (overrides: Record<string, unknown>) =>
+      send(
+        f,
+        USERS.ops.externalId,
+        'POST',
+        '/api/v1/valuations',
+        createBody({ investmentId: IDS.realized, ...overrides }),
+      );
+    // Sold on Dec 31, 2024: nothing is owed at the end of June, and a quarter it was held in is
+    // worth something.
+    const zero = valuationRow.parse((await create({ fairValue: '0' })).json);
+    expect(zero).toMatchObject({ state: 'Draft', fairValue: '0.00' });
+    const prepared = await send(f, USERS.ops.externalId, 'POST', command('valuations', zero.id), {
+      command: 'prepare',
+    });
+    expect(valuationRow.parse(prepared.json).state).toBe('OpsPrepared');
+    const held = await create({ periodEnd: '2024-09-30', fairValue: '0' });
+    expect(held.status).toBe(400);
+    expect(problemDetails.parse(held.json).errors).toEqual([
+      { path: 'fairValue', message: 'Must be above zero' },
+    ]);
+    expect((await create({ periodEnd: '2024-09-30' })).status).toBe(201);
   });
 
   it('keeps one version chain per quarter and never values a quarter before entry', async () => {
@@ -835,7 +851,7 @@ describe('the valuation journey across roles', () => {
     ]);
   });
 
-  it('refuses a fair value that is not above zero and a method outside the taxonomy at the boundary (400), as the API does', async () => {
+  it('refuses a fair value that is not above zero while the position is held, and a method outside the taxonomy (400), as the API does', async () => {
     const { f } = setup();
     for (const fairValue of ['0', '0.00', '-5.00']) {
       const answer = await send(

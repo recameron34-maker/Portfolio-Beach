@@ -250,7 +250,14 @@ describe('valuation board helpers', () => {
     // A third decimal would be rounded and a nineteenth digit would not fit the column.
     expect(fairValueProblem('12500000.005')).toBe(SHAPE);
     expect(fairValueProblem(`1${'9'.repeat(18)}`)).toBe(SHAPE);
-    for (const zero of ['0', '0.0', '0.00']) expect(fairValueProblem(zero), zero).toBe(ABOVE_ZERO);
+    for (const zero of ['0', '0.0', '0.00']) {
+      expect(fairValueProblem(zero), zero).toBe(ABOVE_ZERO);
+      // Of a sold position it says that nothing is owed.
+      expect(fairValueProblem(zero, { orZero: true }), zero).toBeNull();
+    }
+    expect(fairValueProblem('-5', { orZero: true })).toBe(
+      'An amount in digits: at most 18 before the decimal point and two after',
+    );
   });
 
   it('turns the stored inputs into form rows and back, keeping each value as it was stored unless it is retyped', () => {

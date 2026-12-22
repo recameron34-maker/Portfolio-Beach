@@ -340,7 +340,7 @@ export async function countAs(handle: DbHandle, actor: Actor, table: string): Pr
 
 /**
  * What pb.client_position_counts answers a caller about each client on a date, for each count
- * given as the caller's own read (migrations 0035 and 0044): yes, no, or null for no answer.
+ * given as the caller's own read (migrations 0035, 0044 and 0056): yes, no, or null for no answer.
  */
 export async function positionAnswersAs(
   handle: DbHandle,

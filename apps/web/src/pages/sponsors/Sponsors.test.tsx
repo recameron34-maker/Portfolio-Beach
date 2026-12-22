@@ -348,6 +348,32 @@ describe('sponsor 360', () => {
     expect(document.body.textContent).not.toMatch(/no (recorded )?cash flow/);
   });
 
+  it('counts what is still owed on a sale in the NAV and its bars, and calls it no active position', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    const fixture = sponsorDetailFixture();
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok({
+        ...fixture,
+        metrics: { ...fixture.metrics, nav: '10146412.16' },
+        positions: fixture.positions.map((p) => (p.isActive ? p : { ...p, nav: '1400000.00' })),
+      }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const tiles = await screen.findByTestId('sponsor-tiles');
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      '$10.1MIncludes $1.4M still owed on sales',
+    );
+    const exposure = screen
+      .getByRole('group', { name: 'NAV by position' })
+      .closest<HTMLElement>('.pb-card')!;
+    expect(exposure).toHaveTextContent('Active positions, and sales with money still owed');
+    expect(exposure).toHaveTextContent(
+      'NAV by position across 2 positions, 1 of them sold; the largest is Meridian Data Partners at $8.7M.',
+    );
+  });
+
   it('says which positions leave the figures open, and what the others come to', async () => {
     params.id = VS_ID.sponsorKelpwood;
     mockApi({

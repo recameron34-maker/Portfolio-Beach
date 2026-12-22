@@ -25,7 +25,7 @@ export const NEED_WORDS: Readonly<Record<BookNeed, string>> = {
 /** How it is given, where that is not plain from its name. */
 export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
   payments:
-    'Each payment has a date and an amount of its own, so a file with every cash flow fills them all at once. Where nothing has been called yet, a statement with 0 paid in says so.',
+    'Each payment has a date and an amount of its own, so a file with every cash flow fills them all at once. Where nothing has been called yet, a statement with 0 paid in says so; where a sale brought nothing, a value of 0 on the day of the sale or later does.',
   received: 'Everything that came back up to that date. If nothing did, give 0.',
   entry_date: 'Once every payment is on record, the date of the first one is used.',
   quarter:

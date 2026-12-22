@@ -10,11 +10,11 @@ const NAMED_GAPS = 3;
 /**
  * NAV by quarter wherever the app charts it (Home, Analytics > Performance, a vehicle), from the
  * API's one series rule: every position held at a quarter end at its latest Locked mark with the
- * cash since (docs/08 section 2). A quarter in which a held position has no Locked mark yet is not
- * calculable, nor is one before the first day on record of a position nobody says when it was
- * bought: the line breaks there and the note under the chart names it, never a partial sum or the
- * nearest quarter's figure (CLAUDE.md rule 10). Two calculable quarters are the least that makes a
- * trend.
+ * cash since, and what was still owed for one sold by then (docs/08 section 2). A quarter in which
+ * one of them has no Locked mark yet is not calculable, nor is one before the first day on record
+ * of a position nobody says when it was bought: the line breaks there and the note under the chart
+ * names it, never a partial sum or the nearest quarter's figure (CLAUDE.md rule 10). Two calculable
+ * quarters are the least that makes a trend.
  * The chart's own title is the section's heading (an h2), with no second heading over it; with no
  * trend yet, the same words head the section over the empty state.
  */

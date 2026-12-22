@@ -781,11 +781,13 @@ describe('rows of one file about the same thing', () => {
 
 describe('an investment that has ended', () => {
   const gull = { company: 'Trial Gull Foods', vehicle: CO_INVEST };
-  const says = 'Jun 30, 2025 is after the exit date, Apr 30, 2025. Check the two dates.';
+  const after = 'Jun 30, 2025 is after the exit date, Apr 30, 2025';
+  const slip = `${after}. Check the two dates.`;
+  const owed = `${after}: the value counts as what is still owed for the sale. Check the two dates if the investment was still held.`;
   const said = (row: BookRow | undefined): string | undefined =>
     row?.findings.find((f) => f.code === 'after_it_ended')?.message;
 
-  it('is worth nothing after that day, and nothing is paid in: a row that says so is asked about', async () => {
+  it('is worth what is still owed after that day, and nothing is paid in: a row that says so is asked about', async () => {
     await takeAndApprove(ops, [
       holding({
         ...gull,
@@ -811,18 +813,18 @@ describe('an investment that has ended', () => {
       flow({ contribution: '5.00' }),
       { kind: 'quarter', values: { ...gull, periodEnd: '2025-06-30', revenueLtm: '5.00' } },
     ]);
-    expect(rows.map(said)).toEqual([says, says, says, says, says]);
+    expect(rows.map(said)).toEqual([owed, owed, owed, slip, slip]);
     expect(problemsOf(rows)).toEqual([]);
     // Money still comes back after an exit, and a list of what was sold gives it a value of zero.
-    const after = await ops.read([
+    const settled = await ops.read([
       flow({ distribution: '5.00' }),
       flow({ fee: '1.00' }),
       holding({ ...gull, asOf: '2025-06-30', distributions: '105.00', value: '0.00' }),
     ]);
-    expect(after.rows.map(said)).toEqual([undefined, undefined, undefined]);
+    expect(settled.rows.map(said)).toEqual([undefined, undefined, undefined]);
   });
 
-  it('counts for nothing from that day on: an exit before a value on record is asked about', async () => {
+  it('is owed what a later value on record says: an exit before that value is asked about', async () => {
     const farms = { investmentNumber: 'SB-081', company: 'Trial Gull Farms', vehicle: CO_INVEST };
     await takeAndApprove(ops, [
       holding({
@@ -838,7 +840,7 @@ describe('an investment that has ended', () => {
     const { rows } = await ops.read([sold('2024-10-31')]);
     expect(changesOf(rows[0])).toContain('Exit date: none to 2024-10-31');
     expect(said(rows[0])).toBe(
-      'The record has a value of 4,000,000 at Mar 31, 2025, after this exit date. Nothing of it counts from the exit on. Check the date.',
+      'The record has a value of 4,000,000 at Mar 31, 2025, after this exit date: it counts as what is still owed for the sale. Check the date if the investment was still held then.',
     );
     expect((await ops.read([sold('2025-04-30')])).rows[0]?.findings).toEqual([]);
   });

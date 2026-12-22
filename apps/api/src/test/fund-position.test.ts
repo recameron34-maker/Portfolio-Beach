@@ -769,9 +769,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
     });
   });
 
-  describe('a fund position realized by the date', () => {
-    it("holds nothing, on its own page and on its commitment's row alike", async () => {
-      const exit = '2025-06-20';
+  describe('a fund position sold by the date', () => {
+    it("is worth what is still owed for it, on its own page and on its commitment's row alike", async () => {
       const row = async (at: string) =>
         commitmentList
           .parse((await get('deal.three', `/api/v1/commitments?asOf=${at}`).expect(200)).body)
@@ -781,33 +780,60 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
           (await get('deal.three', `/api/v1/investments/${fund.positionId}?asOf=${at}`).expect(200))
             .body,
         );
-      await h.runtime.db.query(
-        'update core.investment set exit_date = $2, is_active = false where id = $1',
-        [fund.positionId, exit],
-      );
-      try {
-        // The June mark is Locked and dated after the exit: neither reader carries it.
-        const position = await page(asOf);
-        expect(position).toMatchObject({ isActive: false, nav: '0', navDate: null });
-        expect(await row(asOf)).toMatchObject({
+      const sell = (day: string | null) =>
+        h.runtime.db.query(
+          'update core.investment set exit_date = $2, is_active = $3 where id = $1',
+          [fund.positionId, day, day === null],
+        );
+      const both = async (at: string, figures: Record<string, unknown>): Promise<void> => {
+        const position = await page(at);
+        expect(position).toMatchObject(figures);
+        expect(await row(at)).toMatchObject({
           positionId: fund.positionId,
           nav: position.nav,
           navDate: position.navDate,
           markReason: null,
+          payments: position.payments,
         });
-        // The day before the exit it is held, at the latest Locked mark by then.
-        const held = await page('2025-06-19');
-        expect(held).toMatchObject({ isActive: true, nav: '22420000', navDate: '2025-03-31' });
-        expect(await row('2025-06-19')).toMatchObject({
-          nav: held.nav,
-          navDate: held.navDate,
-          markReason: null,
+      };
+      try {
+        await sell('2025-06-20');
+        // The June mark is dated after the sale: it says what is still owed.
+        await both(asOf, { isActive: false, nav: C.nav, navDate: asOf });
+        // Before it the mark of March stands, less the 1,100,000.00 received on June 27.
+        await both('2025-06-29', { isActive: false, nav: '21320000', navDate: '2025-03-31' });
+        // The day before the sale it is held, at the latest Locked mark by then.
+        await both('2025-06-19', { isActive: true, nav: '22420000', navDate: '2025-03-31' });
+
+        // Sold in July 2024 with 310,000.00 received in the 106 days since. The values of later
+        // quarters say that something was still owed, so the last one before the sale stands.
+        await sell('2024-07-01');
+        await both('2024-10-15', { isActive: false, nav: '18410000', navDate: '2024-06-30' });
+
+        // Sold the day after its last value, with nothing received or said in the 106 days since:
+        // it holds nothing, and what the sale brought is missing. What was called stays known, and
+        // with it what may still be.
+        await sell('2025-07-01');
+        const at = '2025-10-15';
+        await both(at, {
+          isActive: false,
+          nav: '0',
+          navDate: null,
+          payments: 'missing',
+          invested: C.paidIn,
+          distributions: null,
+          grossMoic: null,
+          irrFlag: 'payments_missing',
+        });
+        expect(await row(at)).toMatchObject({
+          called: C.paidIn,
+          distributed: null,
+          unfunded: C.unfunded,
+          tvpi: null,
+          irrFlag: 'payments_missing',
         });
       } finally {
-        await h.runtime.db.query(
-          'update core.investment set exit_date = null, is_active = true where id = $1',
-          [fund.positionId],
-        );
+        await sell(null);
       }
     });
   });

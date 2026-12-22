@@ -34,7 +34,9 @@ import {
   NO_INVESTMENT_DATE,
   noMoicReason,
   openReasons,
-  paymentsBasis,
+  paidInBasis,
+  PAYMENTS_MISSING,
+  saleBasis,
   valueBasis,
 } from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
@@ -112,25 +114,31 @@ function DealTiles({
   commitment: FundCommitment | null;
 }): ReactNode {
   const latest = d.credit?.latest ?? null;
-  // A realized position holds no NAV (docs/08 section 2): its hint is the exit, not a mark.
-  const navHint = d.isActive ? valueBasis(d.reported) : `Realized ${formatDate(d.exitDate)}`;
+  // A sold position is worth what is still owed (docs/08 section 2): its hint says what that is,
+  // or what to add where the sale's money is missing.
+  const navHint = d.isActive ? valueBasis(d.reported) : saleBasis(d);
   if (commitment !== null) {
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
     // The totals of a statement, or payments that are missing, say so in place of the words that
-    // describe a figure worked out from every payment.
-    const paid = row === null ? null : paymentsBasis(row, [row.called, row.distributed]);
-    // A figure of the flows is empty until a cash flow is approved: the tile says so, in place of
-    // the words that describe a figure that is there.
+    // describe a figure worked out from every payment. A figure of the flows is empty until a cash
+    // flow is approved: the tile says that too, in place of the words for a figure that is there.
     const ofFlows = (figure: string | null, words: string): string =>
-      hint(paid ?? (figure === null ? NO_FLOWS_YET : words));
+      hint(
+        (row === null ? null : paidInBasis(row, [row.called, row.distributed])) ??
+          (figure === null ? NO_FLOWS_YET : words),
+      );
     const overCalled = row !== null && isOverCalled(row);
     // A statement can say what may still be called where payments are missing (rule 18.7).
     const open = row?.unfunded ?? null;
+    const statedOpen =
+      row?.payments === 'missing' && open !== null ? openBasis(open, d.statements) : null;
     const openWords =
-      row?.payments === 'missing' && open !== null
-        ? openBasis(open, d.statements)
-        : ofFlows(open, 'Committed less called, plus recallable');
+      statedOpen === null
+        ? ofFlows(open, 'Committed less called, plus recallable')
+        : row?.called === null
+          ? `${statedOpen}. ${PAYMENTS_MISSING}`
+          : statedOpen;
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
@@ -158,7 +166,7 @@ function DealTiles({
     );
   }
   const unpaid = openReasons(d).invested;
-  const paid = paymentsBasis(d, [d.invested, d.distributions]) ?? unpaid;
+  const paid = paidInBasis(d, [d.invested, d.distributions]) ?? unpaid;
   const irr = (
     <StatTile
       label="Gross IRR"

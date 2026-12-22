@@ -51,7 +51,13 @@ import {
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
-import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import {
+  openReasons,
+  openTotals,
+  POOLED_IRR_BASIS,
+  pooledNavWords,
+  salesAmong,
+} from '../../lib/value-words.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -222,7 +228,11 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
             hint="Contributions to date"
           />
           <StatTile label="Distributions" value={formatMoneyM(m.distributions)} />
-          <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
+          <StatTile
+            label="NAV"
+            value={formatMoneyM(m.nav)}
+            {...pooledNavWords(salesAmong(vehicle.positions))}
+          />
         </div>
       </div>
       <div role="group" aria-labelledby={ids.returns} className="pb-tiles-group">

@@ -274,21 +274,26 @@ export const investmentSummary = z.object({
    */
   payments: paymentsBasis.default('dated'),
   stated: statedPayments.nullable().default(null),
-  /** Our value on the as-of date: the latest Locked mark with the cash that moved since (`reported`). */
+  /**
+   * Our value on the as-of date: the latest Locked mark with the cash that moved since
+   * (`reported`). For a sold position it is what is still owed, 0 once the sale is settled
+   * (docs/08 section 2, "After a sale").
+   */
   nav: decimalString.nullable(),
   /** The date of that mark. */
   navDate: isoDate.nullable(),
   /**
-   * The mark behind the value; null for a realized position and for one with no Locked mark. It
-   * defaults to null on parse so answers recorded before the field existed still read.
+   * The mark behind the value; null once nothing is owed on a sale, and for a position with no
+   * Locked mark. It defaults to null on parse so answers recorded before the field existed still
+   * read.
    */
   reported: reportedValue.nullable().default(null),
   grossMoic: decimalString.nullable(),
   grossIrr: decimalString.nullable(),
   /**
-   * Why grossIrr is missing or not meaningful; no_valuation: something still held has no Locked
-   * mark; payments_missing and undated_flows: a payment is not on record, or is known only within
-   * a stated total (docs/08 section 18).
+   * Why grossIrr is missing or not meaningful; no_valuation: something still held or owed has no
+   * Locked mark; payments_missing and undated_flows: a payment is not on record, or is known only
+   * within a stated total (docs/08 section 18).
    */
   irrFlag: z
     .enum([
@@ -568,11 +573,14 @@ const pooledMultiples = z.object({
  */
 export const poolCoverage = z
   .object({
-    /** Positions held with no Locked mark. */
+    /** Positions held, or sold and still owed something, with no Locked mark. */
     withoutValue: z.number().int(),
-    /** Positions some payment into which is neither on record nor stated. */
+    /** Positions something paid into which is neither on record nor stated, so all else is open. */
     withoutPayments: z.number().int(),
-    /** Positions whose receipts are open: nobody states them, or somebody says more than is known. */
+    /**
+     * Positions whose receipts alone are open: nobody states them, somebody says more than is known,
+     * or what a sale brought is not on record.
+     */
     withoutDistributions: z.number().int(),
     /** Positions whose payments are stated as totals, so no IRR runs over them. */
     withoutDates: z.number().int(),
@@ -608,6 +616,11 @@ export const flowSeriesPoint = z.object({
   cumulativeNet: decimalString,
 });
 
+/**
+ * One part of the portfolio: the count and what was invested are of its active positions, and the
+ * NAV adds what is still owed for its sold ones, so the parts add up to the NAV of all positions
+ * (docs/08 section 2, "After a sale"). A part that holds nothing but such money counts 0.
+ */
 export const exposureBucket = z.object({
   key: z.string(),
   label: z.string(),
@@ -629,7 +642,7 @@ export type ExposureBucket = z.infer<typeof exposureBucket>;
 /**
  * One vehicle's NAV split by deal type (the stacked chart on the Exposure tab). Segments are
  * exposure buckets keyed by deal type code with taxonomy labels; their NAV shares are of the total
- * active NAV, like every other bucket.
+ * NAV, like every other bucket.
  */
 export const vehicleDealTypeRow = z.object({
   /** The vehicle id, the same key as the vehicle's bucket in exposures.vehicle. */
@@ -661,23 +674,25 @@ export const analyticsSummary = z.object({
     sponsor: z.array(exposureBucket),
     vintage: z.array(exposureBucket),
     /**
-     * NAV per vehicle and deal type over the active positions with a Locked mark, as Decimal sums
-     * (a position without one is left out). Vehicles by total NAV, largest first, then name;
+     * NAV per vehicle and deal type over the positions with a value, as Decimal sums (a held
+     * position with no Locked mark is left out). Vehicles by total NAV, largest first, then name;
      * each vehicle's segments in the order of the dealType buckets. Segment NAVs sum to the
-     * vehicle's NAV in `vehicle`; a vehicle with no Locked mark at all has no row.
+     * vehicle's NAV in `vehicle`; a vehicle with no value at all has no row.
      */
     vehicleByDealType: z.array(vehicleDealTypeRow),
   }),
   /**
    * NAV at each calendar quarter end, oldest first, the latest `analytics.navSeriesQuarters`
    * points: every visible position held then at its latest Locked mark for that quarter or an
-   * earlier one, with the cash that moved between that mark and the quarter end. Null for a
-   * quarter end at which a position held then, or one nobody says when it was bought, has no
-   * Locked mark yet (docs/08 section 2 and rule 18.8), never a partial sum.
+   * earlier one, with the cash that moved between that mark and the quarter end, and what was
+   * still owed for one sold by then. Null for a quarter end at which a position, or one that may
+   * have been held then because nobody says when it was bought, has no value yet (docs/08 section
+   * 2 and rule 18.8), never a partial sum.
    */
   navSeries: z.array(seriesPoint),
   /** Investment-level cash flows grouped by calendar year, oldest first. */
   flowsByYear: z.array(flowSeriesPoint),
+  /** The largest values: of positions held, and of sales something is still owed for. */
   topPositions: z.array(
     z.object({
       id: uuid,
@@ -3520,8 +3535,8 @@ export function matchesValueCreationFilters(
 /**
  * One point of a position's indexed series: the entry snapshot (every company line at 100) and
  * then each approved quarter on or before the as-of date. EBITDA, EV and equity value are indexed
- * to 100 at entry; `markIndex` is the Locked mark for the quarter per 100 of the capital paid in by
- * the date the mark is counted from (docs/08 section 2), so cost reads as 100 on the same axis.
+ * to 100 at entry; `markIndex` is the Locked mark for the quarter per 100 of the capital paid in
+ * that the mark holds (docs/08 rule 18.10), so cost reads as 100 on the same axis.
  * Null where a figure is missing or its base is not positive.
  */
 export const valueCreationSeriesPoint = z
