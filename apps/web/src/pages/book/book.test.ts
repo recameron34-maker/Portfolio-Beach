@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK_KINDS, ROUTES } from '@pb/contracts';
 import type { BookFinding, BookReading, BookRow, BookSheet } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { bookField } from '@pb/validation';
 import { MISSING } from '../../lib/format.js';
 import {
   addable,
@@ -34,7 +34,8 @@ import {
   leftWords,
   takenWords,
   thingsToSettle,
-  toldBy,
+  TOLD_BY,
+  toldColumns,
   totalsApart,
   turnedDownBy,
   valueText,
@@ -296,24 +297,18 @@ describe('values as a person reads them', () => {
     });
   });
 
-  it('tells a new row by the facts it gives, and leaves out what it does not', () => {
-    expect(toldBy(row()).map((fact) => `${fact.label} ${fact.text}`)).toEqual([
-      'As of Sep 30, 2026',
-      'Cost $12,500,000',
-      'Value $14,100,000.50',
-    ]);
+  it('gives a column to each fact a row is told by, where a row states it', () => {
+    const { values } = row();
+    const stated = toldColumns('holding', (key) => values[key] !== undefined);
+    expect(stated.map((field) => field.label)).toEqual(['As of', 'Cost', 'Value']);
   });
 
-  it('names a field of its own kind in every fact a row is told by', () => {
-    for (const kind of BOOK_KINDS) {
-      const values = Object.fromEntries(
-        BOOK_KIND_SPECS[kind].fields.map((field) => [field.key, 'x']),
-      );
-      const told = toldBy({ kind, values });
-      for (const fact of told)
-        expect(bookField(kind, fact.field), `${kind} ${fact.field}`).toBeDefined();
-      if (kind !== 'client') expect(told.length, kind).toBeGreaterThan(0);
-    }
+  it('tells no row by a fact its kind does not have, whose column would be left out unseen', () => {
+    for (const kind of BOOK_KINDS)
+      expect(
+        TOLD_BY[kind].filter((key) => bookField(kind, key) === undefined),
+        kind,
+      ).toEqual([]);
   });
 
   it('finds the cell of a value by its column and its row', () => {

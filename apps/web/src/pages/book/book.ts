@@ -506,24 +506,6 @@ export const fieldsUsed = (
       records.some(({ values }) => (values[key] ?? null) !== null),
   );
 
-export interface ToldFact {
-  field: string;
-  label: string;
-  text: string;
-}
-
-/** The few facts a row is told by; one the row does not give is left out, not shown as a gap. */
-export function toldBy(row: Pick<BookRow, 'kind' | 'values'>): ToldFact[] {
-  const currency = currencyOf(row);
-  return TOLD_BY[row.kind].flatMap((key) => {
-    const field = bookField(row.kind, key);
-    const value = row.values[key];
-    return field === undefined || value === undefined || value === null
-      ? []
-      : [{ field: key, label: field.label, text: valueText(field, value, currency) }];
-  });
-}
-
 /* ---- Where a value stands in the file ---- */
 
 export const sheetOf = (
@@ -1025,8 +1007,6 @@ export function openedByParty(
 }
 
 /* ---- Rows as the list filters and finds them ---- */
-
-export type RowFilter = 'all' | BookEffect;
 
 export function matchesText(row: BookRow, search: string): boolean {
   const needle = search.trim().toLowerCase();
