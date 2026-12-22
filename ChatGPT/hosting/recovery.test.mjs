@@ -22,7 +22,7 @@ function newKey() {
   assert.equal(stderr, '');
   const key = /^Key: ([\w-]{43})$/m.exec(stdout)?.[1];
   const setting = /^Digest: ([0-9a-f]{64})$/m.exec(stdout)?.[1];
-  assert.ok(key && setting, stdout);
+  assert.ok(key && setting, 'the lines print a key and its digest');
   return { key, setting };
 }
 const opened = async (at, what, cookie) => {

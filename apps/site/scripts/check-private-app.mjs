@@ -8,6 +8,7 @@
 // Nothing outside this machine is asked, and nothing is kept after it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { areas, portfolioTabs } from '../../../ChatGPT/hosting/portal/menu.mjs';
 import { writePdf } from '../../../packages/pdf/dist/index.js';
 import { left, page as paper, right } from '../../../packages/statements/dist/test/papers.js';
 import { SENT_SHEETS } from '../../../packages/validation/dist/book/entry-workbook.sent.js';
@@ -18,8 +19,13 @@ import { AREA, browserArguments, startPrivateWorker } from './lib/private-worker
 const SCREEN = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const started = Date.now();
+/** The keys and the codes of a run are made up and end with it, and still have no place in a log. */
+const withoutCodes = (line) =>
+  line.replace(/(?<![\w-])(?:[\w-]{43}|[A-Z2-7]{32}|\d{6})(?![\w-])/g, '(a code)');
 const say = (line) =>
-  process.stdout.write(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s  ${line}\n`);
+  process.stdout.write(
+    `${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s  ${withoutCodes(line)}\n`,
+  );
 
 // ---- What is taken in ----------------------------------------------------------------------------
 
@@ -238,12 +244,17 @@ async function look(person, where) {
   for (const fault of wrong) wrongHere(where, fault);
 }
 
-const MENU = 'nav[aria-label="Main"] a[href]';
 /** The addresses of a row of links, in the order they stand in. */
 const linked = (page, links) =>
   page
     .locator(links)
     .evaluateAll((all) => all.map((link) => (link.getAttribute('href') ?? '').split('#')[1] ?? ''));
+/** Where the menu leads. */
+async function menuOf(page) {
+  const addresses = await linked(page, 'nav[aria-label="Main"] a[href]');
+  assert.ok(addresses.length > 0, 'the menu leads nowhere');
+  return addresses;
+}
 
 /**
  * The pages at these addresses, with their tabs and the first record of each sort that a list on
@@ -284,10 +295,10 @@ async function signIn(person, office, code, organization) {
   await page
     .getByLabel('Six-digit code')
     .fill(await office.timeCode(key, Math.floor(Date.now() / 30_000)));
-  await page.getByRole('button', { name: 'Verify' }).click();
-  await settled(person);
   // The sign-in page itself comes with a refusal, which is right.
   complaints.splice(0);
+  await page.getByRole('button', { name: 'Verify' }).click();
+  await look(person, 'The portal as it opens');
 }
 
 /** Gives a file to Add files and opens what was read of it. */
@@ -372,7 +383,7 @@ async function onPhone(phone) {
   await page.getByRole('button', { name: 'Open navigation' }).click();
   const menu = page.getByRole('navigation', { name: 'Main' });
   await menu.waitFor();
-  const addresses = await linked(page, MENU);
+  const addresses = await menuOf(page);
   await menu.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await main.getByRole('heading', { level: 1, name: 'Portfolio' }).waitFor();
   return everyPage(phone, addresses, (address) => look(phone, `${address} on a phone`));
@@ -384,7 +395,7 @@ async function asReader(reader, office, code) {
   await signIn(reader, office, code);
   await holdHome(reader, 'a colleague who may only read');
   // One page more than the menu leads them to: a form, by its address.
-  const addresses = [...(await linked(page, MENU)), '/pipeline/new'];
+  const addresses = [...(await menuOf(page)), '/pipeline/new'];
   const count = await everyPage(reader, addresses, async (address) => {
     const where = `${address} for a reader`;
     await look(reader, where);
@@ -477,7 +488,7 @@ async function fullPortal() {
   const [{ name: cookie, value }] = await owner.context.cookies();
   const session = `${cookie}=${value}`;
   const looked = await Promise.all([
-    everyPage(owner, await linked(page, MENU), (address) => look(owner, `${address} on a screen`)),
+    everyPage(owner, await menuOf(page), (address) => look(owner, `${address} on a screen`)),
     onPhone(await sit(office, PHONE, session)),
     asReader(await sit(office, SCREEN), office, code),
   ]);
@@ -504,8 +515,12 @@ async function withoutConnection({ page, context, complaints }, menu) {
   await context.setOffline(false);
   await notice.waitFor({ state: 'detached' });
   assert.equal(await search.inputValue(), 'Cedar', 'what was typed is gone');
-  // The questions that got no answer meanwhile.
-  complaints.splice(0);
+  // The questions that got no answer meanwhile are all there is to complain about.
+  const lost = /^net::ERR_INTERNET_DISCONNECTED: /;
+  assert.deepEqual(
+    complaints.splice(0).filter((complaint) => !lost.test(complaint)),
+    [],
+  );
 }
 
 /** The portal that came before: what is saved there opens, and its rows can be brought over. */
@@ -527,23 +542,34 @@ async function earlierPortal() {
   const state = async () => (await office.ask('GET', 'state', { cookie })).json();
   const before = await state();
 
+  let pages = 0;
   for (const size of [SCREEN, PHONE]) {
     const person = await sit(office, size, cookie);
-    const { page } = person;
+    const { page, main } = person;
     const where = size === PHONE ? 'on a phone' : 'on a screen';
     /** Clicks what `items` finds, one after the other, and looks at the page after each. */
     const through = async (items) => {
-      for (let at = 0; at < (await items.count()); at += 1) {
+      const count = await items.count();
+      assert.ok(count > 0, `nothing to click ${where}: ${items.toString()}`);
+      for (let at = 0; at < count; at += 1) {
         const says = (await items.nth(at).innerText()).trim();
         await items.nth(at).click();
         await look(person, `The earlier portal, ${says}, ${where}`);
+        pages += 1;
       }
+    };
+    /** Opens the pages of a list by their names in a row of links. */
+    const each = async (row, list) => {
+      for (const { label } of list)
+        await through(row.getByRole('link', { name: label, exact: true }));
     };
     await page.goto(`${AREA}/portal`);
     await look(person, `The earlier portal ${where}`);
     const menu = page.getByRole('navigation', { name: 'Private equity' });
-    // The others lead to the team book and to the full portal.
-    await through(menu.locator('a[href^="#"]'));
+    await each(menu, areas);
+    await each(menu, [{ label: 'Portfolio' }]);
+    await each(main.getByRole('navigation', { name: 'Portfolio' }), portfolioTabs);
+    await through(main.getByRole('link', { name: 'Trial Cedar Holdings' }).first());
     if (size === SCREEN) await withoutConnection(person, menu);
     await page.goto(AREA);
     await look(person, `The team book ${where}`);
@@ -551,7 +577,9 @@ async function earlierPortal() {
     await through(page.getByRole('navigation', { name: 'Team workspace' }).getByRole('button'));
     await person.context.close();
   }
-  say('the earlier portal opens what it holds, and stays open without a connection');
+  say(
+    `the earlier portal opens what it holds, on ${String(pages)} pages, and stays open without a connection`,
+  );
 
   const owner = await sit(office, SCREEN, cookie);
   const { page, main } = owner;
