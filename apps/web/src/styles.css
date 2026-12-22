@@ -1690,12 +1690,11 @@ p:last-child {
   text-decoration: underline;
   text-decoration-color: currentColor;
 }
+/* A description that does not fit beside its link goes on in a second line: cut short it would
+   leave out the end of the sentence, which is often what the page is for. */
 .pb-home-work-what {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--pb-muted);
 }
 @media (min-width: 1100px) {
@@ -1709,7 +1708,6 @@ p:last-child {
   }
   .pb-home-work-what {
     display: block;
-    white-space: normal;
   }
 }
 

@@ -79,7 +79,7 @@ export function NotOpened({
         </Button>
       </p>
       {role === 'reader' ? null : (
-        <>
+        <section className="pb-start-versions">
           <SectionHeader>Saved versions</SectionHeader>
           <Unread query={list} what="the saved versions" />
           {versions.length === 0 ? null : (
@@ -98,7 +98,7 @@ export function NotOpened({
             </p>
           ) : null}
           <Said said={said} />
-        </>
+        </section>
       )}
     </>
   );
