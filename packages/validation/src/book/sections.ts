@@ -45,6 +45,11 @@ export function sectionName(text: string): string {
   return count === null ? name : name.slice(0, count.index).trimEnd();
 }
 
+/** How far the investments or the deals of a group are, which is said of them elsewhere. */
+const HOW_FAR =
+  /^(?:(?:(?:fully|partially|partly) )?(?:un)?reali[sz]ed|(?:in)?active|exited|sold|current|former|legacy|live|open|closed|closing|on hold|paused|passed|declined|dead|lost|won|signed|approved|rejected|withdrawn|new|early stage|screening|due diligence|diligence|ic|investment committee|pre-ic|pending|completed|in progress|in process|in diligence|under review|pipeline|prospective|monitoring|written off|write-offs?)(?: (?:investments?|holdings?|positions?|companies|deals|funds|opportunities|projects|portfolio|stage))?$/i;
+export const isHowFar = (name: string): boolean => HOW_FAR.test(name);
+
 /** The fields that name what a row is of, by kind: a row without any of them names nothing. */
 export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   holding: ['company', 'investmentNumber'],
@@ -106,6 +111,7 @@ export function fieldsOfSections(
       const words = wordsOfList(context, domain);
       if ((termOf(name, words) ?? termOf(singular(name), words)) !== null) return key;
     }
+    if (isHowFar(name)) return null;
     if (open.has('vehicle')) {
       const kin = families[i];
       if (isVehicleLike(name)) return 'vehicle';
@@ -122,7 +128,7 @@ export function fieldsOfSections(
   };
   return names.map((name, i) => {
     const field = fieldOf(name, i);
-    if (field !== null || answer === null) return field;
+    if (field !== null || answer === null || isHowFar(name)) return field;
     return open.has(answer) ? answer : null;
   });
 }

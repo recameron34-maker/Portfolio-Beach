@@ -34,6 +34,7 @@ const PHRASES: readonly (readonly [RegExp, string])[] = [
   [/\bgeneral partners?\b/g, 'gp'],
   [/\blimited partners?\b/g, 'lp'],
   [/\balso known as\b/g, 'aka'],
+  [/\brec d\b/g, 'received'],
 ];
 
 /** Short forms, and forms of one word, by the word the lists below are written with. */
@@ -556,7 +557,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       'equity|equity fair value',
     ],
     commentary: [
-      `${NOTE}|highlight|update|quarterly update|management commentary|key development|business update|quarterly commentary|performance commentary|performance update`,
+      `${NOTE}|highlight|update|quarterly update|management commentary|key development|business update|quarterly commentary|performance commentary|performance update|gp commentary|gp comment|gp update|sponsor commentary|sponsor comment|sponsor update|manager commentary|manager comment|company commentary|company update`,
       'summary|discussion|description|detail',
     ],
   },
@@ -765,7 +766,7 @@ const LEFT_OUT_EVERYWHERE: readonly (readonly [string, string])[] = [
 const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
   deal: [
     [
-      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|next step|next steps|probability|likelihood',
+      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
       'a deal\u2019s stage is set in the pipeline, step by step',
     ],
     [
@@ -775,7 +776,7 @@ const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>
   ],
   contact: [
     [
-      'phone|phone number|telephone|mobile|mobile phone|mobile number|cell|cell phone|office phone|work phone|direct|direct line|fax|street|street address|city|state|zip|zip code|postal code|country|linkedin|linkedin url|website',
+      'phone|phone number|telephone|telephone number|tel|tel number|mobile|mobile phone|mobile number|cell|cell phone|cell number|office phone|work phone|direct|direct line|direct dial|switchboard|fax|street|street address|city|state|zip|zip code|postal code|country|linkedin|linkedin url|website',
       'the record keeps no phone numbers or addresses',
     ],
   ],

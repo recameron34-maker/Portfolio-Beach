@@ -75,6 +75,60 @@ describe('the row of headings', () => {
     expect(headings({ ...grid, merged: undefined })).toEqual(headings(grid));
   });
 
+  it('spreads a merged group that ends with the table over every column of it', () => {
+    const grid = gridOf('Holdings', [
+      ['', 'At entry', 'Latest', ''],
+      ['Company', 'Cost', 'Date', 'Fair Value'],
+      ['Trial Cedar', '100', '2026-09-30', '150'],
+    ]);
+    expect(headings({ ...grid, merged: ['C1:D1'] })).toEqual([
+      'Company',
+      'At entry Cost',
+      'Latest Date',
+      'Latest Fair Value',
+    ]);
+  });
+
+  it('joins a word left hanging over a column with that column only', () => {
+    const wrapped = gridOf('SOI', [
+      ['', '', 'Date of', '', '', 'Unrealized', '% of', ''],
+      [
+        'Company',
+        'Sector',
+        'Investment',
+        'Cost',
+        'Fair Value',
+        'Gain / (Loss)',
+        'Net Assets',
+        'MOIC',
+      ],
+      ['Trial Cedar', 'Software', '2021-03-15', '12500', '18750', '6250', '46.9%', '1.5x'],
+      ['Trial Birch', 'Healthcare', '2022-07-01', '10000', '12500', '2500', '31.3%', '1.3x'],
+    ]);
+    expect(headings(wrapped)).toEqual([
+      'Company',
+      'Sector',
+      'Date of Investment',
+      'Cost',
+      'Fair Value',
+      'Unrealized Gain / (Loss)',
+      '% of Net Assets',
+      'MOIC',
+    ]);
+    // A date beside such a word is over all the columns up to the next.
+    const dated = gridOf('SOI', [
+      ['', '2026-09-30', '', '% of'],
+      ['Company', 'Cost', 'Fair Value', 'NAV'],
+      ['Trial Cedar', '12500', '18750', '46.9%'],
+    ]);
+    expect(headings(dated)).toEqual([
+      'Company',
+      '2026-09-30 Cost',
+      '2026-09-30 Fair Value',
+      '% of NAV',
+    ]);
+  });
+
   it('is two rows deep when its words are stacked, or its units stand on a row of their own', () => {
     const stacked = gridOf('Holdings', [
       ['Portfolio', 'Holding', 'Cost', 'Fair'],

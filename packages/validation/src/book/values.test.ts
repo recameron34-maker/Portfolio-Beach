@@ -647,6 +647,16 @@ describe('the other types', () => {
         },
       ],
     });
+    expect(read('name', 'Trial Cedar, LLC (a)(b)*')).toEqual({
+      value: 'Trial Cedar, LLC',
+      notes: [
+        {
+          code: 'mark_dropped',
+          message:
+            'The marks "(a)(b)*" after "Trial Cedar, LLC" are taken for footnotes and left off the name.',
+        },
+      ],
+    });
     expect(read('name', 'Trial Cedar Holdings (1)', { keepMarks: true }).value).toBe(
       'Trial Cedar Holdings (1)',
     );

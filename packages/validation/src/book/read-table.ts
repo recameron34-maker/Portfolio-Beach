@@ -683,7 +683,9 @@ class TableReader {
   /** A figure or a name the record needs holds the row; anything else is left empty and said. */
   private weightOf(field: BookField): BookFinding['severity'] {
     const typeOfFlow = field.key === 'flowType' && this.fields.has('amount');
-    return field.required === true || isMoney(field) || field.type === 'currency' || typeOfFlow
+    // A list of deals or funds can do without a size.
+    const isFigure = isMoney(field) && BOOK_KIND_SPECS[this.input.kind].figures;
+    return field.required === true || isFigure || field.type === 'currency' || typeOfFlow
       ? 'error'
       : 'warning';
   }
@@ -766,12 +768,14 @@ class TableReader {
     const inMoney = drafts.filter(({ said }) => said.amounts.length > 0);
     if (field === undefined) return codes;
     const column = this.fields.get('currency')?.[0]?.use.column.heading;
+    const beside = column === undefined ? null : this.localBeside();
     const { rows, fixed, question, findings } = settleCurrencies({
       rows: inMoney.map(({ said }) => said),
       bookCurrency: this.input.file.bookCurrency,
       sheet: this.input.facts.currency,
-      local: column?.flags.has('local') ?? false,
+      local: beside !== null || (column?.flags.has('local') ?? false),
     });
+    if (beside !== null) this.sayLocal(beside, inMoney, rows);
     inMoney.forEach((draft, i) => {
       const { code = null, finding = null } = rows[i] ?? {};
       if (given !== undefined) {
@@ -790,6 +794,43 @@ class TableReader {
     if (question !== null) this.need('currency', field.label, question);
     this.findings.push(...findings);
     return codes;
+  }
+
+  /** "Commitment (local)" beside "Commitment (USD)", which is the one read. */
+  private localBeside(): TableColumn | null {
+    const { kind, recognition } = this.input;
+    const local = recognition.columns.find(({ field, second, column }) => {
+      const same = second === undefined ? undefined : bookField(kind, second.field);
+      const inOwn = same !== undefined && isMoney(same) && column.heading.flags.has('local');
+      return field === null && inOwn;
+    });
+    return local?.column ?? null;
+  }
+
+  /** Says that a currency column is of the local amounts, where the ones read are in another. */
+  private sayLocal(
+    local: TableColumn,
+    drafts: readonly Draft[],
+    settled: readonly { code: string | null }[],
+  ): void {
+    const column = this.fields.get('currency')?.[0]?.use.column;
+    const others = drafts.flatMap(({ said }, i) => {
+      const own = said.column?.code ?? null;
+      const code = settled[i]?.code ?? null;
+      return own === null || code === null || own === code ? [] : [{ own, code }];
+    });
+    if (column === undefined || others.length === 0) return;
+    const owns = listed([...new Set(others.map(({ own }) => own))]);
+    const codes = listed([...new Set(others.map(({ code }) => code))]);
+    this.findings.push(
+      say(
+        'currency_local',
+        'warning',
+        `${upper(columnWords(column))} says ${owns} in ${counted(others.length, 'row')}. That is taken for the currency of ${columnWords(local)} which is not read: the amounts read are in ${codes}, as their headings say.`,
+        'currency',
+        column.cell,
+      ),
+    );
   }
 
   /* ---- What a row lacks ---- */

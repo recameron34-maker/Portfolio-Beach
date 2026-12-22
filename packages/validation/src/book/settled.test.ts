@@ -331,6 +331,51 @@ describe('"Fund" beside the companies', () => {
   });
 });
 
+describe('a currency column beside amounts in two currencies', () => {
+  const HEAD = ['Fund', 'Vintage', 'Ccy', 'Commitment (local)', 'Commitment (USD)', 'NAV (USD)'];
+  const rows = [
+    ['Example Buyout Fund VII', '2021', 'USD', '40000000', '40000000', '26400000'],
+    ['Example Mid-Market Fund II', '2022', 'EUR', '20000000', '21600000', '11900000'],
+  ];
+
+  it('is the currency of the local amounts, and that is said', () => {
+    const reading = readSheets(gridOf('Commitments at 2026-06-30', [HEAD, ...rows]));
+    const sheet = sheetOf(reading);
+    expect(sheet.needs.map(({ field }) => field)).toEqual(['vehicle']);
+    expect(reading.rows.map(({ values }) => [values.committed, values.currency])).toEqual([
+      ['40000000.00', 'USD'],
+      ['21600000.00', 'USD'],
+    ]);
+    expect(saidLines(sheet)).toContain(
+      'warning C1: Column C, "Ccy", says EUR in 1 row. That is taken for the currency of column D, "Commitment (local)", which is not read: the amounts read are in USD, as their headings say.',
+    );
+  });
+
+  it('is asked about when no column is of the local amounts', () => {
+    const without = (row: readonly string[]): string[] => row.filter((_, i) => i !== 3);
+    const reading = readSheets(
+      gridOf('Commitments at 2026-06-30', [without(HEAD), ...rows.map(without)]),
+    );
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['vehicle', 'currency']);
+  });
+});
+
+describe('an amount a list can do without', () => {
+  it('does not hold the row when it cannot be read', () => {
+    const reading = readSheets(
+      gridOf('Pipeline', [
+        ['Deal', 'Sponsor', 'Date received', 'Target commitment ($m)'],
+        ['Project Cedar', 'Example Partners', '2026-11-03', '10-15'],
+      ]),
+    );
+    const [row] = reading.rows;
+    expect(row?.values.targetCommitment).toBeNull();
+    expect(row?.findings.map(({ severity, code }) => [severity, code])).toEqual([
+      ['warning', 'not_amount'],
+    ]);
+  });
+});
+
 describe('a column with nothing in it', () => {
   const holdings = (title: string, day: string) =>
     gridOf('Holdings', [

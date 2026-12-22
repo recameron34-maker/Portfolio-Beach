@@ -215,6 +215,8 @@ function isFacts(look: RowLook, row: readonly BookCell[]): boolean {
   const { cells } = look;
   if (cells.length < 2 || look.periods > 1) return false;
   if (cells.some(({ column }) => row[column]?.text.trim().endsWith(':'))) return true;
+  // "At entry" says when, of the columns under it, and labels nothing.
+  if (cells.some(({ heading }) => heading.core === '' && heading.flags.size > 0)) return false;
   // Every cell is a word that is known, or the value right after one.
   return (
     cells.length <= 6 &&
@@ -234,11 +236,24 @@ interface Header {
   facts: boolean;
 }
 
+/** Words that want another after them: "Date of", "% of", "Gain /", and a percent sign alone. */
+const HANGING =
+  /(?:\b(?:of|of the|in|to|at|for|per|by|on|from|and|with|vs\.?)|[&/,-])\s*$|^\s*%\s*$/i;
+/** Whether a row is the first line of headings written on two: a word over a column is left hanging. */
+const isFirstLine = (sheet: Sheet, upper: number): boolean =>
+  sheet
+    .filled(upper)
+    .some(
+      (column) =>
+        HANGING.test(sheet.row(upper)[column]?.text ?? '') &&
+        isFilled(sheet.row(upper + 1)[column]),
+    );
+
 /**
  * The text of the upper row over each column it stands for: its merged range, or up to the next
  * text. Without a merge the row can also be the first line of headings written on two lines, and
- * then a word stands for its own column only: over most columns there is one, and the column
- * after it says enough by itself.
+ * then a word stands for its own column only: one of them is left hanging, or over most columns
+ * there is one and the column after it says enough by itself.
  */
 function spread(sheet: Sheet, upper: number, lower: number, last: number): string[] {
   const above = sheet.row(upper);
@@ -249,9 +264,11 @@ function spread(sheet: Sheet, upper: number, lower: number, last: number): strin
     .filter(
       (column) => column > (sheet.filled(upper)[0] ?? last) && !isFilled(above[column]),
     ).length;
+  const firstLine = isFirstLine(sheet, upper);
   const texts: string[] = [];
   let carried = '';
   let until = -1;
+  let overGroup = false;
   for (let column = 0; column <= last; column += 1) {
     const cell = above[column];
     if (isFilled(cell)) {
@@ -259,13 +276,16 @@ function spread(sheet: Sheet, upper: number, lower: number, last: number): strin
         ({ top, bottom, left }) => top <= upper && upper <= bottom && left === column,
       );
       carried = cell.text;
-      until = range === undefined ? last : range.right;
+      // A date or "At entry" is over a group wherever it stands.
+      const { period, flags } = sheet.read(carried).heading;
+      const names = period !== null || flags.size > 0;
+      overGroup = range !== undefined || (firstLine && names);
+      until = range?.right ?? (firstLine && !names ? column : last);
       texts[column] = carried;
       continue;
     }
-    const merged = until < last;
     const enough = sheet.read(own[column]?.text ?? '').known === 'certain';
-    texts[column] = column <= until && (merged || after >= tops || !enough) ? carried : '';
+    texts[column] = column <= until && (overGroup || after >= tops || !enough) ? carried : '';
   }
   return texts;
 }
@@ -309,6 +329,7 @@ function groupsColumns(sheet: Sheet, upper: number, own: RowLook, single: Header
     if (only === undefined || only.column <= first) return false;
     return only.known !== null || only.heading.period !== null || only.heading.flags.size > 0;
   }
+  if (isFirstLine(sheet, upper)) return true;
   // A title with its date beside it names one period and groups nothing.
   if (look.periods === 1) return false;
   const texts = own.cells.map(({ heading }) => heading.key);

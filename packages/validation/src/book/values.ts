@@ -922,18 +922,23 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   const line = text.trim().replace(/\s+/g, ' ');
   if (line.length > LONGEST_NAME)
     return problem('too_long', `${quoted(line)} is too long to be a name. Is it a note?`);
-  const mark = style.keepMarks === true ? null : footnoteMark(line);
-  const name = mark === null ? line : line.slice(0, line.length - mark.length).trimEnd();
-  if (mark === null || name === '') return { value: line };
-  return {
-    value: name,
-    notes: [
-      {
-        code: 'mark_dropped',
-        message: `The mark "${mark}" after "${name}" is taken for a footnote and left off the name.`,
-      },
-    ],
-  };
+  let name = line;
+  let marks = 0;
+  for (;;) {
+    const mark = style.keepMarks === true ? null : footnoteMark(name);
+    const rest = mark === null ? '' : name.slice(0, name.length - mark.length).trimEnd();
+    if (rest === '') break;
+    name = rest;
+    marks += 1;
+  }
+  if (marks === 0) return { value: line };
+  const dropped = line.slice(name.length).trim();
+  const [what, taken] =
+    marks === 1
+      ? [`The mark "${dropped}"`, 'is taken for a footnote']
+      : [`The marks "${dropped}"`, 'are taken for footnotes'];
+  const message = `${what} after "${name}" ${taken} and left off the name.`;
+  return { value: name, notes: [{ code: 'mark_dropped', message }] };
 }
 
 function readText({ text, kind }: BookCell): CellReading {
