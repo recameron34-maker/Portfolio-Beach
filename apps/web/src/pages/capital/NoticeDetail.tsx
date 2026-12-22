@@ -15,7 +15,6 @@ import { capitalNoticeMachine } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
 import { describeActionError, useCapitalNoticeCommand } from '../../app/mutations.js';
-import type { CommandBody } from '../../app/mutations.js';
 import { capitalNoticeQuery, meQuery } from '../../app/queries.js';
 import { plainWords } from '../../components/plain-words.js';
 import { StepStrip } from '../../components/StepStrip.js';
@@ -75,7 +74,11 @@ import { kindLabel, NUMBER_SOURCE_WORDS, RESULT_WORDS } from './wires.js';
 import './capital.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
-type NoticeOption = CommandOption<CapitalNoticeState, CapitalNoticeCommand>;
+/** The steps the buttons offer. The payment that settles a notice is no step of the ticket's. */
+type StepCommand = Exclude<CapitalNoticeCommand, 'settle' | 'reopen'>;
+type NoticeOption = CommandOption<CapitalNoticeState, StepCommand>;
+const isStep = (o: CommandOption<CapitalNoticeState, CapitalNoticeCommand>): o is NoticeOption =>
+  o.command !== 'settle' && o.command !== 'reopen';
 
 const BANK_DETAILS =
   'Bank details are never extracted from documents; tickets release only against a Verified instruction.';
@@ -403,16 +406,12 @@ function CommandBlock({
   const command = useCapitalNoticeCommand();
   const [reasonFor, setReasonFor] = useState<NoticeOption | null>(null);
   const [drafting, setDrafting] = useState(false);
-  const options = commandOptions(capitalNoticeMachine, notice.state, roles);
+  const options = commandOptions(capitalNoticeMachine, notice.state, roles).filter(isStep);
   const forward = options.find((o) => FORWARD.has(o.command))?.command;
   const subject = noticeSubject(notice);
   const send = (option: NoticeOption, body: CapitalNoticeCommandBody): void => {
-    // The shared hook's body type leaves no room for an undefined reason (exactOptionalPropertyTypes).
-    const { reason, ...rest } = body;
-    const sent: CommandBody<CapitalNoticeCommand> =
-      reason === undefined ? rest : { ...rest, reason };
     command.mutate(
-      { id: notice.id, body: sent },
+      { id: notice.id, body },
       {
         onSuccess: (updated) =>
           onLog.record(

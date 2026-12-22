@@ -60,7 +60,7 @@ describe('the payment that answers a notice', () => {
     expect(settlementsOf([call('n1')], [paid('f1', '2026-12-17')], RULE)).toEqual([
       {
         noticeId: 'n1',
-        payment: { flowIds: ['f1'], date: '2026-12-17', daysFromDue: 2, inTime: true },
+        payment: { flowIds: ['f1'], date: '2026-12-17', daysFromDue: 2 },
       },
     ]);
   });
@@ -283,8 +283,9 @@ describe('the rule as a whole', () => {
           notice.amount,
         );
         expect(new Set(of.map((f) => f.date)).size).toBe(1);
-        expect(payment.inTime).toBe(true);
-        expect(paymentOf(notice, of, RULE)).toEqual(payment);
+        expect(payment.date >= notice.issueDate).toBe(true);
+        expect(payment.daysFromDue).toBeLessThanOrEqual(RULE.daysAfterDue);
+        expect(paymentOf(notice, of)).toEqual(payment);
       }
       const names = new Set(done.map((s) => s.noticeId));
       const still = notices.filter((n) => !names.has(n.id));
@@ -295,30 +296,38 @@ describe('the rule as a whole', () => {
 });
 
 describe('the payments a person may choose from', () => {
-  it('lists every one of the whole amount, the nearest first, also those out of time', () => {
+  it('are those of the whole amount from the day of the notice on, the nearest first', () => {
     const flows = [
       paid('late', addDays(DUE, 90)),
       paid('near', addDays(DUE, 2)),
-      paid('early', addDays(DUE, -40)),
-      paid('other', DUE, '1800000.01'),
-      received('back', DUE),
+      paid('early', addDays(DUE, -10)),
+      paid('before the notice', addDays(DUE, -40)),
+      paid('of another amount', DUE, '1800000.01'),
+      received('the other way', DUE),
     ];
-    expect(paymentsFor(call('n1'), flows, RULE)).toEqual([
-      { flowIds: ['near'], date: addDays(DUE, 2), daysFromDue: 2, inTime: true },
-      { flowIds: ['early'], date: addDays(DUE, -40), daysFromDue: -40, inTime: false },
-      { flowIds: ['late'], date: addDays(DUE, 90), daysFromDue: 90, inTime: false },
+    expect(paymentsFor(call('n1'), flows)).toEqual([
+      { flowIds: ['near'], date: addDays(DUE, 2), daysFromDue: 2 },
+      { flowIds: ['early'], date: addDays(DUE, -10), daysFromDue: -10 },
+      { flowIds: ['late'], date: addDays(DUE, 90), daysFromDue: 90 },
     ]);
-    expect(paymentsFor(call('n1'), [], RULE)).toEqual([]);
+    expect(paymentsFor(call('n1'), [])).toEqual([]);
+  });
+  it('are the five nearest when a call of one amount comes every quarter', () => {
+    const quarters = Array.from({ length: 9 }, (_, i) => paid(`q${i}`, addDays(DUE, 91 * i)));
+    expect(paymentsFor(call('n1'), quarters).map(({ flowIds }) => flowIds[0])).toEqual([
+      'q0',
+      'q1',
+      'q2',
+      'q3',
+      'q4',
+    ]);
   });
   it('takes the flows a person names when together they are one payment of the amount', () => {
     const notice = call('n1');
     const parts = [paid('f1', DUE, '1000000.00'), paid('f2', DUE, '800000.00')];
-    expect(paymentOf(notice, parts, RULE)).toEqual({
-      flowIds: ['f1', 'f2'],
-      date: DUE,
-      daysFromDue: 0,
-      inTime: true,
-    });
+    expect(paymentOf(notice, parts)).toEqual({ flowIds: ['f1', 'f2'], date: DUE, daysFromDue: 0 });
+    // The date is the person's to judge.
+    expect(paymentOf(notice, [paid('f1', addDays(DUE, 200))])?.daysFromDue).toBe(200);
     const not: Record<string, PaymentFlow[]> = {
       'none named': [],
       'short of the amount': parts.slice(0, 1),
@@ -328,7 +337,7 @@ describe('the payments a person may choose from', () => {
       'in another currency': [paid('f1', DUE, '1800000.00', { currency: 'EUR' })],
     };
     for (const [why, flows] of Object.entries(not))
-      expect(paymentOf(notice, flows, RULE), why).toBeNull();
+      expect(paymentOf(notice, flows), why).toBeNull();
   });
 });
 

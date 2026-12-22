@@ -260,6 +260,7 @@ describe('capital notice overlays', () => {
     changed: true,
     flags: null,
     cashFlows: [],
+    payment: null,
     fundedBy: null,
   };
   const notices: CapitalNoticePage = {

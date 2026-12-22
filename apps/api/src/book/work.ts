@@ -1,5 +1,6 @@
 import type { Principal } from '@pb/adapters';
 import type { Tx } from '@pb/db';
+import type { SettlementRule } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
@@ -44,6 +45,7 @@ export interface Approval {
   today: string;
   clientIds: readonly string[];
   suggestions: SuggestionDerivationService;
+  settlement: SettlementRule;
   rows: readonly ApprovedRow[];
 }
 
@@ -69,6 +71,8 @@ export class Work {
   readonly events: AuditEntry[] = [];
   /** The figure a row became, when it is about one: a flow, a value, a statement. */
   readonly figures = new Map<ApprovedRow, string>();
+  /** The row that wrote each record last, by the record's id. */
+  readonly writtenBy = new Map<string, ApprovedRow>();
 
   constructor(readonly approval: Approval) {
     for (const row of approval.rows) {
@@ -135,12 +139,14 @@ export class Work {
     entityId: string,
     row: ApprovedRow,
     details: Record<string, unknown>,
+    reason = this.approval.reason,
   ): void {
+    this.writtenBy.set(entityId, row);
     this.events.push({
       action,
       entity,
       entityId,
-      reason: this.approval.reason,
+      reason,
       details: { ...details, ...this.source(row) },
     });
   }

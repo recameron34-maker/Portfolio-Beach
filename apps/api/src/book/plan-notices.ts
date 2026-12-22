@@ -11,8 +11,8 @@ import type { KindPlanner, Plan } from './plan.js';
 /*
  * The capital calls and distributions a sponsor gave notice of (decision 0041, D6). A notice is
  * known by its position, its type, its two dates and its amount, and is matched with the record the
- * way a cash flow is: each once. Its form puts it right until operations have reviewed it (docs/18
- * section 3).
+ * way a cash flow is: each once. Its form puts it right until operations have reviewed it or its
+ * payment has settled it (docs/18 section 3).
  */
 
 export const NOTICE_PLANNERS = {
@@ -94,15 +94,31 @@ function settleNotices(plan: Plan): void {
       const other = plan.figures.notices
         .get(write.holder.id)
         ?.find((on) => !plan.taken.has(on.id) && inCommon(on, write) === ALL - 1);
-      if (other !== undefined)
-        finding(
-          row,
-          'warning',
-          'same_money',
-          `On record is a ${plan.term('notice_type', other.noticeType)} of ${fmtAmount(other.amount)} with the notice date ${fmtDate(other.issueDate)} and the due date ${fmtDate(other.dueDate)}. If this is the same notice, correct that one in its form and leave this row out.`,
-        );
+      if (other === undefined) continue;
+      const known = `On record is a ${plan.term('notice_type', other.noticeType)} of ${fmtAmount(other.amount)} with the notice date ${fmtDate(other.issueDate)} and the due date ${fmtDate(other.dueDate)}`;
+      finding(
+        row,
+        'warning',
+        'same_money',
+        isPaid(other)
+          ? `${known}, and it is paid. If this is the same notice, leave this row out.`
+          : `${known}. If this is the same notice, correct that one in its form and leave this row out.`,
+      );
     }
   }
+}
+
+const isPaid = ({ state }: NoticeOnRecord): boolean =>
+  state === ('Reconciled' satisfies CapitalNoticeState);
+
+/** Why the form of a notice does not change it any more. */
+function takenOn(on: NoticeOnRecord): string {
+  if (!isPaid(on))
+    return 'This notice has been reviewed, so its form does not change it any more. Go on with it on the capital activity page.';
+  const paid = 'This notice is paid, so its form does not change it any more.';
+  return on.fundedHere
+    ? paid
+    : `${paid} If the payment on record is not its own, say so on the page of the notice: it is open again then, and so is its form.`;
 }
 
 /** The form of a notice on record: its type, its dates, its amount, and where it belongs. */
@@ -115,13 +131,7 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, says: NoticeSays
   const { noticeType, issueDate, dueDate, amount } = on;
   compareFields(row, { noticeType, issueDate, dueDate, amount }, { ...says }, { from, to: holder });
   if (row.changes.length === 0) return;
-  if (!NOT_REVIEWED.has(on.state))
-    return finding(
-      row,
-      'error',
-      'taken_on',
-      'This notice has been reviewed, so its form does not change it any more. Go on with it on the capital activity page.',
-    );
+  if (!NOT_REVIEWED.has(on.state)) return finding(row, 'error', 'taken_on', takenOn(on));
   if (on.inParts && row.changes.some(({ field }) => field !== 'issueDate' && field !== 'dueDate'))
     return finding(
       row,

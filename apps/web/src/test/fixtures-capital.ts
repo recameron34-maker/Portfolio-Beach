@@ -360,7 +360,9 @@ export function noticeDetailFixture(
   if (row === undefined) throw new Error('fixture: no extracted notice');
   return {
     ...row,
+    clientName: null,
     cashFlows: [],
+    payments: [],
     wireChangeHold: { until: '2025-07-30', holdDays: 30 },
     notes: ['The notice carries changed bank details; the instructions on file are unchanged.'],
     ticket: ticketFixture(),
@@ -376,8 +378,11 @@ export function settledDetailFixture(): CapitalNoticeDetail {
   if (row === undefined) throw new Error('fixture: no reconciled notice');
   return {
     ...row,
+    clientName: null,
+    payments: [],
     cashFlows: [
       {
+        id: '00000000-0000-4000-8000-000000000711',
         date: '2025-01-15',
         flowType: 'flow_type.recallable',
         amount: '1000000.00',

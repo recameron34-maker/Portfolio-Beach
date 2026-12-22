@@ -8,10 +8,17 @@ import {
   tradeTicketRow,
   wireInstructionRow,
 } from '@pb/contracts';
-import type { CapitalNoticeControlDetail, TradeTicketRow, WireInstructionRow } from '@pb/contracts';
+import type {
+  CapitalNoticeControlDetail,
+  NoticePayment,
+  TradeTicketRow,
+  WireInstructionRow,
+} from '@pb/contracts';
 import {
   holdUntil,
+  maySettle,
   noticeAlerts,
+  paymentOf,
   pendingChange,
   readsRegister,
   recentVerifiedChange,
@@ -202,10 +209,13 @@ export function ticketOfNotice(
 
 /**
  * A recorded notice detail, read leniently: the three control fields are what the API serves
- * since Phase 3 wave 2, and a detail recorded before them still reads (as no ticket, no active
- * instruction and no alerts).
+ * since Phase 3 wave 2 and the client and the payments since decision 0041 D14, and a detail
+ * recorded before them still reads (as no ticket, no active instruction, no alerts, no client of
+ * its own and no payment on record).
  */
 export const recordedNoticeDetail = capitalNoticeDetail.extend({
+  clientName: z.string().nullable().default(null),
+  payments: capitalNoticeDetail.shape.payments.default([]),
   ticket: tradeTicketRow.nullable().default(null),
   activeWireInstruction: wireInstructionRow.nullable().default(null),
   alerts: z.array(capitalNoticeAlert).default([]),
@@ -220,6 +230,41 @@ export function noticeFlagsOf(recorded: RecordedNoticeDetail | undefined): SimNo
   };
 }
 
+const APPROVED_FLOW = 'record_status.approved';
+
+/**
+ * The payments on record this notice could be settled by now (docs/18 section 3): those recorded
+ * with it, and the one it was settled by once it is opened again, less any flow another notice was
+ * settled by this session. The demo knows no other flows of the position, so where the API goes on
+ * to look at the notices beside this one, the demo leaves them as they are.
+ */
+export function paymentsOnOffer(
+  ctx: ControlContext,
+  recorded: RecordedNoticeDetail,
+  sim: SimNotice,
+): NoticePayment[] {
+  if (!maySettle(sim.row.state)) return [];
+  const taken = new Set<string>();
+  for (const { payment } of ensureNotices(ctx.state, ctx.recordings).values())
+    for (const { id } of payment ?? []) taken.add(id);
+  const own = recorded.cashFlows.filter(({ status }) => status === APPROVED_FLOW);
+  const freed =
+    sim.payment === null
+      ? null
+      : paymentOf(
+          recorded,
+          own.map((flow) => ({ ...flow, currency: recorded.currency })),
+        );
+  const offers = freed === null ? [] : [{ ...freed, cashFlows: own }];
+  return [...offers, ...recorded.payments]
+    .filter(({ cashFlows }) => cashFlows.every(({ id }) => !taken.has(id)))
+    .map(({ date, daysFromDue, cashFlows }) => ({
+      date,
+      daysFromDue,
+      cashFlows: cashFlows.map(({ id, flowType, amount }) => ({ id, flowType, amount })),
+    }));
+}
+
 /** The note a funded ticket adds when its amount is not the notice's, in the API's words. */
 export const FUNDED_AMOUNT_DIFFERS = 'Funded amount differs from the notice amount.';
 
@@ -232,10 +277,11 @@ export const fmtDate = (iso: string): string =>
 /**
  * The notice detail as the contract serves it, built from the recorded detail with the
  * session's register, ticket and flags laid over: the state and row version, the cash flow a
- * reconcile wrote, the hold from the register (SEC-12.3) and its note, the note of a funded
- * amount that differs from the notice, the ticket judged for the reader, the counterparty's
- * active instruction (masked, for a reader of the register only) and the SEC-12.4 alerts, which
- * tell every reader whether a Verified instruction is on file.
+ * reconcile wrote or the payment it was settled by, the payments it could be settled by, the hold
+ * from the register (SEC-12.3) and its note, the note of a funded amount that differs from the
+ * notice, the ticket judged for the reader, the counterparty's active instruction (masked, for a
+ * reader of the register only) and the SEC-12.4 alerts, which tell every reader whether a
+ * Verified instruction is on file.
  */
 export function controlDetailOf(
   ctx: ControlContext,
@@ -254,12 +300,15 @@ export function controlDetailOf(
     pending === null
       ? null
       : { until: holdUntil(pending.proposedAt, HOLD_DAYS), holdDays: HOLD_DAYS };
-  const cashFlows = [...recorded.cashFlows, ...sim.cashFlows];
-  const settled = sim.cashFlows.reduce((sum, f) => sum.plus(D(f.amount).abs()), D('0'));
-  const settledAmount =
-    sim.cashFlows.length === 0
-      ? recorded.settledAmount
-      : settled.plus(recorded.settledAmount ?? '0').toFixed(2);
+  const cashFlows = [...(sim.payment ?? recorded.cashFlows), ...sim.cashFlows];
+  const approved = cashFlows.filter(({ status }) => status === APPROVED_FLOW);
+  const settled = approved.reduce((sum, { amount }) => sum.plus(D(amount)), D('0'));
+  const asRecorded = sim.payment === null && sim.cashFlows.length === 0;
+  const settledAmount = asRecorded
+    ? recorded.settledAmount
+    : approved.length === 0
+      ? null
+      : settled.abs().toFixed(2);
   const notes: string[] = [];
   if (wireChangeHold !== null && changedOn !== null)
     notes.push(
@@ -282,6 +331,7 @@ export function controlDetailOf(
     state: sim.row.state,
     rowVersion: sim.row.rowVersion,
     cashFlows,
+    payments: paymentsOnOffer(ctx, recorded, sim),
     settledAmount,
     wireChangeHold,
     notes,
@@ -326,12 +376,16 @@ export function recordedFlagsOf(recordings: Recordings, id: string): SimNoticeFl
   );
 }
 
-/** Whether the register, the tickets or the notice itself changed this session, so a recorded detail must be rebuilt. */
+/**
+ * Whether the register, the tickets or the notice itself changed this session, or a payment on
+ * record found its notice, so a recorded detail must be rebuilt.
+ */
 export function controlsTouched(ctx: ControlContext, sim: SimNotice | undefined): boolean {
   if (sim?.changed === true) return true;
-  const { wires, tickets } = ctx.state;
+  const { wires, tickets, notices } = ctx.state;
   if (wires !== null) for (const w of wires.values()) if (w.changed) return true;
   if (tickets !== null) for (const t of tickets.values()) if (t.changed) return true;
+  if (notices !== null) for (const n of notices.values()) if (n.payment !== null) return true;
   return false;
 }
 

@@ -179,6 +179,11 @@ describe('commandOptions', () => {
 
   it('returns nothing from a terminal state', () => {
     expect(commandOptions(valuationMachine, 'Reopened', ['operations', 'approver'])).toEqual([]);
-    expect(commandOptions(capitalNoticeMachine, 'Reconciled', ['operations'])).toEqual([]);
+  });
+
+  it('lets a settled notice only be opened again, with a reason', () => {
+    expect(commandOptions(capitalNoticeMachine, 'Reconciled', ['operations'])).toMatchObject([
+      { command: 'reopen', to: 'Extracted', allowed: true, needsReason: true },
+    ]);
   });
 });

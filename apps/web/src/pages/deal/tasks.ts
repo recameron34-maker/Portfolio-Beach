@@ -75,15 +75,17 @@ const SYSTEM_ROLE = 'service';
 
 /**
  * The roles the transition table gives a step ahead from a state: a move to a later state in the
- * machine's own order. A send-back is not a step ahead, and a state at rest has none.
+ * machine's own order. A send-back is not a step ahead, and a state at rest has none. `aside` is
+ * a command that is nobody's to wait for.
  */
 function rolesAhead<S extends string, C extends string>(
   machine: Machine<S, C>,
   state: S,
+  aside?: C,
 ): string[] {
   const at = machine.states.indexOf(state);
   const roles = machine.transitions
-    .filter((t) => t.from === state && machine.states.indexOf(t.to) > at)
+    .filter((t) => t.from === state && t.command !== aside && machine.states.indexOf(t.to) > at)
     .flatMap((t) => t.roles);
   return [...new Set(roles)];
 }
@@ -141,7 +143,8 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
     });
   }
   for (const n of input.notices) {
-    const roles = rolesAhead(capitalNoticeMachine, n.state);
+    // A payment settles a notice once it is on record: that is no step of the notice's own.
+    const roles = rolesAhead(capitalNoticeMachine, n.state, 'settle');
     if (roles.length === 0) continue;
     items.push({
       key: `notice-${n.id}`,

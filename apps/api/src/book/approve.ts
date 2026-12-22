@@ -3,6 +3,7 @@ import type { BookNameChoice } from '@pb/contracts';
 import { SYSTEM_USER_ID } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { attempt, stagingMachine } from '@pb/workflows';
+import type { SettlementRule } from '@pb/workflows';
 import { isUniqueViolation } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
@@ -38,6 +39,8 @@ export interface ApproveInput {
   at: Date;
   against: Against;
   suggestions: SuggestionDerivationService;
+  /** Which payment on record answers a capital notice. */
+  settlement: SettlementRule;
   /** The comparison, when it was made a moment ago in the same transaction. */
   planned?: Planned;
 }
@@ -126,6 +129,7 @@ export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInpu
       today: against.today,
       clientIds: against.sees.clientIds,
       suggestions: input.suggestions,
+      settlement: input.settlement,
       // As they are written, not as the file has them: a record is opened by the row that is about it.
       rows: inFillOrder(approvedRows),
     });

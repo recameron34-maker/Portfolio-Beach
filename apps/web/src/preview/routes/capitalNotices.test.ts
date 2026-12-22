@@ -45,6 +45,109 @@ beforeEach(() => {
   window.__pbPreviewMisses = [];
 });
 
+describe('a notice settled by a payment on record (docs/18 section 3)', () => {
+  const settle = { command: 'settle', cashFlowIds: [IDS.noticeFlow.ofWireChange] };
+  const open = { command: 'reopen', reason: 'it was the payment of the next call' };
+
+  it('names the payment, withdraws the ticket that was only drafted, and writes no cash flow of its own', async () => {
+    const { f, state } = setup();
+    const run = (who: string, body: unknown): Promise<Answer> =>
+      send(f, who, 'POST', commandPath, body);
+    const before = detailOf(await send(f, USERS.ops.externalId, 'GET', noticePath));
+    expect(before.payments.map((p) => p.cashFlows.map((c) => c.id))).toEqual([
+      [IDS.noticeFlow.ofWireChange],
+    ]);
+
+    // Operations' step, and only for the payment the page offers.
+    expect((await run(USERS.head.externalId, settle)).status).toBe(403);
+    const other = await run(USERS.ops.externalId, {
+      ...settle,
+      cashFlowIds: [IDS.noticeFlow.loose],
+    });
+    expect(other.status).toBe(422);
+    expect(problemOf(other).code).toBe('workflow-precondition');
+
+    const settled = detailOf(await run(USERS.ops.externalId, settle));
+    expect(settled).toMatchObject({
+      state: 'Reconciled',
+      settledAmount: '2500.00',
+      payments: [],
+      ticket: { state: 'Withdrawn' },
+      notes: [
+        'Wire instructions changed on Jun 30, 2025; release is held until Jul 30, 2025 (SEC-12.3).',
+      ],
+    });
+    expect(settled.cashFlows).toEqual([
+      {
+        id: IDS.noticeFlow.ofWireChange,
+        date: '2025-07-02',
+        flowType: 'flow_type.contribution',
+        amount: '-2500.00',
+        status: 'record_status.approved',
+      },
+    ]);
+    // It was on record before: the position's figures count no new money.
+    expect(state.notices?.get(id)?.cashFlows).toEqual([]);
+    const page = capitalNoticePage.parse(
+      (await send(f, USERS.ops.externalId, 'GET', '/api/v1/capital-notices?limit=200')).json,
+    );
+    expect(page.items.find((r) => r.id === id)).toMatchObject({
+      state: 'Reconciled',
+      settledAmount: '2500.00',
+    });
+
+    const opened = detailOf(await run(USERS.ops.externalId, open));
+    expect(opened).toMatchObject({ state: 'Extracted', settledAmount: null, cashFlows: [] });
+    expect(opened.payments).toEqual(before.payments);
+    expect(state.audit.filter((e) => e.entityId === id).map((e) => e.action)).toEqual(
+      expect.arrayContaining(['capital_notice.settle', 'capital_notice.reopen']),
+    );
+  });
+
+  it('gives one payment to one notice', async () => {
+    const { f } = setup();
+    const at = (noticeId: string): string => `/api/v1/capital-notices/${noticeId}`;
+    const read = async (noticeId: string): Promise<CapitalNoticeControlDetail> =>
+      detailOf(await send(f, USERS.ops.externalId, 'GET', at(noticeId)));
+    const run = (noticeId: string): Promise<Answer> =>
+      send(f, USERS.ops.externalId, 'POST', `${at(noticeId)}/commands`, {
+        command: 'settle',
+        cashFlowIds: [IDS.noticeFlow.loose],
+      });
+    expect((await read(IDS.notice.Extracted)).payments).toHaveLength(1);
+    expect((await read(IDS.notice.Reviewed)).payments).toHaveLength(1);
+    expect((await run(IDS.notice.Extracted)).status).toBe(200);
+    // The other notice is offered it no more, and is refused it.
+    expect((await read(IDS.notice.Reviewed)).payments).toEqual([]);
+    expect((await run(IDS.notice.Reviewed)).status).toBe(422);
+  });
+
+  it('opens a notice again that was settled when it was recorded, unless it was funded through its ticket', async () => {
+    const { f, state } = setup();
+    const path = `/api/v1/capital-notices/${IDS.notice.Reconciled}`;
+    const run = (): Promise<Answer> =>
+      send(f, USERS.ops.externalId, 'POST', `${path}/commands`, open);
+    const funded = await run();
+    expect(funded.status).toBe(422);
+    expect(problemOf(funded).detail).toContain('stays reconciled');
+
+    // The same notice without a ticket: a payment answered it, and that is offered back.
+    state.tickets?.delete(IDS.ticket.funded);
+    expect(detailOf(await run())).toMatchObject({
+      state: 'Extracted',
+      settledAmount: null,
+      cashFlows: [],
+      payments: [
+        {
+          date: '2025-06-15',
+          daysFromDue: 0,
+          cashFlows: [{ id: IDS.noticeFlow.reconciled, amount: '-250.00' }],
+        },
+      ],
+    });
+  });
+});
+
 describe('journey 4 over the simulated controls', () => {
   it('review, draft, the hold, the callback by a second person, dual control, funding, reconciliation', async () => {
     const { f, state } = setup();
@@ -234,6 +337,7 @@ describe('journey 4 over the simulated controls', () => {
     expect(reconciled.state).toBe('Reconciled');
     expect(reconciled.cashFlows).toEqual([
       {
+        id: expect.any(String) as string,
         date: AS_OF,
         flowType: 'flow_type.contribution',
         amount: '-2500.00',
@@ -244,6 +348,10 @@ describe('journey 4 over the simulated controls', () => {
     expect(reconciled.notes).toEqual([]);
     expect((await run(USERS.ops.externalId, { command: 'reconcile' })).status).toBe(409);
     expect((await run(USERS.ops.externalId, { command: 'review' })).status).toBe(409);
+    // It was funded through its ticket, so it stays finished.
+    const reopened = await run(USERS.ops.externalId, { command: 'reopen', reason: 'by mistake' });
+    expect(reopened.status).toBe(422);
+    expect(problemOf(reopened).detail).toContain('stays reconciled');
 
     // Every reader of the notice sees the settled detail. The register's row, even masked, goes
     // to the register's readers only (D1-05): the alerts tell the rest one is on file.
@@ -415,6 +523,7 @@ describe('journey 4 over the simulated controls', () => {
     const reconciled = detailOf(await run(USERS.ops.externalId, { command: 'reconcile' }));
     expect(reconciled.cashFlows).toEqual([
       {
+        id: expect.any(String) as string,
         date: AS_OF,
         flowType: 'flow_type.contribution',
         amount: '-2000.00',

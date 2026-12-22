@@ -42,6 +42,7 @@ import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
 import { requireAsShown, rowOfForm, toCorrect } from './form.js';
+import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, fileProblem } from './reader.js';
@@ -90,9 +91,6 @@ interface Prepared {
   status: StagingState;
   row: PlannedRow;
 }
-
-/** Commands and forms of the book run one at a time, so each is compared with what the one before it wrote. */
-const BOOK_LOCK = 'pb.book';
 
 @Injectable()
 export class BookService {
@@ -347,6 +345,7 @@ export class BookService {
       given: body.reason ?? null,
       at,
       suggestions: this.suggestions,
+      settlement: this.settings().settlement,
       against: this.against(await whatReaderSees(tx)),
     });
     return taking.length;
@@ -460,6 +459,7 @@ export class BookService {
           given: body.reason ?? null,
           at: new Date(this.adapters.clock.now()),
           suggestions: this.suggestions,
+          settlement: this.settings().settlement,
           planned,
           against,
         });
@@ -535,9 +535,6 @@ const NO_ROWS: BookFinding = {
 
 const inFileOrder = (rows: readonly PlannedRow[]): PlannedRow[] =>
   [...rows].sort((a, b) => a.no - b.no);
-
-const lockBook = (tx: Tx): Promise<unknown> =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${BOOK_LOCK}, 0))`);
 
 async function mustLoad(tx: Tx, fileId: string): Promise<LoadedBookFile> {
   const loaded = await loadBookFile(tx, fileId);

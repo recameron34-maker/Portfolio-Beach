@@ -77,8 +77,6 @@ export interface NoticePayment {
   date: string;
   /** Days from the due date to the payment; negative before it. */
   daysFromDue: number;
-  /** Dated from the day of the notice to the set number of days after its due date. */
-  inTime: boolean;
 }
 
 export interface Settlement {
@@ -112,18 +110,14 @@ function addTo<T>(lists: Map<string, T[]>, key: string, one: T): void {
   else list.push(one);
 }
 
-const isInTime = (notice: NoticeToAnswer, date: string, rule: SettlementRule): boolean =>
+/** Dated from the day of the notice to the set number of days after its due date. */
+const inTime = (notice: NoticeToAnswer, date: string, rule: SettlementRule): boolean =>
   date >= notice.issueDate && date <= addDays(notice.dueDate, rule.daysAfterDue);
 
-const paymentFor = (
-  notice: NoticeToAnswer,
-  { flowIds, date }: Together,
-  rule: SettlementRule,
-): NoticePayment => ({
+const asPaymentOf = (notice: NoticeToAnswer, { flowIds, date }: Together): NoticePayment => ({
   flowIds: [...flowIds].sort(byText),
   date,
   daysFromDue: daysBetween(notice.dueDate, date),
-  inTime: isInTime(notice, date, rule),
 });
 
 /** The most ways to put the flows of one day together that are tried; past it, all of them or one. */
@@ -166,41 +160,48 @@ function paymentsByMoney(flows: readonly PaymentFlow[]): Map<string, Together[]>
 }
 
 /** What the payments hold for one notice: those of its whole amount, the way its type goes. */
-function answersOf(
+function ofTheAmount(
   notice: NoticeToAnswer,
   payments: ReadonlyMap<string, readonly Together[]>,
-  rule: SettlementRule,
 ): NoticePayment[] {
   const kind = FLOW_OF_NOTICE[notice.noticeType];
   if (kind === undefined) return [];
   const key = moneyKey(notice.currency, D(notice.amount).times(kind.sign));
-  return (payments.get(key) ?? []).map((together) => paymentFor(notice, together, rule));
+  return (payments.get(key) ?? []).map((together) => asPaymentOf(notice, together));
 }
 
 const awayOf = (payment: NoticePayment): number => Math.abs(payment.daysFromDue);
 
-/** Every payment of the notice's whole amount among the flows, in time or not, the nearest first. */
+/** The most payments a person is offered for one notice. */
+const MOST_OFFERED = 5;
+
+/**
+ * The payments a person may choose from: those of the whole amount dated from the day of the
+ * notice on, a late one among them, the nearest to the due date first. A call of one amount every
+ * quarter has many of them, so the farthest are left out.
+ */
 export function paymentsFor(
   notice: NoticeToAnswer,
   flows: readonly PaymentFlow[],
-  rule: SettlementRule,
 ): NoticePayment[] {
-  return answersOf(notice, paymentsByMoney(flows), rule).sort(
-    (a, b) =>
-      awayOf(a) - awayOf(b) ||
-      byText(a.date, b.date) ||
-      byText(a.flowIds.join(' '), b.flowIds.join(' ')),
-  );
+  return ofTheAmount(notice, paymentsByMoney(flows))
+    .filter(({ date }) => date >= notice.issueDate)
+    .sort(
+      (a, b) =>
+        awayOf(a) - awayOf(b) ||
+        byText(a.date, b.date) ||
+        byText(a.flowIds.join(' '), b.flowIds.join(' ')),
+    )
+    .slice(0, MOST_OFFERED);
 }
 
 /**
  * The flows a person names as the payment of a notice, when together they are one: of one day, the
- * same way, in its currency, for its whole amount. In time or not: a person may name a late one.
+ * same way, in its currency, for its whole amount. The date is the person's to judge.
  */
 export function paymentOf(
   notice: NoticeToAnswer,
   flows: readonly PaymentFlow[],
-  rule: SettlementRule,
 ): NoticePayment | null {
   const kind = FLOW_OF_NOTICE[notice.noticeType];
   const [first] = flows;
@@ -212,7 +213,7 @@ export function paymentOf(
       currency === notice.currency,
   );
   if (!fits || !sumOf(flows).times(kind.sign).equals(D(notice.amount))) return null;
-  return paymentFor(notice, { flowIds: flows.map(({ id }) => id), date: first.date }, rule);
+  return asPaymentOf(notice, { flowIds: flows.map(({ id }) => id), date: first.date });
 }
 
 /**
@@ -225,8 +226,9 @@ export function stillAnswers(
   dateBefore: string,
   rule: SettlementRule,
 ): boolean {
-  const payment = paymentOf(notice, flows, rule);
-  return payment !== null && (payment.inTime || !isInTime(notice, dateBefore, rule));
+  const payment = paymentOf(notice, flows);
+  if (payment === null) return false;
+  return inTime(notice, payment.date, rule) || !inTime(notice, dateBefore, rule);
 }
 
 /* ---- Which answer counts ---- */
@@ -260,8 +262,8 @@ export function clearAnswers(
   const ofNotice = new Map<NoticeToAnswer, Claim[]>();
   const onFlow = new Map<string, Claim[]>();
   for (const notice of notices) {
-    const claims = answersOf(notice, payments, rule)
-      .filter((payment) => payment.inTime)
+    const claims = ofTheAmount(notice, payments)
+      .filter(({ date }) => inTime(notice, date, rule))
       .map((payment) => ({ noticeId: notice.id, payment, away: awayOf(payment) }));
     ofNotice.set(notice, claims);
     for (const claim of claims) for (const id of claim.payment.flowIds) addTo(onFlow, id, claim);

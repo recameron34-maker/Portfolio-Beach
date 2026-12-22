@@ -4,6 +4,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { BookKind } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { FUNDED_HERE } from '../capital/settlement.js';
 import type {
   FlowOnRecord,
   Holder,
@@ -142,6 +143,7 @@ export function loadFigures(
     async (stx) => {
       const figures = { ...NO_FIGURES };
       const f = schema.cashFlow;
+      const n = schema.capitalNotice;
       const flowsOf = wanted('flows') ? ofHolders(f.investmentId, f.commitmentId) : null;
       if (flowsOf !== null)
         figures.flows = grouped(
@@ -154,12 +156,14 @@ export function loadFigures(
               type: f.flowType,
               amount: f.amount,
               noticeId: f.sourceNoticeId,
+              settles: sql<boolean>`coalesce(${n.state} = 'Reconciled' and not ${FUNDED_HERE}, false)`,
             })
             .from(f)
+            .leftJoin(n, eq(n.id, f.sourceNoticeId))
             .where(and(eq(f.status, APPROVED), flowsOf))
             .orderBy(asc(f.flowDate), asc(f.id)),
           (r) => r.commitmentId ?? r.investmentId,
-          ({ id, date, type, amount, noticeId }) => ({ id, date, type, amount, noticeId }),
+          ({ investmentId: _investment, commitmentId: _commitment, ...flow }) => flow,
         );
       const s = schema.positionStatement;
       const statementsOf = wanted('statements') ? ofHolders(s.investmentId, s.commitmentId) : null;
@@ -248,7 +252,6 @@ export function loadFigures(
           }),
         );
       }
-      const n = schema.capitalNotice;
       const noticesOf = wanted('notices') ? ofHolders(n.investmentId, n.commitmentId) : null;
       if (noticesOf !== null)
         figures.notices = grouped(
@@ -262,6 +265,7 @@ export function loadFigures(
               dueDate: n.dueDate,
               amount: n.amount,
               state: n.state,
+              fundedHere: FUNDED_HERE,
               inParts: sql<boolean>`${n.split} <> '{}'::jsonb`,
             })
             .from(n)

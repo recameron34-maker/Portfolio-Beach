@@ -1,5 +1,7 @@
 import type { TieTolerances } from '@pb/calc';
 import type { AccountingRuleConfig } from '@pb/validation';
+import type { SettlementRule } from '@pb/workflows';
+import { settlementRuleOf } from '../capital/settlement.js';
 import { configError, configInteger, configString } from '../common/definitions.js';
 import { intakeSettingsOf } from '../intake/stage.js';
 import { suggestionSettingsOf } from '../suggestions/settings.js';
@@ -19,10 +21,13 @@ export interface BookSettings {
   /** How far apart the balances of a statement may be and still add up: the tolerances of the valuation suggestions. */
   tie: TieTolerances;
   sanity: SanityLimits;
+  /** Which payment on record answers a capital notice. */
+  settlement: SettlementRule;
 }
 
 export interface BookDefinitions {
   book?: unknown;
+  capitalActivity?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
 }
 
@@ -36,6 +41,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     sameFlowDays: configInteger(book.sameFlowDays, 'book.sameFlowDays'),
     tie: suggestionSettingsOf(definitions),
     sanity: intakeSettingsOf(definitions).rules,
+    settlement: settlementRuleOf(definitions),
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',

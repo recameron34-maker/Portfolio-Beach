@@ -1359,12 +1359,14 @@ describe('preview: figures that moved under an Open suggestion', () => {
           flags: null,
           cashFlows: [
             {
+              id: 'f1',
               date: addDays(previousQuarter, 30),
               flowType: 'flow_type.contribution',
               amount: '-250000.00',
               status: APPROVED,
             },
           ],
+          payment: null,
           fundedBy: null,
         },
       ],

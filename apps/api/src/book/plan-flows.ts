@@ -301,7 +301,9 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
       row,
       'warning',
       'from_notice',
-      'A capital notice booked this flow and keeps its own date and amount. Correct the notice too if it was wrong.',
+      flow.settles
+        ? 'This cash flow is the payment of a capital notice. If the two no longer agree after this change, the notice is open again until its payment is on record.'
+        : 'A capital notice booked this flow and keeps its own date and amount. Correct the notice too if it was wrong.',
     );
   row.writes.push({
     what: 'flow',

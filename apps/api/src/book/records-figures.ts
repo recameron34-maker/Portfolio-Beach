@@ -86,7 +86,8 @@ export const FIGURE_RECORDS = {
       sort,
       updatedAt,
       locator,
-      ...(noticeId === null ? {} : { source: 'Booked from a capital notice' }),
+      // One that settled a notice came from its own file or form, and says so (docs/18 section 3).
+      ...(noticeId === null || locator !== null ? {} : { source: 'Booked from a capital notice' }),
       values,
     }));
   },
