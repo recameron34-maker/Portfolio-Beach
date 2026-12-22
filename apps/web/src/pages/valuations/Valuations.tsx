@@ -71,6 +71,7 @@ import { formatDate, formatMoneyM, formatPct, labelOf, MISSING, plural } from '.
 import { commandLabel, commandOptions, humanizeState, valuationTone } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { NO_INVESTMENT_DATE } from '../../lib/value-words.js';
 import {
   describeValuationError,
   useRefreshIfVersionTaken,
@@ -497,6 +498,11 @@ function MissingMarksCard({
                       <Link to="/portfolio/$id" params={{ id: p.id }}>
                         {p.companyName}
                       </Link>
+                      {p.entryDate > period ? (
+                        <span className="pb-cell-sub">
+                          {NO_INVESTMENT_DATE}. Give it first if the position was held then.
+                        </span>
+                      ) : null}
                     </td>
                     <td className="pb-col-text">{p.vehicleName}</td>
                     {suggested === null ? null : (
@@ -504,14 +510,16 @@ function MissingMarksCard({
                     )}
                     {canStart ? (
                       <td>
-                        <Button
-                          size="small"
-                          appearance="outline"
-                          aria-label={`Start valuation, ${p.companyName}`}
-                          onClick={() => onStart(p.id)}
-                        >
-                          Start valuation
-                        </Button>
+                        {p.entryDate > period ? null : (
+                          <Button
+                            size="small"
+                            appearance="outline"
+                            aria-label={`Start valuation, ${p.companyName}`}
+                            onClick={() => onStart(p.id)}
+                          >
+                            Start valuation
+                          </Button>
+                        )}
                       </td>
                     ) : null}
                   </tr>
@@ -760,11 +768,15 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
     page.nextCursor === null || period === undefined
       ? startablePositions(activeItems, page.items, period ?? '')
       : activeItems;
+  const noneOpen =
+    missingMarks(activeItems, page.items, period ?? '').length === 0
+      ? `Every active position has a version for ${formatDate(period)}`
+      : 'Each position under Missing marks needs its investment date first';
   const newTitle =
     activeItems.length === 0
       ? 'No active positions loaded'
       : positions.length === 0
-        ? `Every active position has a version for ${formatDate(period)}`
+        ? noneOpen
         : undefined;
   const clearSelection = (): void => setSelected(new Set());
 
