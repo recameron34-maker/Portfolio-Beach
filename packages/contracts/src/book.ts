@@ -76,6 +76,11 @@ export const bookSheetChoice = z
     scale: bookScale.optional(),
     /** Rows to leave out, as the spreadsheet counts rows. */
     leaveOut: z.array(z.number().int().min(1)).max(10_000).optional(),
+    /**
+     * Rows that an answer given once for the sheet does not hold for, by the question: thirty-seven
+     * of forty holdings were paid in once.
+     */
+    except: z.record(z.string().max(60), z.array(z.number().int().min(1)).max(10_000)).optional(),
   })
   .strict();
 export type BookSheetChoice = z.infer<typeof bookSheetChoice>;

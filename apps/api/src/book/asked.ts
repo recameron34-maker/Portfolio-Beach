@@ -23,7 +23,8 @@ export type AskedQuestion = 'noneReceived' | 'paidOnce';
 
 /** What was said about each sheet, and with the files before this one. */
 export interface Asking {
-  answer(sheet: string, question: AskedQuestion): Text;
+  /** The answer for a sheet; for one of its rows, a no where the yes does not hold for it. */
+  answer(sheet: string, question: AskedQuestion, row?: number): Text;
   /** What somebody said no to before, by the id of the investment or commitment. */
   declined(holders: readonly Holder[]): Promise<Declined>;
 }
@@ -43,7 +44,8 @@ export const DECLINED_AS: Readonly<Record<AskedQuestion, string>> = {
   noneReceived: 'some_received',
   paidOnce: 'not_paid_once',
 };
-const FROM_ANSWER = 'from_answer';
+/** The note on what a yes gave: a figure of a row, or a payment. */
+export const FROM_ANSWER = 'from_answer';
 
 interface Payment {
   row: DraftRow;
@@ -134,7 +136,7 @@ export class Asked {
   }
 
   private settle(question: AskedQuestion, row: DraftRow, yes: (row: DraftRow) => void): void {
-    const said = this.asking.answer(row.sheet, question);
+    const said = this.asking.answer(row.sheet, question, row.row);
     if (said === null) this.open[question].push(row);
     else if (said === 'yes') yes(row);
     else note(row, DECLINED_AS[question], SAID_NO[question], ABOUT[question]);

@@ -63,6 +63,10 @@ const about = (kind: GivenRow['kind'], company: string, values: BookValues): Giv
 const answered = (fixed: Record<string, string>, sheet = SHEET): BookChoices => ({
   sheets: [{ sheet, use: true, fixed }],
 });
+/** A yes that does not hold for every row the question was about. */
+const allBut = (question: string, rows: number[]): BookChoices => ({
+  sheets: [{ sheet: SHEET, use: true, fixed: { [question]: 'yes' }, except: { [question]: rows } }],
+});
 const ONCE = answered({ paidOnce: 'yes' });
 const NOT_ONCE = answered({ paidOnce: 'no' });
 
@@ -258,6 +262,60 @@ describe('holdings with a total paid in and no payment with a date', () => {
     // An answer to the question reaches the one that was asked about, and not the two it left alone.
     const yes = await ops.read(nextQuarter([...those, holding('Sample Lagoon Media')]), ONCE);
     expect(payments(yes).map(({ row }) => row)).toEqual([4]);
+  });
+
+  it('are not all of them paid in once: a yes holds for all but the rows it is taken back for', async () => {
+    const those = [holding('Trial Juniper Glass'), holding('Sample Cove Dental')];
+    const file = await takeAndApprove(ops, those, allBut('paidOnce', [3]));
+    expect(payments(file).map(({ row }) => row)).toEqual([2]);
+    expect(file.rows.slice(0, 2).map((row) => says(row, 'not_paid_once') !== undefined)).toEqual([
+      false,
+      true,
+    ]);
+    expect(needsOf(await ops.read(nextQuarter(those)))).toEqual([]);
+    // Without an answer there is nothing for a row to be left out of.
+    const open: BookChoices = {
+      sheets: [{ sheet: SHEET, use: true, except: { paidOnce: [2] } }],
+    };
+    expect(askedOf(await ops.read([holding('Trial Elder Shoes')], open))).toEqual({
+      paidOnce: [2],
+    });
+  });
+
+  it('are not asked about again once the payment was turned down', async () => {
+    const those = [holding('Trial Aspen Tiles'), holding('Sample Reef Yachts')];
+    const staged = await ops.take(those, ONCE);
+    const [, second] = payments(staged);
+    await ops.command(staged.id, {
+      command: 'reject',
+      rowIds: [second?.id ?? ''],
+      reason: 'It was paid in two parts',
+    });
+    await ops.command(staged.id, { command: 'approve' });
+    expect(await investment('Trial Aspen Tiles')).toMatchObject({ payments: 'dated' });
+    expect(await investment('Sample Reef Yachts')).toMatchObject({ payments: 'stated' });
+    expect(needsOf(await ops.read(nextQuarter(those)))).toEqual([]);
+
+    // A file turned down as a whole says nothing of how its holdings were paid.
+    const whole = [holding('Trial Elm Bakery')];
+    await takeAndApprove(ops, whole);
+    const refused = await ops.take(nextQuarter(whole), ONCE);
+    await ops.command(refused.id, {
+      command: 'reject',
+      rowIds: refused.rows.flatMap(({ id }) => (id === null ? [] : [id])),
+      reason: 'It is the wrong quarter',
+    });
+    expect(askedOf(await ops.read(nextQuarter(whole)))).toEqual({ paidOnce: [2] });
+  });
+
+  it('get one payment when two files were answered before either was approved', async () => {
+    const those = [holding('Sample Quay Foods')];
+    const first = await ops.take(those, ONCE);
+    const second = await ops.take(nextQuarter(those), ONCE);
+    expect([first, second].map((file) => payments(file).length)).toEqual([1, 1]);
+    await ops.command(first.id, { command: 'approve' });
+    await ops.command(second.id, { command: 'approve' });
+    expect((await investment('Sample Quay Foods')).cashFlows).toHaveLength(1);
   });
 
   it('are asked about with the next file while nobody has answered', async () => {
@@ -496,6 +554,15 @@ describe('a sheet that gives what was paid in and nothing of what came back', ()
     });
     const next = await ops.read(nextQuarter([...rows, silent('Trial Catalpa Tea')]));
     expect(askedOf(next)).toEqual({ noneReceived: [4] });
+  });
+
+  it('reads a zero for all but the rows the answer is taken back for', async () => {
+    const rows = [silent('Trial Tupelo Games'), silent('Sample Lock Repairs')];
+    const reading = await ops.read(rows, allBut('noneReceived', [2]));
+    expect(reading.rows.map(({ values }) => values.distributions ?? null)).toEqual([null, '0.00']);
+    expect(says(reading.rows[0], 'some_received')).toBeDefined();
+    // What was received is not known of the first, so nobody asks when it was paid in.
+    expect(askedOf(reading)).toEqual({ paidOnce: [3] });
   });
 
   it('is not asked about a holding that something shows to have paid out, or that was sold', async () => {

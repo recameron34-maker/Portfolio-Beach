@@ -1,11 +1,9 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { TieTolerances } from '@pb/calc';
 import type { BookKind, BookNameChoice, BookSheetChoice } from '@pb/contracts';
-import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { answerTo } from '@pb/validation';
-import { DECLINED_AS } from './asked.js';
-import type { AskedQuestion, Asking, Declined } from './asked.js';
+import type { Asking } from './asked.js';
+import { declinedBefore } from './declined.js';
 import { loadFigureHolders, loadFigures } from './figures.js';
 import type { Planned } from './finish.js';
 import { planBook } from './plan.js';
@@ -15,7 +13,6 @@ import { loadRecord } from './record.js';
 import type { ReaderSees } from './record.js';
 import { loadValuesOf } from './records.js';
 import type { SanityLimits } from './settings.js';
-import { TARGET_ENTITY } from './staged.js';
 
 /* Rows held against the record as it is in this transaction: read, staged and approved the same way. */
 
@@ -46,8 +43,9 @@ export async function compareRows(tx: Tx, input: Compared): Promise<Planned> {
   const { sheets, ...against } = input;
   const { clientIds } = input.sees;
   const kinds = new Set(input.rows.map((row) => row.kind));
-  // Payments and notices speak for or against what is asked, whichever kinds the file has.
-  const beside: BookKind[] = sheets === undefined ? [] : ['cash_flow', 'notice'];
+  // Payments and notices speak for or against what is asked of the rows that state a total.
+  const isAsked = sheets !== undefined && (kinds.has('holding') || kinds.has('commitment'));
+  const beside: BookKind[] = isAsked ? ['cash_flow', 'notice'] : [];
   return planBook({
     ...against,
     record: await loadRecord(tx, kinds, clientIds),
@@ -58,67 +56,25 @@ export async function compareRows(tx: Tx, input: Compared): Promise<Planned> {
   });
 }
 
+/** What the person said about each sheet: a yes is a no for the rows it was taken back for. */
 const askingOf = (
   tx: Tx,
   sheets: readonly BookSheetChoice[],
   clientIds: readonly string[],
 ): Asking => ({
-  answer: (sheet, question) =>
-    answerTo(
-      sheets.find((choice) => choice.sheet === sheet),
-      question,
-    ),
+  answer: (sheet, question, row) => {
+    const choice = sheets.find((one) => one.sheet === sheet);
+    const said = answerTo(choice, question);
+    const isApart = row !== undefined && choice?.except?.[question]?.includes(row) === true;
+    return said === 'yes' && isApart ? 'no' : said;
+  },
   declined: (holders) =>
-    declinedOf(
+    declinedBefore(
       tx,
       holders.map(({ id }) => id),
       clientIds,
     ),
 });
-
-/**
- * What was answered with a no before, by investment or commitment: the note stands on the row that
- * was approved with it. As the system, because whoever said it may have seen more than the reader.
- */
-async function declinedOf(
-  tx: Tx,
-  ids: readonly string[],
-  clientIds: readonly string[],
-): Promise<Declined> {
-  const declined = new Map<string, Set<AskedQuestion>>();
-  if (ids.length === 0) return declined;
-  const r = schema.intakeRow;
-  const said = (question: AskedQuestion) =>
-    sql<boolean>`${r.validation} @> ${JSON.stringify([{ code: DECLINED_AS[question] }])}::jsonb`;
-  const rows = await asSystemActor(
-    tx,
-    (stx) =>
-      stx
-        .select({
-          id: r.targetId,
-          noneReceived: said('noneReceived'),
-          paidOnce: said('paidOnce'),
-        })
-        .from(r)
-        .where(
-          and(
-            eq(r.status, 'promoted'),
-            inArray(r.targetEntity, [TARGET_ENTITY.holding, TARGET_ENTITY.commitment]),
-            inArray(r.targetId, [...ids]),
-            or(said('noneReceived'), said('paidOnce')),
-          ),
-        ),
-    { clientIds },
-  );
-  for (const { id, ...answered } of rows) {
-    if (id === null) continue;
-    const of = declined.get(id) ?? new Set();
-    declined.set(id, of);
-    for (const question of ['noneReceived', 'paidOnce'] as const)
-      if (answered[question]) of.add(question);
-  }
-  return declined;
-}
 
 /** The note that stands beside each record a form gives another one. */
 async function notesOf(tx: Tx, rows: readonly RowInput[]): Promise<ReadonlyMap<string, Text>> {
