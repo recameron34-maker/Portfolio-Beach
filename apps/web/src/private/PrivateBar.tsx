@@ -157,7 +157,8 @@ export function PrivateNotices(): ReactNode {
             {news.lost.length === 0 ? null : (
               <div className="pb-private-lost">
                 <p>
-                  These changes of yours no longer apply. Look at the records and make them again:
+                  These changes of yours were not kept. Look at the records, and make them again if
+                  they are still right:
                 </p>
                 <ul>
                   {lostLines(news.lost).map((line) => (

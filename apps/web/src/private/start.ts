@@ -1,5 +1,6 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { setCredential } from '../app/session.js';
+import { clearActionLogs } from '../lib/workflow.js';
 import { BookDesk } from './desk.js';
 import type { DeskStep } from './desk.js';
 import type { Engine } from './engine.js';
@@ -72,7 +73,8 @@ export class PortalStart {
         {
           server: new PrivateServer(area, this.realFetch),
           makeEngine,
-          onNewBook: (ids) => {
+          onNewBook: (ids, lost) => {
+            if (lost.length > 0) clearActionLogs();
             // What an earlier page read is of the version before, and would show there first.
             queryClient.removeQueries({ type: 'inactive' });
             const { href } = history.location;

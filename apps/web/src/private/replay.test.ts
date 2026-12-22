@@ -277,9 +277,9 @@ describe('what no longer applies', () => {
     );
     expect(lost.map((one) => one.why)).toEqual([
       'Blocked by a rule. No',
-      'It followed a change that no longer applies.',
-      'It followed a change that no longer applies.',
-      'It followed a change that no longer applies.',
+      'It followed a change that was not kept.',
+      'It followed a change that was not kept.',
+      'It followed a change that was not kept.',
     ]);
     expect(kept.map((one) => one.request.body)).toEqual([JSON.stringify({ targetId: A })]);
   });

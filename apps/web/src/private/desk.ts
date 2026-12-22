@@ -64,10 +64,10 @@ export interface DeskOptions {
   /** Makes an engine that is not started yet; again when the first one stopped. */
   makeEngine: () => Promise<Engine>;
   /**
-   * Another version is open: the page reads everything again, with the ids that changed. Resolves
-   * when it shows what it read.
+   * Another version is open, without the changes in `lost`: the page reads everything again, with
+   * the ids that changed. Resolves when it shows what it read.
    */
-  onNewBook: (ids: Ids) => Promise<void> | void;
+  onNewBook: (ids: Ids, lost: readonly LostChange[]) => Promise<void> | void;
 }
 
 /** The pause after the last change before it is saved, and the longest a change waits for it. */
@@ -539,7 +539,7 @@ export class BookDesk {
             },
     });
     const { turns } = this;
-    void Promise.resolve(this.options.onNewBook(ids)).then(() => {
+    void Promise.resolve(this.options.onNewBook(ids, lost)).then(() => {
       setTimeout(() => {
         this.shown = turns;
       }, SEEN_MS);

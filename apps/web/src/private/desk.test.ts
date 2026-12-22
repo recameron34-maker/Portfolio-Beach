@@ -228,7 +228,7 @@ describe('two people at once', () => {
       kept: 1,
       lost: [
         { what: 'Valuations (my first)', why: 'Someone changed the record first.' },
-        { what: 'Valuations (my second)', why: 'It followed a change that no longer applies.' },
+        { what: 'Valuations (my second)', why: 'It followed a change that was not kept.' },
       ],
     });
     expect(saved(store)).toEqual(['their word', 'my other']);

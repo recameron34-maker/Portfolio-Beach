@@ -25,7 +25,7 @@ export interface LostChange {
 
 const CHANGED_FIRST = 'Someone changed the record first.';
 const ADDED_FIRST = 'Someone added the same record first.';
-const FOLLOWED = 'It followed a change that no longer applies.';
+const FOLLOWED = 'It followed a change that was not kept.';
 
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const ONE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
