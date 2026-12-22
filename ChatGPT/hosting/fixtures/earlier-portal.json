@@ -1,0 +1,379 @@
+{
+  "about": "A made-up small portal, written by the code that was live on 2026-12-22 (commit 4383aeb). Every name, key and figure in it is invented. It is never written again: it stands for what is already saved.",
+  "signIn": {
+    "ownerCode": "exampleexampleexampleexampleexampleexamplex",
+    "seed": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    "shortCode": "example7",
+    "codes": {
+      "Editor A": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ",
+      "Reviewer A": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+      "Zoë Reader": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY"
+    }
+  },
+  "savedAt": "2026-11-30T14:00:00.000Z",
+  "tables": {
+    "challenges": {
+      "sql": "CREATE TABLE challenges(digest TEXT PRIMARY KEY, seat TEXT UNIQUE, candidate TEXT, expires INTEGER, portal INTEGER)",
+      "rows": []
+    },
+    "factors": {
+      "sql": "CREATE TABLE factors(seat TEXT PRIMARY KEY, seed TEXT, lastStep INTEGER, attempts INTEGER, blocked INTEGER)",
+      "rows": [
+        ["owner","GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",59868242,0,0],
+        ["00000000-0000-4000-8000-000000000001","GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",59868244,0,0],
+        ["00000000-0000-4000-8000-000000000002","GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",59868246,0,0],
+        ["00000000-0000-4000-8000-000000000003","GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",59868248,0,0]
+      ]
+    },
+    "history": {
+      "sql": "CREATE TABLE history(id INTEGER PRIMARY KEY, at INTEGER, actor TEXT, action TEXT, version INTEGER, detail TEXT)",
+      "rows": [
+        [1,1796047263000,"Owner","Signed in",0,"owner"],
+        [2,1796047264000,"Owner","Access granted",0,"Editor A · editor"],
+        [3,1796047265000,"Owner","Access granted",0,"Reviewer A · reviewer"],
+        [4,1796047266000,"Owner","Access granted",0,"Zoë Reader · reader"],
+        [5,1796047329000,"Editor A","Signed in",0,"editor"],
+        [6,1796047392000,"Reviewer A","Signed in",0,"reviewer"],
+        [7,1796047455000,"Zoë Reader","Signed in",0,"reader"],
+        [8,1796047457000,"Editor A","Draft saved",1,"3 dated positions · 0 supporting records"],
+        [9,1796047458000,"Editor A","Draft saved",2,"8 dated positions · 54 supporting records"],
+        [10,1796047459000,"Editor A","Submitted for review",3,""],
+        [11,1796047460000,"Reviewer A","Returned for changes",4,"Add the note on the September value."],
+        [12,1796047461000,"Editor A","Draft saved",5,"8 dated positions · 54 supporting records"],
+        [13,1796047462000,"Editor A","Submitted for review",6,""],
+        [14,1796047463000,"Reviewer A","Approved for PE readers",7,""],
+        [15,1796047464000,"Editor A","Next draft opened",8,""],
+        [16,1796047465000,"Editor A","Draft saved",9,"8 dated positions · 54 supporting records"]
+      ]
+    },
+    "meta": {
+      "sql": "CREATE TABLE meta(id INTEGER PRIMARY KEY, version INTEGER, phase TEXT, feedback TEXT, submitted TEXT, approved INTEGER, approvedAt INTEGER)",
+      "rows": [
+        [1,9,"draft","","",7,1796047463000]
+      ]
+    },
+    "organization": {
+      "sql": "CREATE TABLE organization(id INTEGER PRIMARY KEY, name TEXT)",
+      "rows": [
+        [1,"Example Private Markets"]
+      ]
+    },
+    "records": {
+      "sql": "CREATE TABLE records(slot TEXT, part INTEGER, body BLOB, PRIMARY KEY(slot,part))",
+      "rows": [
+        ["published",0,{"base64":"eyJyb3dzIjpbWyJDSS0wMDEiLCJUcmlhbCBDZWRhciBIb2xkaW5ncyIsIlNhbXBsZSBCZWFjaCBDby1JbnZlc3QgSSIsIjEyNTAwMDAwLjAwIiwiMjA5MDAwMDAuMDAiLCJVU0QiLCIyMDI2LTA2LTMwIiwiQnV5b3V0IiwiRXhhbXBsZSBHcm93dGggUGFydG5lcnMiLCJTb2Z0d2FyZSIsIjE0MDAwMDAwLjAwIiwiMzIwMDAwMC4wMCIsIjEwMDAwMDAuMDAiLCIiXSxbIkNWLTAwMyIsIlRyaWFsIEJpcmNoIFN5c3RlbXMiLCJTYW1wbGUgQmVhY2ggQ29udGludWF0aW9uIEkiLCIxNTAwMDAwMC4wMCIsIjE2ODAwMDAwLjAwIiwiVVNEIiwiMjAyNi0wNi0zMCIsIlNpbmdsZSBhc3NldCIsIkV4YW1wbGUgR3Jvd3RoIFBhcnRuZXJzIiwiSGVhbHRoY2FyZSIsIjE1MDAwMDAwLjAwIiwiMC4wMCIsIjI1MDAwMDAuMDAiLCIiXSxbIlBGLTEwMSIsIkV4YW1wbGUgR3Jvd3RoIFBhcnRuZXJzIElJSSIsIlNhbXBsZSBCZWFjaCBQcmltYXJ5IFByb2dyYW0iLCIyNDAwMDAwMC4wMCIsIjM2MTAwMDAwLjAwIiwiVVNEIiwiMjAyNi0wNi0zMCIsIkZ1bmQgb2YgZnVuZHMiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsIiIsIjMxNTAwMDAwLjAwIiwiOTI1MDAwMC4wMCIsIjk3MDAwMDAuMDAiLCIiXSxbIkNJLTAwMSIsIlRyaWFsIENlZGFyIEhvbGRpbmdzIiwiU2FtcGxlIEJlYWNoIENvLUludmVzdCBJIiwiMTI1MDAwMDAuMDAiLCIyMTc1MDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJCdXlvdXQiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsIlNvZnR3YXJlIiwiMTQwMDAwMDAuMDAiLCIzMjAwMDAwLjAwIiwiMTAwMDAwMC4wMCIsIlNlY29uZCBhZGQtb24gY2xvc2VkIGluIEF1Z3VzdCJdLFsiQ0ktMDAyIiwiVHJpYWwgTcO8bGxlciAmIFPDtmhuZSIsIlNhbXBsZSBCZWFjaCBDby1JbnZlc3QgSSIsIjgwMDAwMDAuMDAiLCI5MTAwMDAwLjUwIiwiRVVSIiwiMjAyNi0wOS0zMCIsIkJ1eW91dCIsIkV4YW1wbGUgSGFyYm9yIENhcGl0YWwiLCJJbmR1c3RyaWFscyIsIjgwMDAwMDAuMDAiLCIwLjAwIiwiIiwiRXVybyBwb3NpdGlvbiwga2VwdCBpbiBldXJvIl0sWyJDVi0wMDMiLCJUcmlhbCBCaXJjaCBTeXN0ZW1zIiwiU2FtcGxlIEJlYWNoIENvbnRpbnVhdGlvbiBJIiwiMTUwMDAwMDAuMDAiLCIxNzI1MDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJTaW5nbGUgYXNzZXQiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsIkhlYWx0aGNhcmUiLCIxNTAwMDAwMC4wMCIsIjAuMDAiLCIyNTAwMDAwLjAwIiwiIl0sWyJQRi0xMDEiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyBJSUkiLCJTYW1wbGUgQmVhY2ggUHJpbWFyeSBQcm9ncmFtIiwiMjQwMDAwMDAuMDAiLCIzNjgwMDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJGdW5kIG9mIGZ1bmRzIiwiRXhhbXBsZSBHcm93dGggUGFydG5lcnMiLCIiLCIzMTUwMDAwMC4wMCIsIjkyNTAwMDAuMDAiLCI5NzAwMDAwLjAwIiwiIl0sWyJQQy0yMDEiLCJUcmlhbCBIYXJib3IgTGVuZGluZyIsIlNhbXBsZSBCZWFjaCBQcml2YXRlIENyZWRpdCBJIiwiMTAwMDAwMDAuMDAiLCIxMDEwMDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJQcml2YXRlIGNyZWRpdCIsIkV4YW1wbGUgSGFyYm9yIENhcGl0YWwiLCJGaW5hbmNpYWxzIiwiMTAwMDAwMDAuMDAiLCI0NTAwMDAuMDAiLCIwLjAwIiwiIl1dLCJ0YWJsZXMiOnsiaW52ZXN0bWVudCI6W1siQ0ktMDAxIiwiVjEiLCJDMSIsIkYxIiwiUzEiLCJjb19pbnZlc3RfZXF1aXR5IiwiMjAyMi0wMy0zMSIsIiIsInRydWUiLCJVU0QiXSxbIkNJLTAwMiIsIlYxIiwiQzIiLCIiLCJTMiIsImRlYWxfdHlwZS5jb19pbnZlc3RfZXF1aXR5IiwiMjAyMi0xMC0xNCIsIiIsInRydWUiLCJFVVIiXSxbIkNWLTAwMyIsIlYyIiwiQzMiLCIiLCJTMSIsImN2X3NpbmdsZV9hc3NldCIsIjIwMjMtMTEtMDIiLCIiLCJ0cnVlIiwiVVNEIl0sWyJQRi0xMDEiLCJWMyIsIkM2IiwiRjEiLCJTMSIsInByaW1hcnlfZnVuZCIsIjIwMjEtMDUtMTQiLCIiLCJ0cnVlIiwiVVNEIl0sWyJQQy0yMDEiLCJWNCIsIkM0IiwiIiwiUzIiLCJwcml2YXRlX2NyZWRpdCIsIjIwMjQtMDYtMjgiLCIiLCJ0cnVlIiwiVVNEIl1dLCJwb3J0Zm9saW9Db21wYW55IjpbWyJDMSIsIlRyaWFsIENlZGFyIEhvbGRpbmdzIiwidHJpYWwgY2VkYXIiLCJzb2Z0d2FyZSIsIm5vcnRoX2FtZXJpY2EiLCJTY2hlZHVsaW5nIHNvZnR3YXJlIGZvciBjbGluaWNzLiIsIkF1c3RpbiIsIlVuaXRlZCBTdGF0ZXMiLCIiLCIiXSxbIkMyIiwiVHJpYWwgTcO8bGxlciAmIFPDtmhuZSIsInRyaWFsIG11bGxlciIsImluZHVzdHJpYWxzIiwiZXVyb3BlIiwiIiwiIiwiIiwiIiwiIl0sWyJDMyIsIlRyaWFsIEJpcmNoIFN5c3RlbXMiLCJ0cmlhbCBiaXJjaCIsImhlYWx0aGNhcmUiLCJub3J0aF9hbWVyaWNhIiwiIiwiIiwiIiwiIiwiIl0sWyJDNCIsIlRyaWFsIEhhcmJvciBMZW5kaW5nIiwidHJpYWwgaGFyYm9yIiwiZmluYW5jaWFscyIsIm5vcnRoX2FtZXJpY2EiLCIiLCIiLCIiLCIiLCIiXSxbIkM1IiwiVHJpYWwgQWxkZXIgTGFicyIsInRyaWFsIGFsZGVyIiwiaGVhbHRoY2FyZSIsIm5vcnRoX2FtZXJpY2EiLCIiLCIiLCIiLCIiLCIiXSxbIkM2IiwiRXhhbXBsZSBHcm93dGggUGFydG5lcnMgSUlJIiwiZXhhbXBsZSBncm93dGggaWlpIiwiIiwiIiwiIiwiIiwiIiwiIiwiIl1dLCJjb21wYW55QWxpYXMiOltbIkNBMSIsIkMxIiwiQ2VkYXIgVG9wY28iXV0sInZlaGljbGUiOltbIlYxIiwiU2FtcGxlIEJlYWNoIENvLUludmVzdCBJIiwiY29faW52ZXN0IiwiMjAyMiIsIlVTRCIsIjIiLCIyMDIyLTEyLTE1Il0sWyJWMiIsIlNhbXBsZSBCZWFjaCBDb250aW51YXRpb24gSSIsImN2IiwiMjAyMyIsIlVTRCIsIjEiLCIyMDIzLTExLTMwIl0sWyJWMyIsIlNhbXBsZSBCZWFjaCBQcmltYXJ5IFByb2dyYW0iLCJwcmltYXJ5X3Byb2dyYW0iLCIyMDIxIiwiVVNEIiwiIiwiIl0sWyJWNCIsIlNhbXBsZSBCZWFjaCBQcml2YXRlIENyZWRpdCBJIiwicHJpdmF0ZV9jcmVkaXQiLCIyMDI0IiwiVVNEIiwiIiwiIl1dLCJmdW5kSG9sZGluZyI6W1siRkgxIiwiRjEiLCJDNSJdLFsiRkgyIiwiRjEiLCJDMSJdXSwicXVhcnRlcmx5UGVyZm9ybWFuY2UiOltbIlExIiwiQ0ktMDAxIiwiMjAyMi0wMy0zMSIsIjQxMDAwMDAwIiwiODIwMDAwMCIsIjk4MDAwMDAwIiwiMzYwMDAwMDAiLCI0MDAwMDAwIiwiNjIwMDAwMDAiLCJVU0QiLCIiLCIiLCJ0cnVlIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiUTIiLCJDSS0wMDEiLCIyMDI2LTA5LTMwIiwiODQyMDAwMDAiLCIxOTYwMDAwMCIsIjI0NTAwMDAwMCIsIjcxMDAwMDAwIiwiOTAwMDAwMCIsIjE3NDAwMDAwMCIsIlVTRCIsIiIsIlR3byBhZGQtb25zIGNsb3NlZDsgbWFyZ2luIHVwIG9uIHByaWNpbmcuIiwiZmFsc2UiLCJyZWNvcmRfc3RhdHVzLmFwcHJvdmVkIiwiIiwiIiwiIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl1dLCJ0YXNrIjpbWyJUMSIsImludmVzdG1lbnQiLCJDSS0wMDEiLCJBc2sgZm9yIHRoZSBjb3ZlbmFudCBjZXJ0aWZpY2F0ZSIsIkVkaXRvciBBIiwiMjAyNi0xMi0xMSIsIk9wZW4iLCJIaWdoIl0sWyJUMiIsImludmVzdG1lbnQiLCJDVi0wMDMiLCJDaGVjayB0aGUgU2VwdGVtYmVyIHZhbHVlIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTItMTUiLCJPcGVuIiwiIl0sWyJUMyIsInZlaGljbGUiLCJWMSIsIlNlbmQgdGhlIHRoaXJkIHF1YXJ0ZXIgbGV0dGVyIiwiIiwiMjAyNi0xMS0yMCIsIkRvbmUiLCIiXV0sIm9wcG9ydHVuaXR5IjpbWyJPMSIsIlByb2plY3QgU2FtcGxlIiwiVHJpYWwgRWxtIEZvb2RzIiwiIiwiUzEiLCJGMSIsImNvX2ludmVzdF9lcXVpdHkiLCJjb25zdW1lciIsIm5vcnRoX2FtZXJpY2EiLCJEaWxpZ2VuY2UiLCJFZGl0b3IgQSIsIjIwMjYtMTEtMDMiLCIyMDAwMDAwMCIsIlVTRCIsIlNwb25zb3IgY2FsbCIsIiIsIiIsIiJdLFsiTzIiLCJQcm9qZWN0IEV4YW1wbGUiLCJUcmlhbCBTcHJ1Y2UgRm9vZHMiLCIiLCJTMiIsIiIsImNvX2ludmVzdF9lcXVpdHkiLCJjb25zdW1lciIsImV1cm9wZSIsIlBhc3NlZCIsIiIsIjIwMjYtMDUtMTEiLCIxMDAwMDAwMCIsIlVTRCIsIlNwb25zb3IgY2FsbCIsIiIsIlByaWNlZCB0b28gaGlnaCIsIiJdXSwic3BvbnNvciI6W1siUzEiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsImV4YW1wbGUgZ3Jvd3RoIiwiY29yZSIsIm5vcnRoX2FtZXJpY2EiLCJNaWQtbWFya2V0IGJ1eW91dHMuIl0sWyJTMiIsIkV4YW1wbGUgSGFyYm9yIENhcGl0YWwiLCJleGFtcGxlIGhhcmJvciIsImFjdGl2ZSIsImV1cm9wZSIsIiJdXSwic3BvbnNvckZ1bmQiOltbIkYxIiwiUzEiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyBJSUkiLCJleGFtcGxlIGdyb3d0aCBpaWkiLCIyMDIxIiwiYnV5b3V0IiwiNDAwMDAwMDAwMCIsIjUwMDAwMDAwMDAiLCI0ODAwMDAwMDAwIiwiVVNEIl1dLCJmdW5kQWxpYXMiOltbIkZBMSIsIkYxIiwiRUdQIElJSSJdXSwiY29udGFjdCI6W1siUDEiLCJTMSIsIkpvcmRhbiBTYW1wbGUiLCJQYXJ0bmVyIl1dLCJkb2N1bWVudCI6W1siRDEiLCJEb2N1bWVudCBzZXJ2aWNlIiwiSVRFTS0xIiwiRXhhbXBsZSBRMyByZXBvcnQucGRmIiwiUmVwb3J0cyIsIkV4YW1wbGUgdGhpcmQgcXVhcnRlciByZXBvcnQiLCJncF9yZXBvcnQiLCJTMSIsIkYxIiwiIiwiMjAyNi0wOS0zMCIsIiIsIjI0MDAwMCIsIjEyIiwiMjAyNi0xMS0xMlQwOTozMDowMFoiLCIiLCIiLCIiLCIiLCIiLCIiXV0sInZhbHVhdGlvbiI6W1siVkFMMSIsIkNJLTAwMSIsIjIwMjUtMTItMzEiLCIxIiwic3BvbnNvcl9tYXJrIiwiIiwiMTk4MDAwMDAiLCJVU0QiLCJMb2NrZWQiLCJFZGl0b3IgQSIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiVkFMMiIsIkNJLTAwMSIsIjIwMjYtMDYtMzAiLCIxIiwic3BvbnNvcl9tYXJrIiwiIiwiMjA1MDAwMDAiLCJVU0QiLCJSZW9wZW5lZCIsIiIsIiIsIiIsIiIsIkEgbGF0ZXIgc3RhdGVtZW50Il0sWyJWQUwzIiwiQ0ktMDAxIiwiMjAyNi0wNi0zMCIsIjIiLCJzcG9uc29yX21hcmsiLCIiLCIyMDkwMDAwMCIsIlVTRCIsIkxvY2tlZCIsIkVkaXRvciBBIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl0sWyJWQUw0IiwiQ0ktMDAxIiwiMjAyNi0wOS0zMCIsIjEiLCJzcG9uc29yX21hcmsiLCIiLCIyMTc1MDAwMCIsIlVTRCIsIkxvY2tlZCIsIkVkaXRvciBBIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl0sWyJWQUw1IiwiQ1YtMDAzIiwiMjAyNi0wOS0zMCIsIjEiLCJtYXJrZXRfbXVsdGlwbGUiLCIiLCIxNzQwMDAwMCIsIlVTRCIsIk9wc1ByZXBhcmVkIiwiRWRpdG9yIEEiLCIiLCIiLCIiLCIiXV0sImNvbW1pdG1lbnQiOltbIkNNMSIsIlYzIiwiRjEiLCIiLCI0MDAwMDAwMCIsIlVTRCIsIjIwMjEtMDUtMTQiLCIiLCJQRi0xMDEiXV0sImxwQ29tbWl0bWVudCI6W1siTFAxIiwiQ0wxIiwiVjEiLCI1MDAwMDAwMCIsIlVTRCIsIjIwMjItMDEtMzEiLCIxIiwiMC42MjUiLCIiXSxbIkxQMiIsIkNMMiIsIlYxIiwiMzAwMDAwMDAiLCJVU0QiLCIyMDIyLTA2LTMwIiwiMiIsIjAuMzc1IiwiIl1dLCJjYXNoRmxvdyI6W1siQ0YxIiwiQ0ktMDAxIiwiIiwiMjAyMi0wMy0zMSIsImNvbnRyaWJ1dGlvbiIsIi0xMjAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGMiIsIkNJLTAwMSIsIiIsIjIwMjMtMDItMDEiLCJjb250cmlidXRpb24iLCItMjAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGMyIsIkNJLTAwMSIsIiIsIjIwMjUtMDYtMjAiLCJkaXN0cmlidXRpb24iLCIzMjAwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y0IiwiQ0ktMDAyIiwiIiwiMjAyMi0xMC0xNCIsImNvbnRyaWJ1dGlvbiIsIi04MDAwMDAwIiwiRVVSIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y1IiwiQ1YtMDAzIiwiIiwiMjAyMy0xMS0wMiIsImNvbnRyaWJ1dGlvbiIsIi0xNTAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGNiIsIiIsIkNNMSIsIjIwMjEtMDktMTUiLCJmbG93X3R5cGUuY29udHJpYnV0aW9uIiwiLTMxNTAwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y3IiwiIiwiQ00xIiwiMjAyNC0xMi0xOCIsImZsb3dfdHlwZS5kaXN0cmlidXRpb24iLCI4MDUwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y4IiwiIiwiQ00xIiwiMjAyNS0wMy0yOCIsInJlY2FsbGFibGUiLCIxMjAwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y5IiwiUEMtMjAxIiwiIiwiMjAyNC0wNi0yOCIsImNvbnRyaWJ1dGlvbiIsIi0xMDAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGMTAiLCJQQy0yMDEiLCIiLCIyMDI1LTEyLTMxIiwiaW50ZXJlc3QiLCI0NTAwMDAiLCJVU0QiLCIiLCJyZWNvcmRfc3RhdHVzLmFwcHJvdmVkIiwiIiwiIiwiIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl0sWyJDRjExIiwiQ0ktMDAxIiwiIiwiMjAyNi0wOS0xNSIsImZlZSIsIi0yNTAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMucHJvcG9zZWQiLCIiLCIiLCIiLCIiLCIiLCIiLCIiXV0sImNhcGl0YWxOb3RpY2UiOltbIk4xIiwiY2FwaXRhbF9jYWxsIiwiVjMiLCIiLCJDTTEiLCIyMDI2LTExLTIwIiwiMjAyNi0xMi0wNCIsIjE3NTAwMDAiLCJVU0QiLCIiLCIiLCIiLCJSZWNlaXZlZCIsIiIsIiIsIiIsIiIsIiJdXSwiY2xpZW50IjpbWyJDTDEiLCJFeGFtcGxlIFBlbnNpb24gUGxhbiIsIiIsInF1YXJ0ZXJseSJdLFsiQ0wyIiwiRXhhbXBsZSBJbnN1cmFuY2UgQ29tcGFueSIsIiIsIiJdXSwiY3JlZGl0VGVybXMiOltbIkNUMSIsIlBDLTIwMSIsIkZpcnN0IGxpZW4gdGVybSBsb2FuIiwiMSIsIjEwMDAwMDAwIiwiVVNEIiwiU09GUiIsIjAuMDEiLCIwLjA1NSIsIiIsIiIsIiIsIiIsIjIwMzAtMDYtMjgiLCJxdWFydGVybHkiLCIiLCIiLCIiLCIyMDI0LTA2LTI4IiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdXX0sInNhdmVkQXQiOjE3OTYwNDc0NjEwMDB9"}],
+        ["work",0,{"base64":"eyJyb3dzIjpbWyJDSS0wMDEiLCJUcmlhbCBDZWRhciBIb2xkaW5ncyIsIlNhbXBsZSBCZWFjaCBDby1JbnZlc3QgSSIsIjEyNTAwMDAwLjAwIiwiMjA5MDAwMDAuMDAiLCJVU0QiLCIyMDI2LTA2LTMwIiwiQnV5b3V0IiwiRXhhbXBsZSBHcm93dGggUGFydG5lcnMiLCJTb2Z0d2FyZSIsIjE0MDAwMDAwLjAwIiwiMzIwMDAwMC4wMCIsIjEwMDAwMDAuMDAiLCIiXSxbIkNWLTAwMyIsIlRyaWFsIEJpcmNoIFN5c3RlbXMiLCJTYW1wbGUgQmVhY2ggQ29udGludWF0aW9uIEkiLCIxNTAwMDAwMC4wMCIsIjE2ODAwMDAwLjAwIiwiVVNEIiwiMjAyNi0wNi0zMCIsIlNpbmdsZSBhc3NldCIsIkV4YW1wbGUgR3Jvd3RoIFBhcnRuZXJzIiwiSGVhbHRoY2FyZSIsIjE1MDAwMDAwLjAwIiwiMC4wMCIsIjI1MDAwMDAuMDAiLCIiXSxbIlBGLTEwMSIsIkV4YW1wbGUgR3Jvd3RoIFBhcnRuZXJzIElJSSIsIlNhbXBsZSBCZWFjaCBQcmltYXJ5IFByb2dyYW0iLCIyNDAwMDAwMC4wMCIsIjM2MTAwMDAwLjAwIiwiVVNEIiwiMjAyNi0wNi0zMCIsIkZ1bmQgb2YgZnVuZHMiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsIiIsIjMxNTAwMDAwLjAwIiwiOTI1MDAwMC4wMCIsIjk3MDAwMDAuMDAiLCIiXSxbIkNJLTAwMSIsIlRyaWFsIENlZGFyIEhvbGRpbmdzIiwiU2FtcGxlIEJlYWNoIENvLUludmVzdCBJIiwiMTI1MDAwMDAuMDAiLCIyMTc1MDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJCdXlvdXQiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsIlNvZnR3YXJlIiwiMTQwMDAwMDAuMDAiLCIzMjAwMDAwLjAwIiwiMTAwMDAwMC4wMCIsIlNlY29uZCBhZGQtb24gY2xvc2VkIGluIEF1Z3VzdCJdLFsiQ0ktMDAyIiwiVHJpYWwgTcO8bGxlciAmIFPDtmhuZSIsIlNhbXBsZSBCZWFjaCBDby1JbnZlc3QgSSIsIjgwMDAwMDAuMDAiLCI5MTAwMDAwLjUwIiwiRVVSIiwiMjAyNi0wOS0zMCIsIkJ1eW91dCIsIkV4YW1wbGUgSGFyYm9yIENhcGl0YWwiLCJJbmR1c3RyaWFscyIsIjgwMDAwMDAuMDAiLCIwLjAwIiwiIiwiRXVybyBwb3NpdGlvbiwga2VwdCBpbiBldXJvIl0sWyJDVi0wMDMiLCJUcmlhbCBCaXJjaCBTeXN0ZW1zIiwiU2FtcGxlIEJlYWNoIENvbnRpbnVhdGlvbiBJIiwiMTUwMDAwMDAuMDAiLCIxNzMwMDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJTaW5nbGUgYXNzZXQiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsIkhlYWx0aGNhcmUiLCIxNTAwMDAwMC4wMCIsIjAuMDAiLCIyNTAwMDAwLjAwIiwiIl0sWyJQRi0xMDEiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyBJSUkiLCJTYW1wbGUgQmVhY2ggUHJpbWFyeSBQcm9ncmFtIiwiMjQwMDAwMDAuMDAiLCIzNjgwMDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJGdW5kIG9mIGZ1bmRzIiwiRXhhbXBsZSBHcm93dGggUGFydG5lcnMiLCIiLCIzMTUwMDAwMC4wMCIsIjkyNTAwMDAuMDAiLCI5NzAwMDAwLjAwIiwiIl0sWyJQQy0yMDEiLCJUcmlhbCBIYXJib3IgTGVuZGluZyIsIlNhbXBsZSBCZWFjaCBQcml2YXRlIENyZWRpdCBJIiwiMTAwMDAwMDAuMDAiLCIxMDEwMDAwMC4wMCIsIlVTRCIsIjIwMjYtMDktMzAiLCJQcml2YXRlIGNyZWRpdCIsIkV4YW1wbGUgSGFyYm9yIENhcGl0YWwiLCJGaW5hbmNpYWxzIiwiMTAwMDAwMDAuMDAiLCI0NTAwMDAuMDAiLCIwLjAwIiwiIl1dLCJ0YWJsZXMiOnsiaW52ZXN0bWVudCI6W1siQ0ktMDAxIiwiVjEiLCJDMSIsIkYxIiwiUzEiLCJjb19pbnZlc3RfZXF1aXR5IiwiMjAyMi0wMy0zMSIsIiIsInRydWUiLCJVU0QiXSxbIkNJLTAwMiIsIlYxIiwiQzIiLCIiLCJTMiIsImRlYWxfdHlwZS5jb19pbnZlc3RfZXF1aXR5IiwiMjAyMi0xMC0xNCIsIiIsInRydWUiLCJFVVIiXSxbIkNWLTAwMyIsIlYyIiwiQzMiLCIiLCJTMSIsImN2X3NpbmdsZV9hc3NldCIsIjIwMjMtMTEtMDIiLCIiLCJ0cnVlIiwiVVNEIl0sWyJQRi0xMDEiLCJWMyIsIkM2IiwiRjEiLCJTMSIsInByaW1hcnlfZnVuZCIsIjIwMjEtMDUtMTQiLCIiLCJ0cnVlIiwiVVNEIl0sWyJQQy0yMDEiLCJWNCIsIkM0IiwiIiwiUzIiLCJwcml2YXRlX2NyZWRpdCIsIjIwMjQtMDYtMjgiLCIiLCJ0cnVlIiwiVVNEIl1dLCJwb3J0Zm9saW9Db21wYW55IjpbWyJDMSIsIlRyaWFsIENlZGFyIEhvbGRpbmdzIiwidHJpYWwgY2VkYXIiLCJzb2Z0d2FyZSIsIm5vcnRoX2FtZXJpY2EiLCJTY2hlZHVsaW5nIHNvZnR3YXJlIGZvciBjbGluaWNzLiIsIkF1c3RpbiIsIlVuaXRlZCBTdGF0ZXMiLCIiLCIiXSxbIkMyIiwiVHJpYWwgTcO8bGxlciAmIFPDtmhuZSIsInRyaWFsIG11bGxlciIsImluZHVzdHJpYWxzIiwiZXVyb3BlIiwiIiwiIiwiIiwiIiwiIl0sWyJDMyIsIlRyaWFsIEJpcmNoIFN5c3RlbXMiLCJ0cmlhbCBiaXJjaCIsImhlYWx0aGNhcmUiLCJub3J0aF9hbWVyaWNhIiwiIiwiIiwiIiwiIiwiIl0sWyJDNCIsIlRyaWFsIEhhcmJvciBMZW5kaW5nIiwidHJpYWwgaGFyYm9yIiwiZmluYW5jaWFscyIsIm5vcnRoX2FtZXJpY2EiLCIiLCIiLCIiLCIiLCIiXSxbIkM1IiwiVHJpYWwgQWxkZXIgTGFicyIsInRyaWFsIGFsZGVyIiwiaGVhbHRoY2FyZSIsIm5vcnRoX2FtZXJpY2EiLCIiLCIiLCIiLCIiLCIiXSxbIkM2IiwiRXhhbXBsZSBHcm93dGggUGFydG5lcnMgSUlJIiwiZXhhbXBsZSBncm93dGggaWlpIiwiIiwiIiwiIiwiIiwiIiwiIiwiIl1dLCJjb21wYW55QWxpYXMiOltbIkNBMSIsIkMxIiwiQ2VkYXIgVG9wY28iXV0sInZlaGljbGUiOltbIlYxIiwiU2FtcGxlIEJlYWNoIENvLUludmVzdCBJIiwiY29faW52ZXN0IiwiMjAyMiIsIlVTRCIsIjIiLCIyMDIyLTEyLTE1Il0sWyJWMiIsIlNhbXBsZSBCZWFjaCBDb250aW51YXRpb24gSSIsImN2IiwiMjAyMyIsIlVTRCIsIjEiLCIyMDIzLTExLTMwIl0sWyJWMyIsIlNhbXBsZSBCZWFjaCBQcmltYXJ5IFByb2dyYW0iLCJwcmltYXJ5X3Byb2dyYW0iLCIyMDIxIiwiVVNEIiwiIiwiIl0sWyJWNCIsIlNhbXBsZSBCZWFjaCBQcml2YXRlIENyZWRpdCBJIiwicHJpdmF0ZV9jcmVkaXQiLCIyMDI0IiwiVVNEIiwiIiwiIl1dLCJmdW5kSG9sZGluZyI6W1siRkgxIiwiRjEiLCJDNSJdLFsiRkgyIiwiRjEiLCJDMSJdXSwicXVhcnRlcmx5UGVyZm9ybWFuY2UiOltbIlExIiwiQ0ktMDAxIiwiMjAyMi0wMy0zMSIsIjQxMDAwMDAwIiwiODIwMDAwMCIsIjk4MDAwMDAwIiwiMzYwMDAwMDAiLCI0MDAwMDAwIiwiNjIwMDAwMDAiLCJVU0QiLCIiLCIiLCJ0cnVlIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiUTIiLCJDSS0wMDEiLCIyMDI2LTA5LTMwIiwiODQyMDAwMDAiLCIxOTYwMDAwMCIsIjI0NTAwMDAwMCIsIjcxMDAwMDAwIiwiOTAwMDAwMCIsIjE3NDAwMDAwMCIsIlVTRCIsIiIsIlR3byBhZGQtb25zIGNsb3NlZDsgbWFyZ2luIHVwIG9uIHByaWNpbmcuIiwiZmFsc2UiLCJyZWNvcmRfc3RhdHVzLmFwcHJvdmVkIiwiIiwiIiwiIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl1dLCJ0YXNrIjpbWyJUMSIsImludmVzdG1lbnQiLCJDSS0wMDEiLCJBc2sgZm9yIHRoZSBjb3ZlbmFudCBjZXJ0aWZpY2F0ZSIsIkVkaXRvciBBIiwiMjAyNi0xMi0xMSIsIk9wZW4iLCJIaWdoIl0sWyJUMiIsImludmVzdG1lbnQiLCJDVi0wMDMiLCJDaGVjayB0aGUgU2VwdGVtYmVyIHZhbHVlIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTItMTUiLCJPcGVuIiwiIl0sWyJUMyIsInZlaGljbGUiLCJWMSIsIlNlbmQgdGhlIHRoaXJkIHF1YXJ0ZXIgbGV0dGVyIiwiIiwiMjAyNi0xMS0yMCIsIkRvbmUiLCIiXV0sIm9wcG9ydHVuaXR5IjpbWyJPMSIsIlByb2plY3QgU2FtcGxlIiwiVHJpYWwgRWxtIEZvb2RzIiwiIiwiUzEiLCJGMSIsImNvX2ludmVzdF9lcXVpdHkiLCJjb25zdW1lciIsIm5vcnRoX2FtZXJpY2EiLCJEaWxpZ2VuY2UiLCJFZGl0b3IgQSIsIjIwMjYtMTEtMDMiLCIyMDAwMDAwMCIsIlVTRCIsIlNwb25zb3IgY2FsbCIsIiIsIiIsIiJdLFsiTzIiLCJQcm9qZWN0IEV4YW1wbGUiLCJUcmlhbCBTcHJ1Y2UgRm9vZHMiLCIiLCJTMiIsIiIsImNvX2ludmVzdF9lcXVpdHkiLCJjb25zdW1lciIsImV1cm9wZSIsIlBhc3NlZCIsIiIsIjIwMjYtMDUtMTEiLCIxMDAwMDAwMCIsIlVTRCIsIlNwb25zb3IgY2FsbCIsIiIsIlByaWNlZCB0b28gaGlnaCIsIiJdXSwic3BvbnNvciI6W1siUzEiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyIsImV4YW1wbGUgZ3Jvd3RoIiwiY29yZSIsIm5vcnRoX2FtZXJpY2EiLCJNaWQtbWFya2V0IGJ1eW91dHMuIl0sWyJTMiIsIkV4YW1wbGUgSGFyYm9yIENhcGl0YWwiLCJleGFtcGxlIGhhcmJvciIsImFjdGl2ZSIsImV1cm9wZSIsIiJdXSwic3BvbnNvckZ1bmQiOltbIkYxIiwiUzEiLCJFeGFtcGxlIEdyb3d0aCBQYXJ0bmVycyBJSUkiLCJleGFtcGxlIGdyb3d0aCBpaWkiLCIyMDIxIiwiYnV5b3V0IiwiNDAwMDAwMDAwMCIsIjUwMDAwMDAwMDAiLCI0ODAwMDAwMDAwIiwiVVNEIl1dLCJmdW5kQWxpYXMiOltbIkZBMSIsIkYxIiwiRUdQIElJSSJdXSwiY29udGFjdCI6W1siUDEiLCJTMSIsIkpvcmRhbiBTYW1wbGUiLCJQYXJ0bmVyIl1dLCJkb2N1bWVudCI6W1siRDEiLCJEb2N1bWVudCBzZXJ2aWNlIiwiSVRFTS0xIiwiRXhhbXBsZSBRMyByZXBvcnQucGRmIiwiUmVwb3J0cyIsIkV4YW1wbGUgdGhpcmQgcXVhcnRlciByZXBvcnQiLCJncF9yZXBvcnQiLCJTMSIsIkYxIiwiIiwiMjAyNi0wOS0zMCIsIiIsIjI0MDAwMCIsIjEyIiwiMjAyNi0xMS0xMlQwOTozMDowMFoiLCIiLCIiLCIiLCIiLCIiLCIiXV0sInZhbHVhdGlvbiI6W1siVkFMMSIsIkNJLTAwMSIsIjIwMjUtMTItMzEiLCIxIiwic3BvbnNvcl9tYXJrIiwiIiwiMTk4MDAwMDAiLCJVU0QiLCJMb2NrZWQiLCJFZGl0b3IgQSIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiVkFMMiIsIkNJLTAwMSIsIjIwMjYtMDYtMzAiLCIxIiwic3BvbnNvcl9tYXJrIiwiIiwiMjA1MDAwMDAiLCJVU0QiLCJSZW9wZW5lZCIsIiIsIiIsIiIsIiIsIkEgbGF0ZXIgc3RhdGVtZW50Il0sWyJWQUwzIiwiQ0ktMDAxIiwiMjAyNi0wNi0zMCIsIjIiLCJzcG9uc29yX21hcmsiLCIiLCIyMDkwMDAwMCIsIlVTRCIsIkxvY2tlZCIsIkVkaXRvciBBIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl0sWyJWQUw0IiwiQ0ktMDAxIiwiMjAyNi0wOS0zMCIsIjEiLCJzcG9uc29yX21hcmsiLCIiLCIyMTc1MDAwMCIsIlVTRCIsIkxvY2tlZCIsIkVkaXRvciBBIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl0sWyJWQUw1IiwiQ1YtMDAzIiwiMjAyNi0wOS0zMCIsIjEiLCJtYXJrZXRfbXVsdGlwbGUiLCIiLCIxNzQwMDAwMCIsIlVTRCIsIk9wc1ByZXBhcmVkIiwiRWRpdG9yIEEiLCIiLCIiLCIiLCIiXV0sImNvbW1pdG1lbnQiOltbIkNNMSIsIlYzIiwiRjEiLCIiLCI0MDAwMDAwMCIsIlVTRCIsIjIwMjEtMDUtMTQiLCIiLCJQRi0xMDEiXV0sImxwQ29tbWl0bWVudCI6W1siTFAxIiwiQ0wxIiwiVjEiLCI1MDAwMDAwMCIsIlVTRCIsIjIwMjItMDEtMzEiLCIxIiwiMC42MjUiLCIiXSxbIkxQMiIsIkNMMiIsIlYxIiwiMzAwMDAwMDAiLCJVU0QiLCIyMDIyLTA2LTMwIiwiMiIsIjAuMzc1IiwiIl1dLCJjYXNoRmxvdyI6W1siQ0YxIiwiQ0ktMDAxIiwiIiwiMjAyMi0wMy0zMSIsImNvbnRyaWJ1dGlvbiIsIi0xMjAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGMiIsIkNJLTAwMSIsIiIsIjIwMjMtMDItMDEiLCJjb250cmlidXRpb24iLCItMjAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGMyIsIkNJLTAwMSIsIiIsIjIwMjUtMDYtMjAiLCJkaXN0cmlidXRpb24iLCIzMjAwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y0IiwiQ0ktMDAyIiwiIiwiMjAyMi0xMC0xNCIsImNvbnRyaWJ1dGlvbiIsIi04MDAwMDAwIiwiRVVSIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y1IiwiQ1YtMDAzIiwiIiwiMjAyMy0xMS0wMiIsImNvbnRyaWJ1dGlvbiIsIi0xNTAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGNiIsIiIsIkNNMSIsIjIwMjEtMDktMTUiLCJmbG93X3R5cGUuY29udHJpYnV0aW9uIiwiLTMxNTAwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y3IiwiIiwiQ00xIiwiMjAyNC0xMi0xOCIsImZsb3dfdHlwZS5kaXN0cmlidXRpb24iLCI4MDUwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y4IiwiIiwiQ00xIiwiMjAyNS0wMy0yOCIsInJlY2FsbGFibGUiLCIxMjAwMDAwIiwiVVNEIiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIiIsIiIsIiIsIiIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdLFsiQ0Y5IiwiUEMtMjAxIiwiIiwiMjAyNC0wNi0yOCIsImNvbnRyaWJ1dGlvbiIsIi0xMDAwMDAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMuYXBwcm92ZWQiLCIiLCIiLCIiLCIiLCJSZXZpZXdlciBBIiwiMjAyNi0xMC0yMFQxNTowMDowMFoiLCIiXSxbIkNGMTAiLCJQQy0yMDEiLCIiLCIyMDI1LTEyLTMxIiwiaW50ZXJlc3QiLCI0NTAwMDAiLCJVU0QiLCIiLCJyZWNvcmRfc3RhdHVzLmFwcHJvdmVkIiwiIiwiIiwiIiwiIiwiUmV2aWV3ZXIgQSIsIjIwMjYtMTAtMjBUMTU6MDA6MDBaIiwiIl0sWyJDRjExIiwiQ0ktMDAxIiwiIiwiMjAyNi0wOS0xNSIsImZlZSIsIi0yNTAwMCIsIlVTRCIsIiIsInJlY29yZF9zdGF0dXMucHJvcG9zZWQiLCIiLCIiLCIiLCIiLCIiLCIiLCIiXV0sImNhcGl0YWxOb3RpY2UiOltbIk4xIiwiY2FwaXRhbF9jYWxsIiwiVjMiLCIiLCJDTTEiLCIyMDI2LTExLTIwIiwiMjAyNi0xMi0wNCIsIjE3NTAwMDAiLCJVU0QiLCIiLCIiLCIiLCJSZWNlaXZlZCIsIiIsIiIsIiIsIiIsIiJdXSwiY2xpZW50IjpbWyJDTDEiLCJFeGFtcGxlIFBlbnNpb24gUGxhbiIsIiIsInF1YXJ0ZXJseSJdLFsiQ0wyIiwiRXhhbXBsZSBJbnN1cmFuY2UgQ29tcGFueSIsIiIsIiJdXSwiY3JlZGl0VGVybXMiOltbIkNUMSIsIlBDLTIwMSIsIkZpcnN0IGxpZW4gdGVybSBsb2FuIiwiMSIsIjEwMDAwMDAwIiwiVVNEIiwiU09GUiIsIjAuMDEiLCIwLjA1NSIsIiIsIiIsIiIsIiIsIjIwMzAtMDYtMjgiLCJxdWFydGVybHkiLCIiLCIiLCIiLCIyMDI0LTA2LTI4IiwiIiwicmVjb3JkX3N0YXR1cy5hcHByb3ZlZCIsIlJldmlld2VyIEEiLCIyMDI2LTEwLTIwVDE1OjAwOjAwWiIsIiJdXX0sInNhdmVkQXQiOjE3OTYwNDc0NjUwMDB9"}]
+      ]
+    },
+    "seats": {
+      "sql": "CREATE TABLE seats(id TEXT PRIMARY KEY, alias TEXT UNIQUE COLLATE NOCASE, role TEXT, digest TEXT UNIQUE, expires INTEGER)",
+      "rows": [
+        ["owner","Owner","owner","31767f226ab5625c9fdb7a84d36af1dcabdd0054de4bb01d5d7f3605bff3a372",9007199254740991],
+        ["00000000-0000-4000-8000-000000000001","Editor A","editor","4f6a3bb5a6c72d17856be15f62e747ef88df8139f0c38411c8501164c1c1bdd8",1798639264000],
+        ["00000000-0000-4000-8000-000000000002","Reviewer A","reviewer","894e352d1d8cc10c303df8fd45a59ee97b30841bdbf60b47fa317c7fa4c95859",1798639265000],
+        ["00000000-0000-4000-8000-000000000003","Zoë Reader","reader","4a872257959354dd4a92153e63a96c473254e71e9363f791b5097ff5ccab0f1f",1798639266000]
+      ]
+    },
+    "sessions": {
+      "sql": "CREATE TABLE sessions(digest TEXT PRIMARY KEY, seat TEXT, expires INTEGER)",
+      "rows": [
+        ["83bee072fbd3423f7481fc163821636ad8cfb73faef0dd0581f3979ea0c731b9","owner",1796076063000],
+        ["83cd213e468a2fbadb529623d69bd3683afb8f13a1f0abc3167d346bde303719","00000000-0000-4000-8000-000000000001",1796076129000],
+        ["b0bc9af7f323ccf883996da7e3a0c52377b51337ed048f807d873f6e9cf46b27","00000000-0000-4000-8000-000000000002",1796076192000],
+        ["445770f0b336e9247076a80e008ef717f5d8a41b499403b34bb2596cf5ed517c","00000000-0000-4000-8000-000000000003",1796076255000]
+      ]
+    }
+  },
+  "values": {
+    "owner": {
+      "verifier": "31767f226ab5625c9fdb7a84d36af1dcabdd0054de4bb01d5d7f3605bff3a372",
+      "expires": 1796652256000,
+      "salt": "EBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA",
+      "proof": "ZJSQ2pU/n9Ba8Gxa9lZzA+YAz4ZHSZKbhvXkcncSS0o=",
+      "failures": 0,
+      "blocked": 0,
+      "sessions": []
+    }
+  },
+  "device": {
+    "passphrase": "made up for a test, never used",
+    "record": {
+      "version": 1,
+      "revision": "00000000-0000-4000-8000-000000000004",
+      "iv": {"base64":"EhISEhISEhISEhIS"},
+      "salt": {"base64":"EREREREREREREREREREREQ=="},
+      "payload": {"base64":"4bKZlbbGPw86LnXGZ3WYn4c2sLOfkPCdsAxuMcZJDHeoSRZc9HmyJUAIrxNy/b0lYbdosYB2+bJckjTcr91A7zGz/UzVslVkEtyp3RShQPDrp+TZYXbUzKylm2vqqfQ8SfTUE8EvAqWdan9grXRgUzl3yJQbPHQTD2i5Z+KsQ9S6Ir5HrYLZDfIP0whEJs89mf6FkCgX8WQJHw1S9AzfX5jDbSzSpMpTj9IwcG0bDMA3Cfs315TFKJTZay6vcP1uQWlxGNndKR3YA8uB6n0alt2xKTIgvZkdS2gHb+ye9qvwfEaiZYQMpNDz6nFf3pxqUSuKtqynIjFaMZhrdQOCIgjWgsIJUgzBeSseldT015/INfuGdo1NKiK8eoXQgTlN4kt3YBOrFlXHv/2arDe++MyhtiYvsH0VL5ueCI2fGJM+0O6wzGiSLXDN05vLKUbXPDQETD+FHsZGfb8f2JMuH9I7NkZqe0Uuj4LrocnvRabYEql4ZKoZ/ddmSDNKnB4HE3/HO/Q3pj1mW7LOxZ3URYuGy03hpjfLnKPJPl+0mzv0RFVLhzVW5dNksklHYcDWwRX/iApJVDWFzyBZHgqenbN13+bMG5EiG37G4jdEiA5KiYqQ28gw3CrQas9rW0YpDXV2q4E0Ym8bfRyTQWfu1jMHa7bYlwAaW84Gk0bXaxNyaT40AxpD6qYKu/2NtQ6oX85Uz8mz86m1E7R1RC4mUpOXmHTHjp/+kkiHW6uzWObyC5H8GM6dpJN4cyKw0s7cJJbNuwUJxtj9NihZ03xKlv41Kr09PATR5Lqr5g5uBeQiOmP9XpVxNJp6G4WFioBCjfGqyh4CjYHW8zk+lr2THevopopWIMMBYsFo0bQnDVV7HjJQBIhviiSxpK160gZ7VU0081RA2q8Bv8Nw9TpZxjuDcXPHSaW+samkjbQ7V5vlQ/jZn7g/LbIDnG0Pjqv6PkxywkN/miIOHpnwcZ367L4hTb711U42aW2RemNz+vcn2+sfdkf0ZrQAZhuxIpDnuhgPoir12o9U3Jqibt9k+CwXs52aWrn3WCEmdPc="}
+    },
+    "rows": [
+      ["CI-001","Trial Cedar Holdings","Sample Beach Co-Invest I","12500000.00","20900000.00","USD","2026-06-30","Buyout","Example Growth Partners","Software","14000000.00","3200000.00","1000000.00",""],
+      ["CV-003","Trial Birch Systems","Sample Beach Continuation I","15000000.00","16800000.00","USD","2026-06-30","Single asset","Example Growth Partners","Healthcare","15000000.00","0.00","2500000.00",""],
+      ["PF-101","Example Growth Partners III","Sample Beach Primary Program","24000000.00","36100000.00","USD","2026-06-30","Fund of funds","Example Growth Partners","","31500000.00","9250000.00","9700000.00",""]
+    ]
+  },
+  "answers": {
+    "state": {
+      "alias": "Owner",
+      "organization": "Example Private Markets",
+      "role": "owner",
+      "id": "owner",
+      "remaining": 28597000,
+      "approved": 7,
+      "approvedAt": 1796047463000,
+      "phase": "draft",
+      "version": 9,
+      "feedback": "",
+      "rows": [
+        ["CI-001","Trial Cedar Holdings","Sample Beach Co-Invest I","12500000.00","20900000.00","USD","2026-06-30","Buyout","Example Growth Partners","Software","14000000.00","3200000.00","1000000.00",""],
+        ["CV-003","Trial Birch Systems","Sample Beach Continuation I","15000000.00","16800000.00","USD","2026-06-30","Single asset","Example Growth Partners","Healthcare","15000000.00","0.00","2500000.00",""],
+        ["PF-101","Example Growth Partners III","Sample Beach Primary Program","24000000.00","36100000.00","USD","2026-06-30","Fund of funds","Example Growth Partners","","31500000.00","9250000.00","9700000.00",""],
+        ["CI-001","Trial Cedar Holdings","Sample Beach Co-Invest I","12500000.00","21750000.00","USD","2026-09-30","Buyout","Example Growth Partners","Software","14000000.00","3200000.00","1000000.00","Second add-on closed in August"],
+        ["CI-002","Trial Müller & Söhne","Sample Beach Co-Invest I","8000000.00","9100000.50","EUR","2026-09-30","Buyout","Example Harbor Capital","Industrials","8000000.00","0.00","","Euro position, kept in euro"],
+        ["CV-003","Trial Birch Systems","Sample Beach Continuation I","15000000.00","17300000.00","USD","2026-09-30","Single asset","Example Growth Partners","Healthcare","15000000.00","0.00","2500000.00",""],
+        ["PF-101","Example Growth Partners III","Sample Beach Primary Program","24000000.00","36800000.00","USD","2026-09-30","Fund of funds","Example Growth Partners","","31500000.00","9250000.00","9700000.00",""],
+        ["PC-201","Trial Harbor Lending","Sample Beach Private Credit I","10000000.00","10100000.00","USD","2026-09-30","Private credit","Example Harbor Capital","Financials","10000000.00","450000.00","0.00",""]
+      ],
+      "tables": {
+        "investment": [
+          ["CI-001","V1","C1","F1","S1","co_invest_equity","2022-03-31","","true","USD"],
+          ["CI-002","V1","C2","","S2","deal_type.co_invest_equity","2022-10-14","","true","EUR"],
+          ["CV-003","V2","C3","","S1","cv_single_asset","2023-11-02","","true","USD"],
+          ["PF-101","V3","C6","F1","S1","primary_fund","2021-05-14","","true","USD"],
+          ["PC-201","V4","C4","","S2","private_credit","2024-06-28","","true","USD"]
+        ],
+        "portfolioCompany": [
+          ["C1","Trial Cedar Holdings","trial cedar","software","north_america","Scheduling software for clinics.","Austin","United States","",""],
+          ["C2","Trial Müller & Söhne","trial muller","industrials","europe","","","","",""],
+          ["C3","Trial Birch Systems","trial birch","healthcare","north_america","","","","",""],
+          ["C4","Trial Harbor Lending","trial harbor","financials","north_america","","","","",""],
+          ["C5","Trial Alder Labs","trial alder","healthcare","north_america","","","","",""],
+          ["C6","Example Growth Partners III","example growth iii","","","","","","",""]
+        ],
+        "companyAlias": [
+          ["CA1","C1","Cedar Topco"]
+        ],
+        "vehicle": [
+          ["V1","Sample Beach Co-Invest I","co_invest","2022","USD","2","2022-12-15"],
+          ["V2","Sample Beach Continuation I","cv","2023","USD","1","2023-11-30"],
+          ["V3","Sample Beach Primary Program","primary_program","2021","USD","",""],
+          ["V4","Sample Beach Private Credit I","private_credit","2024","USD","",""]
+        ],
+        "fundHolding": [
+          ["FH1","F1","C5"],
+          ["FH2","F1","C1"]
+        ],
+        "quarterlyPerformance": [
+          ["Q1","CI-001","2022-03-31","41000000","8200000","98000000","36000000","4000000","62000000","USD","","","true","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["Q2","CI-001","2026-09-30","84200000","19600000","245000000","71000000","9000000","174000000","USD","","Two add-ons closed; margin up on pricing.","false","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""]
+        ],
+        "task": [
+          ["T1","investment","CI-001","Ask for the covenant certificate","Editor A","2026-12-11","Open","High"],
+          ["T2","investment","CV-003","Check the September value","Reviewer A","2026-12-15","Open",""],
+          ["T3","vehicle","V1","Send the third quarter letter","","2026-11-20","Done",""]
+        ],
+        "opportunity": [
+          ["O1","Project Sample","Trial Elm Foods","","S1","F1","co_invest_equity","consumer","north_america","Diligence","Editor A","2026-11-03","20000000","USD","Sponsor call","","",""],
+          ["O2","Project Example","Trial Spruce Foods","","S2","","co_invest_equity","consumer","europe","Passed","","2026-05-11","10000000","USD","Sponsor call","","Priced too high",""]
+        ],
+        "sponsor": [
+          ["S1","Example Growth Partners","example growth","core","north_america","Mid-market buyouts."],
+          ["S2","Example Harbor Capital","example harbor","active","europe",""]
+        ],
+        "sponsorFund": [
+          ["F1","S1","Example Growth Partners III","example growth iii","2021","buyout","4000000000","5000000000","4800000000","USD"]
+        ],
+        "fundAlias": [
+          ["FA1","F1","EGP III"]
+        ],
+        "contact": [
+          ["P1","S1","Jordan Sample","Partner"]
+        ],
+        "document": [
+          ["D1","Document service","ITEM-1","Example Q3 report.pdf","Reports","Example third quarter report","gp_report","S1","F1","","2026-09-30","","240000","12","2026-11-12T09:30:00Z","","","","","",""]
+        ],
+        "valuation": [
+          ["VAL1","CI-001","2025-12-31","1","sponsor_mark","","19800000","USD","Locked","Editor A","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["VAL2","CI-001","2026-06-30","1","sponsor_mark","","20500000","USD","Reopened","","","","","A later statement"],
+          ["VAL3","CI-001","2026-06-30","2","sponsor_mark","","20900000","USD","Locked","Editor A","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["VAL4","CI-001","2026-09-30","1","sponsor_mark","","21750000","USD","Locked","Editor A","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["VAL5","CV-003","2026-09-30","1","market_multiple","","17400000","USD","OpsPrepared","Editor A","","","",""]
+        ],
+        "commitment": [
+          ["CM1","V3","F1","","40000000","USD","2021-05-14","","PF-101"]
+        ],
+        "lpCommitment": [
+          ["LP1","CL1","V1","50000000","USD","2022-01-31","1","0.625",""],
+          ["LP2","CL2","V1","30000000","USD","2022-06-30","2","0.375",""]
+        ],
+        "cashFlow": [
+          ["CF1","CI-001","","2022-03-31","contribution","-12000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF2","CI-001","","2023-02-01","contribution","-2000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF3","CI-001","","2025-06-20","distribution","3200000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF4","CI-002","","2022-10-14","contribution","-8000000","EUR","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF5","CV-003","","2023-11-02","contribution","-15000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF6","","CM1","2021-09-15","flow_type.contribution","-31500000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF7","","CM1","2024-12-18","flow_type.distribution","8050000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF8","","CM1","2025-03-28","recallable","1200000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF9","PC-201","","2024-06-28","contribution","-10000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF10","PC-201","","2025-12-31","interest","450000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF11","CI-001","","2026-09-15","fee","-25000","USD","","record_status.proposed","","","","","","",""]
+        ],
+        "capitalNotice": [
+          ["N1","capital_call","V3","","CM1","2026-11-20","2026-12-04","1750000","USD","","","","Received","","","","",""]
+        ],
+        "client": [
+          ["CL1","Example Pension Plan","","quarterly"],
+          ["CL2","Example Insurance Company","",""]
+        ],
+        "creditTerms": [
+          ["CT1","PC-201","First lien term loan","1","10000000","USD","SOFR","0.01","0.055","","","","","2030-06-28","quarterly","","","","2024-06-28","","record_status.approved","Reviewer A","2026-10-20T15:00:00Z",""]
+        ]
+      },
+      "savedAt": 1796047465000
+    },
+    "published": {
+      "alias": "Owner",
+      "organization": "Example Private Markets",
+      "role": "owner",
+      "id": "owner",
+      "remaining": 28596000,
+      "approved": 7,
+      "approvedAt": 1796047463000,
+      "phase": "approved",
+      "version": 7,
+      "rows": [
+        ["CI-001","Trial Cedar Holdings","Sample Beach Co-Invest I","12500000.00","20900000.00","USD","2026-06-30","Buyout","Example Growth Partners","Software","14000000.00","3200000.00","1000000.00",""],
+        ["CV-003","Trial Birch Systems","Sample Beach Continuation I","15000000.00","16800000.00","USD","2026-06-30","Single asset","Example Growth Partners","Healthcare","15000000.00","0.00","2500000.00",""],
+        ["PF-101","Example Growth Partners III","Sample Beach Primary Program","24000000.00","36100000.00","USD","2026-06-30","Fund of funds","Example Growth Partners","","31500000.00","9250000.00","9700000.00",""],
+        ["CI-001","Trial Cedar Holdings","Sample Beach Co-Invest I","12500000.00","21750000.00","USD","2026-09-30","Buyout","Example Growth Partners","Software","14000000.00","3200000.00","1000000.00","Second add-on closed in August"],
+        ["CI-002","Trial Müller & Söhne","Sample Beach Co-Invest I","8000000.00","9100000.50","EUR","2026-09-30","Buyout","Example Harbor Capital","Industrials","8000000.00","0.00","","Euro position, kept in euro"],
+        ["CV-003","Trial Birch Systems","Sample Beach Continuation I","15000000.00","17250000.00","USD","2026-09-30","Single asset","Example Growth Partners","Healthcare","15000000.00","0.00","2500000.00",""],
+        ["PF-101","Example Growth Partners III","Sample Beach Primary Program","24000000.00","36800000.00","USD","2026-09-30","Fund of funds","Example Growth Partners","","31500000.00","9250000.00","9700000.00",""],
+        ["PC-201","Trial Harbor Lending","Sample Beach Private Credit I","10000000.00","10100000.00","USD","2026-09-30","Private credit","Example Harbor Capital","Financials","10000000.00","450000.00","0.00",""]
+      ],
+      "tables": {
+        "investment": [
+          ["CI-001","V1","C1","F1","S1","co_invest_equity","2022-03-31","","true","USD"],
+          ["CI-002","V1","C2","","S2","deal_type.co_invest_equity","2022-10-14","","true","EUR"],
+          ["CV-003","V2","C3","","S1","cv_single_asset","2023-11-02","","true","USD"],
+          ["PF-101","V3","C6","F1","S1","primary_fund","2021-05-14","","true","USD"],
+          ["PC-201","V4","C4","","S2","private_credit","2024-06-28","","true","USD"]
+        ],
+        "portfolioCompany": [
+          ["C1","Trial Cedar Holdings","trial cedar","software","north_america","Scheduling software for clinics.","Austin","United States","",""],
+          ["C2","Trial Müller & Söhne","trial muller","industrials","europe","","","","",""],
+          ["C3","Trial Birch Systems","trial birch","healthcare","north_america","","","","",""],
+          ["C4","Trial Harbor Lending","trial harbor","financials","north_america","","","","",""],
+          ["C5","Trial Alder Labs","trial alder","healthcare","north_america","","","","",""],
+          ["C6","Example Growth Partners III","example growth iii","","","","","","",""]
+        ],
+        "companyAlias": [
+          ["CA1","C1","Cedar Topco"]
+        ],
+        "vehicle": [
+          ["V1","Sample Beach Co-Invest I","co_invest","2022","USD","2","2022-12-15"],
+          ["V2","Sample Beach Continuation I","cv","2023","USD","1","2023-11-30"],
+          ["V3","Sample Beach Primary Program","primary_program","2021","USD","",""],
+          ["V4","Sample Beach Private Credit I","private_credit","2024","USD","",""]
+        ],
+        "fundHolding": [
+          ["FH1","F1","C5"],
+          ["FH2","F1","C1"]
+        ],
+        "quarterlyPerformance": [
+          ["Q1","CI-001","2022-03-31","41000000","8200000","98000000","36000000","4000000","62000000","USD","","","true","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["Q2","CI-001","2026-09-30","84200000","19600000","245000000","71000000","9000000","174000000","USD","","Two add-ons closed; margin up on pricing.","false","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""]
+        ],
+        "task": [
+          ["T1","investment","CI-001","Ask for the covenant certificate","Editor A","2026-12-11","Open","High"],
+          ["T2","investment","CV-003","Check the September value","Reviewer A","2026-12-15","Open",""],
+          ["T3","vehicle","V1","Send the third quarter letter","","2026-11-20","Done",""]
+        ],
+        "opportunity": [
+          ["O1","Project Sample","Trial Elm Foods","","S1","F1","co_invest_equity","consumer","north_america","Diligence","Editor A","2026-11-03","20000000","USD","Sponsor call","","",""],
+          ["O2","Project Example","Trial Spruce Foods","","S2","","co_invest_equity","consumer","europe","Passed","","2026-05-11","10000000","USD","Sponsor call","","Priced too high",""]
+        ],
+        "sponsor": [
+          ["S1","Example Growth Partners","example growth","core","north_america","Mid-market buyouts."],
+          ["S2","Example Harbor Capital","example harbor","active","europe",""]
+        ],
+        "sponsorFund": [
+          ["F1","S1","Example Growth Partners III","example growth iii","2021","buyout","4000000000","5000000000","4800000000","USD"]
+        ],
+        "fundAlias": [
+          ["FA1","F1","EGP III"]
+        ],
+        "contact": [
+          ["P1","S1","Jordan Sample","Partner"]
+        ],
+        "document": [
+          ["D1","Document service","ITEM-1","Example Q3 report.pdf","Reports","Example third quarter report","gp_report","S1","F1","","2026-09-30","","240000","12","2026-11-12T09:30:00Z","","","","","",""]
+        ],
+        "valuation": [
+          ["VAL1","CI-001","2025-12-31","1","sponsor_mark","","19800000","USD","Locked","Editor A","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["VAL2","CI-001","2026-06-30","1","sponsor_mark","","20500000","USD","Reopened","","","","","A later statement"],
+          ["VAL3","CI-001","2026-06-30","2","sponsor_mark","","20900000","USD","Locked","Editor A","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["VAL4","CI-001","2026-09-30","1","sponsor_mark","","21750000","USD","Locked","Editor A","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["VAL5","CV-003","2026-09-30","1","market_multiple","","17400000","USD","OpsPrepared","Editor A","","","",""]
+        ],
+        "commitment": [
+          ["CM1","V3","F1","","40000000","USD","2021-05-14","","PF-101"]
+        ],
+        "lpCommitment": [
+          ["LP1","CL1","V1","50000000","USD","2022-01-31","1","0.625",""],
+          ["LP2","CL2","V1","30000000","USD","2022-06-30","2","0.375",""]
+        ],
+        "cashFlow": [
+          ["CF1","CI-001","","2022-03-31","contribution","-12000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF2","CI-001","","2023-02-01","contribution","-2000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF3","CI-001","","2025-06-20","distribution","3200000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF4","CI-002","","2022-10-14","contribution","-8000000","EUR","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF5","CV-003","","2023-11-02","contribution","-15000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF6","","CM1","2021-09-15","flow_type.contribution","-31500000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF7","","CM1","2024-12-18","flow_type.distribution","8050000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF8","","CM1","2025-03-28","recallable","1200000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF9","PC-201","","2024-06-28","contribution","-10000000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF10","PC-201","","2025-12-31","interest","450000","USD","","record_status.approved","","","","","Reviewer A","2026-10-20T15:00:00Z",""],
+          ["CF11","CI-001","","2026-09-15","fee","-25000","USD","","record_status.proposed","","","","","","",""]
+        ],
+        "capitalNotice": [
+          ["N1","capital_call","V3","","CM1","2026-11-20","2026-12-04","1750000","USD","","","","Received","","","","",""]
+        ],
+        "client": [
+          ["CL1","Example Pension Plan","","quarterly"],
+          ["CL2","Example Insurance Company","",""]
+        ],
+        "creditTerms": [
+          ["CT1","PC-201","First lien term loan","1","10000000","USD","SOFR","0.01","0.055","","","","","2030-06-28","quarterly","","","","2024-06-28","","record_status.approved","Reviewer A","2026-10-20T15:00:00Z",""]
+        ]
+      },
+      "savedAt": 1796047461000
+    },
+    "members": {
+      "members": [
+        {"id":"00000000-0000-4000-8000-000000000001","alias":"Editor A","role":"editor","expires":1798639264000,"enrolled":1},
+        {"id":"00000000-0000-4000-8000-000000000002","alias":"Reviewer A","role":"reviewer","expires":1798639265000,"enrolled":1},
+        {"id":"00000000-0000-4000-8000-000000000003","alias":"Zoë Reader","role":"reader","expires":1798639266000,"enrolled":1}
+      ]
+    },
+    "activity": {
+      "events": [
+        {"at":1796047465000,"actor":"Editor A","action":"Draft saved","version":9,"detail":"8 dated positions · 54 supporting records"},
+        {"at":1796047464000,"actor":"Editor A","action":"Next draft opened","version":8,"detail":""},
+        {"at":1796047463000,"actor":"Reviewer A","action":"Approved for PE readers","version":7,"detail":""},
+        {"at":1796047462000,"actor":"Editor A","action":"Submitted for review","version":6,"detail":""},
+        {"at":1796047461000,"actor":"Editor A","action":"Draft saved","version":5,"detail":"8 dated positions · 54 supporting records"},
+        {"at":1796047460000,"actor":"Reviewer A","action":"Returned for changes","version":4,"detail":"Add the note on the September value."},
+        {"at":1796047459000,"actor":"Editor A","action":"Submitted for review","version":3,"detail":""},
+        {"at":1796047458000,"actor":"Editor A","action":"Draft saved","version":2,"detail":"8 dated positions · 54 supporting records"},
+        {"at":1796047457000,"actor":"Editor A","action":"Draft saved","version":1,"detail":"3 dated positions · 0 supporting records"},
+        {"at":1796047455000,"actor":"Zoë Reader","action":"Signed in","version":0,"detail":"reader"},
+        {"at":1796047392000,"actor":"Reviewer A","action":"Signed in","version":0,"detail":"reviewer"},
+        {"at":1796047329000,"actor":"Editor A","action":"Signed in","version":0,"detail":"editor"},
+        {"at":1796047266000,"actor":"Owner","action":"Access granted","version":0,"detail":"Zoë Reader · reader"},
+        {"at":1796047265000,"actor":"Owner","action":"Access granted","version":0,"detail":"Reviewer A · reviewer"},
+        {"at":1796047264000,"actor":"Owner","action":"Access granted","version":0,"detail":"Editor A · editor"},
+        {"at":1796047263000,"actor":"Owner","action":"Signed in","version":0,"detail":"owner"}
+      ]
+    }
+  }
+}
