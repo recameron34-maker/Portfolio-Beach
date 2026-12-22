@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { afterEach, expect, it, vi } from 'vitest';
+import { pageName } from './page-names.js';
 import { router } from './router.js';
 import { clearCredential, setCredential } from './session.js';
 
@@ -56,9 +57,9 @@ it('says inside the frame that an address has no page, with the way on', async (
 it('says in the browser tab which page is open, and of a record only what kind it is', async () => {
   openTheApp();
   const titles: [string, string][] = [
-    ['/data/taxonomy', 'Taxonomy · Portfolio Beach'],
-    ['/portfolio/6f1d/valuations?asOf=2025-06-30', 'Valuations · Investment · Portfolio Beach'],
-    ['/portfolio-of-last-year/42', 'No page here · Portfolio Beach'],
+    ['/data/taxonomy', 'Taxonomy | Portfolio Beach'],
+    ['/portfolio/6f1d/valuations?asOf=2025-06-30', 'Valuations · Investment | Portfolio Beach'],
+    ['/portfolio-of-last-year/42', 'No page here | Portfolio Beach'],
   ];
   for (const [address, title] of titles) {
     router.history.push(address);
@@ -66,6 +67,12 @@ it('says in the browser tab which page is open, and of a record only what kind i
       expect(document.title).toBe(title);
     });
   }
+});
+
+it('has a name for the browser tab of every page', () => {
+  const unnamed = Object.keys(router.routesByPath).filter((path) => pageName(path) === undefined);
+  // The two of the private portal, which have no page here.
+  expect(unnamed).toEqual(['/guide', '/team']);
 });
 
 it('has the pages of the private portal in no other build', async () => {

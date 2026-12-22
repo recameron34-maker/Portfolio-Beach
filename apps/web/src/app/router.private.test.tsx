@@ -6,6 +6,7 @@ import { BookDesk } from '../private/desk.js';
 import { DeskContext } from '../private/desk-context.js';
 import type { PrivateServer } from '../private/server.js';
 import { SmallEngine, SmallStore } from '../private/test-portal.js';
+import { pageName } from './page-names.js';
 import { router } from './router.js';
 import { clearCredential, setCredential } from './session.js';
 
@@ -38,4 +39,11 @@ it('opens the guide at its own address', async () => {
     </QueryClientProvider>,
   );
   expect(await screen.findByRole('heading', { level: 1, name: 'Guide' })).toBeInTheDocument();
+  expect(document.title).toBe('Guide | Portfolio Beach');
+});
+
+it('has a name for the browser tab of every page', () => {
+  expect(Object.keys(router.routesByPath).filter((path) => pageName(path) === undefined)).toEqual(
+    [],
+  );
 });

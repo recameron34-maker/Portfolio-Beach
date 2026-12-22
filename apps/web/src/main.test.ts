@@ -8,6 +8,7 @@ const PARTS = [
   'private/start',
   'private/engine',
   'private/PrivateBar',
+  'private/GuidePage',
   'private/TeamPage',
   'private/leave',
   'private/EarlierPortal',

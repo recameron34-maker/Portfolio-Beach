@@ -81,8 +81,8 @@ export const pageName = (path: string): string | undefined =>
   // The first tab of a page that has tabs stands at the page's own address with a slash behind it.
   NAMES.get(path === '/' ? path : path.replace(/\/$/, ''));
 
-/** What the browser's tab says while a page is open. */
+/** What the browser's tab says while a page is open, ended as the pages of the website end theirs. */
 export function tabTitle(path: string | undefined): string {
   const name = path === undefined ? undefined : pageName(path);
-  return name === undefined ? APP : `${name} · ${APP}`;
+  return name === undefined ? APP : `${name} | ${APP}`;
 }
