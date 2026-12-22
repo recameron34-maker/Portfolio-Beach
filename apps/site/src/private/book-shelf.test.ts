@@ -280,6 +280,23 @@ describe('the versions kept', () => {
     );
   });
 
+  it('keeps the last of each day before the earlier saves of today when the books are large', () => {
+    // Twenty saves a day for forty days, each a sixtieth of the room there is.
+    const all = versions(800, (index) => NOW - index * (DAY / 20), BOOKS_BUDGET / 60);
+    const kept = all.filter((saved) => versionsToKeep(all, NOW).has(saved.version));
+    expect(kept.slice(0, KEEP_ALWAYS)).toEqual(all.slice(0, KEEP_ALWAYS));
+    expect(new Set(kept.map((saved) => Math.floor(saved.at / DAY))).size).toBe(41);
+    expect(kept).toHaveLength(60);
+  });
+
+  it('gives earlier days half of the ten when hardly any fit', () => {
+    const all = versions(100, (index) => NOW - index * (DAY / 20), BOOKS_BUDGET);
+    const kept = all.filter((saved) => versionsToKeep(all, NOW).has(saved.version));
+    expect(kept).toHaveLength(KEEP_ALWAYS);
+    expect(kept.slice(0, 5)).toEqual(all.slice(0, 5));
+    expect(new Set(kept.slice(5).map((saved) => Math.floor(saved.at / DAY))).size).toBe(5);
+  });
+
   it('removes the others from the store, body and all', () => {
     const port = storage();
     const shelf = new BookShelf(port);

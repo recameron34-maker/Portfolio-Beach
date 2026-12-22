@@ -59,7 +59,7 @@ export const FILE_LIMIT = 25 * MB;
 /** The store holds 1 GB on the host's free plan; the shelf stays well inside it. */
 export const BOOKS_BUDGET = 300 * MB;
 export const FILES_BUDGET = 600 * MB;
-/** The versions kept: the last ones, then the last of each day, and never fewer than ALWAYS. */
+/** The versions kept: the last ones and the last of each day, and never fewer than ALWAYS. */
 export const KEEP_LAST = 50;
 export const KEEP_DAYS = 90;
 export const KEEP_ALWAYS = 10;
@@ -108,16 +108,27 @@ function joined(rows: Record<string, unknown>[], bytes: number): Uint8Array {
   return body;
 }
 
-/** The versions to keep, newest first in and out (decision 0041, D3). */
+/**
+ * The versions to keep, of a list with the newest first (decision 0041, D3). When there is no room
+ * for all of them, the newest few come first, then the last of each day, then the others of the
+ * last fifty: those can all be from one afternoon, and a mistake is often noticed days later.
+ */
 export function versionsToKeep(newestFirst: readonly SavedBook[], now: number): Set<number> {
-  const kept = new Set<number>();
+  const newest: SavedBook[] = [];
+  const daily: SavedBook[] = [];
+  const recent: SavedBook[] = [];
   const days = new Set<number>();
-  let bytes = 0;
   for (const [index, book] of newestFirst.entries()) {
     const day = Math.floor(book.at / DAY);
-    const wanted = index < KEEP_LAST || (!days.has(day) && now - book.at <= KEEP_DAYS * DAY);
+    const lastOfDay = !days.has(day) && now - book.at <= KEEP_DAYS * DAY;
     days.add(day);
-    if (!wanted) continue;
+    if (index < KEEP_ALWAYS / 2) newest.push(book);
+    else if (lastOfDay) daily.push(book);
+    else if (index < KEEP_LAST) recent.push(book);
+  }
+  const kept = new Set<number>();
+  let bytes = 0;
+  for (const book of [...newest, ...daily, ...recent]) {
     bytes += book.bytes;
     if (kept.size >= KEEP_ALWAYS && bytes > BOOKS_BUDGET) break;
     kept.add(book.version);
