@@ -160,6 +160,13 @@ Set aside: a link from a document to a deal, which would let a deal's own papers
 
 Set aside: reading the registers with rules of the card's own, which would drift from the reader's. Holding the pages kept in git to every byte: each change of a shared style would build a line of 2.5 MB again, in conflict with every other branch that does. Letting an owner pair again with the key alone, which would make the second step worth nothing.
 
+**D45. The portal explains itself.** The people the owner invites met a menu of thirty pages and nothing that said what to do when, and the page that should say what a figure is printed the settings of the build ("Agent models: mock"). Now:
+- *A guide*, one page of the private portal (`/guide`): fill the portal, as things happen, each quarter, where a figure comes from, working together. Each step names the page it is done on and its button. It promises only what the portal does today, so a part that changes how something is done changes its step.
+- *What each figure is* leads the Data dictionary: how it is worked out, its other names, and when it is left open instead of guessed. It is `docs/08` in a reader's words. The limits it is judged by come from the configuration. The settings themselves stay for whoever runs the app and are not shown in the private portal, which has nobody who does.
+- *Held to the pages by tests:* every link leads to a page this portal has, every button is named as on its page, and every word a tile or a column stands under is explained.
+
+Set aside: help beside each field and tours over the pages, which age unseen because nothing holds them to what they describe. The forms already say what a field takes where it is asked.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.

@@ -2,6 +2,8 @@
 
 All financial math lives in `packages/calc` (TypeScript) and is cross-checked by an independent Python implementation in `apps/worker-py/calc_check`. Every function is pure, deterministic, uses a decimal library (never JS `number` for money), and returns `null` (rendered as the missing placeholder) instead of a misleading value. Each function records `CALC_VERSION` with persisted results.
 
+The Data dictionary says each figure in a reader's words (`apps/web/src/lib/figures.ts`). A change here that a reader would notice changes its line there.
+
 ## 1. Inputs and conventions
 - Cash flows: `{date, amount}` from the investor's perspective: contributions (fundings) negative, distributions, interest, principal and fees received positive. Terminal value (the Locked mark; for a direct loan, fair value plus accrued interest) is a positive flow on the date the mark is counted from (section 2, "Value on a date"), never on the day a page is read.
 - Dates are calendar dates (no time). Day count for XIRR: actual/365 (configurable to actual/365.25).
