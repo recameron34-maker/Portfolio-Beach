@@ -8,10 +8,10 @@ import { lastOf } from './words.js';
 
 /** Verbs that speak of money alone, for what is still to come. */
 const PAYS =
-  /\b(?:due|payable|(?:be|being|is|are) (?:[a-z]+ ){0,2}(?:paid|funded|wired|remitted|transferred|credited|contributed|distributed|settled|called|drawn)|pay|wire|remit|transfer|contribute|distribute|settle|calling|drawing|(?<=\b(?:to|will|must|please|shall|should|kindly|we|hereby|now) )(?:fund|call|draw))\b/g;
+  /\b(?:due|payable|(?:be|being|is|are) (?:[a-z]+ ){0,2}(?:paid|funded|wired|remitted|transferred|credited|contributed|distributed|settled|called|drawn)|pay|wire|remit|transfer|contribute|distribute|settle|owe|calling|drawing|(?<=\b(?:to|will|must|please|shall|should|kindly|we|hereby|now) )(?:fund|call|draw))\b/g;
 /** And those that may speak of a form or a report as well. */
 const MOVES =
-  /\b(?:(?:be|being|is|are) (?:[a-z]+ ){0,2}(?:received|sent|made|returned|effected)|be (?:in|on) (?:the|our|its|your) (?:[a-z]+ )?account|receive|send|make|arrive|reach(?:es)?|need(?:ed|s)?|require[sd]?|requests?|expect)\b/g;
+  /\b(?:(?:be|being|is|are) (?:[a-z]+ ){0,2}(?:received|sent|made|returned|effected)|be (?:in|on) (?:the|our|its|your) (?:[a-z]+ )?account|receive|send|make|arrive|reach(?:es)?|need(?:ed|s)?|require[sd]?|requests?|asks? (?:you )?for|expect)\b/g;
 const MONEY =
   /\b(?:payments?|contributions?|distributions?|funds|funding|proceeds|money|capital)\b|[$\u20ac\u00a3] ?\d|\d,\d{3}/g;
 const PAPERS =

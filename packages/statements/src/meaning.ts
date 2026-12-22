@@ -70,11 +70,14 @@ export function meaningOf(
   { label, payment, investor }: Reader,
 ): Meaning {
   const { goesOn } = around;
-  const before = asYou(around.before, investor).replaceAll('~', '').replace(TELLING, ' ');
-  const behind = asYou(around.behind, investor);
+  const before = asYou(oneBreath(around.before), investor)
+    .replaceAll('~', '')
+    .replace(TELLING, ' ');
+  const behind = asYou(oneBreath(around.behind), investor);
   const told: Around = { ...around, before, behind };
   const { words, isBase, ...whose } = whoseOf(told);
-  const refers = REFERS.test(before) || REFERS.test(behind);
+  const isRest = before.endsWith(' remaining ');
+  const refers = isRest || REFERS.test(before) || REFERS.test(behind);
   const from = goesOn ? beside : refers ? last : null;
   const scope = whose.scope ?? from?.scope ?? null;
   const as = (concept: Concept | null, more: Partial<Meaning> = {}): Meaning => {
@@ -92,28 +95,44 @@ export function meaningOf(
       span: concept === 'unfunded' ? null : 'to_date',
       call: stageOf(before) ?? stageOf(behind),
     };
+    // "$620,000,000 has been called. Your part of this is $15,500,000".
+    const own = { ...said, scope: 'ours' as const, words: OWN_IS_THEN };
     // "Reduced from $10,500,000 to $9,500,000", "falls to $9,500,000 from $10,500,000".
     if (/ (?:from|by) $/.test(before)) {
       const isStep = before.endsWith(' by ');
       const was: Said = { ...said, call: 'before', concept: isStep ? null : concept };
       return as(concept, { ...was, used, then: { ...said, call: 'after', words: TO_NOW } });
     }
-    return as(concept, { ...said, used, then: { ...said, call: 'before', words: /^,? ?from $/ } });
+    const was = { ...said, call: 'before' as const, words: /^,? ?from $/ };
+    return as(concept, { ...said, used, then: scope === 'ours' ? was : own });
   };
 
-  const then = goesOn ? beside?.then : null;
+  const then = from?.then;
   if (then?.words.test(before) === true) return as(then.concept, { ...then, then: null });
-  if (UNDONE.test(behind) || A_RATE.test(behind)) return as(null);
-  const rest = isOfCommitment(last) ? REST : LEAVES.test(before) ? TO_COME : null;
+  if (UNDONE.test(behind) || A_RATE.test(behind) || TAKEN_OFF.test(before)) return as(null);
+  // "A refund of $400,000, together with interest of $12,000": no part of what is called.
+  if (goesOn && beside?.concept === null && WITH_IT.test(before)) return as(null);
+  const rest = isRest
+    ? CALLABLE
+    : LEAVES.test(before)
+      ? TO_COME
+      : isOfCommitment(last)
+        ? REST
+        : null;
   const left = (LEFT.exec(behind) ?? rest?.exec(behind))?.[0];
-  if (left !== undefined) return standing('unfunded', left.length);
+  if (left !== undefined || LEFT_IS.test(before)) return standing('unfunded', left?.length);
   const again = RECALLED.exec(behind)?.[0];
   if (again !== undefined || lastOf(before, RECALL) > lastOf(before, COMMITMENTS)) {
-    const ofThis = last?.concept === 'amount' && (goesOn || refers || before === '');
+    const isThis = /^ of (?:this|such)\b/.test(again ?? '');
+    const ofThis = isThis || (last?.concept === 'amount' && (goesOn || refers || before === ''));
     return as('recallable', { span: ofThis ? null : 'to_date', used: again?.length ?? 0 });
   }
   const called = CALLED_SO_FAR.exec(behind)?.[0];
   if (called !== undefined) return standing('contributions', called.length);
+  if (PAST_BEHIND.test(behind)) return as(null);
+  // "$400,000,000 distributed to its partners, of which $10,000,000 to you".
+  if (goesOn && last !== null && OF_WHICH.test(before) && whose.scope === 'ours' && words > 0)
+    return { ...last, scope: 'ours', then: null, quoted: words, used: words };
   const due = (payment ? PAID_BEHIND : DUE_BEHIND).exec(behind)?.[0];
   // Of what is asked for "for the acquisition of Trial Cedar Holdings" the amount comes first.
   const asks = !given && (ASKS.test(before) || (due !== undefined && !goesOn && scope === 'ours'));
@@ -138,7 +157,8 @@ export function meaningOf(
     return as('gross');
   if (!isAmount(told, last, payment)) return as(null);
   // "A payment of $1,000,000 is due": it asks the reader, where no word says whose it is.
-  return scope === null ? { ...as('amount'), quoted: due?.length ?? 0 } : as('amount');
+  const amount = as('amount', { used: due?.length ?? 0 });
+  return scope === null ? { ...amount, quoted: due?.length ?? 0 } : { ...amount, quoted: words };
 }
 /** "Rises by $1,000,000 to $8,500,000", "... and now stands at $8,500,000". */
 const TO_NOW =
@@ -148,15 +168,24 @@ const IS_THEN =
 /** "Your management fee of $75,000 is waived": it does not move. */
 const UNDONE =
   /^ (?:is|are|was|were|has been|have been|will be) (?:(?:hereby|now|therefore) )?(?:waived|reversed|cancel{1,2}ed|withdrawn|rescinded|forgiven)\b/;
+/** "An offset of $6,250 for transaction fees": it is off the sum already. */
+const TAKEN_OFF = /\b(?:offset|credit|discount|rebate|reduction|waiver)s? of $/;
+const WITH_IT = /(?:^|, ?)(?:together with|plus|with|including|less) [^,;]*$/;
+/** "$500,000 was called from you in July": it has moved already. */
+const PAST_BEHIND =
+  /^ (?:was|were|had been) (?:[a-z]+ ){0,2}(?:called|drawn|contributed|funded|paid|distributed|received|returned|wired)\b/;
+const OF_WHICH = /\bof (?:which|this|it|that)(?: (?:amount|sum|total))?,? $/;
 const A_RATE = /^ (?:an?|per|each|every) (?:day|month|quarter|year|annum|unit|share|interest)\b/;
 const OWN_IS_THEN =
   /\byour (?:[\w.%-]+ ){0,3}(?:share|portion|part|allocation)(?: (?:of|in) (?:it|this|that|which|these|the same))?(?: therefore)? (?:is|are|will be|being|equals|amounts to|comes to)(?: [a-z]+)? $/;
 /** "Of this amount", "this includes", "the distribution consists of": it speaks of the amount before. */
 const REFERS =
-  /\bof (?:this|which|that|such|it)\b|\bthis (?:amount|sum|includes|comprises|consists|represents|covers)\b|\b(?:this|the|your|our|such) (?:[a-z]+ )?(?:call|drawdown|contribution|distribution|payment|amount|proceeds)s? (?:(?:is|are|will be) )?(?:consists?|comprises?|comprised|includes?|made up|used|applied|represents?|covers?)\b/;
+  /\bof (?:this|which|that|such|it|your (?:contribution|distribution|payment|share))\b|\bthis (?:amount|sum|includes|comprises|consists|represents|covers)\b|\b(?:this|the|your|our|such) (?:[a-z]+ )?(?:call|drawdown|contribution|distribution|payment|amount|proceeds)s? (?:(?:is|are|will be) )?(?:consists?|comprises?|comprised|includes?|made up|used|applied|represents?|covers?)\b/;
 
 // Whose it is.
 
+/** The comma inside "October 15, 2026" ends nothing. */
+const oneBreath = (text: string): string => text.replace(/(\d), (?=\d{4}\b)/g, '$1  ');
 /** The investor's own name stands for "you", and its letters keep their places. */
 function asYou(text: string, name: string | null): string {
   if (name === null || name.length < 4) return text;
@@ -176,10 +205,10 @@ const OWN_SHARE = /\byour (?:[\w.%-]+ ){0,3}(?:share|portion|part|allocation)\b/
 const AT_WORK =
   /\b(?:the|your|our) ["\u201c]?(?:fund|partnership|general partner|manager|company|vehicle)["\u201d]?\)?(?: \([^)]*\))? (?:(?:hereby|now|therefore|also|accordingly|further|itself) )*(?:is|are|will|has|had|have|shall|intends?|proposes?|expects?|wishes|calls|requires|requests|distributes|receives?|received|makes|made|sold|plans|needs|would|draws|paid|generated|realized)\b/g;
 const WHOLE =
-  /\b(?:the (?:fund|partnership|general partner|company|vehicle)|aggregate|(?:all|its|each)(?: (?:of (?:its|the)|the))?(?: limited)? (?:partners?|investors?|members?)|total commitments|in total|of (?:a|the|this) (?:total|entire|whole))\b/;
+  /\b(?:the (?:fund|partnership|general partner|company|vehicle)|aggregate|(?:all|its|each)(?: (?:of (?:its|the)|the))?(?: limited)? (?:partners?|investors?|members?)|commitments|in total|of (?:a|the|this) (?:total|entire|whole))\b/;
 /** "$400,000 (4% of your commitment)", "$1,000,000 is due from you": the words right behind it. */
 const OURS_BEHIND =
-  /^[ ,(]*(?:(?:or|being|represents|representing|equals|equal to|equivalent to|which (?:is|equals|represents)) )?(?:[\d.]{1,8} ?% )?(?:(?:(?:is|are|will be|shall be|has been|being) (?:[a-z]+ ){0,3})|(?:due|payable|owed|required|requested|called) )?(?:(?:of|from|to|by|into) (?:you\b~*(?! and\b)|your [a-z]+(?: commitment)?)|(?:of (?:it|this|that|which) )?(?:is|represents|being) (?:yours|your [a-z -]{0,20}(?:share|portion|part|allocation))\b)/;
+  /^[ ,(]*(?:(?:or|being|represents|representing|equals|equal to|equivalent to|which (?:is|equals|represents)) )?(?:[\d.]{1,8} ?% )?(?:(?:(?:is|are|will be|shall be|has been|being) (?:[a-z]+ ){0,4})|(?:due|payable|owed|required|requested|called|drawn|contributed|distributed|returned|paid) )?(?:(?:of|from|to|by|into) (?:you\b~*(?! and\b)|your [a-z]+(?: commitment)?)|(?:of (?:it|this|that|which) )?(?:is|represents|being) (?:yours|your [a-z -]{0,20}(?:share|portion|part|allocation))\b)/;
 const WHOLE_BEHIND =
   /^[ ,(]*(?:in (?:the )?aggregate |in total )?(?:(?:is|are|will be) (?:[a-z]+ ){0,3})?(?:of|from|to|by|for) (?:all|its|the) (?:of (?:its|the) )?(?:limited )?(?:partners|investors|members)\b/;
 /** "$1,000,000 from each Limited Partner": of every one of them, and so of one we do not know. */
@@ -239,17 +268,22 @@ const OF_IT =
   '^[ ,()]*(?:[\\d.]{1,8} ?%[ ,)]*)?(?:(?:of|out of) (?:your|the|its) (?:(?:total|capital|aggregate) )*commitments?[ ,]*)?';
 /** "... of your commitment will remain unfunded", "... available to be called": what is left. */
 const LEFT = new RegExp(
-  `${OF_IT}(?:(?:that|which|will|would|shall|is|are|be|then|still|left|yet|to|as|remains?|remaining) )*(?:unfunded|undrawn|uncalled|unpaid|callable|available (?:to be called|for (?:future |further )?(?:capital )?(?:calls?|drawdowns?))|(?<=\\b(?:left|yet|still|remains?|remaining) to )(?:be (?:called|drawn|funded|contributed)|fund|call|contribute))\\b`,
+  `${OF_IT}(?:(?:that|which|will|would|shall|is|are|be|then|still|left|yet|to|as|remains?|remaining) )*(?:unfunded|undrawn|uncalled|unpaid|callable|available (?:to be called|for (?:future |further )?(?:capital )?(?:calls?|drawdowns?))|(?<=\\b(?:left|yet|still|remains?|remaining) to )(?:be (?:called|drawn|funded|contributed)|fund|call|contribute)|(?<=\\b(?:still|remains?) )(?:open|outstanding))\\b`,
 );
+/** "Left to be called: $9,500,000". */
+const LEFT_IS =
+  /\b(?:left|remaining|still|yet) to (?:be )?(?:call(?:ed)?|draw(?:n)?|contribute(?:d)?|fund(?:ed)?)(?: (?:is|are|will be))?[ :]*$/;
 /** Said of a commitment or a part of it alone: "... has been called and $9,500,000 remains". */
 const REST = /^[ ,)]*(?:(?:will|would) )?(?:(?:then|still) )?remains?(?= ?$|[,;.])/;
 /** "That leaves $9,500,000 of your $25,000,000 commitment to be called". */
 const LEAVES = /\b(?:leaves?|leaving)(?: you(?: with)?)? $/;
 const TO_COME = new RegExp(`${OF_IT} ?to be (?:called|drawn|funded|contributed)\\b`);
+/** "The remaining $10,720,000 may be called until December 31, 2028". */
+const CALLABLE = /^ (?:may|can|could|might|will) (?:(?:still|then) )?be (?:called|drawn)\b/;
 const isOfCommitment = (last: Meaning | null): boolean =>
   last?.concept === 'commitment' || last?.concept === 'contributions';
 const CALLED_SO_FAR = new RegExp(
-  `${OF_IT}(?:(?:will|would|shall) )?(?:have|has|had) (?:(?:now|then|already) )?been (?:called|drawn(?: down)?|funded|contributed|paid in)\\b`,
+  `${OF_IT}(?:(?:will|would|shall) )?(?:have|has|had) (?:(?:now|then|already) )?been (?:called|drawn(?: down)?|funded|contributed|paid in)\\b(?! (?:as to|to the extent of|by|up to)\\b)`,
 );
 export const COMMITTED = /^ (?:(?:total|capital|aggregate|subscription) )*commitments?\b/;
 const RECALL =
@@ -262,10 +296,10 @@ const IN = '(?:called|drawn(?: down)?|contributed|funded|paid in)';
 const OUT = '(?:received|distributed|returned|paid out)';
 /** "Contributions to date", "you have funded", "called from you so far", "drawn to the extent of". */
 const PAID_IN = new RegExp(
-  `\\b(?:(?:have|has|had) (?:(?:already|now|then|previously) )?(?:contributed|funded|paid in)|contributions? ${SO_FAR}|(?:cumulative|aggregate|total) (?:capital )?contributions|cumulative (?:capital )?contribution|${IN}\\b[^,;]{0,24} ${SO_FAR}|${SO_FAR}\\b[^,;]*\\b${IN}|${IN} to the extent of|together with (?:all |the )?(?:prior|previous|earlier) (?:capital )?(?:calls|contributions|drawdowns))\\b`,
+  `\\b(?:(?:have|has|had) (?:(?:already|now|then|previously) )?(?:contributed|funded|paid in)|contributions?\\b[^,;]{0,24} ${SO_FAR}|(?:cumulative|aggregate|total) (?:capital )?contributions|cumulative (?:capital )?contribution|${IN}\\b[^,;]{0,24} ${SO_FAR}|${SO_FAR}\\b[^,;]*\\b${IN}|${IN} (?:to the extent of|as to)|together with (?:all |the )?(?:prior|previous|earlier) (?:capital )?(?:calls|contributions|drawdowns)|${IN} (?:before|prior to) this (?:call|drawdown|notice))\\b`,
 );
 const PAID_OUT = new RegExp(
-  `\\b(?:have received|have been distributed|distributions? ${SO_FAR}|(?:cumulative|aggregate|total) distributions|cumulative distribution|${OUT}\\b[^,;]{0,24} ${SO_FAR}|${SO_FAR}\\b[^,;]*\\b${OUT}|together with (?:all |the )?(?:prior|previous|earlier) distributions)\\b`,
+  `\\b(?:have (?:(?:already|now|then|previously) )?(?:received|distributed|been distributed)|distributions?\\b[^,;]{0,24} ${SO_FAR}|(?:cumulative|aggregate|total) distributions|cumulative distribution|${OUT}\\b[^,;]{0,24} ${SO_FAR}|${SO_FAR}\\b[^,;]*\\b${OUT}|together with (?:all |the )?(?:prior|previous|earlier) distributions)\\b`,
 );
 /** "Brings the total to $15,500,000". */
 const TO_TOTAL =
@@ -331,7 +365,9 @@ const NAME_ENDS =
 const BEGINS = /^(?:and|or|but|plus|less|with|while|after|before)\b/;
 /** "The acquisition of Trial Cedar Holdings" is an investment, whatever its name. */
 const BUYS =
-  /^(?:(?:new|follow-on|proposed|platform|add-on) )*(?:acquisition|purchase|investment)s? (?:of|in)\b/;
+  /^(?:(?:(?:new|follow-on|proposed|platform|add-on) )*(?:acquisition|purchase|investment)s? (?:of|in)|invested in)\b/;
+const REPAID =
+  /^ (?:(?:is|are|will be|to be|being) )?(?:(?:used|applied|needed) )?(?:to |for |towards )(?:the )?(?:repay(?:ing)?|pay(?:ing)? (?:down|off)|repayment of)\b[^,;.]*?(?= and\b|[,;.]| ?$)/;
 /** "The Trial Cedar Holdings investment". */
 const DEAL = /^(?:[a-z0-9.&'-]+ ){1,6}investment$/;
 /** What stands between a name and its amount: "management fees of", "a return of capital (". */
@@ -360,6 +396,13 @@ function partOf(
     const name = label(words).name?.concept;
     return name === undefined || !PARTS.has(name) ? null : name;
   };
+  // "To repay $1,700,000 drawn on the facility", "$280,000 will be used to pay down the facility".
+  const repaid = payment ? undefined : REPAID.exec(behind)?.[0].length;
+  if (
+    repaid !== undefined ||
+    (!payment && / (?:repay(?:ing)?|pay(?:ing)? (?:down|off)) $/.test(before))
+  )
+    return { concept: 'other', used: repaid ?? 0 };
   const lead = LEADS.exec(behind)?.[0].length ?? 0;
   const rest = behind.slice(lead);
   // "Return of capital $2,000,000, realized gain $1,000,000": the name behind the comma is the next one's.
@@ -373,8 +416,6 @@ function partOf(
     const name = both !== null && both.length > purpose.length ? both : one;
     if (name !== null) return { concept: name.concept, used: lead + name.length };
   }
-  // "To repay $1,700,000 drawn on the facility".
-  if (!payment && / repay(?:ing)? $/.test(before)) return { concept: 'other', used: 0 };
   const own = nameBefore(before, known);
   return own === null ? null : { concept: own, used: 0 };
 }
@@ -418,7 +459,7 @@ function nameBefore(before: string, known: (words: string) => Concept | null): C
 // The amount itself.
 
 const CALLED =
-  /\b(?:call(?:s|ed|ing)?|draw(?:s|n|ing|down)?|contribut(?:e|es|ion|ions|ing)|wire|remit|transfer|send|fund|pay|payment|payable|due|portion|share|allocation|require[sd]?|request(?:s|ed|ing)?|ask(?:s|ed|ing)?)\b/g;
+  /\b(?:call(?:s|ed|ing)?|draw(?:s|n|ing|down)?|contribut(?:e|es|ion|ions|ing)|wire|remit|transfer|send|fund|pay|payment|payable|due|portion|share|allocation|owed?|require[sd]?|request(?:s|ed|ing)?|ask(?:s|ed|ing)?)\b/g;
 const PAID =
   /\b(?:distribut(?:e|es|ed|ion|ions|ing)|receive|proceeds|payment|payable|pay|paid|wired?|remit|transfer|portion|share|allocation|entitles?|credited)\b/g;
 /** Money asked for or on its way, whatever it is for: "contribute", "a call of", "your distribution is". */
@@ -430,11 +471,11 @@ const DUE_BEHIND = new RegExp(
   `^[ ,]*(?:which )?(?:(?:(?:is|are|will be|shall be) )?(?:(?:now|hereby|therefore|being|to be) )*(?:due|payable|required|requested|owed)|(?:(?:is|are|will be|shall be|being) )(?:(?:now|hereby|therefore|being|to be) )*(?:called|drawn|contributed)|now called|to be (?:credited|transferred|paid|wired|remitted|sent)|from you|of your (?:[a-z]+ )?commitment|${IS_OURS})\\b`,
 );
 const PAID_BEHIND = new RegExp(
-  `^[ ,]*(?:which )?(?:(?:is|are|will be|shall be|has been) (?:(?:now|hereby|being|to be) )*(?:distributed|paid|wired|remitted|transferred|sent|credited|payable|due)|(?:(?:is|are|will be|shall be) (?:[a-z]+ ){0,4})?to you|${IS_OURS})\\b`,
+  `^[ ,]*(?:which )?(?:(?:(?:is|are|will be|shall be|has been|being|now) (?:(?:now|hereby|being|to be) )*)?(?:distributed|paid|wired|remitted|transferred|sent|credited|payable|due)|(?:(?:is|are|will be|shall be) (?:[a-z]+ ){0,4})?to you|${IS_OURS})\\b`,
 );
 /** Another call, or a limit: "your next contribution", "the previous call", "up to". */
 const NOT_THIS =
-  /\b(?:next|future|subsequent|another|later|upcoming|previous(?:ly)?|prior(?! to)|earlier|last|minimum|maximum|up to|at least|(?:more|less) than|instead of|excess of|exceed(?:s|ing)?|would have been|(?:expects?|anticipates?|plans?|intends?|may|might)\b[^,;]*\bfurther)\b[^,;]*$/;
+  /\b(?:next|future|subsequent|another|later|upcoming|estimated?|previous(?:ly)?|prior(?! to)|earlier|last|minimum|maximum|up to|at least|(?:more|less) than|instead of|excess of|exceed(?:s|ing)?|would have been|(?:expects?|anticipates?|plans?|intends?|may|might)\b[^,;]*\bfurther)\b[^,;]*$/;
 /** What else an amount may be of: a deal, a loan, a fee of the bank, what is held back. */
 const OTHER =
   /\b(?:cost|basis|valued?|valuation|worth|revenues?|ebitda|debt|price|invest(?:ed)?|sold|credit|shortfall|loans?|facility|borrow(?:ed|ings)?|repay(?:ing|ment)?|penalty|wire fees?|bank (?:fees?|charges?)|retain(?:s|ed)?|h(?:o|e)ld back|reserve[sd]?|outstanding|overdue)\b/g;
@@ -445,7 +486,7 @@ const EXPECTED =
   /^[^,;]{0,30}\bis (?:expected|anticipated|planned)\b(?! to be (?:paid|wired|distributed))/;
 /** In a sentence that goes on, only words that name an amount anew: "and your contribution is". */
 const ANEW =
-  /\b(?:share|portion|allocation|contribution|receive|net (?:amount|payment|distribution)|due|payable|total)\b/;
+  /\b(?:share|portion|allocation|contribution|receive|net (?:amount|payment|distribution)|due|payable|total|(?:will|shall|now) (?:pay|wire|remit|transfer|send))\b/;
 const THIS_IS = /\b(?:this|that|which) (?:is|equals|amounts to|comes to|corresponds to) $/;
 
 function isAmount(

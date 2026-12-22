@@ -321,7 +321,54 @@ describe('what a letter says in sentences', () => {
       'amount 1000000 ours',
       'management_fees 4000000 ?',
     ],
+    [
+      'Your contribution is $1,280,000. Of your contribution, $1,000,000 will be invested in Trial Aspen Software and $280,000 will be used to pay down the subscription line.',
+      'amount 1280000 ours',
+      'investments 1000000 ours',
+      'other 280000 ours',
+    ],
+    // Where a share of a sum, a running total and what is left are said in other words.
+    ['Your 5.0% share of this comes to $1,000,000.', 'amount 1000000 ours'],
+    [
+      'A capital call in the amount of $1,000,000 is being made in respect of your interest.',
+      'amount 1000000 ours',
+    ],
+    ['You owe $1,000,000 by October 15, 2026.', 'amount 1000000 ours'],
+    [
+      'Contributions made by you to date, including this one, amount to $29,280,000. The remaining $10,720,000 may be called until December 31, 2028.',
+      'contributions 29280000 ours to_date after',
+      'unfunded 10720000 ours',
+    ],
+    [
+      'Your commitment of Twenty-Five Million Dollars ($25,000,000) has been drawn as to $15,500,000 after this call.',
+      'commitment 25000000 ours',
+      'contributions 15500000 ours to_date after',
+    ],
+    [
+      'Including this call 62% of commitments, or $620,000,000, has been called. Your part of this is $15,500,000, and $9,500,000 of your commitment is still open.',
+      'contributions 620000000 fund to_date after',
+      'contributions 15500000 ours to_date after',
+      'unfunded 9500000 ours',
+    ],
+    [
+      'Called before this notice: $14,500,000. Called now: $1,000,000. Left to be called: $9,500,000.',
+      'contributions 14500000 ? to_date before',
+      'amount 1000000 ?',
+      'unfunded 9500000 ?',
+    ],
     // What is none of the notice's.
+    [
+      'We estimated in our last letter that this call would be about $1,250,000 for you. The final amount is $1,102,500.',
+      'amount 1102500 ?',
+    ],
+    [
+      'Your share of the fee, after an offset of $6,250 for transaction fees, is due. Please pay $87,500.',
+      'amount 87500 ours',
+    ],
+    [
+      'You are entitled to a refund of $400,000 of contributions made earlier, together with interest of $12,000. We call $1,000,000 from you.',
+      'amount 1000000 ours',
+    ],
     ['Your contribution is $1,000,000. Please add $25 for wire fees.', 'amount 1000000 ours'],
     [
       'Your contribution is $1,000,000. We expect to call a further $2,000,000 from you in 2027.',
@@ -398,6 +445,32 @@ describe('what a letter says in sentences', () => {
       'distributions 9300000 ours to_date',
     ],
     ['A dividend of $300,000 will be paid to you.', 'amount 300000 ours'],
+    // What is paid in the end, after a part of it is held back.
+    [
+      'Your share of the net proceeds is $2,100,000. We are holding back $100,000 of this for claims of the buyer and will wire $2,000,000 on October 15, 2026.',
+      'amount 2100000 ours',
+      'amount 2000000 ours',
+    ],
+    // Money called in the past is none of it, though it stands beside it.
+    [
+      'Of the $3,000,000 distributed to you with this notice, $500,000 was called from you in July.',
+      'amount 3000000 ours',
+    ],
+    [
+      'After this distribution the Partnership will have distributed $400,000,000 to its partners, of which $10,000,000 to you.',
+      'distributions 400000000 fund to_date after',
+      'distributions 10000000 ours to_date after',
+    ],
+    [
+      'You will receive $500,000. Of this, $310,000 is interest income and $190,000 is a repayment of principal.',
+      'amount 500000 ours',
+      'income 310000 ours',
+      'return_of_capital 190000 ours',
+    ],
+    [
+      'In accordance with the Agreement, $2,000,000 of this distribution is recallable.',
+      'recallable 2000000 ?',
+    ],
   ])('reads a payment: %s', async (text, ...said) => {
     expect(await saysOf(true, text)).toEqual(said);
   });
@@ -413,6 +486,11 @@ describe('what a letter says in sentences', () => {
       for (let wide = 40; wide <= 120; wide += 5)
         expect([wide, ...(await saysOf(false, text, wide))]).toEqual([wide, ...whole]);
     }
+    // The last word of a sentence is no field, though it may be the name of one.
+    const lines = ['After it you will have $9,500,000 of your commitment left to', 'fund.'];
+    expect((await letter(false, ...lines)).says).toEqual([
+      'unfunded 9500000 ours after "After it you will have $9,500,000 of your commitment left to fund"',
+    ]);
   });
 
   it('does not take the line that names the reader into the sentence under it', async () => {
@@ -486,6 +564,10 @@ describe('the day a letter says money moves', () => {
     [
       'Your contribution is $1,000,000 with value date October 15, 2026.',
       'Your contribution is $1,000,000 with value date October 15, 2026',
+    ],
+    [
+      'In total we ask you for $1,000,000 by October 15, 2026.',
+      'In total we ask you for $1,000,000 by October 15, 2026',
     ],
     ['The drawdown date is October 15, 2026.', 'The drawdown date is October 15, 2026'],
     ['Funding is required on October 15, 2026.', 'Funding is required on October 15, 2026'],

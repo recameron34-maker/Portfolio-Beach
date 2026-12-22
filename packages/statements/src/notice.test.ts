@@ -491,6 +491,53 @@ describe('a capital call', () => {
     },
   );
 
+  it.each([
+    'Cancellation of Capital Call Notice No. 7',
+    'Capital Call Notice No. 7 (Cancelled)',
+    'Withdrawal of Capital Call No. 7',
+    'VOID: Capital Call Notice No. 7',
+  ])('asks nothing for sure when it is taken back: %s', async (title) => {
+    const { kind, figures } = await told([
+      page((p) => {
+        p.text(title);
+        p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+        p.row('Due date', 'October 15, 2026');
+        p.row('Capital call', '$1,000,000');
+      }),
+    ]);
+    const why = 'The title says that the paper is taken back.';
+    expect(kind).toBe(`capital_call in USD: ${title}`);
+    expect(figures).toEqual([
+      `due_date ?= 2026-10-15 DATE, p1 "Due date October 15, 2026". ${why}`,
+      `amount ?= 1000000 USD, p1 "Capital call $1,000,000". ${why}`,
+    ]);
+  });
+
+  it('has the currency its sentences name', async () => {
+    const letter = async (...lines: string[]): Promise<Told> =>
+      told([
+        page((p) => {
+          p.text('Example Harbor Credit Fund II SCSp');
+          p.text('Drawdown Notice No. 5');
+          p.skip(10);
+          for (const line of lines) p.text(line);
+        }),
+      ]);
+    const { kind, figures, notes } = await letter('The amount payable by you is EUR 1,200,000.');
+    expect(kind).toBe('capital_call in EUR: Drawdown Notice No. 5');
+    expect(figures).toEqual([
+      'amount = 1200000 (1200000), p1 "The amount payable by you is EUR 1,200,000"',
+    ]);
+    expect(notes).toEqual([
+      'The paper is in EUR: its amounts are in that currency and not converted.',
+    ]);
+    const both = await letter(
+      'The amount payable by you is $1,200,000.',
+      'Your commitment is EUR 20,000,000.',
+    );
+    expect(both.notes).toEqual(['The paper\u2019s figures are in USD and EUR.']);
+  });
+
   describe('in sentences that do not say whose an amount is', () => {
     const letter = async (kind: string, ...lines: string[]): Promise<string[]> => {
       const { figures } = await told([

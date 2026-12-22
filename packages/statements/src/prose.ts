@@ -57,7 +57,7 @@ export function paragraphsOf(lines: readonly ReadLine[]): Paragraph[] {
 
 /** A line at the head of a letter: what it is about, whom it is to, when it was written. */
 const OPENS =
-  /^(?:re|ref|reference|subject|to|from|cc|via|date|attn|attention|investor|limited partner|partner|fund|partnership)\b ?[:.]|^dear\b/i;
+  /^(?:re|ref)\b ?[:.]|^(?:reference|subject|to|from|cc|via|date|attn|attention|investor|limited partner|partner|fund|partnership)\b ?:|^dear\b/i;
 const CLOSES =
   /^(?:dear\b.*|(?:yours |very |best |kind |with )*(?:sincerely|faithfully|truly|regards|truly yours)),?$/i;
 
@@ -98,6 +98,9 @@ const small = (text: string): string => text.replace(/\u0130/g, 'I').toLowerCase
 /** "6.25% of commitments, or $50,000,000": the figure is that share of them, given in money. */
 const SAME_AS_SHARE =
   /^(?: of [^,;.()]{1,60})?(?: \(|,? ?\(?(?:i\.e\.?,? |namely |(?:or|that is|being|equal to|equivalent to|amounting to|which (?:in your case )?(?:is|equals|amounts to|comes to))\b)[^;.()]{0,30})$/;
+/** "Your 5.0% share of this comes to $1,000,000": the number stands inside the words that count. */
+const OWN_PERCENT =
+  /^ (?:(?:pro rata|proportionate) )?(?:share|portion|part|allocation|interest)\b/;
 /** "$15,500,000 of your $25,000,000 commitment will have been called": the end is said of the first. */
 const OF_COMMITMENT = /^ (?:of|out of) (?:your|the|its)(?: (?:total|capital|aggregate))* $/;
 
@@ -130,10 +133,11 @@ function clauseOf(
   const limit = (starts.find((start) => start > from) ?? text.length + 2) - 2;
   const goesOn = edge > sentence && from - edge <= REACH;
   const share = percent === null ? '' : text.slice(percent.end, from);
-  const isSame = share !== '' && SAME_AS_SHARE.test(share);
   // Behind a percentage the words start anew, unless the two are one: then those before both count.
-  const last = isSame ? (percent?.from ?? from) : from;
-  const start = Math.max(sentence, edge, from - REACH, isSame ? 0 : (percent?.end ?? 0));
+  const isSame = share !== '' && SAME_AS_SHARE.test(share);
+  const isOwn = !isSame && OWN_PERCENT.test(share);
+  const start = Math.max(sentence, edge, from - REACH, isSame || isOwn ? 0 : (percent?.end ?? 0));
+  const lead = text.slice(start, isSame || isOwn ? (percent?.from ?? from) : from);
   const [one, two] = next;
   const gap = text.slice(end, Math.min(one?.from ?? limit, limit));
   const rest = one === undefined ? '' : text.slice(one.end, Math.min(two?.from ?? limit, limit));
@@ -142,7 +146,7 @@ function clauseOf(
   const skipped = ofNext ? (one?.end ?? end) - end - near.length : 0;
   return {
     around: {
-      before: text.slice(start, last),
+      before: isOwn ? lead + share.trimStart() : lead,
       share: isSame ? share : '',
       behind: ofNext ? near + rest : near,
       goesOn,
