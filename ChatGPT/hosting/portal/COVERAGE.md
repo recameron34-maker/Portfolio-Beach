@@ -19,7 +19,7 @@ The checks use the combined schedule and full input precision. A matching mark c
 | Reference | Workbook coverage | Remaining responsibility |
 | --- | --- | --- |
 | 23 modules in `docs/04_MODULES.md` | The Input map lists the applicable sheets and collection boundaries for every module. | API, warehouse, report delivery, assistants and background-check services run outside the workbook. |
-| 53 of 67 tables in the compiled database schema | 601 business columns map directly. The check compares each included column in order against the compiled schema. | System IDs, revisions, audit metadata, restricted payloads and technical fields are excluded where appropriate. The PE portal uses stable text IDs. |
+| 53 of the 67 tables the database had when this workbook was made | 601 business columns map directly. The check looks each one up in the compiled schema. Tables and columns that came since belong to the full portal. | System IDs, revisions, audit metadata, restricted payloads and technical fields are excluded where appropriate. The PE portal uses stable text IDs. |
 | Three additional database tables | Delivery history, import sources and import lineage use aliases or source references. | Actual recipient identities, staged payloads, diffs and review actions stay in controlled systems. |
 | Eleven remaining tables | Intentionally excluded. | Identity, consent, access policies, audit events, feature settings, request tracking, jobs, outgoing events and migrations belong to the application. |
 | Planned features in `docs/03_DATA_MODEL.md` and calculations in `docs/08_CALCULATIONS_SPEC.md` | Extra fields include credit fund reports, fund terms, GP coverage, client consents, capital structures, subscription lines, benchmarks and liquidity assumptions. | These are read-only register inputs. Spreadsheet support alone does not implement the planned calculations, approvals, forecasting, extraction or report generation. |
@@ -30,4 +30,4 @@ The limit is 96 tabs, 24 MB for both the uploaded workbook and its expanded part
 
 ## Recheck after changes
 
-Build the database package and run `node ChatGPT/hosting/portal/audit.mjs` from the main checkout. Run `node --test ChatGPT/hosting/*.test.mjs`. The schema check fails on unexpected included fields, new unclassified tables or missing module mappings. The browser check and worked workbook are versioned under `ChatGPT/checks` and `ChatGPT/previews` on the local-ai-development branch.
+With the packages built (`pnpm typecheck`), run `pnpm check:area` from the main checkout. The schema check names the tables, columns and modules the application gained, which the full portal takes, and fails only when a column that a register was made from is gone. The browser check and worked workbook are versioned under `ChatGPT/checks` and `ChatGPT/previews` on the local-ai-development branch.

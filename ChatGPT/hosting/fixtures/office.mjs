@@ -161,7 +161,7 @@ export function office({ held } = {}) {
       body: JSON.stringify(input),
     });
   const close = () => sqlite.close();
-  return { ask, form, post, signIn, owner, outside, line, sqlite, close };
+  return { ask, form, post, signIn, owner, env, outside, line, sqlite, close };
 }
 
 /** The full portal's calls as a browser sends them: with the sign-in it holds at that moment. */
