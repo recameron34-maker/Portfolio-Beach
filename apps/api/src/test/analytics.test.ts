@@ -632,5 +632,44 @@ describe('the markdown flag measures the change with the one value change rule',
       expect(cashFlagsOf('25000000.00', [flow('2025-01-10', 'fee', '-10000.00')])).toEqual(missing);
       expect(cashFlagsOf('0', [])).toEqual([]);
     });
+
+    it('goes on asking for the payments before the first mark once later ones are on record', () => {
+      // A history loaded part way: marks since 2023 and cash since May 2025 only. The latest mark
+      // has a payment before it, and 13.0M over the 2.0M on record still reads 6.50x.
+      const partWay = (marks: ValuationRow[], flows: FlowRow[]): string[] =>
+        evaluateFlags(
+          { flows, valuations: marks, operating: [], credit: null },
+          '2025-07-20',
+          thresholds,
+          new Map(),
+        ).map((f) => `${f.code}: ${f.message}`);
+      const followOn = flow('2025-05-12', 'contribution', '-2000000.00');
+      const marks = [
+        lockedMark('2023-09-30', '0'),
+        lockedMark('2023-12-31', '11500000.00'),
+        lockedMark('2024-12-31', '12000000.00'),
+        lockedMark('2025-06-30', '13000000.00'),
+      ];
+      expect(partWay(marks, [followOn])).toEqual([
+        'payments_missing: No payment is on record on or before the Locked valuation for Dec 31, 2023, so MOIC and IRR leave out what was paid for it: add the payments made up to then',
+      ]);
+      // The payment the first mark above zero rests on, before it or within 30 days after it.
+      expect(
+        partWay(marks, [flow('2023-11-02', 'contribution', '-10000000.00'), followOn]),
+      ).toEqual([]);
+      expect(
+        partWay(marks, [flow('2024-01-10', 'contribution', '-10000000.00'), followOn]),
+      ).toEqual([]);
+      // A version that is not Locked is no mark yet, and one after the as-of date is not known.
+      expect(
+        partWay(
+          [
+            { ...lockedMark('2023-12-31', '11500000.00'), state: 'Draft' },
+            lockedMark('2025-06-30', '13000000.00'),
+          ],
+          [followOn],
+        ),
+      ).toEqual([]);
+    });
   });
 });
