@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
 import type { BookChoices, BookRow, BookSheet } from '@pb/contracts';
 import { D } from '@pb/calc';
 import { bookField } from '@pb/validation';
-import { Badge, Card, EmptyLine, SectionHeader, Subhead } from '../../components/ui.js';
+import { Badge, Card, EmptyLine, Notice, SectionHeader, Subhead } from '../../components/ui.js';
 import {
   amountText,
   columnFindings,
@@ -19,8 +19,11 @@ import {
   sheetCurrency,
   sheetFindings,
   totalFinding,
+  totalsApart,
 } from './book.js';
 import { isRowLeftOut, sayRowLeftOut } from './choices.js';
+import { useGoOn } from './go-on.js';
+import { goTo } from './row-views.js';
 import './book.css';
 
 /** One thing of a file that was not read: where it stands, why, and what is there. */
@@ -38,14 +41,23 @@ const FIRST_LINES = 10;
 function LongList({ label, lines }: { label: string; lines: readonly ReactNode[] }): ReactNode {
   const [all, setAll] = useState(false);
   const shown = all ? lines : lines.slice(0, FIRST_LINES);
+  const list = useRef<HTMLUListElement>(null);
+  const goOn = useGoOn(shown.length, (at) => list.current?.children[at]);
   return (
     <>
-      <ul className="pb-item-list" aria-label={label}>
+      <ul ref={list} className="pb-item-list" aria-label={label}>
         {shown}
       </ul>
       {shown.length < lines.length ? (
         <p className="pb-note">
-          <button type="button" className="pb-btn-quiet" onClick={() => setAll(true)}>
+          <button
+            type="button"
+            className="pb-btn-quiet"
+            onClick={() => {
+              goOn();
+              setAll(true);
+            }}
+          >
             Show {count(lines.length - shown.length)} more
           </button>
         </p>
@@ -91,6 +103,28 @@ function TotalLine({
         </Badge>
       )}
     </li>
+  );
+}
+
+const TOTALS_ID = 'file-totals';
+
+/** A total that does not match its rows is worth a look before anything is added. */
+export function TotalsNotice({ sheets }: { sheets: readonly BookSheet[] }): ReactNode {
+  const apart = totalsApart(sheets);
+  if (apart === 0) return null;
+  return (
+    <Notice tone="watch" testId="totals-apart">
+      {apart === 1
+        ? 'A total in the file is not what its rows add up to.'
+        : `${count(apart)} totals in the file are not what their rows add up to.`}{' '}
+      <button
+        type="button"
+        className="pb-btn-quiet pb-notice-action"
+        onClick={() => goTo(document.getElementById(TOTALS_ID))}
+      >
+        See {apart === 1 ? 'it' : 'them'} under Left out
+      </button>
+    </Notice>
   );
 }
 
@@ -218,18 +252,21 @@ export function LeftOutSection({
       ),
     ),
   ];
-  const totals = read.flatMap((sheet) =>
-    sheet.totals.map((total) => (
+  const stated = read.flatMap((sheet) => sheet.totals.map((total) => ({ sheet, total })));
+  const isOff = ({ sheet, total }: (typeof stated)[number]): boolean => isApart(sheet, total);
+  // The ones to look at come first: a long list shows its first lines only.
+  const totals = [...stated.filter(isOff), ...stated.filter((one) => !isOff(one))].map(
+    ({ sheet, total }) => (
       <TotalLine
         key={`${sheet.name}|${total.row}|${total.field}`}
         where={at(sheet, `row ${count(total.row)}`)}
         sheet={sheet}
         total={total}
       />
-    )),
+    ),
   );
   return (
-    <Card testId="left-out" id="left-out">
+    <Card testId="left-out">
       <SectionHeader>Left out</SectionHeader>
       {left.length === 0 ? (
         <EmptyLine
@@ -257,10 +294,10 @@ export function LeftOutSection({
         />
       )}
       {totals.length === 0 ? null : (
-        <>
+        <div id={TOTALS_ID} tabIndex={-1} className="pb-book-part">
           <Subhead>Totals in the file</Subhead>
           <LongList label="Totals in the file" lines={totals} />
-        </>
+        </div>
       )}
     </Card>
   );

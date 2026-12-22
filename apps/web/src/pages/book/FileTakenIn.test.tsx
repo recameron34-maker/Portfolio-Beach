@@ -366,6 +366,23 @@ describe('A file taken in', () => {
     );
   });
 
+  it('tells who checks the rows of a total they do not add up to, for as long as any wait', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const file = await open(STAND_IN_FILES.tracker, { as: ['approver'] });
+    const said = screen.getByTestId('totals-apart');
+    expect(said).toHaveTextContent('A total in the file is not what its rows add up to.');
+    await userEvent.click(within(said).getByRole('button', { name: 'See it under Left out' }));
+    expect(document.activeElement).toContainElement(
+      screen.getByRole('list', { name: 'Totals in the file' }),
+    );
+    cleanup();
+    approveAll(file);
+    renderWithQuery(<FileTakenInPage />);
+    await screen.findByTestId('rows');
+    expect(screen.queryByTestId('totals-apart')).toBeNull();
+    expect(screen.getByTestId('left-out')).toHaveTextContent('1,000,000 apart');
+  });
+
   it('says nothing of another file of this name when its rows are not the ones that wait', async () => {
     const first = takeAgain(STAND_IN_FILES.holdings, {});
     approveAll(first);

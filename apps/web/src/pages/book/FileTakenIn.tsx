@@ -40,7 +40,7 @@ import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import { useHeldFiles } from './held-files.js';
 import { useIsHere } from './is-here.js';
-import { LeftOutSection } from './LeftOut.js';
+import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { FILE_VIEWS } from './row-views.js';
@@ -442,6 +442,7 @@ function TakenInFile({
       )}
       <AddedFromAnother file={file} roles={roles} />
       <WhatIsLeft file={file} roles={roles} />
+      {file.rows.some(isWaiting) ? <TotalsNotice sheets={file.sheets} /> : null}
       {file.findings.map((finding, at) => (
         <Notice key={at} tone={noticeTone(finding)}>
           {finding.message}

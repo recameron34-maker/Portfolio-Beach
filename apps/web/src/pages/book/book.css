@@ -113,11 +113,12 @@
   overflow-anchor: none;
 }
 .pb-book-place,
-.pb-book-place > .pb-card,
-.pb-book-rows {
+.pb-book-rows,
+.pb-book-part {
   scroll-margin-top: var(--pb-book-covered);
 }
-.pb-book-rows:focus {
+.pb-book-rows:focus,
+.pb-book-part:focus {
   outline: none;
 }
 

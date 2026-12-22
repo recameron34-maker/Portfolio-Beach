@@ -34,12 +34,12 @@ import {
   readingSentence,
   rowsText,
   thingsToSettle,
-  totalsApart,
   whyNoRows,
 } from './book.js';
 import { sayRowLeftOut, saySheetUsed } from './choices.js';
 import { UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
+import { useGoOn } from './go-on.js';
 import {
   bodyOf,
   failTaking,
@@ -55,7 +55,7 @@ import type { HeldFile, NotRead, ReadingNow } from './held-files.js';
 import { HowReadSection } from './HowRead.js';
 import { useIsHere } from './is-here.js';
 import { KeepPlace } from './KeepPlace.js';
-import { LeftOutSection } from './LeftOut.js';
+import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { RecordResult } from './RecordButton.js';
@@ -74,15 +74,24 @@ const FIRST_NAMES = 12;
 function OpenedNames({ names }: { names: readonly string[] }): ReactNode {
   const [all, setAll] = useState(false);
   const shown = all ? names : names.slice(0, FIRST_NAMES);
+  const cell = useRef<HTMLElement>(null);
+  const goOn = useGoOn(shown.length, () => cell.current);
   return (
-    <>
+    <dd ref={cell}>
       {shown.join(', ')}
       {shown.length < names.length ? (
-        <button type="button" className="pb-btn-quiet" onClick={() => setAll(true)}>
+        <button
+          type="button"
+          className="pb-btn-quiet"
+          onClick={() => {
+            goOn();
+            setAll(true);
+          }}
+        >
           and {count(names.length - shown.length)} more
         </button>
       ) : null}
-    </>
+    </dd>
   );
 }
 
@@ -97,9 +106,7 @@ function OpensSection({ opens }: { opens: BookReading['opens'] }): ReactNode {
         {sorts.map(({ party, names }) => (
           <div key={party}>
             <dt>{partyCount(party, names.length)}</dt>
-            <dd>
-              <OpenedNames names={names} />
-            </dd>
+            <OpenedNames names={names} />
           </div>
         ))}
       </dl>
@@ -362,25 +369,6 @@ function TakenBefore({
   );
 }
 
-/** A total that does not match its rows is worth a look before anything is added. */
-function TotalsNotice({ apart }: { apart: number }): ReactNode {
-  if (apart === 0) return null;
-  return (
-    <Notice tone="watch" testId="totals-apart">
-      {apart === 1
-        ? 'A total in the file is not what its rows add up to.'
-        : `${count(apart)} totals in the file are not what their rows add up to.`}{' '}
-      <button
-        type="button"
-        className="pb-btn-quiet pb-notice-action"
-        onClick={() => document.getElementById('left-out')?.scrollIntoView({ block: 'start' })}
-      >
-        See {apart === 1 ? 'it' : 'them'} under Left out
-      </button>
-    </Notice>
-  );
-}
-
 /** Leaves one row out of what is added, or one paper of several; how it was read takes it back in. */
 function LeaveOutButton({
   file,
@@ -468,7 +456,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
       <KeepPlace>
         <TakenBefore file={file} reading={reading} before={before} roles={roles} />
         {notes}
-        <TotalsNotice apart={totalsApart(reading.sheets)} />
+        <TotalsNotice sheets={reading.sheets} />
         <SettleSection
           file={file}
           reading={reading}
