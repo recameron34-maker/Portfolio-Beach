@@ -306,6 +306,8 @@ describe('clients page and client look-through', () => {
           items: [
             {
               ...client,
+              // Every value is there, so the client has a NAV: only the others are open.
+              totals: { ...client.totals, nav: '19860000' },
               vehicles: [
                 {
                   ...first,
@@ -345,8 +347,11 @@ describe('clients page and client look-through', () => {
     const reason =
       '1 of 4 positions has payments missing from the record. The other 3: $14.7M invested, $0.8M distributed, NAV of $18.4M and gross MOIC of 1.30x.';
     expect(within(card).getByRole('group', { name: 'Invested share' })).toHaveAccessibleDescription(
-      `Totals not calculable. Beach Co-Invest Fund I: ${reason} Beach Credit Partners: no position with figures on record.`,
+      `Invested share, distributions share and gross MOIC not calculable. Beach Co-Invest Fund I: ${reason} Beach Credit Partners: no position with figures on record.`,
     );
+    const nav = within(card).getByRole('group', { name: 'NAV share' });
+    expect(nav).toHaveTextContent('$19.9M');
+    expect(nav).not.toHaveAccessibleDescription();
     const table = within(card).getByRole('table', { name: 'Client Alpha Pension vehicles' });
     const [, one, two] = within(table).getAllByRole('row');
     expect(

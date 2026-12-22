@@ -3,7 +3,15 @@ import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ClientSummary } from '@pb/contracts';
 import { clientsQuery } from '../app/queries.js';
-import { formatDate, formatMoic, formatMoneyM, formatPct, labelOf, plural } from '../lib/format.js';
+import {
+  formatDate,
+  formatMoic,
+  formatMoneyM,
+  formatPct,
+  joinList,
+  labelOf,
+  plural,
+} from '../lib/format.js';
 import { UnavailableState } from './UnavailableState.js';
 import {
   Card,
@@ -30,6 +38,19 @@ function openShare(v: ClientSummary['vehicles'][number]): string | null {
   return notes.length === 0 ? 'no position with figures on record.' : notes.join(' ');
 }
 
+/** Which totals of a client are open, to begin the sentence that says why; all four are "Totals". */
+function openTotals(t: ClientSummary['totals']): string {
+  const open = [
+    { what: 'invested share', value: t.invested },
+    { what: 'distributions share', value: t.distributions },
+    { what: 'NAV share', value: t.nav },
+    { what: 'gross MOIC', value: t.grossMoic },
+  ].flatMap(({ what, value }) => (value === null ? [what] : []));
+  if (open.length === 4) return 'Totals';
+  const words = joinList(open);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function ClientCard({ client }: { client: ClientSummary }): ReactNode {
   const reasonId = useId();
   const t = client.totals;
@@ -39,7 +60,7 @@ function ClientCard({ client }: { client: ClientSummary }): ReactNode {
     return reason === null ? [] : [`${v.vehicleName}: ${reason}`];
   });
   // Said once, under the strip; each total it leaves out points to it.
-  const why = open.length === 0 ? undefined : `Totals not calculable. ${open.join(' ')}`;
+  const why = open.length === 0 ? undefined : `${openTotals(t)} not calculable. ${open.join(' ')}`;
   const reasonFor = (value: string | null): string | undefined =>
     value === null && why !== undefined ? reasonId : undefined;
   const bases = client.reportingBases.map((b) => labelOf(b)).join(', ');

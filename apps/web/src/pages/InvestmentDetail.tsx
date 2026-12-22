@@ -3,6 +3,7 @@ import type { InvestmentDetail } from '@pb/contracts';
 import {
   Badge,
   Card,
+  EmptyState,
   KeyValueTable,
   NumCell,
   PageSkeleton,
@@ -178,35 +179,42 @@ export function InvestmentDetailPage(): ReactNode {
         <SectionHeader aside={d.valuations.length > 8 ? 'latest 8' : undefined}>
           Valuations
         </SectionHeader>
-        <TableWrap label="Valuations">
-          <table className="pb-table" aria-label="Valuations">
-            <thead>
-              <tr>
-                <th>Period end</th>
-                <th>Version</th>
-                <th>State</th>
-                <th>Method</th>
-                <th className="num">Fair value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...d.valuations]
-                .reverse()
-                .slice(0, 8)
-                .map((v) => (
-                  <tr key={`${v.periodEnd}-${v.version}`}>
-                    <td className="pb-nowrap">{formatDate(v.periodEnd)}</td>
-                    <td>{v.version}</td>
-                    <td>
-                      <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
-                    </td>
-                    <td>{labelOf(v.method)}</td>
-                    <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </TableWrap>
+        {d.valuations.length === 0 ? (
+          <EmptyState
+            title="No valuation on record"
+            detail="Versions appear here once operations prepare a valuation for this position."
+          />
+        ) : (
+          <TableWrap label="Valuations">
+            <table className="pb-table" aria-label="Valuations">
+              <thead>
+                <tr>
+                  <th>Period end</th>
+                  <th>Version</th>
+                  <th>State</th>
+                  <th>Method</th>
+                  <th className="num">Fair value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...d.valuations]
+                  .reverse()
+                  .slice(0, 8)
+                  .map((v) => (
+                    <tr key={`${v.periodEnd}-${v.version}`}>
+                      <td className="pb-nowrap">{formatDate(v.periodEnd)}</td>
+                      <td>{v.version}</td>
+                      <td>
+                        <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
+                      </td>
+                      <td>{labelOf(v.method)}</td>
+                      <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
       </Card>
       <Card>
         <SectionHeader>Cash flows</SectionHeader>

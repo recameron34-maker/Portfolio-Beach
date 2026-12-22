@@ -779,6 +779,11 @@ describe('Analytics: Value creation tab', () => {
     expect(missing).toHaveTextContent(`${MISSING} Payments missing from the record`);
     const [moic, irr] = within(missing).getAllByRole('cell').slice(-2);
     expect(moic).toHaveAttribute('title', 'Payments missing from the record');
+    // The growth of its mark and its gain are open for the same reason, and say so in their cells.
+    const said = within(missing)
+      .getAllByRole('cell')
+      .filter((cell) => cell.title === 'Payments missing from the record');
+    expect(said).toHaveLength(3);
     expect(irr).toHaveAttribute('title', 'Not calculable: payments are missing from the record');
     const stated = within(rowOf(table, 'Kelp Forest Foods')).getAllByRole('cell').slice(-2);
     expect(stated[0]).toHaveTextContent('1.05x');
