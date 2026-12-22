@@ -2233,15 +2233,16 @@ function run(seed: number, perKind: number): Case[] {
         };
       });
     /**
-     * A statement that counted a call or a receipt made in the weeks after it, or did not: chance
-     * alone hardly ever makes one. What it says of the other side is on record, or is not.
+     * What one source states quarter after quarter, beside a record that holds some of it. Chance
+     * alone hardly ever makes a statement that counted a payment of the weeks after it, one that
+     * counts fees as paid in, two of them around a mark, or one that is silent on what was paid in.
      */
-    const countedAhead = (): Omit<PositionOnDateInput, 'asOf'> => {
-      const side = (kind: 'contribution' | 'distribution'): [TypedCashFlow[], string] => {
+    const statedEachQuarter = (): Omit<PositionOnDateInput, 'asOf'> => {
+      const side = (kind: 'contribution' | 'distribution') => {
         const [before, after] = [amount(5_000_000, 20_000_000), amount(1_000_000, 4_000_000)];
         const on = (share: number, days: number, size: string): TypedCashFlow[] =>
           rnd() < share ? [flowOf(addDays(quarterEnd, days), kind, size)] : [];
-        const onRecord = [
+        const flows = [
           ...on(0.9, -int(95, 900), before),
           ...on(0.8, int(1, 32), after),
           ...on(0.3, int(1, 80), amount(1_000, 900_000)),
@@ -2249,39 +2250,51 @@ function run(seed: number, perKind: number): Case[] {
         const total = D(before)
           .plus(rnd() < 0.7 ? after : '0')
           .plus(rnd() < 0.3 ? amount(1_000_000, 9_000_000) : '0');
-        return [onRecord, total.toFixed(2)];
+        return { flows, before: D(before), total };
       };
-      const [[calls, paidIn], [receipts, back]] = [side('contribution'), side('distribution')];
+      const [calls, receipts] = [side('contribution'), side('distribution')];
+      const fee = rnd() < 0.3 ? amount(200_000, 900_000) : null;
       const source = pick(STATEMENT_SOURCES);
-      const said = (asOf: string, share: string): StatedTotals => ({
-        asOf,
-        source,
-        paidIn: D(paidIn).times(share).toFixed(2),
-        cost: null,
-        distributions: rnd() < 0.1 ? null : D(back).times(share).toFixed(2),
-        recallable: rnd() < 0.5 ? null : amount(1_000, 900_000),
-        unfunded: rnd() < 0.5 ? null : amount(1_000_000, 30_000_000),
-      });
-      const earlier = addDays(quarterEnd, -92);
+      const said = (asOf: string, paid: Decimal, back: Decimal): StatedTotals => {
+        const paidIn = paid.plus(fee ?? '0').toFixed(2);
+        const silent = rnd() < 0.3;
+        return {
+          asOf,
+          source,
+          paidIn: silent ? null : paidIn,
+          cost: silent && rnd() < 0.7 ? paidIn : null,
+          distributions: rnd() < 0.1 ? null : back.toFixed(2),
+          recallable: rnd() < 0.5 ? null : amount(1_000, 900_000),
+          unfunded: rnd() < 0.5 ? null : amount(1_000_000, 30_000_000),
+        };
+      };
+      const [earlier, first] = [addDays(quarterEnd, -92), addDays(quarterEnd, -183)];
       return {
         isActive: rnd() < 0.9,
-        flows: shuffled([...calls, ...receipts]),
+        flows: shuffled([
+          ...calls.flows,
+          ...receipts.flows,
+          ...(fee === null ? [] : [flowOf(addDays(quarterEnd, -int(95, 900)), 'fee', fee)]),
+        ]),
         marks: [
           {
-            // Mostly of the statement's own date; else of the one the same source stated before.
-            periodEnd: rnd() < 0.75 ? quarterEnd : earlier,
+            periodEnd: rnd() < 0.6 ? quarterEnd : earlier,
             state: 'Locked',
             fairValue: rnd() < 0.1 ? '0.00' : amount(5_000_000, 40_000_000),
           },
         ],
-        statements: [said(quarterEnd, '1'), ...(rnd() < 0.5 ? [said(earlier, '0.8')] : [])],
+        statements: shuffled([
+          said(quarterEnd, calls.total, receipts.total),
+          ...(rnd() < 0.7 ? [said(earlier, calls.before, receipts.before)] : []),
+          ...(rnd() < 0.4 ? [said(first, calls.before.times('0.9'), D('0'))] : []),
+        ]),
       };
     };
     const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
     const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
     for (const name of names) {
       if (rnd() < 0.3) {
-        positions[name] = countedAhead();
+        positions[name] = statedEachQuarter();
         continue;
       }
       const position = positionAround(quarterEnd);

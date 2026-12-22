@@ -1228,6 +1228,51 @@ def test_a_payment_in_a_stated_total_is_counted_once(
 
 
 @settings(max_examples=60, deadline=None)
+@given(
+    cents(10_000_000, 40_000_000),
+    cents(1_000_000, 9_000_000),
+    cents(20_000_000, 60_000_000),
+    st.integers(-19, 100),
+    st.booleans(),
+    cents(2_000_000, 9_000_000),
+    cents(0, 9_000_000),
+    st.booleans(),
+)
+def test_a_value_moves_by_what_the_source_said_both_times(
+    paid: Decimal,
+    back: Decimal,
+    mark: Decimal,
+    thousandths: int,
+    in_fees: bool,
+    more_paid: Decimal,
+    more_back: Decimal,
+    at_cost: bool,
+) -> None:
+    """Our own record may count fees apart or come a little short: the source's word is its own."""
+    day = shifted(MARKED_ON, -92)
+
+    def part(of: int) -> str:
+        return str(cents_of(Fraction(paid) * of / 1000))
+
+    calls = "940" if in_fees else str(1000 + thousandths)
+    flows = [{"date": "2020-01-15", "kind": "contribution", "amount": f"-{part(int(calls))}"}]
+    if in_fees:
+        fees = part(60 + thousandths)
+        flows.append({"date": "2021-03-31", "kind": "fee", "amount": f"-{fees}"})
+    first = [said(day, paid, back)]
+    if at_cost:
+        # What came back by then is told by the statement of that day, which is silent on the rest.
+        first = [said(shifted(day, -92), paid, 0), said(day, None, back, cost=paid)]
+    last = said(MARKED_ON, paid + more_paid, back + more_back)
+    inp = {"isActive": True, "asOf": "2023-12-22", "flows": flows, "statements": [*first, last]}
+    marks = [{"periodEnd": day, "state": "Locked", "fairValue": str(mark)}]
+    now = on_date.position_on_date({**inp, "marks": marks})
+    assert now["payments"] == "stated"
+    since = (now["reported"]["paidInSince"], now["reported"]["receivedSince"])
+    assert since == (Fraction(more_paid), Fraction(more_back))
+
+
+@settings(max_examples=60, deadline=None)
 @given(cents(1, 40_000_000), cents(1, 40_000_000), cents(1, 9_000_000), st.integers(31, 83))
 def test_a_value_with_no_payment_before_it_has_no_multiple_in_any_pool(
     mark: Decimal, other: Decimal, later: Decimal, days: int

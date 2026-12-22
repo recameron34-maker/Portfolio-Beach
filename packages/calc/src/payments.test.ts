@@ -369,6 +369,79 @@ describe('what was paid in and received, from totals stated without their dates 
     );
   });
 
+  it('tells what moved from what the source said both times, and not from what is on record', () => {
+    // The first statement is held: by more than it says, by a little less, or by fees it counts.
+    const held = fc.tuple(fc.integer({ min: -19, max: 100 }), fc.boolean());
+    fc.assert(
+      fc.property(
+        stated,
+        held,
+        cents(2 * M, 9 * M),
+        cents(0, 9 * M),
+        // Past the 30 days a payment of which the later statement may have counted ahead.
+        payments(31, 83, M),
+        ([paid, back, mark], [thousandths, inFees], paidSince, backSince, later) => {
+          const june = '2023-06-30';
+          const share = (amount: string, of: number): string =>
+            D(amount).times(of).div(1000).toFixed(2);
+          const flows = [
+            flow(START, 'contribution', share(paid, inFees ? 940 : 1000 + thousandths)),
+            ...(inFees ? [flow('2021-03-31', 'fee', share(paid, 60 + thousandths))] : []),
+            flow('2022-03-31', 'distribution', back),
+            ...later,
+          ];
+          const statements = [
+            says(paid, back, { asOf: june }),
+            says(D(paid).plus(paidSince).toFixed(2), D(back).plus(backSince).toFixed(2)),
+          ];
+          const position = { flows, marks: [locked(mark, june)], statements };
+          expect(at({ ...position, asOf: june }).payments).toBe('dated');
+          const now = at(position);
+          fc.pre(now.payments === 'stated');
+          expect(now.reported!.paidInSince.toString()).toBe(
+            D(paidSince).plus(sum(later, 'contribution')).toString(),
+          );
+          expect(now.reported!.receivedSince.toString()).toBe(
+            D(backSince)
+              .plus(sum(later, 'distribution', 'interest', 'principal', 'recallable'))
+              .toString(),
+          );
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('takes each total from the last statement of the source that gives it by the mark', () => {
+    const schedule = (asOf: string, paidIn: string | null, back: string | null, rest = {}) =>
+      says(paidIn, back, { asOf, source: 'schedule', ...rest });
+    const position = {
+      marks: [locked('12000000.00', '2023-06-30')],
+      statements: [
+        schedule('2023-03-31', '10000000.00', '0.00'),
+        // At cost after a return: 2,000,000.00 had come back by the day of the mark.
+        schedule('2023-06-30', null, '2000000.00', { cost: '8000000.00' }),
+        schedule('2023-09-30', '10000000.00', '3000000.00'),
+      ],
+    };
+    const now = at(position);
+    const { paidInSince, receivedSince } = now.reported!;
+    expect([paidInSince, receivedSince].map(String)).toEqual(['0', '1000000']);
+    expect(now.nav!.toString()).toBe('11000000');
+    expect(pooledFigures(pooledOnDate([now])).tvpi).toBe('1.4');
+    // Another source's word on what came back is not set against this one's.
+    const [march, june, september] = position.statements;
+    const byOther = at({
+      ...position,
+      statements: [
+        { ...march!, distributions: null },
+        { ...june!, source: 'capital_account' },
+        september!,
+      ],
+    });
+    expect(byOther.reported!.receivedSince.toString()).toBe('0');
+  });
+
   it('reads neither the order of statements and payments nor a statement dated later', () => {
     fc.assert(
       fc.property(stated, payments(1, 83), ([paid, back, mark], later) => {
