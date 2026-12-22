@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import type { BookKeepAs, DocumentFacts } from '@pb/contracts';
 import { hasPeriod } from '@pb/validation';
+import { privateMode } from '../../app/env.js';
 import { postDocument, refreshDocuments } from '../../app/mutations.js';
 import { whyNotDone } from './api.js';
 import { contentOf, failKeeping, markKept, startKeeping } from './held-files.js';
@@ -61,6 +62,12 @@ export function keptAs({
     isNamed: said === undefined && offer.about !== null,
   };
 }
+
+/**
+ * Whether it would be kept behind no wall, because it is about nothing on record (SEC-5.3): whoever
+ * keeps it is told. The private portal has no walls, so there is nothing to tell.
+ */
+export const isOpenToAll = ({ home }: KeptAs): boolean => home === null && !privateMode;
 
 /** The link a document is kept with. A position's own fund and sponsor follow from it. */
 function linkTo(home: Home | null): Partial<DocumentFacts> {

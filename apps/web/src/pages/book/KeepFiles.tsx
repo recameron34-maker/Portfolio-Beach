@@ -13,6 +13,7 @@ import type { HeldFile } from './held-files.js';
 import { HomeField } from './HomeField.js';
 import {
   factsOf,
+  isOpenToAll,
   isUntold,
   keptAs,
   offerOf,
@@ -210,9 +211,18 @@ function noteOf(waiting: readonly HeldFile[], ready: readonly HeldFile[]): strin
   if (open > 0)
     return `${count(open)} ${open === 1 ? 'has' : 'have'} no type yet, and ${open === 1 ? 'waits' : 'wait'} here.`;
   const byName = ready.filter((file) => keptAs(file).toldBy === 'name').length;
-  if (byName > 0)
-    return `${count(byName)} ${byName === 1 ? 'type was' : 'types were'} told from the name alone: check ${byName === 1 ? 'it' : 'those'} first.`;
-  return 'Each is then found under Documents, and with what it is about.';
+  const alone = ready.filter((file) => isOpenToAll(keptAs(file))).length;
+  const said = [
+    byName === 0
+      ? null
+      : `${count(byName)} ${byName === 1 ? 'type was' : 'types were'} told from the name alone: check ${byName === 1 ? 'it' : 'those'} first.`,
+    alone === 0
+      ? null
+      : `${count(alone)} ${alone === 1 ? 'is' : 'are'} about nothing on record: everyone who signs in can open ${alone === 1 ? 'it' : 'them'}.`,
+  ].filter((words) => words !== null);
+  return said.length === 0
+    ? 'Each is then found under Documents, and with what it is about.'
+    : said.join(' ');
 }
 
 /** Keeps every file that is ready, and says how far that is. */

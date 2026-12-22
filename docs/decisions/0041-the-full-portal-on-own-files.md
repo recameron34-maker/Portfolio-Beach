@@ -123,6 +123,7 @@ A link from a document to a deal was set aside here and is built by D24.
 
 *Any paper on "Add files".* A file that gives no row is answered with what it would be kept as, and a person confirms it.
 - *What it says of itself is filled in*: its type by the rules the hub classifies by, from its name and first page; the deal, the position or the fund whose name stands in it in full, as the person may read them; and its date where its type has one. What the rules are not sure of is asked. "Other" is never proposed, and a closed or passed deal is not proposed but can be chosen. Reading a file writes nothing, as before.
+- *A paper about nothing on record stands behind no wall*, so everyone who signs in can open it. It can be kept so, and the page says it before it is. The private portal has no walls, so there it says nothing. A paper about a fund alone is as open as the fund, also where its sponsor stands behind a wall: how far that wall reaches is the owner's to say (SEC-5.3).
 - *Many at once are one table*, apart from the files with figures: a line for each, one answer for all where it is the same for all, and one button that keeps those that are ready and says how many wait.
 - *A paper of figures that does not say what it is* stays among the files to add, with its question, and can be kept from there. A workbook without a row becomes a document only when somebody asks.
 - *Word and PowerPoint go in wherever a document does* (SEC-10.3). A file is the type of its main part, not of its name. One that holds a macro or may is refused, and so are the older formats, each with what to save it as.
@@ -143,6 +144,7 @@ A link from a document to a deal was set aside here and is built by D24.
 - *It is kept with the sponsor*, and can be about one deal or one position of that sponsor. Then it is read inside both walls. A deal whose sponsor the reader may not open shows no notes and takes none.
 - *Its writer alone puts it right or takes it back.* What it said before stays in the history and is shown under it.
 - *What comes next is a task of a person* (`docs/18` section 27), read by whoever may read the note. It waits on its owner's Home, on the note and among the tasks of the position. Only people who can open what the note is about are offered.
+- *Its words are not lost when two people work at once* (D3). A note is written again on the version somebody else saved in the meantime. A correction of one that reads otherwise there is not made, and one that is not kept is shown to its writer with its words, because they stand nowhere else.
 
 Set aside:
 - Keeping such files without asking, filed by the classifier. A paper in the wrong place behind no wall is worse than a question.

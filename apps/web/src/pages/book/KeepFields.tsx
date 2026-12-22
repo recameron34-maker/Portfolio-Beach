@@ -7,6 +7,7 @@ import { docTypeLabel, docTypeOptions } from '../documents/documents.js';
 import { sayAs } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { HomeField } from './HomeField.js';
+import { isOpenToAll } from './keep-as.js';
 import type { KeptAs } from './keep-as.js';
 
 /*
@@ -94,10 +95,15 @@ export function TypeField(props: FieldOf): ReactNode {
 
 export function AboutField(props: FieldOf): ReactNode {
   const { file, as } = props;
+  const hint = as.isNamed
+    ? 'Named in the file.'
+    : isOpenToAll(as)
+      ? 'Without one, everyone who signs in can open it.'
+      : undefined;
   return (
     <HomeField
       {...naming(WHAT_IT_IS_ABOUT, props)}
-      hint={as.isNamed ? 'Named in the file.' : undefined}
+      hint={hint}
       value={as.home}
       disabled={file.isKeeping}
       onChange={(home) => sayAs(file.key, { home })}

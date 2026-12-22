@@ -111,7 +111,10 @@ describe('Files without figures', () => {
       'Side letter',
     );
     const all = within(card).getByRole('button', { name: 'Keep all 12' });
-    expect(card).toHaveTextContent('2 types were told from the name alone: check those first.');
+    // What is about nothing on record stands behind no wall (SEC-5.3): said before it is kept.
+    expect(card).toHaveTextContent(
+      '2 types were told from the name alone: check those first. 5 are about nothing on record: everyone who signs in can open them.',
+    );
     await userEvent.click(all);
     await within(card).findByText(/^All 12 are kept\./, {}, { timeout: 5000 });
 
@@ -155,6 +158,7 @@ describe('Files without figures', () => {
     await add([scan]);
     const row = await line(scan);
     expect(await papers()).toHaveTextContent('No figures were found in it. Keep it as a document?');
+    expect(row).toHaveTextContent('Without one, everyone who signs in can open it.');
     const button = within(row).getByRole('button', { name: `Keep, ${scan}` });
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAttribute('title', 'Choose what it is first.');
@@ -180,10 +184,12 @@ describe('Files without figures', () => {
     const day = within(row).getByLabelText(`Quarter or date, ${deck}`);
     await userEvent.type(day, '2026-09-30');
     const about = within(row).getByRole('combobox', { name: `What it is about, ${deck}` });
+    expect(row).toHaveTextContent('Without one, everyone');
     await userEvent.type(about, 'ridge');
     expect(await screen.findByRole('group', { name: 'Sponsor funds' })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('option', { name: /^Sample Ridge Capital IV/ }));
     expect(about).toHaveValue('Sample Ridge Capital IV');
+    expect(row).not.toHaveTextContent('Without one, everyone');
     // Emptied, a file is about none of the records, whatever it says itself.
     const other = within(await line(memo)).getByRole('combobox', {
       name: `What it is about, ${memo}`,
