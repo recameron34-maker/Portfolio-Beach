@@ -180,12 +180,14 @@ async function sit(office, size, cookie) {
   return person;
 }
 const called = (request) => `${request.method()} ${request.url()}`;
+const NEVER_CAME = 'it was not there after a minute';
 
 /**
  * Waits until the page has a heading, or says that it failed, has loaded nothing for a moment and
  * has an answer to all it asked. What never comes is told, and is not waited for again.
  */
 async function settled({ page, open, complaints }) {
+  if (complaints.includes(NEVER_CAME)) return;
   const until = Date.now() + 60_000;
   try {
     do {
@@ -207,7 +209,7 @@ async function settled({ page, open, complaints }) {
     } while (open.size > 0 && Date.now() < until);
   } catch (error) {
     if (error.name !== 'TimeoutError') throw error;
-    complaints.push('it was not there after a minute');
+    complaints.push(NEVER_CAME);
   }
   complaints.push(...[...open].map((request) => `no answer: ${called(request)}`));
   open.clear();
@@ -250,7 +252,7 @@ async function look(person, where) {
   const wrong = complaints.splice(0);
   if (!seen.headed) wrong.push('it has no heading');
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
-  if (seen.unnamed > 0) wrong.push(`${String(seen.unnamed)} fields without a name`);
+  if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);
   if (seen.missing !== undefined) wrong.push(`it says "${seen.missing}"`);
   for (const fault of wrong) wrongHere(where, fault);
