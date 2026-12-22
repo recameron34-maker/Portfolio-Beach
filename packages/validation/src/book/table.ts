@@ -18,6 +18,10 @@ export interface TableColumn {
   heading: Heading;
   /** The cell of the heading; the top of the column when it has none. */
   cell: string;
+  /** What it is called in a sentence, when it stands on the sheet as something else: "row 5". */
+  place?: string;
+  /** How many cells of the sheet it stands for, when a cell of it stands for several. */
+  holds?: number;
 }
 
 export interface GridTable {
@@ -34,7 +38,25 @@ export interface GridTable {
   end: number;
   /** Rows that repeat the headings, zero-based. */
   repeats: ReadonlySet<number>;
+  /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
+  origin?: Origin | undefined;
 }
+
+/** A cell of a sheet, zero-based. */
+export interface Place {
+  row: number;
+  column: number;
+}
+export interface Origin {
+  row: (row: number) => number;
+  cell: (row: number, column: number) => Place;
+}
+
+/** The reference on the sheet of a cell of a table: "F12". */
+export const cellAt = ({ origin }: GridTable, row: number, column: number): string =>
+  cellReference(origin?.cell(row, column) ?? { row, column });
+/** The row of the sheet a row of a table stands on, as the spreadsheet counts. */
+export const rowAt = ({ origin }: GridTable, row: number): number => (origin?.row(row) ?? row) + 1;
 
 /** The merged ranges of a sheet by row: the text of a group stands in the first cell of one. */
 interface Range {

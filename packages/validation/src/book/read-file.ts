@@ -12,6 +12,7 @@ import { say } from './say.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
 import { tableUnder, tablesOf } from './table.js';
 import type { GridTable } from './table.js';
+import { recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { isGap } from './values.js';
 
@@ -185,14 +186,16 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   for (const draft of drafts) {
     const { table, choice } = draft;
     if (table === null) continue;
-    draft.recognition = recognize(table, {
+    const sheet = {
       ...context,
       titles: titlesOf(table),
       fileName,
       only: grids.length === 1,
       kind: choice?.kind,
       given: choice?.columns,
-    });
+      choice,
+    };
+    draft.recognition = recognizeWide(table, sheet) ?? recognize(table, sheet);
   }
   const names = namesOf(drafts);
   for (const draft of drafts)

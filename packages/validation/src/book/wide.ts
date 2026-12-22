@@ -1,0 +1,371 @@
+import { isQuarterEnd } from '@pb/calc';
+import type { BookFinding, BookKind } from '@pb/contracts';
+import { contentsOf } from './contents.js';
+import type { Contents } from './contents.js';
+import {
+  DATED_KINDS,
+  OVER_A_YEAR,
+  datedColumns,
+  figureAround,
+  figureOf,
+  isOfAYear,
+  isOnlyDay,
+  saysLtm,
+  wordsAround,
+} from './figures.js';
+import type { Named, Words } from './figures.js';
+import { fieldsOfHeading, readHeading } from './headings.js';
+import type { Heading } from './headings.js';
+import { bookField } from './kinds.js';
+import { answerTo } from './questions.js';
+import type { BookQuestion } from './questions.js';
+import { recognize } from './recognize.js';
+import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
+import { say } from './say.js';
+import { DAY_OF } from './sections.js';
+import type { GridTable, TableColumn } from './table.js';
+
+/*
+ * A sheet with a column for each date (decision 0041, D7): one figure, or a few, of many
+ * investments. Each row is then a record for every date it has a figure at, and the date stands
+ * in the heading. What the figure is, the headings say, or the words around the table; when
+ * nothing does, the sheet is asked. Cash flows added up by quarter are recognized and left out,
+ * because a flow is recorded on its day.
+ */
+
+/** The words each answer to the question about the figure stands for. */
+const FIGURE_WORDS: Readonly<Record<string, string>> = {
+  revenueLtm: 'LTM revenue',
+  ebitdaLtm: 'LTM EBITDA',
+  ev: 'Enterprise value',
+  netDebt: 'Net debt',
+  cash: 'Cash balance',
+  totalEquity: 'Total equity value',
+  value: 'NAV',
+};
+
+export const GIVEN_ONCE = 'it is given once, and the rest of the sheet is given for each date';
+const ENDS_NO_QUARTER =
+  'it ends no quarter, and a company quarter is kept at the end of March, June, September or December';
+const ONE_QUARTER = 'it covers one quarter, and the record keeps the last twelve months';
+
+/** Whether a heading names an amount for certain: "Cost", "Commitment". */
+const isAmount = (heading: Heading): boolean =>
+  DATED_KINDS.some((kind) =>
+    fieldsOfHeading(kind, heading).some(({ field, strength }) => {
+      const type = field === null ? undefined : bookField(kind, field)?.type;
+      return strength === 'strong' && (type === 'amount' || type === 'signed');
+    }),
+  );
+
+/** A sheet that is known and holds nothing to record. */
+const notRead = (table: GridTable, kind: BookKind | null, finding: BookFinding): Recognition => ({
+  kind,
+  confidence: 'sure',
+  use: false,
+  columns: table.columns.map((column) => ({ column, field: null, strength: null, reason: null })),
+  missing: [],
+  loose: [],
+  dated: null,
+  finding,
+});
+
+/** The entry of a sheet whose figures are sums over a period of what happens on a day. */
+export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitments'): Recognition {
+  const [kind, own] =
+    what === 'cash flows'
+      ? (['cash_flow', 'a cash flow is recorded on the day it was paid'] as const)
+      : (['commitment', 'a commitment is recorded once, on the day it was made'] as const);
+  return notRead(
+    table,
+    kind,
+    say(
+      'flows_by_period',
+      'warning',
+      `It adds ${what} up by period, and is not read: ${own}. Add the list with a date on each line.`,
+    ),
+  );
+}
+
+/** The question about figures over a period that do not say how long it is. */
+export const askMonths = (what: string, days: ReadonlySet<string>): Asked => ({
+  question: 'months',
+  label: 'Revenue and EBITDA cover',
+  reason: `${what}, and nothing says whether its revenue is of that quarter alone or of the twelve months to its end. The record keeps twelve months.`,
+  fields: [...OVER_A_YEAR],
+  message: 'It is not settled whether the figure covers twelve months or one quarter.',
+  days,
+});
+
+/** The person's answer to a question of the sheet. */
+export const answered = ({ choice }: SheetContext, question: BookQuestion): string | null =>
+  answerTo(choice, question);
+
+/** Whether most cells of some columns are percentages or multiples: figures no date keeps. */
+function areRatios(table: GridTable, columns: readonly TableColumn[]): boolean {
+  let all = 0;
+  let ratios = 0;
+  for (let row = table.header + 1; row < table.end; row += 1)
+    for (const { index } of columns) {
+      const cell = table.grid.rows[row]?.[index];
+      if (cell === undefined || cell.kind === 'empty') continue;
+      all += 1;
+      if (cell.percent || /\d\s*[%x]$/i.test(cell.text)) ratios += 1;
+    }
+  return ratios * 2 > all;
+}
+
+class Wide {
+  private readonly contents: ReadonlyMap<number, Contents>;
+  private readonly around: readonly Words[];
+  /** The columns with a date that are read, and the ones that are not with the reason. */
+  private readonly kept: readonly TableColumn[];
+  private readonly reasons: ReadonlyMap<TableColumn, string>;
+  private readonly plain: readonly TableColumn[];
+
+  constructor(
+    private readonly table: GridTable,
+    private readonly context: SheetContext,
+  ) {
+    this.contents = contentsOf(table);
+    this.around = wordsAround(table, context.fileName, context.only);
+    ({ kept: this.kept, reasons: this.reasons } = datedColumns(table.columns));
+    this.plain = table.columns.filter(({ heading }) => heading.period === null);
+  }
+
+  /** The heading over the names that says what the figures are: "NAV ($mm)". */
+  private corner(): { heading: Heading; from: Words } | null {
+    const [first] = this.plain;
+    if (first === undefined || first.heading.text === '') return null;
+    const { filled = 0, numbers = 0 } = this.contents.get(first.index) ?? {};
+    if (numbers * 2 > filled) return null;
+    const from = `the heading in ${first.cell}`;
+    return { heading: first.heading, from: { text: first.heading.text, from, loose: false } };
+  }
+
+  /** What the figures are when their headings are only dates, and where that is said. */
+  private figure(): { named: Named; from: Words | null } | null {
+    const answer = answered(this.context, 'figure');
+    const words = answer === null ? undefined : FIGURE_WORDS[answer];
+    if (words !== undefined) {
+      const named = figureOf(readHeading(words));
+      return named === null ? null : { named, from: null };
+    }
+    const corner = this.corner();
+    const named = corner === null ? null : figureOf(corner.heading);
+    if (corner !== null && named !== null) return { named, from: corner.from };
+    return figureAround(this.around);
+  }
+
+  read(): Recognition | null {
+    const { table, context } = this;
+    const { kept } = this;
+    if (kept.length === 0) return null;
+    const cores = new Set(kept.map(({ heading }) => (isOnlyDay(heading) ? '' : heading.core)));
+    const once = this.plain.filter(({ heading }) => isAmount(heading));
+    // "Cost" with the value of this quarter and the last is a schedule, and its latest value is read.
+    if (once.length > 0 && cores.size === 1 && !cores.has('')) return null;
+    const all = kept.map(({ heading }) => figureOf(heading));
+    const moved = all.find((named) => named?.is === 'moved');
+    if (moved?.is === 'moved' && all.every((named) => named?.is === 'moved'))
+      return movedByPeriod(table, moved.what);
+
+    const bare = kept.filter(
+      (column) => isOnlyDay(column.heading) && (context.given?.[column.letter] ?? null) === null,
+    );
+    const figure = bare.length === 0 ? null : this.figure();
+    if (figure?.named.is === 'moved') return movedByPeriod(table, figure.named.what);
+    if (figure?.named.is === 'left out')
+      return notRead(table, null, this.leftOutByDate(figure.named.reason));
+    if (figure === null && bare.length > 0 && areRatios(table, bare))
+      return notRead(
+        table,
+        null,
+        this.leftOutByDate('its figures are percentages or multiples, which are worked out'),
+      );
+    return this.readWith(figure?.named ?? null, figure?.from ?? null, once, bare.length > 0);
+  }
+
+  private leftOutByDate(reason: string): BookFinding {
+    return say(
+      'ratios_by_date',
+      'note',
+      `It gives a figure for each date that is not recorded: ${reason}.`,
+    );
+  }
+
+  private readWith(
+    named: Extract<Named, { is: 'figure' }> | null,
+    from: Words | null,
+    once: readonly TableColumn[],
+    asks: boolean,
+  ): Recognition | null {
+    const { table, context, kept } = this;
+    const heading = named?.heading ?? readHeading(FIGURE_WORDS[this.placeholder()] ?? '');
+    const days = [...new Set(kept.map(({ heading: { period } }) => period ?? ''))].sort();
+    const plain = this.plain
+      .filter((column) => !once.includes(column))
+      .map((column) => this.nameOnly(column));
+    const on = (day: string, kind: BookKind | undefined): Recognition =>
+      recognize(
+        {
+          ...table,
+          columns: [
+            ...plain,
+            ...kept
+              .filter((column) => column.heading.period === day)
+              .map((column) => withFigure(column, heading)),
+          ],
+        },
+        { ...context, dates: true, kind },
+      );
+    const base = on(days.at(-1) ?? '', context.kind);
+    const { kind } = base;
+    if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
+    const day = bookField(kind, DAY_OF[kind] ?? '');
+
+    const uses = new Map<number, ColumnUse>();
+    for (const use of base.columns)
+      if (
+        use.column.heading.period === null &&
+        plain.some(({ index }) => index === use.column.index)
+      )
+        uses.set(use.column.index, use);
+    for (const period of days) {
+      const found = period === days.at(-1) ? base : on(period, kind);
+      for (const use of found.columns) {
+        if (uses.has(use.column.index)) continue;
+        const fitting = day?.type !== 'quarter_end' || isQuarterEnd(period);
+        uses.set(
+          use.column.index,
+          fitting || use.field === null
+            ? { ...use, of: period }
+            : { ...unread(use.column, ENDS_NO_QUARTER), of: period },
+        );
+      }
+    }
+    for (const column of once)
+      uses.set(column.index, { ...unread(column, GIVEN_ONCE), unknown: true });
+    for (const [column, reason] of this.reasons) uses.set(column.index, unread(column, reason));
+
+    const columns = table.columns.map((column) => uses.get(column.index) ?? unread(column, ''));
+    const asked: Asked[] = [];
+    const settled = this.settleMonths(columns, named, asked);
+    if (settled !== null) return settled;
+    if (asks && named === null) asked.unshift(this.askFigure(kind));
+    const figures = new Set(
+      columns.flatMap(({ of, field }) => (of === undefined ? [] : (field ?? []))),
+    );
+    return {
+      ...base,
+      columns,
+      missing: base.missing.filter((key) => key !== day?.key),
+      loose: [
+        ...base.loose.filter((key) => !figures.has(key) || !OVER_A_YEAR.has(key)),
+        // A tab named in a hurry is worth a look.
+        ...(from?.loose === true && named !== null ? [...figures] : []),
+      ],
+      dated: null,
+      notes: [this.sayByDate(named, from)],
+      asked,
+    };
+  }
+
+  /** A field of the kind a person gave, or a value, for a figure nothing names yet. */
+  private placeholder(): string {
+    return this.context.kind === 'quarter' ? 'ev' : 'value';
+  }
+
+  /** The corner says what the figures are, so it does not say what the names are. */
+  private nameOnly(column: TableColumn): TableColumn {
+    const corner = this.corner();
+    if (corner?.heading !== column.heading || figureOf(column.heading) === null) return column;
+    return { ...column, heading: readHeading('') };
+  }
+
+  private sayByDate(
+    named: Extract<Named, { is: 'figure' }> | null,
+    from: Words | null,
+  ): BookFinding {
+    const what =
+      'It has a column for each date: each row is read once for every date it has a figure at.';
+    const which =
+      named === null || from === null
+        ? ''
+        : ` The figure is the ${named.label}, as ${from.from} says.`;
+    return say('by_date', 'note', `${what}${which}`);
+  }
+
+  private askFigure(kind: BookKind): Asked {
+    const field = kind === 'quarter' ? 'ev' : 'value';
+    return {
+      question: 'figure',
+      label: 'The figures are',
+      reason:
+        'Each of its columns is a date, and no heading, no title and no name says which figure stands under them.',
+      fields: [field],
+      message: 'It is not settled which figure this is.',
+    };
+  }
+
+  /** Revenue and EBITDA are kept for twelve months: a quarter's own is asked about, or left out. */
+  private settleMonths(
+    columns: ColumnUse[],
+    named: Extract<Named, { is: 'figure' }> | null,
+    asked: Asked[],
+  ): Recognition | null {
+    const ltm =
+      this.around.some(({ text }) => saysLtm(text)) ||
+      saysLtm(named?.heading.text ?? '') ||
+      saysLtm(this.corner()?.heading.text ?? '');
+    const over = columns.filter(
+      ({ field, of }) => of !== undefined && OVER_A_YEAR.has(field ?? ''),
+    );
+    const open = over.filter(({ column }) => !ltm && !isOfAYear(column.heading.text));
+    for (const use of over) if (use.strength === 'weak') use.strength = 'strong';
+    const [first] = open;
+    if (first === undefined) return null;
+    const answer = answered(this.context, 'months');
+    if (answer === 'twelve') return null;
+    if (answer === null) {
+      const { letter, heading } = first.column;
+      const days = new Set(open.flatMap(({ of }) => of ?? []));
+      asked.push(askMonths(`Column ${letter}, "${heading.text}", names a quarter`, days));
+      return null;
+    }
+    for (const use of open) Object.assign(use, unread(use.column, ONE_QUARTER));
+    if (columns.some(({ field, of }) => of !== undefined && field !== null)) return null;
+    return notRead(this.table, 'quarter', singleQuarters());
+  }
+}
+
+export const singleQuarters = (): BookFinding =>
+  say(
+    'single_quarters',
+    'warning',
+    'It gives each quarter by itself, and the record keeps the last twelve months, so nothing is read. Add the figures for the last twelve months.',
+  );
+
+const unread = (column: TableColumn, reason: string): ColumnUse => ({
+  column,
+  field: null,
+  strength: null,
+  reason,
+});
+
+/** A dated column under the words for its figure: its own, or the ones the sheet has for them all. */
+function withFigure(column: TableColumn, figure: Heading): TableColumn {
+  const { heading } = column;
+  if (!isOnlyDay(heading)) return { ...column, heading: { ...heading, period: null } };
+  const { text, unit, currency } = heading;
+  const read = saysLtm(text) ? readHeading(`LTM ${figure.text}`) : figure;
+  return { ...column, heading: { ...read, text, unit, currency, period: null } };
+}
+
+/** Reads a table with a column for each date, or null when it is none. */
+export function recognizeWide(table: GridTable, context: SheetContext): Recognition | null {
+  const { kind } = context;
+  if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
+  const days = new Set(table.columns.flatMap(({ heading }) => heading.period ?? []));
+  return days.size < 2 ? null : new Wide(table, context).read();
+}

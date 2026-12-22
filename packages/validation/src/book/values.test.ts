@@ -252,8 +252,34 @@ describe('amounts', () => {
       unit: '1000000',
       suffix: null,
       dropped: '*',
+      about: false,
     });
     expect(numberParts('no digits')).toBeNull();
+  });
+
+  it('says what was written beside a figure and is not part of it', () => {
+    const about = (text: string): unknown => ({
+      code: 'approximate',
+      message: `"${text}" is written as an approximate figure, and is read as it stands.`,
+    });
+    expect(read('amount', '~$4.7m')).toEqual({
+      value: '4700000.00',
+      exact: '4700000',
+      currency: '$',
+      notes: [about('~$4.7m')],
+    });
+    expect(read('percent', 'c. 12%')).toEqual({ value: '0.12', notes: [about('c. 12%')] });
+    expect(read('multiple', 'est. 1.8x')).toEqual({ value: '1.8', notes: [about('est. 1.8x')] });
+    const mark = (text: string, sign: string): unknown => ({
+      code: 'mark_dropped',
+      message: `The mark "${sign}" in "${text}" is taken for a footnote and left off the figure.`,
+    });
+    expect(read('amount', '1,250.005 (1)').notes).toEqual([
+      { code: 'rounded', message: '1,250.005 has more decimals than money: read as 1,250.01.' },
+      mark('1,250.005 (1)', '(1)'),
+    ]);
+    expect(read('multiple', '1.8x*').notes).toEqual([mark('1.8x*', '*')]);
+    expect(read('percent', '12%').notes).toBeUndefined();
   });
 });
 

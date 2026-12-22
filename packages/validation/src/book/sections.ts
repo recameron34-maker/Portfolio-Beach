@@ -65,6 +65,15 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   fund_holding: ['company'],
 };
 
+/** The field that holds the day the figures of a kind are of. */
+export const DAY_OF: Partial<Record<BookKind, string>> = {
+  holding: 'asOf',
+  commitment: 'asOf',
+  mark: 'asOf',
+  statement: 'asOf',
+  quarter: 'periodEnd',
+};
+
 /** A name without the numeral at its end: "Sample Beach II" and "Sample Beach III" are one family. */
 const family = (name: string): string | null => {
   const found = /^(.*\S)\s+(?:[ivx]{1,5}|\d{1,2})(?:-?[a-d])?$/i.exec(name);

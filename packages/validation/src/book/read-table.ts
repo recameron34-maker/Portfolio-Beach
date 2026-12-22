@@ -8,7 +8,7 @@ import type {
   BookSheetChoice,
 } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { cellsUnder, columnWords, isMoney, readColumns, UNIT_WORDS } from './columns.js';
+import { cellsUnder, columnWords, isMoney, placeOf, readColumns, UNIT_WORDS } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { contentsOf, isFundLike } from './contents.js';
 import { EITHER_INVESTMENT } from './headings.js';
@@ -20,11 +20,12 @@ import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
-import { sortRows } from './rows.js';
+import { rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
 import { counted, listed, say, spans } from './say.js';
-import { IDENTITY } from './sections.js';
+import { DAY_OF, IDENTITY } from './sections.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
+import { cellAt, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { labelOf, takeFacts, upper } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
@@ -121,6 +122,15 @@ const ASKED: Readonly<Record<Question, { label: string; could: string }>> = {
   },
 };
 
+/** Why a column is not read. What is lost with it is a warning, what stands elsewhere a note. */
+export function whyLeftOut({ column, reason, unknown }: ColumnUse, filled: number): BookFinding {
+  const why = `${upper(columnWords(column))} is not read: ${reason ?? 'another column gives the same'}.`;
+  if (unknown !== true || filled === 0)
+    return say('column_left_out', 'note', why, null, column.cell);
+  const holds = `${why} It holds ${counted(filled, 'cell')}.`;
+  return say('column_unknown', 'warning', holds, null, column.cell);
+}
+
 /** One value of a row, with the cell it came from. */
 interface Filled {
   field: BookField;
@@ -130,7 +140,10 @@ interface Filled {
 
 /** A row being put together. */
 interface Draft {
+  /** As the spreadsheet counts rows. */
   row: number;
+  /** Where the record stands in the table, zero-based. */
+  index: number;
   record: number;
   values: Map<string, Filled>;
   findings: BookFinding[];
@@ -148,7 +161,13 @@ class TableReader {
   private readonly read: ColumnsRead;
   private readonly readings: (CellReading | undefined)[][] = [];
   /** What is true of many cells of a column, said once: by column, code and what is said. */
-  private readonly once = new Map<string, { said: Said; column: ReadColumn; count: number }>();
+  private readonly once = new Map<string, { said: Said; column: ReadColumn; cells: Set<string> }>();
+  /** The dates of a sheet with a column for each, in the order of its columns. */
+  private readonly days: readonly string[];
+  /** Cells of such a sheet that hold no figure, so that nothing is recorded for their date. */
+  private readonly blank: string[] = [];
+  /** Its rows that hold none at any date. */
+  private readonly without: BookSheet['skipped'] = [];
   /** Questions about how the sheet is written, with the first cell that puts each. */
   private readonly asked = new Map<Question, string>();
   /** Deals without a name of their own. */
@@ -172,6 +191,7 @@ class TableReader {
       answers,
       file: file.writing,
     });
+    this.days = [...new Set(this.read.columns.flatMap(({ use }) => use.of ?? []))];
     for (const column of this.read.columns) {
       const held = this.fields.get(column.field.key);
       if (held === undefined) this.fields.set(column.field.key, [column]);
@@ -182,6 +202,9 @@ class TableReader {
 
   run(): TableReading {
     const { table, kind, recognition, choice, file } = this.input;
+    this.findings.push(...(recognition.notes ?? []));
+    for (const { question, label, reason } of recognition.asked ?? [])
+      this.need(question, label, reason);
     this.sayColumns();
     this.sayUnit();
     const sorted = sortRows({
@@ -200,6 +223,7 @@ class TableReader {
     const currencies = this.settleCurrency(drafts);
     for (const draft of drafts) this.sayMissing(draft);
     this.sayOnce();
+    this.sayBlank();
     this.sayDifferences();
     this.askSections(sorted);
     const { totals, findings } = totalsOf(
@@ -220,7 +244,7 @@ class TableReader {
         columns: table.columns.map((column) => columnOf(table, column, byColumn.get(column.index))),
         fixed: [...this.given, ...this.taken].map(([field, fact]) => ({ field, ...fact })),
         needs: this.needs,
-        skipped: sorted.skipped,
+        skipped: [...sorted.skipped, ...this.without].sort((a, b) => a.row - b.row),
         totals,
         findings: [...hiddenIn(table), ...this.findings, ...sorted.findings, ...findings],
         rowCount: sorted.records.length,
@@ -276,24 +300,17 @@ class TableReader {
     for (const use of recognition.columns) {
       const finding =
         use.field === null
-          ? this.leftOut(use, contents.get(use.column.index)?.filled ?? 0)
+          ? whyLeftOut(use, contents.get(use.column.index)?.filled ?? 0)
           : this.looselyRead(use, use.field);
       if (finding !== null) this.findings.push(finding);
     }
     this.findings.push(...this.read.findings);
   }
 
-  /** Why a column is not read. What is lost with it is a warning, what stands elsewhere a note. */
-  private leftOut({ column, reason, unknown }: ColumnUse, filled: number): BookFinding {
-    const why = `${upper(columnWords(column))} is not read: ${reason ?? 'another column gives the same'}.`;
-    if (unknown !== true || filled === 0)
-      return say('column_left_out', 'note', why, null, column.cell);
-    const holds = `${why} It holds ${counted(filled, 'cell')}.`;
-    return say('column_unknown', 'warning', holds, null, column.cell);
-  }
-
-  private looselyRead({ column, strength }: ColumnUse, key: string): BookFinding | null {
+  private looselyRead({ column, strength, of }: ColumnUse, key: string): BookFinding | null {
     if (strength !== 'weak' && strength !== 'near') return null;
+    // The same heading stands over each date, and is said once.
+    if (of !== undefined && of !== this.days.at(-1)) return null;
     const field = bookField(this.input.kind, key);
     const matters = field !== undefined && (field.required === true || isMoney(field));
     const slip = strength === 'near' ? ', as if it were misspelled' : '';
@@ -334,6 +351,7 @@ class TableReader {
       hasColumn: (field) => this.fields.has(field),
       gives: (field) =>
         this.fields.has(field) ||
+        (this.days.length > 0 && field === DAY_OF[kind]) ||
         this.given.has(field) ||
         inSections.has(field) ||
         // A deal without a name of its own is called what the company is.
@@ -359,9 +377,10 @@ class TableReader {
   private readonly exactOf = (row: number, column: ReadColumn): string | null =>
     this.readingAt(row, column)?.exact ?? null;
 
-  /** The records a row holds: one, and another for each further column of one sort of flow. */
+  /** The records a row holds: one, one for each date, or another for each further column of one sort of flow. */
   private draftsOf(record: RecordRow, place: number): Draft[] {
     const { columns } = this.read;
+    if (this.days.length > 0) return this.draftsByDay(record, place);
     const shared = columns.filter(({ use }) => use.also !== 'row');
     const drafts = [this.draftOf(record, place, shared)];
     for (const extra of columns) {
@@ -373,15 +392,57 @@ class TableReader {
     return drafts;
   }
 
-  private draftOf(record: RecordRow, place: number, columns: readonly ReadColumn[]): Draft {
+  /** One record for every date a row has a figure at. */
+  private draftsByDay(record: RecordRow, place: number): Draft[] {
+    const { table, kind } = this.input;
+    const { columns } = this.read;
+    const day = bookField(kind, DAY_OF[kind] ?? '');
+    const shared = columns.filter(({ use }) => use.of === undefined);
+    const blank: string[] = [];
+    const drafts = this.days.flatMap((value) => {
+      const own = columns.filter(({ use }) => use.of === value);
+      const says = own.some((column) => {
+        const reading = this.readingAt(record.index, column);
+        return reading !== undefined && (reading.value !== null || this.isHeld(reading));
+      });
+      if (!says) {
+        blank.push(...own.map(({ index }) => cellAt(table, record.index, index)));
+        return [];
+      }
+      const [first] = own;
+      const dated =
+        day === undefined || first === undefined
+          ? undefined
+          : { field: day, value, cell: first.use.column.cell };
+      return [this.draftOf(record, place, [...shared, ...own], dated)];
+    });
+    if (drafts.length === 0) {
+      const text = rowText(table.grid.rows[record.index] ?? []);
+      const reason = 'It holds no figure at any date.';
+      this.without.push({ row: rowAt(table, record.index), reason, text });
+    } else this.blank.push(...blank);
+    return drafts;
+  }
+  /** Whether a cell without a value is still something to settle, and no mere gap. */
+  private readonly isHeld = ({ problem, question }: CellReading): boolean =>
+    problem !== undefined || question !== undefined;
+
+  private draftOf(
+    record: RecordRow,
+    place: number,
+    columns: readonly ReadColumn[],
+    dated?: Filled,
+  ): Draft {
+    const { table } = this.input;
+    const row = rowAt(table, record.index);
     const values = new Map<string, Filled>();
     const findings: BookFinding[] = [];
     const amounts: RowSaid['amounts'][number][] = [];
     let currency: RowSaid['column'];
     let unsettledUnit = false;
     for (const column of columns) {
-      const { field, letter, index } = column;
-      const own = `${letter}${record.index + 1}`;
+      const { field, index } = column;
+      const own = cellAt(table, record.index, index);
       const carried = record.carried.get(index);
       const at = carried?.at ?? own;
       const reading =
@@ -389,7 +450,8 @@ class TableReader {
           ? this.readingAt(record.index, column)
           : readCell(field, carried.cell, column.style, this.input.file);
       const value = reading?.value ?? null;
-      if (reading !== undefined) this.judge(reading, column, at, findings);
+      const text = (carried?.cell ?? table.grid.rows[record.index]?.[index])?.text.trim() ?? '';
+      if (reading !== undefined) this.judge(reading, column, { at, text }, findings);
       if (field.type === 'currency') currency = { code: value, cell: own };
       if (value !== null && isMoney(field)) {
         amounts.push(this.saidOf(column, record.index, at, reading));
@@ -397,6 +459,7 @@ class TableReader {
       }
       this.fill(values, { field, value, cell: reading === undefined ? null : at });
     }
+    if (dated !== undefined) values.set(dated.field.key, dated);
     for (const { field: key, text, cell } of record.sections) {
       const field = bookField(this.input.kind, key);
       if (field === undefined || this.fields.has(key)) continue;
@@ -408,6 +471,7 @@ class TableReader {
     for (const [key, { value }] of this.given) this.overrule(values, key, value);
     this.route(values);
     this.nameDeal(values);
+    findings.push(...this.waiting(values));
     if (unsettledUnit)
       findings.push(
         say(
@@ -418,12 +482,28 @@ class TableReader {
         ),
       );
     return {
-      row: record.index + 1,
+      row,
+      index: record.index,
       record: place,
       values,
       findings,
-      said: { row: record.index + 1, amounts, column: currency },
+      said: { row, amounts, column: currency },
     };
+  }
+
+  /** What a row says of the questions the whole sheet waits on. */
+  private waiting(values: ReadonlyMap<string, Filled>): BookFinding[] {
+    const { kind, recognition } = this.input;
+    const day = values.get(DAY_OF[kind] ?? '')?.value ?? null;
+    return (recognition.asked ?? []).flatMap(({ fields, message, days }) => {
+      if (days !== undefined && (day === null || !days.has(day))) return [];
+      return fields.flatMap((key) => {
+        const filled = values.get(key);
+        return filled === undefined || filled.value === null
+          ? []
+          : [say('asked', 'error', message, key, filled.cell)];
+      });
+    });
   }
 
   /** What an amount says of its own currency. */
@@ -448,7 +528,7 @@ class TableReader {
   private judge(
     reading: CellReading,
     column: ReadColumn,
-    cell: string,
+    { at: cell, text }: { at: string; text: string },
     findings: BookFinding[],
   ): void {
     const { field } = column;
@@ -457,7 +537,6 @@ class TableReader {
       findings.push(say(problem.code, this.weightOf(field), problem.message, field.key, cell));
     if (question !== undefined) {
       const { label, could } = ASKED[question];
-      const text = this.textAt(cell);
       const reason = `Cell ${cell} says "${text}", ${could}, and nothing in the file settles it.`;
       if (!this.asked.has(question)) {
         this.asked.set(question, reason);
@@ -473,17 +552,11 @@ class TableReader {
         continue;
       }
       // Each value read as another is said, whatever else the column says.
-      const key = `${column.letter}|${said.code}|${said.code === 'read_as' ? said.message : ''}`;
+      const key = `${column.index}|${said.code}|${said.code === 'read_as' ? said.message : ''}`;
       const seen = this.once.get(key);
-      if (seen === undefined) this.once.set(key, { said, column, count: 1 });
-      else seen.count += 1;
+      if (seen === undefined) this.once.set(key, { said, column, cells: new Set([cell]) });
+      else seen.cells.add(cell);
     }
-  }
-
-  private textAt(cell: string): string {
-    const [, letters = '', row = ''] = /^([A-Z]+)(\d+)$/.exec(cell) ?? [];
-    const column = this.input.table.columns.find(({ letter }) => letter === letters);
-    return this.input.table.grid.rows[Number(row) - 1]?.[column?.index ?? -1]?.text.trim() ?? '';
   }
 
   /** A figure or a name the record needs holds the row; anything else is left empty and said. */
@@ -599,8 +672,8 @@ class TableReader {
 
   /* ---- What a row lacks ---- */
 
-  private sayMissing({ row, values, findings }: Draft): void {
-    const { kind } = this.input;
+  private sayMissing({ row, index, values, findings }: Draft): void {
+    const { kind, table } = this.input;
     const { fields, oneOf = [] } = BOOK_KIND_SPECS[kind];
     const held = new Set(
       findings.flatMap(({ severity, field }) => (severity === 'error' ? [field] : [])),
@@ -623,7 +696,7 @@ class TableReader {
     for (const { key, label, required } of fields) {
       if (required !== true || !lacks(key) || held.has(key)) continue;
       const [column] = this.fields.get(key) ?? [];
-      const cell = column === undefined ? null : `${column.letter}${row}`;
+      const cell = column === undefined ? null : cellAt(table, index, column.index);
       const where = cell === null ? 'Give it once for the sheet.' : `Cell ${cell} is empty.`;
       findings.push(say('missing', 'error', `${label} is missing. ${where}`, key, cell));
       held.add(key);
@@ -649,7 +722,8 @@ class TableReader {
         say('name_from_company', 'note', `${which} named after the company.`, 'name'),
       );
     }
-    for (const { said, column, count } of this.once.values()) {
+    for (const { said, column, cells } of this.once.values()) {
+      const count = cells.size;
       const more =
         count === 1
           ? ''
@@ -658,11 +732,26 @@ class TableReader {
         say(
           said.code,
           'note',
-          `${upper(`column ${column.letter}`)}: ${said.message}${more}`,
+          `${upper(placeOf(column.use.column))}: ${said.message}${more}`,
           column.field.key,
         ),
       );
     }
+  }
+
+  private sayBlank(): void {
+    const { blank } = this;
+    if (blank.length === 0) return;
+    const shown = blank.length > 3 ? `${blank.slice(0, 3).join(', ')} and more` : listed(blank);
+    this.findings.push(
+      say(
+        'no_figure',
+        'note',
+        blank.length === 1
+          ? `1 cell holds no figure (${shown}), so nothing is recorded for its date.`
+          : `${blank.length} cells hold no figure (${shown}), so nothing is recorded for their dates.`,
+      ),
+    );
   }
 
   private sayDifferences(): void {

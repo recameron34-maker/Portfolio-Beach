@@ -155,6 +155,8 @@ export interface NumberParts {
   suffix: 'percent' | 'multiple' | 'basis points' | null;
   /** A footnote's mark that was left off ("*", "(1)"). */
   dropped: string | null;
+  /** A word or a sign beside it says that it is not exact ("~", "approx."). */
+  about: boolean;
 }
 
 /** The digits of the part before the decimal mark, or null when they are not properly grouped. */
@@ -246,12 +248,16 @@ export function numberParts(source: string): NumberParts | null {
     unit: null,
     suffix: null,
     dropped,
+    about: false,
   };
   let negative = false;
   let brackets = 0;
   const take = (word: string): boolean => {
     const lower = word.toLowerCase();
-    if (/^(?:~|\u2248|c\.|ca\.?|circa|approx\.?|about|est\.?)$/.test(lower)) return true;
+    if (/^(?:~|\u2248|c\.|ca\.?|circa|approx\.?|about|est\.?)$/.test(lower)) {
+      parts.about = true;
+      return true;
+    }
     const said = besideNumber(word);
     if (said === null) return false;
     if (said.currency !== undefined) {
@@ -270,7 +276,11 @@ export function numberParts(source: string): NumberParts | null {
     if (sign === '(') brackets += 1;
     else if (sign === '-') negative = true;
   }
-  const words = before.replace(/[-(+]/g, ' ').trim();
+  const words = before
+    .replace(/[-(+]/g, ' ')
+    .replace(/[~\u2248]/g, (sign) => `${sign} `)
+    .replace(/ +/g, ' ')
+    .trim();
   if (words !== '' && !take(words) && !words.split(' ').every(take)) return null;
 
   let after = text.slice(last + 1).trim();
@@ -314,6 +324,23 @@ export function numberParts(source: string): NumberParts | null {
     return point === null && comma === null ? null : into;
   }
 }
+
+/** What a figure had beside it that the record does not keep: a word for "about", a footnote's mark. */
+function saidBeside({ about, dropped }: NumberParts, text: string): Said[] {
+  const said: Said[] = [];
+  if (about) {
+    const message = `${quoted(text)} is written as an approximate figure, and is read as it stands.`;
+    said.push({ code: 'approximate', message });
+  }
+  if (dropped !== null) {
+    const message = `The mark "${dropped}" in ${quoted(text)} is taken for a footnote and left off the figure.`;
+    said.push({ code: 'mark_dropped', message });
+  }
+  return said;
+}
+/** A reading with what is to be said of it, when there is anything. */
+const withNotes = (reading: CellReading, notes: Said[]): CellReading =>
+  notes.length === 0 ? reading : { ...reading, notes };
 
 /** Whether a number reads two ways: 1.250 is one and a quarter, or twelve hundred and fifty. */
 const twoWays = (parts: NumberParts): boolean =>
@@ -384,6 +411,7 @@ function readAmount(cell: BookCell, style: ColumnStyle, signed: boolean): CellRe
       return { value: `${whole}.${cents.padEnd(2, '0')}`, exact: text };
   }
   if (kind === 'error') return errorCell(text);
+  const notes: Said[] = [];
   let number: string;
   let unit: Unit = style.unit;
   let currency = shown?.currency === undefined ? null : currencyNamed(shown.currency);
@@ -407,6 +435,7 @@ function readAmount(cell: BookCell, style: ColumnStyle, signed: boolean): CellRe
     number = withoutNoise(settled);
     if (parts.unit !== null) unit = parts.unit;
     if (parts.currency !== null) currency = parts.currency;
+    notes.push(...saidBeside(parts, text));
   }
   let exact = D(number);
   if (unit !== '1') exact = exact.times(unit);
@@ -427,14 +456,10 @@ function readAmount(cell: BookCell, style: ColumnStyle, signed: boolean): CellRe
   };
   if (currency !== null) reading.currency = currency;
   if (!cents.eq(exact)) {
-    reading.notes = [
-      {
-        code: 'rounded',
-        message: `${moneyWords(exact.toFixed())} has more decimals than money: read as ${moneyWords(cents.toFixed(2))}.`,
-      },
-    ];
+    const message = `${moneyWords(exact.toFixed())} has more decimals than money: read as ${moneyWords(cents.toFixed(2))}.`;
+    notes.unshift({ code: 'rounded', message });
   }
-  return reading;
+  return withNotes(reading, notes);
 }
 
 /** The places the record holds of a rate and of a multiple. */
@@ -481,7 +506,7 @@ function readShare(field: BookField, cell: BookCell, style: ColumnStyle): CellRe
         : `${quoted(text)} is a return below minus 100%, which cannot be. Put it right in the file, or leave the column out.`,
     );
   }
-  return { value: decimalText(share, RATE_PLACES) };
+  return withNotes({ value: decimalText(share, RATE_PLACES) }, saidBeside(parts, text));
 }
 
 function readMultiple(cell: BookCell, style: ColumnStyle): CellReading {
@@ -498,7 +523,7 @@ function readMultiple(cell: BookCell, style: ColumnStyle): CellReading {
   if (parts.suffix === 'percent') multiple = multiple.div(100);
   if (multiple.isNegative() && !multiple.isZero())
     return problem('negative', `${quoted(text)} is negative, and a multiple cannot be.`);
-  return { value: decimalText(multiple, MULTIPLE_PLACES) };
+  return withNotes({ value: decimalText(multiple, MULTIPLE_PLACES) }, saidBeside(parts, text));
 }
 
 /**

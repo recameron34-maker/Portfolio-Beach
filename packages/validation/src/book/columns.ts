@@ -193,9 +193,11 @@ const about = (code: string, field: string, message: string): BookFinding => ({
   cell: null,
 });
 
-/** "Column F" with its heading, for the middle of a sentence. */
-export const columnWords = ({ letter, heading }: TableColumn): string =>
-  heading.text === '' ? `column ${letter}` : `column ${letter}, "${heading.text}",`;
+/** What a column is called in the middle of a sentence: "column F", or "row 5" when it is one. */
+export const placeOf = ({ letter, place }: TableColumn): string => place ?? `column ${letter}`;
+/** The same with its heading: 'column F, "NAV",'. */
+export const columnWords = (column: TableColumn): string =>
+  column.heading.text === '' ? placeOf(column) : `${placeOf(column)}, "${column.heading.text}",`;
 
 /** Amounts that are paid out, or held at cost, are often written with a minus throughout. */
 function isWrittenNegative(cells: Iterable<BookCell>): boolean {

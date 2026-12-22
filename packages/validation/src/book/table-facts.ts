@@ -10,7 +10,7 @@ import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
 import type { Recognition } from './recognize.js';
 import { listed, say } from './say.js';
-import { IDENTITY } from './sections.js';
+import { DAY_OF, IDENTITY } from './sections.js';
 import { titlesOf } from './sheet-facts.js';
 import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
 import type { GridTable } from './table.js';
@@ -51,14 +51,6 @@ export interface FactsTaken {
   findings: BookFinding[];
 }
 
-/** The field that holds the day the figures of a kind are of. */
-const DAY_OF: Partial<Record<BookKind, string>> = {
-  holding: 'asOf',
-  commitment: 'asOf',
-  mark: 'asOf',
-  statement: 'asOf',
-  quarter: 'periodEnd',
-};
 /** Figures of a commitment that are of a day; the commitment itself is of none. */
 const FIGURES_OF_A_DAY = ['paidIn', 'distributions', 'recallable', 'unfunded', 'value'];
 /** What a record that is new must have, beyond what every row of the kind must. */

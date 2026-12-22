@@ -71,7 +71,7 @@ export interface SortInput {
   exactOf: (row: number, column: ReadColumn) => string | null;
 }
 
-const REASONS = {
+export const REASONS = {
   empty: 'It is empty.',
   repeat: 'It repeats the headings.',
   leftOut: 'You left it out.',
@@ -112,7 +112,7 @@ const NOTE =
 const LONGEST_HEADING = 80;
 
 /** Whether a text on a line of its own is a remark rather than a heading. */
-const isNote = (text: string): boolean =>
+export const isNote = (text: string): boolean =>
   NOTE.test(text) ||
   text.length > LONGEST_HEADING ||
   (text.endsWith('.') && text.split(/\s+/).length > 6);
@@ -131,6 +131,10 @@ function restOfTotal(label: string): string {
     )
     .join(' ');
 }
+
+/** Whether a name is the word for a total and names nothing else: "Total", "Portfolio total". */
+export const isTotalName = (text: string): boolean =>
+  (TOTAL.test(text) && restOfTotal(text) === '') || WORKED_OUT.test(text);
 
 const LONGEST_TEXT = 200;
 /** A row on one line, for the list of the rows that are not read. */

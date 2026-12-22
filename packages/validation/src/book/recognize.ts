@@ -1,7 +1,8 @@
-import type { BookFinding, BookKind } from '@pb/contracts';
+import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
+import { DATED_KINDS } from './figures.js';
 import {
   COUNTS_ROWS,
   EITHER_INVESTMENT,
@@ -12,8 +13,9 @@ import {
 } from './headings.js';
 import type { HeadingMatch } from './headings.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import type { BookQuestion } from './questions.js';
 import { say } from './say.js';
-import { IDENTITY } from './sections.js';
+import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
 import { isGap } from './values.js';
@@ -43,6 +45,20 @@ export interface ColumnUse {
   bears?: boolean;
   /** The names are taken for companies or funds one by one: no heading says which. */
   either?: true;
+  /** The day its heading gives, on a sheet with a column for each date. */
+  of?: string;
+}
+
+/** A question the rows of a sheet wait on, that is no field of its kind. */
+export interface Asked {
+  question: BookQuestion;
+  label: string;
+  reason: string;
+  /** The fields it is about, and what a row says of each one it has until it is answered. */
+  fields: readonly string[];
+  message: string;
+  /** The days it is about, when it is not about every row. */
+  days?: ReadonlySet<string>;
 }
 
 export interface Recognition {
@@ -61,6 +77,9 @@ export interface Recognition {
   finding: BookFinding | null;
   /** The rows say more of the investments another sheet has the figures of, and hold none themselves. */
   details?: true;
+  /** What to say of how the sheet is laid out. */
+  notes?: readonly BookFinding[];
+  asked?: readonly Asked[];
 }
 
 export interface SheetContext extends TermLists {
@@ -74,6 +93,10 @@ export interface SheetContext extends TermLists {
   kind?: BookKind | undefined;
   /** The columns a person gave, by letter. */
   given?: Readonly<Record<string, string | null>> | undefined;
+  /** All a person said of the sheet. */
+  choice?: BookSheetChoice | undefined;
+  /** The table gives figures at several dates, and the date of each is known. */
+  dates?: boolean;
 }
 
 /* ---- One kind at a time ---- */
@@ -442,12 +465,16 @@ class Trial {
 
   private weigh(kind: BookKind, columns: ColumnUse[]): Try {
     const spec = BOOK_KIND_SPECS[kind];
-    const has = (field: string): boolean => columns.some((use) => use.field === field);
-    const gives = (group: readonly string[]): boolean => group.some(has);
+    const dates = this.context.dates === true;
+    const has = (field: string): boolean =>
+      columns.some((use) => use.field === field) || (dates && field === DAY_OF[kind]);
+    // Figures over time are often of the one investment a title names.
+    const gives = (group: readonly string[]): boolean =>
+      group.some(has) || (dates && group.every((field) => IDENTITY[kind].includes(field)));
     const missing: string[] = [];
     for (const { key, required } of spec.fields)
       if (required === true && !has(key)) missing.push(key);
-    for (const group of spec.oneOf ?? []) if (!gives(group)) missing.push(group[0] ?? '');
+    for (const group of spec.oneOf ?? []) if (!group.some(has)) missing.push(group[0] ?? '');
     const figures = new Set(
       spec.fields
         .filter(({ type }) => type === 'amount' || type === 'signed')
@@ -586,6 +613,7 @@ interface Around {
   table: GridTable;
   trial: Trial;
   named: BookKind | null;
+  dates: boolean;
 }
 
 /** The kind of the two it is, 'ask' when only a person can say, or null to let the headings decide. */
@@ -607,9 +635,9 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
   [
     'holding',
     'mark',
-    (holding, mark, { table, named }) => {
+    (holding, mark, { table, named, dates }) => {
       if (has(holding, ...MORE_THAN_VALUE)) return 'holding';
-      if (isHistory(table, mark)) return 'mark';
+      if (dates || isHistory(table, mark)) return 'mark';
       if (named === 'mark' || named === 'holding') return named;
       return has(holding, 'vehicle') ? 'holding' : 'ask';
     },
@@ -618,8 +646,8 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
   [
     'commitment',
     'statement',
-    (_, statement, { table }) =>
-      isAccount(statement) || isHistory(table, statement) ? 'statement' : 'commitment',
+    (_, statement, { table, dates }) =>
+      dates || isAccount(statement) || isHistory(table, statement) ? 'statement' : 'commitment',
   ],
   [
     'mark',
@@ -757,7 +785,8 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (context.kind !== undefined) return taken(trial.of(context.kind));
 
   const named = namedKinds(table, context);
-  const tries = BOOK_KIND_ORDER.map((kind) => trial.of(kind));
+  const dates = context.dates === true;
+  const tries = (dates ? DATED_KINDS : BOOK_KIND_ORDER).map((kind) => trial.of(kind));
   const [best, ...others] = rank(tries, named);
   const nothing = (confidence: 'sure' | 'unsure', finding: BookFinding): Recognition => ({
     kind: null,
@@ -778,7 +807,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   const holding = tries.find(({ kind }) => kind === 'holding');
-  if (holding !== undefined && isDetails(holding, best))
+  if (!dates && holding !== undefined && isDetails(holding, best))
     return taken(holding, { confidence: 'likely', details: true });
   if (best === undefined) {
     const by = holding === undefined ? null : addedUpBy(holding);
@@ -801,7 +830,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       ),
     );
   }
-  const around: Around = { table, trial, named };
+  const around: Around = { table, trial, named, dates };
   let choice = best;
   for (const other of others) {
     const told = tellApart(choice, other, around);

@@ -715,7 +715,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
 
 /* ---- What is known and left out ---- */
 
-const WORKED_OUT = 'it is worked out from other figures';
+export const WORKED_OUT = 'it is worked out from other figures';
 export const COUNTS_ROWS = 'it only counts the rows';
 const CALCULATED =
   'dpi|rvpi|total value|gain|gain loss|unrealized gain|unrealized gain loss|realized gain|realized gain loss|total gain|total gain loss|net gain|net gain loss|profit|percent of portfolio|percent of nav|percent of total|percent of total nav|percent of fund|percent of net assets|percent of cost|percent of total cost|percent of fair value|percent called|percent of commitment|percent of commitment called|percent funded|percent drawn|percent invested|percent contributed|percent unfunded|portfolio weight|weight|weighting|percent weight|holding period|hold period|years held|holding period years|age|realized multiple|unrealized multiple|value creation|appreciation|unrealized appreciation|unrealized appreciation depreciation|ebitda margin|margin|ev ebitda|ev ltm ebitda|net debt ebitda|net debt ltm ebitda|debt ebitda|total debt ebitda|leverage|net leverage|total leverage|leverage ratio|leverage multiple|valuation multiple|revenue growth|ebitda growth|growth|ev revenue|ev sales|interest coverage|loan to value|ltv|pme|percent gain|percent change|total return|cash yield|yield|running balance|running total|cumulative cash flow|cumulative net cash flow|net position|distributed to paid in|residual value to paid in|fv cost|fair value cost|total';
@@ -745,7 +745,8 @@ const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>
   ],
 };
 
-const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local'>, string>> = {
+/** Why a figure under such a heading is not the one on record, to follow a colon. */
+export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local'>, string>> = {
   earlier: 'it is of an earlier date',
   change: 'it is a change, worked out from other figures',
   entry: 'it is what it was at entry',
