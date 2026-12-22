@@ -98,15 +98,16 @@ describe('a fund position: its statement suggests its mark (docs/18 section 14, 
     expect(read.get('unfunded_commitment')).toEqual([C.statement.commitment.unfunded, 'USD']);
   });
 
-  it('carries the March mark until June is valued', () => {
+  it('carries the March mark until June is valued, without the 1,100,000.00 received in June', () => {
     expect(before.row).toMatchObject({
       positionId: fund.positionId,
-      nav: '22420000',
+      nav: '21320000',
       navDate: '2025-03-31',
+      reported: { amount: '22420000', paidInSince: '0', receivedSince: '1100000' },
       markReason: null,
     });
     expect(before.vehicle.fundCommitments.find((c) => c.id === fund.commitmentId)?.nav).toBe(
-      '22420000',
+      '21320000',
     );
   });
 
@@ -167,7 +168,7 @@ describe('a fund position: its statement suggests its mark (docs/18 section 14, 
       suggestionId: suggestion.id,
     });
     // Reading it changed no mark.
-    expect((await commitmentRow()).nav).toBe('22420000');
+    expect((await commitmentRow()).reported?.amount).toBe('22420000');
   });
 
   it('is accepted, prepared, approved twice and Locked as the mark of the quarter', async () => {
@@ -183,7 +184,7 @@ describe('a fund position: its statement suggests its mark (docs/18 section 14, 
     const draftId = accepted.valuationId!;
     expect(draftId).not.toBeNull();
     // Accepting writes no mark: the Draft is not a value anyone reports.
-    expect((await commitmentRow()).nav).toBe('22420000');
+    expect((await commitmentRow()).reported?.amount).toBe('22420000');
 
     await k.valuationCommand('ops.one', draftId, { command: 'prepare' });
     // Whoever approved the statement's run takes neither approval of the mark it led to.
@@ -221,11 +222,12 @@ describe('a fund position: its statement suggests its mark (docs/18 section 14, 
       nav: C.nav,
       navDate: q2,
     });
-    // The vehicle's pooled NAV moved by the mark's own change: 22,180,000 - 22,420,000.
-    expect(after.metrics.nav).toBe(toDecimalString(D(before.vehicle.metrics.nav!).plus('-240000')));
+    // The vehicle's pooled NAV moved by the quarter's gain, 22,180,000 - 21,320,000: the cash the
+    // fund paid out in June had left the March mark already.
+    expect(after.metrics.nav).toBe(toDecimalString(D(before.vehicle.metrics.nav!).plus('860000')));
     const point = (v: VehicleDetail) => v.navSeries.find((p) => p.periodEnd === q2)!;
     expect(point(after).value).toBe(
-      toDecimalString(D(point(before.vehicle).value!).plus('-240000')),
+      toDecimalString(D(point(before.vehicle).value!).plus('860000')),
     );
   });
 });

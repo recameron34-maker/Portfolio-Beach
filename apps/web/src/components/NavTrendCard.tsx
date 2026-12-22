@@ -9,8 +9,8 @@ const NAMED_GAPS = 3;
 
 /**
  * NAV by quarter wherever the app charts it (Home, Analytics > Performance, a vehicle), from the
- * API's one series rule: every position held at a quarter end at its latest Locked mark (docs/08
- * section 2). A quarter in which a held position has no Locked mark yet is not calculable: the
+ * API's one series rule: every position held at a quarter end at its latest Locked mark with the
+ * cash since (docs/08 section 2). A quarter in which a held position has no Locked mark yet is not calculable: the
  * line breaks there and the note under the chart names it, never a partial sum or the nearest
  * quarter's figure (CLAUDE.md rule 10). Two calculable quarters are the least that makes a trend.
  * The chart's own title is the section's heading (an h2), with no second heading over it; with no
@@ -49,7 +49,7 @@ export function NavTrendCard({
           <LineChart
             title="NAV by quarter"
             heading
-            subtitle={`Each at its latest Locked mark, last ${plural(points.length, 'quarter')}`}
+            subtitle={`Each at its latest Locked mark with cash since, last ${plural(points.length, 'quarter')}`}
             x={points.map((p) => formatQuarter(p.periodEnd))}
             series={[
               {

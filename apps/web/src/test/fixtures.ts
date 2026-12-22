@@ -9,6 +9,7 @@ import type {
   InvestmentSummary,
   PooledMetrics,
   Principal,
+  ReportedValue,
   Watchlist,
 } from '@pb/contracts';
 
@@ -54,8 +55,27 @@ export function pooledFixture(overrides: Partial<PooledMetrics> = {}): PooledMet
   };
 }
 
-export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): InvestmentSummary {
+/**
+ * The Locked mark behind a value no cash has moved since: null for a position that holds nothing
+ * or has no mark. A test that gives its own `reported` keeps it.
+ */
+export function markBehind(row: {
+  nav: string | null;
+  navDate: string | null;
+}): ReportedValue | null {
+  if (row.nav === null || row.navDate === null) return null;
   return {
+    amount: row.nav,
+    date: row.navDate,
+    countedFrom: row.navDate,
+    paidInSince: '0',
+    receivedSince: '0',
+    usedUp: false,
+  };
+}
+
+export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): InvestmentSummary {
+  const row: Omit<InvestmentSummary, 'reported'> = {
     id: ID.inv1,
     investmentNumber: 'INV-0001',
     companyName: 'Meridian Data Partners',
@@ -85,6 +105,7 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
     calcVersion: '0.1.0',
     ...overrides,
   };
+  return { ...row, reported: overrides.reported ?? markBehind(row) };
 }
 
 export function investmentPageFixture(

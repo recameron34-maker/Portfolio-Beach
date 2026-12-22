@@ -23,6 +23,7 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint, isFundPosition } from '../../lib/labels.js';
+import { irrBasis, valueBasis } from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -51,7 +52,11 @@ function DealBanner({ detail: d }: { detail: InvestmentDetail }): ReactNode {
         <span className="pb-meta-list">
           <span>{labelOf(d.dealType)}</span>
           <span>Investment date {formatMonthYear(d.entryDate)}</span>
-          <span>As of {formatDate(d.navDate ?? d.latestPeriodEnd)}</span>
+          <span>
+            {d.navDate === null
+              ? `As of ${formatDate(d.latestPeriodEnd)}`
+              : `Last valued ${formatDate(d.navDate)}`}
+          </span>
         </span>
       }
     />
@@ -68,7 +73,7 @@ const NO_FLOWS_YET = 'No approved cash flows on this commitment yet';
  * Stat tiles every tab shares. Equity: invested capital, current NAV, gross MOIC and gross IRR.
  * A direct loan (docs/06 section 2): funded, par, fair value, current yield and gross IRR. A fund
  * commitment's position: committed, called and unfunded, each the figure of its commitment's own
- * row, and the NAV its Locked mark gives. A figure the row cannot give shows the placeholder with
+ * row, and the NAV its Locked mark and the cash since give. A figure the row cannot give shows the placeholder with
  * the reason, never a zero, and an unfunded figure below zero carries the over-called word, as on
  * the Commitments board.
  */
@@ -81,11 +86,7 @@ function DealTiles({
 }): ReactNode {
   const latest = d.credit?.latest ?? null;
   // A realized position holds no NAV (docs/08 section 2): its hint is the exit, not a mark.
-  const navHint = !d.isActive
-    ? `Realized ${formatDate(d.exitDate)}`
-    : d.navDate === null
-      ? 'No Locked valuation'
-      : `Locked ${formatDate(d.navDate)}`;
+  const navHint = d.isActive ? valueBasis(d.reported) : `Realized ${formatDate(d.exitDate)}`;
   if (commitment !== null) {
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
@@ -124,7 +125,7 @@ function DealTiles({
     <StatTile
       label="Gross IRR"
       value={irrDisplay(d)}
-      hint={irrFlagHint(d.irrFlag) ?? 'Position cash flows, XIRR'}
+      hint={irrFlagHint(d.irrFlag) ?? irrBasis(d.reported)}
     />
   );
   if (d.credit !== null) {

@@ -530,6 +530,7 @@ function convert(
     distributions: null,
     nav: null,
     navDate: null,
+    reported: null,
     grossMoic: null,
     grossIrr: null,
     irrFlag: 'insufficient_flows',

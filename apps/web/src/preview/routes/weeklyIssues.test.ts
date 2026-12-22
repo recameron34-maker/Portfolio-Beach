@@ -228,6 +228,7 @@ const commitmentsWithAccount: CommitmentList = {
       investmentNumber: null,
       nav: null,
       navDate: null,
+      reported: null,
       markReason: null,
     },
   ],

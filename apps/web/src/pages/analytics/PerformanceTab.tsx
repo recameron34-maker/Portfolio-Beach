@@ -26,6 +26,7 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -122,9 +123,7 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
   const narrow = useNarrowScreen();
   return (
     <Card>
-      <SectionHeader aside={`Top ${top.length} by NAV, Locked marks only`}>
-        Largest positions
-      </SectionHeader>
+      <SectionHeader aside={`Top ${top.length} by NAV`}>Largest positions</SectionHeader>
       {first === undefined ? (
         <EmptyState
           title="No active positions"
@@ -208,7 +207,7 @@ export function PerformanceAnalyticsTab(): ReactNode {
       <div ref={balanceTiles} className="pb-tiles" data-testid="performance-tiles">
         <StatTile label="Invested" value={formatMoneyM(t.invested)} hint="Contributions to date" />
         <StatTile label="Distributions" value={formatMoneyM(t.distributions)} />
-        <StatTile label="NAV" value={formatMoneyM(t.nav)} hint="Latest Locked valuations" />
+        <StatTile label="NAV" value={formatMoneyM(t.nav)} hint={NAV_BASIS} />
         <StatTile label="DPI" value={formatMoic(t.dpi)} hint="Distributions / invested" />
         <StatTile label="RVPI" value={formatMoic(t.rvpi)} hint="NAV / invested" />
         <StatTile label="TVPI" value={formatMoic(t.tvpi)} hint="Total value / invested" />
@@ -216,7 +215,7 @@ export function PerformanceAnalyticsTab(): ReactNode {
         <StatTile
           label="Gross IRR"
           value={irrDisplay(t)}
-          hint={irrFlagHint(t.irrFlag) ?? 'Pooled cash flows, XIRR'}
+          hint={irrFlagHint(t.irrFlag) ?? POOLED_IRR_BASIS}
         />
       </div>
       <NavTrendCard points={summary.navSeries} testId="performance-nav-series" />

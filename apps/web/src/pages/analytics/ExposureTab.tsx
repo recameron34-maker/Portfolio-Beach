@@ -18,6 +18,7 @@ import {
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { NAV_BASIS } from '../../lib/value-words.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, vehicleDealTypeStack } from './helpers.js';
@@ -162,7 +163,7 @@ export function ExposureTab(): ReactNode {
         items={[
           `As of ${formatDate(summary.asOf)}`,
           plural(summary.activeInvestments, 'active position'),
-          'Locked marks only',
+          NAV_BASIS,
         ]}
         controls={<GroupBy dimension={dimension} onChange={setDimension} />}
       />
