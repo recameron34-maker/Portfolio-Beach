@@ -206,20 +206,20 @@ export function addedLine({ document, alreadyHere }: DocumentAddResult): string 
     return `This file was here already, as ${document.title}, and stays filed as it was.`;
   const added = `${document.title} is added to the documents.`;
   return document.reviewStatus === 'NeedsReview'
-    ? `${added} What kind of document it is could not be told: say so on its page.`
+    ? `${added} Say on its page what kind of document it is.`
     : added;
 }
 
 /** Why a person is asked what a document is. */
 export function whyAskedLine(doc: FileFacts): string {
-  if (doc.pageCount !== null)
-    return privateMode
-      ? 'Its text does not say for certain what it is.'
-      : 'The classifier was not sure.';
-  // Of any other file its name was looked at, and the words a Word or PowerPoint file opens with.
-  return isPdf(doc)
-    ? 'This PDF could not be read, so nothing has said what it is.'
-    : 'Nothing in this file has said for certain what it is.';
+  if (doc.pageCount === null && isPdf(doc))
+    return 'This PDF could not be read, so nothing has said what it is.';
+  // No model reads a document in the private portal: what it is, a person says.
+  if (privateMode) return 'Nobody has said yet what it is.';
+  // Of a file without pages its name was looked at, and the words a Word file or a deck opens with.
+  return doc.pageCount === null
+    ? 'Nothing in this file has said for certain what it is.'
+    : 'The classifier was not sure.';
 }
 
 /** "97%" from a classifier's or an extractor's decimal confidence; the missing placeholder when there is none. */

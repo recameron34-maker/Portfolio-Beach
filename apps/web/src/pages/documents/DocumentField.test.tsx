@@ -202,7 +202,7 @@ describe('a field that holds a document', () => {
     await addFile(FILE);
     expect(
       await screen.findByText(
-        `${MODEL.title} is added to the documents. What kind of document it is could not be told: say so on its page.`,
+        `${MODEL.title} is added to the documents. Say on its page what kind of document it is.`,
       ),
     ).toBeVisible();
     cleanup();
