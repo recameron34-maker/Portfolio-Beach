@@ -28,6 +28,8 @@ export interface Fact {
   name: Name;
   /** What the rows it stands under are named, when that is something else: "Management fees" under "Capital contributions". */
   under: Name | null;
+  /** Its name stands over its column, so the figures that belong with it stand beside it and not above and below. */
+  across: boolean;
   /** Printed digits, below nought when they are printed so or their name says a loss; null for a dash. */
   value: string | null;
   kind: Amount['kind'];
@@ -102,7 +104,7 @@ export function factsOf({ paper, lines, tables, manner, clock }: FactsInput): Fa
       row.figures.flatMap((figure): Fact[] => {
         const named = nameOf(row, figure, across.size > 1);
         if (named === null) return [];
-        const { name, under, part, account } = named;
+        const { name, under, part, account, across: beside } = named;
         const { amount, heading, column } = figure;
         const day = isDay(row.label);
         const single = part || (day ? !periods : isPayment(row.label, name.concept, clock));
@@ -113,6 +115,7 @@ export function factsOf({ paper, lines, tables, manner, clock }: FactsInput): Fa
           {
             name,
             under,
+            across: beside,
             value,
             kind,
             places: amount.places,
@@ -149,6 +152,7 @@ const saysOnly = (text: string): boolean => readPhrase(text) !== null;
 interface Named {
   name: Name;
   under: Name | null;
+  across: boolean;
   /** The figure is a part of what its column is named after. */
   part: boolean;
   account: string | null;
@@ -164,17 +168,23 @@ function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
     (over === null || !across || over.concept === own.concept || isAmount(over))
   ) {
     const under = section.name?.concept === own.concept ? null : section.name;
-    return { name: own, under, part: false, account: section.account };
+    return { name: own, under, across: false, part: false, account: section.account };
   }
   if (over !== null) {
     const words = label.text;
     const plain =
       own !== null || isDay(label) || words === '' || saysOnly(words) || scopeOf(words) !== null;
     const account = plain ? section.account : words;
-    return { name: over, under: null, part: own !== null && !label.total, account };
+    return { name: over, under: null, across: true, part: own !== null && !label.total, account };
   }
   if (section.name !== null && (isDay(label) || saysOnly(label.text)))
-    return { name: section.name, under: null, part: false, account: section.account };
+    return {
+      name: section.name,
+      under: null,
+      across: false,
+      part: false,
+      account: section.account,
+    };
   return null;
 }
 
