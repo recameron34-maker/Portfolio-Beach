@@ -351,6 +351,46 @@
   overflow-wrap: anywhere;
 }
 
+/* ---- What is missing ---- */
+
+/* One position, or one thing a position lacks: what it is, why, and the one thing to do about it.
+   On a phone the why goes under the two, and the hand finds the button beside the name. */
+.pb-gap-line {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto;
+  align-items: start;
+  gap: var(--pb-space-1) var(--pb-space-4);
+}
+.pb-gap-what {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pb-gap-name {
+  font-weight: 500;
+}
+.pb-gap-why {
+  max-width: 88ch;
+}
+.pb-gap-held {
+  display: block;
+}
+.pb-gap-action {
+  justify-self: end;
+}
+@media (max-width: 760px) {
+  .pb-gap-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pb-gap-why {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .pb-gap-why:empty {
+    display: none;
+  }
+}
+
 /* ---- Records ---- */
 
 /* A file, a row and a sheet in at most two lines, also where the table scrolls in its frame. */
@@ -385,6 +425,11 @@
 }
 .pb-book-panel-meta {
   margin: 2px 0 var(--pb-space-4);
+}
+.pb-book-panel-about {
+  display: block;
+  margin-top: var(--pb-space-1);
+  color: var(--pb-text);
 }
 .pb-book-panel-findings {
   margin-bottom: var(--pb-space-4);

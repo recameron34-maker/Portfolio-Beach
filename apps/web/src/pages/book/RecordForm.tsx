@@ -114,7 +114,11 @@ function RecordField({
     cell.current?.querySelector('input')?.focus();
   };
   return (
-    <div ref={cell} className={LONG_TEXTS.has(field.key) ? 'is-long' : undefined}>
+    <div
+      ref={cell}
+      className={LONG_TEXTS.has(field.key) ? 'is-long' : undefined}
+      data-field={field.key}
+    >
       <FluentField
         label={field.label}
         required={needed}
@@ -149,6 +153,14 @@ function RecordField({
   );
 }
 
+/** Moves only what the panel shows of itself: the panel is still sliding in while the form begins. */
+function bringIntoView(field: HTMLElement): void {
+  const body = field.closest('.pb-book-panel-body');
+  if (body === null) return;
+  const [frame, at] = [body.getBoundingClientRect(), field.getBoundingClientRect()];
+  if (at.bottom > frame.bottom) body.scrollTop += at.bottom - frame.top - frame.height / 2;
+}
+
 /**
  * One record as fields to fill in or to change, drawn from the list of what its kind holds
  * (packages/validation/src/book/kinds.ts). It shows and asks; the panel it stands in sends it.
@@ -163,6 +175,7 @@ export function RecordForm({
   start,
   problems,
   refusals,
+  beginAt,
   onTyped,
   onName,
   onOpen,
@@ -180,6 +193,8 @@ export function RecordForm({
   problems: Readonly<Record<string, string>>;
   /** What the API said, by field, of what the form still holds. */
   refusals: Readonly<Record<string, string>>;
+  /** The field it was opened for, by key: the form begins there and not at its first. */
+  beginAt?: string | undefined;
   onTyped: (key: string, typed: string) => void;
   onName: (field: BookField, name: string, recordId: string | null) => void;
   onOpen: (record: BookRecord) => void;
@@ -190,15 +205,22 @@ export function RecordForm({
   const form = useRef<HTMLFormElement>(null);
   // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
   const [onPhone] = useState(useNarrowScreen());
-  // The panel gives the focus to its first button as it opens; a form begins at its first field. On
-  // a phone that would bring the keyboard up over the form before it is read.
+  // The panel gives the focus to its first button as it opens; a form begins at its first field, or
+  // at the one it was opened for. On a phone that would bring the keyboard up over the form before
+  // it is read.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      const first = form.current?.querySelector<HTMLElement>('input, button, textarea');
-      (onPhone ? form.current : first)?.focus({ preventScroll: true });
+      const asked =
+        beginAt === undefined ? null : form.current?.querySelector(`[data-field="${beginAt}"]`);
+      const first = (asked ?? form.current)?.querySelector<HTMLElement>('input, button, textarea');
+      if (onPhone) form.current?.focus({ preventScroll: true });
+      else if (first) {
+        first.focus({ preventScroll: true });
+        bringIntoView(first);
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [onPhone]);
+  }, [onPhone, beginAt]);
   return (
     <form
       ref={form}

@@ -9,6 +9,7 @@ import type {
   QuarterRow,
   RealizationOutlookDetail,
   SponsorDetail,
+  StatementBeside,
   ValuationPage,
   ValuationRow,
 } from '@pb/contracts';
@@ -128,10 +129,54 @@ export function dealDetailFixture(overrides: Partial<InvestmentDetail> = {}): In
         ebitdaMargin: '0.3074919688',
       },
     },
+    statements: [],
     ...overrides,
   };
   return { ...row, reported: overrides.reported ?? markBehind(row) };
 }
+
+/** What a holdings schedule states of a position, two million more paid in than is on record. */
+export const statedFixture = ({
+  stated,
+  ours,
+  ...over
+}: Partial<Omit<StatementBeside, 'stated' | 'ours'>> & {
+  stated?: Partial<StatementBeside['stated']>;
+  ours?: Partial<StatementBeside['ours']>;
+} = {}): StatementBeside => ({
+  asOf: '2025-03-31',
+  source: 'schedule',
+  currency: 'USD',
+  payments: 'stated',
+  heldOn: null,
+  apart: [{ figure: 'paid_in', by: '2000000', onRecord: 'less' }],
+  note: null,
+  ...over,
+  stated: {
+    committed: null,
+    paidIn: '8000000',
+    cost: null,
+    distributions: '1000000',
+    recallable: null,
+    unfunded: null,
+    value: '9100000',
+    ownership: null,
+    multiple: '1.3',
+    irr: '0.11',
+    ...stated,
+  },
+  ours: {
+    committed: null,
+    paidIn: '6000000',
+    distributions: '1000000',
+    unfunded: null,
+    value: '9100000',
+    multiple: '1.2625',
+    irr: null,
+    irrFlag: 'undated_flows',
+    ...ours,
+  },
+});
 
 /** The commitment a fund position's page reads its committed, called and unfunded from. */
 export const FUND_COMMITMENT_ID = '00000000-0000-4000-8000-000000000506';

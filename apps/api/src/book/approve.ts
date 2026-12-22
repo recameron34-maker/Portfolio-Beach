@@ -218,19 +218,26 @@ function everyVehicleShown(shown: StagedBookRow, now: PlannedRow): boolean {
   return now.holders.every((holder) => names.has(holder.vehicle.name));
 }
 
-/** A figure that is locked is changed by an approver, who says why (docs/18 section 1). */
+/**
+ * A figure that is locked is changed by an approver, who says why (docs/18 section 1). So is what
+ * an investment is measured from (docs/18 section 2).
+ */
 function mayChangeLocked(row: StagedBookRow, approver: boolean, reason: string | null): void {
+  const [what, whose] =
+    row.payload.kind === 'quarter'
+      ? ['the quarter an investment is measured from', 'the figures at entry change']
+      : ['a value that is locked', 'the locked value changes'];
   if (!approver)
     throw new ProblemError(
       403,
       'forbidden',
-      `${where(row)} changes a value that is locked. An approver does that, with a reason.`,
+      `${where(row)} changes ${what}. An approver does that, with a reason.`,
     );
   if (reason === null)
     throw new ProblemError(
       422,
       'workflow-precondition',
-      `${where(row)} changes a value that is locked. Say why it changes.`,
-      [{ path: 'reason', message: 'Say why the locked value changes.' }],
+      `${where(row)} changes ${what}. Say why it changes.`,
+      [{ path: 'reason', message: `Say why ${whose}.` }],
     );
 }

@@ -19,7 +19,7 @@ import type { Logger } from '../common/logging.js';
 import { CLIENT_REPORTS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
-import { loadCommitmentRows } from '../portfolio/commitments.js';
+import { loadCommitmentRows, loadCommitments } from '../portfolio/commitments.js';
 import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import type { LoadedPosition } from '../portfolio/loaders.js';
 import { lockedNavSeries, pooledPositionMetrics, str } from '../portfolio/metrics.js';
@@ -274,7 +274,8 @@ export class VehiclesService {
   /**
    * Client look-through (docs/03 section 4): for every client the caller is entitled to (RLS on
    * core.client and core.lp_commitment, SEC-5.2), each LP commitment with the client's share of
-   * the vehicle's pooled figures. A caller without entitlements gets an empty list, not 403.
+   * the vehicle's pooled figures, and the commitments of the client's own accounts, which count in
+   * no total (docs/08 rule 18.9). A caller without entitlements gets an empty list, not 403.
    * Each vehicle is pooled once per request. The read is audited without values (SEC-11.1).
    */
   async clients(principal: Principal, requestId: string, asOf: string): Promise<ClientList> {
@@ -316,6 +317,16 @@ export class VehiclesService {
           ),
         );
 
+      const own = await loadCommitments(
+        tx,
+        asOf,
+        inArray(
+          schema.commitment.clientId,
+          clients.map((c) => c.id),
+        ),
+      );
+      if (own.length > 0) await audit({ action: 'commitment.read', entity: 'core.commitment' });
+
       const vehicleIds = [...new Set(lpRows.map((r) => r.vehicleId))];
       const positions =
         vehicleIds.length === 0
@@ -349,6 +360,7 @@ export class VehiclesService {
           reportingBases: stringList(c.reportingBases),
           reportingCadence: c.reportingCadence,
           vehicles,
+          ownCommitments: own.filter((o) => o.clientId === c.id).map(({ row }) => row),
           totals: clientTotals(vehicles),
         };
       });

@@ -244,6 +244,10 @@ function daysAhead({ asOf }: Pick<Said, 'asOf'>, flows: readonly TypedCashFlow[]
   return [...new Set(days)].sort();
 }
 
+/** The same rule for a view that sets a stated total beside a sum of payments of its own. */
+export const isStatedTotal = (total: DecimalInput, sum: DecimalInput): boolean =>
+  isThat(D(total), D(sum), ZERO);
+
 /**
  * The day on which the payments on record hold what a statement says, or null when some of them
  * are not on record. That is the statement's own date, where more on record than stated holds it

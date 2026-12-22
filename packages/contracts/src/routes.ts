@@ -1,5 +1,6 @@
 import { capitalNoticeControlDetail } from './controls.js';
 import { BOOK_ROUTES } from './routes-book.js';
+import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
 import { DISTRIBUTION_ROUTES } from './routes-distributions.js';
@@ -124,6 +125,17 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: s.asOfQuery,
     response: s.dataHealth,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/data/missing`,
+    summary:
+      'What is missing: what the positions, commitments and client shares the caller can see need on record, how many have it, and each gap with the record that closes it (M1)',
+    tags: ['data'],
+    roles: [],
+    auth: true,
+    query: s.asOfQuery,
+    response: missingData,
   },
   {
     method: 'GET',

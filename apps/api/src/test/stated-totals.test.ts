@@ -547,3 +547,34 @@ describe('who sees what is stated', () => {
     });
   });
 });
+
+describe('a commitment read on an earlier day', () => {
+  it('has every payment on record, when a later statement counts a call made since', async () => {
+    const fund = 'Example Orchard Fund I';
+    const own = { vehicle: PROGRAM, fund, client: CLIENT };
+    await takeAndApprove(ops, [
+      {
+        kind: 'commitment',
+        values: {
+          ...own,
+          sponsor: 'Example Orchard Partners',
+          committed: '12000000.00',
+          commitmentDate: '2023-02-28',
+        },
+      },
+      { kind: 'cash_flow', values: { ...own, ...paid, amount: '3000000.00' } },
+      { kind: 'cash_flow', values: { ...own, ...paid, date: '2025-05-20', amount: '1000000.00' } },
+      {
+        kind: 'statement',
+        values: { ...own, asOf: AS_OF, paidIn: '4000000.00', distributions: '0.00' },
+      },
+    ]);
+    expect(await commitmentTo(fund)).toMatchObject({ called: '4000000', payments: 'dated' });
+    // The record holds the statement of June: 3,000,000 and the 1,000,000 of May.
+    expect(await commitmentTo(fund, Q1)).toMatchObject({
+      called: '3000000',
+      unfunded: '9000000',
+      payments: 'dated',
+    });
+  });
+});

@@ -5,7 +5,11 @@ import type {
   UnderwritingInputs,
   UnderwritingTolerances,
 } from '@pb/calc';
-import type { UnderwritingCaseVersion } from '@pb/contracts';
+import type {
+  UnderwritingCaseVersion,
+  UnderwritingRead,
+  UnderwritingVersionRef,
+} from '@pb/contracts';
 import {
   bridgeOf,
   coversDealType,
@@ -41,6 +45,16 @@ export function underwritingFormOf(dealType: string): UnderwritingForm | null {
   if (coversDealType(dealType)) return 'equity';
   return dealType === CREDIT_DEAL_TYPE ? 'credit' : null;
 }
+
+/**
+ * Why a position is compared with nothing while none of its versions is Confirmed: a Draft waits
+ * for its second person, or nobody has entered a case. Null for a position that holds none.
+ */
+export const noCaseReason = (
+  form: UnderwritingForm | null,
+  versions: readonly Pick<UnderwritingVersionRef, 'state'>[],
+): UnderwritingRead['notCalculable'] =>
+  form === null ? null : versions.some((v) => v.state === 'Draft') ? 'draft_only' : 'no_case';
 
 /** The settings this module reads of config/definitions.json. */
 export interface UnderwritingDefinitions {

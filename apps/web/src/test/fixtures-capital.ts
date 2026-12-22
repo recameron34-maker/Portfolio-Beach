@@ -427,6 +427,7 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
     investmentNumber: null,
     nav: null,
     navDate: null,
+    navSource: null,
     payments: 'dated',
     stated: null,
     markReason: 'no_position',

@@ -260,6 +260,7 @@ export const clientListFixture = (over: Partial<ClientList> = {}): ClientList =>
           coverage: null,
         },
       ],
+      ownCommitments: [],
       // The credit vehicle's share is not calculable yet, so neither is any total but the commitment.
       totals: {
         commitment: '35000000.00',

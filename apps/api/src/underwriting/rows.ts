@@ -1,7 +1,11 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { underwritingKindOf } from '@pb/contracts';
-import type { UnderwritingCaseVersion, UnderwritingPoint } from '@pb/contracts';
+import type {
+  UnderwritingCaseVersion,
+  UnderwritingPoint,
+  UnderwritingVersionRef,
+} from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 
@@ -16,6 +20,31 @@ const kase = schema.underwritingCase;
 const point = schema.underwritingCasePoint;
 const enterer = alias(schema.appUser, 'underwriting_enterer');
 const confirmer = alias(schema.appUser, 'underwriting_confirmer');
+
+/** What the rules over the versions read of each, oldest first, by position. */
+export async function loadVersionRefs(
+  tx: Tx,
+  investmentIds: readonly string[],
+): Promise<Map<string, UnderwritingVersionRef[]>> {
+  const out = new Map<string, UnderwritingVersionRef[]>();
+  if (investmentIds.length === 0) return out;
+  const rows = await tx
+    .select({
+      investmentId: kase.investmentId,
+      version: kase.version,
+      state: kase.state,
+      caseDate: kase.caseDate,
+    })
+    .from(kase)
+    .where(inArray(kase.investmentId, [...investmentIds]))
+    .orderBy(asc(kase.version));
+  for (const { investmentId, ...ref } of rows) {
+    const list = out.get(investmentId);
+    if (list === undefined) out.set(investmentId, [ref]);
+    else list.push(ref);
+  }
+  return out;
+}
 
 /** Every version of a position's base case, oldest first, each with its plan points in date order. */
 export async function loadVersions(

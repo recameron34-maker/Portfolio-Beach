@@ -76,10 +76,10 @@ function found(q: string | undefined, names: readonly (PgColumn | SQL)[]): SQL[]
 }
 
 const asked =
-  (page: RecordPage, id?: string): Ask =>
+  (page: RecordPage, ids?: readonly string[]): Ask =>
   (list) => {
     const conditions = found(page.q, list.names);
-    if (id !== undefined) conditions.push(eq(list.id, id));
+    if (ids !== undefined) conditions.push(inArray(list.id, [...ids]));
     if (page.cursor !== undefined) {
       const [sort = '', after = ''] = decodeCursor(page.cursor, CURSOR);
       conditions.push(sql`(${list.sort}, ${list.id}) > (${sort}, ${after}::uuid)`);
@@ -116,8 +116,26 @@ export async function loadRecordOf(
   id: string,
   lists: BookLists,
 ): Promise<BookRecord | null> {
-  const rows = await rowsOf(tx, kind, asked({ limit: 1 }, id));
+  const rows = await rowsOf(tx, kind, asked({ limit: 1 }, [id]));
   return (await toRecords(tx, kind, rows, lists))[0] ?? null;
+}
+
+/** Every field of a kind by its key: what is given of it, null where nothing is. */
+export function everyField(kind: BookKind, given: BookValues): BookValues {
+  const values: BookValues = {};
+  for (const { key } of BOOK_KIND_SPECS[kind].fields) values[key] = given[key] ?? null;
+  return values;
+}
+
+/** The values of many records of a kind, by id: those of them that the person may see. */
+export async function loadValuesOf(
+  tx: Tx,
+  kind: BookKind,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, BookValues>> {
+  if (ids.length === 0) return new Map();
+  const rows = await rowsOf(tx, kind, asked({ limit: ids.length }, ids));
+  return new Map(rows.map(({ id, values }) => [id, everyField(kind, values)]));
 }
 
 async function toRecords(
@@ -128,8 +146,7 @@ async function toRecords(
 ): Promise<BookRecord[]> {
   const sources = await sourcesOf(tx, rows);
   return rows.map(({ id, updatedAt, values: given }) => {
-    const values: BookValues = {};
-    for (const { key } of BOOK_KIND_SPECS[kind].fields) values[key] = given[key] ?? null;
+    const values = everyField(kind, given);
     return {
       id,
       title: titleOf({ kind, subject: null, holders: [], values }, lists),
