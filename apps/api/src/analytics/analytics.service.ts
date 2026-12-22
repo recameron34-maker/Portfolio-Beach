@@ -256,7 +256,10 @@ export function vehicleByDealType(
     .map(({ key, label, segments }) => ({ key, label, segments }));
 }
 
-/** Approved investment-level flows by calendar year: absolute sums, net and the running net. */
+/**
+ * Approved investment-level flows by calendar year: absolute sums, net and the running net. A year
+ * between two others in which nothing moved is there with nothing in it, so no chart skips it.
+ */
 function flowsByYear(
   positions: readonly Position[],
   asOf: string,
@@ -273,20 +276,23 @@ function flowsByYear(
       years.set(period, y);
     }
   }
+  const held = [...years.keys()].map(Number);
+  const from = Math.min(...held);
   let cumulative = ZERO;
-  return [...years.entries()]
-    .sort(([a], [b]) => compareText(a, b))
-    .map(([period, y]) => {
-      const net = y.distributions.minus(y.contributions);
-      cumulative = cumulative.plus(net);
-      return {
-        period,
-        contributions: str(y.contributions)!,
-        distributions: str(y.distributions)!,
-        net: str(net)!,
-        cumulativeNet: str(cumulative)!,
-      };
-    });
+  return Array.from({ length: held.length === 0 ? 0 : Math.max(...held) - from + 1 }, (_y, i) =>
+    String(from + i),
+  ).map((period) => {
+    const y = years.get(period) ?? { contributions: ZERO, distributions: ZERO };
+    const net = y.distributions.minus(y.contributions);
+    cumulative = cumulative.plus(net);
+    return {
+      period,
+      contributions: str(y.contributions)!,
+      distributions: str(y.distributions)!,
+      net: str(net)!,
+      cumulativeNet: str(cumulative)!,
+    };
+  });
 }
 
 function topPositions(

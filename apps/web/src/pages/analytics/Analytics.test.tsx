@@ -381,6 +381,17 @@ describe('analytics tabs', () => {
     expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
+  it('realizations: with nothing realized there is no figure to explain, only the reason', async () => {
+    mockApi({
+      [ANALYTICS]: ok(analyticsFixture({ realizedInvestments: 0 })),
+      [REALIZED]: ok(investmentPageFixture([])),
+    });
+    renderWithQuery(<RealizationsTab />);
+    expect(await screen.findByText('No realized positions')).toBeInTheDocument();
+    expect(screen.queryByTestId('realizations-tiles')).not.toBeInTheDocument();
+    expect(screen.queryByText(/cash flows/i)).not.toBeInTheDocument();
+  });
+
   it('realizations: realized tiles and the table with holding period and NM', async () => {
     mockApi({
       [ANALYTICS]: ok(analyticsFixture()),

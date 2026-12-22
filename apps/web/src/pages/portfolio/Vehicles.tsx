@@ -521,7 +521,7 @@ export function VehicleDetailPage(): ReactNode {
             <span>{labelOf(v.vehicleType)}</span>
             <span>Vintage {v.vintage ?? MISSING}</span>
             <span>{v.currency}</span>
-            <span>{closingsLabel(v.closingCount)}</span>
+            {v.closingCount === 0 ? null : <span>{closingsLabel(v.closingCount)}</span>}
             <span>{finalCloseLabel(v.finalCloseDate)}</span>
             <span>As of {formatDate(v.asOf)}</span>
           </span>

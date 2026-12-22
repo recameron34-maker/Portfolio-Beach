@@ -126,7 +126,7 @@ export function RealizationsTab(): ReactNode {
       )}
       {analytics.isError ? (
         <UnavailableState error={analytics.error} subject="Portfolio analytics" />
-      ) : (
+      ) : analytics.data.realizedInvestments === 0 ? null : (
         <RealizedTiles
           realized={analytics.data.realized}
           count={analytics.data.realizedInvestments}

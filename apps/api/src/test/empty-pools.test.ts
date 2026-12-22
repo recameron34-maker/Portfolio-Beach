@@ -64,7 +64,9 @@ describe('pooled views over a set with no visible position', () => {
 
   it('writes the weekly report without a NAV it does not have', async () => {
     const r = await read(weeklyReport, 'viewer.one', '/api/v1/reports/weekly');
-    expect(r.summary).toEqual({ ...NOTHING_POOLED, activeInvestments: 0 });
+    // A kept issue reads as it was written, so its summary has no word on coverage (docs/08 section 18).
+    const { coverage: _coverage, ...pooled } = NOTHING_POOLED;
+    expect(r.summary).toEqual({ ...pooled, activeInvestments: 0 });
     expect(r.byVehicle).toEqual([]);
     expect(r.movers).toEqual([]);
     expect(r.staleValuations).toEqual([]);

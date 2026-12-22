@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { commitmentList, investmentDetail, problemDetails } from '@pb/contracts';
+import { analyticsSummary, commitmentList, investmentDetail, problemDetails } from '@pb/contracts';
 import type { BookEntryBody, BookRecord, BookRow, BookValues } from '@pb/contracts';
 import {
   CLIENT,
@@ -139,6 +139,25 @@ describe('a ledger with a type for each amount', () => {
     const cedar = await page('SB-001');
     expect(cedar.cashFlows).toHaveLength(3);
     expect(cedar).toMatchObject({ invested: '10000000', distributions: '1500000' });
+  });
+
+  it('shows a year without a payment as a year of nothing, so that no chart skips it', async () => {
+    const { flowsByYear } = analyticsSummary.parse(
+      (
+        await h
+          .http()
+          .get('/api/v1/analytics/summary')
+          .set('authorization', h.as('ops.one'))
+          .expect(200)
+      ).body,
+    );
+    expect(
+      flowsByYear.map((y) => [y.period, y.contributions, y.distributions, y.cumulativeNet]),
+    ).toEqual([
+      ['2022', '10025000', '0', '-10025000'],
+      ['2023', '0', '0', '-10025000'],
+      ['2024', '0', '1500000', '-8525000'],
+    ]);
   });
 
   it('changes nothing when it comes again in another file', async () => {

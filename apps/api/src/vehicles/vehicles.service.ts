@@ -24,7 +24,7 @@ import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.j
 import type { LoadedPosition } from '../portfolio/loaders.js';
 import { lockedNavSeries, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareText, sumCalculable } from '../common/order.js';
-import { vehicleLpCommitmentTotal } from '../common/subqueries.js';
+import { vehicleClosingCount, vehicleLpCommitmentTotal } from '../common/subqueries.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
 interface Definitions {
@@ -173,7 +173,7 @@ export class VehiclesService {
             vehicleType: schema.vehicle.vehicleType,
             vintage: schema.vehicle.vintage,
             currency: schema.vehicle.currency,
-            closingCount: schema.vehicle.closingCount,
+            closingCount: vehicleClosingCount,
             finalCloseDate: schema.vehicle.finalCloseDate,
             lpCommitmentsTotal: vehicleLpCommitmentTotal,
           })

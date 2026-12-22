@@ -286,6 +286,17 @@ describe('vehicle detail', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('counts closings only where one is on record', async () => {
+    params.id = VS_ID.vehiclePrimary;
+    mockApi({
+      [vehiclePath(VS_ID.vehiclePrimary)]: ok({ ...primaryProgramFixture(), closingCount: 0 }),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const banner = await screen.findByTestId('vehicle-banner');
+    expect(banner).not.toHaveTextContent(/closings?/);
+    expect(within(banner).getByText('Final close not yet')).toBeInTheDocument();
+  });
+
   it('shows the primary program as fund commitments only, and who may see client data', async () => {
     params.id = VS_ID.vehiclePrimary;
     mockApi({ [vehiclePath(VS_ID.vehiclePrimary)]: ok(primaryProgramFixture()) });
