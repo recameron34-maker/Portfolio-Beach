@@ -51,6 +51,8 @@ apps/site/.wrangler/
 # the site's private preview build (pnpm --filter @pb/site build:artifact)
 apps/site/dist-artifact/
 .wrangler/
+# the engine's browser build (pnpm --filter @pb/engine build:browser)
+apps/engine/dist-browser/
 # agent worktrees (never committed)
 .claude/worktrees/
 # narration clips and voice model files (made by apps/site/scripts, never committed)

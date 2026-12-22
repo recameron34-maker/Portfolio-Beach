@@ -46,6 +46,7 @@ export default tseslint.config(
       'apps/site/media/**',
       'apps/site/.wrangler/**',
       'apps/site/dist-artifact/**',
+      'apps/engine/dist-browser/**',
     ],
   },
   js.configs.recommended,
