@@ -304,7 +304,7 @@ describe('one book over three quarters', () => {
     });
     expect(await commitments(Q3)).toEqual({
       [FUND_FOUR]: ['20000000.00', '8000000', '1000000', '250000', '12250000', '8400000'],
-      [CLIENT]: ['10000000.00', '2500000', '0', '0', '7500000', null],
+      [CLIENT]: ['10000000.00', '2500000', '0', '0', '7500000', '2600000'],
     });
     expect(await vehicles(Q3)).toEqual({
       [CO_INVEST]: ['17250000.1', '700000.05', '18500000.25'],
@@ -347,7 +347,7 @@ describe('one book over three quarters', () => {
     });
     expect(await commitments(Q4)).toEqual({
       [FUND_FOUR]: ['22000000.00', '8100000', '1400000', '250000', '14150000', '8900000'],
-      [CLIENT]: ['10000000.00', '2500000', '0', '0', '7500000', null],
+      [CLIENT]: ['10000000.00', '2500000', '0', '0', '7500000', '2650000'],
     });
     expect(await vehicles(Q4)).toEqual({
       [CO_INVEST]: ['18250000.1', '700000.05', '19400000.75'],
@@ -383,7 +383,7 @@ describe('one book over three quarters', () => {
     });
     expect(await commitments(Q1)).toEqual({
       [FUND_FOUR]: ['22000000.00', '10100000', '1700000', '250000', '12150000', '10850000'],
-      [CLIENT]: ['10000000.00', '2500000', '0', '0', '7500000', null],
+      [CLIENT]: ['10000000.00', '2500000', '0', '0', '7500000', '2750000'],
     });
     expect(await vehicles(Q1)).toEqual({
       [CO_INVEST]: ['18250000.1', '8600000.05', '13400000'],

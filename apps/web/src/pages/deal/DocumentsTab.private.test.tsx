@@ -108,7 +108,8 @@ describe('the documents of a position in the private portal', () => {
       ],
     ]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('status')).toHaveTextContent(
+    // The page is given back to a screen reader a moment after the form has left it.
+    expect(await screen.findByRole('status')).toHaveTextContent(
       'Trial operating model is added to the documents.',
     );
     expect(await screen.findByRole('link', { name: 'Trial operating model' })).toBeInTheDocument();
