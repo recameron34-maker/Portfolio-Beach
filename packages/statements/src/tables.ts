@@ -1,5 +1,6 @@
 import type { IsoDate } from '@pb/calc';
 import type { Amount } from './amounts.js';
+import { saysWhere } from './bank.js';
 import { headingsOver, kindsOf, overlap, readHeading, scopeOf } from './headings.js';
 import type { Heading, Place, Scope } from './headings.js';
 import { carriesFigures } from './lines.js';
@@ -326,6 +327,19 @@ function namesBelow(
 interface Loose extends LabelPart {
   index: number;
   left: number;
+  /** The name behind "Investor", when that is what the line gives. */
+  account: string | null;
+}
+
+const ACCOUNT =
+  /^(?:account|investor|limited partner|partner|vehicle|entity|client|member)(?: name)?(?: ?[:-])? +(\S.*)$/i;
+
+/** "Investor | Sample Beach Co-Invest I | Due date | July 7, 2026": the piece beside the word is the name. */
+function accountOn([first, second]: readonly Piece[]): string | null {
+  if (first === undefined) return null;
+  const inside = ACCOUNT.exec(first.text)?.[1];
+  if (inside !== undefined || second === undefined) return inside ?? null;
+  return ACCOUNT.exec(`${first.text} ${second.text}`)?.[1] ?? null;
 }
 
 const looseOf = (line: ReadLine, index: number, pieces: readonly Piece[]): Loose => ({
@@ -334,6 +348,7 @@ const looseOf = (line: ReadLine, index: number, pieces: readonly Piece[]): Loose
   text: textOf(pieces),
   from: pieces[0]?.from ?? 0,
   left: pieces[0]?.left ?? 0,
+  account: accountOn(pieces),
 });
 
 /** "Commitment date: March 1, 2021" answers its own label and says nothing about the rows below. */
@@ -454,7 +469,7 @@ function groupsOf(line: ReadLine, label: LabelReader): { words: Piece[]; figures
   for (const piece of line.pieces) {
     const last = groups[groups.length - 1];
     if (piece.amount === null) words.push(piece);
-    else if (last !== undefined && (words.length === 0 || label(textOf(words)).name === null)) {
+    else if (last !== undefined && isRemark(textOf(words), label)) {
       last.figures.push(piece);
       words = [];
     } else {
@@ -464,6 +479,10 @@ function groupsOf(line: ReadLine, label: LabelReader): { words: Piece[]; figures
   }
   return groups;
 }
+
+/** Words between two figures of one row. A number behind "Account number" is not of the row before it. */
+const isRemark = (words: string, label: LabelReader): boolean =>
+  words === '' || (label(words).name === null && !saysWhere(words));
 
 const textOf = (pieces: readonly { text: string }[]): string =>
   pieces.map((piece) => piece.text).join(' ');
@@ -489,8 +508,7 @@ function nameRow(
   around: Around,
   label: LabelReader,
 ): Named {
-  const own = ownLabel(line.words, label);
-  const from = line.words[0]?.from ?? 0;
+  const { label: own, from } = ownLabel(line.words, label);
   const here: LabelPart[] = own.text === '' ? [] : [{ at: line.at, text: own.text, from }];
   const alone: Named = { label: own, parts: here, above: 0, below: false };
   const withLines = (above: number, below: boolean): Named => {
@@ -520,24 +538,26 @@ function nameRow(
   return changes && (part === null || part.concept === over.label.name?.concept) ? over : alone;
 }
 
-/** The label the words of a line make: all of them, or as many from one end as make a known name. */
-function ownLabel(words: readonly Piece[], label: LabelReader): Label {
-  const whole = label(textOf(words));
-  if (whole.name !== null || words.length < 2) return whole;
+/**
+ * The label the words of a line make, and where it starts: all of them, or as many from one end
+ * as make a known name. What stands before that name on the line is no part of its quote.
+ */
+function ownLabel(words: readonly Piece[], label: LabelReader): { label: Label; from: number } {
+  const whole = { label: label(textOf(words)), from: words[0]?.from ?? 0 };
+  if (whole.label.name !== null || words.length < 2) return whole;
   for (let count = words.length - 1; count > 0; count -= 1) {
     for (const some of [words.slice(0, count), words.slice(-count)]) {
       const read = label(textOf(some));
       if (read.name !== null) {
         const rest = label(textOf(words.filter((word) => !some.includes(word))));
-        return { ...read, asOf: read.asOf ?? rest.asOf, note: read.note ?? rest.note };
+        const all = { ...read, asOf: read.asOf ?? rest.asOf, note: read.note ?? rest.note };
+        return { label: all, from: some[0]?.from ?? 0 };
       }
     }
   }
   return whole;
 }
 
-const ACCOUNT =
-  /^(?:account|investor|limited partner|partner|vehicle|entity|client|member)(?: name)?(?: ?[:-])? +(\S.*)$/i;
 /** The heading of a list of investors says who is listed, not whose the figures are. */
 const PARTY =
   /^(?:investor|limited partner|partner|lp|member|client|account|vehicle|fund)s?(?: name)?:?$/i;
@@ -545,10 +565,9 @@ const PARTY =
 /** What the lines of words over a group of rows say together, the nearest counting most. */
 function sectionOf(waiting: readonly Loose[], label: LabelReader): Section {
   const section: Section = { ...NO_SECTION, texts: waiting.map(({ text }) => text) };
-  for (const { text } of waiting) {
+  for (const { text, account } of waiting) {
     const read = label(text);
     const whose = PARTY.test(text) ? null : read.name === null ? scopeOf(text) : read.scope;
-    const account = ACCOUNT.exec(text)?.[1];
     section.name = read.name ?? section.name;
     section.when = read.when ?? section.when;
     section.prior = read.prior ?? section.prior;
@@ -557,7 +576,7 @@ function sectionOf(waiting: readonly Loose[], label: LabelReader): Section {
     section.scope = whose ?? section.scope;
     section.total = read.total || section.total;
     section.note = read.note ?? section.note;
-    if (account !== undefined && read.name === null && whose === null) section.account = account;
+    if (account !== null && read.name === null && whose === null) section.account = account;
   }
   return section;
 }

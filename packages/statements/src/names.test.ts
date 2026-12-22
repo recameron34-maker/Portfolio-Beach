@@ -4,15 +4,17 @@ import { partsOf, titlesOf } from './kind.js';
 import { namesOf } from './names.js';
 import { paperOfPdf } from './paper.js';
 import { sheetOf } from './sheet.js';
+import type { PaperKind } from './figures.js';
 import { stripsOf } from './strips.js';
 import { left, page, pdfOf, right } from './test/papers.js';
 import type { Page } from './test/papers.js';
+import { PAY_TO } from './test/pay-to.js';
 import { ACCOUNT_WORDS } from './vocabulary.js';
 
 /** The names of one page, those that are not sure with a question mark, as "role: name (quote)". */
 async function names(
   draw: (page: Page) => void,
-  about: { ofCompany?: boolean; investment?: 'fund' | 'company' } = {},
+  kind: PaperKind = 'capital_account',
 ): Promise<string[]> {
   const paper = paperOfPdf(await pdfOf(page(draw)));
   const sheet = sheetOf(paper, ACCOUNT_WORDS);
@@ -20,8 +22,7 @@ async function names(
     sheet,
     strips: stripsOf(sheet),
     title: partsOf(paper, titlesOf(paper))[0]?.title ?? null,
-    investment: about.investment ?? 'fund',
-    ofCompany: about.ofCompany ?? false,
+    kind,
     bank: bankLines(sheet.lines),
   });
   return Object.entries(read).flatMap(([role, { value, quote, sure }]) =>
@@ -149,23 +150,21 @@ describe('the names on a paper', () => {
 
   it('reads the company of a report, named or under the title', async () => {
     expect(
-      await names(
-        (p) => {
-          p.text('Example Growth Partners III');
-          p.text('Quarterly Report');
-          p.text('for the quarter ended 30 June 2026');
-          p.text('Trial Cedar Analytics');
-        },
-        { ofCompany: true, investment: 'company' },
-      ),
+      await names((p) => {
+        p.text('Example Growth Partners III');
+        p.text('Quarterly Report');
+        p.text('for the quarter ended 30 June 2026');
+        p.text('Trial Cedar Analytics');
+      }, 'company_report'),
     ).toEqual([
       'fund?: Example Growth Partners III (Example Growth Partners III)',
       'company?: Trial Cedar Analytics (Trial Cedar Analytics)',
     ]);
     expect(
-      await names((p) => p.rowAt([left(54), left(200)], ['Investment', 'Trial Cedar Holdings']), {
-        investment: 'company',
-      }),
+      await names(
+        (p) => p.rowAt([left(54), left(200)], ['Investment', 'Trial Cedar Holdings']),
+        'capital_call',
+      ),
     ).toEqual(['company: Trial Cedar Holdings (Investment Trial Cedar Holdings)']);
   });
 
@@ -175,10 +174,10 @@ describe('the names on a paper', () => {
         p.text('Capital Call Notice');
         p.rowAt([left(54), left(200)], ['Investor', 'Sample Beach Co-Invest I']);
         p.text('Wire instructions');
-        p.rowAt([left(54), left(200)], ['Bank name', 'Example Harbor Bank']);
-        p.rowAt([left(54), left(200)], ['ABA', '021000000']);
+        p.rowAt([left(54), left(200)], ['Bank name', PAY_TO.bank]);
+        p.rowAt([left(54), left(200)], ['ABA', PAY_TO.branch]);
         p.rowAt([left(54), left(200)], ['Account name', 'Example Growth Partners III Operating']);
-        p.rowAt([left(54), left(200)], ['Account number', '000123456789']);
+        p.rowAt([left(54), left(200)], ['Account number', PAY_TO.account]);
         p.rowAt([left(54), left(200)], ['Fund', 'Example Growth Escrow']);
       }),
     ).toEqual(['investor: Sample Beach Co-Invest I (Investor Sample Beach Co-Invest I)']);

@@ -885,8 +885,66 @@ const COMPANY = {
   ],
 } as const satisfies Record<string, readonly string[]>;
 
+/** What a notice does to the commitment that is left, where the paper gives it apart from the amount. */
+const EFFECTS = {
+  impact: [
+    'impact on unfunded',
+    'impact on unfunded commitment',
+    'impact on unfunded balance',
+    'impact on lp unfunded balance',
+    'impact on lp unfunded commitment',
+    'impact on investor unfunded commitment',
+    'impact on unfunded commitment value',
+    'value impact on unfunded commitment',
+    'value impact on unfunded commitment net contributed',
+    'impact on remaining commitment',
+    'impact on commitment',
+    'effect on unfunded commitment',
+    'change in unfunded commitment',
+    'change in unfunded',
+    'increase / decrease in unfunded commitment',
+    'decrease in unfunded commitment',
+    'reduction in unfunded commitment',
+    'reduction of unfunded commitment',
+    'reduction of commitment',
+  ],
+  inside_commitment: [
+    'inside commitment',
+    'inside of commitment',
+    'inside the commitment',
+    'within commitment',
+    'called inside commitment',
+    'amount inside commitment',
+    'amount called inside commitment',
+    'capital called inside commitment',
+    'capital call inside commitment',
+    'total inside commitment',
+    'inside fund',
+  ],
+  outside_commitment: [
+    'outside commitment',
+    'outside of commitment',
+    'called outside commitment',
+    'called outside of commitment',
+    'amount outside commitment',
+    'amount called outside commitment',
+    'amount called outside of commitment',
+    'capital called outside commitment',
+    'capital call outside commitment',
+    'total outside commitment',
+    'outside fund',
+    'not reducing commitment',
+    'not reducing unfunded commitment',
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
 const CALL = {
   amount: [
+    'lp amount',
+    'investor amount',
+    'limited partner amount',
+    'your amount',
+    'lp call amount',
     'amount due',
     'net amount due',
     'amount payable',
@@ -965,6 +1023,7 @@ const CALL = {
     'acquisition of investments',
     'purchase of investments',
     'investments inside commitment',
+    'investment into company',
   ],
   management_fees: [
     'management fees',
@@ -1028,6 +1087,11 @@ const CALL = {
 
 const PAYMENT = {
   amount: [
+    'lp amount',
+    'investor amount',
+    'limited partner amount',
+    'your amount',
+    'lp distribution amount',
     'amount payable',
     'net amount payable',
     'amount due',
@@ -1142,6 +1206,7 @@ export type Concept =
   | keyof typeof CAPITAL
   | keyof typeof RETURNS
   | keyof typeof COMPANY
+  | keyof typeof EFFECTS
   | keyof typeof CALL
   | keyof typeof PAYMENT;
 
@@ -1224,23 +1289,44 @@ export const COMPANY_WORDS = vocabularyOf(COMPANY, {
 const layered = (first: Vocabulary, second: Vocabulary): Vocabulary =>
   new Map([...second, ...first]);
 
+const CALL_TAILS = [
+  'inside commitment',
+  'outside commitment',
+  'inside fund',
+  'outside fund',
+  'net of offsets',
+];
+const CALL_ROWS = asTransactions(
+  ['capital call', 'call', 'capital called', 'capital contribution'],
+  CALL_TAILS,
+  CALL,
+);
+const PAYMENT_ROWS = asTransactions(
+  ['distribution', 'dist', 'cash distribution'],
+  ['cash', 'stock'],
+  PAYMENT,
+);
+/** The other half of a notice that sets a call and a distribution off against each other. */
+const allOf = (rows: Readonly<Record<string, readonly string[]>>): string[] => [
+  ...new Set(Object.values(rows).flat()),
+];
+
 /** What a capital call names for the call itself, and behind it the balances of the account. */
 export const CALL_WORDS = layered(
-  vocabularyOf(
-    asTransactions(
-      ['capital call', 'call', 'capital called', 'capital contribution'],
-      ['inside commitment', 'outside commitment', 'inside fund', 'outside fund'],
-      CALL,
-    ),
-    CALL,
+  layered(vocabularyOf(CALL_ROWS, CALL), vocabularyOf(EFFECTS)),
+  layered(
+    vocabularyOf({ distributions_part: [...allOf(PAYMENT_ROWS), 'distribution from company'] }),
+    ACCOUNT_WORDS,
   ),
-  ACCOUNT_WORDS,
 );
 /** What a distribution notice names for the payment itself, and behind it the balances of the account. */
 export const PAYMENT_WORDS = layered(
-  vocabularyOf(
-    asTransactions(['distribution', 'cash distribution'], ['cash', 'stock'], PAYMENT),
-    PAYMENT,
+  layered(vocabularyOf(PAYMENT_ROWS, PAYMENT), vocabularyOf(EFFECTS)),
+  layered(
+    vocabularyOf({
+      contributions_part: allOf(CALL_ROWS),
+      distributions: ['distribution from company'],
+    }),
+    ACCOUNT_WORDS,
   ),
-  ACCOUNT_WORDS,
 );

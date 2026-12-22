@@ -218,7 +218,7 @@ describe('readLabel on a notice', () => {
     expect(said('LP Amount (Current Notice)', CALL_WORDS)).toBe('amount');
     expect(said('Capital Call: Investments', CALL_WORDS)).toBe('investments');
     expect(said('Call: Management Fee (inside commitment)', CALL_WORDS)).toBe('management_fees');
-    expect(said('Amount due from you on this call', CALL_WORDS)).toBe('amount, ours');
+    expect(said('Amount due from you on this call', CALL_WORDS)).toBe('amount, ours, this call');
     expect(said('Net amount payable to you', PAYMENT_WORDS)).toBe('amount, ours');
     expect(said('Return of capital', PAYMENT_WORDS)).toBe('return_of_capital');
     expect(said('Distribution: Return of Capital - Cash', PAYMENT_WORDS)).toBe('return_of_capital');

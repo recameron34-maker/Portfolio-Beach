@@ -29,8 +29,8 @@ export interface Said {
   sign: '-' | '+' | null;
   /** A balance after carried interest, or before it. */
   carry: 'net' | 'gross' | null;
-  /** On a notice: the figure as it stood before this call or payment, or as it stands after. */
-  call: 'before' | 'after' | null;
+  /** On a notice: the figure as it stood before this call or payment, as it stands after, or of it alone. */
+  call: 'before' | 'after' | 'this' | null;
   /** An unfunded commitment with the recallable distributions in it, or without. */
   recall: 'with' | 'without' | null;
   /** The label is of a percentage: "Contributions (%)". */
@@ -326,15 +326,19 @@ say({}, [
   'input negative values',
 ]);
 say(
-  {},
+  { call: 'this' },
   [
     'this call',
     'this capital call',
     'this notice',
     'this distribution',
     'this drawdown',
+    'this contribution',
     'current notice',
     'current call',
+    'current capital call',
+    'current distribution',
+    'current drawdown',
   ],
   'after',
 );
@@ -516,11 +520,24 @@ function saidOnly(words: readonly string[]): Partial<Said> | null {
   return null;
 }
 
-/** "Investment in Trial Cedar Holdings": what a call is for, named with the company it goes to. */
-const IN_A_COMPANY = /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? \S/i;
-const investmentIn = (text: string, vocabulary: Vocabulary): Name | null => {
-  const name = IN_A_COMPANY.test(text.trim()) ? vocabulary.get('investment') : undefined;
-  return name?.concept === 'investments' ? name : null;
+/**
+ * Lines named with a company of their own: "Investment in Trial Cedar Holdings" on a call, and
+ * "Distribution of proceeds from Trial Cedar Holdings" set off against one. The list of a paper
+ * has a name for such a line only where the paper has such lines.
+ */
+const WITH_A_COMPANY: readonly (readonly [RegExp, string])[] = [
+  [
+    /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? \S/i,
+    'investment into company',
+  ],
+  [
+    /^(?:less:? )?(?:cash |capital )?distributions? (?:of (?:sale |exit )?proceeds(?: from)?|from|related to|relating to|in respect of) \S/i,
+    'distribution from company',
+  ],
+];
+const namedWithACompany = (text: string, vocabulary: Vocabulary): Name | null => {
+  const found = WITH_A_COMPANY.find(([words]) => words.test(text.trim()));
+  return found === undefined ? null : (vocabulary.get(found[1]) ?? null);
 };
 
 /** A label taken apart: its name, and what its other words say about it. */
@@ -536,7 +553,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     ...SILENT,
     ...effect,
     text,
-    name: found?.name ?? investmentIn(text, vocabulary),
+    name: found?.name ?? namedWithACompany(text, vocabulary),
     asOf: period?.end ?? null,
     start: period?.start ?? null,
     note,

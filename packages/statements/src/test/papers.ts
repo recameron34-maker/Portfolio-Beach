@@ -48,11 +48,14 @@ export interface PageOptions extends Style {
 
 const STOPS: readonly Stop[] = [left(72), right(540)];
 
+export interface PaperPage {
+  width: number;
+  height: number;
+  items: PageItem[];
+}
+
 /** One page, drawn from the top down. */
-export function page(
-  draw: (page: Page) => void,
-  options: PageOptions = {},
-): { width: number; height: number; items: PageItem[] } {
+export function page(draw: (page: Page) => void, options: PageOptions = {}): PaperPage {
   const width = options.width ?? DEFAULT_PAGE_WIDTH;
   const height = options.height ?? 792;
   const base: Required<Style> = {
@@ -104,9 +107,7 @@ export function page(
   return { width, height, items };
 }
 
-export async function pdfOf(
-  ...pages: { width: number; height: number; items: PageItem[] }[]
-): Promise<PdfDocument> {
+export async function pdfOf(...pages: PaperPage[]): Promise<PdfDocument> {
   return readPdf(writePdf({ pages }), { inflate: nodeInflate });
 }
 

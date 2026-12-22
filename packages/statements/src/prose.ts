@@ -1,5 +1,6 @@
 import { amountAt, currencyAt } from './amounts.js';
 import type { Amount } from './amounts.js';
+import { pastBank } from './bank.js';
 import { datesIn } from './dates.js';
 import type { FoundDate } from './dates.js';
 import type { Fact } from './facts.js';
@@ -29,19 +30,46 @@ export interface Paragraph {
 
 /** The running text of a paper: lines of one piece that follow one another. */
 export function paragraphsOf(lines: readonly ReadLine[]): Paragraph[] {
+  const running = lines.filter((line) => line.prose || line.pieces.length === 1);
+  const edges = new Map<number, number>();
+  for (const { line, pieces } of running)
+    edges.set(line.page, Math.max(edges.get(line.page) ?? 0, pieces.at(-1)?.right ?? 0));
   const out: Paragraph[] = [];
-  let going = false;
-  for (const line of lines) {
+  let last: ReadLine | null = null;
+  for (const line of running) {
     const { page, text } = line.line;
     const before = out[out.length - 1];
-    const running = line.prose || line.pieces.length === 1;
-    if (running && going && before?.page === page) {
+    const goesOn =
+      last !== null &&
+      last.at === line.at - 1 &&
+      before?.page === page &&
+      !endsHere(last, line, edges.get(page) ?? 0);
+    if (goesOn && before !== undefined) {
       before.text = `${before.text} ${text}`;
       before.last = line.at;
-    } else if (running) out.push({ page, text, first: line.at, last: line.at });
-    going = running;
+    } else out.push({ page, text, first: line.at, last: line.at });
+    last = line;
   }
   return out.map((one) => ({ ...one, text: one.text.replace(/\s+/g, ' ') }));
+}
+
+const OPENS = /^(?:re|ref|subject|dear|to|from|attn|attention)\b ?[:.]|^dear\b/i;
+const CLOSES =
+  /^(?:dear\b.*|(?:yours |very |best |kind |with )*(?:sincerely|faithfully|truly|regards|truly yours)),?$/i;
+
+/** How much of the width of the text a line may leave open and still go on. */
+const RAGGED = 0.1;
+
+/** A line ends its paragraph when the first word of the next one would easily have fitted behind it. */
+function endsHere(line: ReadLine, next: ReadLine, edge: number): boolean {
+  const { text } = line.line;
+  if (OPENS.test(next.line.text) || CLOSES.test(text)) return true;
+  if (!/^["\u201c(]?\p{Lu}/u.test(next.line.text)) return false;
+  const [first, last] = [line.pieces[0], line.pieces.at(-1)];
+  if (first === undefined || last === undefined) return true;
+  const letter = (last.right - first.left) / Math.max(text.length, 1);
+  const word = (next.line.text.split(' ')[0] ?? '').length + 1;
+  return last.right + word * letter < edge - RAGGED * (edge - first.left);
 }
 
 /** Something in a text with the words that lead to it. */
@@ -166,6 +194,15 @@ const PARTS: ReadonlySet<Concept> = new Set<Concept>([
   'carried_interest',
 ]);
 
+/**
+ * The words of a figure at `figure`, without the comma or the bracket that parts them from the
+ * ones before, and never those that say where to pay.
+ */
+function quoted(text: string, start: number, figure: number, end: number): string {
+  const words = text.slice(start, end);
+  return shortened(words.slice(pastBank(words, figure - start)).replace(/^[\s,;:.)]+/, ''));
+}
+
 /** The amounts of a letter's sentences, as facts like those of its tables. */
 export function proseFacts(
   lines: readonly ReadLine[],
@@ -192,9 +229,13 @@ export function proseFacts(
         edge = end + part.end;
       }
       if (read === null) continue;
+      if (read.concept === 'recallable' && !RECALL.test(clause.before)) {
+        const behind = RECALL.exec(clause.after.toLowerCase());
+        edge = end + (behind === null ? 0 : behind.index + behind[0].length);
+      }
       facts.push(
         factOf(read, amount, {
-          found: { page: paragraph.page, quote: shortened(text.slice(clause.start, edge)) },
+          found: { page: paragraph.page, quote: quoted(text, clause.start, from, edge) },
           at: paragraph.first,
           dollar: manner.dollar,
           label: label(''),
@@ -294,7 +335,7 @@ export function dueInProse(
       const near = before.slice(-120);
       const due = DUE.test(near) && LEADS_TO_DAY.test(near) && !NOT_DUE.test(near.slice(-40));
       if (!due || !date.exact) return [];
-      return [{ date, found: { page, quote: shortened(text.slice(start, date.end)) } }];
+      return [{ date, found: { page, quote: quoted(text, start, date.from, date.end) } }];
     });
   });
 }

@@ -1,0 +1,286 @@
+import { left, page, right } from './papers.js';
+import type { PaperPage } from './papers.js';
+import { PAY_TO } from './pay-to.js';
+
+/*
+ * Made-up notices in the styles they come in: a table, a letter, a form, and both ways at once.
+ * Every name, figure and account number is invented.
+ */
+
+const DASH = String.fromCharCode(0x2013);
+
+export const NOTICES = {
+  /** Our share beside the whole fund, with the balances before and after, and the bank below. */
+  tableCall: (): PaperPage[] => [
+    page((p) => {
+      p.middle('Example Growth Partners III, L.P.', { size: 14, leading: 22 });
+      p.middle('CAPITAL CALL NOTICE', { size: 12, leading: 24 });
+      p.stops([left(72), left(200)]);
+      p.row('Notice Date:', 'June 22, 2026');
+      p.row('Due Date:', 'July 7, 2026');
+      p.row('Limited Partner:', 'Sample Beach Co-Invest I, L.P.');
+      p.skip(12);
+      p.stops([left(72), right(430), right(540)]);
+      p.row('', 'Total Fund', 'Your Share');
+      p.row('Investment in Trial Cedar Holdings', '$40,000,000', '$2,000,000');
+      p.row('Management fees', '4,000,000', '200,000');
+      p.row('Partnership expenses', '1,000,000', '50,000');
+      p.row('Total capital call', '$45,000,000', '$2,250,000');
+      p.skip(12);
+      p.row('Commitment', '$500,000,000', '$25,000,000');
+      p.row('Capital called prior to this notice', '200,000,000', '10,000,000');
+      p.row('Capital called including this notice', '245,000,000', '12,250,000');
+      p.row('Remaining commitment after this notice', '255,000,000', '12,750,000');
+      p.skip(12);
+      p.text('Wire instructions');
+      p.stops([left(72), left(200)]);
+      p.row('Bank Name:', PAY_TO.bank);
+      p.row('ABA #:', PAY_TO.branch);
+      p.row('Account Name:', 'Example Growth Partners III, L.P.');
+      p.row('Account #:', PAY_TO.account);
+    }),
+  ],
+
+  /** Every figure in a sentence, and the bank in one too. */
+  letterCall: (): PaperPage[] => [
+    page((p) => {
+      p.text('June 22, 2026');
+      p.skip(10);
+      p.text('Sample Beach Co-Invest I, L.P.');
+      p.text('12 Example Street');
+      p.skip(10);
+      p.text('Re: Example Growth Partners III, L.P. (the "Partnership"), Capital Call No. 7');
+      p.skip(10);
+      p.text('Dear Limited Partner,');
+      p.skip(6);
+      p.text(
+        'Under Section 4.1 of the limited partnership agreement, the General Partner hereby calls',
+      );
+      p.text(
+        'capital of $45,000,000 from all partners. Your portion of the call is $1,750,000, of which',
+      );
+      p.text(
+        '$1,500,000 is for investments, $200,000 for management fees and $50,000 for partnership',
+      );
+      p.text('expenses. Payment is due on or before July 7, 2026.');
+      p.skip(6);
+      p.text(
+        'After this notice, you will have contributed 40% of your commitment of $50,000,000, and',
+      );
+      p.text('your unfunded commitment will be $30,000,000.');
+      p.skip(6);
+      p.text(
+        `Please wire the amount to ${PAY_TO.bank}, ABA ${PAY_TO.branch}, account number ${PAY_TO.account}.`,
+      );
+      p.skip(6);
+      p.text('Sincerely,');
+      p.text('Example Growth GP III, LLC');
+      p.text('General Partner');
+    }),
+  ],
+
+  /** The form most managers were asked to use: fields at the top, one row for each thing called. */
+  formCall: (): PaperPage[] => [
+    page(
+      (p) => {
+        p.middle('Capital Call & Distribution Notice', { size: 13, leading: 24 });
+        p.stops([left(60), left(200), left(400), right(560)]);
+        p.row('Fund Name', 'Example Growth Partners III, L.P.', 'Notice Date', '22-Jun-2026');
+        p.row('Investor Name', 'Sample Beach Co-Invest I, L.P.', 'Due Date', '07-Jul-2026');
+        p.row('LP / ID Number', 'LP-0042', 'Fund Currency', 'USD');
+        p.skip(12);
+        p.stops([left(60), right(330), right(440), right(560)]);
+        p.row('LP Commitment', '$25,000,000');
+        p.row('Cumulative LP Amount (Prior to Current Notice)', '$10,000,000');
+        p.row('LP Amount (Current Notice)', '$2,250,000');
+        p.row('Cumulative LP Amount (Including Current Notice)', '$12,250,000');
+        p.row('LP Unfunded Balance (Prior to Current Notice)', '$15,000,000');
+        p.row('LP Unfunded Balance (Including Current Notice)', '$12,800,000');
+        p.skip(12);
+        p.row('Transaction Type', 'LP Amount', 'Impact on Unfunded', 'Outside Commitment');
+        p.row('Capital Call: Investments', '$2,000,000', '$(2,000,000)', '$0');
+        p.row('Capital Call: Management Fees', '$200,000', '$(200,000)', '$0');
+        p.row('Capital Call: Partnership Expenses', '$50,000', '$0', '$50,000');
+        p.row('Total', '$2,250,000', '$(2,200,000)', '$50,000');
+      },
+      { size: 9 },
+    ),
+  ],
+
+  /** In euros, with figures and days written the European way. */
+  euroCall: (): PaperPage[] => [
+    page((p) => {
+      p.text('Example Nordic Fund II SCSp', { size: 13, leading: 22 });
+      p.text(`Drawdown Notice ${DASH} Drawdown 9`, { size: 11, leading: 20 });
+      p.stops([left(72), right(500)]);
+      p.row('Date of notice', '22.06.2026');
+      p.row('Payment date', '07.07.2026');
+      p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+      p.skip(10);
+      p.text('All amounts in EUR');
+      p.row('Investments', '1.234.500,00');
+      p.row('Management fee', '65.500,00');
+      p.row('Drawdown amount', '1.300.000,00');
+      p.skip(10);
+      p.row('Total commitment', '20.000.000,00');
+      p.row('Cumulative drawdowns including this drawdown', '9.300.000,00');
+      p.row('Undrawn commitment after this drawdown', '10.700.000,00');
+      p.skip(10);
+      p.row('IBAN', PAY_TO.iban);
+      p.row('BIC', PAY_TO.bic);
+    }),
+  ],
+
+  /** A call and a distribution in one notice, set off against each other. */
+  bothWays: (): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Partners III, L.P.', { size: 13, leading: 20 });
+      p.text('Combined Capital Call and Distribution Notice', { size: 11, leading: 22 });
+      p.stops([left(72), left(200)]);
+      p.row('Date of notice:', '15 May 2026');
+      p.row('Payment due:', '29 May 2026');
+      p.row('Investor:', 'Sample Beach Co-Invest I, L.P.');
+      p.skip(12);
+      p.stops([left(72), right(500)]);
+      p.row('Capital call: Investments', '$1,200,000');
+      p.row('Capital call: Management fees', '$300,000');
+      p.row('Total capital call', '$1,500,000');
+      p.row('Less: distribution of proceeds from Trial Cedar Holdings', '($600,000)');
+      p.row('Net amount due', '$900,000');
+      p.skip(12);
+      p.row('Unfunded commitment before this notice', '$8,000,000');
+      p.row('Unfunded commitment after this notice', '$6,500,000');
+    }),
+  ],
+
+  /** The same notice for two of our accounts, with a total and one line nobody expects. */
+  twoAccounts: (): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Partners III, L.P.', { size: 13, leading: 20 });
+      p.text('Capital Call Notice No. 12', { size: 11, leading: 22 });
+      p.text('Notice date: 5/6/2026');
+      p.text('Due date: 5/20/2026');
+      p.skip(12);
+      p.stops([left(72), right(300), right(420), right(540)]);
+      p.row('Investor', 'Commitment', 'Amount due', 'Remaining commitment');
+      p.row('Sample Beach Co-Invest I', '10,000,000', '400,000', '3,600,000');
+      p.row('Sample Beach Co-Invest II', '5,000,000', '200,000', '1,800,000');
+      p.row('Total', '15,000,000', '600,000', '5,400,000');
+      p.skip(12);
+      p.text('All amounts in US dollars.');
+    }),
+  ],
+
+  /** Only the whole fund's call is given, and what is left before it. */
+  wholeFundCall: (): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Partners III, L.P.', { size: 13, leading: 20 });
+      p.text('Capital Call Notice', { size: 11, leading: 22 });
+      p.text('Notice date: May 6, 2026');
+      p.text('Due date: May 20, 2026');
+      p.skip(12);
+      p.stops([left(72), right(500)]);
+      p.row('Total fund capital call', '$45,000,000');
+      p.row('Your unfunded commitment before this call', '$4,000,000');
+    }),
+  ],
+
+  /** The parts are not the sum, and the two days are the wrong way round. */
+  wrongCall: (): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Fund IV', { size: 13, leading: 20 });
+      p.text('Capital Call Notice', { size: 11, leading: 22 });
+      p.stops([left(72), right(500)]);
+      p.row('Notice date', '20 May 2026');
+      p.row('Due date', '6 May 2026');
+      p.row('Investments', '$1,000,000');
+      p.row('Management fees', '$150,000');
+      p.row('Amount due', '$1,250,000');
+      p.row('Unfunded commitment', '$3,000,000');
+    }),
+  ],
+
+  /** What was sold, what each part is, what is kept back and what may be called again. */
+  tableDistribution: (): PaperPage[] => [
+    page((p) => {
+      p.middle('Example Growth Partners III, L.P.', { size: 14, leading: 22 });
+      p.middle('Notice of Distribution', { size: 12, leading: 24 });
+      p.stops([left(72), left(230)]);
+      p.row('Notice Date', 'September 4, 2026');
+      p.row('Payment Date', 'September 11, 2026');
+      p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+      p.row('Portfolio Company', 'Trial Cedar Holdings');
+      p.skip(12);
+      p.stops([left(72), right(500)]);
+      p.row('Return of capital', '$600,000');
+      p.row('Realized gain', '350,000');
+      p.row('Dividend income', '50,000');
+      p.row('Gross distribution', '1,000,000');
+      p.row('Less: withholding tax', '(15,000)');
+      p.row('Net distribution', '$985,000');
+      p.skip(12);
+      p.row('Recallable distributions', '$250,000');
+      p.row('Cumulative distributions including this distribution', '$4,985,000');
+      p.row('Unfunded commitment before this distribution', '$3,000,000');
+      p.row('Unfunded commitment after this distribution', '$3,250,000');
+    }),
+  ],
+
+  /** A letter about a sale. */
+  letterDistribution: (): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Management LLC', { size: 12, leading: 20 });
+      p.text('September 4, 2026');
+      p.skip(10);
+      p.text('To: Sample Beach Co-Invest I, L.P.');
+      p.text('Re: Distribution Notice');
+      p.skip(10);
+      p.text('Dear Investor,');
+      p.skip(6);
+      p.text(
+        'We are pleased to inform you that Example Growth Partners III, L.P. (the "Fund") will',
+      );
+      p.text(
+        'distribute $40,000,000 to its partners following the sale of Trial Cedar Holdings. Your',
+      );
+      p.text(
+        'share of the distribution is $2,000,000, of which $1,200,000 is a return of capital and',
+      );
+      p.text('$800,000 is a realized gain. The proceeds will be wired on September 11, 2026.');
+      p.skip(6);
+      p.text(
+        'Including this distribution, you have received $6,500,000 in distributions, of which',
+      );
+      p.text('$1,000,000 is considered recallable under the partnership agreement.');
+      p.skip(6);
+      p.text('Kind regards,');
+      p.text('Example Growth GP III, LLC');
+      p.text('General Partner');
+    }),
+  ],
+
+  /** The standard form used for a distribution, its amounts in brackets because money comes to us. */
+  formDistribution: (): PaperPage[] => [
+    page(
+      (p) => {
+        p.middle('Capital Call & Distribution Notice', { size: 13, leading: 24 });
+        p.stops([left(60), left(200), left(400), right(560)]);
+        p.row('Fund Name', 'Example Growth Partners III, L.P.', 'Notice Date', '09/04/2026');
+        p.row('Investor Name', 'Sample Beach Co-Invest I, L.P.', 'Due Date', '09/18/2026');
+        p.row('LP / ID Number', 'LP-0042', 'Fund Currency', 'USD');
+        p.skip(12);
+        p.stops([left(60), right(330), right(440), right(560)]);
+        p.row('', '', '', 'Net Amount Called /');
+        p.row('Transaction Type', 'LP Amount', 'Impact on Unfunded', '(Distributed)');
+        p.row('Distribution: Return of Capital - Cash', '$500,000', '$100,000', '$(500,000)');
+        p.row('Distribution: Realized Gain / (Loss) - Cash', '$260,000', '$0', '$(260,000)');
+        p.row('Distribution: Carry', '$(60,000)', '$0', '$60,000');
+        p.row('LP Total Net Amount Called / (Distributed)', '', '$100,000', '$(700,000)');
+        p.skip(12);
+        p.row('LP Unfunded Balance (Prior to Current Notice)', '$15,000,000');
+        p.row('LP Unfunded Balance (Including Current Notice)', '$15,100,000');
+      },
+      { size: 9 },
+    ),
+  ],
+} as const;

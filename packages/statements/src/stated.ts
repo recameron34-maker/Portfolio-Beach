@@ -1,0 +1,124 @@
+import type { DecimalValue } from '@pb/calc';
+import type { Candidate } from './answers.js';
+import { bankLines } from './bank.js';
+import { wholeUnits } from './facts.js';
+import type { Fact } from './facts.js';
+import type { Paper } from './paper.js';
+import { proseFacts } from './prose.js';
+import { sheetOf } from './sheet.js';
+import type { Sheet } from './sheet.js';
+import { stripsOf } from './strips.js';
+import type { Owner } from './strips.js';
+import { CALL_WORDS, PAYMENT_WORDS } from './vocabulary.js';
+import type { Concept, Name } from './vocabulary.js';
+
+/*
+ * What a notice states, in its tables and in its sentences alike: each figure with whose it is
+ * and whether this notice is in it. The whole fund's amounts often stand beside ours, and are
+ * kept only to say that they are not ours.
+ */
+
+const TOTAL: Name = { concept: 'amount', loss: false, bare: false };
+/** A line the list of names does not know: one more purpose, if the sum of the parts says so. */
+const UNKNOWN: Name = { concept: 'other', loss: false, bare: true };
+
+export const noticeSheet = (paper: Paper, payment: boolean): Sheet =>
+  sheetOf(paper, payment ? PAYMENT_WORDS : CALL_WORDS, {
+    timeless: true,
+    unnamed: (label) => (label.total ? TOTAL : /[a-z]{3}/i.test(label.text) ? UNKNOWN : null),
+  });
+
+export interface Stated {
+  fact: Fact;
+  owner: Owner;
+  /** As it stood before this notice, or as it stands after it. */
+  stage: 'before' | 'after' | null;
+  /** It stands in a sentence. */
+  written: boolean;
+}
+
+/** Over a list of names: what the money is for, where a list of investors has "Investor". */
+const PURPOSES =
+  /\b(?:investments?|compan(?:y|ies)|purposes?|descriptions?|transactions?|holdings?|uses?|items?)\b/i;
+/** A line named after a company under "Amount due" is a part of the amount, and no investor's. */
+function asPart(fact: Fact): Fact {
+  const { across, name, account, total, section } = fact;
+  const isPart =
+    across &&
+    name.concept === 'amount' &&
+    account !== null &&
+    !total &&
+    section.texts.some((text) => PURPOSES.test(text));
+  return isPart ? { ...fact, name: UNKNOWN, across: false, account: null } : fact;
+}
+
+export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
+  const { label } = sheet;
+  const stageOf = ({ label: own, heading }: Fact): Stated['stage'] => {
+    const call = own.call ?? label(heading.text).call;
+    return call === 'this' ? null : call;
+  };
+  const tabled = stripsOf(sheet).flatMap(({ owner, facts }) =>
+    facts.map((fact): Stated => ({
+      fact: asPart(fact),
+      owner,
+      stage: stageOf(fact),
+      written: false,
+    })),
+  );
+  const written = proseFacts(sheet.lines, sheet.manner, { label, payment }).map((fact): Stated => {
+    const owner = fact.scope === 'ours' ? 'ours' : fact.scope === null ? 'unknown' : 'whole';
+    return { fact, owner, stage: stageOf(fact), written: true };
+  });
+  // A number under "Wire instructions" that no name calls an amount is an account or a bank.
+  const bank = bankLines(sheet.lines);
+  return [...tabled, ...written].filter(
+    ({ fact }) =>
+      fact.kind === 'plain' && !fact.single && !(fact.name === UNKNOWN && bank.has(fact.at)),
+  );
+}
+
+export const isKnown = ({ fact }: Stated): boolean =>
+  fact.label.name !== null || fact.name !== UNKNOWN;
+export const isToDate = ({ fact }: Stated): boolean => fact.span === 'to_date';
+/** It is of this notice alone, and no balance before it or after it. */
+export const isCurrent = (one: Stated): boolean => one.stage === null && !isToDate(one);
+export const of =
+  (...concepts: readonly Concept[]) =>
+  (one: Stated): boolean =>
+    concepts.includes(one.fact.name.concept) && isKnown(one);
+
+/** One half of a notice that sets a payment off against a call: what it comes to, and from where. */
+export interface Half {
+  value: DecimalValue;
+  facts: Fact[];
+}
+
+/** From this rank on a candidate is the whole fund's. */
+export const WHOLE = 6;
+export const OF_THE_WHOLE =
+  'It is the whole fund\u2019s, and the paper does not give our part of it.';
+
+/** Ours before one that does not say whose it is, and the whole fund's last. */
+export function ranked(
+  stated: readonly Stated[],
+  all: readonly Stated[],
+  more: (one: Stated) => number = () => 0,
+): Candidate[] {
+  const owned = all.some(({ owner }) => owner === 'ours');
+  return stated
+    .filter(({ owner }) => owner !== 'other')
+    .map((one) => ({
+      fact: one.fact,
+      rank: (one.owner === 'whole' ? WHOLE : one.owner === 'unknown' && owned ? 2 : 0) + more(one),
+      order: one.written ? 1 : 0,
+      adds: wholeUnits(one.fact)?.abs(),
+    }));
+}
+
+export const bestRank = (candidates: readonly Candidate[]): number =>
+  Math.min(...candidates.map(({ rank }) => rank));
+
+/** A figure without its sign, in whole units. */
+export const sizeOf = (fact: Fact | null | undefined): DecimalValue | null =>
+  fact ? (wholeUnits(fact)?.abs() ?? null) : null;

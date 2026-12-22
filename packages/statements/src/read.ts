@@ -7,7 +7,7 @@ import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
 import { namesOf } from './names.js';
-import { noticeSheet, readNotice } from './notice.js';
+import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
 import { gap } from './reading.js';
 import type { PaperReading } from './reading.js';
@@ -15,6 +15,7 @@ import { readCompany, readFund } from './report.js';
 import { listed } from './say.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
+import { noticeSheet } from './stated.js';
 import { stripsOf, timedStripsOf } from './strips.js';
 import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
 import type { Concept } from './vocabulary.js';
@@ -36,14 +37,13 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
   if (kind === null) return unread(paper, settled.why, blankNotes(paper));
   const sheet = sheets[kind];
   const title = part?.title ?? null;
-  const draft = draftFor(kind, sheet(), sheets, title);
+  const draft = draftFor(kind, sheet(), sheets);
   const bank = bankLines(sheet().lines);
   const names = namesOf({
     sheet: sheet(),
     strips: stripsOf(sheet()),
     title,
-    investment: kind === 'capital_account' ? 'fund' : 'company',
-    ofCompany: kind === 'company_report',
+    kind,
     bank,
   });
   const { currency, notes } = currencyOf(draft, sheet().facts);
@@ -165,8 +165,10 @@ interface Settled {
 function settle(as: PaperKind | null, title: Title | null, sheets: Sheets): Settled {
   const titled = title === null ? [] : [title.text];
   if (as !== null) return { kind: as, evidence: titled, why: null };
-  if (title !== null && title.kind !== 'report')
-    return { kind: title.kind, evidence: titled, why: null };
+  if (title !== null && title.kind !== 'report') {
+    const kind = title.netted ? mainHalf(sheets.capital_call()) : title.kind;
+    return { kind, evidence: titled, why: null };
+  }
   const report = reportKind(sheets, title);
   if (title !== null)
     return {
@@ -243,7 +245,7 @@ function byFigures(sheets: Sheets, report: Settled): Settled {
     };
   for (const kind of ['capital_call', 'distribution'] as const) {
     const sheet = sheets[kind]();
-    const { amount, due_date: due } = readNotice(sheet, kind === 'distribution', null).figures;
+    const { amount, due_date: due } = readNotice(sheet, kind === 'distribution').figures;
     const said = sheet.lines.some(({ line }) => NOTICE_WORDS[kind].test(line.text));
     if (said && amount?.value && due?.value)
       return { kind, evidence: [amount.quote ?? '', due.quote ?? ''], why: null };
@@ -257,14 +259,14 @@ const NOTICE_WORDS = {
 
 // Its figures.
 
-function draftFor(kind: PaperKind, sheet: Sheet, sheets: Sheets, title: Title | null): Draft {
+function draftFor(kind: PaperKind, sheet: Sheet, sheets: Sheets): Draft {
   switch (kind) {
     case 'capital_account':
       return readAccount(sheet);
     case 'capital_call':
-      return readNotice(sheet, false, title);
+      return readNotice(sheet, false);
     case 'distribution':
-      return readNotice(sheet, true, title);
+      return readNotice(sheet, true);
     case 'company_report':
       return readCompany(sheet);
     case 'fund_report': {
@@ -294,6 +296,9 @@ function currencyOf(
     ),
   );
   const codes = [...(dollars ? ['USD'] : []), ...others];
+  // With no money answered, the one currency the paper has is still the paper's.
+  if (answered.length === 0)
+    codes.push(...new Set(facts.flatMap(({ currency }) => currency ?? [])));
   const [only] = codes;
   if (codes.length > 1)
     return { currency: null, notes: [`The paper\u2019s figures are in ${listed(codes)}.`] };

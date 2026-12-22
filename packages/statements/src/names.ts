@@ -1,9 +1,11 @@
+import type { PaperKind } from './figures.js';
 import type { ReadLine } from './lines.js';
 import type { Title } from './kind.js';
 import { paragraphsOf } from './prose.js';
 import { quoteOf, shortened } from './quotes.js';
 import { gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
+import { listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
@@ -128,13 +130,13 @@ interface NamesInput {
   sheet: Sheet;
   strips: readonly Strip[];
   title: Title | null;
-  /** What "Investment:" names on this kind of paper. */
-  investment: 'fund' | 'company';
-  /** The paper is about one company, whose name may stand under its title. */
-  ofCompany: boolean;
+  kind: PaperKind;
   /** The lines that say where to pay. */
   bank: ReadonlySet<number>;
 }
+
+const isNotice = ({ kind }: NamesInput): boolean =>
+  kind === 'capital_call' || kind === 'distribution';
 
 export function namesOf(input: NamesInput): PaperNames {
   const { strips, title } = input;
@@ -146,16 +148,21 @@ export function namesOf(input: NamesInput): PaperNames {
   for (const { role, name, found } of [
     ...labelled(lines, input),
     ...inSentences(lines),
+    ...atTheEnd(lines, input),
     ...inTitle(input),
   ])
     put(role, named(name, found, null));
   const account = accountOf(strips);
   if (account !== null) put('investor', account);
-  for (const { role, name, found } of atTheHead(lines, title, names, input))
-    put(
-      role,
-      named(name, found, 'It stands at the head of the paper, and nothing says whose name it is.'),
-    );
+  const company = isNotice(input) ? movedBy(lines, input) : null;
+  if (company !== null) put('company', company);
+  for (const { role, name, found } of atTheHead(lines, title, names, input)) {
+    // A numbered fund over the title of a paper made for somebody else is the fund it is about.
+    const investor = names.get('investor');
+    const other = investor !== undefined && (investor.sure || investor.value === null);
+    const known = role === 'fund' && other && NUMBERED.test(name);
+    put(role, named(name, found, known ? null : AT_THE_HEAD));
+  }
   const of = (role: Role): ReadFigure => names.get(role) ?? gap();
   return {
     fund: of('fund'),
@@ -164,6 +171,10 @@ export function namesOf(input: NamesInput): PaperNames {
     company: of('company'),
   };
 }
+
+const AT_THE_HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
+const NUMBERED =
+  /\bfund\b|\b(?:[ivx]{1,5}|\d{1,2})\b(?=,? (?:l\.?p\.?|llc|ltd|limited|s\.?c\.?sp|slp|plc)|$)/i;
 
 interface NameFound {
   role: Role;
@@ -248,7 +259,7 @@ function placeOf(text: string, words: string, from: number): { from: number; end
 const RUN_ON =
   /^((?:statement )?prepared for|(?:capital account )?statement for|for the account of|to|investor|limited partner|general partner|portfolio company)\s+(?=[\p{Lu}\d])/iu;
 
-function labelled(lines: readonly ReadLine[], { sheet, investment }: NamesInput): NameFound[] {
+function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): NameFound[] {
   return lines.flatMap((line, index) => {
     if (line.prose) return [];
     const { pieces } = line;
@@ -260,7 +271,9 @@ function labelled(lines: readonly ReadLine[], { sheet, investment }: NamesInput)
       const head = run ?? (colon === -1 ? piece.text : piece.text.slice(0, colon));
       const key = keyOf(head);
       const role = INVESTMENT.has(key)
-        ? investment
+        ? kind === 'capital_account'
+          ? 'fund'
+          : 'company'
         : (ROLES.get(key) ?? (run === null ? undefined : 'investor'));
       if (role === undefined) return [];
       const rest = piece.text.slice(run === null ? colon + 1 : run.length).trim();
@@ -298,6 +311,11 @@ function under(
   if (piece?.amount !== null) return [];
   const name = nameIn(piece.text, sheet);
   if (name === null || !ENTITY.test(name)) return [];
+  // Several names one under the other are a list, and the label over them is a heading.
+  const further = lines[index + 2]?.pieces.find(
+    ({ left, right }) => left < piece.right && right > piece.left,
+  );
+  if (line.figures && further?.amount === null) return [];
   const place = placeOf(line.line.text, name, piece.from);
   const words = [{ at: above.at, text: label.text, from: label.from }];
   const quote = quoteOf(sheet.paper.lines, words, line.at, place);
@@ -333,6 +351,84 @@ function inSentences(lines: readonly ReadLine[]): NameFound[] {
   });
 }
 
+const OFFICE =
+  /^(?:(?:its|as|acting as) )?(?:the )?(?:sole |managing )?(?:general partner|manager|investment manager|managing member)(?: of .*)?$/i;
+
+/** A name with "General Partner" under it, as a letter is signed. */
+function atTheEnd(lines: readonly ReadLine[], { sheet }: NamesInput): NameFound[] {
+  return lines.flatMap((line, index): NameFound[] => {
+    const above = lines[index - 1];
+    if (above?.at !== line.at - 1 || !OFFICE.test(line.line.text)) return [];
+    const [only] = above.pieces;
+    if (only === undefined || above.pieces.length > 1 || above.line.page !== line.line.page)
+      return [];
+    const name = nameIn(only.text.replace(/^by:? /i, ''), sheet);
+    if (name === null || !ENTITY.test(name)) return [];
+    const quote = shortened(`${only.text} ${line.line.text}`);
+    return [{ role: 'manager', name, found: { page: line.line.page, quote } }];
+  });
+}
+
+// Said by what the money is for.
+
+const ROWS = {
+  capital_call: /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? /i,
+  distribution:
+    /^(?:less:? )?(?:(?:cash )?distributions? (?:of (?:sale |exit )?proceeds )?from|(?:sale |exit )?proceeds from(?: the)?(?: sale of)?|(?:partial )?sale of|exit of|dividends? from|income from) /i,
+};
+const IN_WORDS =
+  /\b(?:investments? in(?:to)?|acquisition of|sale of|exit (?:of|from)|disposition of|disposal of|recapitali[sz]ation of|refinancing of|proceeds (?:of|from)|dividend from) (?=[A-Z])/g;
+
+/** The one company a notice calls for or pays out from. */
+function movedBy(lines: readonly ReadLine[], { sheet, kind }: NamesInput): ReadFigure | null {
+  const leads = kind === 'distribution' ? ROWS.distribution : ROWS.capital_call;
+  const inRows = lines.flatMap(({ line, pieces, prose }): NameFound[] =>
+    prose
+      ? []
+      : pieces.flatMap(({ text }): NameFound[] => {
+          const lead = leads.exec(text)?.[0];
+          const name = lead === undefined ? null : nameIn(text.slice(lead.length), sheet);
+          if (name === null || !/^[\p{Lu}\d]/u.test(name)) return [];
+          return [{ role: 'company', name, found: { page: line.page, quote: shortened(text) } }];
+        }),
+  );
+  const [row] = inRows;
+  if (row !== undefined) {
+    const names = [...new Set(inRows.map(({ name }) => name))];
+    if (names.length === 1) return named(row.name, row.found, null);
+    return gap(`The paper names ${String(names.length)} companies: ${listed(names)}.`, row.found);
+  }
+  const said = paragraphsOf(lines).flatMap(({ text, page }) =>
+    [...text.matchAll(IN_WORDS)].flatMap(({ index, 0: lead }): NameFound[] => {
+      const name = nameAfter(text.slice(index + lead.length));
+      if (name === null || nameIn(name, sheet) === null) return [];
+      return [{ role: 'company', name, found: { page, quote: shortened(`${lead}${name}`) } }];
+    }),
+  );
+  const [first] = said;
+  if (first === undefined || said.some(({ name }) => name !== first.name)) return null;
+  return named(first.name, first.found, 'A sentence names it, and no label says what it is.');
+}
+
+/** The capitalized words a text starts with. */
+function nameAfter(text: string): string | null {
+  const words = text.split(' ');
+  let count = 0;
+  while (count < words.length) {
+    const word = words[count] ?? '';
+    if (!/^[\p{Lu}\d&]/u.test(word) && !(count > 0 && JOINING.has(word))) break;
+    count += 1;
+    if (
+      /[,;:)]$/.test(word) ||
+      (/[.]$/.test(word) && !/^(?:L\.P|S\.A|Inc|Ltd|Co|Corp)\.$/.test(word))
+    )
+      break;
+  }
+  while (count > 0 && JOINING.has(words[count - 1] ?? '')) count -= 1;
+  const name = cutEnd(words.slice(0, count).join(' '), ' ,;:.)');
+  return name.length > 3 && /[a-z]/.test(name) ? name : null;
+}
+
 const JOINING = new Set(['of', 'and', '&', 'de', 'la', 'le', 'for', 'the']);
 
 /** The capitalized words that end a text: "... of Example Growth Partners III, L.P." */
@@ -341,7 +437,7 @@ function nameBefore(text: string): string | null {
   let from = words.length;
   while (from > 0) {
     const word = words[from - 1] ?? '';
-    const ends = from < words.length && /[a-z]{3}[.;:!?]$|["\u201d]|\)[,;.]$/.test(word);
+    const ends = from < words.length && /[a-z]{3}[.;!?]$|:$|["\u201d]|\)[,;.]$/.test(word);
     if (ends || !(/^["\u201c(]?[\p{Lu}\d&]/u.test(word) || JOINING.has(word))) break;
     from -= 1;
   }
@@ -358,14 +454,14 @@ const TIME =
   /^(?:q[1-4]|[1-4]q|h[12]|quarter|draft|final|revised|net|individual|quarterly|annual|interim|(?:19|20)\d{2})[,']?$/i;
 const NUMBER = /^ ?(?:(?:no|number)\b\.? ?|# ?)?\d*/i;
 
-function inTitle({ sheet, title, ofCompany }: NamesInput): NameFound[] {
+function inTitle({ sheet, title, kind: paper }: NamesInput): NameFound[] {
   if (title === null) return [];
   const { text, phrase, page, kind } = title;
   const subject = SUBJECT.exec(text)?.[0].length ?? 0;
   const before = cutEnd(text.slice(subject, phrase.from), BREAKS).split(' ');
   while (TIME.test(before[before.length - 1] ?? '')) before.pop();
   const behind = text.slice(phrase.end).replace(NUMBER, '');
-  const main: Role = ofCompany ? 'company' : 'fund';
+  const main: Role = paper === 'company_report' ? 'company' : 'fund';
   const forWhom = kind === 'capital_account' && /^ ?(?:for|of) /i.test(behind);
   // "Distribution of proceeds from Trial Cedar Holdings" names what was sold, and not who pays.
   const sold = kind === 'distribution' && /\bfrom\b/i.test(behind);
@@ -384,7 +480,7 @@ function inTitle({ sheet, title, ofCompany }: NamesInput): NameFound[] {
 
 // Said by a column or a group of rows.
 
-/** The one name over our own column, or over the only account the paper lists. */
+/** The one name over our own column, or over the only account the paper lists; of several, none. */
 function accountOf(strips: readonly Strip[]): ReadFigure | null {
   const named = strips.flatMap(({ owner, account, facts, total }) => {
     const [first] = facts;
@@ -395,10 +491,12 @@ function accountOf(strips: readonly Strip[]): ReadFigure | null {
     return [{ name, page: first.found.page, owner }];
   });
   const ours = named.filter(({ owner }) => owner === 'ours');
-  const names = new Set((ours.length > 0 ? ours : named).map(({ name }) => name));
+  const names = [...new Set((ours.length > 0 ? ours : named).map(({ name }) => name))];
   const [only] = ours.length > 0 ? ours : named;
-  if (only === undefined || names.size !== 1 || !/\p{Lu}/u.test(only.name)) return null;
-  return nameFigure(only.name, only.page);
+  if (only === undefined || !names.every((name) => /\p{Lu}/u.test(name))) return null;
+  if (names.length === 1) return nameFigure(only.name, only.page);
+  const all = names.length > 4 ? [...names.slice(0, 3), 'others'] : names;
+  return gap(`The paper lists ${String(names.length)} accounts: ${listed(all)}.`);
 }
 const nameFigure = (name: string, page: number): ReadFigure =>
   named(name, { page, quote: shortened(name) }, null);
@@ -416,7 +514,7 @@ function atTheHead(
   all: readonly ReadLine[],
   title: Title | null,
   known: ReadonlyMap<Role, ReadFigure>,
-  { sheet, ofCompany }: NamesInput,
+  { sheet, kind }: NamesInput,
 ): NameFound[] {
   const first = title?.page ?? 1;
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
@@ -440,7 +538,7 @@ function atTheHead(
   const out: NameFound[] = firms.slice(0, 1).map((head) => ({ role: 'manager', ...head }));
   const entities = others.filter(({ name }) => ENTITY.test(name));
   const below = others.filter(({ at }) => title !== null && at > title.at);
-  if (ofCompany) {
+  if (kind === 'company_report') {
     const [company] = below.length > 0 ? below : others;
     if (company !== undefined && !known.has('company')) out.push({ role: 'company', ...company });
     const fund = entities.find((head) => head !== company);

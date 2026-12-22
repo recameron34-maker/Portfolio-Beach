@@ -182,35 +182,47 @@ function checkUnfunded(
     .find((fact) => fact.name.concept === 'recallable' && isPlain(fact) && fact.value !== null);
   const key = lines.find(({ concept }) => concept === 'unfunded')?.key;
   if (commitment === undefined || contributed === undefined || unfunded === undefined) return;
-  const agrees = holdUnfunded({ commitment, contributed, unfunded, again }, draft);
+  const beside = [{ fact: again, words: 'that may be called again' }];
+  const agrees = holdUnfunded({ commitment, contributed, unfunded }, beside, draft);
   if (agrees === false && key !== undefined)
     doubt(draft, [key], 'The commitment less the contributions is another figure.');
 }
 
+/** What can stand between what is committed less what was paid in, and what can still be called. */
+export interface Beside {
+  fact: Fact | null | undefined;
+  /** "that may be called again". */
+  words: string;
+}
+
 /**
  * What is committed, less what was paid in, can still be called, give or take what may be called
- * again. Answers whether it does, or null when the unit of one of them is not known.
+ * again and what was called outside the commitment. Answers whether it does, or null when the
+ * unit of one of them is not known.
  */
 export function holdUnfunded(
-  {
-    commitment,
-    contributed,
-    unfunded,
-    again,
-  }: { commitment: Fact; contributed: Fact; unfunded: Fact; again?: Fact | undefined },
+  { commitment, contributed, unfunded }: { commitment: Fact; contributed: Fact; unfunded: Fact },
+  beside: readonly Beside[],
   draft: Draft,
 ): boolean | null {
   const facts = [commitment, contributed, unfunded];
   const [all, paid, open] = facts.map(wholeUnits);
   if (!all || !paid || !open) return null;
   const { show, unit } = shownFor(facts);
-  const recall = again === undefined ? null : (wholeUnits(again)?.abs() ?? null);
   const left = all.minus(paid.abs());
-  const fits = (value: DecimalValue): boolean => meets(value, open, facts);
-  const recalled = !fits(left) && recall !== null && fits(left.plus(recall));
-  const made = recalled ? left.plus(recall) : left;
-  const agrees = fits(made);
-  const sum = `${show(all)} committed - ${show(paid.abs())} paid in${recalled ? ` + ${show(recall)} that may be called again` : ''} = ${show(made)}`;
+  const parts = beside.flatMap(({ fact, words }) => {
+    const value = fact ? wholeUnits(fact)?.abs() : null;
+    return value && !value.isZero() ? [{ value, words }] : [];
+  });
+  const sumOf = (some: typeof parts): DecimalValue =>
+    some.reduce((sum, { value }) => sum.plus(value), left);
+  // The plainest sum that comes out: without them, with one of them, or with all.
+  const ways = [[], ...parts.map((part) => [part]), parts];
+  const way = ways.find((some) => meets(sumOf(some), open, facts));
+  const made = sumOf(way ?? []);
+  const agrees = way !== undefined;
+  const added = (way ?? []).map(({ value, words }) => ` + ${show(value)} ${words}`).join('');
+  const sum = `${show(all)} committed - ${show(paid.abs())} paid in${added} = ${show(made)}`;
   draft.checks.push({
     name: 'Commitment less contributions',
     agrees,

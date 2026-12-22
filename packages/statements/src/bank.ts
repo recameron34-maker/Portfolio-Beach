@@ -9,6 +9,22 @@ import type { ReadLine } from './lines.js';
 const BANK =
   /\b(?:aba|swift|iban|bic|routing|sort code|wir(?:e|ing) (?:instructions?|details|transfer)|(?:payment|bank(?:ing)?|remittance) (?:instructions?|details|information|account)|bank name|name of bank|bank address|bank contact|beneficiary|correspondent bank|intermediary bank|receiving bank|account (?:number|no\b|#)|acct\b|a\/c|sub[- ]?a(?:ccount|\/c)|(?:further )?credit to|ffc)/i;
 
+/** A bank by its name, a number that is no amount, or one that is hidden already. */
+const TOLD = /\bbank\b|(?<![\d.,$\u20ac\u00a3])\d{5,}(?![\d,.]\d)|\[redacted:/i;
+/** Whether words say where to pay. */
+export const saysWhere = (text: string): boolean => BANK.test(text) || TOLD.test(text);
+
+/**
+ * Where the words of a figure may start, so that none of them says where to pay: at the last
+ * comma of "wire to First Example Bank, account 12345, by July 7, 2026", or at the figure itself.
+ */
+export function pastBank(text: string, figure: number): number {
+  const before = text.slice(0, figure);
+  if (!saysWhere(before)) return 0;
+  const comma = Math.max(before.lastIndexOf(','), before.lastIndexOf(';')) + 1;
+  return saysWhere(before.slice(comma)) ? figure : comma;
+}
+
 /** How far apart two such lines may stand and still hold lines of the same block between them. */
 const REACH = 4;
 

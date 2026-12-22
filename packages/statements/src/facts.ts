@@ -176,8 +176,11 @@ function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
   const { label, section } = row;
   const own = label.name;
   const over = heading.name;
+  // "LP amount (current notice)" beside "Contributions" and "Distributions" is the amount of each.
+  const each = own?.concept === 'amount' && over !== null && !isAmount(over);
   if (
     own !== null &&
+    !each &&
     (over === null || !across || over.concept === own.concept || isAmount(over))
   ) {
     const under = section.name?.concept === own.concept ? null : section.name;
@@ -188,7 +191,8 @@ function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
     const plain =
       own !== null || isDay(label) || words === '' || saysOnly(words) || scopeOf(words) !== null;
     const account = plain ? section.account : words;
-    return { name: over, under: null, across: true, part: own !== null && !label.total, account };
+    const part = own !== null && !each && !label.total;
+    return { name: over, under: null, across: true, part, account };
   }
   if (section.name !== null && (isDay(label) || saysOnly(label.text)))
     return {

@@ -50,9 +50,9 @@ describe('what a letter says in sentences', () => {
     expect(says).toEqual([
       'amount 1750000 ours "Your portion of the call is $1,750,000"',
       'commitment 50000000 ours "of your commitment of $50,000,000"',
-      'unfunded 30000000 ours after ", and your unfunded commitment will be $30,000,000"',
+      'unfunded 30000000 ours after "and your unfunded commitment will be $30,000,000"',
       'distributions 10000000 ours to_date "You have received $10,000,000"',
-      'recallable 5000000 ours to_date "in distributions, of which $5,000,000"',
+      'recallable 5000000 ours to_date "in distributions, of which $5,000,000 is considered Recallable"',
     ]);
   });
 
@@ -89,8 +89,8 @@ describe('what a letter says in sentences', () => {
     expect(says).toEqual([
       'amount 75000000 fund "The Fund is calling $75,000,000"',
       'amount 1750000 ours "Your share of the drawdown is $1,750,000"',
-      'investments 1500000 ours ", of which $1,500,000 is for investments"',
-      'management_fees 200000 ours ", $200,000 for management fees"',
+      'investments 1500000 ours "of which $1,500,000 is for investments"',
+      'management_fees 200000 ours "$200,000 for management fees"',
       'partnership_expenses 50000 ours "and $50,000 for partnership expenses"',
     ]);
   });
