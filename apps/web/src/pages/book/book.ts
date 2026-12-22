@@ -420,6 +420,13 @@ export function changeText(
   return { before: valueText(field, before, currency), after: valueText(field, after, currency) };
 }
 
+/** "Cost at Sep 30, 2026 from $10,000,000 to $12,000,000": a change within a sentence. */
+export function changeWords(change: BookChange, row: Pick<BookRow, 'kind' | 'values'>): string {
+  const { before, after } = changeText(change, row);
+  const from = change.before === null ? 'no value' : before;
+  return `${change.label} from ${from} to ${change.after === null ? 'no value' : after}`;
+}
+
 /** What a row of each kind is told by: the figures and dates a person looks for first, a column each. */
 export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   holding: ['asOf', 'cost', 'paidIn', 'distributions', 'value'],

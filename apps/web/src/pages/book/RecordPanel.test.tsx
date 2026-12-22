@@ -199,6 +199,7 @@ describe('the form for a new record', () => {
       kind: 'sponsor',
       recordId: sponsorNamed('Example Growth Partners').id,
       values: { description: 'A made-up manager.' },
+      shown: { description: null },
     });
   });
 
@@ -277,7 +278,7 @@ describe('the form for a change', () => {
   };
 
   it('shows what is on record, says what a field was, and sends only what changed', async () => {
-    const record = holding();
+    const record = structuredClone(holding());
     await open({ kind: 'holding', record });
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(record.title);
     const before = (input('Value') as HTMLInputElement).value;
@@ -287,7 +288,12 @@ describe('the form for a change', () => {
     await press('Save changes');
     await waitFor(() => expect(onSaid).toHaveBeenCalled());
     expect(entries()).toEqual([
-      { kind: 'holding', recordId: record.id, values: { value: '9000000' } },
+      {
+        kind: 'holding',
+        recordId: record.id,
+        values: { value: '9000000' },
+        shown: { value: record.values.value },
+      },
     ]);
     expect(onSaid.mock.calls[0]?.[1]).toBe(
       `Holding changed: ${record.title}. Value at Jun 30, 2026 from $${before} to $9,000,000.`,
@@ -305,7 +311,7 @@ describe('the form for a change', () => {
   });
 
   it('starts the figures of another date from none, and brings them back with the date', async () => {
-    const record = holding();
+    const record = structuredClone(holding());
     await open({ kind: 'holding', record });
     const shown = (): string[] =>
       ['Cost', 'Value'].map((label) => (input(label) as HTMLInputElement).value);
@@ -332,11 +338,42 @@ describe('the form for a change', () => {
         kind: 'holding',
         recordId: record.id,
         values: { asOf: '2026-12-31', value: '9000000' },
+        // The value at the date it was opened at is another one.
+        shown: { asOf: record.values.asOf },
       },
     ]);
     expect(onSaid.mock.calls[0]?.[1]).toBe(
       `Holding changed: ${record.title}. Value at Dec 31, 2026 from no value to $9,000,000.`,
     );
+  });
+
+  it('shows what someone else made of it meanwhile, before it writes over that', async () => {
+    const record = holding();
+    await open({ kind: 'holding', record: structuredClone(record) });
+    fireEvent.change(input('Value'), { target: { value: '9,000,000' } });
+    Object.assign(record.values, { value: '8500000.00' });
+    const message = 'Someone changed this after the form was opened. Look at what it is now.';
+    api.once(/entries$/, () => ({
+      status: 412,
+      body: {
+        type: 'about:blank',
+        title: 'Precondition failed',
+        status: 412,
+        code: 'stale-row-version',
+        request_id: 'req-1',
+        errors: [{ path: 'values.value', message }],
+      },
+    }));
+    await press('Save changes');
+    await waitFor(() => expect(under('Value')).toContain(message));
+    expect(under('Value')).toContain('Was $8,500,000.');
+    expect(input('Value')).toHaveValue('9,000,000');
+    await press('Save changes');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entries()[1]).toMatchObject({
+      values: { value: '9000000' },
+      shown: { value: '8500000.00' },
+    });
   });
 
   it('says that nothing is changed yet, and sends nothing', async () => {
@@ -348,7 +385,7 @@ describe('the form for a change', () => {
 
   it('asks why a locked value changes, once the API says that it is locked', async () => {
     api.signIn(['approver']);
-    const locked = api.records('mark')[1];
+    const locked = structuredClone(api.records('mark')[1]);
     if (locked === undefined) throw new Error('no value on record');
     await open({ kind: 'mark', record: locked });
     fireEvent.change(input('Value'), { target: { value: '7,500,000' } });
@@ -366,6 +403,7 @@ describe('the form for a change', () => {
       kind: 'mark',
       recordId: locked.id,
       values: { value: '7500000' },
+      shown: { value: locked.values.value },
       reason: 'The audited statement arrived',
     });
   });

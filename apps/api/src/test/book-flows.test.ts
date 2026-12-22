@@ -615,6 +615,7 @@ describe('the form of a cash flow', () => {
     expect(saved.rows[0]).toMatchObject({ status: 'promoted', effect: 'new' });
     expect(saysOf(saved.rows[0], 'note_not_kept')).toBeDefined();
     const [listed] = (await flowsListed(FUND_FOUR)).slice(-1);
+    expect(saved.rows[0]?.recordId).toBe(listed?.id);
     expect(listed).toMatchObject({
       title: `${FUND_FOUR} for ${PROGRAM}, Contribution, May 30, 2025`,
       source: 'Entered in the Cash flow form',
@@ -652,6 +653,13 @@ describe('the form of a cash flow', () => {
       `Type: ${OUT} to ${FEE}`,
       'Amount: 200.00 to 210.00',
       'Investment date: 2024-04-30 to 2024-05-01',
+    ]);
+    // Only the last one follows from another: the person said the other three.
+    expect(saved.rows[0]?.changes.map(({ derived }) => derived)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      true,
     ]);
     expect(await kept({ number: 'SB-002' })).toEqual([
       '2024-05-01 fee -210.00',

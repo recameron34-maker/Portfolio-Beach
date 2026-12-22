@@ -1,7 +1,8 @@
 import { API_PREFIX, bookFile } from '@pb/contracts';
 import type { BookRow } from '@pb/contracts';
-import { BOOK_KIND_SPECS } from '@pb/validation';
-import { formatDate, formatUsdExact, joinList, labelOf } from '../lib/format.js';
+import { formatDate, joinList } from '../lib/format.js';
+import { changeWords } from '../pages/book/book.js';
+import { MOST_CHANGES } from '../pages/book/record-entry.js';
 
 /**
  * What a change was about, in the words of the pages: for the note of a saved version and for
@@ -56,40 +57,21 @@ const valueAt = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-/** What a form did, from its answer: a form is a file of one row. Null for any other answer. */
+/**
+ * What a form did, from its answer: a form is a file of one row. What only follows from it, such
+ * as the day a position began, is not among its changes. Null for any other answer.
+ */
 export function formRow(answer: unknown): BookRow | null {
   if (valueAt(answer, 'source') !== 'entry') return null;
-  const file = bookFile.safeParse(answer);
-  return file.success ? (file.data.rows[0] ?? null) : null;
+  const row = bookFile.safeParse(answer).data?.rows[0];
+  if (row === undefined) return null;
+  return { ...row, changes: row.changes.filter((change) => change.derived !== true) };
 }
 
-/** As many changes as one line can say; the record itself shows the rest. */
-const MOST_CHANGES = 4;
-
-/** "Value at Sep 30, 2026 from $110.00 to $112.00 and Sector from no value to Software". */
-export function changesOf({
-  kind,
-  values,
-  changes,
-}: Pick<BookRow, 'kind' | 'values' | 'changes'>): string {
-  const { currency } = values;
-  const textOf = (key: string, value: string | null): string => {
-    if (value === null) return 'no value';
-    const type = BOOK_KIND_SPECS[kind].fields.find((field) => field.key === key)?.type;
-    if (type === 'date' || type === 'quarter_end') return formatDate(value);
-    if (type === 'term') return labelOf(value);
-    if (type !== 'amount' && type !== 'signed') return value;
-    // A figure whose currency is not given carries no sign.
-    const sign = currency === 'USD' ? '$' : currency ? `${currency} ` : '';
-    return formatUsdExact(value).replace('$', sign);
-  };
-  const said = changes
-    .slice(0, MOST_CHANGES)
-    .map(
-      ({ field, label, before, after }) =>
-        `${label} from ${textOf(field, before)} to ${textOf(field, after)}`,
-    );
-  const more = changes.length - said.length;
+/** "Value at Sep 30, 2026 from $110 to $112 and Sector from no value to Software". */
+export function changesOf(row: Pick<BookRow, 'kind' | 'values' | 'changes'>): string {
+  const said = row.changes.slice(0, MOST_CHANGES).map((change) => changeWords(change, row));
+  const more = row.changes.length - said.length;
   return joinList(more === 0 ? said : [...said, `${String(more)} more`]);
 }
 

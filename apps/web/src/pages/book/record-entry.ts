@@ -1,17 +1,10 @@
-import type {
-  BookChange,
-  BookFile,
-  BookKind,
-  BookNameChoice,
-  BookParty,
-  BookRecord,
-} from '@pb/contracts';
+import type { BookFile, BookKind, BookNameChoice, BookParty, BookRecord } from '@pb/contracts';
 import { D } from '@pb/calc';
 import { BOOK_KIND_SPECS, bookField, bookFieldsOf } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
-import { changeText, fieldsUsed, nameKey, oneOfWords, sentence } from './book.js';
+import { changeWords, fieldsUsed, nameKey, oneOfWords, sentence } from './book.js';
 import { asTyped, readTyped } from './form-values.js';
 import { nameOf } from './names.js';
 
@@ -172,6 +165,20 @@ export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadF
   return { values, problems };
 }
 
+/**
+ * What the form showed in the fields it sends: the API writes over nothing else. The figures of
+ * another date are not the ones it was opened with, and take the place of none of them.
+ */
+export function shownIn({ kind, record, typed }: FormNow, sent: readonly string[]): Facts {
+  const standing = standingAt(kind, record, typed);
+  return Object.fromEntries(
+    sent.flatMap((key) => {
+      const [was, stands] = [record, standing].map((one) => one?.values[key] ?? null);
+      return was === undefined || was !== stands ? [] : [[key, was]];
+    }),
+  );
+}
+
 const atLeastOne = (kind: BookKind, group: readonly string[]): string =>
   `Give at least one of ${oneOfWords(kind, group)}.`;
 
@@ -261,13 +268,7 @@ export function refusalOf(error: unknown, shown: readonly Pick<BookField, 'key'>
 /* ---- What became of it ---- */
 
 /** As many changes as one line can say; the record itself shows the rest. */
-const MOST_CHANGES = 4;
-
-const changeWords = (change: BookChange, row: BookFile['rows'][number]): string => {
-  const { before, after } = changeText(change, row);
-  const from = change.before === null ? 'no value' : before;
-  return `${change.label} from ${from} to ${change.after === null ? 'no value' : after}.`;
-};
+export const MOST_CHANGES = 4;
 
 const WAITS =
   'What you entered is kept, and waits for someone who may approve it. It is not on record yet.';
@@ -296,7 +297,7 @@ export function enteredWords(
   const said = [`${label} ${row.effect === 'new' ? 'added' : 'changed'}: ${row.title}.`];
   if (row.effect === 'changed') {
     said.push(
-      ...row.changes.slice(0, MOST_CHANGES).map((change) => changeWords(change, row)),
+      ...row.changes.slice(0, MOST_CHANGES).map((change) => `${changeWords(change, row)}.`),
       ...(row.changes.length > MOST_CHANGES
         ? [`And ${row.changes.length - MOST_CHANGES} more.`]
         : []),

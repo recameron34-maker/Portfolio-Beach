@@ -136,6 +136,7 @@ describe('Edit on an investment page', () => {
       kind: 'holding',
       recordId: recordOf('holding', /Lagoon/).id,
       values: { cost: '4250000' },
+      shown: { cost: '4000000' },
     });
     expect(onSaid).toHaveBeenCalledWith('good', expect.stringMatching(/^Holding changed: Trial/));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());

@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Field as FluentField, Input } from '@fluentui/react-components';
+import { useQueryClient } from '@tanstack/react-query';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { ApiError } from '../../api/client.js';
 import { formatDate } from '../../lib/format.js';
 import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
-import { useEnterRecord } from './api.js';
+import { oneRecordQuery, useEnterRecord } from './api.js';
 import { lowerFirst, nameKey } from './book.js';
 import { usePanelClose } from './panel-close.js';
 import {
@@ -15,6 +17,7 @@ import {
   namesSaid,
   readForm,
   refusalOf,
+  shownIn,
   standingAt,
   startOf,
 } from './record-entry.js';
@@ -117,6 +120,7 @@ export function RecordPanel({
   const formId = useId();
   const reasonId = useId();
   const enter = useEnterRecord();
+  const queryClient = useQueryClient();
   const [record, setRecord] = useState(opened);
   const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
   const [said, setSaid] = useState<SaidNames>({});
@@ -182,7 +186,12 @@ export function RecordPanel({
     enter
       .mutateAsync({
         kind,
-        ...(record === null ? {} : { recordId: record.id }),
+        ...(record === null
+          ? {}
+          : {
+              recordId: record.id,
+              shown: shownIn({ kind, record, fixed, typed }, Object.keys(values)),
+            }),
         values,
         ...(names.length === 0 ? {} : { names }),
         ...(why === null ? {} : { reason: reason.trim() }),
@@ -192,7 +201,7 @@ export function RecordPanel({
           onSaid('good', enteredWords(kind, file, values, record !== null));
           close();
         },
-        (error: unknown) => {
+        async (error: unknown) => {
           const refusal = refusalOf(error, fieldsShown(kind, fixed, record));
           if (!isOpen.current) {
             const all = [...Object.values(refusal.fields), refusal.reason ?? '', ...refusal.rest];
@@ -200,6 +209,12 @@ export function RecordPanel({
             return;
           }
           if (refusal.reason !== null) setWhy(refusal.reason);
+          if (record !== null && error instanceof ApiError && error.status === 412) {
+            // Somebody else changed it: the form goes on over what they left.
+            const query = { ...oneRecordQuery(kind, record.id, ''), staleTime: 0 };
+            const now = await queryClient.fetchQuery(query).catch(() => null);
+            if (now !== null) setRecord(now);
+          }
           setRefused({ refusal, typed });
         },
       );

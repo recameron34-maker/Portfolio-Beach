@@ -504,7 +504,7 @@ describe('a capital account statement', () => {
       investmentNumber: null,
       value: '4400000.00',
     });
-    expect((await account(CLIENT_FUND))?.nav).toBeNull();
+    expect((await account(CLIENT_FUND))?.nav).toBe('4400000');
   });
 
   it('is changed in its own form: what the form leaves out stays', async () => {

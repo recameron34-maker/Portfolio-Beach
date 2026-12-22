@@ -11,6 +11,7 @@ import {
   bookValues,
 } from '@pb/contracts';
 import type {
+  BookChange,
   BookCounts,
   BookFile,
   BookFinding,
@@ -84,16 +85,16 @@ const payloadShape = z.object({
 });
 type StagedPayload = z.infer<typeof payloadShape>;
 
-/** `derived` marks a change that follows from other rows (a beginning moved back by an earlier flow). */
-const storedChange = bookChange.extend({ derived: z.literal(true).optional() });
-const diffShape = z.object({ changes: z.array(storedChange) });
+const diffShape = z.object({ changes: z.array(bookChange) });
 
 export interface StagedBookRow {
   id: string;
   no: number;
   status: StagingState;
   payload: StagedPayload;
-  changes: z.infer<typeof storedChange>[];
+  /** The record it is about; for one it opens, once it is approved. */
+  targetId: string | null;
+  changes: BookChange[];
   findings: BookFinding[];
 }
 
@@ -193,6 +194,7 @@ const parseRow = (r: {
   id: string;
   no: number;
   status: StagingState;
+  targetId: string | null;
   payload: unknown;
   diff: unknown;
   validation: unknown;
@@ -200,6 +202,7 @@ const parseRow = (r: {
   id: r.id,
   no: r.no,
   status: r.status,
+  targetId: r.targetId,
   payload: payloadShape.parse(r.payload),
   changes: diffShape.parse(r.diff).changes,
   findings: z.array(bookFinding).parse(r.validation),
@@ -213,6 +216,7 @@ export async function loadStagedRows(tx: Tx, fileId: string): Promise<StagedBook
       id: r.id,
       no: r.rowNo,
       status: r.status,
+      targetId: r.targetId,
       payload: r.payload,
       diff: r.diff,
       validation: r.validation,
@@ -290,16 +294,17 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       receivedAt: header.file.receivedAt,
       receivedBy: header.file.receivedBy,
       status: header.file.status,
-      rows: rows.map(({ id, status, payload, changes, findings }) => ({
+      rows: rows.map(({ id, status, targetId, payload, changes, findings }) => ({
         id,
         sheet: payload.sheet,
         row: payload.row,
         kind: payload.kind,
+        recordId: targetId,
         title: payload.title,
         values: payload.values,
         links: payload.links,
         effect: payload.effect,
-        changes: changes.map(({ derived: _derived, ...change }) => change),
+        changes,
         findings,
         status,
       })),

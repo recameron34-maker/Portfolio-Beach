@@ -1,5 +1,5 @@
 import type { TieTolerances } from '@pb/calc';
-import type { BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
+import type { BookChange, BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
 import { BOOK_KIND_ORDER } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { NO_FIGURES } from './figures.js';
@@ -17,17 +17,7 @@ import {
   pointedAt,
   rowWords,
 } from './model.js';
-import type {
-  DraftChange,
-  DraftRow,
-  Entity,
-  FactWrite,
-  Holder,
-  Party,
-  PartyKind,
-  Said,
-  Text,
-} from './model.js';
+import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
 import { PositionLinks } from './positions.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
 import { NOTICE_PLANNERS } from './plan-notices.js';
@@ -243,7 +233,7 @@ export class Plan {
   }
 
   /** Shows what the row changes of a fact. Two records that change alike read as one change. */
-  show(row: DraftRow, entity: Entity, field: string, change: DraftChange): void {
+  show(row: DraftRow, entity: Entity, field: string, change: BookChange): void {
     const alike = [...row.shown.values()].find(
       (c) => c.field === change.field && c.before === change.before && c.after === change.after,
     );

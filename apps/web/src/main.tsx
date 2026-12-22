@@ -47,6 +47,7 @@ async function bootstrap(): Promise<void> {
         import('./private/leave.js'),
         import('./pages/analytics/value-creation-tabs.js'),
         import('./pages/analytics/map/MapTab.js'),
+        import('./pages/book/workbook.js'),
       ]);
       const start = new PortalStart({
         makeEngine: createEngine,

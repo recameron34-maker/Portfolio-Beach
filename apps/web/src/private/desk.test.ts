@@ -520,6 +520,45 @@ describe('two people with a form about one record', () => {
     expect(desk.view.news).toMatchObject({ kept: 1, lost: [] });
   });
 
+  it('puts a correction on the record that this person had just added, whatever its id is now', async () => {
+    const { desk, store } = await opened();
+    const added = await enter(desk, { company: 'Sample Orchard Foods', cost: '100.25' });
+    const { rows } = jsonOf(added.body) as { rows: { recordId: string }[] };
+    await enter(desk, { cost: '101.50' }, rows[0]!.recordId);
+    store.saveAs('Robin Sample', [{ id: ID(3), name: 'theirs' }]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([undefined, { cost: '101.50' }]);
+    expect(desk.view.news).toMatchObject({ kept: 2, lost: [] });
+    // The page still names the record by the id it had.
+    await vi.advanceTimersByTimeAsync(SEEN_MS);
+    expect(statusOf(await enter(desk, { cost: '102.50' }, rows[0]!.recordId))).toBe(201);
+  });
+
+  it('leaves the correction of a record it did not add', async () => {
+    const { desk, store } = await opened();
+    const added = await enter(desk, { company: 'Sample Orchard Foods', cost: '100.25' });
+    const { rows } = jsonOf(added.body) as { rows: { recordId: string }[] };
+    await enter(desk, { cost: '101.50' }, rows[0]!.recordId);
+    store.saveAs('Robin Sample', [
+      { id: ID(3), name: 'Sample Orchard Foods', facts: { cost: '105.75' } },
+    ]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([{ cost: '105.75' }]);
+    expect(desk.view.news?.lost.map(({ why }) => why)).toEqual([
+      expect.stringContaining('Someone added the same record first.'),
+      expect.stringContaining('It followed a change that was not kept.'),
+    ]);
+  });
+
+  it('keeps both when only what follows from them differs, such as the day a position began', async () => {
+    const { desk, store } = await onHolding();
+    await enter(desk, { cost: '101.50', began: '2025-03-01' }, ID(1));
+    store.saveAs('Robin Sample', [holding({ began: '2025-04-15' })]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([holding({ cost: '101.50', began: '2025-03-01' }).facts]);
+    expect(desk.view.news).toMatchObject({ kept: 1, lost: [] });
+  });
+
   it('puts a form back after the engine stopped, as it was entered', async () => {
     const { desk, store, engines } = await onHolding();
     await enter(desk, { value: '112.25' }, ID(1));

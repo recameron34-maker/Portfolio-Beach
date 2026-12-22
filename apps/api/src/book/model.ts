@@ -252,11 +252,6 @@ export interface NoticeOnRecord {
 
 /* ---- A row on its way ---- */
 
-/** A change as the person sees it. A derived one follows from other rows and is never held against the approval. */
-export interface DraftChange extends BookChange {
-  derived?: true;
-}
-
 export interface DraftRow {
   /** Its number over the whole file, from 1 (stg.intake_row.row_no). */
   readonly no: number;
@@ -286,9 +281,10 @@ export interface DraftRow {
   figureIsNew: boolean | null;
   /** The figure on record it is about: the one its form changes, or the one it says again. */
   figure: Text;
-  readonly changes: DraftChange[];
+  /** As the person sees them. A derived one is never held against the approval. */
+  readonly changes: BookChange[];
   /** The change that shows each fact the row changes, by record and field: a later row may take it back. */
-  readonly shown: Map<string, DraftChange>;
+  readonly shown: Map<string, BookChange>;
   readonly writes: Write[];
   /** New records the row names: taking it in opens the ones not open yet. */
   readonly opens: Set<Entity>;

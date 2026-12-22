@@ -1,4 +1,5 @@
-import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
+import { STALE_ROW_VERSION_CODE } from '@pb/contracts';
+import type { BookChange, BookFinding, BookKind, BookValues } from '@pb/contracts';
 import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
@@ -75,6 +76,30 @@ function nameAnew(values: BookValues, given: ReadonlySet<string>): void {
   // The column that is filled says what an amount is; the one amount it had says no more.
   if (FLOW_FIELDS.some((field) => field !== 'amount' && given.has(field)))
     drop(['amount', 'flowType']);
+}
+
+/**
+ * A form writes over what its writer saw, and over nothing else: a field that somebody changed
+ * after the form was opened is shown again first.
+ */
+export function requireAsShown(
+  shown: BookValues,
+  held: BookValues,
+  changes: readonly BookChange[],
+): void {
+  const other = Object.keys(shown).filter(
+    (key) => (held[key] ?? null) !== shown[key] && changes.some(({ field }) => field === key),
+  );
+  if (other.length === 0) return;
+  throw new ProblemError(
+    412,
+    STALE_ROW_VERSION_CODE,
+    'Someone changed the record after the form was opened, so nothing was written.',
+    other.map((key) => ({
+      path: `values.${key}`,
+      message: 'Someone changed this after the form was opened. Look at what it is now.',
+    })),
+  );
 }
 
 /** What a form has to have corrected, each beside its field. Nothing of it was kept. */

@@ -66,6 +66,12 @@ function partsOf(value: unknown, place = ''): { id: string; words: string }[] {
   ];
 }
 
+/** The record a form opened. */
+const openedBy = (answer: unknown): unknown => {
+  const row = formRow(answer);
+  return row?.effect === 'new' ? row.recordId : null;
+};
+
 /** What a record opened and names by its id alone: an accepted suggestion, a closed deal. */
 const OPENED = ['valuationId', 'investmentId'] as const;
 
@@ -85,6 +91,8 @@ export function noteIds(before: unknown, after: unknown, ids: Ids): void {
     if (isId(old) && isId(now) && !settled.has(old) && !settled.has(now)) ids.set(old, now);
   };
   note(before.id, after.id);
+  // The record a form opened; when someone else opened the same one first, it is theirs now.
+  note(openedBy(before), formRow(after)?.recordId);
   if (wordsOf(ownValues(before)) === wordsOf(ownValues(after)))
     for (const key of OPENED) note(before[key], after[key]);
   const made = (answer: unknown) => partsOf(answer).filter(({ id }) => !settled.has(id));
@@ -292,7 +300,7 @@ async function runAgain(
     if (why === null) continue;
     lost.push({ what: subjectWithRecord(subject, answer), why: why + yours(answer) });
     for (const id of named) behind.add(id);
-    if (isId(of) && !named.includes(of)) unmade.add(of);
+    for (const id of [of, openedBy(answer)]) if (isId(id) && !named.includes(id)) unmade.add(id);
   }
   return { kept, lost, ids };
 }

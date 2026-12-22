@@ -12,6 +12,7 @@ const PARTS = [
   'private/leave',
   'pages/analytics/value-creation-tabs',
   'pages/analytics/map/MapTab',
+  'pages/book/workbook',
 ] as const;
 
 /** Every file the app asks for only when it is used, by its place under src; not the demo's own. */

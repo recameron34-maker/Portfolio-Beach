@@ -796,12 +796,13 @@ describe('what vehicles committed to funds', () => {
 
   it('are opened with their funds, positions, statements and values', async () => {
     const done = await takeAndApprove(ops, file);
-    // A client's own account keeps no mark: its value stays in what was stated, and that is said.
+    // A client's own account keeps no mark: its value is the one the statement gives (docs/08
+    // section 18), it is counted in no figure of the vehicle, and that is said.
     expect(codesOf(rowAt(done, 1))).toContain('value_in_statement_only');
     const rows = (await commitments()).filter((r) => r.sponsorName === 'Placeholder Capital');
     expect(rows.map((r) => [r.sponsorFundName, r.clientName, r.amount, r.nav])).toEqual([
       ['Placeholder Capital II', null, '15000000.00', '10200000'],
-      ['Placeholder Capital II', pension, '5000000.00', null],
+      ['Placeholder Capital II', pension, '5000000.00', '3400000'],
       ['Placeholder Capital III', null, '7000000.00', null],
     ]);
     expect(rows[0]).toMatchObject({ vintage: 2023, strategy: 'strategy.buyout' });
@@ -998,6 +999,8 @@ describe('the forms', () => {
     expect(saved.rows[0]?.status).toBe('promoted');
     const held = await heldAs('Harbor Marine');
     expect(held.source).toBe('Entered in the Holding form');
+    // The answer says which record it is, so that what follows can be about it.
+    expect(saved.rows[0]?.recordId).toBe(held.id);
 
     // A form sends every field it shows; only what differs is a change.
     const changed = await ops.enter({
@@ -1009,6 +1012,7 @@ describe('the forms', () => {
       'Sector: none to sector.industrials',
       'Cost at Jun 30, 2025: 2000000.00 to 2050000.00',
     ]);
+    expect(changed.rows[0]?.recordId).toBe(held.id);
     const after = await heldAs('Harbor Marine');
     expect(after.values).toMatchObject({
       sector: 'sector.industrials',
@@ -1063,6 +1067,30 @@ describe('the forms', () => {
     expect((await heldAs('Harbor Marine')).values).toMatchObject({
       cost: null,
       value: '2100000.00',
+    });
+  });
+
+  it('write nothing over a value that someone changed after the form was opened', async () => {
+    const held = await heldAs('Harbor Marine');
+    const { cost = null, sector = null } = held.values;
+    const form = { kind: 'holding' as const, recordId: held.id, shown: { cost, sector } };
+    await ops.enter({ ...form, values: { cost: '2060000.00' } });
+    const refused = problemDetails.parse(
+      (await deal.post('entries', { ...form, values: { cost: '2070000.00' } }).expect(412)).body,
+    );
+    expect(refused.errors).toEqual([
+      { path: 'values.cost', message: expect.stringContaining('after the form was opened') },
+    ]);
+    expect((await heldAs('Harbor Marine')).values.cost).toBe('2060000.00');
+    // The same change by both, or a change to something else, goes over nothing.
+    await deal.enter({ ...form, values: { cost: '2060000.00' } });
+    await deal.enter({ ...form, values: { sector: 'sector.software' } });
+    // Once the form shows what stands there, it may take its place.
+    const seen = { ...form, shown: { cost: '2060000.00' } };
+    await deal.enter({ ...seen, values: { cost: '2070000.00' } });
+    expect((await heldAs('Harbor Marine')).values).toMatchObject({
+      cost: '2070000.00',
+      sector: 'sector.software',
     });
   });
 

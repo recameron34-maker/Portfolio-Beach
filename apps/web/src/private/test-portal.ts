@@ -121,10 +121,15 @@ export class SmallEngine implements Engine {
     const at = formatDate(thing.facts.asOf);
     const changes = Object.entries(given).flatMap(([field, after]): BookChange[] => {
       const before = held[field] ?? null;
-      const label = { value: `Value at ${at}`, cost: `Cost at ${at}`, sector: 'Sector' }[field];
+      const label = {
+        value: `Value at ${at}`,
+        cost: `Cost at ${at}`,
+        sector: 'Sector',
+        began: 'Investment date',
+      }[field];
       return found === undefined || label === undefined || before === after
         ? []
-        : [{ label, field, before, after }];
+        : [{ label, field, before, after, ...(field === 'began' ? { derived: true } : {}) }];
     });
     const effect = found === undefined ? 'new' : changes.length > 0 ? 'changed' : 'unchanged';
     return {
@@ -140,6 +145,7 @@ export class SmallEngine implements Engine {
           sheet: 'Holding form',
           row: 1,
           kind,
+          recordId: thing.id,
           title: thing.name,
           values: { company: thing.name, ...thing.facts },
           links: [],

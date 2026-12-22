@@ -151,6 +151,8 @@ export const bookChange = z.object({
   field: z.string(),
   before: z.string().nullable(),
   after: z.string().nullable(),
+  /** It follows from the rest, such as the day a position began when an earlier flow comes in. */
+  derived: z.literal(true).optional(),
 });
 export type BookChange = z.infer<typeof bookChange>;
 
@@ -165,6 +167,8 @@ export const bookRow = z.object({
   /** The row as the spreadsheet counts rows; 1 for a form. */
   row: z.number().int().min(1),
   kind: bookKind,
+  /** The record it is about: the one on file, or the one it opened once it is approved. */
+  recordId: uuid.nullable().optional(),
   /** One line that names it: "Example Co in Vehicle A". */
   title: z.string(),
   values: bookValues,
@@ -277,6 +281,11 @@ export const bookEntryBody = z
     /** The record being changed; left out for a new one. */
     recordId: uuid.optional(),
     values: bookValues,
+    /**
+     * What the form showed of the record in the fields it sends. When the record says something
+     * else by now, nothing is written over it: 412, and a new look is asked for.
+     */
+    shown: bookValues.optional(),
     names: z.array(bookNameChoice).max(20).optional(),
     reason: words(500).optional(),
   })

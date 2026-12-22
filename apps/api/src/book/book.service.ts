@@ -41,7 +41,7 @@ import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
-import { rowOfForm, toCorrect } from './form.js';
+import { requireAsShown, rowOfForm, toCorrect } from './form.js';
 import type { PlannedRow } from './model.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, fileProblem } from './reader.js';
@@ -195,7 +195,7 @@ export class BookService {
           values: row.values,
           links: row.links,
           effect: row.effect,
-          changes: row.changes.map(({ derived: _derived, ...change }) => change),
+          changes: row.changes,
           findings: row.findings,
           status: 'new' as const,
         })),
@@ -444,6 +444,7 @@ export class BookService {
       });
       const row = planned.rows[0];
       if (row === undefined) throw new Error('the form was not compared');
+      if (held !== null) requireAsShown(body.shown ?? {}, held.values, row.changes);
       const shown = readsAll(row.about, against.sees);
       // What a person outside a wall cannot settle is not said to them: the form waits for someone who may.
       if (shown && row.effect === 'problem') throw toCorrect(row.findings);
