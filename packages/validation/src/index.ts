@@ -37,4 +37,19 @@ export { BOOK_ANSWERS, answerTo, scaleOf } from './book/questions.js';
 export type { BookAnswer, BookQuestion } from './book/questions.js';
 export { askedOfList } from './book/terms.js';
 export { readBookFile } from './book/read-file.js';
+export { ControlTotals, ROW_COUNT, TOTAL_PARTS, readTotal } from './book/control-totals.js';
+export type {
+  ComparedTotal,
+  CountedFile,
+  CountedRow,
+  SheetTotals,
+  TotalLine,
+  TotalPart,
+  TotalPlace,
+  TotalReason,
+  TotalsCut,
+} from './book/control-totals.js';
+export { countedBy } from './book/counted-by.js';
+export { readTotalsList } from './book/totals-list.js';
+export type { TotalsList } from './book/totals-list.js';
 export { inSentence } from './book/say.js';

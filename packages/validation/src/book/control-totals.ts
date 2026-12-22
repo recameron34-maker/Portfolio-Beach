@@ -1,0 +1,539 @@
+import { D } from '@pb/calc';
+import type { DecimalValue } from '@pb/calc';
+import type { BookKind, BookRow, BookSheet, BookTotalGiven, BookValues } from '@pb/contracts';
+import { normalizeName } from '../linking.js';
+import { isMoney } from './columns.js';
+import { countedBy } from './counted-by.js';
+import { BOOK_KIND_SPECS } from './kinds.js';
+import { IDENTITY } from './sections.js';
+import { numberParts } from './values.js';
+
+/*
+ * The control totals of a file (decision 0041, D23): how many rows each sheet has and what each of
+ * its amount columns adds up to, as the rows were read, and what a person's own source says they
+ * should be. A sum is split into what becomes of its rows, so that one that is left out or has a
+ * problem is never missing from it. Nothing is added up that is no sum: two currencies are two
+ * lines, and so are money paid in and money that came back.
+ */
+
+/** What becomes of a row. The first three go into the book, or are in it. */
+export const TOTAL_PARTS = ['new', 'changed', 'unchanged', 'problem', 'leftOut'] as const;
+export type TotalPart = (typeof TOTAL_PARTS)[number];
+const IN_BOOK: ReadonlySet<TotalPart> = new Set(['new', 'changed', 'unchanged']);
+/** What a row of a sheet is counted as when its records do not all fare the same. */
+const FIRST_OF: readonly TotalPart[] = ['problem', 'leftOut', 'changed', 'new', 'unchanged'];
+
+/** The measure of a line that counts the rows. */
+export const ROW_COUNT = 'rows';
+/** How the rows of a sheet are parted, where that is asked for. */
+export type TotalsCut = 'date' | 'vehicle';
+
+/** Which rows a line is of. What is not there is not told apart; an empty text is for the rows that give none. */
+export type TotalPlace = Omit<BookTotalGiven, 'given'>;
+
+export interface TotalLine {
+  place: TotalPlace;
+  /** All of it, what of it goes into the book, and by what becomes of its rows. */
+  all: string;
+  inBook: string;
+  parts: Readonly<Record<TotalPart, string>>;
+  /** Rows whose cell could not be read, so their amount is in no sum. */
+  unread: readonly number[];
+}
+
+export interface SheetTotals {
+  sheet: string;
+  kind: BookKind;
+  whole: TotalLine[];
+  /** One for each day, year or vehicle; the latest date first. */
+  groups: { value: string; lines: TotalLine[] }[];
+}
+
+/** A record of the file, the left-out ones too. */
+export interface CountedRow {
+  sheet: string;
+  row: number;
+  kind: BookKind;
+  part: TotalPart;
+  values: BookValues;
+  /** What it is of, in a few words. */
+  title: string;
+  /** Its vehicle: the name on record, and the one the file writes. */
+  vehicles: readonly string[];
+  /** Amounts whose cell could not be read. */
+  unread: readonly string[];
+}
+
+export interface ComparedTotal {
+  given: BookTotalGiven;
+  /** What was given as a figure; null when it is none. */
+  value: string | null;
+  inBook: string;
+  all: string;
+  /** What was given less what goes into the book. */
+  apart: string;
+  agrees: boolean;
+}
+
+/**
+ * What could explain a difference:
+ * - problem, left out: these rows hold all of it; part of it: they hold a part;
+ * - too many, too few: a row holds exactly the difference;
+ * - elsewhere: a row counted on another line does, by its currency, its type, its day or its vehicle;
+ * - digits: the amount with two digits changed places; sign: with a minus before it;
+ * - double: half of the amount; too small, too large: the amount in another unit;
+ * - given in, read in: one of the two is in thousands or millions; other sign: only the sign differs;
+ * - no record: rows of the sheet that are read as no record;
+ * - nines: it divides by nine, as a difference does that two digits leave.
+ */
+export interface TotalReason {
+  because:
+    | 'problem'
+    | 'left out'
+    | 'part of it'
+    | 'too many'
+    | 'too few'
+    | 'elsewhere'
+    | 'digits'
+    | 'sign'
+    | 'double'
+    | 'too small'
+    | 'too large'
+    | 'given in'
+    | 'read in'
+    | 'other sign'
+    | 'no record'
+    | 'nines';
+  rows?: CountedRow[];
+  /** What the rows hold of the difference. */
+  amount?: string;
+  times?: '1000' | '1000000';
+  /** What the amount of the row would be. */
+  to?: string;
+  /** Rows of the sheet that are no records, by their number. */
+  numbers?: number[];
+}
+
+/** What a file is to its totals: a reading of it, or the file as it was taken in. */
+export interface CountedFile {
+  sheets: readonly BookSheet[];
+  rows: readonly Pick<
+    BookRow,
+    'sheet' | 'row' | 'kind' | 'title' | 'values' | 'links' | 'effect' | 'findings' | 'status'
+  >[];
+}
+
+const ZERO = D('0');
+const CENT_OF_ROUNDING = D('0.005');
+const UNITS = ['1000', '1000000'] as const;
+
+/**
+ * A total as a person writes it, with the place of its last digit: "412m" says nothing below the
+ * million. Null when it is no amount.
+ */
+export function readTotal(text: string): { value: string; step: string } | null {
+  const parts = numberParts(text);
+  const digits = parts?.point ?? parts?.comma ?? null;
+  if (parts === null || digits === null || parts.suffix !== null) return null;
+  const unit = parts.unit ?? '1';
+  const point = digits.indexOf('.');
+  const places = point < 0 ? 0 : digits.length - point - 1;
+  return {
+    value: D(digits).times(unit).toFixed(),
+    step: D(unit).div(D('10').pow(places)).toFixed(),
+  };
+}
+
+const nameOf = (kind: BookKind, values: BookValues): string =>
+  IDENTITY[kind].flatMap((key) => values[key] ?? []).at(0) ?? '';
+
+/** Every record of a file in the order of its sheets, the ones that are left out with the others. */
+function countedRows({ sheets, rows }: CountedFile): CountedRow[] {
+  return sheets.flatMap(({ name, kind, use, columns, skipped }): CountedRow[] => {
+    if (!use || kind === null) return [];
+    const read = rows.flatMap((row): CountedRow[] => {
+      if (row.sheet !== name || row.kind !== kind) return [];
+      const { values, links, findings } = row;
+      const vehicle = values.vehicle ?? null;
+      const onRecord = links.find(({ party }) => party === 'vehicle')?.recordName ?? null;
+      return [
+        {
+          sheet: name,
+          row: row.row,
+          kind,
+          part: row.status === 'rejected' ? 'leftOut' : row.effect,
+          values,
+          title: row.title === '' ? nameOf(kind, values) : row.title,
+          vehicles: [onRecord, vehicle].filter((one) => one !== null),
+          unread: findings.flatMap(({ field, cell, severity, code }) =>
+            field === null || cell === null || severity === 'note' || code === 'missing'
+              ? []
+              : (values[field] ?? null) === null
+                ? [field]
+                : [],
+          ),
+        },
+      ];
+    });
+    const columnsRead = new Set(columns.map(({ field }) => field));
+    const leftOut = skipped.flatMap(({ row, says = [] }) =>
+      says.map((values): CountedRow => {
+        const vehicles = [values.vehicle ?? null].filter((one) => one !== null);
+        const title = nameOf(kind, values);
+        // Of a row about a record behind a wall only that it is there is kept.
+        const isBare = Object.keys(values).length === 0;
+        const unread = isBare ? amountsOf(kind).filter((key) => columnsRead.has(key)) : [];
+        return { sheet: name, row, kind, part: 'leftOut', values, title, vehicles, unread };
+      }),
+    );
+    return [...read, ...leftOut];
+  });
+}
+
+const amountsOf = (kind: BookKind): string[] =>
+  BOOK_KIND_SPECS[kind].fields.filter(isMoney).map(({ key }) => key);
+const currencyOf = ({ values }: CountedRow): string => values.currency ?? '';
+const typeOf = ({ kind, values }: CountedRow): string => values[countedBy(kind).type ?? ''] ?? '';
+const vehicleOf = ({ vehicles }: CountedRow): string => vehicles[0] ?? '';
+function dateOf({ kind, values }: CountedRow): string {
+  const { day, date } = countedBy(kind);
+  if (day !== undefined) return values[day] ?? '';
+  return (values[date ?? ''] ?? '').slice(0, 4);
+}
+
+const distinct = <T>(all: readonly T[]): T[] => [...new Set(all)];
+function grouped<T, K>(all: readonly T[], by: (one: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const one of all) {
+    const key = by(one);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [one]);
+    else group.push(one);
+  }
+  return groups;
+}
+const sum = (figures: readonly DecimalValue[]): DecimalValue =>
+  figures.reduce((so, figure) => so.plus(figure), ZERO);
+
+/** An amount with two digits beside each other changed about, for each pair where that is another amount. */
+function withDigitsChanged(amount: DecimalValue): DecimalValue[] {
+  const text = amount.abs().toFixed(2);
+  const minus = amount.isNegative() ? '-' : '';
+  const places = [...text].flatMap((sign, at) => (sign === '.' ? [] : [at]));
+  return places.flatMap((at, i) => {
+    const next = places[i + 1];
+    if (next === undefined || text[at] === text[next]) return [];
+    // An amount is not written with a nought first.
+    if (i === 0 && text[next] === '0') return [];
+    const signs = [...text];
+    [signs[at], signs[next]] = [text[next] ?? '', text[at] ?? ''];
+    return [D(`${minus}${signs.join('')}`)];
+  });
+}
+
+export class ControlTotals {
+  private readonly rows: readonly CountedRow[];
+  private readonly sheets: ReadonlyMap<string, readonly CountedRow[]>;
+  private readonly amounts = new Map<CountedRow, Map<string, DecimalValue>>();
+
+  constructor(readonly file: CountedFile) {
+    this.rows = countedRows(file);
+    this.sheets = grouped(this.rows, ({ sheet }) => sheet);
+  }
+
+  /** The totals of every sheet with records, and of each part of one where that is asked for. */
+  of(cut?: TotalsCut): SheetTotals[] {
+    return [...this.sheets].flatMap(([sheet, rows]) => {
+      const [first] = rows;
+      if (first === undefined) return [];
+      return {
+        sheet,
+        kind: first.kind,
+        whole: this.linesOf(rows, {}),
+        groups: this.cut(rows, cut),
+      };
+    });
+  }
+
+  private cut(rows: readonly CountedRow[], cut: TotalsCut | undefined): SheetTotals['groups'] {
+    if (cut === undefined) return [];
+    const by = cut === 'date' ? dateOf : vehicleOf;
+    const groups = [...grouped(rows, by)];
+    if (cut === 'date') groups.sort(([a], [b]) => (a < b ? 1 : -1));
+    const isTold = cut === 'date' ? groups.length > 1 : groups.some(([value]) => value !== '');
+    return isTold
+      ? groups.map(([value, own]) => ({ value, lines: this.linesOf(own, { [cut]: value }) }))
+      : [];
+  }
+
+  /** The count of some rows of a sheet and the sum of each amount, by currency and by type. */
+  private linesOf(
+    rows: readonly CountedRow[],
+    of: Pick<TotalPlace, 'date' | 'vehicle'>,
+  ): TotalLine[] {
+    const [first] = rows;
+    if (first === undefined) return [];
+    const { sheet, kind } = first;
+    const isWhole = Object.keys(of).length === 0;
+    const types = distinct((this.sheets.get(sheet) ?? []).map(typeOf));
+    const isParted = countedBy(kind).type !== undefined && types.length > 1;
+    const lines = [this.line(rows, { sheet, measure: ROW_COUNT, ...of })];
+    for (const measure of amountsOf(kind)) {
+      const own = rows.filter((row) => this.holds(row, measure));
+      for (const currency of distinct(own.map((row) => this.currencyIn(row)))) {
+        const place = { sheet, measure, currency };
+        const inIt = own.filter((row) => this.currencyIn(row) === currency);
+        const byType = isParted && measure === 'amount';
+        if (isWhole || !byType) lines.push(this.line(inIt, { ...place, ...of }));
+        if (!byType) continue;
+        for (const type of types) {
+          const ofType = inIt.filter((row) => typeOf(row) === type);
+          if (ofType.length > 0) lines.push(this.line(ofType, { ...place, type, ...of }));
+        }
+      }
+    }
+    return lines;
+  }
+
+  private line(rows: readonly CountedRow[], place: TotalPlace): TotalLine {
+    const { measure } = place;
+    const parts = this.partsOf(rows, measure);
+    const text = (figure: DecimalValue): string => figure.toFixed(measure === ROW_COUNT ? 0 : 2);
+    return {
+      place,
+      all: text(sum(Object.values(parts))),
+      inBook: text(sum(TOTAL_PARTS.filter((part) => IN_BOOK.has(part)).map((part) => parts[part]))),
+      parts: {
+        new: text(parts.new),
+        changed: text(parts.changed),
+        unchanged: text(parts.unchanged),
+        problem: text(parts.problem),
+        leftOut: text(parts.leftOut),
+      },
+      unread: distinct(rows.flatMap((row) => (row.unread.includes(measure) ? [row.row] : []))),
+    };
+  }
+
+  private partsOf(rows: readonly CountedRow[], measure: string): Record<TotalPart, DecimalValue> {
+    const parts = { new: ZERO, changed: ZERO, unchanged: ZERO, problem: ZERO, leftOut: ZERO };
+    if (measure === ROW_COUNT) {
+      // A row of the sheet is one row, however many records it gives.
+      for (const own of grouped(rows, ({ row }) => row).values()) {
+        const part = FIRST_OF.find((one) => own.some((row) => row.part === one));
+        if (part !== undefined) parts[part] = parts[part].plus('1');
+      }
+      return parts;
+    }
+    for (const row of rows)
+      parts[row.part] = parts[row.part].plus(this.amountIn(row, measure) ?? ZERO);
+    return parts;
+  }
+
+  private amountIn(row: CountedRow, measure: string): DecimalValue | null {
+    const known = this.amounts.get(row) ?? new Map<string, DecimalValue>();
+    const amount = known.get(measure);
+    if (amount !== undefined) return amount;
+    const value = row.values[measure] ?? null;
+    if (value === null) return null;
+    const read = D(value);
+    this.amounts.set(row, known.set(measure, read));
+    return read;
+  }
+
+  /** Whether a row belongs on the lines of an amount: it has one, or a cell for it nobody can read. */
+  private holds(row: CountedRow, measure: string): boolean {
+    return (row.values[measure] ?? null) !== null || row.unread.includes(measure);
+  }
+
+  /** The currency of a row; one without an amount is with the others when they have a single one. */
+  private currencyIn(row: CountedRow): string {
+    const own = currencyOf(row);
+    if (own !== '' || row.unread.length === 0) return own;
+    const others = distinct((this.sheets.get(row.sheet) ?? []).map(currencyOf));
+    const [only = '', more] = others.filter((currency) => currency !== '');
+    return more === undefined ? only : '';
+  }
+
+  /** The rows of a line, one that names a part of the sheet or all of it. */
+  private rowsOf({ sheet, measure, currency, type, date, vehicle }: TotalPlace): CountedRow[] {
+    const isOf = (row: CountedRow): boolean =>
+      row.vehicles.length === 0
+        ? vehicle === ''
+        : row.vehicles.some((name) => normalizeName(name) === normalizeName(vehicle ?? ''));
+    return (this.sheets.get(sheet) ?? []).filter(
+      (row) =>
+        (measure === ROW_COUNT || this.holds(row, measure)) &&
+        (currency === undefined || measure === ROW_COUNT || this.currencyIn(row) === currency) &&
+        (type === undefined || typeOf(row) === type) &&
+        (date === undefined || dateOf(row) === date) &&
+        (vehicle === undefined || isOf(row)),
+    );
+  }
+
+  /** Holds what a person gave against what of that line goes into the book. */
+  compare(given: BookTotalGiven): ComparedTotal {
+    const { given: text, ...place } = given;
+    const rows = this.rowsOf(place);
+    const { all, inBook } = this.line(rows, place);
+    const read = readTotal(text);
+    if (read === null) return { given, value: null, inBook, all, apart: '0', agrees: false };
+    const apart = D(read.value).minus(inBook);
+    return {
+      given,
+      value: read.value,
+      inBook,
+      all,
+      apart: apart.toFixed(place.measure === ROW_COUNT ? 0 : Math.max(2, apart.decimalPlaces())),
+      agrees: apart.abs().lte(this.slack(rows, place, read.step)),
+    };
+  }
+
+  /** How far a total can be off and agree: below its last digit, or by rounding each row to the cent. */
+  private slack(rows: readonly CountedRow[], { measure }: TotalPlace, step: string): DecimalValue {
+    if (measure === ROW_COUNT) return ZERO;
+    const byDigit = D(step).div('2');
+    const byRounding = CENT_OF_ROUNDING.times(String(rows.length));
+    // A cent is the least a total can be given to, so nothing below it is a difference.
+    return byDigit.gt(byRounding) ? byDigit : byRounding;
+  }
+
+  /** What could explain that a total differs, the surest first. Empty when nothing on the sheet does. */
+  whyApart({ given, value, inBook, apart: by }: ComparedTotal): TotalReason[] {
+    const { given: text, ...place } = given;
+    const step = readTotal(text)?.step ?? null;
+    if (value === null || step === null) return [];
+    const rows = this.rowsOf(place);
+    const apart = D(by);
+    const slack = this.slack(rows, place, step);
+    if (apart.abs().lte(slack)) return [];
+    const isIt = (figure: DecimalValue): boolean => figure.minus(apart).abs().lte(slack);
+    const isCount = place.measure === ROW_COUNT;
+
+    const out = this.outside(rows, place.measure, isIt);
+    if (out.isAll) return out.reasons;
+    const found: TotalReason[] = [];
+    if (isCount) {
+      const numbers = apart.isPositive() ? this.noRecords(place.sheet) : [];
+      if (numbers.length > 0) found.push({ because: 'no record', numbers });
+      return [...found, ...out.reasons];
+    }
+    const inIt = rows.filter(({ part }) => IN_BOOK.has(part));
+    const having = (
+      among: readonly CountedRow[],
+      is: (amount: DecimalValue) => boolean,
+    ): CountedRow[] =>
+      among.filter((row) => {
+        const amount = this.amountIn(row, place.measure);
+        return amount !== null && !amount.isZero() && is(amount);
+      });
+    const file = (because: TotalReason['because'], own: CountedRow[], more = {}): void => {
+      if (own.length > 0) found.push({ because, rows: own, ...more });
+    };
+
+    file(
+      'too many',
+      having(inIt, (amount) => isIt(amount.neg())),
+    );
+    const others = (this.sheets.get(place.sheet) ?? []).filter((row) => !rows.includes(row));
+    file('elsewhere', having(others, isIt));
+    file('too few', having(inIt, isIt));
+    found.push(...this.unitOf(given, D(value), D(inBook), D(step)));
+    // Which digit is wrong can only be told from a total that is given in full.
+    if (D(step).lte('1')) found.push(...this.slips(inIt, place.measure, isIt));
+    if (D(value).eq(D(inBook).neg())) return [{ because: 'other sign' }];
+    if (found.length === 0 && out.reasons.length === 0 && this.isOfNines(apart, step))
+      return [{ because: 'nines' }];
+    return [...found, ...out.reasons];
+  }
+
+  /** The rows that do not go into the book, when they hold all of a difference, or what they hold of it. */
+  private outside(
+    rows: readonly CountedRow[],
+    measure: string,
+    isIt: (figure: DecimalValue) => boolean,
+  ): { isAll: boolean; reasons: TotalReason[] } {
+    const held = (part: TotalPart): { rows: CountedRow[]; amount: DecimalValue } => {
+      const own = rows.filter((row) => row.part === part);
+      return { rows: own, amount: this.partsOf(own, measure)[part] };
+    };
+    const problem = held('problem');
+    const leftOut = held('leftOut');
+    const reasons: TotalReason[] = [
+      { because: 'problem', rows: problem.rows },
+      { because: 'left out', rows: leftOut.rows },
+    ];
+    const both = reasons.filter(({ rows: own = [] }) => own.length > 0);
+    if (both.length === 0) return { isAll: false, reasons: [] };
+    if (isIt(problem.amount.plus(leftOut.amount))) return { isAll: true, reasons: both };
+    for (const [i, { amount }] of [problem, leftOut].entries())
+      if (isIt(amount)) return { isAll: true, reasons: reasons.slice(i, i + 1) };
+    if (measure !== ROW_COUNT)
+      for (const [i, { rows: own }] of [problem, leftOut].entries()) {
+        const one = own.find((row) => isIt(this.amountIn(row, measure) ?? ZERO));
+        const because = reasons[i]?.because;
+        if (one !== undefined && because !== undefined)
+          return { isAll: true, reasons: [{ because, rows: [one] }] };
+      }
+    const amount = problem.amount.plus(leftOut.amount).toFixed(measure === ROW_COUNT ? 0 : 2);
+    const all = [...problem.rows, ...leftOut.rows];
+    return { isAll: false, reasons: [{ because: 'part of it', rows: all, amount }] };
+  }
+
+  /** Rows of a sheet with something in them that are read as no record: a total, a note, a heading again. */
+  private noRecords(sheet: string): number[] {
+    const own = this.file.sheets.find(({ name }) => name === sheet);
+    return (own?.skipped ?? []).flatMap(({ row, says, text }) =>
+      says === undefined && text !== '' && row > (own?.headerRow ?? 0) ? [row] : [],
+    );
+  }
+
+  /** Whether one of the two figures is in thousands or in millions. */
+  private unitOf(
+    { measure }: TotalPlace,
+    value: DecimalValue,
+    inBook: DecimalValue,
+    step: DecimalValue,
+  ): TotalReason[] {
+    if (measure === ROW_COUNT || value.isZero() || inBook.isZero()) return [];
+    const half = step.div('2');
+    for (const times of UNITS) {
+      if (value.times(times).minus(inBook).abs().lte(half.times(times)))
+        return [{ because: 'given in', times }];
+      if (inBook.times(times).minus(value).abs().lte(half)) return [{ because: 'read in', times }];
+    }
+    return [];
+  }
+
+  /** The slips of one amount that leave exactly the difference: two digits, a sign, a unit, twice. */
+  private slips(
+    rows: readonly CountedRow[],
+    measure: string,
+    isIt: (figure: DecimalValue) => boolean,
+  ): TotalReason[] {
+    const found: TotalReason[] = [];
+    for (const row of rows) {
+      const amount = this.amountIn(row, measure);
+      if (amount === null || amount.isZero()) continue;
+      const would = (because: TotalReason['because'], to: DecimalValue, more = {}): boolean => {
+        if (!isIt(to.minus(amount))) return false;
+        found.push({ because, rows: [row], ...more, to: to.toFixed(2) });
+        return true;
+      };
+      const isSwap = withDigitsChanged(amount).some((to) => would('digits', to));
+      if (isSwap) continue;
+      if (isIt(amount.times('-2'))) found.push({ because: 'sign', rows: [row] });
+      else if (!would('double', amount.div('2')))
+        UNITS.some(
+          (times) =>
+            would('too small', amount.times(times), { times }) ||
+            would('too large', amount.div(times), { times }),
+        );
+    }
+    return found;
+  }
+
+  private isOfNines(apart: DecimalValue, step: string): boolean {
+    // In whole cents, or whole units where the total was given in those.
+    return D(step).lte('1') && apart.div(step).mod('9').isZero();
+  }
+}
