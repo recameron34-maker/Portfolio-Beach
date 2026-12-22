@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { closingDetail, documentPage, opportunityDetail, problemDetails } from '@pb/contracts';
 import type { ClosingDetail, OpportunityDetail } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
@@ -17,9 +17,10 @@ import { apiCall, indexDocuments, loadDataset, signInAs, switchTo } from './fixt
  * tie-out and is told one client line is not shown, review finding D1-06), and cannot close the
  * deal before confirming; once confirmed, the checklist and the
  * lines stay as confirmed until operations reopen the closing with a reason and confirm again;
- * then the deal closes. The new position shows in the grid and its workspace carries the close
- * date (which no longer moves), the tasks and the decision. Every refusal is proven twice: on the
- * page (the disabled action names the rule) and at the API (422 workflow-precondition).
+ * then the deal closes into a position for each of the two vehicles that received something. Both
+ * show in the grid, and the workspace of the larger carries the close date (which no longer
+ * moves), the tasks and the decision. Every refusal is proven twice: on the page (the disabled
+ * action names the rule) and at the API (422 workflow-precondition).
  */
 const d = loadDataset();
 const full = generateDataset({ profile: 'small', seed: 42 });
@@ -34,7 +35,7 @@ const deal = idOf(
   full.opportunities.find((o) => o.id === sourcedId),
   'opportunity tagged sourced_deal',
 );
-/** The two vehicles the closing allocates to (the position closes into the one with the larger line). */
+/** The two vehicles the closing allocates to: the deal closes into a position in each. */
 const [vehicleA, vehicleB] = full.vehicles;
 if (vehicleA === undefined || vehicleB === undefined)
   throw new Error('the dataset has one vehicle');
@@ -461,7 +462,8 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     `Closing confirmed for ${shownDate(closeDate)}; the record is Ops confirmed`,
   );
 
-  // Confirmed, every gate reads clear: operations closes the deal and it becomes a position.
+  // Confirmed, every gate reads clear: operations closes the deal, and it becomes a position in
+  // each vehicle that received something (docs/18 section 4).
   await page.goto(`/pipeline/${sourcedId}`);
   await expect(page.getByTestId('opportunity-gates')).toContainText(
     'Every required closing item is received or waived.',
@@ -473,16 +475,23 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   const closed = await detail(page, 'ops.one');
   expect(closed.stage).toBe('Closed');
   const investmentId = idOf(closed.investmentId ?? undefined, 'position the deal converted into');
-  await expect(
-    page.getByTestId('deal-positions').locator(`a[href="/portfolio/${investmentId}"]`),
-  ).toHaveText(/^INV-\d+$/);
+  const opened = page.getByTestId('deal-positions').getByRole('table', { name: 'Positions' });
+  const inVehicle = (name: string): Locator =>
+    opened.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+  await expect(opened.getByRole('row')).toHaveCount(3);
+  await expect(inVehicle(vehicleA.name)).toContainText('$10.0M');
+  await expect(inVehicle(vehicleB.name)).toContainText('$1.0M');
+  // The deal itself points to the larger of the two.
+  await expect(inVehicle(vehicleA.name).locator(`a[href="/portfolio/${investmentId}"]`)).toHaveText(
+    /^INV-\d+$/,
+  );
 
-  // The new position: in the grid by its company name, and its workspace carries the close date
-  // on the Closing tab and the tasks and decision on the Diligence tab, read only.
+  // The new positions: in the grid by their company name, and the workspace of one carries the
+  // close date on the Closing tab and the tasks and decision on the Diligence tab, read only.
   await page.goto('/portfolio');
   await expect(page.getByTestId('portfolio-grid')).toBeVisible();
   await page.getByLabel('Search').fill(deal.companyName);
-  await expect(page.getByTestId('portfolio-count')).toHaveText(/^1 of \d+ positions shown$/);
+  await expect(page.getByTestId('portfolio-count')).toHaveText(/^2 of \d+ positions shown$/);
   await expect(page.getByTestId('portfolio-grid')).toContainText(deal.companyName);
   await page.goto(`/portfolio/${investmentId}/closing`);
   await expect(page.getByTestId('detail-banner')).toContainText(deal.companyName);

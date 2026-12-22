@@ -62,13 +62,18 @@ export const FILE_LIMIT = 25 * MB;
  */
 export const BOOKS_BUDGET = 300 * MB;
 export const FILES_BUDGET = 450 * MB;
-/** The versions kept: the last ones and the last of each day, and never fewer than ALWAYS. */
+/**
+ * The versions kept: the last ones, the last of each hour and of each day, and never fewer than
+ * ALWAYS. Every change is a version, so a busy quarter of an hour makes fifty of them.
+ */
 export const KEEP_LAST = 50;
+export const KEEP_HOURLY_DAYS = 7;
 export const KEEP_DAYS = 90;
 export const KEEP_ALWAYS = 10;
 /** Of the last this many versions the line stays, so that a save sent again is known: 0.2 KB each. */
 export const KEEP_LINES = 20_000;
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 /** A refusal the person reads, with the status it is answered with. */
 export class ShelfError extends Error {
@@ -101,25 +106,33 @@ function* partsOf(body: Uint8Array): Generator<[number, Uint8Array]> {
 
 /**
  * The versions to keep, of a list with the newest first (decision 0041, D3). When there is no room
- * for all of them, the newest few come first, then the last of each day, then the others of the
- * last fifty: those can all be from one afternoon, and a mistake is often noticed days later.
+ * for all of them, the newest few come first, then the last of each day, then the last of each hour
+ * of the past week, then the others of the last fifty: those can all be from one afternoon, and a
+ * mistake is often noticed days later.
  */
 export function versionsToKeep(newestFirst: readonly SavedBook[], now: number): Set<number> {
   const newest: SavedBook[] = [];
   const daily: SavedBook[] = [];
+  const hourly: SavedBook[] = [];
   const recent: SavedBook[] = [];
   const days = new Set<number>();
+  const hours = new Set<number>();
   for (const [index, book] of newestFirst.entries()) {
     const day = Math.floor(book.at / DAY);
-    const lastOfDay = !days.has(day) && now - book.at <= KEEP_DAYS * DAY;
+    const hour = Math.floor(book.at / HOUR);
+    const age = now - book.at;
+    const lastOfDay = !days.has(day) && age <= KEEP_DAYS * DAY;
+    const lastOfHour = !hours.has(hour) && age <= KEEP_HOURLY_DAYS * DAY;
     days.add(day);
+    hours.add(hour);
     if (index < KEEP_ALWAYS / 2) newest.push(book);
     else if (lastOfDay) daily.push(book);
+    else if (lastOfHour) hourly.push(book);
     else if (index < KEEP_LAST) recent.push(book);
   }
   const kept = new Set<number>();
   let bytes = 0;
-  for (const book of [...newest, ...daily, ...recent]) {
+  for (const book of [...newest, ...daily, ...hourly, ...recent]) {
     bytes += book.bytes;
     if (kept.size >= KEEP_ALWAYS && bytes > BOOKS_BUDGET) break;
     kept.add(book.version);

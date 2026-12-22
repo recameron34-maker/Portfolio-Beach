@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { citeDisclosure, isCitationRefusal } from './controls-disclosure.js';
 import { citedStatisticRefusals, statisticCiter } from './controls-statistic.js';
 import type { RegisterStatistic } from './controls-statistic.js';
 
@@ -30,6 +31,35 @@ const cited = ({ id, name, value, unit, asOf, expiresAt }: RegisterStatistic) =>
   unit,
   asOf,
   expiresAt,
+});
+
+describe('a report refused for something it must cite', () => {
+  const refusalOf = (answer: object): string =>
+    'refused' in answer && typeof answer.refused === 'string' ? answer.refused : '';
+
+  it('is told apart, whichever of the two registers it is settled in, as the page shows it', () => {
+    const none = statisticCiter([], '2025-08-01', LABEL)(CO, '2025-06-30');
+    const expired = statisticCiter(
+      [statistic('2025-03-31', { expiresAt: '2025-07-31' })],
+      '2025-08-01',
+      LABEL,
+    )(CO, '2025-06-30');
+    const moved = statisticCiter(
+      [statistic('2025-03-31', { recounted: '13' })],
+      '2025-08-01',
+      LABEL,
+    )(CO, '2025-06-30');
+    const wording = citeDisclosure([], 'classification', '2025-06-30', {
+      report: 'package',
+      basis: 'gross',
+      formats: ['xlsx'],
+    });
+    for (const answer of [none, expired, moved, wording]) {
+      expect(refusalOf(answer)).not.toBe('');
+      expect(isCitationRefusal(`Generate: Blocked by a rule. ${refusalOf(answer)}`)).toBe(true);
+    }
+    expect(isCitationRefusal('The package preparer cannot approve it')).toBe(false);
+  });
 });
 
 describe('which statistic a report cites (decision 2)', () => {

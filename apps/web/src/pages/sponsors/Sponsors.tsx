@@ -548,7 +548,7 @@ export function SponsorDetailPage(): ReactNode {
       <PositionsCard sponsor={s} />
       {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
       <CommitmentsCard sponsor={s} />
-      <SponsorRelationships sponsorId={s.id} />
+      <SponsorRelationships sponsor={s} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.
       </p>

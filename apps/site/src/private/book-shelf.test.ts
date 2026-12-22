@@ -398,6 +398,21 @@ describe('the versions kept', () => {
     expect(kept.size).toBeLessThan(132);
   });
 
+  it('keeps the last of each hour for a week, so that one busy afternoon hides no earlier day', () => {
+    // A save every twenty seconds for two hours a day, over ten days: 50 of them are 17 minutes.
+    const all = versions(3600, (i) => NOW - Math.floor(i / 360) * DAY - (i % 360) * 20_000);
+    const kept = versionsToKeep(all, NOW);
+    const hour = (saved: SavedBook): number => Math.floor(saved.at / 3_600_000);
+    const lastOfHours = all.filter((s, i) => i === 0 || hour(all[i - 1] as SavedBook) !== hour(s));
+    const thisWeek = lastOfHours.filter((saved) => NOW - saved.at <= 7 * DAY);
+    expect(thisWeek.length).toBeGreaterThan(20);
+    for (const saved of thisWeek) expect(kept.has(saved.version)).toBe(true);
+    const older = all.filter((saved) => kept.has(saved.version) && NOW - saved.at > 7 * DAY);
+    // Of the two days before that, one version each.
+    expect(older).toHaveLength(2);
+    expect(kept.size).toBeLessThan(KEEP_LAST + thisWeek.length + older.length);
+  });
+
   it('keeps fewer when they are large, and never fewer than the last ten', () => {
     const large = versions(60, (index) => NOW - index * 60_000, BOOKS_BUDGET / 20);
     expect(versionsToKeep(large, NOW).size).toBe(20);

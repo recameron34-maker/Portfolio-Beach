@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ADMIN_TABS,
+  ANALYTICS_TABS,
   BOOK_LINKS,
   CAPITAL_TABS,
   DATA_LINKS,
@@ -24,7 +25,8 @@ const paths = (links: readonly { to: string }[]): string[] => links.map(({ to })
 /*
  * The private portal keeps no bank details and has no connected system (decision 0041, D6 and
  * D11): a register of wires, a drop folder or an extraction run would be a page that can only say
- * that it has nothing. Who may do what is on the page of its team.
+ * that it has nothing. Who may do what is on the page of its team. The team makes no direct loans
+ * (CLAUDE.md, section 4), so the book of them would be a page that is always empty.
  */
 const NOTHING_THERE = [
   '/capital-activity/wires',
@@ -36,6 +38,7 @@ const NOTHING_THERE = [
   '/admin/flags',
   '/admin/access',
   '/admin/health',
+  '/analytics/credit',
 ];
 
 describe('the navigation of the private portal', () => {
@@ -44,7 +47,9 @@ describe('the navigation of the private portal', () => {
     if (focus === null) throw new Error(`${seat} has a focus`);
     const nav = navFor(focus);
     const everyLink = [...nav.focus, ...nav.more, ...nav.data];
-    const tabs = [ADMIN_TABS, CAPITAL_TABS, DOCUMENTS_TABS].flatMap((row) => tabsFor(row, focus));
+    const tabs = [ADMIN_TABS, ANALYTICS_TABS, CAPITAL_TABS, DOCUMENTS_TABS].flatMap((row) =>
+      tabsFor(row, focus),
+    );
     const led = [...everyLink.map(({ href }) => href), ...paths(tabs), ...paths(focus.work)];
     for (const to of NOTHING_THERE) expect(led, to).not.toContain(to);
     // Every other area and every other data page is still there, each once.

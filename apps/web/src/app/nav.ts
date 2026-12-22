@@ -97,13 +97,15 @@ export const DATA_LINKS: { label: string; to: string }[] = [
 
 /**
  * Pages whose work needs something the private portal does not have (decision 0041, D6 and D11):
- * bank details, a connected system or drop folder, a model that reads reports, or switches for any
- * of them. Files come in through Add files there, and its people have seats, not roles.
+ * bank details, a connected system or drop folder, a model that reads reports, switches for any
+ * of them, or loans of our own. Files come in through Add files there, and its people have seats,
+ * not roles.
  */
 export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
   '/capital-activity/wires',
   '/capital-activity/tickets',
   '/documents/extraction',
+  '/analytics/credit',
   '/data/intake',
   '/data/weekly',
   '/data/lookthrough',

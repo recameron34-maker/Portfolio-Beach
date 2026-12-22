@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SponsorContact, SponsorInteraction } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
+import { privateMode } from '../../app/env.js';
 import { sponsorContactsQuery, sponsorInteractionsQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -17,6 +18,8 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, joinList, MISSING, plural } from '../../lib/format.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import './sponsors.css';
 
 /*
@@ -24,7 +27,8 @@ import './sponsors.css';
  * history, newest first. A summary is a draft an assistant wrote and nobody approved, so each one
  * carries the draft mark (docs/06 section 2). No subject and no message text exists to show: the
  * record holds neither (rule 4). The Sponsors page shows both lists in full; the deal's Sponsor
- * tab shows them in brief.
+ * tab shows them in brief. The private portal has no mailbox to capture from, so it shows the
+ * people alone.
  */
 
 /** What M6 still owes, said once wherever the lists show. */
@@ -53,6 +57,7 @@ function ContactsTable({
   contacts: SponsorContact[];
   brief: boolean;
 }): ReactNode {
+  const address = privateMode || !brief;
   return (
     <TableWrap label="Contacts">
       <table className="pb-table" aria-label="Contacts">
@@ -60,9 +65,9 @@ function ContactsTable({
           <tr>
             <th>Name</th>
             <th>Title</th>
-            {brief ? null : <th>Email</th>}
-            {brief ? null : <th className="num">Interactions</th>}
-            <th className="num">Last interaction</th>
+            {address ? <th>Email</th> : null}
+            {privateMode || brief ? null : <th className="num">Interactions</th>}
+            {privateMode ? null : <th className="num">Last interaction</th>}
           </tr>
         </thead>
         <tbody>
@@ -70,11 +75,13 @@ function ContactsTable({
             <tr key={c.id}>
               <td className="pb-nowrap">{c.fullName}</td>
               <td>{c.title ?? MISSING}</td>
-              {brief ? null : <td>{c.email}</td>}
-              {brief ? null : <NumCell>{String(c.interactions)}</NumCell>}
-              <NumCell>
-                {c.lastInteractionAt === null ? MISSING : formatDate(dateOf(c.lastInteractionAt))}
-              </NumCell>
+              {address ? <td>{c.email}</td> : null}
+              {privateMode || brief ? null : <NumCell>{String(c.interactions)}</NumCell>}
+              {privateMode ? null : (
+                <NumCell>
+                  {c.lastInteractionAt === null ? MISSING : formatDate(dateOf(c.lastInteractionAt))}
+                </NumCell>
+              )}
             </tr>
           ))}
         </tbody>
@@ -126,53 +133,99 @@ function Later(): ReactNode {
   );
 }
 
+interface SponsorName {
+  id: string;
+  name: string;
+}
+
+/** The people at the sponsor: the list, or what stands in its place. */
+function Contacts({ sponsor, brief }: { sponsor: SponsorName; brief: boolean }): ReactNode {
+  const contacts = useQuery(sponsorContactsQuery(sponsor.id));
+  if (contacts.isPending) return <RowsSkeleton rows={3} label="Loading contacts" />;
+  if (contacts.isError)
+    return (
+      <UnavailableState
+        inline
+        error={contacts.error}
+        subject="The contacts"
+        errorTitle="The contacts could not load"
+        testId="sponsor-contacts-unavailable"
+      />
+    );
+  if (contacts.data.items.length === 0)
+    return (
+      <EmptyLine
+        testId="sponsor-contacts-empty"
+        title="No contacts on record"
+        detail={
+          privateMode
+            ? 'The people at a sponsor are added here, under Records or with a sheet of contacts.'
+            : 'Operations and the deal team record the people at a sponsor.'
+        }
+      />
+    );
+  return <ContactsTable contacts={contacts.data.items} brief={brief} />;
+}
+
+/** The card of the people, with the way to add one for those who keep the records. */
+function ContactsCard({ sponsor, brief }: { sponsor: SponsorName; brief: boolean }): ReactNode {
+  const contacts = useQuery(sponsorContactsQuery(sponsor.id));
+  const log = useActionLog();
+  const count = contacts.data?.items.length ?? 0;
+  return (
+    <Card testId="sponsor-contacts">
+      <SectionHeader
+        aside={count > 0 ? plural(count, 'contact') : undefined}
+        actions={
+          <RecordButton
+            kind="contact"
+            fixed={{ sponsor: sponsor.name }}
+            about={sponsor.name}
+            onSaid={log.record}
+          />
+        }
+      >
+        Contacts
+      </SectionHeader>
+      <RecordResult log={log} />
+      <Contacts sponsor={sponsor} brief={brief} />
+    </Card>
+  );
+}
+
 /**
  * The contacts and the interaction timeline of one sponsor. A role that reads no personal data
  * (the API answers it 403) is told once who does; a list that fails on its own says so in its
  * place and leaves the other standing.
  */
 export function SponsorRelationships({
-  sponsorId,
+  sponsor,
   brief = false,
 }: {
-  sponsorId: string;
+  sponsor: SponsorName;
   brief?: boolean;
 }): ReactNode {
-  const contacts = useQuery(sponsorContactsQuery(sponsorId));
-  const interactions = useQuery(sponsorInteractionsQuery(sponsorId));
+  const contacts = useQuery(sponsorContactsQuery(sponsor.id));
+  const interactions = useQuery({ ...sponsorInteractionsQuery(sponsor.id), enabled: !privateMode });
 
   if (forbidden(contacts.error) || forbidden(interactions.error)) {
+    const what = privateMode ? 'Contacts' : 'Contacts and interactions';
     return (
       <Card testId="sponsor-relationship">
-        <SectionHeader>Contacts and interactions</SectionHeader>
+        <SectionHeader>{what}</SectionHeader>
         <EmptyState
-          title="Contacts and interactions: not visible to your role"
-          detail="They hold personal data, so the deal team, approvers, operations and the auditor read them."
+          title={`${what}: not visible to your role`}
+          detail={
+            privateMode
+              ? 'They hold personal data, so the owner, editors and reviewers read them.'
+              : 'They hold personal data, so the deal team, approvers, operations and the auditor read them.'
+          }
         />
-        <Later />
+        {privateMode ? null : <Later />}
       </Card>
     );
   }
-
-  const people = contacts.isPending ? (
-    <RowsSkeleton rows={3} label="Loading contacts" />
-  ) : contacts.isError ? (
-    <UnavailableState
-      inline
-      error={contacts.error}
-      subject="The contacts"
-      errorTitle="The contacts could not load"
-      testId="sponsor-contacts-unavailable"
-    />
-  ) : contacts.data.items.length === 0 ? (
-    <EmptyLine
-      testId="sponsor-contacts-empty"
-      title="No contacts on record"
-      detail="Operations and the deal team record the people at a sponsor."
-    />
-  ) : (
-    <ContactsTable contacts={contacts.data.items} brief={brief} />
-  );
+  if (privateMode) return <ContactsCard sponsor={sponsor} brief={brief} />;
 
   const all = interactions.data?.items ?? [];
   const shown = brief ? all.slice(0, BRIEF_INTERACTIONS) : all;
@@ -200,7 +253,7 @@ export function SponsorRelationships({
         <p className="pb-meta pb-sponsors-more" data-testid="sponsor-interactions-more">
           The latest {shown.length} of {all.length}
           {older ? ' or more' : ''} interactions.{' '}
-          <Link to="/sponsors/$id" params={{ id: sponsorId }}>
+          <Link to="/sponsors/$id" params={{ id: sponsor.id }}>
             All of them on the sponsor page
           </Link>
         </p>
@@ -220,7 +273,7 @@ export function SponsorRelationships({
         <SectionHeader aside={all.length > 0 ? drafts : undefined}>
           Contacts and interactions
         </SectionHeader>
-        {people}
+        <Contacts sponsor={sponsor} brief />
         <Subhead>Latest interactions</Subhead>
         {history}
         <Later />
@@ -229,18 +282,7 @@ export function SponsorRelationships({
   }
   return (
     <>
-      <Card testId="sponsor-contacts">
-        <SectionHeader
-          aside={
-            contacts.data !== undefined && contacts.data.items.length > 0
-              ? plural(contacts.data.items.length, 'contact')
-              : undefined
-          }
-        >
-          Contacts
-        </SectionHeader>
-        {people}
-      </Card>
+      <ContactsCard sponsor={sponsor} brief={false} />
       <Card testId="sponsor-interactions">
         <SectionHeader aside={all.length > 0 ? drafts : undefined}>Interactions</SectionHeader>
         {history}

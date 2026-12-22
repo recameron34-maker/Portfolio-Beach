@@ -12,12 +12,14 @@ import {
   rolePrincipal,
   sentPosts,
   VAL_ID,
+  valuationMethodTaxonomyFixture,
   valuationPageFixture,
   valuationRowFixture,
   valuationRows,
   vehicleListFixture,
 } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { ValuationsPage } from './Valuations.js';
 
 vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
@@ -68,6 +70,7 @@ describe('valuation board (preview)', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    clearTaxonomyLabels();
   });
 
   it('marks the simulation and lets operations prepare, send back and reopen, but not approve or lock', async () => {
@@ -286,8 +289,11 @@ describe('valuation board (preview)', () => {
   );
 
   it('creates a Draft valuation from the form', TIMEOUT, async () => {
+    const lists = valuationMethodTaxonomyFixture();
+    registerTaxonomyLabels(lists.domains.flatMap((d) => d.terms));
     mockApi(
       routes(['operations'], {
+        '/api/v1/taxonomy': ok(lists),
         '/api/v1/valuations': {
           status: 201,
           body: valuationRowFixture({
@@ -329,11 +335,13 @@ describe('valuation board (preview)', () => {
       await screen.findByRole('option', { name: 'INV-0015 Summit Care Holdings' }),
     );
     await userEvent.click(within(dialog).getByRole('combobox', { name: /Method/ }));
+    // Every active method of the lists, whichever the loaded versions happen to use.
     const methods = await screen.findAllByRole('option');
     expect(methods.map((o) => o.textContent)).toEqual([
-      'Market multiple',
-      'Par plus accrued',
       'Sponsor mark',
+      'Market multiple',
+      'Discounted cash flow',
+      'Par plus accrued',
     ]);
     await userEvent.click(screen.getByRole('option', { name: 'Sponsor mark' }));
     await userEvent.click(within(dialog).getByRole('textbox', { name: /Fair value/ }));
