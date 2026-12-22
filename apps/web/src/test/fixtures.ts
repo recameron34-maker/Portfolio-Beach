@@ -168,7 +168,16 @@ const bucket = (
   invested: string,
   nav: string,
   navShare: string,
-): ExposureBucket => ({ key, label, count, invested, nav, navShare });
+): ExposureBucket => ({
+  key,
+  label,
+  count,
+  invested,
+  nav,
+  navShare,
+  withoutValue: 0,
+  withoutPayments: 0,
+});
 
 /** The two active positions behind the analytics fixture, one per vehicle and deal type. */
 export const CV_BUCKET = bucket(

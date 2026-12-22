@@ -521,6 +521,13 @@ export const exposureBucket = z.object({
   nav: decimalString.nullable(),
   /** Share of total NAV, a rate between 0 and 1; null when total NAV is not calculable. */
   navShare: decimalString.nullable(),
+  /**
+   * How many of the `count` are not in `nav`, having no Locked mark, and how many not in
+   * `invested`, with payments missing from the record (docs/08 section 18): what a page says beside
+   * the sums. 0 on parse for an answer recorded before the counts existed.
+   */
+  withoutValue: z.number().int().default(0),
+  withoutPayments: z.number().int().default(0),
 });
 export type ExposureBucket = z.infer<typeof exposureBucket>;
 

@@ -13,6 +13,7 @@ import {
   watchlistFixture,
   weeklyReportFixture,
 } from '../pages/assistants/test-support.js';
+import { COVERAGE_LINE, openPooledFixture } from '../test/fixtures.js';
 import { answerQuestion, matchQuestion, QUESTIONS, tokenize } from './assistant.js';
 import type { AssistantInputs, QuestionId } from './assistant.js';
 
@@ -102,6 +103,21 @@ describe('answers assembled from the recorded figures', () => {
     expect(a.paragraphs[2]).toBe(
       'The largest Locked fair value moves against the prior quarter are Harbor Analytics (12.0%) and Dune Logistics (-8.0%).',
     );
+  });
+
+  it('says why a figure of the whole book is open, and what the rest of it comes to', () => {
+    const open = openPooledFixture();
+    const nav = answerQuestion('nav', {
+      ...inputs(),
+      analytics: analyticsFixture({ active: open }),
+    });
+    expect(nav.paragraphs[0]).toContain('invested capital is -');
+    expect(nav.paragraphs[1]).toBe(COVERAGE_LINE);
+    const realized = answerQuestion('realized', {
+      ...inputs(),
+      analytics: analyticsFixture({ realized: open }),
+    });
+    expect(realized.paragraphs[1]).toBe(COVERAGE_LINE);
   });
 
   it('says the move is not calculable with fewer than two NAV points', () => {
@@ -203,6 +219,25 @@ describe('answers assembled from the recorded figures', () => {
     const a = answerQuestion('sector', inputs());
     expect(a.paragraphs[0]).toBe(
       'By NAV as of Jun 30, 2025, the largest sectors are Healthcare at 75.0% ($30.0M, 2 positions) and Software at 25.0% ($10.0M, 1 position).',
+    );
+  });
+
+  it('says which positions no share by sector covers', () => {
+    const summary = analyticsFixture();
+    const [first, ...others] = summary.exposures.sector;
+    if (first === undefined) throw new Error('the fixture has a sector');
+    const a = answerQuestion('sector', {
+      ...inputs(),
+      analytics: {
+        ...summary,
+        exposures: {
+          ...summary.exposures,
+          sector: [{ ...first, count: 3, withoutValue: 1 }, ...others],
+        },
+      },
+    });
+    expect(a.paragraphs.at(-1)).toBe(
+      '1 active position has no Locked valuation, so it is in no NAV here.',
     );
   });
 

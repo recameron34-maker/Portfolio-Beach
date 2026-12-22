@@ -109,6 +109,27 @@ describe('home dashboard', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('says under exposure by vehicle which positions are in no bar', async () => {
+    const summary = analyticsFixture();
+    const [first, second] = summary.exposures.vehicle;
+    if (first === undefined || second === undefined) throw new Error('the fixture has two');
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok({
+        ...summary,
+        exposures: {
+          ...summary.exposures,
+          vehicle: [first, { ...second, count: 2, withoutValue: 1, withoutPayments: 1 }],
+        },
+      }),
+    });
+    renderWithQuery(<HomePage />);
+    // The chart is of values alone, so nothing is said of what was paid in.
+    expect(await screen.findByTestId('home-exposure-left-out')).toHaveTextContent(
+      /^1 active position has no Locked valuation, so it is in no NAV here\.$/,
+    );
+  });
+
   it('leads with the work of the signed-in role: what it does, and a link to each place it does it', async () => {
     mockApi(routes());
     renderWithQuery(<HomePage />);

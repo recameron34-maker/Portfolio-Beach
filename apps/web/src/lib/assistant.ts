@@ -19,6 +19,7 @@ import {
   labelOf,
   plural,
 } from './format.js';
+import { coverageNotes, leftOutNote } from './value-words.js';
 
 /**
  * Ask Portfolio Beach, mock edition (docs/07 agent inventory; config/definitions.json agentModels.default
@@ -318,6 +319,7 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
   const a = analytics.active;
   const paragraphs = [
     `Portfolio NAV is ${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')} as of ${formatDate(analytics.asOf)}; invested capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
+    ...coverageNotes(a),
   ];
   // The last two quarter ends of the one NAV series: each counts every position held then, at its
   // latest Locked mark with the cash since, so the two cover like with like; a point that is not
@@ -430,6 +432,7 @@ function sector(analytics: AnalyticsSummary | null): Built {
     };
   }
   const top = buckets.slice(0, LIMIT);
+  const leftOut = leftOutNote(buckets, false);
   return {
     paragraphs: [
       `By NAV as of ${formatDate(analytics.asOf)}, the largest sectors are ${joinList(
@@ -439,6 +442,7 @@ function sector(analytics: AnalyticsSummary | null): Built {
         ),
       )}.`,
       `${plural(buckets.length, 'sector')} in total; each share is the sector's NAV over the NAV of every position you can see.`,
+      ...(leftOut === null ? [] : [leftOut]),
     ],
     sources,
     complete: true,
@@ -460,6 +464,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
   return {
     paragraphs: [
       `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
+      ...coverageNotes(m),
       'Each realized position with its own multiple is on the Portfolio page with Active only switched off.',
     ],
     sources,

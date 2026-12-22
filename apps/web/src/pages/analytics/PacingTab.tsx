@@ -26,7 +26,7 @@ import {
   withSign,
 } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
-import { NAV_BASIS } from '../../lib/value-words.js';
+import { leftOutNote, NAV_BASIS } from '../../lib/value-words.js';
 
 /*
  * Pacing and targets (docs/04 M17, docs/08 section 14, decision 0033): the commitments of each
@@ -314,7 +314,12 @@ export function PacingTab(): ReactNode {
           `Held NAV ${formatMoneyM(exposure.heldNav)}`,
           NAV_BASIS,
         ]}
-        note="Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV. Every figure counts only the commitments and positions you may read."
+        note={[
+          'Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV. Every figure counts only the commitments and positions you may read.',
+          leftOutNote([{ withoutValue: exposure.withoutValue, withoutPayments: 0 }], false),
+        ]
+          .filter((words) => words !== null)
+          .join(' ')}
       />
       {view.vehicles.length === 0 ? (
         <Card>

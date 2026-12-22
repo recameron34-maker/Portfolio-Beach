@@ -1,4 +1,10 @@
-import type { InvestmentSummary, PoolCoverage, PooledMetrics, ReportedValue } from '@pb/contracts';
+import type {
+  ExposureBucket,
+  InvestmentSummary,
+  PoolCoverage,
+  PooledMetrics,
+  ReportedValue,
+} from '@pb/contracts';
 import { formatDate, formatMoic, formatMoneyM, formatPct, joinList, plural } from './format.js';
 
 /*
@@ -18,6 +24,9 @@ export const POOLED_IRR_BASIS = 'Pooled cash flows to each Locked mark, XIRR';
 /** Under a figure that needs every payment, when one is neither on record nor stated. */
 export const PAYMENTS_MISSING = 'Payments missing from the record';
 
+/** Under a figure that needs a value, while something still held has none. */
+export const NO_LOCKED_VALUATION = 'No Locked valuation';
+
 /** Money as a page shows it, or null when it would show as nothing. */
 const shown = (value: string): string | null => {
   const text = formatMoneyM(value);
@@ -26,7 +35,7 @@ const shown = (value: string): string | null => {
 
 /** The line under a position's value: when it was Locked and, once cash has moved, how much was. */
 export function valueBasis(reported: ReportedValue | null): string {
-  if (reported === null) return 'No Locked valuation';
+  if (reported === null) return NO_LOCKED_VALUATION;
   const date = formatDate(reported.date);
   const locked = `${formatMoneyM(reported.amount)} Locked ${date}`;
   if (reported.usedUp)
@@ -104,6 +113,34 @@ const have = (open: number, all: number): string =>
   all === 1
     ? 'The one position has'
     : `${open} of ${plural(all, 'position')} ${open === 1 ? 'has' : 'have'}`;
+
+/**
+ * What sums by group leave out, for the line under them (docs/08 section 18): a position with no
+ * value is in no NAV, and one with payments missing in no invested figure. Null when every
+ * position is in every sum. The groups are those of one cut, which holds each position once;
+ * `invested` is false where the page shows their values alone.
+ */
+export function leftOutNote(
+  groups: readonly Pick<ExposureBucket, 'withoutValue' | 'withoutPayments'>[],
+  invested = true,
+): string | null {
+  const total = (of: 'withoutValue' | 'withoutPayments'): number =>
+    groups.reduce((n, group) => n + group[of], 0);
+  const notes = [
+    { n: total('withoutValue'), what: 'no Locked valuation', from: 'no NAV' },
+    {
+      n: invested ? total('withoutPayments') : 0,
+      what: 'payments missing from the record',
+      from: 'no invested figure',
+    },
+  ]
+    .filter(({ n }) => n > 0)
+    .map(
+      ({ n, what, from }) =>
+        `${plural(n, 'active position')} ${n === 1 ? 'has' : 'have'} ${what}, so ${n === 1 ? 'it is' : 'they are'} in ${from} here.`,
+    );
+  return notes.length === 0 ? null : notes.join(' ');
+}
 
 /** The IRR of the others in words, when they have one that means something. */
 function rateOf(over: PoolCoverage['irrOver']): string | null {

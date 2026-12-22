@@ -6,6 +6,7 @@ import {
   commitmentList,
   investmentDetail,
   investmentPage,
+  pacingView,
   sponsorDetail,
   valueCreation,
   vehicleDetail,
@@ -376,4 +377,37 @@ describe('the same position on the same day', () => {
       }
     },
   );
+});
+
+describe('a sum by group', () => {
+  it('says how many of its positions are in neither the value nor what was paid in', async () => {
+    const { exposures } = analyticsSummary.parse(await get('/analytics/summary', AS_OF, INSIDE));
+    const by = (cut: 'sector' | 'vehicle' | 'sponsor', label: string) =>
+      exposures[cut].find((b) => b.label === label);
+    // Vehicle I holds the walled position, a value nobody gives the cost of: 24.5 is what went
+    // into the other three. Vehicle II holds another, and one of which only the cost is known.
+    expect(by('vehicle', ONE)).toMatchObject({
+      count: 4,
+      invested: '24500000',
+      nav: '33100000',
+      withoutPayments: 1,
+      withoutValue: 0,
+    });
+    expect(by('vehicle', TWO)).toMatchObject({
+      count: 3,
+      invested: '11000000',
+      nav: '8000000',
+      withoutPayments: 1,
+      withoutValue: 1,
+    });
+    expect(by('vehicle', PROGRAM)).toMatchObject({ count: 1, withoutPayments: 0, withoutValue: 0 });
+    expect(by('sector', 'Not recorded')).toMatchObject({
+      count: 6,
+      withoutPayments: 2,
+      withoutValue: 1,
+    });
+    // The pacing page takes its shares of the same NAV, and says the same of it.
+    const { exposure } = pacingView.parse(await get('/analytics/pacing', AS_OF, INSIDE));
+    expect(exposure).toMatchObject({ activePositions: 8, heldNav: '77900000', withoutValue: 1 });
+  });
 });

@@ -78,6 +78,7 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
       base: 'held_nav',
       heldNav: '416994954.65',
       activePositions: 15,
+      withoutValue: 0,
       dimensions: [
         {
           dimension: 'sector',

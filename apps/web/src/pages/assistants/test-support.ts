@@ -416,6 +416,8 @@ export const analyticsFixture = (over: Partial<AnalyticsSummary> = {}): Analytic
         invested: '20000000.00',
         nav: '30000000.00',
         navShare: '0.75',
+        withoutValue: 0,
+        withoutPayments: 0,
       },
       {
         key: 'sector.software',
@@ -424,6 +426,8 @@ export const analyticsFixture = (over: Partial<AnalyticsSummary> = {}): Analytic
         invested: '10000000.00',
         nav: '10000000.00',
         navShare: '0.25',
+        withoutValue: 0,
+        withoutPayments: 0,
       },
     ],
     geography: [],
