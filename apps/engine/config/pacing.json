@@ -1,0 +1,5 @@
+{
+  "_note": "The private portal's pacing plans and exposure targets (the format is that of config/pacing.json): none. A team's book starts empty, so there is no vehicle to plan for and no range anyone has set; the pacing view shows what was committed, beside no plan.",
+  "plans": [],
+  "exposure": { "base": "held_nav", "ranges": { "sector": {}, "geography": {} } }
+}

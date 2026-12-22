@@ -1,0 +1,105 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PrivateServer, RefusedError, SignedOutError, UnreachableError } from './server.js';
+
+const book = { version: 3, base: 2, at: 1_000, by: 'Zoë Sample', note: 'Société', bytes: 4 };
+const area = 'https://site.example/secret/team/';
+
+function answering(answer: () => Response | Promise<Response>) {
+  const send = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(answer()));
+  return { send, server: new PrivateServer(area, send as unknown as typeof fetch) };
+}
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  Response.json(body, { status, headers });
+
+describe('the private store as the page speaks to it', () => {
+  it('opens the newest book with its description, and says when there is none', async () => {
+    const { server, send } = answering(
+      () =>
+        new Response(new Uint8Array([1, 2, 3, 4]), {
+          headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book)) },
+        }),
+    );
+    expect(await server.open()).toEqual({ book, bytes: new Uint8Array([1, 2, 3, 4]) });
+    await server.open(3);
+    expect(send.mock.calls.map(([url]) => url)).toEqual([`${area}book`, `${area}book?version=3`]);
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store' });
+    expect(await answering(() => new Response(null, { status: 204 })).server.open()).toBeNull();
+  });
+
+  it('sends a save with the version it was made from, and reads both kinds of answer', async () => {
+    const { server, send } = answering(() => json(409, { saved: null, newest: book }));
+    const answer = await server.save(2, new Uint8Array([9]), 'Société, 2 rows');
+    expect(answer).toEqual({ saved: null, newest: book });
+    const init = send.mock.calls[0]?.[1];
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toMatchObject({
+      'x-pb-base': '2',
+      'x-pb-note': encodeURIComponent('Société, 2 rows'),
+    });
+  });
+
+  it('takes a book that arrived short for no answer, never for the book', async () => {
+    const { server } = answering(
+      () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book)) },
+        }),
+    );
+    await expect(server.open()).rejects.toBeInstanceOf(UnreachableError);
+  });
+
+  it('cuts a long note between two characters, never through one', async () => {
+    const { server, send } = answering(() => json(200, { saved: book, newest: book }));
+    const start = 'Opened the copy '.padEnd(199, 'x');
+    await server.save(2, new Uint8Array([9]), `${start}\u{1f4d8} of March`);
+    // A name with half a character in it, as an old file system can hold one.
+    await server.save(2, new Uint8Array([9]), 'Opened the copy \ud83d.pbbook');
+    const notes = send.mock.calls.map(([, init]) =>
+      decodeURIComponent((init?.headers as Record<string, string>)['x-pb-note'] ?? ''),
+    );
+    expect(notes).toEqual([start, 'Opened the copy .pbbook']);
+  });
+
+  it('tells an ended sign-in, a refusal and a silence apart', async () => {
+    const failure = (answer: () => Response): Promise<unknown> =>
+      answering(answer)
+        .server.state()
+        .then(
+          () => 'no error',
+          (error: unknown) => error,
+        );
+    expect(await failure(() => json(401, { error: 'Sign in first.' }))).toBeInstanceOf(
+      SignedOutError,
+    );
+    const full = await failure(() => json(507, { error: 'There is no room left.' }));
+    expect(full).toBeInstanceOf(RefusedError);
+    expect((full as Error).message).toBe('There is no room left.');
+    expect(await failure(() => json(403, 'x'))).toMatchObject({
+      message: 'The private store refused this.',
+    });
+    for (const answer of [
+      () => new Response('<html>', { status: 502 }),
+      () => json(429, { error: 'Too many requests.' }),
+      () => json(200, { unexpected: true }),
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ])
+      expect(await failure(answer)).toBeInstanceOf(UnreachableError);
+  });
+
+  it('ends the sign-in without following where the answer leads, and says when that did not work', async () => {
+    const { server, send } = answering(() => new Response(null, { status: 303 }));
+    await expect(server.signOut()).resolves.toBe(true);
+    expect(send).toHaveBeenCalledWith(`${area}logout`, { method: 'POST', redirect: 'manual' });
+    // How a browser gives a redirect that is not followed.
+    const browser = answering(() => ({ type: 'opaqueredirect', status: 0 }) as Response);
+    await expect(browser.server.signOut()).resolves.toBe(true);
+    const silent = answering(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(silent.server.signOut()).resolves.toBe(false);
+    const broken = answering(() => new Response('Bad gateway', { status: 502 }));
+    await expect(broken.server.signOut()).resolves.toBe(false);
+  });
+});

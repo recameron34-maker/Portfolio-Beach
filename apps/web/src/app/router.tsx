@@ -4,11 +4,13 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
+  notFound,
   Outlet,
   redirect,
 } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell.js';
-import { PageFailed, PageNotFound } from '../components/ui.js';
+import { PageFailed, PageNotFound, PageSkeleton } from '../components/ui.js';
 import { AdminFlagsPage } from '../pages/AdminFlags.js';
 import { AccessPage, AuditPage, HealthPage } from '../pages/admin/Admin.js';
 import { TaxonomyPage } from '../pages/admin/Taxonomy.js';
@@ -285,6 +287,18 @@ const dataExceptionsRoute = createRoute({
 });
 const dataExceptionRoute = child('/data/exceptions/$id', ExceptionDetailPage);
 
+/** The private portal's versions and team (decision 0041); any other build has no such page. */
+const teamRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/team',
+  component: lazyRouteComponent(() => import('../private/TeamPage.js')),
+  pendingComponent: PageSkeleton,
+  beforeLoad: () => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+    if (!privateMode) throw notFound();
+  },
+});
+
 /** Any other address: said inside the frame, so the way to every page is still there. */
 const unknownRoute = child('$', PageNotFound);
 
@@ -372,6 +386,7 @@ const routeTree = rootRoute.addChildren([
     dataLookthroughRunRoute,
     dataExceptionsRoute,
     dataExceptionRoute,
+    teamRoute,
     unknownRoute,
   ]),
 ]);

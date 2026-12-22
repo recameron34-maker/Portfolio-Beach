@@ -1,0 +1,8 @@
+{
+  "_note": "Which files a client's package becomes in the private portal (the format is that of config/client_reports.json): the same default for every client, and no client with files of its own.",
+  "default": {
+    "gross": ["client_quarterly_workbook", "vehicle_quarterly_document", "client_summary_deck"],
+    "net": []
+  },
+  "clients": {}
+}
