@@ -254,15 +254,17 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
  * The flows an IRR runs over: those up to the date the mark behind the value is counted from, and
  * the mark last. With no mark behind it (a realized position) and with one the cash used up, the
  * cash is the whole return: every flow, and no terminal value. They are the whole of it only while
- * every payment is on record (`payments`): the callers work out no IRR otherwise.
+ * every payment is on record (`payments`): the callers work out no IRR otherwise. A line of zero
+ * moved nothing and is left out: its date would start the return on a day nothing was paid.
  */
 export function returnFlows(
   signed: readonly CashFlow[],
   reported: Pick<ReportedValue | ReportedFacts, 'amount' | 'countedFrom' | 'usedUp'> | null,
 ): readonly CashFlow[] {
-  if (reported === null || reported.usedUp) return signed;
+  const moved = signed.filter((f) => !D(f.amount).isZero());
+  if (reported === null || reported.usedUp) return moved;
   const { countedFrom, amount } = reported;
-  return [...signed.filter((f) => f.date <= countedFrom), { date: countedFrom, amount }];
+  return [...moved.filter((f) => f.date <= countedFrom), { date: countedFrom, amount }];
 }
 
 /** The pooled returns of a set of positions, each on the same date (docs/08 sections 2 and 3). */

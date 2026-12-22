@@ -1059,6 +1059,31 @@ def test_a_first_payment_is_in_the_mark_only_when_the_mark_was_given_for_it(
     assert read(flows, Decimal("0"))["nav"] == Fraction(paid)
 
 
+@settings(max_examples=60, deadline=None)
+@given(
+    st.integers(-60, 31),
+    cents(1_000_000, 40_000_000),
+    dated_flows(1, 83),
+    cents(0, 40_000_000),
+    st.lists(
+        st.tuples(st.integers(-90, 83), st.sampled_from([*payments.PAID_IN, *payments.RECEIVED])),
+        min_size=1,
+        max_size=3,
+    ),
+)
+def test_a_line_of_zero_moves_nothing(
+    day: int,
+    paid: Decimal,
+    after: list[dict[str, str]],
+    mark: Decimal,
+    lines: list[tuple[int, str]],
+) -> None:
+    """No figure of a position reads a line of zero: not its date, and not its kind."""
+    first = {"date": shifted(MARKED_ON, day), "kind": "contribution", "amount": str(-paid)}
+    zeros = [{"date": shifted(MARKED_ON, d), "kind": kind, "amount": "0.00"} for d, kind in lines]
+    assert read([*zeros, first, *after], mark) == read([first, *after], mark)
+
+
 @settings(max_examples=40, deadline=None)
 @given(
     st.integers(-30, 60),

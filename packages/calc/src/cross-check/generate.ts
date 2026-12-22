@@ -2136,6 +2136,13 @@ function run(seed: number, perKind: number): Case[] {
         });
       }
     }
+    // A line of zero is on record now and then: it moves nothing, on whatever day it stands.
+    if (rnd() < 0.2)
+      flows.push({
+        date: addDays(quarterEnd, int(-120, 40)),
+        kind: pick(allKinds),
+        amount: '0.00',
+      });
     const marks = Array.from({ length: int(0, 4) }, (_, n): ValuedMark => ({
       periodEnd: n === 0 ? quarterEnd : addDays(quarterEnd, pick([0, -1, 1, -92, -184, 30])),
       state: rnd() < 0.8 ? 'Locked' : pick(states),

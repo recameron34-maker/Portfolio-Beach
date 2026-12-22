@@ -42,6 +42,11 @@ def latest_locked(marks: list[Row], as_of: str) -> Row | None:
     return next(m for m in counts if _day(m["periodEnd"]) == last)
 
 
+def _paid_by(flows: list[Row], as_of: str) -> list[Row]:
+    """The payments on record by a day. A line of zero is none: nothing moved on its date."""
+    return [f for f in flows if _day(f["date"]) <= _day(as_of) and _size(f) != 0]
+
+
 def _opens_on(mark: Row, known: list[Row], paid: Row) -> str:
     """The day the account a mark opens is opened on: its own, or that of a payment it holds."""
     opening, own = Fraction(mark["fairValue"]), str(mark["periodEnd"])
@@ -69,7 +74,7 @@ def value_on_date(
 ) -> tuple[Fraction, Row]:
     """What a mark is worth on a later day, and the account it was worked out on."""
     opening = Fraction(mark["fairValue"])
-    known = [f for f in flows if _day(f["date"]) <= _day(as_of)]
+    known = _paid_by(flows, as_of)
     said = statements or []
     paid = payments.totals(known, said, as_of)
     opens = _opens_on(mark, known, paid)
@@ -96,7 +101,7 @@ def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> bool:
         return False
     if payments.next_falls_short(inp["flows"], inp.get("statements") or [], inp["asOf"]):
         return True
-    begins = [_day(f["date"]) for f in flows if f["kind"] in RECEIVED and _size(f) > 0]
+    begins = [_day(f["date"]) for f in flows if f["kind"] in RECEIVED]
     worth = [
         m
         for m in inp["marks"]
@@ -113,7 +118,7 @@ def _begins_part_way(inp: Row, flows: list[Row], known: Row) -> bool:
 
 def position_on_date(inp: Row) -> Row:
     """What a position has paid in, received and is worth on a day, and what its IRR runs over."""
-    flows = [f for f in inp["flows"] if _day(f["date"]) <= _day(inp["asOf"])]
+    flows = _paid_by(inp["flows"], inp["asOf"])
     statements = inp.get("statements") or []
     signed: list[Flow] = [
         (f["date"], _decimal(_size(f) if f["kind"] in RECEIVED else -_size(f))) for f in flows
