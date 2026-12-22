@@ -223,6 +223,70 @@ test('who takes too long over the second step is told that, not that their code 
   }
 });
 
+test('whoever has a code of the team does not get past the six digits by trying', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const at = office();
+  t.after(at.close);
+  const { key } = await at.signIn(at.owner);
+  /** Types wrong codes until there is a pause, and answers with the page that says so. */
+  const untilPaused = async () => {
+    const first = await at.form('/secret/team/app/unlock', { code: at.owner });
+    const cookie = first.headers.get('set-cookie').split(';')[0];
+    for (let guesses = 1; ; guesses += 1) {
+      const answer = await at.form('/secret/team/verify', { otp: 'wrong' }, cookie);
+      if (answer.status === 422) continue;
+      assert.equal(answer.status, 429);
+      const wait = Number(answer.headers.get('retry-after')) || 300;
+      return { guesses, wait, page: await answer.text() };
+    }
+  };
+  // Each guess has three chances in a million: the code of now, the one before and the one after.
+  const end = Date.now() + 30 * 24 * 3600000;
+  const pauses = [];
+  let guesses = 0;
+  while (Date.now() < end && guesses < 2000) {
+    const paused = await untilPaused();
+    guesses += paused.guesses;
+    pauses.push(paused);
+    t.mock.timers.tick(paused.wait * 1000);
+  }
+  assert.ok(guesses < 200, `${guesses} guesses in ${pauses.length} rounds`);
+  // Someone who mistyped waits a few minutes, and is told how many.
+  assert.deepEqual(
+    pauses.slice(0, 6).map(({ wait }) => wait / 60),
+    [5, 10, 20, 40, 80, 160],
+  );
+  assert.equal(Math.max(...pauses.map(({ wait }) => wait)), 24 * 3600);
+  assert.match(pauses[0].page, /Wait 5 minutes/);
+  assert.match(pauses[5].page, /Wait 3 hours/);
+  // The right code still opens the portal, and after it the count begins anew.
+  await at.signIn(at.owner, { seed: key });
+  const again = await untilPaused();
+  assert.deepEqual([again.guesses, again.wait], [5, 300]);
+  t.mock.timers.tick(4 * 60000);
+  const early = await at.form('/secret/team/app/unlock', { code: at.owner });
+  assert.equal(early.status, 429);
+  assert.equal(early.headers.get('retry-after'), '60');
+  assert.match(await early.text(), /Wait 1 minute[^s]/);
+});
+
+test('wrong short codes pause the short code only, and the page says that the full one works', async (t) => {
+  const at = office();
+  t.after(at.close);
+  await at.signIn(at.owner);
+  const set = await at.form('/secret/team/shortcut', { shortcut: 'A7', code: at.owner });
+  assert.equal(set.status, 200);
+  // Anybody can do this on the sign-in page.
+  let answer;
+  for (let guess = 0; guess < 5; guess += 1)
+    answer = await at.form('/secret/team/app/unlock', { code: 'B' + guess });
+  assert.equal(answer.status, 429);
+  assert.equal(answer.headers.get('retry-after'), '900');
+  assert.match(await answer.text(), /Wait 15 minutes, or use your full code/);
+  assert.equal((await at.form('/secret/team/app/unlock', { code: 'A7' })).status, 429);
+  assert.equal((await at.form('/secret/team/app/unlock', { code: at.owner })).status, 303);
+});
+
 test('while the store does not answer, signing out still clears the browser', async (t) => {
   const at = office();
   t.after(at.close);
