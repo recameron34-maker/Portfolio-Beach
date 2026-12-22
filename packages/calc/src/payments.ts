@@ -138,22 +138,27 @@ export function latestStatement(
   return best;
 }
 
-/**
- * The statement that speaks for something on a date: the latest by then that gives it, or with none
- * the first one after it, which shows what the record before it may be short of.
- */
-function speaksFor(
+/** The first statement after a date that gives something. */
+function firstAfter(
   { statements, asOf }: Pick<PaymentRecord, 'statements' | 'asOf'>,
   gives: (said: StatedTotals) => boolean,
 ): StatedTotals | null {
-  const by = latestStatement(statements, asOf, gives);
-  if (by !== null) return by;
   const [next] = statements
     .filter((said) => said.asOf > asOf && gives(said))
     .map((said) => said.asOf)
     .sort();
   return next === undefined ? null : latestStatement(statements, next, gives);
 }
+
+/**
+ * The statement that speaks for something on a date: the latest by then that gives it, or with none
+ * the first one after it, which shows what the record before it may be short of.
+ */
+const speaksFor = (
+  record: Pick<PaymentRecord, 'statements' | 'asOf'>,
+  gives: (said: StatedTotals) => boolean,
+): StatedTotals | null =>
+  latestStatement(record.statements, record.asOf, gives) ?? firstAfter(record, gives);
 
 /** What a statement says of the two sums; null for one it does not say. */
 interface Said {
@@ -395,19 +400,51 @@ export function paymentsOnDate(record: PaymentRecord): PaymentsOnDate {
 }
 
 /**
- * The day of the first statement after a date that says what was paid in, when it says that
- * payments up to its own are not on record; null when there is none or the record holds each of
- * its totals. How much of what is missing came before the date nobody can say, so what was paid in
- * by then is not known either, whatever is on record. For a date with no statement in force.
+ * What is known to have been paid in by a day, without the fees on record and with them, and to
+ * have been received: what is on record or, on stated totals, those and the payments since.
  */
-export function nextStatementNotHeld(record: PaymentRecord): IsoDate | null {
-  const next = speaksFor(record, saysPaidIn);
+function knownBy(
+  { statement, addedAfter: after }: PaymentsOnDate,
+  flows: readonly TypedCashFlow[],
+): (day: IsoDate) => { paidIn: readonly [Decimal, Decimal]; received: Decimal } {
+  return (day) => {
+    const { contributions, distributions, feesAndExpenses } = onRecordBy(flows, day);
+    let [paidIn, received] = [contributions, distributions];
+    if (statement !== null && after !== null) {
+      const since = onRecordAfter({ flows, asOf: day }, after);
+      paidIn = statement.paidIn.plus(since.paidIn);
+      received = (statement.distributions ?? ZERO).plus(since.received);
+    }
+    return { paidIn: [paidIn, paidIn.plus(feesAndExpenses)], received };
+  };
+}
+
+/** A statement dated after a day, and of which of the two totals it gives more than is known. */
+export interface MoreTold {
+  date: IsoDate;
+  paidIn: boolean;
+  received: boolean;
+}
+
+/**
+ * What the first statement after a date that says what was paid in gives more of than is known by
+ * its own day; null when there is none. How much of the difference came before the date nobody can
+ * say, so that total is not known by then either, whatever is on record or stated by it.
+ */
+export function moreToldNext(record: PaymentRecord, payments: PaymentsOnDate): MoreTold | null {
+  const next = firstAfter(record, saysPaidIn);
   if (next === null) return null;
-  const { paidIn, received } = sidesOf(inAmounts(next), record.flows);
-  const isWhole = [paidIn, received].every(
-    (side) => totalHeldOn(side, next, record.flows) !== null,
-  );
-  return isWhole ? null : next.asOf;
+  const { paidIn, distributions } = inAmounts(next);
+  const known = knownBy(payments, record.flows);
+  const isMore = (side: StatedSide): boolean => isMoreThanKnown(side, next, record);
+  return {
+    date: next.asOf,
+    paidIn: isMore({ total: paidIn, sums: (day) => known(day).paidIn }),
+    // Not stated by the date, it is open already, with nothing to set the next figure against.
+    received:
+      payments.received !== null &&
+      isMore({ total: distributions, sums: (day) => [known(day).received] }),
+  };
 }
 
 /**
@@ -417,39 +454,25 @@ export function nextStatementNotHeld(record: PaymentRecord): IsoDate | null {
  * says what was paid in on its date or later, and not of a loan, whose cost may hold interest that
  * was added to it.
  */
-export function moreLeftAtCost(
-  record: PaymentRecord,
-  { statement, addedAfter: after }: PaymentsOnDate,
-): IsoDate | null {
+export function moreLeftAtCost(record: PaymentRecord, payments: PaymentsOnDate): IsoDate | null {
   const { flows, asOf } = record;
+  const { statement } = payments;
   const isLoan = flows.some(
     ({ kind, amount }) => (kind === 'interest' || kind === 'principal') && !D(amount).isZero(),
   );
   if (isLoan) return null;
-  const next = statement === null ? speaksFor(record, saysPaidIn) : null;
+  const next = statement === null ? firstAfter(record, saysPaidIn) : null;
   const statements = record.statements.filter((said) =>
     statement === null
       ? next === null || said.asOf < next.asOf
       : said.asOf > statement.asOf && said.asOf <= asOf,
   );
-  const knownBy = (day: IsoDate): { paidIn: Decimal; received: Decimal } => {
-    const { contributions, distributions } = onRecordBy(flows, day);
-    if (statement === null || after === null)
-      return { paidIn: contributions, received: distributions };
-    const since = onRecordAfter({ flows, asOf: day }, after);
-    return {
-      paidIn: statement.paidIn.plus(since.paidIn),
-      received: (statement.distributions ?? ZERO).plus(since.received),
-    };
-  };
+  const known = knownBy(payments, flows);
   const isShort = (said: StatedTotals): boolean => {
     const side: StatedSide = {
       total: read(said.cost),
-      sums: (day) => {
-        const { paidIn } = knownBy(day);
-        return [paidIn, paidIn.plus(onRecordBy(flows, day).feesAndExpenses)];
-      },
-      off: (day) => read(said.distributions) ?? knownBy(day).received,
+      sums: (day) => known(day).paidIn,
+      off: (day) => read(said.distributions) ?? known(day).received,
     };
     return isMoreThanKnown(side, said, record);
   };
