@@ -1,4 +1,4 @@
-import { API_PREFIX, isoDate, ROUTES } from '@pb/contracts';
+import { isoDate, mayUse, routeRoles } from '@pb/contracts';
 import type {
   AllocationRow,
   AllocationsPutBody,
@@ -650,15 +650,7 @@ export function termsOf(
     .map((t) => ({ code: t.code, label: t.label }));
 }
 
-/** Roles a route admits, read from the contract's route table so the list lives in one place. */
-export function routeRoles(method: string, path: string): readonly string[] {
-  return ROUTES.find((r) => r.method === method && r.path === `${API_PREFIX}${path}`)?.roles ?? [];
-}
-
-/** True when the signed-in roles may use a route; an empty role list means any signed-in user. */
-export function mayUse(actorRoles: readonly string[], allowed: readonly string[]): boolean {
-  return allowed.length === 0 || actorRoles.some((r) => allowed.includes(r));
-}
+export { mayUse, routeRoles };
 
 /** The write routes the pipeline pages gate their forms on. */
 export const PIPELINE_ROLES = {

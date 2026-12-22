@@ -1,0 +1,92 @@
+import { z } from 'zod';
+import { dealStage, filterText, isoDate, uuid } from './schemas.js';
+
+/*
+ * What the search box of the shell answers (decision 0041, D31): the records whose names begin
+ * with the words typed, by kind, at most SEARCH_SHOWN of each beside how many there are. A kind
+ * is asked the way its own list is, as the person who asks: a record past a wall is not there and
+ * is not counted, and a kind the person's role does not read is not named. A document says where
+ * it was found and never what it says.
+ */
+
+/** How many records of a kind an answer shows; the kind's own list shows them all. */
+export const SEARCH_SHOWN = 5;
+
+export const searchQuery = z.object({ q: filterText }).strict();
+
+const count = z.number().int().nonnegative();
+
+const group = <K extends string, T extends z.ZodRawShape>(
+  kind: K,
+  fields: T,
+): z.ZodObject<{
+  kind: z.ZodLiteral<K>;
+  total: typeof count;
+  items: z.ZodArray<z.ZodObject<{ id: typeof uuid } & T>>;
+}> =>
+  z.object({
+    kind: z.literal(kind),
+    /** How many the kind's own list holds for the same words. */
+    total: count,
+    items: z.array(z.object({ id: uuid, ...fields })).max(SEARCH_SHOWN),
+  });
+
+export const searchGroup = z.discriminatedUnion('kind', [
+  group('vehicle', {
+    name: z.string(),
+    vehicleType: z.string(),
+    vintage: z.number().int().nullable(),
+  }),
+  group('client', { name: z.string() }),
+  group('investment', {
+    investmentNumber: z.string(),
+    companyName: z.string(),
+    vehicleName: z.string(),
+    isActive: z.boolean(),
+  }),
+  group('sponsor', { name: z.string() }),
+  /** A fund is shown on its sponsor's page. */
+  group('fund', { name: z.string(), sponsorId: uuid, sponsorName: z.string() }),
+  /** A company is shown by the position in it: the one there is, or the list of them. */
+  group('company', { name: z.string(), positions: count, investmentId: uuid.nullable() }),
+  group('contact', {
+    fullName: z.string(),
+    title: z.string().nullable(),
+    sponsorId: uuid,
+    sponsorName: z.string(),
+  }),
+  group('deal', { name: z.string(), stage: dealStage, sponsorName: z.string().nullable() }),
+  group('notice', {
+    noticeType: z.string(),
+    state: z.string(),
+    /** The company or the fund it is about. */
+    about: z.string().nullable(),
+    vehicleName: z.string(),
+    dueDate: isoDate,
+  }),
+  group('document', {
+    title: z.string(),
+    fileName: z.string(),
+    /** Where the words stand: in its title or file name, or in the text the hub keeps words of. */
+    foundIn: z.enum(['name', 'text']),
+    /** The page of the first of them in the text; null when it was filed before pages were kept. */
+    page: z.number().int().positive().nullable(),
+  }),
+  group('task', {
+    title: z.string(),
+    status: z.string(),
+    opportunityId: uuid,
+    dealName: z.string(),
+  }),
+]);
+
+export const searchAnswer = z.object({
+  /** The words as they were asked. */
+  q: z.string(),
+  groups: z.array(searchGroup),
+});
+
+export type SearchAnswer = z.infer<typeof searchAnswer>;
+export type SearchGroup = z.infer<typeof searchGroup>;
+export type SearchKind = SearchGroup['kind'];
+export type SearchHit<K extends SearchKind> = Extract<SearchGroup, { kind: K }>['items'][number];

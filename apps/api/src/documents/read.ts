@@ -108,7 +108,13 @@ export function titleOf(doc: Pick<PdfDocument, 'info'>, fileName: string): strin
   return title === '' ? stripExtension(fileName) : title;
 }
 
-/** The first TEXT_EXCERPT_CHARS characters of the page texts joined, for search only. */
+/** Stands before the text of each page in the excerpt, so a word found there says its page. */
+export const PAGE_MARK = '\f';
+
+/** The first TEXT_EXCERPT_CHARS characters of the page texts, each after its mark, for search only. */
 export function excerptOf(pageTexts: readonly string[]): string {
-  return pageTexts.join('\n').slice(0, TEXT_EXCERPT_CHARS);
+  return pageTexts
+    .map((text) => PAGE_MARK + text.replaceAll(PAGE_MARK, ' '))
+    .join('')
+    .slice(0, TEXT_EXCERPT_CHARS);
 }

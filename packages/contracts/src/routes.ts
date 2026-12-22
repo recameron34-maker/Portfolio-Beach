@@ -1,5 +1,6 @@
 import { capitalNoticeControlDetail } from './controls.js';
 import { BOOK_ROUTES } from './routes-book.js';
+import { LIST_ROUTES } from './routes-lists.js';
 import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
@@ -104,7 +105,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['portfolio'],
     roles: [],
     auth: true,
-    query: s.pageQuery,
+    query: s.sponsorListQuery,
     response: s.sponsorPage,
   },
   {
@@ -114,6 +115,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['portfolio'],
     roles: [],
     auth: true,
+    query: s.vehicleListQuery,
     response: s.vehicleList,
   },
   {
@@ -216,7 +218,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['clients'],
     roles: [],
     auth: true,
-    query: s.asOfQuery,
+    query: s.clientListQuery,
     response: s.clientList,
   },
   {
@@ -756,4 +758,25 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...STATISTIC_ROUTES,
   ...DISTRIBUTION_ROUTES,
   ...BOOK_ROUTES,
+  ...LIST_ROUTES,
 ];
+
+type Method = RouteDefinition['method'];
+
+const routeAt = (method: string, path: string): RouteDefinition | undefined =>
+  ROUTES.find((r) => r.method === method && r.path === `${API_PREFIX}${path}`);
+
+/** The roles a route admits, `{param}` for a parameter of its path; none when it is open to every role. */
+export const routeRoles = (method: string, path: string): readonly string[] =>
+  routeAt(method, path)?.roles ?? [];
+
+/** True when the signed-in roles may use a route; an empty role list means any signed-in user. */
+export const mayUse = (roles: readonly string[], allowed: readonly string[]): boolean =>
+  allowed.length === 0 || roles.some((role) => allowed.includes(role));
+
+/** Whether one of a person's roles may call a route the contract has; one it does not have is a mistake of the caller. */
+export function mayCall(roles: readonly string[], method: Method, path: string): boolean {
+  if (routeAt(method, path) === undefined)
+    throw new Error(`the contract has no route ${method} ${path}`);
+  return mayUse(roles, routeRoles(method, path));
+}

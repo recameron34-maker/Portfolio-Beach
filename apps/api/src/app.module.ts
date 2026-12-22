@@ -86,6 +86,8 @@ import { PackagesController } from './packages/packages.controller.js';
 import { PackagesService } from './packages/packages.service.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
+import { SearchController } from './search/search.controller.js';
+import { SearchService } from './search/search.service.js';
 import { SponsorsController } from './sponsors/sponsors.controller.js';
 import { CaptureService } from './relationships/capture.service.js';
 import { RelationshipsController } from './relationships/relationships.controller.js';
@@ -138,6 +140,7 @@ export const CONTROLLERS = [
   MonitoringController,
   PipelineController,
   ClosingController,
+  SearchController,
 ] as const;
 
 @Module({})
@@ -206,6 +209,7 @@ export class AppModule implements NestModule {
         MonitoringService,
         PipelineService,
         ClosingService,
+        SearchService,
         { provide: APP_GUARD, useClass: AuthGuard },
         // Idempotency-Key on the routes the contract marks idempotent (docs/17 section 3).
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },

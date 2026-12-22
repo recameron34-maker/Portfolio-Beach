@@ -1,0 +1,379 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { SEARCH_SHOWN, searchAnswer } from '@pb/contracts';
+import type { SearchAnswer, SearchGroup, SearchHit, SearchKind } from '@pb/contracts';
+import { namesHold } from '@pb/workflows';
+import { sql } from 'drizzle-orm';
+import { namesHold as heldInDatabase } from '../common/text-search.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+
+/*
+ * The search box of the shell (decision 0041, D31): it asks every list at once, so what it finds
+ * and how many it says there are is what each list shows the same person for the same words. A
+ * record past a wall is not there, is not counted and costs the same questions (SEC-5.3, SEC-8.5).
+ */
+
+let h: Harness;
+
+beforeAll(async () => {
+  h = await startHarness();
+  await h
+    .http()
+    .post('/api/v1/documents/index')
+    .set('authorization', h.as('ops.one'))
+    .send({})
+    .expect((res) => expect(res.status).toBeLessThan(300));
+}, 120_000);
+afterAll(async () => {
+  await h.close();
+});
+
+const get = (who: string, path: string) =>
+  h.http().get(`/api/v1${path}`).set('authorization', h.as(who));
+const search = async (who: string, q: string): Promise<SearchAnswer> =>
+  searchAnswer.parse((await get(who, `/search?q=${encodeURIComponent(q)}`).expect(200)).body);
+
+function groupOf<K extends SearchKind>(
+  { groups }: SearchAnswer,
+  kind: K,
+): { total: number; items: readonly SearchHit<K>[] } {
+  const group: SearchGroup | undefined = groups.find((g) => g.kind === kind);
+  const items: unknown = group?.items ?? [];
+  return { total: group?.total ?? 0, items: items as readonly SearchHit<K>[] };
+}
+const kindsOf = (answer: SearchAnswer): string[] => answer.groups.map((g) => g.kind);
+
+/** The first of a part of the made-up book, which this test cannot do without. */
+function firstOf<T>(rows: readonly T[] | undefined): T {
+  const row = rows?.[0];
+  if (row === undefined) throw new Error('the made-up book has none');
+  return row;
+}
+
+const companyOf = (investmentId: string | undefined) => {
+  const investment = h.dataset.investments.find((i) => i.id === investmentId);
+  const company = h.dataset.portfolioCompanies.find((c) => c.id === investment?.portfolioCompanyId);
+  if (investment === undefined || company === undefined) throw new Error('no such investment');
+  return { investment, company };
+};
+
+describe('what is found', () => {
+  it('finds an investment by its number, its company and another name of the company', async () => {
+    const alias = firstOf(h.dataset.companyAliases);
+    const held = h.dataset.investments.find(
+      (i) => i.portfolioCompanyId === alias.portfolioCompanyId,
+    );
+    const { company, investment } = companyOf(held?.id);
+    for (const words of [investment.investmentNumber, company.name, alias.alias]) {
+      const found = groupOf(await search('deal.one', words), 'investment');
+      expect(found.items, words).toContainEqual(
+        expect.objectContaining({
+          id: investment.id,
+          investmentNumber: investment.investmentNumber,
+          companyName: company.name,
+        }),
+      );
+    }
+  });
+
+  it('finds a vehicle, a sponsor and a client by another name on record', async () => {
+    const [vehicle] = h.dataset.vehicles;
+    const [sponsor] = h.dataset.sponsors;
+    const entitled = h.dataset.users.find((u) => u.externalId === 'ir.one')?.clientIds?.[0];
+    await h.runtime.db.query(
+      `insert into core.record_alias (vehicle_id, sponsor_id, client_id, alias) values
+        ($1, null, null, 'Trial Quillwort'), (null, $2, null, 'Trial Quillwort Capital'), (null, null, $3, 'Trial Quillwort Plan')`,
+      [vehicle?.id, sponsor?.id, entitled],
+    );
+    const answer = await search('ir.one', 'quillwort');
+    expect(groupOf(answer, 'vehicle').items.map((v) => v.id)).toEqual([vehicle?.id]);
+    expect(groupOf(answer, 'sponsor').items.map((s) => s.id)).toEqual([sponsor?.id]);
+    expect(groupOf(answer, 'client').items.map((c) => c.id)).toEqual([entitled]);
+    // Somebody entitled to no client is not told that one goes by that name.
+    expect(kindsOf(await search('viewer.one', 'quillwort'))).toEqual(['vehicle', 'sponsor']);
+  });
+
+  it('finds a fund by its own name and another, with the sponsor whose page shows it', async () => {
+    const alias = firstOf(h.dataset.fundAliases);
+    const fund = h.dataset.sponsorFunds.find((f) => f.id === alias.sponsorFundId);
+    for (const words of [fund?.name ?? '', alias.alias]) {
+      expect(groupOf(await search('deal.one', words), 'fund').items, words).toContainEqual(
+        expect.objectContaining({ id: fund?.id, sponsorId: fund?.sponsorId }),
+      );
+    }
+  });
+
+  it('finds a company with the one position in it', async () => {
+    const { company, investment } = companyOf(h.dataset.investments[0]?.id);
+    expect(groupOf(await search('viewer.one', company.name), 'company').items).toContainEqual({
+      id: company.id,
+      name: company.name,
+      positions: 1,
+      investmentId: investment.id,
+    });
+  });
+
+  it('finds a person, a deal and a task by their names, for the roles that read them', async () => {
+    const contact = firstOf(h.dataset.contacts);
+    const task = firstOf(h.dataset.diligenceTasks);
+    const deal = h.dataset.opportunities?.find((o) => o.id === task.opportunityId);
+    const people = groupOf(await search('deal.one', contact.fullName), 'contact');
+    expect(people.items).toContainEqual(
+      expect.objectContaining({ id: contact.id, sponsorId: contact.sponsorId }),
+    );
+    expect(groupOf(await search('deal.one', deal?.name ?? ''), 'deal').items).toContainEqual(
+      expect.objectContaining({ id: deal?.id, name: deal?.name }),
+    );
+    const tasks = groupOf(await search('deal.one', `${task.title} ${deal?.name ?? ''}`), 'task');
+    expect(tasks.items).toContainEqual(
+      expect.objectContaining({ id: task.id, title: task.title, opportunityId: deal?.id }),
+    );
+    // The name of a person is read by the roles of the contacts list, and a deal by the pipeline's.
+    expect(kindsOf(await search('viewer.one', contact.fullName))).not.toContain('contact');
+    expect(kindsOf(await search('admin.one', deal?.name ?? ''))).toEqual([]);
+  });
+
+  it('puts what is itself called so before what only belongs to it', async () => {
+    const [sponsor] = h.dataset.sponsors;
+    const own = h.dataset.sponsorFunds.filter((f) => f.sponsorId === sponsor?.id);
+    const answer = await search('deal.one', sponsor?.name ?? '');
+    expect(groupOf(answer, 'sponsor').items[0]?.id).toBe(sponsor?.id);
+    expect(groupOf(answer, 'fund').total).toBe(own.length);
+    const words = 'fund ii';
+    const [first] = groupOf(await search('deal.one', words), 'vehicle').items;
+    expect(namesHold([first?.name], words)).toBe(true);
+  });
+
+  it('says where in a document the words stand and never what they are', async () => {
+    const answer = await search('deal.one', 'quarterly');
+    const { items, total } = groupOf(answer, 'document');
+    expect(total).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(Object.keys(item).sort()).toEqual(['fileName', 'foundIn', 'id', 'page', 'title']);
+      if (item.foundIn === 'name') expect(item.page).toBeNull();
+    }
+    // The words kept of a document start with a mark before each page, so its second page is the third part.
+    const read = await get('audit.one', '/documents?limit=200').expect(200);
+    const [doc] = await h.runtime.db.query<{ id: string; title: string; word: string }>(
+      `select d.id, d.title, w.word from doc.document d,
+         regexp_split_to_table(split_part(d.text_excerpt, chr(12), 3), '[^A-Za-z]+') as w(word)
+        where d.id = any($1) and length(w.word) > 5
+          and position(lower(w.word) in lower(split_part(d.text_excerpt, chr(12), 2) || d.title || d.file_name)) = 0
+        order by d.id, w.word limit 1`,
+      [(read.body as { items: { id: string }[] }).items.map((d) => d.id)],
+    );
+    const words = `${doc?.title ?? ''} ${doc?.word ?? ''}`;
+    const onPage = groupOf(await search('audit.one', words), 'document').items;
+    expect(onPage).toContainEqual(
+      expect.objectContaining({ id: doc?.id, foundIn: 'text', page: 2 }),
+    );
+  });
+
+  it('finds a document by a word inside its file name', async () => {
+    const [doc] = h.documents.documents;
+    const words = (doc?.fileName ?? '').split(/[^A-Za-z0-9]+/).filter((w) => w.length > 2);
+    const answer = await search('ops.one', words.slice(-2).join(' '));
+    expect(groupOf(answer, 'document').total).toBeGreaterThan(0);
+    expect(groupOf(answer, 'document').items[0]?.foundIn).toBe('name');
+  });
+});
+
+/** Where the list of a kind stands, for the words asked: every row of it. */
+const LISTS: Record<Exclude<SearchKind, 'task'>, (q: string) => string> = {
+  vehicle: (q) => `/vehicles?q=${q}`,
+  client: (q) => `/clients?q=${q}`,
+  investment: (q) => `/investments?limit=200&q=${q}`,
+  sponsor: (q) => `/sponsors?limit=200&q=${q}`,
+  fund: (q) => `/book/records/fund?limit=2000&q=${q}`,
+  company: (q) => `/book/records/company?limit=2000&q=${q}`,
+  contact: (q) => `/book/records/contact?limit=2000&q=${q}`,
+  deal: (q) => `/opportunities?limit=200&q=${q}`,
+  notice: (q) => `/capital-notices?limit=200&q=${q}`,
+  document: (q) => `/documents?limit=200&q=${q}`,
+};
+
+describe('how many there are', () => {
+  it.each(['deal.one', 'ops.one', 'audit.one', 'viewer.one'])(
+    'says for %s of every kind what the list of that kind shows them',
+    async (who) => {
+      const vehicle = h.dataset.vehicles[1]?.name ?? '';
+      let compared = 0;
+      for (const words of ['beach', 'inv', 'fund ii', 'quarterly', vehicle, 'a', 'zzqx']) {
+        const answer = await search(who, words);
+        for (const [kind, pathOf] of Object.entries(LISTS)) {
+          const res = await get(who, pathOf(encodeURIComponent(words)));
+          const found = groupOf(answer, kind as SearchKind);
+          if (res.status === 403) {
+            // The records of a kind have no page for this role, and its people are not named to it.
+            expect(['fund', 'company', 'contact']).toContain(kind);
+            continue;
+          }
+          expect(res.status, `${kind} ${words}`).toBe(200);
+          const rows = (res.body as { items: { id: string }[] }).items;
+          expect(found.total, `${who}: ${kind} for "${words}"`).toBe(rows.length);
+          expect(found.items).toHaveLength(Math.min(rows.length, SEARCH_SHOWN));
+          const ids = new Set(rows.map((row) => row.id));
+          for (const item of found.items) expect(ids.has(item.id)).toBe(true);
+          compared += rows.length;
+        }
+      }
+      expect(compared).toBeGreaterThan(100);
+    },
+    120_000,
+  );
+
+  it('leaves out a kind with nothing to show', async () => {
+    expect((await search('deal.one', 'zzqx')).groups).toEqual([]);
+  });
+});
+
+describe('the two places the word rule is written', () => {
+  it('finds the same names in the database as in the page that shows the demo', async () => {
+    const names: (string | null)[][] = [
+      ["Trial O'Hara & Sons (Holdings), Inc.", 'INV-0012'],
+      ['Example Growth Partners III, L.P.', null],
+      ['Sample_Beach_Co-Invest_I.pdf', 'Quarterly report: 30 June 2025'],
+      ['Épicéa Prés “Trial” Nº 5', ''],
+      ['100% Cedar\\Birch [A/B]', 'cedar@example.test'],
+      [null, null],
+    ];
+    const searches = [
+      ...['ohara', "o'hara", 'hara sons', 'INV 12', 'inv-0012', '0012', '012', 'gro par', 'wth'],
+      ...[
+        'iii',
+        'l.p.',
+        'LP',
+        'beach_co',
+        'invest i',
+        'pdf',
+        'june 30',
+        'épi',
+        'ÉPI',
+        'prés trial',
+      ],
+      ...[
+        'trial',
+        '”trial“',
+        '%',
+        '100%',
+        '_',
+        '\\',
+        '\\birch',
+        '[a',
+        'a/b',
+        'example test',
+        '  ',
+        "'",
+      ],
+    ];
+    const held = names.map((of) => searches.filter((search) => namesHold(of, search)));
+    const inDatabase: string[][] = [];
+    for (const of of names) {
+      const found: string[] = [];
+      for (const search of searches) {
+        const { rows } = await h.runtime.db.db.execute(
+          sql`select ${heldInDatabase(
+            of.map((name) => sql`${name}::text`),
+            search,
+          )} as held`,
+        );
+        if (rows[0]?.held === true) found.push(search);
+      }
+      inDatabase.push(found);
+    }
+    expect(inDatabase).toEqual(held);
+    expect(held.map((of) => of.length > 0)).toEqual([true, true, true, true, true, false]);
+  });
+});
+
+describe('what stands behind a wall', () => {
+  /** What names the walled deal and nothing else on record. */
+  const hiddenWords = (): string[] => {
+    const { company, investment } = companyOf(h.dataset.scenarios.walled_deal?.[0]);
+    const called = h.dataset.portfolioCompanies.filter((c) => namesHold([c.name], company.name));
+    expect(called.map((c) => c.id)).toEqual([company.id]);
+    return [company.name, investment.investmentNumber];
+  };
+  const member = (): string => {
+    const wall = h.dataset.walls[0];
+    const user = h.dataset.users.find(
+      (u) => wall?.memberUserIds.includes(u.id) && u.roles.includes('deal_team'),
+    );
+    if (user === undefined) throw new Error('nobody of the deal team is inside the wall');
+    return user.externalId;
+  };
+
+  it('is found by a person inside it', async () => {
+    const walled = h.dataset.scenarios.walled_deal?.[0];
+    for (const words of hiddenWords()) {
+      const answer = await search(member(), words);
+      expect(groupOf(answer, 'investment').items.map((i) => i.id)).toContain(walled);
+    }
+  });
+
+  it.each(['viewer.one', 'ops.one', 'ir.one'])(
+    'answers %s as if no such record were on file',
+    async (who) => {
+      const none = (await search(who, 'zzqx')).groups;
+      for (const words of hiddenWords())
+        expect((await search(who, words)).groups, words).toEqual(none);
+    },
+  );
+
+  it('asks the database the same questions whatever is found or hidden', async () => {
+    /** The database of a test, as far as this test looks into it. */
+    interface Asking {
+      query: (text: string, ...rest: unknown[]) => unknown;
+    }
+    interface Database {
+      transaction: (work: (tx: Asking) => Promise<unknown>) => Promise<unknown>;
+    }
+    const { $client: database } = h.runtime.db.db as unknown as { $client: Database };
+    const run = database.transaction.bind(database);
+    let asked: string[] = [];
+    const spy = vi.spyOn(database, 'transaction').mockImplementation((work) =>
+      run((tx) =>
+        work({
+          ...tx,
+          query: (text, ...rest) => {
+            asked.push(text);
+            return tx.query(text, ...rest);
+          },
+        }),
+      ),
+    );
+    const questionsFor = async (words: string): Promise<string[]> => {
+      asked = [];
+      await search('viewer.one', words);
+      return asked;
+    };
+    const [hidden = ''] = hiddenWords();
+    const asMany = (words: string[]): string => words.slice(0, hidden.split(' ').length).join(' ');
+    const nowhere = await questionsFor(asMany(['zzqx', 'zzqy', 'zzqz', 'zzqa', 'zzqb']));
+    expect(nowhere.length).toBeGreaterThan(5);
+    expect(await questionsFor(hidden)).toEqual(nowhere);
+    expect(await questionsFor(asMany(['a', 'b', 'c', 'd', 'e']))).toEqual(nowhere);
+    spy.mockRestore();
+  });
+});
+
+describe('what cannot be asked', () => {
+  it.each(['/search', '/search?q=', `/search?q=${'a'.repeat(201)}`, '/search?q=a&kind=client'])(
+    'refuses %s with the reason',
+    async (path) => {
+      const { body } = await get('deal.one', path).expect(400);
+      expect(body).toMatchObject({
+        type: 'https://portfolio-beach.example/problems/validation',
+        status: 400,
+      });
+    },
+  );
+
+  it('finds nothing for signs alone', async () => {
+    expect((await search('deal.one', '&%_')).groups).toEqual([]);
+  });
+
+  it('needs a person who is signed in', async () => {
+    await h.http().get('/api/v1/search?q=beach').expect(401);
+  });
+});

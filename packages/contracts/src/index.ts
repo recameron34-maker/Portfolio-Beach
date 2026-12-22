@@ -25,6 +25,8 @@ export * from './securities.js';
 export * from './statistics.js';
 export * from './book.js';
 export * from './routes-book.js';
+export * from './search.js';
+export * from './routes-lists.js';
 export * from './missing.js';
 export {
   CSV_MEDIA_TYPE,

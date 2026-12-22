@@ -182,7 +182,7 @@ describe('reads', () => {
     ).items;
     const passed = all.find((o) => o.id === IDS.opportunity.passed)!;
     const searches: OpportunitySearch[] = [
-      { q: passed.name.slice(2).toUpperCase() },
+      { q: passed.name.slice(0, -2).toUpperCase() },
       { q: passed.companyName.slice(0, 6).toLowerCase() },
       { sponsorId: passed.sponsor.id },
       { sponsorId: NO_SUCH_ID },

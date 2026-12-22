@@ -168,6 +168,8 @@ export const pageQuery = z
   .strict();
 
 export const investmentListQuery = pageQuery.extend({
+  /** Words of its number, its company or another name of it, its sponsor, fund or vehicle (words.ts). */
+  q: filterText.optional(),
   vehicleId: uuid.optional(),
   dealType: filterText.optional(),
   active: z.enum(['true', 'false']).optional(),
@@ -484,6 +486,10 @@ export const sponsorPage = z.object({
   items: z.array(sponsorSummary),
   nextCursor: z.string().nullable(),
 });
+export type SponsorPage = z.infer<typeof sponsorPage>;
+
+/** The sponsors by name; `q` finds one by any name it goes by. */
+export const sponsorListQuery = pageQuery.extend({ q: filterText.optional() });
 
 export const vehicleSummary = z.object({
   id: uuid,
@@ -495,6 +501,10 @@ export const vehicleSummary = z.object({
   lpCommitmentsTotal: decimalString.nullable(),
 });
 export const vehicleList = z.object({ items: z.array(vehicleSummary) });
+export type VehicleList = z.infer<typeof vehicleList>;
+
+/** `q` finds a vehicle by any name it goes by. */
+export const vehicleListQuery = z.object({ q: filterText.optional() }).strict();
 
 /**
  * The quarter that is due on the as-of date (docs/04 M9, decision 0041 D15; dueQuarter in
@@ -853,6 +863,9 @@ export const clientList = z.object({
 });
 export type ClientList = z.infer<typeof clientList>;
 
+/** `q` finds a client by any name it goes by. */
+export const clientListQuery = asOfQuery.extend({ q: filterText.optional() });
+
 /* ---- Sponsors (M6 relationship intelligence, firm-side data only in the prototype) ---- */
 
 export const sponsorFundRow = z.object({
@@ -1014,6 +1027,8 @@ export const capitalNoticeState = z.enum([
 export type CapitalNoticeState = z.infer<typeof capitalNoticeState>;
 
 export const capitalNoticeListQuery = pageQuery.extend({
+  /** Words of the company, the fund, the vehicle or the investment number it names (words.ts). */
+  q: filterText.optional(),
   state: capitalNoticeState.optional(),
   vehicleId: uuid.optional(),
   /**

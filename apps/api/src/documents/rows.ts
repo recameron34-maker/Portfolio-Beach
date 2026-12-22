@@ -12,7 +12,10 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { searchWords } from '@pb/workflows';
 import { EXACT_AT_FORMAT } from '../common/cursor.js';
+import { found } from '../common/names.js';
+import { holdsWords } from '../common/text-search.js';
 
 /*
  * How the hub reads a document for a caller: one select with the names its links carry (the
@@ -30,6 +33,20 @@ export const INBOX = 'inbox';
 
 export const d = schema.document;
 const run = schema.extractionRun;
+
+/**
+ * Documents of which each word of the search begins a word of the title, of the file name or of
+ * the text kept. A file name is one word to the text index when it is joined by underscores, so
+ * it is looked through as the names of a record are.
+ */
+export function documentHolds(search: string): SQL {
+  const parts = search.split(/\s+/).filter((part) => searchWords(part).length > 0);
+  if (parts.length === 0) return sql`false`;
+  return sql`(${sql.join(
+    parts.map((part) => sql`(${holdsWords(d.searchText, part)} or ${found('document', part)})`),
+    sql` and `,
+  )})`;
+}
 
 /** The calendar day (UTC) a document was received, as an expected row carries it (expected.ts receivedOn): one expression for the tracker and the board. */
 export const receivedOnSql = (): SQL<string | null> =>
