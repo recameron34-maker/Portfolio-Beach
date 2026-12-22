@@ -69,7 +69,7 @@ function UnfundedCard({ list, noted }: { list: CommitmentList; noted: number }):
       {largest === undefined ? (
         <EmptyLine
           title="No unfunded figures yet"
-          detail="Unfunded is known once a cash flow or a capital account statement of a commitment is on record; none is yet."
+          detail="Unfunded is known once what was called from a commitment is on record: each call by its date, or the total its capital account statement gives."
         />
       ) : (
         <>

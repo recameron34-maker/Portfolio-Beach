@@ -1,5 +1,5 @@
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
-import { NOTHING_SAID_RECEIVED, openNote } from '../../lib/value-words.js';
+import { notCalculable, NOTHING_SAID_RECEIVED, openNote } from '../../lib/value-words.js';
 
 /*
  * Why a sum of the weekly report is open. The report gives its sums and the lines under them, so
@@ -34,8 +34,7 @@ export const allLines = (schedule: Schedule | undefined): ScheduleLines =>
 
 /** The reason in a sum's own cell; undefined where the lines do not give one. */
 export function openSum(lines: ScheduleLines, of: Summed): string | undefined {
-  const note = openNote(lines.length, [lacking(lines, of)]);
-  return note === null ? undefined : `Not calculable: ${note}`;
+  return notCalculable(openNote(lines.length, [lacking(lines, of)]));
 }
 
 /** The reason in the cell of a multiple over the sums: that of the first of them that is open. */
@@ -50,5 +49,6 @@ export function openFiguresNote(lines: ScheduleLines, sums: Sums): string | null
     lines.length,
     SUMMED.filter((of) => sums[of] === null).map((of) => lacking(lines, of)),
   );
-  return note === null ? null : `${note}. The footnotes say which.`;
+  if (note === null) return null;
+  return lines.length === 1 ? `${note}.` : `${note}. The footnotes say which.`;
 }

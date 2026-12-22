@@ -506,6 +506,54 @@ describe('commitments and unfunded', () => {
     );
   });
 
+  it('says that what came back is not on record where a statement gives only what was paid in', async () => {
+    const list = commitmentListFixture();
+    const paidIn = '20000000';
+    list.items = list.items.map((row) => ({
+      ...row,
+      payments: 'stated' as const,
+      stated: {
+        asOf: '2025-03-31',
+        source: 'capital_account' as const,
+        paidIn,
+        distributions: null,
+      },
+      called: paidIn,
+      distributed: null,
+      recallable: null,
+      unfunded: '11000000',
+      tvpi: null,
+      irrFlag: 'undated_flows' as const,
+    }));
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const oysterbed = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
+    const open = /^- What was received is not on record$/;
+    const cells = within(oysterbed).getAllByRole('cell');
+    expect(cells[3]).toHaveTextContent(/^\$20\.0MStated for Mar 31, 2025$/);
+    expect(cells[4]).toHaveTextContent(open);
+    expect(cells[7]).toHaveTextContent(open);
+  });
+
+  it('says what an unfunded figure needs while no commitment has one, whatever else is on record', async () => {
+    // A statement may give a value and nothing of what was called.
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) => ({
+      ...row,
+      payments: 'missing' as const,
+      called: null,
+      distributed: null,
+      recallable: null,
+      unfunded: null,
+    }));
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    expect(await screen.findByTestId('unfunded-card')).toHaveTextContent(
+      'No unfunded figures yet. Unfunded is known once what was called from a commitment is on record: each call by its date, or the total its capital account statement gives.',
+    );
+  });
+
   it('shows the missing placeholder for a vintage or strategy the record lacks, and no client line for a pooled vehicle', async () => {
     const list = commitmentListFixture();
     const first = list.items[0];

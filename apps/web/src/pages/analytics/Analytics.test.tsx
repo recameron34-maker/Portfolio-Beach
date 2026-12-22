@@ -275,9 +275,12 @@ describe('analytics tabs', () => {
 
   it('exposure: says so when no active position has a Locked valuation', async () => {
     const base = analyticsFixture();
+    const sector = base.exposures.sector
+      .slice(0, 1)
+      .map((b) => ({ ...b, nav: null, navShare: null, withoutValue: b.count }));
     mockApi({
       [ANALYTICS]: ok(
-        analyticsFixture({ exposures: { ...base.exposures, vehicleByDealType: [] } }),
+        analyticsFixture({ exposures: { ...base.exposures, sector, vehicleByDealType: [] } }),
       ),
     });
     renderWithQuery(<ExposureTab />);
@@ -285,6 +288,13 @@ describe('analytics tabs', () => {
     expect(
       screen.queryByRole('group', { name: 'NAV by vehicle and deal type' }),
     ).not.toBeInTheDocument();
+    // No group is the largest of groups that have no value.
+    expect(screen.getByTestId('exposure-nav')).toHaveTextContent(
+      'NAV by sector across 1 bucket; no active position has a Locked valuation.',
+    );
+    expect(screen.getByTestId('exposure-invested')).toHaveTextContent(
+      'Invested capital by sector across 1 bucket.',
+    );
   });
 
   it('performance: says which positions have no payments in the flows by year', async () => {
@@ -427,6 +437,36 @@ describe('analytics tabs', () => {
       await within(card).findByText('The performance series: not available yet'),
     ).toBeInTheDocument();
     expect(screen.queryByTestId('error-state')).not.toBeInTheDocument();
+  });
+
+  it('credit book: says why a figure of a loan is open', async () => {
+    const loans = openPositions();
+    const noTerms = ok(performanceFixture({ credit: null }));
+    mockApi({
+      [CREDIT]: ok(investmentPageFixture(loans)),
+      ...Object.fromEntries(
+        loans.map(({ id }) => [`/api/v1/investments/${id}/performance`, noTerms]),
+      ),
+    });
+    renderWithQuery(<CreditTab />);
+    const book = await screen.findByRole('table', { name: 'Credit positions' });
+    const missing = 'Payments missing from the record';
+    expect(reasonsIn(book, 'Trial Elm Software')).toEqual({
+      Funded: missing,
+      Distributions: missing,
+      'Gross MOIC': missing,
+      'Gross IRR': 'Not calculable: payments are missing from the record',
+    });
+    expect(reasonsIn(book, 'Trial Dune Foods')).toEqual({
+      Distributions: 'What was received is not on record',
+      'Gross MOIC': 'What was received is not on record',
+      'Gross IRR': 'Not calculable: what was paid in is known only as a total, without dates',
+    });
+    expect(reasonsIn(book, 'Trial Iris Tools')).toEqual({
+      'Fair value': 'No Locked valuation',
+      'Gross MOIC': 'No Locked valuation',
+      'Gross IRR': 'Not calculable: a position still held has no Locked valuation',
+    });
   });
 
   it('credit book: terms, latest quarter metrics, the value series and the amortization schedule', async () => {
