@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CapitalNoticeDetail } from '@pb/contracts';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { noticeDetailFixture, settledDetailFixture } from '../../test/fixtures-capital.js';
+import { fieldsShown } from '../book/record-entry.js';
 import { noticeCommandLabel, offeredWords, paidBy, paymentForm } from './payments.js';
 
 afterEach(clearTaxonomyLabels);
@@ -109,9 +110,9 @@ describe('the form of the payment of a notice', () => {
         vehicle: null,
         client: null,
       },
-      given: {
+      begin: {
         flowType: 'flow_type.contribution',
-        amount: '2500000.00',
+        amount: '2,500,000',
         date: '2025-07-12',
         currency: 'USD',
       },
@@ -133,9 +134,19 @@ describe('the form of the payment of a notice', () => {
       vehicle: 'Beach Co-Invest Fund III',
       client: 'Client Gamma Insurance',
     });
-    expect(form?.given.flowType).toBe('flow_type.distribution');
+    expect(form?.begin.flowType).toBe('flow_type.distribution');
     // Only a call is paid together with its fees.
     expect(form?.about).toBe('Distribution for Kelpwood Fund I: $1,000,000, due Jan 15, 2025.');
+  });
+
+  it('asks for none of the names that say whose the payment is', () => {
+    for (const notice of [noticeDetailFixture(), settledDetailFixture()]) {
+      const asked = fieldsShown('cash_flow', paymentForm(notice)?.fixed ?? {}, null);
+      expect(asked.map(({ key }) => key)).toContain('amount');
+      expect(
+        asked.filter(({ key, party }) => party !== undefined || key === 'investmentNumber'),
+      ).toEqual([]);
+    }
   });
 
   it('is not there for a notice of a kind that no cash flow answers', () => {

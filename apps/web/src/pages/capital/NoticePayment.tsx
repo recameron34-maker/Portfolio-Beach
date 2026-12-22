@@ -137,7 +137,7 @@ export function RecordPayment({
       label="Record the payment"
       title="Record the payment"
       fixed={form.fixed}
-      given={form.given}
+      begin={form.begin}
       about={form.about}
       primary={primary}
       onSaid={onSaid}

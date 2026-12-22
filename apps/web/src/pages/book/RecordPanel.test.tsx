@@ -219,7 +219,7 @@ describe('the form for a new record', () => {
   });
 });
 
-describe('a form that starts with what the page knows', () => {
+describe('a form that begins with what the page expects', () => {
   const payment = {
     kind: 'cash_flow' as const,
     title: 'Record the payment',
@@ -231,9 +231,9 @@ describe('a form that starts with what the page knows', () => {
       vehicle: null,
       client: null,
     },
-    given: {
+    begin: {
       flowType: 'flow_type.contribution',
-      amount: '1800000.00',
+      amount: '1,800,000',
       date: '2026-12-18',
       currency: 'USD',
     },
@@ -259,7 +259,7 @@ describe('a form that starts with what the page knows', () => {
       kind: 'cash_flow',
       values: {
         investmentNumber: 'INV-0012',
-        ...payment.given,
+        ...payment.begin,
         amount: '1800000',
         date: '2026-12-15',
       },

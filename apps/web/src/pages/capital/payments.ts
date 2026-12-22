@@ -4,8 +4,9 @@ import { FLOW_OF_NOTICE } from '@pb/workflows';
 import { formatDate, joinList, labelOf, plural } from '../../lib/format.js';
 import { commandLabel } from '../../lib/states.js';
 import { amountText, lowerFirst } from '../book/book.js';
-import { heldBy } from '../book/record-entry.js';
-import type { Facts } from '../book/record-entry.js';
+import { asTyped } from '../book/form-values.js';
+import { ofInvestment } from '../book/of-investment.js';
+import type { Facts, Typed } from '../book/record-entry.js';
 import { noticeSubject } from './notices.js';
 
 /*
@@ -63,7 +64,7 @@ export function offeredWords(payment: NoticePayment, currency: string): string {
 
 export interface PaymentForm {
   fixed: Facts;
-  given: Facts;
+  begin: Typed;
   about: string;
 }
 
@@ -75,18 +76,24 @@ export function paymentForm(notice: CapitalNoticeDetail): PaymentForm | null {
   const flow = FLOW_OF_NOTICE[notice.noticeType];
   if (flow === undefined) return null;
   const { investmentNumber, sponsorFundName, vehicleName, clientName, amount, currency } = notice;
-  const holder: Facts =
-    investmentNumber === null
-      ? { fund: sponsorFundName, vehicle: vehicleName, client: clientName }
-      : { investmentNumber };
+  // What names a commitment: its fund, its vehicle and the client whose own it is, where it is one's.
+  const commitment = { fund: sponsorFundName, vehicle: vehicleName, client: clientName };
   // Fees are not paid in, so a call that includes them is two cash flows; together they answer it.
   const fees =
     notice.noticeType === 'notice_type.capital_call'
       ? ' If part of it was fees, record them as a cash flow of their own on the same day.'
       : '';
   return {
-    fixed: heldBy('cash_flow', holder),
-    given: { flowType: flow.flowType, amount, date: notice.dueDate, currency },
+    fixed:
+      investmentNumber === null
+        ? { investmentNumber, company: null, ...commitment }
+        : ofInvestment('cash_flow', investmentNumber),
+    begin: {
+      flowType: flow.flowType,
+      amount: asTyped({ type: 'amount' }, amount),
+      date: notice.dueDate,
+      currency,
+    },
     about: `${labelOf(notice.noticeType)} for ${noticeSubject(notice)}: ${amountText(amount, currency)}, due ${formatDate(notice.dueDate)}.${fees}`,
   };
 }
