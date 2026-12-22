@@ -17,6 +17,7 @@ import { titlesOf } from './sheet-facts.js';
 import type { Fact, OpenDay, SheetFacts } from './sheet-facts.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
+import type { Unlisted } from './unlisted.js';
 import { PLAIN_STYLE, readCell } from './values.js';
 import type { ValueContext } from './values.js';
 
@@ -34,6 +35,8 @@ export interface FileContext extends ValueContext {
   writing: Writing;
   /** What sheets without figures say of the investments the others have them for. */
   details: Details;
+  /** Values its cells give that are on no list. */
+  unlisted: Unlisted;
   /** The workbook the private area gives out, in which a share is written as a part of one. */
   isTemplate: boolean;
 }

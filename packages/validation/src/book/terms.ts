@@ -134,6 +134,8 @@ export function termWords(lists: BookLists, domain: string): TermWords {
 export interface TermLists {
   lists: BookLists;
   terms: Map<string, TermWords>;
+  /** What a person said of values the lists do not have, by question: null leaves them empty. */
+  answers?: ReadonlyMap<string, Term | null>;
 }
 
 /** The words of one list, worked out on first use. */
@@ -158,6 +160,30 @@ export function termOf(text: string, words: TermWords): Term | null {
   const [first, ...others] = parts.map((part) => words.get(termKey(part)));
   if (first === undefined) return null;
   return others.every((term) => term?.code === first.code) ? first : null;
+}
+
+/** The longest key an answer goes back under (`bookSheetChoice.fixed`). */
+const LONGEST_KEY = 60;
+
+/** The question that asks for every value of a list that is not asked by name. */
+export const questionOfOthers = (domain: string): string => `${domain}:*`;
+
+/**
+ * The question a value that is not on its list is asked under: "sector:real estate". One for
+ * every spelling of it; null when it says too much to be a value.
+ */
+export function listQuestion(domain: string, text: string): string | null {
+  const question = `${domain}:${termKey(text)}`;
+  return question.length > LONGEST_KEY ? null : question;
+}
+
+/** The list whose values answer a question, with what the file wrote (null: whatever else it has); null for any other question. */
+export function askedOfList(question: string): { domain: string; written: string | null } | null {
+  const at = question.indexOf(':');
+  if (at < 1) return null;
+  const domain = question.slice(0, at);
+  const isOthers = question === questionOfOthers(domain);
+  return { domain, written: isOthers ? null : question.slice(at + 1) };
 }
 
 const MOST_WORDS = 3;

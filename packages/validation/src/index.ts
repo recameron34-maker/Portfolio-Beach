@@ -25,4 +25,5 @@ export * from './book/currencies.js';
 export * from './book/grids.js';
 export { BOOK_ANSWERS } from './book/questions.js';
 export type { BookAnswer, BookQuestion } from './book/questions.js';
+export { askedOfList } from './book/terms.js';
 export { readBookFile } from './book/read-file.js';

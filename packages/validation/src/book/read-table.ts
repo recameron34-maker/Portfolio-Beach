@@ -150,6 +150,13 @@ export function noFigures(cells: readonly string[]): BookFinding {
 /** Why a row is set aside that has a gap wherever a figure could be. */
 export const NO_FIGURE_AT_ALL = 'It holds no figure at any date.';
 
+/** Where a cell stands and what it says. */
+interface Place {
+  at: string;
+  text: string;
+  row: number;
+}
+
 /** One value of a row, with the cell it came from. */
 interface Filled {
   field: BookField;
@@ -501,7 +508,7 @@ class TableReader {
           : this.readOne(column, carried.cell);
       const value = reading?.value ?? null;
       const text = (carried?.cell ?? table.grid.rows[record.index]?.[index])?.text.trim() ?? '';
-      if (reading !== undefined) this.judge(reading, column, { at, text }, findings);
+      if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);
       if (field.type === 'currency' && this.fields.has(field.key))
         currency = { code: value, cell: own };
       if (value !== null && isMoney(field)) {
@@ -515,7 +522,8 @@ class TableReader {
       const field = bookField(this.input.kind, key);
       if (field === undefined || this.fields.has(key)) continue;
       const typed: BookCell = { text, kind: 'text', percent: false };
-      const { value } = readCell(field, typed, PLAIN_STYLE, this.input.file);
+      const { value, problem } = readCell(field, typed, PLAIN_STYLE, this.input.file);
+      if (problem !== undefined) this.hold(problem, field, { at: cell, text, row }, findings);
       values.set(key, { field, value, cell });
     }
     this.fillDetails(values, record, findings);
@@ -625,17 +633,29 @@ class TableReader {
     };
   }
 
+  /** Puts with a row what keeps one of its cells from being read. */
+  private hold(
+    { code, message }: Said,
+    field: BookField,
+    { at, text, row }: Place,
+    findings: BookFinding[],
+  ): void {
+    findings.push(say(code, this.weightOf(field), message, field.key, at));
+    if (code === 'unknown_term')
+      this.input.file.unlisted.meet(field, text, this.input.table.name, row);
+  }
+
   /** Files what reading a cell gave to say: with the row, once for the column, or as a question. */
   private judge(
     reading: CellReading,
     column: ReadColumn,
-    { at: cell, text }: { at: string; text: string },
+    place: Place,
     findings: BookFinding[],
   ): void {
     const { field } = column;
     const { problem, question, notes } = reading;
-    if (problem !== undefined)
-      findings.push(say(problem.code, this.weightOf(field), problem.message, field.key, cell));
+    const { at: cell, text } = place;
+    if (problem !== undefined) this.hold(problem, field, place, findings);
     if (question !== undefined) {
       const { label, could } = ASKED[question];
       const reason = `Cell ${cell} says "${text}", ${could}, and nothing in the file settles it.`;

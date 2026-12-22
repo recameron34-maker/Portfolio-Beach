@@ -21,6 +21,7 @@ import { plainTable, tableUnder, tablesOf } from './table.js';
 import type { GridTable } from './table.js';
 import { recognizeByParty, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
+import { Unlisted } from './unlisted.js';
 
 /*
  * A file to rows of the kinds (decision 0041, D7). Every sheet is looked at first, so that what
@@ -209,7 +210,8 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
   });
   if (choice?.use === false)
     return only(leftOut(draft, say('left_out', 'note', 'You left it out.')));
-  if (draft.entry?.reason != null) return only(leftOut(draft, draft.entry.reason));
+  const notTaken = draft.entry?.reason ?? null;
+  if (notTaken !== null) return only(leftOut(draft, notTaken));
   const own = file.isTemplate && choice?.kind === undefined;
   const notKept = own ? templateReason(draft.name, filledRows(draft.grid) - 1) : null;
   if (notKept !== null) return only(leftOut({ ...draft, recognition: null }, notKept));
@@ -280,7 +282,9 @@ function asDetails(sheet: BookSheet, details: Details, hasFigures: boolean): Boo
 export function readBookFile(input: BookReadInput): BookFileReading {
   const { fileName, grids, lists, bookCurrency, limits } = input;
   const choices = new Map((input.choices?.sheets ?? []).map((choice) => [choice.sheet, choice]));
-  const context = { lists, bookCurrency, terms: new Map() };
+  const words = { lists, terms: new Map() };
+  const unlisted = new Unlisted(words, choices.values());
+  const context = { ...words, bookCurrency, answers: unlisted.answers };
   const template = isTemplate(grids);
   const entries = entrySheetsOf(grids);
   const drafts = grids.flatMap(
@@ -320,6 +324,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     fileName,
     names,
     details: new Details(),
+    unlisted,
     isTemplate: template,
     writing: together(
       drafts.flatMap((draft) => {
@@ -357,5 +362,5 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const message = `The file has ${rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
     return { sheets, rows: [], findings: [say('too_many_rows', 'error', message)] };
   }
-  return { sheets, rows, findings: [] };
+  return { sheets: unlisted.askUnder(sheets), rows, findings: [] };
 }

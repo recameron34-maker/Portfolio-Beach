@@ -16,8 +16,8 @@ import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import { moneyWords } from './say.js';
-import { termOf, wordsOfList } from './terms.js';
-import type { TermLists } from './terms.js';
+import { listQuestion, questionOfOthers, termOf, wordsOfList } from './terms.js';
+import type { Term, TermLists } from './terms.js';
 
 /*
  * One cell to one canonical value, by the type of its field (decision 0041, D7). Nothing is
@@ -963,13 +963,23 @@ function readEmail({ text, kind }: BookCell): CellReading {
   return { value: address };
 }
 
+/** A value the list does not have, as the person said to read it. */
+function asSaid(what: string, term: Term | null): CellReading {
+  const message = `${what} is ${term === null ? 'left empty' : `read as ${term.label}`}, as you said.`;
+  return { value: term?.code ?? null, notes: [{ code: 'read_as', once: true, message }] };
+}
+
 function readTerm(field: BookField, { text, kind }: BookCell, context: ValueContext): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text)) return GAP;
   const domain = field.domain ?? '';
+  const answer = context.answers?.get(listQuestion(domain, text) ?? '');
+  if (answer !== undefined) return asSaid(quoted(text), answer);
   const term = termOf(text, wordsOfList(context, domain));
   const list = context.lists.get(domain) ?? [];
   if (term === null) {
+    const others = context.answers?.get(questionOfOthers(domain));
+    if (others !== undefined) return asSaid('What is not on the list', others);
     const has =
       list.length === 0 ? '' : ` The list has: ${list.map(({ label }) => label).join(', ')}.`;
     return problem(
