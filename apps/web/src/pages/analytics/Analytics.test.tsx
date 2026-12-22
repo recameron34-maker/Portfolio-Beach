@@ -181,7 +181,7 @@ describe('analytics tabs', () => {
     const stacked = await screen.findByRole('group', { name: 'NAV by vehicle and deal type' });
     expect(
       within(stacked).getByRole('img', {
-        name: 'Beach CV Opportunities I: Continuation vehicle (single asset) $78.5M, Co-investment (equity) $27.4M',
+        name: 'Beach CV Opportunities I: $105.9M in total, Continuation vehicle (single asset) $78.5M, Co-investment (equity) $27.4M',
       }),
     ).toBeInTheDocument();
     const legend = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');

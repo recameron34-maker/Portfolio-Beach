@@ -79,6 +79,7 @@ function VehicleDealTypeCard({ summary }: { summary: AnalyticsSummary }): ReactN
   const breakdown = vehicleDealTypeStack(
     summary.exposures.vehicleByDealType,
     summary.exposures.dealType,
+    summary.exposures.vehicle,
     summary.activeInvestments,
   );
   const first = breakdown.data[0];

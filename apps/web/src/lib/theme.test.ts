@@ -137,7 +137,7 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     // dot keeps the tone (styles.css).
     expect(contrastRatio(derived.watchInk, derived.primaryTint8)).toBeLessThan(4.5);
     // A value inside a stacked bar: on some series colours neither the page nor the text colour
-    // reaches 4.5:1, so the label sits on a plate in the page colour (charts.css).
+    // reaches 4.5:1, so no figure stands inside a bar (StackedBars prints the total past its tip).
     const bestOnSeries = Math.min(
       ...tokens.chartSeries.map((c) =>
         Math.max(contrastRatio(tokens.ui.bg, c), contrastRatio(tokens.ui.text, c)),
