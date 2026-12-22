@@ -231,6 +231,8 @@ describe('a saved book', () => {
         name === 'the sequences' ? rows : `${name} ${rows === '' ? 0 : rows.split('\n').length}`,
       );
     expect(await counts(empty)).toEqual(await counts(made));
+    // The file carries nothing that no start needs, such as what new databases are copied from.
+    expect(await made.query('select datname from pg_database')).toEqual([{ datname: 'postgres' }]);
     expect(envelopeOf(await writeBook(empty))).toMatchObject({ format: 1, migration: latest });
   });
 });
