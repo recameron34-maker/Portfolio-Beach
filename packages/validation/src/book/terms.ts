@@ -97,6 +97,10 @@ const WORDS: Readonly<Record<string, string>> = {
     'indication|gp indication|sponsor indication|report indication',
 };
 
+/** The codes of a list that words are written for here. */
+export const codesOf = (domain: string): string[] =>
+  Object.keys(WORDS).filter((code) => code.startsWith(`${domain}.`));
+
 /** The form two spellings of one value share: words apart by one space, no accents, "&" and "+" as "and". */
 export function termKey(text: string): string {
   return foldAccents(text)

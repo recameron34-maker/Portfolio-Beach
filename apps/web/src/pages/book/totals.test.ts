@@ -13,6 +13,7 @@ import {
   hold,
   isPartial,
   isShort,
+  listWords,
   moreWords,
   openTotals,
   partsHeld,
@@ -169,21 +170,20 @@ describe('the lines of a file', () => {
         currency: 'USD',
       },
     });
-    expect(
-      said(
-        views(
-          fileOf([
-            sheetNamed('Cash flows', 'cash_flow'),
-            [flow('flow_type.contribution', '5.00'), flow('flow_type.distribution', '3.00')],
-          ]),
-        ),
-      ),
-    ).toEqual([
+    const flows = (...given: Given[]): string[] =>
+      said(views(fileOf([sheetNamed('Cash flows', 'cash_flow'), given])));
+    const call = flow('flow_type.contribution', '5.00');
+    expect(flows(call, flow('flow_type.distribution', '3.00'))).toEqual([
       'Cash flows: 2 rows',
       '  Rows: 2',
       '  Amount: 8.00',
       '  Contribution: 5.00',
       '  Distribution: 3.00',
+    ]);
+    expect(flows(call, call)).toEqual([
+      'Cash flows: 2 rows of the type contribution',
+      '  Rows: 2',
+      '  Amount: 10.00',
     ]);
   });
 
@@ -505,5 +505,39 @@ describe('what was given for a file', () => {
     };
     expect(isPartial(of)).toBe(true);
     expect(openTotals(of, now(of, [paidIn('30m')]))).toEqual([]);
+  });
+});
+
+describe('what came of a list that was pasted', () => {
+  const words = (read: number, left: number, elsewhere: string[] = []): string =>
+    listWords({
+      given: Array.from({ length: read }, () => ({
+        sheet: 'Holdings',
+        measure: 'rows',
+        given: '3',
+      })),
+      unplaced: Array.from({ length: left }, () => ({
+        line: 'Goodwill, 5',
+        why: 'No such amounts.',
+      })),
+      elsewhere,
+    });
+
+  it('is how many totals were read, and what to do with a line that has no place', () => {
+    expect(words(0, 0)).toBe('No total was found in the list.');
+    expect(words(1, 0)).toBe('1 total was read from the list.');
+    expect(words(12, 1)).toBe(
+      '12 totals were read from the list. 1 line has no place here, for the reason beside it: type a total beside the line it is of.',
+    );
+    expect(words(12, 2)).toContain('2 lines have no place here, for the reason beside each:');
+  });
+
+  it('names the sheets the file does not have, a few of them', () => {
+    expect(words(0, 0, ['Fund terms'])).toBe(
+      'The list has no total for this file. This file has no sheet called "Fund terms", so what the list says of it was left.',
+    );
+    expect(words(3, 0, ['Values', 'Notices', 'Funds', 'Companies', 'Clients'])).toBe(
+      '3 totals were read from the list. This file has no sheets called "Values", "Notices", "Funds" and 2 more, so what the list says of them was left.',
+    );
   });
 });

@@ -29,6 +29,7 @@ import type {
   TotalPlace,
   TotalReason,
   TotalsCut,
+  TotalsList,
 } from '@pb/validation';
 import { formatDate, joinList, labelOf } from '../../lib/format.js';
 import { dayOf } from '../intake/intake.js';
@@ -394,9 +395,10 @@ export interface SheetView {
   kind: BookKind;
   /** "42 holdings". */
   about: string;
-  /** The day all of it is of, and the vehicle; null when it has several, or none. */
+  /** The day all of it is of, the vehicle and the type of payment; null when it has several, or none. */
   day: string | null;
   vehicle: string | null;
+  type: string | null;
   /** What all of it is of, said with it: "as of Sep 30, 2026". Its vehicle where the others are parted by theirs. */
   scope: string | null;
   lines: LineView[];
@@ -430,6 +432,33 @@ export const unreadWords = ({ unread }: TotalLine): string | null =>
         unread.length === 1 ? 'its amount could not be read.' : 'their amounts could not be read.'
       }`;
 
+/** The most sheets named that a list has and the file does not. */
+const MOST_ELSEWHERE = 3;
+
+/** What was read of a pasted list, and what was not: a list is often of a whole workbook, and the file one sheet of it. */
+export function listWords({ given, unplaced, elsewhere }: TotalsList): string {
+  const [read, left, away] = [given.length, unplaced.length, elsewhere.length];
+  const named = elsewhere.slice(0, MOST_ELSEWHERE).map((name) => `"${name}"`);
+  const more = away > MOST_ELSEWHERE ? [`${count(away - MOST_ELSEWHERE)} more`] : [];
+  return [
+    read > 0
+      ? `${count(read)} ${read === 1 ? 'total was' : 'totals were'} read from the list.`
+      : away > 0
+        ? 'The list has no total for this file.'
+        : 'No total was found in the list.',
+    ...(left === 0
+      ? []
+      : [
+          `${count(left)} ${left === 1 ? 'line has' : 'lines have'} no place here, for the reason beside ${left === 1 ? 'it' : 'each'}: type a total beside the line it is of.`,
+        ]),
+    ...(away === 0
+      ? []
+      : [
+          `This file has no ${away === 1 ? 'sheet' : 'sheets'} called ${joinList([...named, ...more])}, so what the list says of ${away === 1 ? 'it' : 'them'} was left.`,
+        ]),
+  ].join(' ');
+}
+
 /** The parts of the sums of a file that hold anything, in their order. */
 export function partsHeld(views: readonly SheetView[]): TotalPart[] {
   return TOTAL_PARTS.filter((part) =>
@@ -461,7 +490,7 @@ export function sheetViews({ control, held: all }: TotalsNow, cut: Cut): SheetVi
   const held = new Map(all.map((one) => [totalKey(one.given), one]));
   return control
     .of(cut === 'whole' ? undefined : cut)
-    .map(({ sheet, kind, day, vehicle: only, whole, groups }) => {
+    .map(({ sheet, kind, day, vehicle: only, type, whole, groups }) => {
       const own = [...held].filter(([, { given }]) => given.sheet === sheet);
       const places = [...whole.map(({ place }) => place), ...own.map(([, { given }]) => given)];
       const viewOf = (line: TotalLine, isApart = false): LineView => {
@@ -492,6 +521,7 @@ export function sheetViews({ control, held: all }: TotalsNow, cut: Cut): SheetVi
         .filter(([key]) => !shown.has(key))
         .map(([, { given }]) => viewOf(control.at(placeOfTotal(given)), true));
       const scope = [
+        ...(type === null ? [] : [`of the type ${typeWords(type)}`]),
         ...(cut === 'vehicle' && only !== null ? [`of ${only}`] : []),
         ...(day === null ? [] : [`as of ${formatDate(day)}`]),
       ];
@@ -501,6 +531,7 @@ export function sheetViews({ control, held: all }: TotalsNow, cut: Cut): SheetVi
         about: aboutOf(sheet, kind, Number(whole[0]?.all ?? '0')),
         day,
         vehicle: only,
+        type,
         scope: scope.length === 0 ? null : scope.join(', '),
         lines: [...lines, ...others],
         groups: parts,

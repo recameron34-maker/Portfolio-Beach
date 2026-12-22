@@ -53,12 +53,15 @@ const COLUMNS: readonly TotalColumn[] = [
   {
     label: 'Type',
     width: 22,
-    cell: ({ line: { place } }) => text(place.type === undefined ? '' : typeName(place.type)),
+    // What all of a sheet is of, its day and its vehicle too, stands on every line of it.
+    cell: ({ line, view }) => {
+      const type = line.place.type ?? view.type;
+      return text(type === null ? '' : typeName(type));
+    },
   },
   {
     label: 'Date',
     width: 16,
-    // A sheet that is of one day or one vehicle throughout says which on every line of it.
     cell: ({ line, view }) => {
       const date = line.place.date ?? view.day;
       return text(date === null ? '' : dateWords(date));

@@ -18,6 +18,7 @@ import {
   heldTone,
   heldWords,
   isShort,
+  listWords,
   moreWords,
   PART_WORDS,
   partsHeld,
@@ -476,12 +477,7 @@ function ListRead({ list, onClose }: { list: TotalsList; onClose: () => void }):
   return (
     <div ref={said} tabIndex={-1} className="pb-totals-read" data-testid="totals-read">
       <Notice tone={left > 0 || read === 0 ? 'watch' : 'info'}>
-        {read === 0
-          ? 'No total was found in the list.'
-          : `${count(read)} ${read === 1 ? 'total was' : 'totals were'} read from the list.`}
-        {left === 0
-          ? null
-          : ` ${count(left)} ${left === 1 ? 'line has' : 'lines have'} no place here: type ${left === 1 ? 'it' : 'them'} beside the line ${left === 1 ? 'it is' : 'they are'} of.`}{' '}
+        {listWords(list)}{' '}
         <button type="button" className="pb-btn-quiet pb-notice-action" onClick={onClose}>
           Close
         </button>

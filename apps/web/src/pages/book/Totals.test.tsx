@@ -215,14 +215,21 @@ describe('Control totals', () => {
         'Sheet\tColumn\tCurrency\tWorkbook\tSource',
         'Holdings\tRows\t\t42\t42',
         'Holdings\tCost\tUSD\t828,250,000\t828,250,000',
+        'Holdings\tGoodwill\tUSD\t5\t5',
         'Loans\tCost\tUSD\t5\t5',
       ].join('\n'),
     );
     await userEvent.click(card().getByRole('button', { name: 'Compare' }));
     expect(screen.getByTestId('totals-read')).toHaveTextContent(
-      '2 totals were read from the list. 1 line has no place here: type it beside the line it is of.',
+      '2 totals were read from the list. 1 line has no place here, for the reason beside it: type a total beside the line it is of. This file has no sheet called "Loans", so what the list says of it was left.',
     );
-    expect(screen.getByTestId('totals-read')).toHaveTextContent('Loans');
+    expect(
+      within(screen.getByRole('list', { name: 'Lines with no place' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Holdings, Goodwill, USD, 5, 5 The sheet "Holdings" has no amounts called "Goodwill".',
+    ]);
     expect(screen.getByTestId('totals-read')).toHaveFocus();
     expect(screen.getByTestId('totals-held')).toHaveTextContent('1 of 2 totals agree.');
     expect(card().queryByRole('textbox', { name: 'The list of totals' })).toBeNull();

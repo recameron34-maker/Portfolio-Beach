@@ -68,6 +68,8 @@ export interface SheetTotals {
   day: string | null;
   /** The vehicle its rows are of, when all of them are of one. */
   vehicle: string | null;
+  /** What its movements are, when all of them are of one type: then none of its lines says so. */
+  type: string | null;
   whole: TotalLine[];
   /** One for each day, year or vehicle; the latest date first. */
   groups: { value: string; lines: TotalLine[] }[];
@@ -243,11 +245,14 @@ const CUT_BY: Readonly<Record<TotalsCut, (row: CountedRow) => string>> = {
   date: dateOf,
   vehicle: vehicleOf,
 };
-/** What all rows of a sheet are of is what the sheet is of: only several dates or vehicles part it. */
-const ofOne = (rows: readonly CountedRow[], cut: TotalsCut): string | null => {
-  const [first = '', another] = distinct(rows.map(CUT_BY[cut]));
+/** What all of them say, or null where they say several things or nothing. */
+const theOnly = (all: readonly string[]): string | null => {
+  const [first = '', another] = distinct(all);
   return first === '' || another !== undefined ? null : first;
 };
+/** What all rows of a sheet are of is what the sheet is of: only several dates or vehicles part it. */
+const ofOne = (rows: readonly CountedRow[], cut: TotalsCut): string | null =>
+  theOnly(rows.map(CUT_BY[cut]));
 /** A list of the vehicles themselves is parted by none: each of its rows is one. */
 const isParted = (rows: readonly CountedRow[], cut: TotalsCut): boolean =>
   !(cut === 'vehicle' && rows[0]?.kind === 'vehicle') && distinct(rows.map(CUT_BY[cut])).length > 1;
@@ -329,6 +334,7 @@ export class ControlTotals {
         kind,
         day: countedBy(kind).day === undefined ? null : ofOne(rows, 'date'),
         vehicle: kind === 'vehicle' ? null : ofOne(rows, 'vehicle'),
+        type: theOnly(rows.map(typeOf)),
         whole: this.linesOf(rows, {}),
         groups: this.cut(rows, cut),
       };

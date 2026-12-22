@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
 import { bookReading } from '@pb/contracts';
+import type { BookReading } from '@pb/contracts';
 import { ControlTotals } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
 import type { WorkbookSheet } from '@pb/xlsx';
@@ -10,16 +11,22 @@ import { totalsWorkbook } from './totals-workbook.js';
 import { hold } from './totals.js';
 import type { TotalGiven } from './totals.js';
 
-const read = async (fileName: string, given: TotalGiven[] = []): Promise<WorkbookSheet[]> => {
-  const reading = bookReading.parse(
+const readingOf = (fileName: string): BookReading =>
+  bookReading.parse(
     standInBook().answer('POST', '/api/v1/book/readings', { fileName, contentBase64: 'AAAA' })
       ?.body,
   );
+const workbookOf = async (
+  reading: BookReading,
+  given: TotalGiven[] = [],
+): Promise<WorkbookSheet[]> => {
   const control = new ControlTotals(reading);
   const now = { control, held: given.map((total) => hold(control, total)) };
-  const made = totalsWorkbook(fileName, 'Taken in Dec 21, 2026.', now);
+  const made = totalsWorkbook(reading.fileName, 'Taken in Dec 21, 2026.', now);
   return (await readWorkbook(made, { inflateRaw: nodeInflateRaw })).sheets;
 };
+const read = (fileName: string, given: TotalGiven[] = []): Promise<WorkbookSheet[]> =>
+  workbookOf(readingOf(fileName), given);
 /** The lines of a sheet by their headings. */
 const linesOf = (sheet: WorkbookSheet | undefined): Record<string, string>[] => {
   const [, , headings = [], ...rows] = sheet?.rows ?? [];
@@ -64,6 +71,18 @@ describe('the control totals as a workbook', () => {
         'Into the book': '828250000.00',
       },
     ]);
+  });
+
+  it('says on each line what all of its sheet is of', async () => {
+    const typesOf = async (reading: BookReading): Promise<string[]> =>
+      linesOf((await workbookOf(reading))[0]).map(({ Column, Type }) => `${Column}: ${Type}`);
+    const flows = readingOf(STAND_IN_FILES.flows);
+    const calls = flows.rows.filter(({ values }) => values.flowType === 'flow_type.contribution');
+    expect(await typesOf({ ...flows, rows: calls })).toEqual([
+      'Rows: Contribution',
+      'Amount: Contribution',
+    ]);
+    expect((await typesOf(flows)).slice(0, 2)).toEqual(['Rows: ', 'Amount: ']);
   });
 
   it('has the vehicles on their own sheet, and what was given beside its line', async () => {

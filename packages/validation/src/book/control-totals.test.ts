@@ -261,6 +261,25 @@ describe('the control totals of a file', () => {
     expect(dayOf(FLOWS)).toEqual([null]);
   });
 
+  it('says what the payments of a sheet are, when all of them are of one type', () => {
+    const calls = drawnSheet(
+      'Calls',
+      `
+      Company                | Vehicle                  | Date       | Type         | Amount     | Currency
+      Example Cedar Holdings | Sample Beach Co-Invest I | 2021-03-15 | Contribution | 10,000,000 | USD
+      Example Cedar Holdings | Sample Beach Co-Invest I | 2024-05-02 | Contribution | 2,000,000  | USD
+      `,
+    );
+    const totals = totalsOf([calls, FLOWS, HOLDINGS]).of();
+    expect(totals.map(({ sheet, type }) => [sheet, type])).toEqual([
+      ['Calls', 'flow_type.contribution'],
+      ['Cash flows', null],
+      ['Holdings', null],
+    ]);
+    // What the sheet is of is on none of its lines.
+    expect(lines(totals.slice(0, 1))).toEqual(['Calls', '  rows: 2', '  amount USD: 12000000.00']);
+  });
+
   it('says which vehicle a sheet is of, when all of it is of one, and parts no list of vehicles', () => {
     const one = drawnSheet(
       'Values',
