@@ -10,6 +10,7 @@ import {
   covers,
   feesOf,
   headingsOver,
+  isInTurns,
   isRemark,
   isSetOver,
   kindsOf,
@@ -701,12 +702,21 @@ function headOf(
       Math.abs(name.left + name.right - piece.left - piece.right) <= 2 * FLUSH);
   const isPlaced = (piece: Piece): boolean =>
     !isUnder(piece) && columns.some((column) => isSetOver(piece, column));
+  // "General Partner | Sample Beach Co-Invest I, L.P." over "Quarter | Year" twice: whose they are.
+  const headsTurns = (index: number, turns: number): boolean =>
+    isInTurns(
+      (stream[index + 1]?.pieces ?? [])
+        .filter((piece) => columns.some((column) => overlap(piece, column) > 0))
+        .map(({ text }) => text),
+      turns,
+    );
   return (index) => {
     if (index <= title) return 'title';
     const { pieces } = at(stream, index);
     const [only, second] = pieces;
     if (title === -1 || only === undefined || pieces.every(isPlaced)) return null;
-    if (second !== undefined) return isField(pieces, label) ? 'field' : null;
+    if (second !== undefined)
+      return isField(pieces, label) && !headsTurns(index, pieces.length) ? 'field' : null;
     const text = withoutDates(only.text, datesIn(only.text, null));
     const timed = plainWords(text).length === 0 || saysOnly(text);
     if (timed && label(only.text).asOf !== null) return 'title';

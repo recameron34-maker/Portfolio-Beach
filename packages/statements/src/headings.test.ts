@@ -242,6 +242,114 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it.each([
+    [
+      ['Quarter', 'LTM'],
+      ['Actual', 'Budget', 'PY'],
+      ['quarter', 'quarter, plan', 'quarter, prior year', 'ltm', 'ltm, plan', 'ltm, prior year'],
+    ],
+    [
+      ['All Investors', 'Sample Beach Co-Invest I'],
+      ['Quarter', 'Year', 'Inception'],
+      ['quarter, partners', 'year, partners', 'to_date, partners', 'quarter', 'year', 'to_date'],
+    ],
+    [
+      ['General Partner', 'Sample Beach Co-Invest I'],
+      ['Quarter', 'Year'],
+      ['quarter, gp', 'year, gp', 'quarter', 'year'],
+    ],
+    [
+      ['All Investors', 'Sample Beach Co-Invest I'],
+      ['Amount', '% of total'],
+      ['partners', 'partners, change', '', 'change'],
+    ],
+    [
+      ['Prior Year', 'Current Year'],
+      ['Quarter', 'Year to date'],
+      ['quarter, prior year', 'year, prior year', 'quarter', 'year'],
+    ],
+    [
+      ['Prior Year', 'Current Year'],
+      ['Quarter', 'Year', 'Inception'],
+      [
+        ...['quarter, prior year', 'year, prior year', 'to_date, prior year'],
+        ...['quarter', 'year', 'to_date'],
+      ],
+    ],
+    [
+      ['2025', '2026'],
+      ['Quarter', 'Year to date'],
+      ['quarter, 2025', 'year, 2025', 'quarter, 2026', 'year, 2026'],
+    ],
+    [
+      ['March 31, 2026', 'June 30, 2026'],
+      ['QTD', 'YTD'],
+      ['quarter, 2026-03-31', 'year, 2026-03-31', 'quarter, 2026-06-30', 'year, 2026-06-30'],
+    ],
+    [
+      ['Contributions', 'Distributions'],
+      ['QTD', 'ITD'],
+      [
+        ...['contributions, quarter', 'contributions, to_date'],
+        ...['distributions, quarter', 'distributions, to_date'],
+      ],
+    ],
+    [
+      ['Budget', 'Actual'],
+      ['QTD', 'YTD'],
+      ['quarter, plan', 'year, plan', 'quarter', 'year'],
+    ],
+  ])('gives each of %j to its own of the columns %j', (groups, under, expected) => {
+    const count = groups.length * under.length;
+    const lines = [
+      groups.map((text, turn) => at(text, 170 + 80 * ((turn + 0.5) * under.length - 0.5))),
+      Array.from({ length: count }, (_, index) =>
+        at(under[index % under.length] ?? '', 170 + index * 80),
+      ),
+    ];
+    const places = columns(...Array.from({ length: count }, (_, index) => 200 + index * 80));
+    expect(over(lines, places)).toEqual(expected);
+  });
+
+  it('keeps the name over three columns out of the heading of the middle one', () => {
+    const lines = [
+      [at('Trial Trust', 240), at('Sample Trust', 450)],
+      ['QTD', 'YTD', 'ITD', 'QTD', 'YTD', 'ITD'].map((text, index) => at(text, 170 + index * 70)),
+    ];
+    const read = headingsOver(lines, columns(200, 270, 340, 410, 480, 550), label);
+    expect(read.map(({ text }) => text)).toEqual([
+      ...['Trial Trust QTD', 'Trial Trust YTD', 'Trial Trust ITD'],
+      ...['Sample Trust QTD', 'Sample Trust YTD', 'Sample Trust ITD'],
+    ]);
+  });
+
+  it('joins the halves of a heading that every turn repeats', () => {
+    const lines = [
+      [at('Investor', 240), at('Fund', 450)],
+      [at('since', 310), at('since', 520)],
+      ['QTD', 'YTD', 'inception', 'QTD', 'YTD', 'inception'].map((text, index) =>
+        at(text, 170 + index * 70),
+      ),
+    ];
+    expect(over(lines, columns(200, 270, 340, 410, 480, 550))).toEqual([
+      ...['quarter, ours', 'year, ours', 'to_date, ours'],
+      ...['quarter, fund', 'year, fund', 'to_date, fund'],
+    ]);
+  });
+
+  it('gives the columns under a name to it beside names of one column', () => {
+    const lines = [
+      [at('Commitment', 170), at('Contributions', 290), at('NAV', 410)],
+      [at('QTD', 250), at('ITD', 330)],
+    ];
+    expect(over(lines, columns(200, 280, 360, 440))).toEqual([
+      'commitment',
+      'contributions, quarter',
+      'contributions, to_date',
+      'balance',
+    ]);
+  });
+
   it('lays the returns before costs and after them on their columns', () => {
     const lines = [
       [at('Gross returns', 320), at('Net to limited partners', 520)],

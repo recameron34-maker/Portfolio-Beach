@@ -412,6 +412,26 @@ const NO_SPANS: ReadonlySet<When> = new Set<When>(['opening', 'closing', 'to_dat
 const isEnd = ({ when, asOf, name }: Heading): boolean =>
   asOf !== null && when === null && name === null;
 
+/** Whether words come back in as many turns as there are headings over them: "QTD, YTD, QTD, YTD" under two. */
+export function isInTurns(texts: readonly string[], turns: number): boolean {
+  const size = texts.length / turns;
+  if (turns < 2 || size < 2 || !Number.isInteger(size)) return false;
+  const first = texts.slice(0, size);
+  return (
+    !first.includes('') &&
+    new Set(first).size === size &&
+    texts.every((text, index) => text === first[index % size])
+  );
+}
+
+/** Whether each of some headings is over one turn of those below, and no first half of one of them. */
+const areOverTurns = (pieces: readonly Placed[], below: readonly Block[]): boolean =>
+  new Set(pieces.map(({ text }) => text)).size === pieces.length &&
+  isInTurns(
+    below.toSorted((a, b) => middle(a) - middle(b)).map(({ text }) => text),
+    pieces.length,
+  );
+
 /** The pieces of the lines over a table joined downwards into whole headings. */
 function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Block[] {
   const blocks: Block[] = [];
@@ -421,12 +441,14 @@ function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Bl
     // "Three months ended" over two days is the time of both, whichever of them it touches.
     const spans = pieces.filter(({ text }) => isSpan(readHeading(text, label)));
     const shared = below.filter(({ heading }) => isEnd(heading)).length > spans.length;
+    const wide = areOverTurns(pieces, below);
     const pairs = pieces.map((piece) => {
       const under = below.filter((block) => overlap(piece, block) > 0);
       const [only] = under;
       const alone =
         only !== undefined &&
         under.length === 1 &&
+        !wide &&
         pieces.filter((other) => overlap(other, only) > 0).length === 1 &&
         !(shared && isSpan(readHeading(piece.text, label)));
       if (!alone) return { piece, only: undefined, joined: null };
@@ -452,10 +474,12 @@ function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Bl
   return blocks;
 }
 
+const FIELD = /: ?\S/;
+
 /** The heading two lines make together, or null when each is a heading of its own. */
 function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading | null {
   // "Partner: Sample Beach Co-Invest I" is a field of the paper, whatever stands under it.
-  if (/: ?\S/.test(upper.text)) return null;
+  if (FIELD.test(upper.text)) return null;
   const first = readHeading(upper.text, label);
   const joined = readHeading(together([upper.text, lower.text]), label);
   const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
@@ -506,26 +530,37 @@ export function headingsOver(
   const fields = saying('name');
   const under = new Map(blocks.map((block) => [block, new Set(columnsUnder(block, columns))]));
   const isOver = (block: Block, column: Place): boolean => under.get(block)?.has(column) === true;
+  const groups = groupsOver(blocks, columns, isOver);
+  const grouped = new Set(groups.flat());
   const laid = new Map<Kind, (Block | null)[]>(
     ALL_KINDS.map((kind) => [
       kind,
-      layOn(saying(kind), { columns, all: blocks, fields, kind, isOver }),
+      layOn(
+        saying(kind).filter((block) => !grouped.has(block)),
+        { columns, all: blocks, fields, kind, isOver },
+      ),
     ]),
   );
-  const spans = spansOver(blocks, columns, laid.get('time') ?? []);
+  /** What says a thing of a column, from the figures upwards. */
+  const over = (kind: Kind, index: number): Block[] =>
+    [laid.get(kind), ...groups]
+      .flatMap((owners) => owners?.[index] ?? [])
+      .filter((block) => KINDS[kind](block.heading))
+      .toSorted((a, b) => b.bottom - a.bottom);
+  const spans = spansOver(
+    blocks,
+    columns,
+    columns.map((_column, index) => over('time', index)[0] ?? null),
+  );
   columns.forEach((column, index) => {
     const heading = out[index];
     if (heading === undefined) return;
-    const of = (kind: Kind): Heading | null => laid.get(kind)?.[index]?.heading ?? null;
+    const of = (kind: Kind): Heading | null => over(kind, index)[0]?.heading ?? null;
     const year = of('year');
-    const over = of('time');
-    const span = spans[index] ?? null;
-    const time =
-      year !== null && over !== null && over.open !== null
-        ? readHeading(together([over.text, year.text]), label)
-        : span !== null && over !== null
-          ? readHeading(together([span.text, over.text]), label)
-          : over;
+    const time = timeOver(
+      over('time', index).map((block) => block.heading),
+      { year, span: spans[index]?.heading ?? null, label },
+    );
     heading.when = time?.when ?? null;
     heading.call = of('call')?.call ?? null;
     heading.prior = time?.prior ?? null;
@@ -543,12 +578,40 @@ export function headingsOver(
     heading.basis = of('basis')?.basis ?? null;
     heading.fees = of('fees')?.fees ?? null;
     heading.text = blocks
-      .filter((block) => isOver(block, column))
+      .filter((block) =>
+        grouped.has(block)
+          ? groups.some((owners) => owners[index] === block)
+          : isOver(block, column),
+      )
       .sort((a, b) => a.top - b.top)
       .map((block) => block.text)
       .join(' ');
   });
   return summedOver(out);
+}
+
+/** The time of a column from all that says one over it, the nearest to the figures first. */
+function timeOver(
+  [near, ...higher]: readonly Heading[],
+  { year, span, label }: { year: Heading | null; span: Heading | null; label: LabelReader },
+): Heading | null {
+  if (near === undefined) return null;
+  if (year !== null && near.open !== null)
+    return readHeading(together([near.text, year.text]), label);
+  if (span !== null) return readHeading(together([span.text, near.text]), label);
+  // "Prior year" under "LTM" or over it: the two say it together, and the day over it is not its.
+  const { when, prior } = near;
+  const dated = near.asOf !== null || near.open !== null || prior !== null || year !== null;
+  const day = dated ? near : (higher.find(({ asOf, open }) => (asOf ?? open) !== null) ?? near);
+  return {
+    ...near,
+    when:
+      when ?? (near.asOf === null ? higher.find((one) => one.when !== null)?.when : null) ?? null,
+    prior: prior ?? higher.find((one) => one.prior !== null)?.prior ?? null,
+    asOf: day.asOf,
+    start: day === near ? near.start : null,
+    open: day.open,
+  };
 }
 
 /** A heading with a name of its own set nearer to the figures: what the name says goes first. */
@@ -661,6 +724,63 @@ function summedOver(headings: Heading[]): Heading[] {
   });
 }
 
+/**
+ * Headings side by side over those of the columns: "Quarter" and "LTM" over "Actual" and "Budget"
+ * twice, or "All investors" beside the name of one. Each column is under one of them and has all
+ * it says, so what one says is never said of the columns of the next. For every such line, the
+ * heading that each column is under.
+ */
+function groupsOver(
+  blocks: readonly Block[],
+  columns: readonly Place[],
+  isOver: IsOver,
+): (Block | null)[][] {
+  const [first, last] = [columns[0], columns[columns.length - 1]];
+  if (first === undefined || last === undefined) return [];
+  const pitch = pitchOf(columns);
+  const lowest = columns.map((column) => directlyOver(blocks, column, pitch, isOver));
+  const rows = [...new Set(blocks.map(({ bottom }) => bottom))];
+  return rows.flatMap((row) => {
+    const line = blocks
+      .filter(
+        (block) =>
+          block.top <= row &&
+          block.bottom >= row &&
+          overlap(block, { left: first.left, right: last.right }) > 0,
+      )
+      .toSorted((a, b) => middle(a) - middle(b));
+    if (line.length < 2 || line.length >= columns.length) return [];
+    // "Investor: Sample Beach Co-Invest I" is a field of the paper and heads no columns.
+    if (line.some(({ text }) => FIELD.test(text))) return [];
+    const turns = byTurns(line, columns, lowest);
+    const shared = turns ?? shareOut(line, columns, pitch) ?? [];
+    const owners = columns.map((column, index) => {
+      const [owner, own] = [shared[index] ?? null, lowest[index] ?? null];
+      if (owner === null || isOver(owner, column)) return owner;
+      if (turns === null && beginsName(owner, lowest)) return null;
+      return own !== null && own.top > owner.bottom ? owner : null;
+    });
+    const isGroup = (block: Block): boolean => owners.filter((owner) => owner === block).length > 1;
+    return line.some(isGroup) ? [owners] : [];
+  });
+}
+
+/** Whether words are set over the name of one column, as "Beginning" is over "Capital": the first of its lines. */
+function beginsName(block: Block, lowest: readonly (Block | null)[]): boolean {
+  const under = new Set(
+    lowest.flatMap((own) =>
+      own !== null && own.top > block.bottom && overlap(own, block) > 0 ? [own] : [],
+    ),
+  );
+  const [only] = under;
+  return (
+    only !== undefined &&
+    under.size === 1 &&
+    only.heading.name !== null &&
+    (isSetOver(block, only) || Math.abs(block.left - only.left) <= FLUSH)
+  );
+}
+
 interface Over {
   columns: readonly Place[];
   /** Every block over the table, whatever it says. */
@@ -733,11 +853,8 @@ function byTurns(
   lowest: readonly (Block | null)[],
 ): Block[] | null {
   const size = columns.length / blocks.length;
-  if (blocks.length < 2 || size < 2 || !Number.isInteger(size)) return null;
   const texts = lowest.map((block) => (block === null || blocks.includes(block) ? '' : block.text));
-  const first = texts.slice(0, size);
-  if (first.includes('') || new Set(first).size !== size) return null;
-  if (texts.some((text, index) => text !== first[index % size])) return null;
+  if (!isInTurns(texts, blocks.length)) return null;
   const owners = columns.flatMap((_column, index) => blocks[Math.floor(index / size)] ?? []);
   const near = blocks.every((block, turn) => {
     const [start, end] = [columns[turn * size], columns[(turn + 1) * size - 1]];
