@@ -15,6 +15,7 @@ import { namesOf } from './names.js';
 import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
+import { asPrinted, pageOf } from './quotes.js';
 import { gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
@@ -81,7 +82,7 @@ function accountsOf(
 function withPages(paper: Paper, reading: PaperReading, others: readonly string[]): PaperReading {
   const { kind, notes } = reading;
   if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
-  return withDoubts(paper, {
+  return besideItsPage(paper, {
     ...reading,
     notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
   });
@@ -195,16 +196,26 @@ const LETTERS_LOST =
   'The file does not say what some of the letters or digits on this page are, so the figure may be another one\u2019s. Compare it with the page.';
 
 /**
- * Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading.
- * Nor is it beside what cannot be read: the figure under our own name may be the one that is lost.
+ * Each figure held against its page. Nothing on a scan is sure, whatever its label: the digits
+ * themselves are a machine's reading. Nor is it beside what cannot be read: the figure under our
+ * own name may be the one that is lost.
  */
-function withDoubts({ recognized = [], lost = [] }: Paper, reading: PaperReading): PaperReading {
-  if (recognized.length + lost.length === 0) return reading;
+function besideItsPage(
+  { recognized = [], lost = [], lines }: Paper,
+  reading: PaperReading,
+): PaperReading {
+  const texts = new Map<number, string>();
+  const textOf = (page: number): string => {
+    const text = texts.get(page) ?? pageOf(lines.filter((line) => line.page === page));
+    texts.set(page, text);
+    return text;
+  };
   const look = (figure: ReadFigure): ReadFigure => {
-    const { page } = figure;
-    if (page === null) return figure;
-    if (recognized.includes(page)) return doubted(figure, RECOGNIZED);
-    return lost.includes(page) ? doubted(figure, LETTERS_LOST) : figure;
+    const { page, quote } = figure;
+    if (page === null || quote === null) return figure;
+    const found = { ...figure, quote: asPrinted(quote, textOf(page)) };
+    if (recognized.includes(page)) return doubted(found, RECOGNIZED);
+    return lost.includes(page) ? doubted(found, LETTERS_LOST) : found;
   };
   const { fund, investor, manager, company, figures, holdings } = reading;
   return {

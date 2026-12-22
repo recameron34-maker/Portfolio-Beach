@@ -342,7 +342,7 @@ export function enteredWords(
   const said = [sentence(`${label} ${row.effect === 'new' ? 'added' : 'changed'}: ${row.title}`)];
   if (row.effect === 'changed') {
     said.push(
-      ...row.changes.slice(0, MOST_CHANGES).map((change) => `${changeWords(change, row)}.`),
+      ...row.changes.slice(0, MOST_CHANGES).map((change) => sentence(changeWords(change, row))),
       ...(row.changes.length > MOST_CHANGES
         ? [`And ${row.changes.length - MOST_CHANGES} more.`]
         : []),

@@ -51,9 +51,9 @@ import { BOOK_ANSWERS } from './questions.js';
 import type { BookCell } from './reading.js';
 import { REASONS, isNote, isTotalName, rowText } from './rows.js';
 import type { NamedRow } from './sections.js';
-import { titlesOf } from './sheet-facts.js';
+import { isOfFigures, titlesOf } from './sheet-facts.js';
 import type { GridTable, Place, TableColumn } from './table.js';
-import { covering, inTheirTimes, inTime, timesOf } from './times.js';
+import { covering, inTheirTimes, inTime, isWhichQuarter, timesOf } from './times.js';
 import type { Time, ValueColumn } from './times.js';
 
 /*
@@ -121,9 +121,9 @@ export interface FigureRows {
   findings: readonly BookFinding[];
 }
 
-/** The heading over the figures of a table where none is left to read, and why: "Budget". */
+/** The heading over the figures of a table where none is left to read, and why: "Budget", "Prior year". */
 export interface NoneLeft {
-  noneLeft: { text: string; cell: string; why: 'planned' | 'answered' };
+  noneLeft: { text: string; cell: string; why: 'planned' | 'answered' | { reason: string } };
 }
 
 export interface FigureRowsInput {
@@ -281,14 +281,22 @@ interface NamesOver {
   open: readonly Named[];
   /** The rows of the headings that end what stands under a name nobody records. */
   ends: ReadonlySet<number>;
+  /** Dates stand over the names, and what stands right under each is of the first group again. */
+  isByDay: boolean;
 }
-const NO_NAMES: NamesOver = { named: new Set(), title: null, open: [], ends: new Set() };
+const NO_NAMES: NamesOver = {
+  named: new Set(),
+  title: null,
+  open: [],
+  ends: new Set(),
+  isByDay: false,
+};
 
 /** What a heading such as "Budget" or "Since inception" says of the rows under it. */
 interface Part {
   /** Why they are not on record. */
   reason: string | null;
-  /** The heading, where it says that they are planned, or a person said that it names nobody. */
+  /** The heading that says so. */
   over: NoneLeft['noneLeft'] | null;
   /** They are of the last twelve months. */
   ltm: boolean;
@@ -302,7 +310,7 @@ const NO_PART: Part = { reason: null, over: null, ltm: false, time: null };
 const NOBODY: Group = { key: '', who: new Map(), over: null };
 const NO_DAYS: DaysOver = { days: new Map(), lines: new Set(), findings: [] };
 
-const saidOver = ({ text, at }: Alone, why: 'planned' | 'answered'): NoneLeft['noneLeft'] => ({
+const saidOver = ({ text, at }: Alone, why: NoneLeft['noneLeft']['why']): NoneLeft['noneLeft'] => ({
   text,
   cell: cellReference(at),
   why,
@@ -614,16 +622,16 @@ class Finder {
   } {
     const { table } = this.input;
     const rows = new Map<number, Sort>();
+    const hasAmount = (row: number): boolean =>
+      values.some(({ column }) => this.cell(row, column.index) !== undefined);
+    let last = table.end - 1;
+    while (last > table.header && !hasAmount(last)) last -= 1;
     for (let row = table.header + 1; row < table.end; row += 1) {
-      const sort = this.sortOf(row, { label, unit, values });
+      const sort = this.sortOf(row, { label, unit, values, last });
       if (sort !== null) rows.set(row, sort);
     }
-    const {
-      named,
-      title,
-      open: unsure,
-      ends,
-    } = who.length > 0 ? NO_NAMES : this.namesOver(rows, values);
+    const names = who.length > 0 ? NO_NAMES : this.namesOver(rows, values);
+    const { named, title, open: unsure, ends, isByDay } = names;
     const open = new Set(unsure.map(({ row }) => row));
     for (let row = table.top; row < table.headerTop; row += 1) {
       const isEmpty = !(table.grid.rows[row] ?? []).some(isFilled);
@@ -632,20 +640,28 @@ class Finder {
 
     const lines: Line[] = [];
     const isDayGiven = this.isDated || day !== undefined;
-    const days = isDayGiven ? NO_DAYS : this.daysOver(rows, named, title);
+    const titleDay = isDayGiven ? null : this.titleDay();
+    const days = isDayGiven ? NO_DAYS : this.daysOver(rows, names, titleDay);
     const times = this.timesOver(rows, values, days);
     const outer = [...rows].find(
       ([row, sort]) =>
         sort.is === 'alone' && !named.has(row) && (days.lines.has(row) || !sort.line.isNobody),
     );
-    let group = title === null ? NOBODY : this.groupUnder(title);
+    // "Budget" under one date is not that of the next, and over several dates is that of each.
+    const isOuter =
+      (outer !== undefined && days.lines.has(outer[0])) ||
+      [...days.days.values()].some((day) => day === titleDay);
+    const first = title === null ? NOBODY : this.groupUnder(title);
+    let group = first;
     let over = title === null ? null : overRows(title);
     let part = NO_PART;
+    let namesUnderDay = 0;
     let isFirst = true;
     const findings = [...days.findings];
     for (const [row, sort] of rows) {
       if (sort.is === 'alone' && named.has(row)) {
         const isOpen = open.has(row) && this.input.sections === null;
+        namesUnderDay += 1;
         group = this.groupUnder(sort, isOpen);
         over = overRows(sort);
         part = NO_PART;
@@ -665,10 +681,11 @@ class Finder {
         continue;
       }
       if (sort.is === 'alone' && days.lines.has(row)) {
+        // The only name under one date can be left out under the next. No name is of several blocks.
+        if (isByDay && (title !== null || namesUnderDay > 1)) group = first;
+        namesUnderDay = 0;
         over = overRows(sort) ?? over;
         const own = this.partOf(sort, times.get(row) ?? null);
-        // "Budget" under one date is not that of the next, and over several dates is that of each.
-        const isOuter = outer !== undefined && days.lines.has(outer[0]);
         if (own.time !== null || own.ltm || isOuter) part = own;
         this.skip(row, REASONS.when);
         continue;
@@ -721,16 +738,19 @@ class Finder {
   }
 
   /** What a line alone says of when the rows under it are, with its label where it has one. */
-  private whenOf({ text, line, day }: Alone): Heading {
-    return this.read(day === null ? text : [line.label ?? '', line.whole].join(' '));
+  private whenOf(alone: Alone): Heading {
+    const { text, line } = alone;
+    const isWhole = this.dayOf(alone) !== null;
+    return this.read(isWhole ? [line.label ?? '', line.whole].join(' ') : text);
   }
   private partOf(alone: Alone, time: Time | null): Part {
     const heading = this.whenOf(alone);
     const ltm = heading.key.split(' ').includes('ltm');
     const isPlan = isPlanned(alone.text);
     const why = whyNotOnRecord(heading) ?? (isPlan ? FORECAST : null);
-    const over = isPlan ? saidOver(alone, 'planned') : null;
-    return { reason: time === null ? why : null, over, ltm, time };
+    const reason = time === null ? why : null;
+    const over = reason === null ? null : saidOver(alone, isPlan ? 'planned' : { reason });
+    return { reason, over, ltm, time };
   }
   /** What stands under a name that a person said is none to record. */
   private partOfNobody(alone: Alone): Part {
@@ -745,24 +765,56 @@ class Finder {
     return !isActual(text) && !PARTS_APART.has(this.read(text).key);
   }
 
+  /** The day that a line gives the rows under it, alone or beside words that name nobody. */
+  private dayOf(alone: Alone): DayLine | DayOfRows | null {
+    const { day, line, at } = alone;
+    return day ?? (this.isNobody(alone) ? dayBesideName(line, at) : null);
+  }
+
+  /** The rows with what they say of days, each a figure, a name over some, or another line. */
+  private withDays(rows: ReadonlyMap<number, Sort>, isName: (row: number) => boolean): RowOfDays[] {
+    return [...rows].flatMap(([row, sort]): RowOfDays[] => {
+      if (sort.is === 'none') return [];
+      if (sort.is === 'line') return [{ row, is: 'line', day: null }];
+      if (!isName(row)) return [{ row, is: 'other', day: this.dayOf(sort) }];
+      const day = dayBesideName(sort.line, sort.at);
+      return [{ row, is: 'name', name: headingKey(sort.text), day }];
+    });
+  }
+
+  /** The day of the nearest title that gives one; null for a day no figures are of. */
+  private titleDay(): DayOfRows | null {
+    const { grid, top, headerTop } = this.input.table;
+    for (let row = headerTop - 1; row >= top; row -= 1) {
+      const filled = (grid.rows[row] ?? []).flatMap((cell, i) => (isFilled(cell) ? [i] : []));
+      const [first, second] = filled;
+      if (first === undefined) continue;
+      const isPair = filled.length === 2 && isLabel(this.textOf(row, first));
+      const { day, line, at } = this.alone(row, first, isPair ? second : undefined);
+      const own = day ?? dayBesideName(line, at);
+      const iso = own?.day ?? null;
+      const words = [line.label ?? '', line.whole].join(' ');
+      if (iso !== null && isOfFigures(words, iso)) return own;
+    }
+    return null;
+  }
+
   /** The day of each row by the line that stands over it, or by what stands beside the name over it. */
   private daysOver(
     rows: ReadonlyMap<number, Sort>,
-    named: ReadonlySet<number>,
-    title: Alone | null,
+    { named, title, isByDay }: NamesOver,
+    titleDay: DayOfRows | null,
   ): DaysOver {
-    const all = [...rows].flatMap(([row, sort]): RowOfDays[] => {
-      if (sort.is === 'none') return [];
-      if (sort.is === 'line') return [{ row, is: 'line', day: null }];
-      return named.has(row)
-        ? [{ row, is: 'name', day: dayBesideName(sort.line, sort.at) }]
-        : [{ row, is: 'other', day: sort.day }];
-    });
-    if (title === null) return daysOver(all);
-    // A day that only the title gives is said of the whole sheet.
+    const all = this.withDays(rows, (row) => named.has(row));
+    if (title === null || isByDay) return daysOver(all, { isOuter: isByDay, title: titleDay });
+    // A day that only the title gives is said of the whole sheet, and one beside a name is its own.
     const isOfFirst = all.some(({ day }) => day !== null);
     const day = isOfFirst ? dayBesideName(title.line, title.at) : null;
-    return daysOver([{ row: title.at.row, is: 'name', day }, ...all]);
+    const rest = titleDay !== null && titleDay.at.row === title.at.row ? null : titleDay;
+    return daysOver([{ row: title.at.row, is: 'name', day }, ...all], {
+      isOuter: false,
+      title: rest,
+    });
   }
 
   /**
@@ -776,10 +828,18 @@ class Finder {
   ): ReadonlyMap<number, Time> {
     const times = new Map<number, Time>();
     if (values.some(({ time }) => time !== null)) return times;
+    const over = [...rows].flatMap(([row, sort]) =>
+      sort.is === 'alone' ? [{ row, heading: this.whenOf(sort) }] : [],
+    );
+    const timed = over.flatMap(({ row, heading }) => {
+      const covers = coversOf(heading);
+      return covers?.isSure === true && covers.name === '' ? [{ row, heading, covers }] : [];
+    });
+    const headingsOf = (some: readonly { heading: Heading }[]): Heading[] =>
+      some.map(({ heading }) => heading);
+    if (isWhichQuarter(headingsOf(timed), headingsOf(over))) return times;
     const byDay = new Map<string, Map<Length, number[]>>();
-    for (const [row, sort] of rows) {
-      const covers = sort.is === 'alone' ? coversOf(this.whenOf(sort)) : null;
-      if (covers?.isSure !== true || covers.name !== '') continue;
+    for (const { row, covers } of timed) {
       const { day = null, text = '' } = days.get(row) ?? {};
       const own = byDay.get(day ?? text) ?? new Map<Length, number[]>();
       byDay.set(day ?? text, own.set(covers.length, [...(own.get(covers.length) ?? []), row]));
@@ -817,11 +877,7 @@ class Finder {
   /** What one row is; null when it is set aside at once, and said to be. */
   private sortOf(
     row: number,
-    {
-      label,
-      unit,
-      values,
-    }: { label: TableColumn; unit: TableColumn | undefined; values: readonly ValueColumn[] },
+    { label, unit, values, last }: Pick<FigureRows, 'label' | 'unit' | 'values'> & { last: number },
   ): Sort | null {
     const { table } = this.input;
     const filled = (table.grid.rows[row] ?? []).flatMap((cell, column) =>
@@ -842,8 +898,10 @@ class Finder {
     } else {
       const text = this.textOf(row, first);
       const alone = this.alone(row, first);
-      const saysUnit = alone.line.isNobody && isMeasured(alone.line);
-      if (filled.length === 1 && (saysUnit || !isNote(text))) return alone;
+      // "As of June 30, 2026" is a remark under the last amounts, and a heading before them.
+      const says =
+        (alone.line.isNobody && isMeasured(alone.line)) || (alone.day !== null && row < last);
+      if (filled.length === 1 && (says || !isNote(text))) return alone;
       this.skip(row, isNote(text) ? REASONS.note : NO_FIGURE);
       return { is: 'none' };
     }
@@ -879,15 +937,13 @@ class Finder {
     const alone = [...rows].flatMap(([row, sort]) => (sort.is === 'alone' ? [{ row, sort }] : []));
     const nobody = new Set(alone.filter(({ sort }) => this.isNobody(sort)).map(({ row }) => row));
     // Under each of several dates the same names come again.
-    const isByDay = areOverNames(
-      alone.map(({ row, sort: { day } }) => ({ is: nobody.has(row) ? 'other' : 'name', day })),
-    );
+    const isByDay = areOverNames(this.withDays(rows, (row) => !nobody.has(row)));
     let block = 0;
     const times = new Map<string, number>();
     const keys = new Map<number, string>();
     for (const { row, sort } of alone) {
-      if (isByDay && sort.day !== null) block += 1;
-      const key = `${block} ${headingKey(sort.text)}`;
+      if (isByDay && this.dayOf(sort) !== null) block += 1;
+      const key = [block, headingKey(sort.text), sort.line.day?.words ?? ''].join('\n');
       keys.set(row, key);
       times.set(key, (times.get(key) ?? 0) + 1);
     }
@@ -899,7 +955,7 @@ class Finder {
         if (!figures.has(sort.heading.key)) figures.set(sort.heading.key, row);
       }
       if (sort.is !== 'alone') continue;
-      if (isByDay && sort.day !== null) {
+      if (isByDay && this.dayOf(sort) !== null) {
         own = { could: [], before: new Map() };
         blocks.push(own);
       }
@@ -907,17 +963,22 @@ class Finder {
       own.could.push({ row, sort, figures: new Map() });
     }
     const could = blocks.flatMap((one) => one.could);
-    const isBare = blocks.every(({ before }) => before.size === 0);
+    // The first figures of all show whether some stand under no name, but that of the title.
+    const isBare = blocks.find((one) => one.before.size + one.could.length > 0)?.before.size === 0;
     const isAnySure = could.some(({ sort }) => this.isName(sort));
     const titles = this.titlesAbove();
-    const title = isBare || isByDay ? null : this.titleOver(could, titles, isAnySure);
+    const title = isBare ? null : this.titleOver(could, titles, isAnySure);
     // The same figures under one name after another are those of one investment after another. The
     // same amounts too are only said again, unless the headings show where each one begins.
     const again = blocks.map((one) => this.givenAgain(one, title === null ? values : []));
     const all = again.some(({ size }) => size > 0) && (isBare || title !== null);
     const names = all ? could : could.filter(({ sort }) => this.isName(sort));
     const isOfFirst = title !== null && names.length > 0 && (all || this.isName(title));
-    const found = { named: new Set(names.map(({ row }) => row)), title: isOfFirst ? title : null };
+    const found = {
+      named: new Set(names.map(({ row }) => row)),
+      title: isOfFirst ? title : null,
+      isByDay,
+    };
 
     const nearest = titles.find((one) => one.isOnly || this.isName(one.title))?.title ?? null;
     const isUnsure = isBare ? all && !isAnySure && this.isOfOneCompany(nearest) : title === null;
@@ -931,12 +992,13 @@ class Finder {
     const { sections } = this.input;
     if (sections === null || PARTIES.has(sections)) {
       const named = new Set([...sure, ...whole, ...open.map(({ row }) => row)]);
-      return { named, title: isByDay ? null : nearest, open, ends: new Set() };
+      return { ...found, named, title: nearest, open, ends: new Set() };
     }
     // What comes once and after them all is of the one they are parts of.
     const last = Math.max(...open.map(({ row }) => row));
     const after = could.flatMap(({ row }) => (row > last ? [row] : []));
-    return { named: new Set(sure), title: null, open, ends: new Set([...whole, ...after]) };
+    const ends = new Set([...whole, ...after]);
+    return { ...found, named: new Set(sure), title: null, open, ends };
   }
 
   /** The figures that rows under several names give, each with other amounts in some columns, or in none. */

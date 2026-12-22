@@ -104,6 +104,8 @@ describe('Home with nothing on record', () => {
       'href',
       '/data/records',
     );
+    // The guide is the private portal's own.
+    expect(within(card).queryByRole('link', { name: 'Guide' })).toBeNull();
   });
 
   it('leaves out the figures there are none of, and keeps the work of the role', async () => {

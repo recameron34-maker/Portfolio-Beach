@@ -253,6 +253,10 @@ const NOT_OF_FIGURES =
 const OF_FIGURES =
   /\b(?:as (?:of|at)|end(?:ed|ing|s)?|per|through|thru|until|quarter|period|months?|year|reporting date|valuation date|nav date|balance|valued)\b/i;
 
+/** Whether a day in some words is one the figures can be of, and not when the sheet was printed. */
+export const isOfFigures = (words: string, day: string): boolean =>
+  !NOT_OF_FIGURES.test(words) && (OF_FIGURES.test(words) || isMonthEnd(day));
+
 /** A whole year, and no end of one: "FY26", "fiscal year 2026". */
 const WHOLE_YEAR = /^(?:fy|cy|year)\W?\d+$/i;
 

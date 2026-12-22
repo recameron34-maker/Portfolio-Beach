@@ -31,3 +31,4 @@ export type { BookAnswer, BookQuestion } from './book/questions.js';
 export { askedOfList } from './book/terms.js';
 export { readBookFile } from './book/read-file.js';
 export { inSentence } from './book/say.js';
+export { templateReason } from './book/template.js';

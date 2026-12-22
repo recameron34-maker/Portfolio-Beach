@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PaperLine } from './paper.js';
-import { quoteOf } from './quotes.js';
+import { asPrinted, pageOf, quoteOf } from './quotes.js';
 
 const lines = (...texts: string[]): PaperLine[] =>
   texts.map((text, index) => ({ page: 1, line: index + 1, text, cells: [] }));
@@ -44,5 +44,24 @@ describe('quoteOf', () => {
     expect(
       quoteOf(lines(mail), [{ at: 0, text: 'Contact', from: 0 }], 0, { from: 32, end: 37 }),
     ).toBe('Contact [redacted:email] for 1,234');
+  });
+});
+
+describe('asPrinted', () => {
+  it.each([
+    ['Total commitment 25,000,000', ['Total commitment', '25,000,000'], null],
+    // Letters set apart for looks, which the line has put together.
+    ['NET IRR 14.8%', ['NET IRR 14.8%'], 'N E T I R R 1 4 . 8 %'],
+    // "Sample Beach" over "Co-Invest I, L.P." in one column, with another beside it.
+    ['Sample Beach Co-Invest I, L.P.', ['Sample Beach', 'Total Fund Co-Invest I, L.P.'], null],
+    ['Contact [redacted:email] for 1,234', ['Contact someone@example.com for 1,234'], null],
+  ])('finds "%s" on its page', (quote, texts, printed) => {
+    const page = lines(...texts).map((line) => (printed === null ? line : { ...line, printed }));
+    const found = asPrinted(quote, pageOf(page));
+    expect(pageOf(page)).toContain(found);
+    expect(found).toBe(
+      { 'NET IRR 14.8%': printed, 'Sample Beach Co-Invest I, L.P.': 'Co-Invest I, L.P.' }[quote] ??
+        quote,
+    );
   });
 });

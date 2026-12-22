@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
+import { privateMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { Card, SectionHeader, Subhead } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
@@ -46,6 +47,12 @@ function WhatHelps(): ReactNode {
         Not kept in a file? Fill in the blank workbook, which has a sheet for each kind of record,
         or add one at a time under <Link to="/data/records">Records</Link>.
       </p>
+      {privateMode ? (
+        <p className="pb-note">
+          The <Link to="/guide">Guide</Link> says what comes after that: day by day, each quarter,
+          and where a figure comes from.
+        </p>
+      ) : null}
     </>
   );
 }

@@ -99,7 +99,10 @@ export function filesAt(
         headers: { 'content-type': 'application/octet-stream' },
         body: bytes as Uint8Array<ArrayBuffer>,
       };
-      await ask('saved', name, init, bytes.byteLength);
+      const answer = await ask('saved', name, init, bytes.byteLength);
+      // Its status has said that the file is kept. The rest is read because a browser takes the
+      // request for open until then, and ended it as a failed one when the time above was over.
+      await answer.arrayBuffer().catch(() => null);
     },
   };
 }

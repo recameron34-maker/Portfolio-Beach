@@ -32,6 +32,42 @@ const TWO_COLUMNS =
   'Two columns could both be ours, and nothing over them says which: "Beginning balance 1,000,000" in one, "Beginning balance 1,000,000 800,000" in the other.';
 
 describe('a capital account statement', () => {
+  it('reads headings whose letters are set apart, and quotes them as the page has them', async () => {
+    const reading = await told([
+      page(
+        (p) => {
+          const looks = { size: 9, apart: 2 };
+          p.text('CAPITAL ACCOUNT', { size: 14, apart: 4 });
+          p.text('EXAMPLE JUNIPER GROWTH FUND IV, L.P.', looks);
+          p.text('INVESTOR', looks);
+          p.text('Sample Beach Co-Invest I, L.P.');
+          p.text('QUARTER ENDED SEPTEMBER 30, 2026', looks);
+          p.rowAt(
+            [left(72), right(400), right(520)],
+            ['U.S. DOLLARS', 'THIS QUARTER', 'YEAR TO DATE'],
+            looks,
+          );
+          p.row('Opening balance', '8,000,000', '7,100,000');
+          p.row('Contributions', '250,000', '900,000');
+          p.row('Net gain', '80,000', '330,000');
+          p.row('Closing balance', '8,330,000', '8,330,000');
+        },
+        { stops: [left(72), right(400), right(520)] },
+      ),
+    ]);
+    expect(reading.names).toEqual([
+      'fund = EXAMPLE JUNIPER GROWTH FUND IV, L.P., p1 "E X A M P L E J U N I P E R G R O W T H F U N D I V , L . P ."',
+      'investor = Sample Beach Co-Invest I, L.P., p1 "I N V E S T O R Sample Beach Co-Invest I, L.P."',
+    ]);
+    expect(reading.figures.slice(0, 5)).toEqual([
+      'period_end = 2026-09-30 DATE, p1 "Q U A R T E R E N D E D S E P T E M B E R 3 0 , 2 0 2 6"',
+      'beginning_capital_balance = 8000000 USD, p1 "Opening balance 8,000,000"',
+      'contributions_in_period = 250000 USD, p1 "Contributions 250,000"',
+      'net_gain_loss = 80000 USD, p1 "Net gain 80,000"',
+      'ending_capital_balance = 8330000 USD, p1 "Closing balance 8,330,000"',
+    ]);
+  });
+
   it('reads one column, with the commitment under it', async () => {
     expect(await told(STATEMENTS.oneColumn())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',
@@ -105,7 +141,7 @@ describe('a capital account statement', () => {
       kind: 'capital_account in USD: Partner Capital Statement',
       names: [
         'fund = Sample Oak Buyout Fund IV, L.P., p1 "Sample Oak Buyout Fund IV, L.P."',
-        'investor = Sample Beach Co-Invest I, L.P., p1 "Sample Beach Co-Invest I, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Co-Invest I, L.P."',
       ],
       figures: [
         'period_end = 2026-06-30 DATE, p1 "For the period April 1, 2026 through June 30, 2026"',

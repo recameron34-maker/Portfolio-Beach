@@ -519,7 +519,9 @@ function missingPayments(
   const isTold =
     moreReceived !== null &&
     (statement === null || (moreReceived > statement.asOf && nothingPaidBy(moreReceived)));
-  return isTold ? byStatement(moreReceived) : moreLeft;
+  if (!isTold) return moreLeft;
+  // Where the next one says so too, it is the one named, as in `shortOf`.
+  return byStatement(next?.received === true ? next.date : moreReceived);
 }
 
 /**

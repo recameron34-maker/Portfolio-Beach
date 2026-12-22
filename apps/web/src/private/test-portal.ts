@@ -3,7 +3,7 @@ import type { BookChange, BookEntryBody, BookFile } from '@pb/contracts';
 import { formatDate } from '../lib/format.js';
 import type { Engine, EngineRequest, EngineResponse, EngineStart } from './engine.js';
 import { SignedOutError, UnreachableError } from './server.js';
-import type { PortalState, SavedBook, SaveAnswer, VersionList } from './server.js';
+import type { EarlierBook, PortalState, SavedBook, SaveAnswer, VersionList } from './server.js';
 
 /**
  * A small engine and a small store for the tests of the desk: a book of named things with an
@@ -188,8 +188,18 @@ export class SmallStore {
   /** Runs once, just before the next save is read: what someone else does in that moment. */
   meanwhile: (() => void) | null = null;
   saves = 0;
+  /** What the earlier portal holds: nothing, until a test puts something there. */
+  before: EarlierBook = {
+    version: 0,
+    phase: 'draft',
+    approved: 0,
+    savedAt: null,
+    rows: [],
+    tables: {},
+  };
   readonly filesUrl = '/secret/team/files/';
   readonly againUrl = '/secret/team/again';
+  readonly earlierUrl = '/secret/team/portal';
 
   private ready(): void {
     if (!this.reachable) throw new UnreachableError();
@@ -256,6 +266,10 @@ export class SmallStore {
     const { bytes } = this.kept.find(({ book }) => book.version === version)!;
     const saved = this.keep(this.seat.name, bytes, `Went back to version ${String(version)}`);
     return Promise.resolve({ saved, newest: saved });
+  }
+  async earlier(): Promise<EarlierBook> {
+    this.ready();
+    return Promise.resolve(this.before);
   }
   async versions(): Promise<VersionList> {
     return Promise.resolve({

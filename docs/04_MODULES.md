@@ -16,7 +16,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Taxonomy master (sector, strategy, geography, deal type, doc type) owned by the firm; outside sources are mapped to it and never override it.
 - Data Health page: orphans, unresolved names, stale records, open exceptions.
 - What is missing (decision 0041, D17): how many positions, commitments and client shares have each thing the figures need (a value, every payment with its date, what was received, the date of the investment, the company's figures now and at entry, a base case, sector and geography, and for a commitment its amount, its date and each client's share of the vehicle), what is not worked out without it, and every gap with whom it is about and the form of the record that closes it, or all of them as a workbook to fill in. The page of a position shows its own.
-- Data Dictionary page that renders `config/definitions.json`.
+- Data Dictionary page: how each figure of the pages is worked out and when it is left open (the rules of `docs/08` in a reader's words, `apps/web/src/lib/figures.ts`), the limits a figure is judged by, and the settings themselves, both from `config/definitions.json`. The private portal leaves the settings out: they are the build's, not the team's.
 **Prototype scope:** fully built on synthetic data.
 **Depends on:** none.
 **AC**

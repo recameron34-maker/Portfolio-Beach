@@ -2394,13 +2394,15 @@ function run(seed: number, perKind: number): Case[] {
     /**
      * A statement that nothing was paid in, and what comes around and after it: a value of its own
      * day or a later one, a first call or a first receipt, and another statement that knows of money
-     * received and is silent on what was paid in, or one that says what was. Chance alone hardly
-     * ever leaves a record empty up to such a statement.
+     * received and is silent on what was paid in, or one that says what was. Now and then there is
+     * no more than a value of nothing and two later ones that each know of more received. Chance
+     * alone hardly ever leaves a record empty up to such a statement.
      */
     const statedBeforeAnyCall = (): Omit<PositionOnDateInput, 'asOf'> => {
       const began = addDays(quarterEnd, pick([0, -92, -183]));
+      const isOnlyTold = rnd() < 0.2;
       const since = (kind: FlowKind, share: number): TypedCashFlow[] =>
-        rnd() < share
+        !isOnlyTold && rnd() < share
           ? [flowOf(addDays(began, int(-20, 200)), kind, amount(1_000_000, 9_000_000))]
           : [];
       const said = (
@@ -2424,16 +2426,21 @@ function run(seed: number, perKind: number): Case[] {
           ...since('fee', 0.2),
         ]),
         marks: [began, addDays(began, int(1, 91)), quarterEnd]
-          .filter(() => rnd() < 0.5)
+          .filter(() => isOnlyTold || rnd() < 0.5)
           .map((periodEnd) => ({
             periodEnd,
             state: 'Locked',
-            fairValue: rnd() < 0.1 ? '0.00' : amount(1_000_000, 9_000_000),
+            fairValue: isOnlyTold || rnd() < 0.1 ? '0.00' : amount(1_000_000, 9_000_000),
           })),
         statements: shuffled([
           said(0, '0.00', pick(['0.00', '0.00', null])),
-          ...(rnd() < 0.4 ? [said(int(1, 150), null, amount(100_000, 3_000_000))] : []),
-          ...(rnd() < 0.2 ? [said(int(60, 250), amount(1_000_000, 9_000_000), '0.00')] : []),
+          ...(isOnlyTold || rnd() < 0.4
+            ? [said(int(1, 150), null, amount(100_000, 3_000_000))]
+            : []),
+          ...(isOnlyTold ? [said(int(60, 250), '0.00', amount(4_000_000, 6_000_000))] : []),
+          ...(!isOnlyTold && rnd() < 0.2
+            ? [said(int(60, 250), amount(1_000_000, 9_000_000), '0.00')]
+            : []),
         ]),
       };
     };
