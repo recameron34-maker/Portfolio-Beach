@@ -363,8 +363,8 @@ const OUTLOOK_READ_ONLY = 'The deal team sets the outlook; your role reads it.';
 /**
  * The edit form: outlook, horizon in months, an optional note and the reason the audit event
  * keeps. Every write goes through PUT /monitoring/outlook, which the API refuses unless the config
- * guard allows a hand edit; nothing automated ever sets the outlook. The form starts from the
- * recorded outlook and keeps what the user typed; the table above always shows what is on record.
+ * guard allows a hand edit; nothing automated ever sets the outlook. The form shows the recorded
+ * outlook and keeps what the user typed; the table above always shows what is on record.
  */
 function OutlookForm({
   detail,
@@ -383,9 +383,18 @@ function OutlookForm({
     blocked: useId(),
   };
   const set = useSetRealizationOutlook();
-  const [outlook, setOutlook] = useState<RealizationOutlookCode>(detail.outlook);
-  const [horizon, setHorizon] = useState(String(detail.horizonMonths));
-  const [note, setNote] = useState(detail.note ?? '');
+  // Only what the user changed: all three are sent, and a field nobody touched would put back what
+  // somebody else has changed since the page was opened.
+  const [typed, setTyped] = useState<{
+    outlook?: RealizationOutlookCode;
+    horizon?: string;
+    note?: string;
+  }>({});
+  const {
+    outlook = detail.outlook,
+    horizon = String(detail.horizonMonths),
+    note = detail.note ?? '',
+  } = typed;
   const [reason, setReason] = useState('');
   const valid = isHorizon(horizon) && isReason(reason);
   const busy = set.isPending;
@@ -411,6 +420,7 @@ function OutlookForm({
             },
             {
               onSuccess: (after) => {
+                setTyped({});
                 setReason('');
                 log.record(
                   'good',
@@ -431,7 +441,7 @@ function OutlookForm({
             selectedOptions={[outlook]}
             onOptionSelect={(_e, d) => {
               const v = d.optionValue ?? '';
-              if (isOutlookCode(v)) setOutlook(v);
+              if (isOutlookCode(v)) setTyped({ ...typed, outlook: v });
             }}
           >
             {OUTLOOK_CODES.map((code) => (
@@ -450,7 +460,7 @@ function OutlookForm({
             min={HORIZON_MONTHS.min}
             max={HORIZON_MONTHS.max}
             value={horizon}
-            onChange={(_e, d) => setHorizon(d.value)}
+            onChange={(_e, d) => setTyped({ ...typed, horizon: d.value })}
           />
         </Field>
         <Field>
@@ -461,7 +471,7 @@ function OutlookForm({
             value={note}
             maxLength={500}
             placeholder="Optional"
-            onChange={(_e, d) => setNote(d.value)}
+            onChange={(_e, d) => setTyped({ ...typed, note: d.value })}
           />
         </Field>
         <Field>

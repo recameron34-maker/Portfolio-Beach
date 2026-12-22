@@ -1,3 +1,4 @@
+import { staleRowVersionDetail } from '@pb/contracts';
 import type { Engine, EngineRequest, EngineResponse, EngineStart } from './engine.js';
 import { SignedOutError, UnreachableError } from './server.js';
 import type { PortalState, SavedBook, SaveAnswer, VersionList } from './server.js';
@@ -35,6 +36,8 @@ export class SmallEngine implements Engine {
   dead = false;
   /** Set to refuse to open the next book. */
   cannotOpen: string | null = null;
+  /** Every request waits for it first. */
+  slow: Promise<void> = Promise.resolve();
   started: EngineStart | null = null;
 
   private alive(): Promise<void> {
@@ -52,6 +55,7 @@ export class SmallEngine implements Engine {
   }
   async request(input: EngineRequest): Promise<EngineResponse> {
     await this.alive();
+    await this.slow;
     this.requests.push(input);
     const answer = (status: number, body: unknown): EngineResponse => ({
       status,
@@ -60,22 +64,36 @@ export class SmallEngine implements Engine {
     });
     const refuse = (status: number, detail: string): EngineResponse =>
       answer(status, { type: 'about:blank', title: 'Refused', status, detail, request_id: 't' });
-    if (input.method === 'GET') return answer(200, { items: this.things });
-    const body = JSON.parse(input.body ?? '{}') as { name?: string; of?: string; trial?: boolean };
+    // "", "<id>", "<id>/commands" or "batch-commands".
+    const [id = ''] = input.path.slice(API.length + 1).split('/');
+    const thing = this.things.find((one) => one.id === id);
+    if (input.method === 'GET') {
+      if (id === '') return answer(200, { items: this.things });
+      return thing === undefined ? refuse(404, 'Not found') : answer(200, thing);
+    }
+    const body = JSON.parse(input.body ?? '{}') as {
+      name?: string;
+      of?: string;
+      ids?: string[];
+      trial?: boolean;
+    };
     if (body.trial === true) return answer(200, { read: 1 });
-    const id = input.path.slice(API.length + 1);
+    if (id === 'batch-commands') {
+      for (const one of this.things)
+        if (body.ids?.includes(one.id)) Object.assign(one, { name: body.name });
+      return answer(200, { results: body.ids });
+    }
     if (id === '') {
       if (body.of !== undefined && !this.things.some((thing) => thing.id === body.of))
         return refuse(404, 'Not found');
-      const thing = { id: newId(), name: body.name ?? '', of: body.of ?? null, version: 1 };
-      this.things.push(thing);
-      return answer(201, thing);
+      const added = { id: newId(), name: body.name ?? '', of: body.of ?? null, version: 1 };
+      this.things.push(added);
+      return answer(201, added);
     }
-    const thing = this.things.find((one) => one.id === id);
     if (thing === undefined) return refuse(404, 'Not found');
     const expected = input.headers['if-match'];
     if (expected !== undefined && expected !== String(thing.version))
-      return refuse(412, 'Someone changed this valuation after you opened it.');
+      return refuse(412, staleRowVersionDetail('valuation', thing.version));
     thing.name = body.name ?? thing.name;
     thing.version += 1;
     return answer(200, thing);
@@ -104,6 +122,8 @@ export class SmallStore {
   /** The next save is kept but its answer never arrives. */
   loseNextAnswer = false;
   refusal: Error | null = null;
+  /** Runs once, just before the next save is read: what someone else does in that moment. */
+  meanwhile: (() => void) | null = null;
   saves = 0;
   readonly filesUrl = '/secret/team/files/';
   readonly againUrl = '/secret/team/again';
@@ -147,6 +167,9 @@ export class SmallStore {
     if (this.refusal !== null) throw this.refusal;
     this.saves += 1;
     await Promise.resolve();
+    const { meanwhile } = this;
+    this.meanwhile = null;
+    meanwhile?.();
     if (base !== (this.newest?.version ?? 0)) {
       const same = this.kept.find(
         (one) =>

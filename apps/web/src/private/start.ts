@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { setCredential } from '../app/session.js';
 import { BookDesk } from './desk.js';
 import type { DeskStep } from './desk.js';
@@ -60,16 +60,35 @@ export class PortalStart {
     const { makeEngine, queryClient, history } = this.parts;
     // The page is one step below the private area: /secret/team/app/.
     const area = new URL('../', window.location.href).pathname;
+    // The API is in this tab: without a connection it answers all the same, and a change that
+    // waited for one would be lost with the tab, uncounted.
+    const { queries, mutations } = queryClient.getDefaultOptions();
+    queryClient.setDefaultOptions({
+      queries: { ...queries, networkMode: 'always' },
+      mutations: { ...mutations, networkMode: 'always' },
+    });
     try {
       const desk = await BookDesk.open(
         {
           server: new PrivateServer(area, this.realFetch),
           makeEngine,
           onNewBook: (ids) => {
+            // What an earlier page read is of the version before, and would show there first.
+            queryClient.removeQueries({ type: 'inactive' });
             const { href } = history.location;
             const now = withNewIds(href, ids);
-            if (now !== href) history.replace(now);
-            void queryClient.invalidateQueries();
+            if (now !== href) {
+              // The page goes on at its new address with what it shows until it has read again:
+              // drawn from nothing, it would lose what is typed on it.
+              for (const { queryKey, state } of queryClient.getQueryCache().getAll()) {
+                const key = JSON.stringify(queryKey);
+                const next = withNewIds(key, ids);
+                if (next !== key)
+                  queryClient.setQueryData(JSON.parse(next) as QueryKey, state.data);
+              }
+              history.replace(now);
+            }
+            return queryClient.invalidateQueries();
           },
         },
         (step) => {

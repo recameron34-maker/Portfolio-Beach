@@ -8,7 +8,7 @@ import { Notice } from '../components/ui.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { OWN_SEAT, SECOND_LOOK } from './start.js';
-import { lostLines, momentOf, saveSign } from './words.js';
+import { lostLines, newsLine, saveSign } from './words.js';
 import './private.css';
 
 /** In the top bar, where the demo says what it is: whose book this is, and whether it is saved. */
@@ -66,10 +66,56 @@ export function SeatSwitch(): ReactNode {
 /** How long a notice stays that only says someone saved. */
 const PASSING_MS = 12_000;
 
+/** The button goes with its notice, so the keyboard goes on to the page. */
+const toPage = (): void => document.getElementById('main')?.focus();
+
+/** What keeps the last changes from being saved: the sign in the bar alone is easily missed. */
+function Halted(): ReactNode {
+  const desk = useDesk();
+  const { trouble, unsaved } = useDeskView();
+  const last = unsaved === 1 ? 'last change' : `last ${String(unsaved)} changes`;
+  const tryAgain = (
+    <Button
+      size="small"
+      onClick={() => {
+        toPage();
+        void desk.tryAgain();
+      }}
+    >
+      Try again
+    </Button>
+  );
+  if (trouble?.kind === 'refused' && unsaved > 0)
+    return (
+      <Notice tone="bad" testId="save-refused">
+        {`Your ${last} ${unsaved === 1 ? 'is' : 'are'} only in this tab: the private store did not take ${unsaved === 1 ? 'it' : 'them'}. ${trouble.message} Do not close the tab: you can download a copy under `}
+        <Link to="/team">Versions and team</Link>
+        {'. '}
+        <span className="pb-notice-action">{tryAgain}</span>
+      </Notice>
+    );
+  if (trouble?.kind === 'stopped')
+    return (
+      <Notice tone="bad" testId="portal-stopped">
+        {`The portal has stopped in this tab. ${trouble.message} `}
+        {unsaved === 0
+          ? null
+          : `Your ${last} ${unsaved === 1 ? 'is not saved and is' : 'are not saved and are'} only in this tab: try again before you reload it. `}
+        <span className="pb-notice-action">
+          {tryAgain}{' '}
+          <Button size="small" onClick={() => window.location.reload()}>
+            Reload the page
+          </Button>
+        </span>
+      </Notice>
+    );
+  return null;
+}
+
 /** Over the page: what someone else saved, and which of this person's changes no longer apply. */
 export function PrivateNotices(): ReactNode {
   const desk = useDesk();
-  const { news, trouble } = useDeskView();
+  const { news, seat } = useDeskView();
   const passing = news !== null && news.lost.length === 0;
   useEffect(() => {
     if (!passing) return undefined;
@@ -86,6 +132,7 @@ export function PrivateNotices(): ReactNode {
         size="small"
         appearance="transparent"
         onClick={() => {
+          toPage();
           desk.dismissNews();
         }}
       >
@@ -95,40 +142,34 @@ export function PrivateNotices(): ReactNode {
   );
   return (
     <>
-      {trouble?.kind === 'stopped' ? (
-        <Notice tone="bad" testId="portal-stopped">
-          {`${trouble.message} Reload the page to go on with the last saved version.`}
-          <span className="pb-notice-action">
-            <Button size="small" onClick={() => window.location.reload()}>
-              Reload
-            </Button>
-          </span>
-        </Notice>
-      ) : null}
-      {news === null ? null : (
-        <div className="pb-private-news" data-testid="private-news">
-          <Notice tone={news.lost.length === 0 ? 'info' : 'watch'}>
-            {`${news.book.by} saved changes on ${momentOf(news.book.at)}, and this page shows them now.`}
-            {news.kept === 0
-              ? null
-              : ` Your ${plural(news.kept, 'change')} went on top of ${news.kept === 1 ? 'them' : 'theirs'}.`}
-            {news.lost.length === 0 ? dismiss : null}
-          </Notice>
-          {news.lost.length === 0 ? null : (
-            <div className="pb-private-lost">
-              <p>
-                These changes of yours no longer apply. Look at the records and make them again:
-              </p>
-              <ul>
-                {lostLines(news.lost).map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-              {dismiss}
-            </div>
-          )}
-        </div>
-      )}
+      <Halted />
+      {/* Always there: only what appears inside a region that was there before is read out. */}
+      <div aria-live="polite">
+        {news === null ? null : (
+          <div className="pb-private-news" data-testid="private-news">
+            <Notice tone={news.lost.length === 0 ? 'info' : 'watch'}>
+              {newsLine(news, seat.name)}
+              {news.kept === 0
+                ? null
+                : ` Your ${plural(news.kept, 'unsaved change')} ${news.kept === 1 ? 'is' : 'are'} kept.`}
+              {news.lost.length === 0 ? dismiss : null}
+            </Notice>
+            {news.lost.length === 0 ? null : (
+              <div className="pb-private-lost">
+                <p>
+                  These changes of yours no longer apply. Look at the records and make them again:
+                </p>
+                <ul>
+                  {lostLines(news.lost).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                {dismiss}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </>
   );
 }

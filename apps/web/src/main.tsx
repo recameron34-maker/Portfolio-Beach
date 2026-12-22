@@ -35,17 +35,30 @@ async function bootstrap(): Promise<void> {
   let app = <RouterProvider router={router} />;
   // The private portal opens the team's book first (decision 0041); see src/private/start.ts.
   if (privateMode) {
-    const [{ PrivatePortal }, { PortalStart }, { createEngine }] = await Promise.all([
-      import('./private/PrivatePortal.js'),
-      import('./private/start.js'),
-      import('./private/engine.js'),
-    ]);
-    const start = new PortalStart({
-      makeEngine: createEngine,
-      queryClient,
-      history: router.history,
-    });
-    app = <PrivatePortal start={start}>{app}</PrivatePortal>;
+    try {
+      const [{ PrivatePortal }, { PortalStart }, { createEngine }] = await Promise.all([
+        import('./private/PrivatePortal.js'),
+        import('./private/start.js'),
+        import('./private/engine.js'),
+        // Used later, loaded now. By then the sign-in may have ended, and the private area gives
+        // its files to nobody else; or a new release of the site has other names for them.
+        import('./private/PrivateBar.js'),
+        import('./private/TeamPage.js'),
+        import('./private/leave.js'),
+        import('./pages/analytics/value-creation-tabs.js'),
+        import('./pages/analytics/map/MapTab.js'),
+      ]);
+      const start = new PortalStart({
+        makeEngine: createEngine,
+        queryClient,
+        history: router.history,
+      });
+      app = <PrivatePortal start={start}>{app}</PrivatePortal>;
+    } catch {
+      root.textContent =
+        'The portal could not be loaded. Check your connection, then reload this page.';
+      return;
+    }
   }
   createRoot(root).render(
     <StrictMode>

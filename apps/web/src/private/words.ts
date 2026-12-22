@@ -1,5 +1,6 @@
-import type { DeskView, LostChange } from './desk.js';
+import type { DeskView, News } from './desk.js';
 import type { SeatRole } from './engine.js';
+import type { LostChange } from './replay.js';
 import type { SavedBook } from './server.js';
 import { formatDate, plural } from '../lib/format.js';
 
@@ -10,6 +11,13 @@ export const SEAT_WORDS: Readonly<Record<SeatRole, { name: string; does: string 
   reviewer: { name: 'Reviewer', does: 'Reads everything and approves what others prepared' },
   reader: { name: 'Viewer', does: 'Reads only' },
 };
+
+/** "Robin Sample, viewer": who an entry of the activity is about, as this page names the roles. */
+export const activityDetail = (detail: string): string =>
+  detail.replace(
+    / · (editor|reviewer|reader)$/,
+    (_all, role: SeatRole) => `, ${SEAT_WORDS[role].name.toLowerCase()}`,
+  );
 
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 const two = (n: number): string => String(n).padStart(2, '0');
@@ -28,7 +36,8 @@ export function dayOf(at: number): string {
 
 /** "812 KB", "4.2 MB". */
 export function sizeOf(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${String(Math.max(1, Math.round(bytes / 1024)))} KB`;
+  if (bytes < 1024 * 1024)
+    return `${String(bytes === 0 ? 0 : Math.max(1, Math.round(bytes / 1024)))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
@@ -69,7 +78,7 @@ export function saveSign(view: DeskView): SaveSign {
         return {
           tone: 'bad',
           words: 'Stopped',
-          detail: `${trouble.message} Reload the page to go on.${waiting}`,
+          detail: `The portal has stopped in this tab. ${trouble.message}${waiting}`,
         };
       case 'signed-out':
       case 'someone-else':
@@ -90,7 +99,15 @@ export function saveSign(view: DeskView): SaveSign {
   };
 }
 
-/** The same lost change once, with how often: "Valuations (2): someone changed it". */
+/** Why the page shows another version than a moment ago. `own` is the name of the reader. */
+export function newsLine({ book }: News, own: string): string {
+  if (book === null)
+    return 'The portal stopped in this tab and was started again on the last saved version.';
+  const who = book.by === own ? 'You saved changes elsewhere' : `${book.by} saved changes`;
+  return `${who} on ${momentOf(book.at)}, and this page shows them now.`;
+}
+
+/** The same lost change once, with how often: "Valuations: someone changed it (2 changes)". */
 export function lostLines(lost: readonly LostChange[]): string[] {
   const counts = new Map<string, number>();
   for (const { what, why } of lost) {

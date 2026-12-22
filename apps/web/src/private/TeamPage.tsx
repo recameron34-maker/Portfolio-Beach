@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   Button,
@@ -13,6 +13,7 @@ import {
   Field,
   Input,
   Select,
+  useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import { dialogSurfaceMotion, useReducedMotion } from '../components/motion.js';
 import {
@@ -31,15 +32,29 @@ import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { SignedOutError } from './server.js';
 import type { ActivityEvent, Member, PrivateServer, SavedBook } from './server.js';
-import { dayOf, momentOf, SEAT_WORDS, saveSign, sizeOf, versionLine } from './words.js';
+import {
+  activityDetail,
+  dayOf,
+  momentOf,
+  SEAT_WORDS,
+  saveSign,
+  sizeOf,
+  versionLine,
+} from './words.js';
 import './private.css';
 
 /** The versions a page shows before "Show all". */
 const FIRST_VERSIONS = 12;
 const BOOK_FILE = '.pbbook';
 
-const wordsOf = (error: unknown): string =>
-  error instanceof Error && error.message !== '' ? error.message : 'This did not work. Try again.';
+function wordsOf(error: unknown): string {
+  // Read after the next sign-in: until then the page is covered.
+  if (error instanceof SignedOutError)
+    return 'Your sign-in had ended, so this was not done. Try it again.';
+  return error instanceof Error && error.message !== ''
+    ? error.message
+    : 'This did not work. Try again.';
+}
 
 /** A read of the private store. An ended sign-in locks the page, as it does while saving. */
 function useStore<T>(
@@ -51,6 +66,8 @@ function useStore<T>(
   return useQuery({
     queryKey: ['private', ...key],
     enabled,
+    // The list stays, and the keyboard with it, until the next one is there.
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       try {
         return await read(desk.server);
@@ -62,34 +79,39 @@ function useStore<T>(
   });
 }
 
-/** One action of this page: its result or its refusal in words, and the lists read again after. */
+/** What an action came to, in words. A card says it in one place, so the last one is what is read. */
+interface Outcome {
+  tone: 'good' | 'bad';
+  text: string;
+}
+type Say = (said: Outcome | null) => void;
+
+/** One action of this page: it says its result or its refusal, and the lists are read again. */
 function useAction<A, R>(
+  say: Say,
   work: (input: A) => Promise<R>,
   done: (result: R, input: A) => string,
-): {
-  run: (input: A) => void;
-  busy: boolean;
-  said: { tone: 'good' | 'bad'; text: string } | null;
-} {
+): { run: (input: A) => void; busy: boolean } {
+  const desk = useDesk();
   const queryClient = useQueryClient();
-  const [said, setSaid] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
   const action = useMutation({
     mutationFn: work,
     onMutate: () => {
-      setSaid(null);
+      say(null);
     },
     onSuccess: (result, input) => {
-      setSaid({ tone: 'good', text: done(result, input) });
+      say({ tone: 'good', text: done(result, input) });
       return queryClient.invalidateQueries({ queryKey: ['private'] });
     },
     onError: (error) => {
-      setSaid({ tone: 'bad', text: wordsOf(error) });
+      if (error instanceof SignedOutError) void desk.check();
+      say({ tone: 'bad', text: wordsOf(error) });
     },
   });
-  return { run: action.mutate, busy: action.isPending, said };
+  return { run: action.mutate, busy: action.isPending };
 }
 
-function Said({ said }: { said: { tone: 'good' | 'bad'; text: string } | null }): ReactNode {
+function Said({ said }: { said: Outcome | null }): ReactNode {
   return (
     <div role="status">{said === null ? null : <Notice tone={said.tone}>{said.text}</Notice>}</div>
   );
@@ -98,7 +120,18 @@ function Said({ said }: { said: { tone: 'good' | 'bad'; text: string } | null })
 function Unread({ query, what }: { query: UseQueryResult; what: string }): ReactNode {
   if (query.isPending) return <RowsSkeleton rows={3} label={`Loading ${what}`} />;
   if (query.isError)
-    return <EmptyLine title={`Could not read ${what}`} detail={wordsOf(query.error)} />;
+    return (
+      <>
+        <EmptyLine title={`Could not read ${what}`} detail={wordsOf(query.error)} />
+        <Button
+          size="small"
+          disabledFocusable={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          Try again
+        </Button>
+      </>
+    );
   return null;
 }
 
@@ -147,7 +180,9 @@ function Now(): ReactNode {
   const desk = useDesk();
   const view = useDeskView();
   const sign = saveSign(view);
+  const [said, say] = useState<Outcome | null>(null);
   const copy = useAction(
+    say,
     async () => {
       const { unsaved } = desk.view;
       const bytes = await desk.copy();
@@ -170,7 +205,7 @@ function Now(): ReactNode {
               <Button
                 size="small"
                 appearance="primary"
-                disabled={view.saving}
+                disabledFocusable={view.saving}
                 onClick={() => void desk.saveNow()}
               >
                 Save now
@@ -179,7 +214,7 @@ function Now(): ReactNode {
             {maySave ? (
               <Button
                 size="small"
-                disabled={copy.busy}
+                disabledFocusable={copy.busy}
                 onClick={() => {
                   copy.run(undefined);
                 }}
@@ -195,7 +230,10 @@ function Now(): ReactNode {
       <KeyValueTable
         label="Now"
         rows={[
-          { label: 'Saving', value: sign.detail },
+          {
+            label: 'Your changes',
+            value: view.trouble === null && view.unsaved === 0 ? sign.words : sign.detail,
+          },
           { label: 'You are on', value: versionLine(view.book) },
           {
             label: 'Signed in as',
@@ -204,10 +242,12 @@ function Now(): ReactNode {
           { label: 'Sign-in ends', value: momentOf(view.until) },
         ]}
       />
-      <Said said={copy.said} />
+      <Said said={said} />
     </Card>
   );
 }
+
+const UNDONE = 'The version you are on now stays in the list, so you can come back to it.';
 
 function Versions(): ReactNode {
   const desk = useDesk();
@@ -215,13 +255,19 @@ function Versions(): ReactNode {
   const owner = view.seat.role === 'owner';
   const list = useStore(['versions', view.book?.version ?? 0], (server) => server.versions());
   const [all, setAll] = useState(false);
+  const [said, say] = useState<Outcome | null>(null);
+  // What is asked about before it is done: an earlier version, or a copy from the computer.
   const [back, setBack] = useState<SavedBook | null>(null);
+  const [copy, setCopy] = useState<File | null>(null);
+  const opener = useRestoreFocusTarget();
   const goBack = useAction(
+    say,
     (version: number) => desk.goBack(version),
     (_result, version) =>
       `The portal is back at version ${String(version)}, saved as the newest one.`,
   );
   const download = useAction(
+    say,
     async (version: number) => {
       const opened = await desk.server.open(version);
       if (opened === null) throw new Error('This version is no longer kept.');
@@ -230,6 +276,7 @@ function Versions(): ReactNode {
     (_result, version) => `Version ${String(version)} is on its way to your downloads.`,
   );
   const open = useAction(
+    say,
     async (file: File) => desk.bringCopy(new Uint8Array(await file.arrayBuffer()), file.name),
     (_result, file) => `${file.name} is open now and saved as the newest version.`,
   );
@@ -283,7 +330,7 @@ function Versions(): ReactNode {
                       <Button
                         size="small"
                         appearance="subtle"
-                        disabled={download.busy}
+                        disabledFocusable={download.busy}
                         aria-label={`Download version ${String(book.version)}`}
                         onClick={() => {
                           download.run(book.version);
@@ -295,8 +342,9 @@ function Versions(): ReactNode {
                         <Button
                           size="small"
                           appearance="subtle"
-                          disabled={goBack.busy}
+                          disabledFocusable={goBack.busy}
                           aria-label={`Go back to version ${String(book.version)}`}
+                          {...opener}
                           onClick={() => {
                             setBack(book);
                           }}
@@ -312,35 +360,43 @@ function Versions(): ReactNode {
           </table>
         </TableWrap>
       )}
-      {versions.length > shown.length ? (
+      {versions.length > FIRST_VERSIONS ? (
         <Button
           size="small"
           appearance="subtle"
           onClick={() => {
-            setAll(true);
+            setAll(!all);
           }}
         >
-          {`Show all ${String(versions.length)}`}
+          {all ? `Show the last ${String(FIRST_VERSIONS)}` : `Show all ${String(versions.length)}`}
         </Button>
       ) : null}
-      <Said said={goBack.said ?? download.said ?? open.said} />
+      <Said said={said} />
       {owner ? (
         <Field
           className="pb-team-file"
           label="Open a copy you downloaded"
           hint="It becomes the newest version. The versions before it stay in the list."
         >
-          <input
-            type="file"
-            accept={BOOK_FILE}
-            disabled={open.busy}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              // The same file can be chosen again after a refusal.
-              event.target.value = '';
-              if (file !== undefined) open.run(file);
-            }}
-          />
+          {(control) => (
+            <input
+              {...control}
+              {...opener}
+              type="file"
+              accept={BOOK_FILE}
+              // Switched off for real, the browser would take the keyboard off it.
+              aria-disabled={open.busy}
+              onClick={(event) => {
+                if (open.busy) event.preventDefault();
+              }}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                // The same file can be chosen again after a refusal.
+                event.target.value = '';
+                if (file !== undefined) setCopy(file);
+              }}
+            />
+          )}
         </Field>
       ) : null}
       {list.data === undefined ? null : (
@@ -369,11 +425,41 @@ function Versions(): ReactNode {
           }}
         >
           <p>{`Everything becomes as it was when ${back.by} saved on ${momentOf(back.at)}, for everyone on the team.`}</p>
-          <p>Today’s version stays in the list, so you can come back to it.</p>
+          <p>{UNDONE}</p>
+        </Ask>
+      )}
+      {copy === null ? null : (
+        <Ask
+          title={`Open ${copy.name}`}
+          yes="Open the copy"
+          onNo={() => {
+            setCopy(null);
+          }}
+          onYes={() => {
+            open.run(copy);
+            setCopy(null);
+          }}
+        >
+          <p>Everything becomes as it is in this copy, for everyone on the team.</p>
+          <p>{UNDONE}</p>
         </Ask>
       )}
     </Card>
   );
+}
+
+/** Where the keyboard goes on when what it was on has gone: a row removed, a code passed on. */
+function useNextPlace(things: number): (button: HTMLButtonElement | null) => void {
+  const place = useRef<HTMLButtonElement | null>(null);
+  const before = useRef(things);
+  useEffect(() => {
+    if (things < before.current && document.activeElement === document.body)
+      place.current?.focus({ preventScroll: true });
+    before.current = things;
+  }, [things]);
+  return useCallback((button) => {
+    place.current = button;
+  }, []);
 }
 
 const ROLES = ['editor', 'reviewer', 'reader'] as const;
@@ -386,7 +472,10 @@ function People(): ReactNode {
   const [given, setGiven] = useState<{ name: string; code: string; expires: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [said, say] = useState<Outcome | null>(null);
+  const opener = useRestoreFocusTarget();
   const invite = useAction(
+    say,
     async (input: { alias: string; role: Member['role'] }) => {
       const answer = await desk.server.invite(input.alias, input.role);
       setGiven({ name: input.alias, ...answer });
@@ -396,18 +485,27 @@ function People(): ReactNode {
     (_result, input) => `${input.alias} can sign in with the code below.`,
   );
   const extend = useAction(
+    say,
     (member: Member) => desk.server.extend(member.id),
     (_result, member) => `${member.alias} has access for another 30 days.`,
   );
   const remove = useAction(
+    say,
     (member: Member) => desk.server.revoke(member.id),
     (_result, member) => `${member.alias} no longer has access.`,
   );
   const members = list.data ?? [];
+  const inviting = useNextPlace(members.length + (given === null ? 0 : 1));
   const address = new URL('./', window.location.href).href;
   return (
     <Card>
-      <SectionHeader aside={list.data === undefined ? undefined : plural(members.length, 'person')}>
+      <SectionHeader
+        aside={
+          list.data === undefined
+            ? undefined
+            : `${String(members.length)} ${members.length === 1 ? 'person' : 'people'}`
+        }
+      >
         People with access
       </SectionHeader>
       <Notice>
@@ -445,7 +543,7 @@ function People(): ReactNode {
                       <Button
                         size="small"
                         appearance="subtle"
-                        disabled={extend.busy}
+                        disabledFocusable={extend.busy}
                         aria-label={`Extend access, ${member.alias}`}
                         onClick={() => {
                           extend.run(member);
@@ -456,8 +554,9 @@ function People(): ReactNode {
                       <Button
                         size="small"
                         appearance="subtle"
-                        disabled={remove.busy}
+                        disabledFocusable={remove.busy}
                         aria-label={`Remove access, ${member.alias}`}
+                        {...opener}
                         onClick={() => {
                           setRemoving(member);
                         }}
@@ -506,11 +605,16 @@ function People(): ReactNode {
             ))}
           </Select>
         </Field>
-        <Button type="submit" appearance="primary" disabled={invite.busy || name.trim() === ''}>
+        <Button
+          ref={inviting}
+          type="submit"
+          appearance="primary"
+          disabledFocusable={invite.busy || name.trim() === ''}
+        >
           Invite
         </Button>
       </form>
-      <Said said={remove.said ?? extend.said ?? invite.said} />
+      <Said said={said} />
       {given === null ? null : (
         <div data-testid="new-code">
           <p>
@@ -524,10 +628,14 @@ function People(): ReactNode {
               onClick={() => {
                 void navigator.clipboard.writeText(given.code).then(
                   () => {
+                    say(null);
                     setCopied(true);
                   },
                   () => {
-                    setCopied(false);
+                    say({
+                      tone: 'bad',
+                      text: 'The browser did not copy it. Select the code and copy it yourself.',
+                    });
                   },
                 );
               }}
@@ -569,7 +677,9 @@ function YourName(): ReactNode {
   const desk = useDesk();
   const { seat } = useDeskView();
   const [name, setName] = useState(seat.name === 'Owner' ? '' : seat.name);
+  const [said, say] = useState<Outcome | null>(null);
   const rename = useAction(
+    say,
     (alias: string) => desk.server.rename(alias),
     (_result, alias) =>
       `Your name is ${alias} from your next visit on. What is on record already keeps the name it was recorded under.`,
@@ -599,12 +709,12 @@ function YourName(): ReactNode {
         </Field>
         <Button
           type="submit"
-          disabled={rename.busy || name.trim() === '' || name.trim() === seat.name}
+          disabledFocusable={rename.busy || name.trim() === '' || name.trim() === seat.name}
         >
           Save the name
         </Button>
       </form>
-      <Said said={rename.said} />
+      <Said said={said} />
     </Card>
   );
 }
@@ -627,7 +737,13 @@ function ActivityList({ events }: { events: readonly ActivityEvent[] }): ReactNo
               <td className="pb-nowrap">{momentOf(event.at)}</td>
               <td>{event.actor}</td>
               <td>{event.action}</td>
-              <td>{event.detail === '' ? <span className="pb-meta">none</span> : event.detail}</td>
+              <td>
+                {event.detail === '' ? (
+                  <span className="pb-meta">none</span>
+                ) : (
+                  activityDetail(event.detail)
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

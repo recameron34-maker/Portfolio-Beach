@@ -1,0 +1,42 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { RouterProvider } from '@tanstack/react-router';
+import { afterEach, expect, it, vi } from 'vitest';
+import { router } from './router.js';
+import { clearCredential, setCredential } from './session.js';
+
+vi.mock('../pages/Home.js', () => ({
+  HomePage: () => {
+    throw new Error('Failed to fetch dynamically imported module');
+  },
+}));
+vi.mock('../pages/admin/Taxonomy.js', () => ({ TaxonomyPage: () => 'The taxonomy' }));
+
+afterEach(() => {
+  cleanup();
+  clearCredential();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('keeps the frame around a page that fails, and the way to every other page', async () => {
+  // React reports what a boundary catches; the test is about what is shown.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  vi.stubGlobal('fetch', () => Promise.resolve(Response.json({}, { status: 404 })));
+  vi.stubGlobal('scrollTo', () => undefined);
+  setCredential('someone.one');
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('This page could not be shown')).toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+  await router.navigate({ to: '/data/taxonomy' });
+  await waitFor(() => {
+    expect(screen.getByText('The taxonomy')).toBeInTheDocument();
+  });
+});

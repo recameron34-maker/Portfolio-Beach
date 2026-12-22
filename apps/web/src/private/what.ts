@@ -1,4 +1,5 @@
 import { API_PREFIX } from '@pb/contracts';
+import { formatDate } from '../lib/format.js';
 
 /**
  * What a change was about, in the words of the pages: for the note of a saved version and for
@@ -38,6 +39,34 @@ export function subjectOf(path: string): string {
     SUBJECTS.find(([start]) => under === start || under.startsWith(`${start}/`))?.[1] ??
     OTHER_SUBJECT
   );
+}
+
+/** What an answer calls its record by, the most telling first. */
+const NAMES = [
+  'name',
+  'title',
+  'companyName',
+  'investmentName',
+  'sponsorFundName',
+  'fileName',
+] as const;
+const valueAt = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** "Valuations (Trial Cedar Holdings, Sample Beach Co-Invest I, Jun 30, 2025)": which record. */
+export function subjectWithRecord(subject: string, answer: unknown): string {
+  const names = [
+    ...NAMES.map((key) => valueAt(answer, key)),
+    valueAt(valueAt(answer, 'client'), 'name'),
+  ];
+  const periodEnd = valueAt(answer, 'periodEnd');
+  const words = [
+    names.find(isText),
+    valueAt(answer, 'vehicleName'),
+    isText(periodEnd) ? formatDate(periodEnd) : null,
+  ].filter(isText);
+  return words.length === 0 ? subject : `${subject} (${words.join(', ')})`;
 }
 
 /** "Valuations (3), Pipeline": what a save holds, in the order it was done. */

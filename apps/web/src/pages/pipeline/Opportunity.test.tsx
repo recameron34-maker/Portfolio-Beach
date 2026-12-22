@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Button } from '@fluentui/react-components';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import type { OpportunityDetail } from '@pb/contracts';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
@@ -694,6 +695,67 @@ describe('opportunity page', () => {
       ],
     ]);
   }, 30_000);
+
+  describe('with lines typed and not saved yet', () => {
+    const deal = closingOpportunityFixture();
+    const saved = (requested: string): Partial<OpportunityDetail> => ({
+      allocations: deal.allocations.map((a) =>
+        a.id === PIPE_ID.allocationB ? { ...a, requested } : a,
+      ),
+    });
+    const requested = (): HTMLElement => screen.getByRole('textbox', { name: 'Requested, line 2' });
+    const overtaken = (): HTMLElement | null => screen.queryByTestId('allocations-overtaken');
+    /** Types over the second line's amount; the answer brings in what somebody else saved. */
+    async function typing(): Promise<(changes: Partial<OpportunityDetail>) => void> {
+      const state = stateful(deal);
+      open(['deal_team'], deal, {
+        [PIPE_PATHS.opportunity(OPP_ID.closing)]: state.get,
+        [PIPE_PATHS.allocations(OPP_ID.closing)]: () =>
+          state.set({ ...deal, ...saved('7500000.00') }),
+      });
+      await screen.findByTestId('opportunity-detail');
+      await userEvent.clear(requested());
+      await userEvent.type(requested(), '7500000');
+      return (changes) => {
+        state.set({ ...deal, ...changes });
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      };
+    }
+    afterEach(() => {
+      focusManager.setFocused(undefined);
+    });
+
+    it('keeps them when something else about the deal changed', async () => {
+      const someoneElse = await typing();
+      someoneElse({ name: 'Project Cove II', rowVersion: deal.rowVersion + 1 });
+      await screen.findByRole('heading', { level: 1, name: /Project Cove II/ });
+      expect(requested()).toHaveValue('7500000');
+      expect(overtaken()).toBeNull();
+    });
+
+    it('shows the lines somebody else saved, and says that the typed ones are gone', async () => {
+      const someoneElse = await typing();
+      // The lines are replaced as a list, and the deal keeps its row version: saved from here, the
+      // typed ones would put the old amounts back over the new ones.
+      someoneElse(saved('9000000.00'));
+      await waitFor(() => expect(requested()).toHaveValue('9000000.00'));
+      expect(overtaken()).toHaveTextContent(
+        'Someone else saved these lines while you were typing, so they show what is saved now. Check them, then type your change again.',
+      );
+      await userEvent.type(requested(), '{Backspace}');
+      expect(overtaken()).toBeNull();
+    });
+
+    it('takes their own save for what it is', async () => {
+      await typing();
+      await userEvent.click(button('Save allocations'));
+      await waitFor(() => expect(requested()).toHaveValue('7500000.00'));
+      expect(overtaken()).toBeNull();
+    });
+  });
 
   it('shows a viewer the closing deal read only with every action naming its role', async () => {
     // As the API answers a viewer: the vehicle line, not the client line, and the deal's totals.

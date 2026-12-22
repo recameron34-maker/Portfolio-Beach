@@ -62,6 +62,13 @@
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
 }
+@media (max-width: 760px) {
+  /* The name beside it is cut short instead: a sign that nothing is saved has to be readable. */
+  .pb-topbar > .pb-private-bar {
+    flex: none;
+    margin-right: var(--pb-space-2);
+  }
+}
 .pb-private-firm {
   min-width: 0;
   overflow: hidden;
@@ -175,4 +182,7 @@
 .pb-team-file {
   display: block;
   margin-top: var(--pb-space-1);
+}
+.pb-team-file [aria-disabled='true'] {
+  opacity: 0.5;
 }

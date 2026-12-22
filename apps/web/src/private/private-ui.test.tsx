@@ -2,20 +2,24 @@ import type { ReactNode } from 'react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Dialog, DialogSurface } from '@fluentui/react-components';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCredential, getCredential, setCredential } from '../app/session.js';
 import { FocusManagerHost } from '../test/focus-manager.js';
 import { BookDesk } from './desk.js';
+import type { DeskView } from './desk.js';
 import { DeskContext } from './desk-context.js';
 import type { Engine } from './engine.js';
 import { leavePortal } from './leave.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { LockScreen, PrivatePortal } from './PrivatePortal.js';
 import { PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
+import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
 import TeamPage from './TeamPage.js';
 import { API, SmallEngine, SmallStore } from './test-portal.js';
+import { activityDetail, sizeOf } from './words.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../test/router-mock.js')).routerMock(),
@@ -30,6 +34,12 @@ async function deskOver(store: SmallStore): Promise<BookDesk> {
     makeEngine: (): Promise<Engine> => Promise.resolve(new SmallEngine()),
     onNewBook: () => undefined,
   });
+}
+/** A desk that says this of itself, for the words of a state. */
+async function deskSaying(view: Partial<DeskView>): Promise<BookDesk> {
+  const desk = await deskOver(new SmallStore());
+  vi.spyOn(desk, 'view', 'get').mockReturnValue({ ...desk.view, ...view });
+  return desk;
 }
 function show(desk: BookDesk, ui: ReactNode, client = new QueryClient()) {
   return render(
@@ -61,13 +71,16 @@ describe('opening the portal', () => {
   const area = new URL('../', window.location.href).pathname;
   const starting = (answers: (path: string) => Response) => {
     vi.stubGlobal('fetch', (input: string) => Promise.resolve(answers(input.slice(area.length))));
-    const engine = new SmallEngine();
+    const engines: SmallEngine[] = [];
     const start = new PortalStart({
-      makeEngine: () => Promise.resolve(engine),
+      makeEngine: () => {
+        engines.push(new SmallEngine());
+        return Promise.resolve(engines.at(-1)!);
+      },
       queryClient: new QueryClient(),
       history: { location: { href: '/' }, replace: () => undefined },
     });
-    return { start, engine };
+    return { start, engines };
   };
   const state = {
     seat: { id: 's', name: 'Alex Example', role: 'editor' },
@@ -77,7 +90,7 @@ describe('opening the portal', () => {
   };
 
   it('shows the pages once the book is open, signed in to the engine as the seat', async () => {
-    const { start, engine } = starting((path) =>
+    const { start, engines } = starting((path) =>
       path === 'book' ? new Response(null, { status: 204 }) : Response.json(state),
     );
     render(
@@ -88,7 +101,7 @@ describe('opening the portal', () => {
     expect(screen.getByRole('heading', { name: 'Opening the portal' })).toBeInTheDocument();
     expect(await screen.findByText('The pages')).toBeInTheDocument();
     expect(getCredential()).toBe('seat');
-    expect(engine.started?.seat.name).toBe('Alex Example');
+    expect(engines[0]?.started?.seat.name).toBe('Alex Example');
     const answer = await window.fetch(API, { headers: { authorization: 'Bearer seat' } });
     expect(await answer.json()).toEqual({ items: [] });
   });
@@ -118,6 +131,36 @@ describe('opening the portal', () => {
     render(<PrivatePortal start={start}>pages</PrivatePortal>);
     expect(await screen.findByRole('heading', { name: 'Your sign-in has ended' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+
+  it('gives the page back with the keyboard where it was, once the sign-in is there again', async () => {
+    let signedIn = true;
+    const { start } = starting((path) =>
+      !signedIn
+        ? Response.json({ error: 'Sign in first.' }, { status: 401 })
+        : path === 'book'
+          ? new Response(null, { status: 204 })
+          : Response.json(state),
+    );
+    render(
+      <PrivatePortal start={start}>
+        <button type="button">One record</button>
+      </PrivatePortal>,
+    );
+    const record = await screen.findByRole('button', { name: 'One record' });
+    record.focus();
+    signedIn = false;
+    window.dispatchEvent(new Event('focus'));
+    // A browser moves the keyboard into a modal dialog; jsdom has none.
+    (await screen.findByRole('link', { name: 'Sign in again' })).focus();
+    expect(record).not.toBeVisible();
+    signedIn = true;
+    await userEvent.click(screen.getByRole('button', { name: 'I have signed in' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('lock-screen')).toBeNull();
+    });
+    expect(record).toBeVisible();
+    expect(record).toHaveFocus();
   });
 });
 
@@ -192,6 +235,96 @@ describe('while the portal is open', () => {
     });
   });
 
+  it('says at the lock what asking again came to', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    store.signedIn = false;
+    await desk.check();
+    show(desk, <LockScreen />);
+    const lock = within(screen.getByTestId('lock-screen'));
+    const again = lock.getByRole('button', { name: 'I have signed in' });
+    expect(lock.getByRole('status')).toHaveTextContent('');
+    await userEvent.click(again);
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent('You are not signed in yet.');
+    });
+    store.reachable = false;
+    await userEvent.click(again);
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent(
+        'The private area does not answer. Check your connection, then try again.',
+      );
+    });
+    store.reachable = true;
+    await userEvent.click(again);
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent('You are not signed in yet.');
+    });
+  });
+
+  it('lets the keyboard reach everything in the lock when a dialog of the app is under it', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    store.signedIn = false;
+    await desk.check();
+    const user = userEvent.setup();
+    const Page = ({ locked }: { locked: boolean }): ReactNode => (
+      <FocusManagerHost>
+        <DeskContext.Provider value={desk}>
+          <Dialog open>
+            <DialogSurface>
+              <button type="button">In the dialog</button>
+            </DialogSurface>
+          </Dialog>
+          {locked ? <LockScreen /> : null}
+        </DeskContext.Provider>
+      </FocusManagerHost>
+    );
+    const { rerender } = render(<Page locked={false} />);
+    await user.tab();
+    (await screen.findByRole('button', { name: 'In the dialog' })).focus();
+    rerender(<Page locked />);
+    const lock = within(screen.getByTestId('lock-screen'));
+    lock.getByText('Sign in again').focus();
+    await user.tab();
+    expect(lock.getByText('I have signed in')).toHaveFocus();
+  });
+
+  it('lets a person sign out whoever signed in from this browser after them', async () => {
+    const store = Object.assign(new SmallStore(), {
+      signOut: vi.fn(() => {
+        store.signedIn = false;
+        return Promise.resolve();
+      }),
+    });
+    const desk = await deskOver(store);
+    store.signedIn = false;
+    await desk.check();
+    show(desk, <LockScreen />);
+    const lock = within(screen.getByTestId('lock-screen'));
+    await userEvent.click(lock.getByRole('button', { name: 'I have signed in' }));
+    expect(await lock.findByText(/^You are not signed in yet\./)).toBeInTheDocument();
+    store.signedIn = true;
+    store.seat = { id: 'seat-2', name: 'Kim Reader', role: 'reader' };
+    await act(() => desk.check());
+    expect(lock.getByText(/^This browser is signed in as Kim Reader now\./)).toBeInTheDocument();
+    // Nobody asked about Kim yet.
+    expect(lock.getByRole('status')).toHaveTextContent('');
+    // The address to sign in again greets whoever is signed in, so it leads nowhere here.
+    expect(lock.queryByRole('link', { name: 'Sign in again' })).toBeNull();
+    await userEvent.click(lock.getByRole('button', { name: 'I have signed in' }));
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent(
+        'This browser is still signed in as Kim Reader.',
+      );
+    });
+    await userEvent.click(lock.getByRole('button', { name: 'Sign out Kim Reader' }));
+    expect(await lock.findByRole('link', { name: 'Sign in again' })).toHaveFocus();
+    expect(lock.getByRole('status')).toHaveTextContent('');
+    expect(store.signOut).toHaveBeenCalledTimes(1);
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+  });
+
   it('lets only the owner take a second look, on the page they are on', async () => {
     const editor = await deskOver(new SmallStore());
     const { unmount } = show(editor, <SeatSwitch />);
@@ -221,12 +354,89 @@ describe('while the portal is open', () => {
     show(desk, <PrivateNotices />);
     const news = screen.getByTestId('private-news');
     expect(news).toHaveTextContent('Robin Sample saved changes on');
-    expect(news).toHaveTextContent('Your 1 change went on top of them.');
+    expect(news).toHaveTextContent('Your 1 unsaved change is kept.');
     expect(within(news).getByRole('listitem')).toHaveTextContent(
-      'Valuations: Someone changed this valuation after you opened it.',
+      'Valuations (one): Someone changed the record first.',
     );
     await userEvent.click(within(news).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('private-news')).toBeNull();
+  });
+
+  it('says whose version it is: a colleague’s, their own from elsewhere, or the last one again', async () => {
+    const book = { version: 2, base: 1, at: 1_000, by: 'Alex Example', note: '', bytes: 1 };
+    const lost = [{ what: 'Valuations', why: 'The portal refused it.' }];
+    const words = async (news: DeskView['news']): Promise<string> => {
+      const { unmount } = show(await deskSaying({ news }), <PrivateNotices />);
+      const said = screen.getByTestId('private-news').textContent;
+      unmount();
+      return said;
+    };
+    expect(await words({ book: { ...book, by: 'Robin Sample' }, kept: 0, lost: [] })).toMatch(
+      /^Robin Sample saved changes on .*, and this page shows them now\./,
+    );
+    expect(await words({ book, kept: 2, lost: [] })).toMatch(
+      /^You saved changes elsewhere on .*, and this page shows them now\. Your 2 unsaved changes are kept\./,
+    );
+    expect(await words({ book: null, kept: 0, lost })).toMatch(
+      /^The portal stopped in this tab and was started again on the last saved version\./,
+    );
+  });
+
+  it('is heard as well as seen, and leaves the keyboard on the page once it is dismissed', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    show(
+      desk,
+      <main id="main" tabIndex={-1}>
+        <PrivateNotices />
+      </main>,
+    );
+    store.saveAs('Robin Sample', [{ id: ID, name: 'theirs' }]);
+    // Only what appears inside a region that was there before is read out.
+    const region = document.querySelector('[aria-live="polite"]');
+    await act(() => desk.check());
+    expect(within(region as HTMLElement).getByTestId('private-news')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('says what a stop means for the changes in the tab, and tries again before anything is lost', async () => {
+    const trouble = {
+      kind: 'stopped',
+      message: 'This book was saved by a newer version.',
+    } as const;
+    const { unmount } = show(await deskSaying({ trouble }), <PrivateNotices />);
+    expect(screen.getByTestId('portal-stopped')).toHaveTextContent(
+      /^The portal has stopped in this tab\. This book was saved by a newer version\. *Try again *Reload the page$/,
+    );
+    unmount();
+    const desk = await deskSaying({ trouble, unsaved: 2 });
+    const again = vi.spyOn(desk, 'tryAgain').mockResolvedValue();
+    show(desk, <PrivateNotices />);
+    expect(screen.getByTestId('portal-stopped')).toHaveTextContent(
+      'Your last 2 changes are not saved and are only in this tab: try again before you reload it.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('says on the page what the store refuses, how to keep the work, and tries again', async () => {
+    const desk = await deskSaying({
+      trouble: { kind: 'refused', message: 'The book is larger than the private store takes.' },
+      unsaved: 1,
+    });
+    const again = vi.spyOn(desk, 'tryAgain').mockResolvedValue();
+    show(desk, <PrivateNotices />);
+    const refused = screen.getByTestId('save-refused');
+    expect(refused).toHaveTextContent(
+      'Your last change is only in this tab: the private store did not take it. The book is larger than the private store takes. Do not close the tab: you can download a copy under Versions and team.',
+    );
+    expect(within(refused).getByRole('link', { name: 'Versions and team' })).toHaveAttribute(
+      'href',
+      '/team',
+    );
+    await userEvent.click(within(refused).getByRole('button', { name: 'Try again' }));
+    expect(again).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -291,6 +501,225 @@ describe('versions and team', () => {
     });
   });
 
+  /** The page of the owner, over two versions somebody else saved. */
+  const ownersPage = async () => {
+    const store = people(new SmallStore());
+    store.seat = { ...store.seat, role: 'owner' };
+    store.saveAs('Robin Sample', [{ id: ID, name: 'first' }]);
+    store.saveAs('Robin Sample', [{ id: ID, name: 'second' }]);
+    const desk = await deskOver(store);
+    show(desk, <TeamPage />, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    return { store, desk, user: userEvent.setup() };
+  };
+  const button = (name: string): Promise<HTMLElement> => screen.findByRole('button', { name });
+
+  it('says what the last thing asked for came to, not one before it', async () => {
+    const { store, user } = await ownersPage();
+    await user.click(await button('Go back to version 1'));
+    await user.click(await button('Go back'));
+    expect(await screen.findByText(/^The portal is back at version 1/)).toBeVisible();
+    vi.spyOn(store, 'open').mockResolvedValueOnce(null);
+    await user.click(await button('Download version 2'));
+    expect(await screen.findByText('This version is no longer kept.')).toBeVisible();
+    expect(screen.queryByText(/^The portal is back at version 1/)).toBeNull();
+
+    await user.click(await button('Extend access, Robin Sample'));
+    expect(await screen.findByText(/another 30 days/)).toBeVisible();
+    await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
+    await user.click(await button('Invite'));
+    expect(await screen.findByText('Kim Reader can sign in with the code below.')).toBeVisible();
+    expect(screen.queryByText(/another 30 days/)).toBeNull();
+  });
+
+  it('keeps the list and the keyboard where they are while the next version is saved', async () => {
+    const { store, desk } = await ownersPage();
+    (await button('Download version 2')).focus();
+    let answer = (): void => undefined;
+    const read = store.versions.bind(store);
+    vi.spyOn(store, 'versions').mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return read();
+    });
+    await act(async () => {
+      await desk.request(write);
+      await desk.saveNow();
+    });
+    expect(desk.view.book?.version).toBe(3);
+    expect(await button('Download version 2')).toHaveFocus();
+    answer();
+    expect(await button('Download version 3')).toBeVisible();
+    expect(await button('Download version 2')).toHaveFocus();
+  });
+
+  it('leaves the keyboard on the button that was pressed, whatever it was asked', async () => {
+    const { store, user } = await ownersPage();
+    const back = await button('Go back to version 1');
+    // The focus manager gives the focus back to those who move with the keyboard.
+    await user.tab();
+    back.focus();
+    await user.keyboard('{Enter}');
+    (await button('Cancel')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(back).toHaveFocus();
+    });
+    await user.keyboard('{Enter}');
+    (await button('Go back')).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/^The portal is back at version 1/)).toBeVisible();
+    await waitFor(() => {
+      expect(back).toHaveFocus();
+    });
+
+    let answer = (): void => undefined;
+    store.extend.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const extend = await button('Extend access, Robin Sample');
+    extend.focus();
+    await user.keyboard('{Enter}');
+    // Pressed again while the store has not answered, it asks nothing twice.
+    await user.keyboard('{Enter}');
+    expect(store.extend).toHaveBeenCalledTimes(1);
+    // A browser takes the focus off a button that is switched off. This one only says that it is.
+    expect(extend).toBeEnabled();
+    expect(extend).toHaveAttribute('aria-disabled', 'true');
+    expect(extend).toHaveFocus();
+    answer();
+    expect(await screen.findByText(/another 30 days/)).toBeVisible();
+    expect(extend).toHaveFocus();
+  });
+
+  it('gives the keyboard another place when a button goes with what it did', async () => {
+    const { store, desk, user } = await ownersPage();
+    const press = async (name: string): Promise<void> => {
+      (await button(name)).focus();
+      await user.keyboard('{Enter}');
+    };
+    for (let n = 0; n < 12; n += 1) store.saveAs('Robin Sample', [{ id: ID, name: `more ${n}` }]);
+    await act(() => desk.check());
+    await press('Show all 14');
+    expect(await button('Show the last 12')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Go back to version 1' })).toBeVisible();
+
+    await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader{Enter}');
+    await press('I have passed it on');
+    expect(await button('Invite')).toHaveFocus();
+
+    store.members.mockResolvedValue([]);
+    await press('Remove access, Robin Sample');
+    await press('Remove access');
+    expect(await screen.findByText('Only you so far')).toBeVisible();
+    expect(await button('Invite')).toHaveFocus();
+  });
+
+  it('offers another try where a list could not be read', async () => {
+    const store = people(new SmallStore());
+    store.saveAs('Robin Sample', [{ id: ID, name: 'first' }]);
+    vi.spyOn(store, 'versions').mockRejectedValueOnce(new UnreachableError());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    show(await deskOver(store), <TeamPage />, client);
+    expect(await screen.findByText('Could not read the saved versions')).toBeVisible();
+    await userEvent.click(await button('Try again'));
+    expect(await screen.findByRole('table', { name: 'Saved versions' })).toBeVisible();
+  });
+
+  it('covers the page when what was asked for finds the sign-in ended', async () => {
+    const { store, desk, user } = await ownersPage();
+    store.extend.mockRejectedValueOnce(new SignedOutError());
+    const extend = await button('Extend access, Robin Sample');
+    store.signedIn = false;
+    await user.click(extend);
+    await waitFor(() => {
+      expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+    });
+  });
+
+  it('asks before a copy takes the place of what the team sees', async () => {
+    const { store, desk, user } = await ownersPage();
+    const copy = new File([(await store.open(1))!.bytes as BlobPart], 'sample.pbbook');
+    const choose = await screen.findByLabelText(/^Open a copy you downloaded/);
+    await user.upload(choose, copy);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('for everyone on the team');
+    await user.click(await button('Cancel'));
+    expect(store.newest?.version).toBe(2);
+    await user.upload(choose, copy);
+    let answer = (): void => undefined;
+    vi.spyOn(store, 'state').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(store.state());
+          };
+        }),
+    );
+    await user.click(await button('Open the copy'));
+    // It says that it is busy; switched off, the keyboard would be thrown off it.
+    expect(choose).toBeEnabled();
+    expect(choose).toHaveAttribute('aria-disabled', 'true');
+    answer();
+    expect(
+      await screen.findByText('sample.pbbook is open now and saved as the newest version.'),
+    ).toBeVisible();
+    expect(desk.view.book?.version).toBe(3);
+  });
+
+  it('says how to pass a code on when the browser does not copy it', async () => {
+    const { user } = await ownersPage();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('not allowed'));
+    await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
+    await user.click(await button('Invite'));
+    await user.click(await button('Copy the code'));
+    expect(await screen.findByText(/Select the code and copy it yourself/)).toBeVisible();
+    await user.click(await button('Copy the code'));
+    expect(await button('Copied')).toBeVisible();
+    expect(screen.queryByText(/Select the code and copy it yourself/)).toBeNull();
+  });
+
+  it('names roles, people and room in its own words', async () => {
+    expect(activityDetail('Robin Sample · reader')).toBe('Robin Sample, viewer');
+    expect(activityDetail('Robin Sample')).toBe('Robin Sample');
+    expect([0, 1, 3 * 1024 * 1024].map(sizeOf)).toEqual(['0 KB', '1 KB', '3.0 MB']);
+    const store = people(new SmallStore());
+    store.seat = { ...store.seat, role: 'owner' };
+    const [robin] = await store.members();
+    const desk = await deskOver(store);
+    for (const [count, words] of [
+      [1, '1 person'],
+      [2, '2 people'],
+    ] as const) {
+      store.members.mockResolvedValue(
+        Array.from({ length: count }, (_none, n) => ({ ...robin!, id: `m${String(n)}` })),
+      );
+      const { unmount } = show(desk, <TeamPage />);
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('says whether everything is saved, and which version is on the page', async () => {
+    const store = people(new SmallStore());
+    store.saveAs('Robin Sample', [{ id: ID, name: 'first' }]);
+    const desk = await deskOver(store);
+    show(desk, <TeamPage />);
+    const now = screen.getByRole('table', { name: 'Now' });
+    const says = (label: string): HTMLElement =>
+      within(now).getByRole('rowheader', { name: label }).nextElementSibling as HTMLElement;
+    expect(says('Your changes')).toHaveTextContent(/^Saved$/);
+    expect(says('You are on')).toHaveTextContent('Version 1, saved by Robin Sample');
+    store.reachable = false;
+    await act(async () => {
+      await desk.request(write);
+      await desk.saveNow();
+    });
+    expect(says('Your changes')).toHaveTextContent('1 change not saved yet.');
+  });
+
   it('shows each role what it may use', async () => {
     const sections = async (role: 'reader' | 'editor' | 'owner'): Promise<string[]> => {
       const store = people(new SmallStore());
@@ -311,17 +740,28 @@ describe('versions and team', () => {
 });
 
 describe('signing out', () => {
-  it('saves first, and asks before leaving changes behind', async () => {
-    const store = Object.assign(new SmallStore(), { signOut: vi.fn(() => Promise.resolve()) });
-    const desk = await deskOver(store);
-    const page = { ask: vi.fn(() => false), go: vi.fn() };
+  /** A store that ends the sign-in when asked, if it can be reached. */
+  const leaving = async () => {
+    const store = Object.assign(new SmallStore(), {
+      signOut: vi.fn(() => {
+        if (store.reachable) store.signedIn = false;
+        return Promise.resolve();
+      }),
+    });
+    const page = { ask: vi.fn(() => false), tell: vi.fn(), go: vi.fn() };
     setCredential('seat');
+    return { store, page, desk: await deskOver(store) };
+  };
+
+  it('saves first, and asks before leaving changes behind', async () => {
+    const { store, page, desk } = await leaving();
     await desk.request(write);
-    store.reachable = false;
+    store.refusal = new RefusedError('The book is larger than the private store takes.');
     await leavePortal(desk, page);
-    expect(page.ask).toHaveBeenCalledWith('1 change could not be saved. Sign out and lose them?');
+    expect(page.ask).toHaveBeenCalledWith('1 change could not be saved. Sign out and lose it?');
+    expect(store.signOut).not.toHaveBeenCalled();
     expect(page.go).not.toHaveBeenCalled();
-    store.reachable = true;
+    store.refusal = null;
     await leavePortal(desk, page);
     expect(store.newest?.version).toBe(1);
     expect(page.ask).toHaveBeenCalledTimes(1);
@@ -329,5 +769,24 @@ describe('signing out', () => {
     expect(getCredential()).toBeNull();
     expect(page.go).toHaveBeenCalledWith(new URL('./', window.location.href).href);
     expect(desk.waiting).toBe(0);
+  });
+
+  it('stays, with everything, when the private area did not hear it, and says so', async () => {
+    const { store, page, desk } = await leaving();
+    await desk.request(write);
+    page.ask.mockReturnValue(true);
+    store.reachable = false;
+    await leavePortal(desk, page);
+    expect(page.tell).toHaveBeenCalledWith(
+      'The private area did not answer, so this browser is still signed in. Check your connection, then sign out again.',
+    );
+    expect(page.go).not.toHaveBeenCalled();
+    expect(getCredential()).toBe('seat');
+    expect(desk.waiting).toBe(1);
+    store.reachable = true;
+    await leavePortal(desk, page);
+    expect(store.newest?.version).toBe(1);
+    expect(page.tell).toHaveBeenCalledTimes(1);
+    expect(page.go).toHaveBeenCalledTimes(1);
   });
 });
