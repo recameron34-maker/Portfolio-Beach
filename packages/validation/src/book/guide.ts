@@ -254,6 +254,19 @@ export const FIELD_TEXTS: Readonly<Partial<Record<BookKind, FieldTexts>>> = {
     targetCommitment: ['What we would invest.', '20000000'],
     currency: ['The currency of the amount.', 'USD'],
     source: ['How it reached us.', 'Sponsor call'],
+    note: ['Anything a reader should know.', 'Second call on 2026-11-20.'],
+  },
+  security: {
+    statedAmount: [
+      'The amount for each share that the preference is on, when the documents state one.',
+      '10.00',
+    ],
+    accruedInPreference: ['Whether dividends that built up are paid with the preference.', 'Yes'],
+    capCounts: ['What is counted towards the cap.'],
+    formUnlessChosen: ['How the dividend is paid when nobody chooses.'],
+    dayCount: ['How the days of a period are counted.'],
+    firstCompounding: ['The first day on which what built up is added.', '2026-12-31'],
+    convertsInto: ['The class it becomes, or that a warrant or an option buys.', 'Common A'],
   },
 };
 

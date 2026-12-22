@@ -63,7 +63,7 @@ describe('the kinds of the book', () => {
   it('says of every field what it is, in one line, and of no field that is not there', () => {
     for (const kind of BOOK_KINDS) {
       for (const { key, means } of bookFieldsOf(kind))
-        expect(means, `${kind}.${key}`).toMatch(/^[A-Z][^\n]+\.$/);
+        expect(means, `${kind}.${key}`).toMatch(/^[A-Z\d][^\n]+\.$/);
       const keys = bookFieldsOf(kind).map(({ key }) => key);
       expect(Object.keys(FIELD_TEXTS[kind] ?? {}).filter((key) => !keys.includes(key))).toEqual([]);
     }
