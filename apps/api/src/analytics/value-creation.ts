@@ -93,7 +93,7 @@ export interface PositionInputs extends LoadedPosition {
   operating: OperatingRow[];
 }
 
-const withCalcStatus = (rows: readonly OperatingRow[]): OperatingRow[] =>
+const withCalcStatus = <Row extends OperatingRow>(rows: readonly Row[]): Row[] =>
   rows.map((r) => ({ ...r, status: r.status.replace('record_status.', '') }));
 
 const multipleOf = (row: OperatingRow): Decimal | null =>
@@ -128,11 +128,11 @@ export const bridgeCutoff = (exitDate: string | null, asOf: string): string =>
  * position realized by then: what the company did after we left is not our value creation. A
  * quarter that is not approved never counts.
  */
-export function entryAndCurrent(
-  operating: readonly OperatingRow[],
+export function entryAndCurrent<Row extends OperatingRow>(
+  operating: readonly Row[],
   asOf: string,
   exitDate: string | null,
-): { entry: OperatingRow | null; current: OperatingRow | null; forwardDated: boolean } {
+): { entry: Row | null; current: Row | null; forwardDated: boolean } {
   const rows = withCalcStatus(operating);
   const flagged = entrySnapshot(rows);
   const snapshot = flagged !== null && flagged.status === 'approved' ? flagged : null;
@@ -143,6 +143,17 @@ export function entryAndCurrent(
     forwardDated,
   };
 }
+
+/** What a quarter has to give for the bridge. */
+const BRIDGE_FIGURES = ['ebitdaLtm', 'ev', 'netDebt'] as const;
+type BridgeFigure = (typeof BRIDGE_FIGURES)[number];
+
+/** The figures of the bridge that a quarter lacks. */
+export const lackingFigures = (row: OperatingRow): BridgeFigure[] =>
+  BRIDGE_FIGURES.filter((figure) => row[figure] === null);
+
+const givesFigures = (row: OperatingRow): row is OperatingRow & Record<BridgeFigure, string> =>
+  lackingFigures(row).length === 0;
 
 /**
  * The company's bridge between two quarters, or the first reason it cannot be computed. The
@@ -160,14 +171,7 @@ export function bridgeOf(
       reason: forwardDated ? 'entry_snapshot_forward_dated' : 'no_entry_snapshot',
     };
   if (current === null) return { bridge: null, reason: 'no_current_quarter' };
-  if (
-    entry.ebitdaLtm === null ||
-    entry.ev === null ||
-    entry.netDebt === null ||
-    current.ebitdaLtm === null ||
-    current.ev === null ||
-    current.netDebt === null
-  )
+  if (!givesFigures(entry) || !givesFigures(current))
     return { bridge: null, reason: 'missing_figures' };
   const result = valueCreationBridge(
     { ebitda: entry.ebitdaLtm, ev: entry.ev, netDebt: entry.netDebt, revenue: entry.revenueLtm },

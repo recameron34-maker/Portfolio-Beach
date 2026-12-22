@@ -1,0 +1,134 @@
+import { z } from 'zod';
+import { bookKind, bookValues } from './book.js';
+import { isoDate, uuid } from './schemas.js';
+
+/*
+ * What is missing (docs/04 M1, decision 0041 D17): what each position, commitment and client share
+ * needs to have on record, how many have it, and every gap with the record that closes it. Whether
+ * something is missing is never judged here or on the page: the answer is what the figures could
+ * not be worked out for, by the functions that work them out.
+ */
+
+/** What has to be on record, in the order the page lists it. */
+export const BOOK_NEEDS = [
+  /** A Locked value of what is held; of a client's own commitment, the one its statement closes on. */
+  'value',
+  /** Every payment with its day. */
+  'payments',
+  /** What was received, where a source states totals. */
+  'received',
+  /** The date of the investment, stated by somebody. */
+  'entry_date',
+  /** The company's figures of its latest quarter. */
+  'quarter',
+  /** Its figures in the quarter the investment is measured from. */
+  'entry_quarter',
+  /** The base case the investment was made on, confirmed. */
+  'base_case',
+  /** Sector and region of the company. */
+  'company',
+  'commitment_amount',
+  'commitment_date',
+  /** The share of a vehicle that a client holds. */
+  'client_share',
+] as const;
+export const bookNeed = z.enum(BOOK_NEEDS);
+export type BookNeed = z.infer<typeof bookNeed>;
+
+/** What is not worked out, or not shown, without it. */
+export const HELD_BACK = [
+  'value',
+  'paid_in',
+  'received',
+  'multiple',
+  'irr',
+  'holding_period',
+  'unfunded',
+  'vintage',
+  /** How things stood on a day before the first one on record. */
+  'earlier_dates',
+  /** Revenue, EBITDA, the multiple and the leverage of the company. */
+  'company_figures',
+  'value_creation',
+  /** The multiple and the leverage paid at entry, and the bands by them. */
+  'entry_metrics',
+  /** How the investment stands against its base case. */
+  'plan',
+  'sector',
+  'region',
+  /** The client's own part of what the vehicle paid in, received and holds. */
+  'client_figures',
+] as const;
+export const heldBack = z.enum(HELD_BACK);
+export type HeldBack = z.infer<typeof heldBack>;
+
+/** One line of what the book holds. */
+export const bookLine = z
+  .object({
+    need: bookNeed,
+    /** How many have it, of how many that need it. */
+    has: z.number().int().min(0),
+    of: z.number().int().min(1),
+    /** Everything that rests on it, whether or not anything lacks it. */
+    restsOnIt: z.array(heldBack).min(1),
+  })
+  .strict();
+export type BookLine = z.infer<typeof bookLine>;
+
+/** The record that closes a gap, as its form and a row of a file give it (book.ts). */
+export const missingRecord = z
+  .object({
+    kind: bookKind,
+    /** The record to complete; null for one to add. */
+    id: uuid.nullable(),
+    /** Every field of the kind by its key: what is known of the record, null where nothing is. */
+    values: bookValues,
+    /** The fields to fill in, by key. */
+    missing: z.array(z.string().max(60)).min(1),
+  })
+  .strict();
+export type MissingRecord = z.infer<typeof missingRecord>;
+
+/** One position, commitment or client share that lacks something. */
+export const missingItem = z
+  .object({
+    /** The position it is about; null for a commitment that has none and for a client's share. */
+    investmentId: uuid.nullable(),
+    commitmentId: uuid.nullable(),
+    number: z.string().nullable(),
+    /** The company or the fund. For a client's share, the client. */
+    name: z.string(),
+    vehicleName: z.string(),
+    /** Whose own commitment it is. */
+    clientName: z.string().nullable(),
+    /** The day it has been held or committed since, as somebody stated it; null when nobody has. */
+    since: isoDate.nullable(),
+    /** What shows that it is missing, in words, where the need alone does not say it. */
+    why: z.string().nullable(),
+    holdsBack: z.array(heldBack).min(1),
+    /** Null when no form of the book and no file can close it. */
+    record: missingRecord.nullable(),
+  })
+  .strict();
+export type MissingItem = z.infer<typeof missingItem>;
+
+export const missingGap = z
+  .object({
+    need: bookNeed,
+    holdsBack: z.array(heldBack).min(1),
+    /** The one that holds back most first. */
+    items: z.array(missingItem).min(1),
+  })
+  .strict();
+export type MissingGap = z.infer<typeof missingGap>;
+
+/** GET /data/missing. A need that nothing on record has is left out of the lines. */
+export const missingData = z
+  .object({
+    asOf: isoDate,
+    lines: z.array(bookLine),
+    /** The gaps, the one that holds back most figures first. */
+    gaps: z.array(missingGap),
+  })
+  .strict();
+export type MissingData = z.infer<typeof missingData>;

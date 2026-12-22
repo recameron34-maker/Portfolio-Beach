@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { commitmentAccount } from '@pb/calc';
-import type { FundMark } from '@pb/calc';
+import type { FundMark, TypedCashFlow } from '@pb/calc';
 import type { FundCommitmentRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -107,6 +107,15 @@ async function loadPositionMarks(
   return out;
 }
 
+/** A commitment's row, and what stands behind it that no page of figures shows. */
+export interface LoadedCommitment {
+  row: FundCommitmentRow;
+  /** `stated` when somebody gave its date, `first_on_record` when it is only the first date known. */
+  dateBasis: string;
+  /** What its figures are worked out from; null where that is the record of its position. */
+  own: { flows: TypedCashFlow[]; statements: StatementRow[]; marks: FundMark[] } | null;
+}
+
 /**
  * Vehicle-to-fund commitments the caller can see (core.commitment under RLS: pooled rows for
  * every authenticated user, client-directed rows for callers entitled to that client, SEC-5.2; a
@@ -135,11 +144,11 @@ async function loadPositionMarks(
  * (the one reason the rule does not know, since it is a fact of the record and not of the
  * arithmetic), or its position has no Locked mark by the date.
  */
-export async function loadCommitmentRows(
+export async function loadCommitments(
   tx: Tx,
   asOf: string,
   where?: SQL,
-): Promise<FundCommitmentRow[]> {
+): Promise<LoadedCommitment[]> {
   const c = schema.commitment;
   const rows = await tx
     .select({
@@ -157,6 +166,7 @@ export async function loadCommitmentRows(
       clientName: schema.client.name,
       amount: c.amount,
       commitmentDate: c.commitmentDate,
+      dateBasis: c.dateBasis,
       positionId: c.positionId,
       investmentNumber: schema.investment.investmentNumber,
       positionExitDate: schema.investment.exitDate,
@@ -184,25 +194,28 @@ export async function loadCommitmentRows(
         compareClientName(a.clientName, b.clientName) ||
         compareText(a.id, b.id),
     )
-    .map(({ clientId, positionExitDate, ...r }) => {
-      const flows = r.positionId === null ? own.get(r.id) : held.get(r.positionId);
+    .map(({ clientId, positionExitDate, dateBasis, ...r }) => {
+      const flows = typedFlows(
+        (r.positionId === null ? own.get(r.id) : held.get(r.positionId)) ?? [],
+      );
       const statements =
         (r.positionId === null ? ownAsStated.get(r.id) : heldAsStated.get(r.positionId)) ?? [];
       const clientsOwn = clientId !== null && r.positionId === null;
+      const valued = clientsOwn
+        ? statedMarks(statements)
+        : r.positionId === null
+          ? null
+          : (marks.get(r.positionId) ?? []);
       const account = commitmentAccount({
         commitment: r.amount,
         // No flow on record carries a character yet (rule 13.1): each is taken as not split.
-        flows: typedFlows(flows ?? []).map((f) => ({ ...f, character: null })),
+        flows: flows.map((f) => ({ ...f, character: null })),
         statements,
         asOf,
-        marks: clientsOwn
-          ? statedMarks(statements)
-          : r.positionId === null
-            ? null
-            : (marks.get(r.positionId) ?? []),
+        marks: valued,
         exitDate: positionExitDate ?? null,
       });
-      return {
+      const row: FundCommitmentRow = {
         ...r,
         called: account.paidIn,
         distributed: account.distributed,
@@ -222,7 +235,21 @@ export async function loadCommitmentRows(
         irr: account.irr,
         irrFlag: account.irrFlag,
       };
+      return {
+        row,
+        dateBasis,
+        own: r.positionId === null ? { flows, statements, marks: valued ?? [] } : null,
+      };
     });
+}
+
+/** The rows alone (loadCommitments): what the pages show of the commitments. */
+export async function loadCommitmentRows(
+  tx: Tx,
+  asOf: string,
+  where?: SQL,
+): Promise<FundCommitmentRow[]> {
+  return (await loadCommitments(tx, asOf, where)).map(({ row }) => row);
 }
 
 /** What rule 14.1 of docs/08 reads of one commitment, with the vehicle it belongs to. */
