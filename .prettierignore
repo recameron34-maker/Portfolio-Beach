@@ -13,6 +13,7 @@ apps/web/src/routeTree.gen.ts
 apps/site/media
 apps/site/.wrangler
 apps/site/dist-artifact
+apps/engine/dist-browser
 .claude/worktrees
 .tools
 # golden snapshots are written by `bicep snapshot` and stay as the tool wrote them
