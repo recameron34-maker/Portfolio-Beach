@@ -199,7 +199,8 @@ async function look({ page, complaints }, where) {
     const says = (words) => words.exec(main.innerText)?.[0];
     return {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
-      sideways: root.scrollWidth - root.clientWidth,
+      // Against the page itself, which leaves room for a scroll bar where the screen does not.
+      sideways: root.scrollWidth - Math.round(root.getBoundingClientRect().width),
       odd: says(/\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]/),
       unnamed: [...main.querySelectorAll('input, select, textarea')].filter(
         (it) =>
