@@ -416,6 +416,26 @@ describe('what becomes of what was typed', () => {
     expect(entries()).toEqual([]);
   });
 
+  it.each([
+    ['Value', '4400000', '4,400,000'],
+    ['Currency', 'eur', 'EUR'],
+  ])(
+    'goes on asking when the field it was asked from is tidied: %s',
+    async (label, typed, tidy) => {
+      await open({ kind: 'mark' });
+      await userEvent.type(input(label), typed);
+      await userEvent.keyboard('{Escape}');
+      // A list that is open takes the first Escape.
+      if (screen.queryByRole('button', { name: 'Keep typing' }) === null)
+        await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('button', { name: 'Keep typing' })).toHaveFocus();
+      await press('Keep typing');
+      expect(input(label)).toHaveFocus();
+      expect(input(label)).toHaveValue(tidy);
+      expect(onClosed).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps it when no answer comes back, and does not say that nothing was saved', async () => {
     const UNKNOWN =
       'No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.';

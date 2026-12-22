@@ -532,6 +532,10 @@
   max-width: 72ch;
   margin: 0 0 var(--pb-space-4);
 }
+/* What came of the download, clear of the button that was pressed. */
+.pb-start-lead ~ .pb-action-status > .pb-notice {
+  margin-top: var(--pb-space-3);
+}
 /* Numbered, because the order is what the list says. The names share one column on a wide screen. */
 .pb-start-list {
   margin: 0;
