@@ -389,6 +389,18 @@ describe('What was read', () => {
     );
   });
 
+  it('says of the type and the amount of a cash flow what a file has to say', async () => {
+    await open(STAND_IN_FILES.flows);
+    const how = card('how-read');
+    fireEvent.click(within(how).getByText(/^Read as cash flows/));
+    await waitFor(() =>
+      expect(how).toHaveTextContent(
+        'With a type, the sign is not needed. Without one, money out is negative.',
+      ),
+    );
+    expect(how).toHaveTextContent('Needed when one column holds every amount.');
+  });
+
   it('reads the file again with a column that holds something else', async () => {
     await open(STAND_IN_FILES.tracker);
     const column = screen.getByRole('combobox', { name: 'What column F, Comment, holds' });

@@ -20,6 +20,14 @@ export * from './holdings/read.js';
 export * from './holdings/workbook.js';
 export * from './holdings/table.js';
 export * from './book/kinds.js';
+export {
+  ENTRY_EXPLAINS,
+  entryHeading,
+  laterColumnsOf,
+  laterSheets,
+} from './book/entry-workbook.js';
+export { LATER_LISTS } from './book/guide.js';
+export type { LaterColumn, LaterSheet } from './book/guide.js';
 export * from './book/reading.js';
 export * from './book/currencies.js';
 export * from './book/grids.js';

@@ -577,6 +577,23 @@
   max-width: 72ch;
   margin: 0 0 var(--pb-space-4);
 }
+/* What each field of a form means: its label over the words, so long labels need no column. */
+.pb-book-means {
+  margin-top: var(--pb-space-4);
+}
+.pb-book-means > dl {
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-book-means > dl > div {
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-book-means dt {
+  font-weight: 600;
+}
+.pb-book-means dd {
+  margin: 0;
+}
 /* Numbered, because the order is what the list says. The names share one column on a wide screen. */
 .pb-start-list {
   margin: 0;

@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setCredential } from '../../app/session.js';
+import type * as Download from '../../lib/download.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -22,6 +23,12 @@ import { STAND_IN_FILES } from './test-api.js';
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
 );
+
+const downloads = vi.hoisted(() => [] as string[]);
+vi.mock('../../lib/download.js', async (original) => ({
+  ...(await original<typeof Download>()),
+  downloadBytes: (name: string) => downloads.push(name),
+}));
 
 const waiting = (): Promise<HTMLElement> => screen.findByRole('list', { name: 'Files to add' });
 const line = async (name: string): Promise<HTMLElement> => {
@@ -43,7 +50,10 @@ const input = (): HTMLInputElement => {
   return found;
 };
 
-beforeEach(() => setCredential('ops.one'));
+beforeEach(() => {
+  setCredential('ops.one');
+  downloads.length = 0;
+});
 afterEach(() => {
   cleanup();
   forgetHeldFiles();
@@ -256,6 +266,30 @@ describe('Add files', () => {
       'href',
       link.getAttribute('href'),
     );
+  });
+
+  it('offers the workbook to fill in and the page for an AI, until a file is on the page', async () => {
+    mockBookApi();
+    renderWithQuery(<AddFilesPage />);
+    const offer = await screen.findByTestId('not-in-a-file');
+    expect(offer).toHaveTextContent(
+      'The blank workbook has a sheet for each kind of record. Fill it in by hand',
+    );
+    for (const [button, file] of [
+      ['Download the blank workbook', 'Portfolio Beach entry workbook.xlsx'],
+      ['Download the AI instructions', 'Instructions for your AI.md'],
+    ] as const) {
+      await userEvent.click(within(offer).getByRole('button', { name: button }));
+      await waitFor(() =>
+        expect(screen.getByTestId('entry-status')).toHaveTextContent(`Download started: ${file}.`),
+      );
+    }
+    expect(downloads).toEqual([
+      'Portfolio Beach entry workbook.xlsx',
+      'Instructions for your AI.md',
+    ]);
+    act(() => holdFiles([fileNamed(STAND_IN_FILES.holdings)]));
+    await waitFor(() => expect(screen.queryByTestId('not-in-a-file')).toBeNull());
   });
 
   it('says so when no file was taken in, and asks for nothing more', async () => {

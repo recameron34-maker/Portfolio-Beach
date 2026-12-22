@@ -38,7 +38,7 @@ afterEach(clearTaxonomyLabels);
 /** The columns a ledger may have in the place of a type and an amount. */
 const BY_TYPE = ['contribution', 'distribution', 'recallable', 'fee', 'expense'];
 
-describe('the blank workbook', () => {
+describe('the sheets of records', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
     expect((await read({})).map((sheet) => sheet.name)).toEqual(
       BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural),

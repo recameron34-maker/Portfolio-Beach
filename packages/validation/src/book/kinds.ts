@@ -1,10 +1,12 @@
 import type { BookKind, BookParty } from '@pb/contracts';
+import { FIELD_TEXTS, LATER_COLUMNS, LATER_SHEETS } from './guide.js';
 
 /*
  * The one list of what the team can record and which facts each kind holds (decision 0041). The
  * file reader maps headings onto these fields, the staging checks and writes them, and the forms
  * draw them, so a field is described here and nowhere else (CLAUDE.md rule 7). The words a
- * heading may use for a field are in headings.ts; what a value may look like is in values.ts.
+ * heading may use for a field are in headings.ts; what a value may look like is in values.ts; what
+ * a field is, in one line with an example, is in guide.ts and put on it below.
  *
  * Values travel as canonical text by field key: an amount as '1234.50', a share as a decimal
  * ('0.125' is 12.5%), a date as '2026-09-30', a coded value as its code ('sector.software'), and
@@ -49,6 +51,12 @@ export interface BookField {
   party?: BookParty;
   /** One line under the field in a form, when the label is not enough. */
   help?: string;
+  /** One line beside the column that holds it, where a file has more than one way to say it. */
+  inFile?: string;
+  /** What it is, in one line: the field guide of the entry workbook, and the foot of a form. */
+  means?: string;
+  /** How that is written in a workbook. Every name in an example is made up. */
+  example?: string;
 }
 
 export interface BookKindSpec {
@@ -101,7 +109,7 @@ const note: BookField = { key: 'note', label: 'Note', type: 'text' };
 const need = (field: BookField): BookField => ({ ...field, required: true });
 const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...field, ...change });
 
-export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
+const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
   holding: {
     kind: 'holding',
     label: 'Holding',
@@ -189,13 +197,15 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         label: 'Type',
         type: 'term',
         domain: 'flow_type',
-        help: 'Needed when one column holds every amount.',
+        help: 'Contribution is money we paid, distribution money we received.',
+        inFile: 'Needed when one column holds every amount.',
       },
       {
         key: 'amount',
         label: 'Amount',
         type: 'signed',
-        help: 'With a type, the sign is not needed. Without one, money out is negative.',
+        help: 'No sign is needed: the type says which way it went.',
+        inFile: 'With a type, the sign is not needed. Without one, money out is negative.',
       },
       { key: 'contribution', label: 'Contribution', type: 'signed' },
       { key: 'distribution', label: 'Distribution', type: 'signed' },
@@ -450,6 +460,27 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     ],
   },
 };
+
+/** What a field is. One that was a column of the workbook before it was a field says what that said. */
+function wordsOf({ kind, plural }: BookKindSpec, { key, label }: BookField): Partial<BookField> {
+  const [means, example] = FIELD_TEXTS[kind]?.[key] ?? [];
+  if (means !== undefined) return example === undefined ? { means } : { means, example };
+  const columns = LATER_COLUMNS[kind] ?? LATER_SHEETS.find(({ name }) => name === plural)?.columns;
+  const column = columns?.find((one) => one.label === label);
+  if (column === undefined) return {};
+  const { means: said, example: shown } = column;
+  return shown === undefined ? { means: said } : { means: said, example: shown };
+}
+
+const withWords = (spec: BookKindSpec): BookKindSpec => ({
+  ...spec,
+  fields: spec.fields.map((field) => ({ ...field, ...wordsOf(spec, field) })),
+});
+
+export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = Object.fromEntries(
+  Object.entries(SPECS).map(([kind, spec]) => [kind, withWords(spec)]),
+  // The entries are those of a record of every kind, which the types of fromEntries lose.
+) as Record<BookKind, BookKindSpec>;
 
 /** The kinds in the order a new book is filled: what others name comes first. */
 export const BOOK_KIND_ORDER: readonly BookKind[] = [

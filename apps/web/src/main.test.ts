@@ -13,6 +13,8 @@ const PARTS = [
   'pages/analytics/value-creation-tabs',
   'pages/analytics/map/MapTab',
   'pages/book/workbook',
+  'pages/book/entry-workbook',
+  'pages/book/entry-words',
 ] as const;
 
 /** Every file the app asks for only when it is used, by its place under src; not the demo's own. */

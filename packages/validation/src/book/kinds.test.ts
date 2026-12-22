@@ -1,5 +1,8 @@
 import { BOOK_KINDS } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
+import { typedAnswer } from './answer.js';
+import { LISTS } from './fixtures.js';
+import { FIELD_TEXTS } from './guide.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField, bookFieldsOf } from './kinds.js';
 
 describe('the kinds of the book', () => {
@@ -29,5 +32,25 @@ describe('the kinds of the book', () => {
           expect(field, `${kind}.${key}`).toBeDefined();
           expect(field?.required, `${kind}.${key}`).toBeUndefined();
         }
+  });
+
+  it('says of every field what it is, in one line, and of no field that is not there', () => {
+    for (const kind of BOOK_KINDS) {
+      for (const { key, means } of bookFieldsOf(kind))
+        expect(means, `${kind}.${key}`).toMatch(/^[A-Z][^\n]+\.$/);
+      const keys = bookFieldsOf(kind).map(({ key }) => key);
+      expect(Object.keys(FIELD_TEXTS[kind] ?? {}).filter((key) => !keys.includes(key))).toEqual([]);
+    }
+  });
+
+  it('shows of a field how it is written, in a way that is read', () => {
+    const from = { lists: LISTS, bookCurrency: 'USD' };
+    for (const kind of BOOK_KINDS)
+      for (const { key, example } of bookFieldsOf(kind))
+        if (example !== undefined)
+          expect(typedAnswer(kind, key, example, from)?.value, `${kind}.${key}`).toEqual(
+            expect.any(String),
+          );
+    expect(typedAnswer('holding', 'ownership', '4.2%', from)).toEqual({ value: '0.042' });
   });
 });

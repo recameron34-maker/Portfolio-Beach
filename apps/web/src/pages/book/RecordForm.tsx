@@ -153,6 +153,30 @@ function RecordField({
   );
 }
 
+/** What each field is, with an example, folded away: the words of the entry workbook's field guide. */
+function FieldMeanings({ fields }: { fields: readonly BookField[] }): ReactNode {
+  return (
+    <details className="pb-details pb-book-means">
+      <summary>What each field means</summary>
+      <dl>
+        {fields.map(({ key, label, means, example }) =>
+          means === undefined ? null : (
+            <div key={key}>
+              <dt>{label}</dt>
+              <dd>
+                {means}
+                {example === undefined ? null : (
+                  <span className="pb-meta"> For example: {example}</span>
+                )}
+              </dd>
+            </div>
+          ),
+        )}
+      </dl>
+    </details>
+  );
+}
+
 /** Moves only what the panel shows of itself: the panel is still sliding in while the form begins. */
 function bringIntoView(field: HTMLElement): void {
   const body = field.closest('.pb-book-panel-body');
@@ -201,6 +225,7 @@ export function RecordForm({
   onSubmit: () => void;
 }): ReactNode {
   const asked = record === null ? groupsAsked(kind, fixed) : [];
+  const fields = fieldsShown(kind, fixed, record);
   const needed = fieldsNeeded(kind, fixed, record);
   const form = useRef<HTMLFormElement>(null);
   // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
@@ -235,7 +260,7 @@ export function RecordForm({
     >
       {asked.length === 0 ? null : <p className="pb-meta pb-book-form-asks">{asked.join(' ')}</p>}
       <div className="pb-form-grid pb-book-form">
-        {fieldsShown(kind, fixed, record).map((field) => (
+        {fields.map((field) => (
           <RecordField
             key={field.key}
             kind={kind}
@@ -252,6 +277,7 @@ export function RecordForm({
           />
         ))}
       </div>
+      <FieldMeanings fields={fields} />
     </form>
   );
 }

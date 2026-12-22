@@ -3,6 +3,7 @@ import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import type { BookKind, BookRecord, MissingGap } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { describeActionError } from '../../app/mutations.js';
+import { taxonomyQuery } from '../../app/queries.js';
 import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
 import { everyRecordQuery } from './api.js';
 import { count, lowerFirst, sentence } from './book.js';
@@ -14,19 +15,22 @@ import { gapRows } from './gaps.js';
  * first one that somebody asks for.
  */
 
-const write = async (
-  fileName: string,
-  records: Partial<Record<BookKind, readonly BookRecord[]>>,
-): Promise<void> => {
-  const { bookWorkbook } = await import('./workbook.js');
-  downloadBytes(fileName, bookWorkbook(records), WORKBOOK_MEDIA_TYPE);
-};
+/** The workbook to fill in, with the lists as they stand on record (decision 0041, D23). */
+export async function downloadBlank(queryClient: QueryClient): Promise<string> {
+  const [taxonomy, { entryWorkbook }, { ENTRY_WORKBOOK_NAME }] = await Promise.all([
+    queryClient.fetchQuery(taxonomyQuery),
+    import('./entry-workbook.js'),
+    import('./entry-words.js'),
+  ]);
+  downloadBytes(ENTRY_WORKBOOK_NAME, entryWorkbook(taxonomy), WORKBOOK_MEDIA_TYPE);
+  return `${downloadStartedWords(ENTRY_WORKBOOK_NAME)}.`;
+}
 
-/** One sheet for each kind of record, with its headings and nothing under them. */
-export async function downloadBlank(): Promise<string> {
-  const fileName = 'blank-workbook.xlsx';
-  await write(fileName, {});
-  return `${downloadStartedWords(fileName)}.`;
+/** The page a team hands to its own assistant together with that workbook. */
+export async function downloadInstructions(): Promise<string> {
+  const { INSTRUCTIONS_NAME, instructions } = await import('./entry-words.js');
+  downloadBytes(INSTRUCTIONS_NAME, instructions(), 'text/markdown;charset=utf-8');
+  return `${downloadStartedWords(INSTRUCTIONS_NAME)}.`;
 }
 
 /** Today by the clock of the person's own machine, as a file name has it: Swedish writes it so. */
@@ -51,7 +55,9 @@ export async function downloadEverything(queryClient: QueryClient): Promise<stri
     }),
   );
   const fileName = `all-records-${today()}.xlsx`;
-  await write(fileName, Object.fromEntries(kinds));
+  const { bookWorkbook } = await import('./workbook.js');
+  const records: Partial<Record<BookKind, BookRecord[]>> = Object.fromEntries(kinds);
+  downloadBytes(fileName, bookWorkbook(records), WORKBOOK_MEDIA_TYPE);
   const all = kinds.reduce((sum, [, records]) => sum + records.length, 0);
   return `${downloadStartedWords(fileName)}, ${count(all)} ${all === 1 ? 'record' : 'records'}.`;
 }

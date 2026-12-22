@@ -1,22 +1,22 @@
 import type { BookKind, BookRecord } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
-import type { BookField } from '@pb/validation';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, entryHeading, laterColumnsOf } from '@pb/validation';
+import type { BookField, LaterColumn } from '@pb/validation';
 import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
-import type { StyledCell, StyledSheetInput } from '@pb/xlsx';
+import type { HeadingShades, StyledCell, StyledSheetInput } from '@pb/xlsx';
+import { tokens } from '../../app/theme.js';
 import { MISSING } from '../../lib/format.js';
-import { fieldsUsed, neededWords, valueText } from './book.js';
-import { asTyped, LONG_TEXTS } from './form-values.js';
+import { fieldsUsed, neededWords, oneOfWords, valueText } from './book.js';
+import { asTyped } from './form-values.js';
 import type { GapRow } from './gaps.js';
 import { fieldWords } from './missing-words.js';
-import { isOwnName } from './names.js';
 
 /*
  * The team's records as a workbook: one sheet for each kind, its headings the labels of the
- * kind's fields. Blank, it is what a team without a file of its own fills in; with the records
- * under the headings it is everything on record, and reads back in on Add files. Its sheets and
- * headings are those of the workbook teams were given on 2026-12-22, so what is filled in there
- * and what comes from here are one. It holds the writer, so a page loads it only when somebody
- * asks for a workbook.
+ * kind's fields. With the records under the headings it is everything on record, and reads back in
+ * on Add files; with a row for each that lacks something it is what is missing. Its sheets and
+ * headings are those of the entry workbook (entry-workbook.ts), so what is filled in there and what
+ * comes from here are one. It holds the writer, so a page loads it only when somebody asks for a
+ * workbook.
  */
 
 type OnRecord = Readonly<Partial<Record<BookKind, readonly BookRecord[]>>>;
@@ -47,87 +47,113 @@ function cellOf(field: BookField, value: string | null): StyledCell {
   return { t: 'number', v: value, style };
 }
 
-/**
- * Headings of that workbook that no field takes yet. They stay at the end of their sheet, with
- * nothing under them, so its columns are the same ones.
- */
-const LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  vehicle: ['Investment period end', 'Term end'],
-  fund: [
-    'Management fee',
-    'Carried interest',
-    'Preferred return',
-    'Investment period end',
-    'Term end',
-  ],
-  company: ['Head office city', 'Head office country'],
-  fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  deal: ['Stage'],
+/** Six digits of a colour of the brand, as a workbook writes them. */
+const ink = (hex: string): string => hex.slice(1).toUpperCase();
+/** How much a heading is needed, in the colours of the brand (docs/06). */
+export const HEADING_SHADES: HeadingShades = {
+  needed: { fill: ink(tokens.brand.primary), text: ink(tokens.ui.card) },
+  wanted: { fill: ink(tokens.brand.sand), text: ink(tokens.brand.primary) },
+  later: { fill: ink(tokens.ui.card), text: ink(tokens.ui.muted) },
 };
 
+/** A column of a sheet, as its heading and the field guide have it. */
+export interface Column extends LaterColumn {
+  need: 'needed' | 'wanted' | 'later';
+  /** "Yes", "One of Cost, Value or Commitment", or nothing. */
+  needed: string;
+}
+
+/**
+ * The columns of the sheet of a kind. What no field takes yet closes it, so its columns are the
+ * same ones everywhere.
+ */
+export function columnsOf(kind: BookKind, fields: readonly BookField[]): Column[] {
+  // A group of which the sheet has one field alone needs that one.
+  const groups = (BOOK_KIND_SPECS[kind].oneOf ?? []).map((group) =>
+    group.filter((key) => fields.some((field) => field.key === key)),
+  );
+  return [
+    ...fields.map((field): Column => {
+      const group = groups.find((keys) => keys.includes(field.key)) ?? [];
+      const isNeeded = field.required === true || group.length === 1;
+      return {
+        ...field,
+        label: entryHeading(kind, field),
+        means: field.means ?? '',
+        need: isNeeded ? 'needed' : 'wanted',
+        needed: isNeeded ? 'Yes' : group.length > 1 ? `One of ${oneOfWords(kind, group)}` : '',
+      };
+    }),
+    ...laterColumnsOf(kind).map((column): Column => ({ ...column, need: 'later', needed: '' })),
+  ];
+}
+
 const NARROWEST = 16;
-/** Wide enough for its heading, in characters. */
-const headingWidth = (heading: string): number => Math.max(NARROWEST, heading.length + 2);
-/** Wide enough for what the column holds. */
-function widthOf(field: BookField): number {
+/** Headings over texts that take more than a line. */
+const LONG_TEXTS: ReadonlySet<string> = new Set(['Note', 'Description', 'Commentary', 'Summary']);
+/** Wide enough for what the column holds, and for its heading, in characters. */
+function widthOf({ type, label }: Column): number {
   const holds =
-    field.type === 'name' || field.type === 'email'
+    type === 'name' || type === 'email'
       ? 30
-      : LONG_TEXTS.has(field.key)
+      : LONG_TEXTS.has(label)
         ? 50
-        : field.type === 'text' || field.type === 'term'
+        : type === 'text' || type === 'term'
           ? 24
           : NARROWEST;
-  return Math.max(holds, headingWidth(field.label));
+  return Math.max(holds, label.length + 2);
 }
 
-/** The field under its heading: "Vehicle" over the names of vehicles, where the form says "Name". */
-const headed = (kind: BookKind, field: BookField): BookField =>
-  isOwnName(kind, field.party) ? { ...field, label: BOOK_KIND_SPECS[kind].label } : field;
-
-/** That line and the headings stay in view. */
+/** The line over the headings and the headings stay in view. */
 const FROZEN_ROWS = 2;
 
-/** A sheet of records of a kind: one line that says what a row holds, the headings, then the rows. */
-function sheetOf(
-  kind: BookKind,
-  columns: readonly BookField[],
+/** A sheet of records: one line that says what a row holds, the headings, then the rows. */
+export const recordSheet = (
+  name: string,
   over: string,
-  lines: readonly StyledCell[][],
-): StyledSheetInput {
-  const later = LATER[kind] ?? [];
-  return {
-    name: BOOK_KIND_SPECS[kind].plural,
-    columnWidths: [...columns.map(widthOf), ...later.map(headingWidth)],
-    frozenRows: FROZEN_ROWS,
-    rows: [
-      [{ t: 'text', v: over, style: 'note' }],
-      [...columns.map(({ label }) => label), ...later].map((v) => ({
-        t: 'text',
-        v,
-        style: 'header',
-      })),
-      ...lines,
-    ],
-  };
-}
-const columnsOf = (kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] =>
-  fieldsUsed(kind, records).map((field) => headed(kind, field));
+  columns: readonly Column[],
+  lines: readonly StyledCell[][] = [],
+): StyledSheetInput => ({
+  name,
+  columnWidths: columns.map(widthOf),
+  frozenRows: FROZEN_ROWS,
+  rows: [
+    [{ t: 'text', v: over, style: 'note' }],
+    columns.map(({ label, need }) => ({ t: 'text', v: label, style: need })),
+    ...lines,
+  ],
+});
+
+/** The fields under the words of their headings: "Vehicle" over the names of vehicles, where the form says "Name". */
+const headed = (kind: BookKind, fields: readonly BookField[]): BookField[] =>
+  fields.map((field) => ({ ...field, label: entryHeading(kind, field) }));
+
+/** The sheet of a kind, over what is given of it. */
+export const sheetOfKind = (
+  kind: BookKind,
+  fields: readonly BookField[],
+  lines?: readonly StyledCell[][],
+): StyledSheetInput =>
+  recordSheet(
+    BOOK_KIND_SPECS[kind].plural,
+    `${BOOK_KIND_SPECS[kind].says} Needed: ${neededWords(kind, headed(kind, fields))}.`,
+    columnsOf(kind, fields),
+    lines,
+  );
 
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
   BOOK_KIND_ORDER.map((kind) => {
     const records = onRecord[kind] ?? [];
-    const columns = columnsOf(kind, records);
-    return sheetOf(
+    const fields = fieldsUsed(kind, records);
+    return sheetOfKind(
       kind,
-      columns,
-      `${BOOK_KIND_SPECS[kind].says} Needed: ${neededWords(kind, columns)}.`,
-      records.map(({ values }) => columns.map((field) => cellOf(field, values[field.key] ?? null))),
+      fields,
+      records.map(({ values }) => fields.map((field) => cellOf(field, values[field.key] ?? null))),
     );
   });
 
 export const bookWorkbook = (records: OnRecord): Uint8Array =>
-  writeStyledWorkbook({ sheets: bookSheets(records) });
+  writeStyledWorkbook({ sheets: bookSheets(records), headings: HEADING_SHADES });
 
 /* ---- What is missing (decision 0041, D17) ---- */
 
@@ -145,14 +171,14 @@ export const gapSheets = (rows: readonly GapRow[]): StyledSheetInput[] =>
   BOOK_KIND_ORDER.flatMap((kind) => {
     const own = rows.filter((row) => row.kind === kind);
     if (own.length === 0) return [];
-    const columns = columnsOf(kind, own);
-    const open = columns.filter(({ key }) => own.some((row) => row.open.includes(key)));
-    return sheetOf(
-      kind,
-      columns,
+    const fields = fieldsUsed(kind, own);
+    const open = headed(kind, fields).filter(({ key }) => own.some((r) => r.open.includes(key)));
+    return recordSheet(
+      BOOK_KIND_SPECS[kind].plural,
       `${BOOK_KIND_SPECS[kind].says} Fill in the empty cells under ${fieldWords(open.map(({ label }) => label))}.${MORE_ROWS[kind] ?? ''} The rest is what is on record, and a cell that stays empty changes nothing.`,
+      columnsOf(kind, fields),
       own.map(({ values }) =>
-        columns.map((field): StyledCell => {
+        fields.map((field): StyledCell => {
           const value = values[field.key] ?? null;
           return value === null ? { t: 'empty' } : cellOf(field, value);
         }),
@@ -161,4 +187,4 @@ export const gapSheets = (rows: readonly GapRow[]): StyledSheetInput[] =>
   });
 
 export const gapWorkbook = (rows: readonly GapRow[]): Uint8Array =>
-  writeStyledWorkbook({ sheets: gapSheets(rows) });
+  writeStyledWorkbook({ sheets: gapSheets(rows), headings: HEADING_SHADES });

@@ -119,6 +119,12 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 
 Set aside: a link from a document to a deal, which would let a deal's own papers follow its wall and move to the position at the close. It needs a column and a policy of its own and follows in a later slice.
 
+**D23. A first load can be checked.** A team loads one workbook that its own assistant filled, looks at Home, and has to decide whether to trust it.
+- *One entry workbook.* The blank workbook of the portal is the one teams were given on 2026-12-22: Read me, a sheet for each kind of record with a line that explains it over its headings, the sheets that no kind stands for yet, Field guide and Lists, in that order and with the same texts. What a field is and an example of it moved into the registry (`means` and `example`, `packages/validation/src/book/guide.ts`), so the field guide and a form say the same; what a list holds comes from the lists on record. A column or a sheet the portal comes to read drops out of the "next" ones by itself. The page of instructions for a team's own AI is downloaded beside it, in the words that went out with the workbook, and asks for the closing totals as one table.
+- *Its headings have colours,* by how much they are needed, and its columns offer the values of their list. The writer has four styles for that beyond the closed list of decision 0031 D4 (needed, wanted, later, and a text that wraps), and only a workbook that brings the colours can use them. A report cannot, and its workbooks stay as they were to the byte.
+- *Words for a form in a form.* What a file has to say of a column (`inFile`: a type is needed when one column holds every amount) is said where a file is read, and a form says what a person at a form has to know.
+- *A note is shown again.* The note of a cash flow, a notice and a locked value is where its row is, in `stg.intake_row`, and is read from there; the ledger has no column for it. A form that changes the note alone changes the row and says so in the audit trail.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.
