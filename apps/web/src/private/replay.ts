@@ -150,7 +150,9 @@ export function decidesOn({ method, path, body }: EngineRequest): string[] {
     return idsIn(body ?? '').map((id) => address.replace(/batch-commands$/, id));
   // Up to the first record in it: what stands under a record is read with it.
   const at = address.search(ID);
-  return at < 0 ? [] : [address.slice(0, at + ID_LENGTH)];
+  if (at >= 0) return [address.slice(0, at + ID_LENGTH)];
+  // What the portal has once, such as who votes on deals, is put and read at its own address.
+  return method === 'PUT' ? [address] : [];
 }
 
 /**

@@ -123,6 +123,10 @@ describe('the records a request decides about', () => {
     expect(
       decidesOn(request('POST', '/api/v1/valuations/batch-commands', { ids: [A, B] })),
     ).toEqual([`/api/v1/valuations/${A}`, `/api/v1/valuations/${B}`]);
+    // Who votes is there once: two people who set it at the same time did not see each other's.
+    expect(decidesOn(request('PUT', '/api/v1/committee', { memberIds: [A] }))).toEqual([
+      '/api/v1/committee',
+    ]);
   });
 
   it('can be read at that address for every route that decides, or its page names the version', () => {

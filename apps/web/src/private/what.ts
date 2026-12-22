@@ -14,6 +14,7 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/capital-notices', 'Capital activity'],
   ['/change-requests', 'Change requests'],
   ['/closings', 'Closing'],
+  ['/committee', 'Committee'],
   ['/data-exceptions', 'Data exceptions'],
   ['/disclosures', 'Disclosures'],
   ['/documents', 'Documents'],

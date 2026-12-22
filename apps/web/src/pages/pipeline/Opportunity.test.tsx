@@ -394,8 +394,9 @@ describe('opportunity page', () => {
         .filter((it) => !it.hasAttribute('disabled') && it.getAttribute('aria-disabled') !== 'true')
         .filter((it) => !it.hasAttribute('aria-expanded'))
         .map((it) => it.getAttribute('aria-label') ?? it.textContent ?? '');
-      // What is left opens a file: it changes nothing.
-      expect(offered.filter((says) => !/^(?:Download|Draft|Minute|Memo)\b/.test(says))).toEqual([]);
+      // What is left opens a file or the table of a chart: it changes nothing.
+      const reads = /^(?:Download|Draft|Minute|Show table)\b/;
+      expect(offered.filter((says) => !reads.test(says))).toEqual([]);
     },
   );
 
