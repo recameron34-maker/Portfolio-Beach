@@ -1,0 +1,8 @@
+/**
+ * @pb/statements: reads the papers a private equity investor receives, by labels and rules and no
+ * AI model (decision 0041, D10): capital account statements, capital call and distribution
+ * notices, and quarterly reports on a company or a fund. Pure TypeScript with no clock, no file
+ * and no network, so the same code answers in the API, in a test and in the browser.
+ */
+export { paperOfGrid, paperOfPdf } from './paper.js';
+export type { Paper, PaperCell, PaperLine } from './paper.js';

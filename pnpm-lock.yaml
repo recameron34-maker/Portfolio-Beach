@@ -375,6 +375,25 @@ importers:
         specifier: workspace:*
         version: link:../xlsx
 
+  packages/statements:
+    dependencies:
+      '@pb/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@pb/calc':
+        specifier: workspace:*
+        version: link:../calc
+      '@pb/pdf':
+        specifier: workspace:*
+        version: link:../pdf
+      '@pb/validation':
+        specifier: workspace:*
+        version: link:../validation
+    devDependencies:
+      '@pb/synthetic':
+        specifier: workspace:*
+        version: link:../../tools/synthetic
+
   packages/validation:
     dependencies:
       '@pb/calc':

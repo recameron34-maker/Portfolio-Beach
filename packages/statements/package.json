@@ -1,0 +1,32 @@
+{
+  "name": "@pb/statements",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reads the papers a private equity investor receives, by labels and rules and no AI model: capital account statements, capital call and distribution notices and quarterly reports, each figure with its page and the words it came from (decision 0041, D10)",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pb/ai": "workspace:*",
+    "@pb/calc": "workspace:*",
+    "@pb/pdf": "workspace:*",
+    "@pb/validation": "workspace:*"
+  },
+  "devDependencies": {
+    "@pb/synthetic": "workspace:*"
+  }
+}
