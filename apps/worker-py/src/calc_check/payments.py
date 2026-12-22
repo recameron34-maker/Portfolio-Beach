@@ -156,22 +156,16 @@ def _comes_to(stated: Fraction | None, first: date, flows: list[Row], ways: Ways
 def _held_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
     """The last day whose payments each of a statement's two totals already held.
 
-    That is the statement's own, unless our account is short of the total then and a payment of
-    the month after brings it there: that payment was in the total all along. An account with
-    nothing in it by the statement's day cannot show that.
+    An account with no call in it by the statement's day cannot show that of a call, nor an empty
+    one of a receipt.
     """
     first = day(statement["asOf"])
     ours = account(flows, first)
-
-    def last(stated: Fraction | None, ways: Ways) -> date:
-        if stated is None or ways(ours)[0] == 0 or not _short(stated, max(ways(ours))):
-            return first
-        month = (first + timedelta(days=n) for n in range(1, DAYS_AHEAD + 1))
-        return next(
-            (d for d in month if any(_same(stated, o) for o in ways(account(flows, d)))), first
-        )
-
-    return last(statement["paidIn"], _went_in), last(statement["distributions"], _came_back)
+    called = ours.paid_in != 0
+    in_to = _comes_to(statement["paidIn"], first, flows, _went_in) if called else None
+    begun = called or ours.received != 0
+    back_to = _comes_to(statement["distributions"], first, flows, _came_back) if begun else None
+    return in_to or first, back_to or first
 
 
 def _holds_up_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
@@ -198,6 +192,31 @@ def _carried(statement: Row, flows: list[Row], until: date) -> tuple[Fraction | 
         None if paid_in is None else paid_in + account(known, until, after=in_to).paid_in,
         None if back is None else back + account(known, until, after=back_to).received,
     )
+
+
+def _said_on(statements: list[Row], on: str) -> Row:
+    """What the statements of one day say between them of the two sums, the manager's own first.
+
+    While none of them says what was paid in, what one has left at cost is read for it.
+    """
+    same_day = [s for s in statements if s["asOf"] == on]
+    told = in_force(same_day, day(on))
+    at_cost = latest([s for s in same_day if s["cost"] is not None], day(on))
+    came_back = latest([s for s in same_day if s["distributions"] is not None], day(on))
+    left = None if at_cost is None else Fraction(at_cost["cost"])
+    return {
+        "asOf": on,
+        "paidIn": left if told is None else told["paidIn"],
+        "distributions": None if came_back is None else Fraction(came_back["distributions"]),
+    }
+
+
+def held_by_a_value(statements: list[Row], flows: list[Row], on: str) -> tuple[date, date]:
+    """The last days whose payments in, and whose payments out, a value of a day already holds.
+
+    Those of the statements of that day, whichever one counts now.
+    """
+    return _holds_up_to(_said_on(statements, on), flows)
 
 
 def next_falls_short(flows: list[Row], statements: list[Row], as_of: str) -> str | None:
@@ -324,23 +343,30 @@ def totals(flows: list[Row], statements: list[Row], as_of: str) -> Row:
 
 
 def moved(
-    flows: list[Row], statements: list[Row], now: Row, opens: str, as_of: str
+    flows: list[Row],
+    statements: list[Row],
+    now: Row,
+    opens: str,
+    held: tuple[date, date],
+    as_of: str,
 ) -> tuple[Fraction, Fraction]:
     """What went into a value and came out of it between the day it opens on and another day.
 
-    Our own payments in between, unless a later statement counted some we do not have: then the
-    same source's own word on the opening day and on the later one tells what moved between them,
-    for each of the two sums it gave both times.
+    `held` are the last days whose payments the value holds, for the two sums. Our own payments
+    after them, unless a later statement counted some we do not have: then the same source's own
+    word on the opening day and on the later one tells what moved between them, for each of the
+    two sums it gave both times.
     """
-    ours = account(flows, day(as_of), after=day(opens))
+    until, (in_to, back_to) = day(as_of), held
+    went_in = account(flows, until, after=in_to).paid_in
+    came_back = account(flows, until, after=back_to).received
     statement = now["statement"]
     if now["basis"] == "dated" or day(statement["asOf"]) <= day(opens):
-        return ours.paid_in, ours.received
-    went_in, came_back = ours.paid_in, ours.received
+        return went_in, came_back
     same = [s for s in statements if s["source"] == statement["source"]]
     before = in_force(same, day(opens))
     if before is not None:
-        by_then, _ = _carried(before, flows, day(opens))
+        by_then, _ = _carried(before, flows, in_to)
         went_in = now["paidIn"] - by_then
     told = latest([s for s in same if s["distributions"] is not None], day(opens))
     if told is not None and now["received"] is not None:
@@ -349,6 +375,6 @@ def moved(
             "paidIn": paid_in_as_stated(told),
             "distributions": Fraction(told["distributions"]),
         }
-        _, by_then = _carried(said, flows, day(opens))
+        _, by_then = _carried(said, flows, back_to)
         came_back = now["received"] - by_then
     return went_in, came_back

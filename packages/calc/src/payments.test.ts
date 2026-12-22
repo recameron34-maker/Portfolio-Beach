@@ -294,6 +294,22 @@ describe('what was paid in and received, from totals stated without their dates 
     });
     expect(twice.totals.contributions!.toString()).toBe('16000000');
     expect(twice.nav!.toString()).toBe('17000000');
+    // Where the calls before it are on record, a first receipt of what was stated is that receipt.
+    const receipt = flow('2023-10-10', 'distribution', '500000.00');
+    const figures = (flows: TypedCashFlow[]) => {
+      const { totals, nav } = at({
+        flows,
+        marks: [locked('9000000.00')],
+        statements: [says('8000000.00', '500000.00')],
+      });
+      return [totals.contributions, totals.distributions, nav].map(String);
+    };
+    expect(figures([receipt])).toEqual(['8000000', '1000000', '8500000']);
+    expect(figures([flow(START, 'contribution', '7000000.00'), receipt])).toEqual([
+      '8000000',
+      '500000',
+      '9000000',
+    ]);
   });
 
   it('what may still be called counts such a payment once too, and none of a total is split', () => {
@@ -364,6 +380,129 @@ describe('what was paid in and received, from totals stated without their dates 
           fc.pre(!now.reported!.usedUp);
           const then = at({ ...position, asOf: june });
           expect(gainOf(now)!.eq(gainOf(then)!)).toBe(true);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('a value holds what a statement of its own day counted ahead, whichever statement counts', () => {
+    const next = { asOf: '2023-12-15' };
+    fc.assert(
+      fc.property(
+        cents(5 * M, 30 * M),
+        cents(M, 5 * M),
+        cents(10 * M, 60 * M),
+        fc.integer({ min: 1, max: 30 }),
+        fc.constantFrom('first call', 'call', 'receipt'),
+        fc.boolean(),
+        fc.constantFrom('one', 'one beside a balance', 'two'),
+        (paid, moved, mark, days, ahead, atCost, told) => {
+          const call = ahead !== 'receipt';
+          const before = ahead === 'first call' ? '0.00' : paid;
+          const flows = [
+            flow(START, 'contribution', before),
+            flow(addDays(STATED, days), call ? 'contribution' : 'distribution', moved),
+          ];
+          const all = call ? D(before).plus(moved).toFixed(2) : paid;
+          const back = call ? '0.00' : moved;
+          // The value is that of a schedule, which may leave out what was paid in. A statement of
+          // the same day may give no more than a balance, or what the schedule leaves out.
+          const schedule = { source: 'schedule' };
+          const givesBack = told !== 'two' && !(atCost && call);
+          const own = [
+            says(atCost ? null : all, givesBack ? back : null, {
+              ...schedule,
+              ...(atCost ? { cost: all } : {}),
+            }),
+            ...(told === 'one' ? [] : [says(null, told === 'two' ? back : null)]),
+          ];
+          const read = (...later: StatedTotals[]): PositionOnDate => ({
+            ...at({ flows, marks: [locked(mark)], statements: [...own, ...later] }),
+            stated: null,
+          });
+          const alone = read();
+          expect(alone.nav!.toString()).toBe(D(mark).toString());
+          expect(alone.payments).toBe('dated');
+          for (const source of ['schedule', 'capital_account'])
+            expect(read(says(all, back, { ...next, source }))).toEqual(alone);
+          // Nor does it move when the other total of the next one is not on record, and its source
+          // had not said what that was on the day of the value.
+          const silent = { ...next, ...(told === 'two' && call ? schedule : {}) };
+          const more = call
+            ? says(all, moved, silent)
+            : says(D(all).times(2).toFixed(2), back, silent);
+          expect(read(more).payments).toBe('stated');
+          expect(read(more).nav).toEqual(alone.nav);
+        },
+      ),
+      { numRuns: 100 },
+    );
+    // Between two statements of one source: 10,000,000.00 less the 9,000,000.00 of June and the
+    // 1,000,000.00 of October, which the value on the other source's statement holds.
+    const between = at({
+      flows: [
+        flow(START, 'contribution', '9000000.00'),
+        flow('2023-10-10', 'contribution', '1000000.00'),
+      ],
+      marks: [locked('14000000.00')],
+      statements: [
+        says('9000000.00', '0.00', { asOf: '2023-06-30' }),
+        says('10000000.00', '0.00', { source: 'schedule' }),
+        says('10000000.00', '3000000.00', next),
+      ],
+    });
+    expect(between.reported!.paidInSince.toString()).toBe('0');
+  });
+
+  it('a payment made before the one a statement counted ahead moves the value, and leaves no IRR', () => {
+    const next = { asOf: '2023-12-15' };
+    const twoDays = fc.uniqueArray(fc.integer({ min: 1, max: 30 }), { minLength: 2, maxLength: 2 });
+    fc.assert(
+      fc.property(
+        cents(5 * M, 30 * M),
+        cents(M, 5 * M),
+        cents(M, 5 * M),
+        cents(20 * M, 60 * M),
+        twoDays,
+        fc.boolean(),
+        fc.constantFrom('stated', 'silent', 'at cost'),
+        (paid, between, ahead, mark, days, call, other) => {
+          const [first, then] = [...days].sort((a, b) => a - b).map((n) => addDays(STATED, n));
+          const [kind, before] = call
+            ? (['contribution', 'distribution'] as const)
+            : (['distribution', 'contribution'] as const);
+          const flows = [
+            flow(START, 'contribution', paid),
+            flow(first!, before, between),
+            flow(then!, kind, ahead),
+          ];
+          // The value counts the later of the two already, and not the earlier one of the other
+          // kind, whether its statement says so or leaves that total out.
+          const all = call ? D(paid).plus(ahead).toFixed(2) : paid;
+          const own = says(
+            other === 'stated' || (call && other === 'silent') ? all : null,
+            call ? (other === 'stated' ? '0.00' : null) : ahead,
+            other === 'at cost' ? { cost: all } : {},
+          );
+          const [paidIn, back] = call ? [D(all), D(between)] : [D(paid).plus(between), D(ahead)];
+          const position = { flows, marks: [locked(mark)] };
+          const figures = (...statements: StatedTotals[]): unknown => {
+            const p = at({ ...position, statements });
+            return [p.payments, p.totals.contributions, p.totals.distributions, p.nav].map(String);
+          };
+          const worth = call ? D(mark).minus(between) : D(mark).plus(between);
+          const right = ['stated', paidIn, back, worth].map(String);
+          expect(figures(own)).toEqual(right);
+          for (const source of ['schedule', 'capital_account'] as const)
+            expect(
+              figures(own, says(paidIn.toFixed(2), back.toFixed(2), { ...next, source })),
+            ).toEqual(right);
+          // With a mark given after both there is a day for it to end on again.
+          const marks = [locked(mark), locked(mark, '2023-12-20')];
+          expect(at({ flows, marks, statements: [own] }).payments).toBe(
+            other === 'stated' ? 'stated' : 'dated',
+          );
         },
       ),
       { numRuns: 200 },
@@ -539,7 +678,8 @@ describe('what was paid in and received, from totals stated without their dates 
     expect(alone.slice(0, 3)).toEqual(['dated', '10000000', '2000000']);
     expect(shown([paid, back('2022-06-30')], twoBack, silent)).toEqual(alone);
     expect(shown([paid, back('2022-06-30')], nothingBack, says(null, '2000000.00'))).toEqual(alone);
-    expect(shown([paid, back('2023-10-12')], silent, says(null, '2000000.00'))[4]).toBe('1.2');
+    // The value of the day of that statement had counted it as well: 2 + 12 over 10.
+    expect(shown([paid, back('2023-10-12')], silent, says(null, '2000000.00'))[4]).toBe('1.4');
     expect(shown([paid, back('2023-12-27')], silent, next)[0]).toBe('dated');
     // One it states less of than is on record says nothing.
     expect(shown([paid, back('2022-06-30', '9000000.00')], twoBack, silent)[0]).toBe('dated');
