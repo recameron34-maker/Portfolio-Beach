@@ -204,8 +204,10 @@ export function ranked(
   more: (one: Stated) => number = () => 0,
 ): Candidate[] {
   const owned = all.some(({ owner }) => owner === 'ours');
+  // A dash on our own line is no reason to give what the whole fund has.
+  const isOurs = stated.some(({ owner }) => owner === 'ours');
   return stated
-    .filter(({ owner }) => owner !== 'other')
+    .filter(({ owner }) => owner !== 'other' && !(isOurs && owner === 'whole'))
     .map((one) => ({
       fact: one.fact,
       rank: (one.owner === 'whole' ? WHOLE : one.owner === 'unknown' && owned ? 2 : 0) + more(one),
