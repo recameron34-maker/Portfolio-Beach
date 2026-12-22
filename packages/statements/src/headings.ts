@@ -147,6 +147,8 @@ export function scopeOf(text: string): Scope | null {
     .replace(/\b(?:share|allocation|portion|interest|percentage) (?:of|in) .*$/, '')
     .replace(/\b(?:incl|including|excl|excluding)\b.*$/, '');
   if (/\b(?:gp|general partner)(?:'?s)?\b/.test(whose)) return 'gp';
+  // "Total LP" is what all of them come to together.
+  if (/\btotal (?:lp|limited partner)(?![\w'])/.test(whose)) return 'partners';
   if (
     /\b(?:limited partners|lps|all investors|investors|members|all partners)(?! ?')\b/.test(whose)
   )

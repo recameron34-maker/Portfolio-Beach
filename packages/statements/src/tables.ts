@@ -307,20 +307,29 @@ function opensColumns(
   return fresh.length > 0 && isHeadingLine(at(stream, index), regionOf(fresh), label);
 }
 
-/** "Amount | Multiple": words that stand each over a figure of the next row, with nothing beside them, are headings whatever they say. */
+/**
+ * "Amount | Multiple": words that stand each over a figure or a day of the rows below, with nothing
+ * beside them, are headings whatever they say.
+ */
 function headsColumns(stream: readonly ReadLine[], index: number): boolean {
   const { pieces } = at(stream, index);
-  const next = stream
-    .slice(index + 1, index + 1 + HEADING_LINES)
-    .find((line) => line.figures || line.prose);
-  if (pieces.length < 2 || next === undefined || next.prose) return false;
-  const figures = next.pieces.filter(isFigure);
+  if (pieces.length < 2) return false;
+  const below = stream.slice(index + 1);
+  const first = below.findIndex((line) => line.figures || line.prose);
+  if (first === -1 || first >= HEADING_LINES) return false;
+  const rows = below.slice(first, first + ROWS_UNDER);
+  const end = rows.findIndex((line) => !line.figures || line.prose);
+  const figures = (end === -1 ? rows : rows.slice(0, end)).flatMap((row) =>
+    row.pieces.filter((piece) => isFigure(piece) || isDate(piece)),
+  );
   return pieces.every((piece) =>
     figures.some(
       (figure) => isSetOver(piece, figure) || Math.abs(piece.left - figure.left) <= FLUSH,
     ),
   );
 }
+/** So many rows are looked at for a figure under every heading: the first may have a gap. */
+const ROWS_UNDER = 4;
 
 /** How far apart two edges may stand that a table sets on one line: a bracket hangs out a little. */
 const EDGE_SLACK = 5;

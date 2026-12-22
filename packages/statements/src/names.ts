@@ -765,8 +765,12 @@ function atTheHead(
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
   const stop = lines.findIndex(({ prose, figures }) => prose || figures);
   const taken = new Set([...known.values()].map(({ value }) => value));
+  // A name set over the title and again under it is one name.
   const heads = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
-    ({ name }) => !taken.has(name) && !SERVICE.test(name),
+    ({ name }, index, found) =>
+      !taken.has(name) &&
+      !SERVICE.test(name) &&
+      found.findIndex((other) => other.name === name) === index,
   );
   const firms = heads.filter(({ name }) => FIRM.test(name) && !/\bfund\b/i.test(name));
   const others = heads.filter((head) => !firms.includes(head));

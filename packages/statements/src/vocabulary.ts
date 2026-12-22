@@ -1687,6 +1687,15 @@ export type Concept =
   | keyof typeof CALL
   | keyof typeof PAYMENT;
 
+/** What is a share, a multiple or a count, and no amount of money though it may be printed like one. */
+const NO_MONEY: ReadonlySet<string> = new Set([
+  ...Object.keys(RETURNS),
+  'share',
+  'ownership',
+  'headcount',
+]);
+export const isMoney = (concept: Concept): boolean => !NO_MONEY.has(concept);
+
 /** Names that say a loss: a figure printed plain under one of them is below nought. */
 const LOSS_NAMES = new Set(
   [

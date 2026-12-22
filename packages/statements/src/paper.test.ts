@@ -146,6 +146,18 @@ describe('paperOfPdf', () => {
       'Contributions to date',
       'Unfunded after',
     ]);
+    // A bracket hangs a hair out of the column it ends.
+    const at = [left(72), right(340), right(440), right(540)];
+    const hung = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.rowAt(at, ['', 'June 30, 2026', 'LTM September 2025', 'LTM September 2026']);
+          p.rowAt(at, ['Sales', '30,389', '121,347', '131,264']);
+          p.rowAt([left(72), right(340), right(440.7)], ['EBITDA', '5,837', '(18,611)']);
+        }),
+      ),
+    );
+    expect(texts(hung)[0]).toEqual(['June 30, 2026', 'LTM September 2025', 'LTM September 2026']);
     // Words set apart by hand in running text end where no column ends.
     const words = await pieces(
       { text: 'This' },

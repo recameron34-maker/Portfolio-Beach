@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
+import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
@@ -8,9 +9,10 @@ import { REPORTS } from './test/reports.js';
 import { tell } from './test/telling.js';
 import type { Told } from './test/telling.js';
 
-const read = async (pages: readonly PaperPage[]): Promise<PaperReading> =>
-  readPaper(paperOfPdf(await pdfOf(...pages)));
-const told = async (pages: readonly PaperPage[]): Promise<Told> => tell(await read(pages));
+const read = async (pages: readonly PaperPage[], options?: ReadOptions): Promise<PaperReading> =>
+  readPaper(paperOfPdf(await pdfOf(...pages)), options);
+const told = async (pages: readonly PaperPage[], options?: ReadOptions): Promise<Told> =>
+  tell(await read(pages, options));
 
 const HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
 const DEBT = 'Debt less cash is another figure than the net debt.';
@@ -441,6 +443,23 @@ describe('a report that gives our own part as well', () => {
       'tvpi = 1.27, p1 "TVPI 1.27x"',
     ]);
     expect(notes).toEqual([HALVES]);
+  });
+
+  it('gives ours when it is read as a capital account statement, as the note says', async () => {
+    const { kind, figures } = await told(report(['Total fund', 'Your share'], ROWS), {
+      as: 'capital_account',
+    });
+    expect(kind).toBe(`capital_account in USD: ${TITLE}`);
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Commitments $200,000,000 $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Contributions to date $120,000,000 $3,000,000"',
+      'distributions_to_date = 500000 USD, p1 "Distributions to date $20,000,000 $500,000"',
+      'unfunded_commitment = 2000000 USD, p1 "Unfunded commitment $80,000,000 $2,000,000"',
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $132,000,000 $3,300,000"',
+      'net_irr = 0.121 PCT, p1 "Net IRR 12.5% 12.1%"',
+      'tvpi = 1.27, p1 "TVPI 1.27x 1.27x"',
+    ]);
   });
 
   it('is our account when every figure in it is ours', async () => {

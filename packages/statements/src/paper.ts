@@ -402,13 +402,18 @@ function withoutTouch(word: Word, edges: ReadonlySet<number>): Word[] {
 const isEdge = (place: number, edges: ReadonlySet<number>): boolean =>
   [-1, 0, 1].some((off) => edges.has(Math.round(place) + off));
 
-/** Where columns of figures end on a page: the right edges two or more of them share. */
+/** Where columns of figures end on a page: the right edges two or more of them share, give or take a point. */
 function columnEnds(lines: readonly (readonly Word[])[]): ReadonlySet<number> {
-  const counts = new Map<number, number>();
-  for (const { text, right } of lines.flat())
-    if (isStrongAmount(text))
-      counts.set(Math.round(right), (counts.get(Math.round(right)) ?? 0) + 1);
-  return new Set([...counts].flatMap(([edge, count]) => (count > 1 ? [edge] : [])));
+  const rights = lines
+    .flat()
+    .flatMap(({ text, right }) => (isStrongAmount(text) ? [right] : []))
+    .toSorted((a, b) => a - b);
+  return new Set(
+    rights.flatMap((right, index) => {
+      const next = rights[index + 1];
+      return next !== undefined && next - right <= 1 ? [Math.round(right), Math.round(next)] : [];
+    }),
+  );
 }
 
 function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[] {

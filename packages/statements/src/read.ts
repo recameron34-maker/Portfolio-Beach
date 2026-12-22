@@ -21,7 +21,7 @@ import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
 import { stripsOf, timedStripsOf } from './strips.js';
-import { COMPANY_WORDS } from './vocabulary.js';
+import { COMPANY_WORDS, isMoney } from './vocabulary.js';
 import type { Concept } from './vocabulary.js';
 import { accountSheet, withOwners } from './whose.js';
 
@@ -151,7 +151,9 @@ const LEAST: Readonly<Partial<Record<PaperKind, string>>> = {
 /** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
 function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
   const least = LEAST[kind];
-  const plain = facts.filter(({ kind: one, value }) => one === 'plain' && value !== null);
+  const plain = facts.filter(
+    ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
+  );
   if (least === undefined || plain.length === 0 || !plain.every(({ sized }) => sized)) return;
   const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
     amount === null ? [] : [{ key, amount: D(amount).abs() }],

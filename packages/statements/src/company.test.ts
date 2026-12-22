@@ -118,6 +118,35 @@ describe('our investment on a page of its own', () => {
   );
 });
 
+describe('our investment under the columns of another table', () => {
+  it('starts a table with the names over its row, the day of the deal among them', async () => {
+    const said = await figures((p) => {
+      p.text('US$ millions');
+      p.row('LTM revenue', '$723.5');
+      p.row('LTM EBITDA', '$206.7');
+      p.text('Capital structure');
+      const two = [left(72), right(430), right(552)];
+      p.rowAt(two, ['', 'March 31, 2026', 'December 31, 2025']);
+      p.rowAt(two, ['Enterprise value', '$2,272.3', '$2,181.4']);
+      p.rowAt(two, ['Net debt', '$1,036.3', '$1,085.8']);
+      p.rowAt(two, ['Equity value', '$1,236.0', '$1,095.6']);
+      p.text('Our investment');
+      p.text('US$ millions');
+      const five = [right(132), right(237), right(342), right(447), right(552)];
+      const names = ['Investment date', 'Cost basis', 'Proceeds received', 'Fund fair value'];
+      p.rowAt(five, [...names, 'MOIC'], { size: 8 });
+      p.rowAt(five, ['03/2022', '$283.3', '$0.0', '$441.3', '1.56x']);
+    });
+    expect(said.slice(2)).toEqual([
+      'enterprise_value = 2272.3 USD_M, p1 "Enterprise value $2,272.3"',
+      'net_debt = 1036.3 USD_M, p1 "Net debt $1,036.3"',
+      'total_equity = 1236.0 USD_M, p1 "Equity value $1,236.0"',
+      'fund_fair_value = 441.3 USD_M, p1 "$441.3"',
+      'fund_cost = 283.3 USD_M, p1 "$283.3"',
+    ]);
+  });
+});
+
 describe('two labels with their figures in one row', () => {
   const pairs = [left(54), right(286), left(310), right(540)];
 
@@ -242,8 +271,9 @@ describe('a capital table under the results of the company', () => {
         // Its columns stand a little beside those above.
         const own = [left(72), right(435), right(540)];
         p.rowAt(own, ['', 'Amount', second]);
-        p.rowAt(own, ['Total debt', '779.0', '4.2x']);
+        // The first row has nothing under the second of the two.
         p.rowAt(own, ['Less: cash and cash equivalents', '(26.9)', '']);
+        p.rowAt(own, ['Total debt', '779.0', '4.2x']);
         p.rowAt(own, ['Net debt', '752.1', '4.0x']);
         p.rowAt(own, ['Total equity value', '1,211.5', '6.5x']);
         p.rowAt(own, ['Enterprise value', '1,963.6', '10.5x']);
@@ -257,6 +287,28 @@ describe('a capital table under the results of the company', () => {
       ]);
     },
   );
+});
+
+describe('a fair value that does not say of what', () => {
+  const valuation = (...rows: [string, string][]): Promise<string[]> =>
+    figures((p) => {
+      p.text('USD in millions');
+      p.row('LTM revenue', '763.2');
+      p.row('LTM EBITDA', '151.1');
+      p.skip(10);
+      p.text('Valuation');
+      for (const [name, value] of rows) p.row(name, value);
+    });
+
+  it('is our investment\u2019s beside what it cost, and not sure alone', async () => {
+    expect((await valuation(['Cost', '404.1'], ['Fair value', '835.9'])).slice(2)).toEqual([
+      'fund_fair_value = 835.9 USD_M, p1 "Fair value 835.9"',
+      'fund_cost = 404.1 USD_M, p1 "Cost 404.1"',
+    ]);
+    expect((await valuation(['Fair value', '835.9'])).slice(2)).toEqual([
+      'fund_fair_value ?= 835.9 USD_M, p1 "Fair value 835.9". The paper says "Fair value" and not of what.',
+    ]);
+  });
 });
 
 describe('a year alone over a column', () => {

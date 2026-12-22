@@ -183,6 +183,29 @@ describe('names over two lines beside one another', () => {
     ]);
   });
 
+  it('takes "Total LP" alone over one of the names for no heading that is ours', async () => {
+    const at = [center(110), center(220), center(330), center(440), center(540)];
+    const small = { size: 8, leading: 10 };
+    const sheet = page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Quarterly Report');
+      p.text('June 30, 2026');
+      p.text('US$ millions');
+      p.rowAt(at, ['Total LP'], small);
+      p.rowAt(at, ['commitments', 'Uncalled', 'Net assets', 'Net IRR', 'Net TVPI'], small);
+      p.rowAt(at, ['1,425.0', '476.1', '471.4', '21.0%', '1.98x'], small);
+    });
+    const told = tell(readPaper(paperOfPdf(await pdfOf(sheet))));
+    expect(told.kind).toMatch(/^fund_report/);
+    expect(told.figures.slice(1)).toEqual([
+      'net_asset_value = 471.4 USD_M, p1 "471.4"',
+      'total_commitments = 1425.0 USD_M, p1 "1,425.0"',
+      'unfunded = 476.1 USD_M, p1 "476.1"',
+      'net_irr = 0.210 PCT, p1 "21.0%"',
+      'tvpi = 1.98, p1 "1.98x"',
+    ]);
+  });
+
   it('leaves "Your share" over a row of names for the heading of them all', async () => {
     const at = [center(110), center(240), center(370), center(500)];
     const sheet = page((p) => {
@@ -263,6 +286,22 @@ describe('a paper that never says what unit its amounts are in', () => {
     expect((await figures(summary('$1,250,000', '$533,204'))).slice(1, 3)).toEqual([
       `net_asset_value ?= 533204 USD, p1 "Net asset value $533,204". ${why}`,
       `total_commitments ?= 1250000 USD, p1 "Total commitments $1,250,000". ${why}`,
+    ]);
+  });
+
+  it('is no surer for a multiple that is printed without its sign', async () => {
+    const read = await figures((p) => {
+      p.rowAt(three, ['$725,000', '$730,715', '$536,963']);
+      p.rowAt(three, ['Commitments', 'Net asset value', 'Drawn'], { size: 8 });
+      p.skip(12);
+      p.rowAt(three, ['12.0%', '1.55', '0.19']);
+      p.rowAt(three, ['Net IRR', 'TVPI multiple', 'DPI'], { size: 8 });
+    });
+    const why =
+      'The paper does not name the unit of its amounts, and in whole units the largest would be only 730,715: they may be in thousands.';
+    expect(read.slice(1, 3)).toEqual([
+      `net_asset_value ?= 730715 USD, p1 "$730,715". ${why}`,
+      `total_commitments ?= 725000 USD, p1 "$725,000". ${why}`,
     ]);
   });
 

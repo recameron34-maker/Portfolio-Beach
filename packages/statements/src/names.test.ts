@@ -347,6 +347,19 @@ describe('the names on a paper', () => {
     ).toEqual([]);
   });
 
+  it('names no company from the headings of a list of them', async () => {
+    expect(
+      await names((p) => {
+        p.text('Quarterly Report');
+        p.stops([left(72), left(240), right(440), right(540)]);
+        p.row('Company', 'Country', 'Cost', 'Fair value');
+        p.row('Trial Cedar Holdings', 'Spain', '61.2', '94.8');
+        p.row('Example Fern Clinics', 'Austria', '55.4', '71.9');
+        p.row('Total', null, '116.6', '166.7');
+      }),
+    ).toEqual([]);
+  });
+
   it('names nobody from a greeting to everybody', async () => {
     expect(
       await names((p) => {

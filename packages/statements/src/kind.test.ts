@@ -94,6 +94,7 @@ describe('the kind of a paper from its title', () => {
       'Fund Performance Summary',
       'Annual Report 2025',
       'Trial Cedar Holdings - Quarterly Financial Update',
+      'Quarterly Valuation Report',
     ];
     expect(await kindsOf(...titles)).toEqual(titles.map(() => 'report'));
   });

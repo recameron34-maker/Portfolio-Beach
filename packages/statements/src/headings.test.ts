@@ -115,6 +115,19 @@ describe('headingsOver', () => {
     expect(over(lines, columns(300, 400))).toEqual([first, second]);
   });
 
+  it('gives the quarters under each year to that year', () => {
+    const lines = [
+      [at('2026', 320), at('2025', 520)],
+      [at('Q1', 270), at('Q2', 370), at('Q1', 470), at('Q2', 570)],
+    ];
+    expect(over(lines, columns(300, 400, 500, 600))).toEqual([
+      'from 2026-01-01, 2026-03-31',
+      'from 2026-04-01, 2026-06-30',
+      'from 2025-01-01, 2025-03-31',
+      'from 2025-04-01, 2025-06-30',
+    ]);
+  });
+
   it('reads a date over two lines beside one on a line of its own', () => {
     const lines = [[at('31 March', 370)], [at('30 June 2026', 270), at('2026', 370)]];
     expect(over(lines, columns(300, 400))).toEqual(['2026-06-30', '2026-03-31']);
@@ -337,6 +350,8 @@ describe('scopeOf', () => {
     ['Limited Partners', 'partners'],
     ['All investors', 'partners'],
     ['General Partner', 'gp'],
+    ['Total LP', 'partners'],
+    ['Total Limited Partner', 'partners'],
     ["GP's Allocation of Total Fund", 'gp'],
     ['Total Fund (incl. GP Allocation)', 'fund'],
     ['Partnership', 'fund'],

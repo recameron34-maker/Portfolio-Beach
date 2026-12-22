@@ -206,6 +206,22 @@ describe('factsOf', () => {
     ]);
   });
 
+  it('leaves out what stands in a column without words beside columns of a time', async () => {
+    expect(
+      await read((p) => {
+        p.text('Amounts in USD');
+        p.row('', '', 'Q2 2026', 'Year to date');
+        p.row('Contributions', '12', '100,000', '180,000');
+        p.row('Distributions', '14', '40,000', '60,000');
+      }),
+    ).toEqual([
+      'contributions quarter 100000 USD',
+      'contributions year 180000 USD',
+      'distributions quarter 40000 USD',
+      'distributions year 60000 USD',
+    ]);
+  });
+
   it('never takes a percentage, a multiple or a plan for an amount', async () => {
     expect(
       await read((p) => {

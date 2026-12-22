@@ -136,6 +136,15 @@ describe('periodOf', () => {
     expect(said(named)).toBe('2026-06-30 (not sure): Q2 2026');
   });
 
+  it('does not take a day in a row of figures for a title', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.row('Capital call', 'March 15, 2026', '500,000');
+      p.row('Capital call', 'May 20, 2026', '250,000');
+    });
+    expect(said(read)).toBe('gap: The paper does not say which day its period ends.');
+  });
+
   it('gives a label the date beside it, and none on the line below', async () => {
     const read = await period((p) => {
       p.text('Capital Account Statement');
