@@ -21,11 +21,14 @@ export interface PaperFigure {
   record: { kind: BookKindSpec['kind']; field: string } | null;
 }
 
+/** The schemas of `config/extraction_schema.json`: what the two extraction prompts ask for. */
+export type SchemaId = 'capital_account_statement' | 'quarterly_financials';
+
 export interface PaperKindSpec {
   kind: PaperKind;
   label: string;
-  /** The schema of `config/extraction_schema.json` its figures answer, when there is one. */
-  schema: 'capital_account_statement' | 'quarterly_financials' | null;
+  /** The schema that asks for this kind, and the figures it asks for, when there is one. */
+  schema: { id: SchemaId; keys: readonly string[] } | null;
   figures: readonly PaperFigure[];
 }
 
@@ -43,38 +46,59 @@ const statement = into('statement');
 const notice = into('notice');
 const quarter = into('quarter');
 
+/** What the schema of a statement asks for. */
+const STATEMENT: readonly PaperFigure[] = [
+  figure('period_end', 'Period end', 'date', statement('asOf')),
+  figure('total_commitment', 'Total commitment', 'money', statement('committed')),
+  figure('contributions_to_date', 'Contributions to date', 'money', statement('paidIn')),
+  figure('distributions_to_date', 'Distributions to date', 'money', statement('distributions')),
+  figure('unfunded_commitment', 'Unfunded commitment', 'money', statement('unfunded')),
+  figure('beginning_capital_balance', 'Beginning capital balance', 'money', statement('opening')),
+  figure(
+    'contributions_in_period',
+    'Contributions in the period',
+    'money',
+    statement('contributionsInPeriod'),
+  ),
+  figure(
+    'distributions_in_period',
+    'Distributions in the period',
+    'money',
+    statement('distributionsInPeriod'),
+  ),
+  figure('net_gain_loss', 'Net gain or loss', 'money', statement('gainInPeriod')),
+  figure('ending_capital_balance', 'Ending capital balance', 'money', statement('value')),
+  figure('investor_share_pct', 'Our share of the vehicle', 'percent'),
+];
+
+/** What the schema of a company's report asks for: all the reader looks for. */
+const COMPANY: readonly PaperFigure[] = [
+  figure('period_end', 'Period end', 'date', quarter('periodEnd')),
+  figure('revenue_ltm', 'Revenue LTM', 'money', quarter('revenueLtm')),
+  figure('ebitda_ltm', 'EBITDA LTM', 'money', quarter('ebitdaLtm')),
+  figure('revenue_ltm_prior_year', 'Revenue LTM prior year', 'money'),
+  figure('ebitda_ltm_prior_year', 'EBITDA LTM prior year', 'money'),
+  figure('enterprise_value', 'Enterprise value', 'money', quarter('ev')),
+  figure('net_debt', 'Net debt', 'money', quarter('netDebt')),
+  figure('cash', 'Cash', 'money', quarter('cash')),
+  figure('total_equity', 'Total equity', 'money', quarter('totalEquity')),
+  figure('gross_debt', 'Gross debt', 'money'),
+  figure('capex_ltm', 'Capex LTM', 'money'),
+  figure('sponsor_ownership_pct', 'Sponsor ownership', 'percent'),
+  figure('fund_fair_value', 'Fund fair value', 'money'),
+  figure('fund_cost', 'Fund cost', 'money'),
+  figure('headcount', 'Headcount', 'count'),
+];
+
+const keysOf = (figures: readonly PaperFigure[]): string[] => figures.map(({ key }) => key);
+
 export const PAPER_KINDS: Readonly<Record<PaperKind, PaperKindSpec>> = {
   capital_account: {
     kind: 'capital_account',
     label: 'Capital account statement',
-    schema: 'capital_account_statement',
+    schema: { id: 'capital_account_statement', keys: keysOf(STATEMENT) },
     figures: [
-      figure('period_end', 'Period end', 'date', statement('asOf')),
-      figure('total_commitment', 'Total commitment', 'money', statement('committed')),
-      figure('contributions_to_date', 'Contributions to date', 'money', statement('paidIn')),
-      figure('distributions_to_date', 'Distributions to date', 'money', statement('distributions')),
-      figure('unfunded_commitment', 'Unfunded commitment', 'money', statement('unfunded')),
-      figure(
-        'beginning_capital_balance',
-        'Beginning capital balance',
-        'money',
-        statement('opening'),
-      ),
-      figure(
-        'contributions_in_period',
-        'Contributions in the period',
-        'money',
-        statement('contributionsInPeriod'),
-      ),
-      figure(
-        'distributions_in_period',
-        'Distributions in the period',
-        'money',
-        statement('distributionsInPeriod'),
-      ),
-      figure('net_gain_loss', 'Net gain or loss', 'money', statement('gainInPeriod')),
-      figure('ending_capital_balance', 'Ending capital balance', 'money', statement('value')),
-      figure('investor_share_pct', 'Our share of the vehicle', 'percent'),
+      ...STATEMENT,
       figure('period_start', 'Period start', 'date', statement('periodStart')),
       figure(
         'fees_in_period',
@@ -141,24 +165,8 @@ export const PAPER_KINDS: Readonly<Record<PaperKind, PaperKindSpec>> = {
   company_report: {
     kind: 'company_report',
     label: 'Quarterly report on a company',
-    schema: 'quarterly_financials',
-    figures: [
-      figure('period_end', 'Period end', 'date', quarter('periodEnd')),
-      figure('revenue_ltm', 'Revenue LTM', 'money', quarter('revenueLtm')),
-      figure('ebitda_ltm', 'EBITDA LTM', 'money', quarter('ebitdaLtm')),
-      figure('revenue_ltm_prior_year', 'Revenue LTM prior year', 'money'),
-      figure('ebitda_ltm_prior_year', 'EBITDA LTM prior year', 'money'),
-      figure('enterprise_value', 'Enterprise value', 'money', quarter('ev')),
-      figure('net_debt', 'Net debt', 'money', quarter('netDebt')),
-      figure('cash', 'Cash', 'money', quarter('cash')),
-      figure('total_equity', 'Total equity', 'money', quarter('totalEquity')),
-      figure('gross_debt', 'Gross debt', 'money'),
-      figure('capex_ltm', 'Capex LTM', 'money'),
-      figure('sponsor_ownership_pct', 'Sponsor ownership', 'percent'),
-      figure('fund_fair_value', 'Fund fair value', 'money'),
-      figure('fund_cost', 'Fund cost', 'money'),
-      figure('headcount', 'Headcount', 'count'),
-    ],
+    schema: { id: 'quarterly_financials', keys: keysOf(COMPANY) },
+    figures: COMPANY,
   },
   fund_report: {
     kind: 'fund_report',
