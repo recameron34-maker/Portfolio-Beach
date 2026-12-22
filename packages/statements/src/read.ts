@@ -1,5 +1,6 @@
 import { D } from '@pb/calc';
 import { readAccount } from './account.js';
+import { doubted } from './answers.js';
 import { bankLines } from './bank.js';
 import { BALANCE_KEYS } from './balances.js';
 import { doubt } from './draft.js';
@@ -14,7 +15,7 @@ import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
 import { NOT_STATED, gap } from './reading.js';
-import type { PaperReading } from './reading.js';
+import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed } from './say.js';
 import { sheetOf } from './sheet.js';
@@ -60,7 +61,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
   const { currency, notes } = currencyOf(draft, sheet().facts);
-  return {
+  return withScans(paper, {
     kind,
     evidence,
     ...names,
@@ -69,6 +70,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     checks: draft.checks,
     notes: [
       ...blankNotes(paper),
+      ...scanNotes(paper),
       ...otherParts(parts, part),
       ...totalsOf(sheet().parts),
       ...notes,
@@ -76,7 +78,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
       ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
     ],
     holdings: draft.holdings,
-  };
+  });
 }
 
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
@@ -128,6 +130,32 @@ const ofPages = (pages: readonly number[], one: string, several: string): string
   if (pages.length === 0) return [];
   return [pages.length === 1 ? `Page ${named} ${one}` : `Pages ${named} ${several}`];
 };
+
+const scanNotes = ({ recognized = [] }: Paper): string[] =>
+  ofPages(
+    recognized,
+    'is a picture, and a machine recognized its words. Compare every figure with the page before you accept it.',
+    'are pictures, and a machine recognized their words. Compare every figure with the page before you accept it.',
+  );
+const RECOGNIZED =
+  'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+
+/** Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading. */
+function withScans({ recognized = [] }: Paper, reading: PaperReading): PaperReading {
+  if (recognized.length === 0) return reading;
+  const look = (figure: ReadFigure): ReadFigure =>
+    figure.page !== null && recognized.includes(figure.page) ? doubted(figure, RECOGNIZED) : figure;
+  const { fund, investor, manager, company, figures, holdings } = reading;
+  return {
+    ...reading,
+    fund: look(fund),
+    investor: look(investor),
+    manager: look(manager),
+    company: look(company),
+    figures: Object.fromEntries(Object.entries(figures).map(([key, one]) => [key, look(one)])),
+    holdings: holdings.map((one) => ({ ...one, cost: look(one.cost), value: look(one.value) })),
+  };
+}
 
 /** Above this a figure is not an investor's account, a notice, a company or a fund, in whole units. */
 const MOST: Readonly<Record<PaperKind, string>> = {

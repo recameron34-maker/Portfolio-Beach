@@ -143,6 +143,20 @@ describe('interpretContent', () => {
     expect(page[0]).toMatchObject({ x: 5, y: 3 });
   });
 
+  it('says which text is not drawn, as a scanner lays under a picture', async () => {
+    const runs = await interpret(
+      'BT /F1 10 Tf (seen) Tj q 3 Tr (found) Tj /Span <</ActualText (18)>> BDC (x) Tj EMC Q (seen) Tj 3 Tr (found) Tj 0 Tr (seen) Tj ET',
+    );
+    expect(runs.map(({ text, hidden }) => [text, hidden])).toEqual([
+      ['seen', undefined],
+      ['found', true],
+      ['18', true],
+      ['seen', undefined],
+      ['found', true],
+      ['seen', undefined],
+    ]);
+  });
+
   it('keeps an unbalanced Q, a missing font and a font with no decoding harmless', async () => {
     const runs = await interpret(
       'Q Q BT (nofont) Tj /Nope 12 Tf (missing) Tj /F3 12 Tf <00410042> Tj ET',

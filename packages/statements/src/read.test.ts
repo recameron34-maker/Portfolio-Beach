@@ -43,6 +43,47 @@ describe('a paper printed sideways', () => {
   });
 });
 
+describe('a scan with the words a machine recognized in it', () => {
+  const WHY =
+    'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+
+  it('is read, and nothing in it is sure', async () => {
+    const pages = REPORTS.fund();
+    const printed = await read(pages);
+    const scan = readPaper(paperOfPdf(await pdfAfter('3 Tr', ...pages)));
+    const { fund } = scan;
+    expect(fund).toEqual({ ...printed.fund, sure: false, why: WHY });
+    for (const [key, figure] of Object.entries(printed.figures))
+      expect(scan.figures[key]).toEqual(
+        figure.value === null
+          ? figure
+          : { ...figure, sure: false, why: figure.why === null ? WHY : `${figure.why} ${WHY}` },
+      );
+    expect(scan.notes).toContain(
+      'Pages 1 and 2 are pictures, and a machine recognized their words. Compare every figure with the page before you accept it.',
+    );
+  });
+
+  it('doubts only what stands on the page that is a picture', async () => {
+    const [first, second] = REPORTS.fund();
+    const mixed = await pdfOf(first!, second!);
+    const [front, back] = mixed.pages;
+    const scan = await pdfAfter('3 Tr', second!);
+    const reading = readPaper(
+      paperOfPdf({ ...mixed, pages: [front!, { ...scan.pages[0]!, number: back!.number }] }),
+    );
+    expect(reading.fund.sure).toBe(true);
+    const doubtful = Object.values(reading.figures).filter(({ why }) => why === WHY);
+    expect(doubtful.every(({ page: at }) => at === 2)).toBe(true);
+    expect(reading.holdings.flatMap(({ cost, value }) => [cost.sure, value.sure])).not.toContain(
+      true,
+    );
+    expect(reading.notes).toContain(
+      'Page 2 is a picture, and a machine recognized its words. Compare every figure with the page before you accept it.',
+    );
+  });
+});
+
 describe('a paper that cannot be read', () => {
   it('is said to be a scan when no page has text', async () => {
     const reading = await read(REPORTS.scan());

@@ -122,6 +122,16 @@ describe('groupRuns', () => {
     ]);
   });
 
+  it('leaves out text that is not drawn, unless it is most of the page: the words of a scan', () => {
+    const hidden = run(72, 700, 'Net gain', { hidden: true });
+    expect(buildLines([hidden, run(72, 690, 'Net gain')])).toEqual([{ y: 690, text: 'Net gain' }]);
+    expect(buildLines([hidden, run(72, 690, 'Copy')]).map(({ text }) => text)).toEqual([
+      'Net gain',
+      'Copy',
+    ]);
+    expect(groupRuns([hidden])).toEqual([[hidden]]);
+  });
+
   it('keeps the drawing order of runs that start at the same place, and nothing for no runs', () => {
     expect(groupRuns([run(72, 700, 'a'), run(72, 700, 'b')])[0]?.map((r) => r.text)).toEqual([
       'a',

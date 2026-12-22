@@ -69,6 +69,16 @@ describe('readPdf', () => {
     expect(document.pages[1]?.runs[0]).toMatchObject({ x: 10, y: 10 });
   });
 
+  it('says when the text of a page is what a machine found in a picture', async () => {
+    const scan = await read(one('3 Tr BT /F1 12 Tf 72 700 Td (Hello) Tj ET'));
+    expect(scan.pages[0]).toMatchObject({ recognized: true, text: 'Hello' });
+    const printed = await read(
+      one('BT /F1 12 Tf 72 700 Td (Hello) Tj 3 Tr 0 -20 Td (Hell0) Tj ET'),
+    );
+    expect(printed.pages[0]?.text).toBe('Hello');
+    expect(printed.pages[0]).not.toHaveProperty('recognized');
+  });
+
   describe('turned text', () => {
     // A table two lines high on a page 300 wide and 200 high, as it is read.
     const drawn =

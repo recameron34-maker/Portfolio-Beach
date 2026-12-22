@@ -20,7 +20,7 @@ import {
 import { PdfError } from './errors.js';
 import type { Inflate } from './filters.js';
 import type { LoadedFont } from './fonts.js';
-import { buildLines, type TextLine } from './layout.js';
+import { buildLines, isRecognized, lettersOf, type TextLine } from './layout.js';
 import { READ_LIMITS, resolveLimits, type ReadLimits } from './limits.js';
 import {
   isArray,
@@ -65,6 +65,8 @@ export interface PdfPage {
   runs: TextRun[];
   /** Runs grouped by baseline, top to bottom, each left to right. */
   lines: TextLine[];
+  /** Present when the page is a picture and its text what a machine recognized in it: a digit may be wrong. */
+  recognized?: true;
   /** The lines joined by newlines. */
   text: string;
 }
@@ -267,11 +269,7 @@ const WAYS = [0, 90, 180, 270] as const;
 
 /** The quarter that most of a page's letters are turned by. */
 function wayOf(runs: readonly TextRun[]): (typeof WAYS)[number] {
-  const letters = (way: number): number =>
-    runs.reduce(
-      (sum, { text, turn = 0 }) => sum + (turn === way ? text.replace(/\s/g, '').length : 0),
-      0,
-    );
+  const letters = (way: number): number => lettersOf(runs.filter(({ turn = 0 }) => turn === way));
   return WAYS.reduce((most, way) => (letters(way) > letters(most) ? way : most));
 }
 
@@ -311,6 +309,7 @@ export async function readPdf(bytes: Uint8Array, options: ReadPdfOptions): Promi
       number: index + 1,
       ...sheet,
       lines,
+      ...(isRecognized(sheet.runs) ? { recognized: true } : {}),
       text: lines.map((line) => line.text).join('\n'),
     });
   }

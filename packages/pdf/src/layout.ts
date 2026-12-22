@@ -6,7 +6,8 @@
  * quarter of the size in most fonts, and letters moved closer or apart differ by far less).
  * Undecodable runs keep their place for the gaps but add no text. Text that is turned (a note up
  * the margin, a stamp across the page) is no part of the lines it crosses: it makes lines of its
- * own, in the order it is read, after the others.
+ * own, in the order it is read, after the others. Text that is not drawn is read only when it is
+ * most of the page: a scan with the words a machine recognized in it.
  */
 import { apply, turnedBack, type TextRun } from './content.js';
 
@@ -32,6 +33,17 @@ export function groupRuns(runs: readonly TextRun[]): TextRun[][] {
   return placedLines(runs).map((line) => line.map(({ run }) => run));
 }
 
+/** How many letters some runs have, spaces not counted. */
+export const lettersOf = (runs: readonly TextRun[]): number =>
+  runs.reduce((sum, { text }) => sum + text.replace(/\s/g, '').length, 0);
+
+const isDrawn = ({ hidden }: TextRun): boolean => hidden !== true;
+
+/** Whether most of a page's text is not drawn: the page is a picture, and a machine recognized its words. */
+export function isRecognized(runs: readonly TextRun[]): boolean {
+  return !runs.every(isDrawn) && lettersOf(runs) > 2 * lettersOf(runs.filter(isDrawn));
+}
+
 /** A run with where it stands when its text is turned to read left to right. */
 interface PlacedRun {
   run: TextRun;
@@ -41,7 +53,7 @@ interface PlacedRun {
 
 function placedLines(runs: readonly TextRun[]): PlacedRun[][] {
   const ways = new Map<number, PlacedRun[]>([[0, []]]);
-  for (const run of runs) {
+  for (const run of isRecognized(runs) ? runs : runs.filter(isDrawn)) {
     const { turn = 0, x, y } = run;
     const placed = turn === 0 ? { run, x, y } : { run, ...apply(turnedBack(turn), x, y) };
     const way = ways.get(turn);

@@ -109,7 +109,7 @@ export function plainWords(text: string): string[] {
   let out = text
     .replace(MARKS, ' ')
     .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
+    .replace(/[\p{M}\u00ad]/gu, '')
     .toLowerCase()
     .replace(/['\u2018\u2019`\u00b4]/g, '')
     .replace(REFERENCES, (part) => (REFERENCE.test(part) ? ' ' : part))

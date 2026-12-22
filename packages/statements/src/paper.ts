@@ -39,6 +39,8 @@ export interface Paper {
   blankPages: number[];
   /** Pages with amounts in text that runs another way than the rest: no line of the paper. */
   sideways?: number[];
+  /** Pages that are pictures with the words a machine recognized in them: a digit may be wrong. */
+  recognized?: number[];
 }
 
 /** A gap wider than this many font sizes parts two cells; a space inside a sentence is about a quarter. */
@@ -53,29 +55,32 @@ const MARK_GAP = 0.5;
 export function paperOfPdf(pdf: PdfDocument): Paper {
   const lines: PaperLine[] = [];
   const blankPages: number[] = [];
+  const sideways: number[] = [];
+  const recognized: number[] = [];
   for (const page of pdf.pages) {
-    const read = linesOfPage(page);
+    const drawn = groupRuns(page.runs);
+    const read = linesOfPage(page, drawn);
     if (read.length === 0) blankPages.push(page.number);
+    else if (page.recognized) recognized.push(page.number);
+    if (drawn.some((line) => line.some(isAcrossAmount))) sideways.push(page.number);
     lines.push(...read);
   }
-  const sideways = pdf.pages.filter(hasSideways).map((page) => page.number);
   return {
     pages: pdf.pages.length,
     lines,
     blankPages,
     ...(sideways.length > 0 ? { sideways } : {}),
+    ...(recognized.length > 0 ? { recognized } : {}),
   };
 }
 
 /** A stamp across the page or a note up its margin is no part of the rows it crosses. */
 const isAcross = ({ turn }: PdfRun): boolean => turn !== undefined;
-const hasSideways = ({ runs }: PdfPage): boolean =>
-  runs.some((run) => isAcross(run) && run.text.split(' ').some(isStrongAmount));
+const isAcrossAmount = (run: PdfRun): boolean =>
+  isAcross(run) && run.text.split(' ').some(isStrongAmount);
 
-function linesOfPage(page: PdfPage): PaperLine[] {
-  const drawn = groupRuns(page.runs).map((runs) =>
-    runs.filter((run) => !run.undecodable && !isAcross(run)),
-  );
+function linesOfPage(page: PdfPage, groups: readonly (readonly PdfRun[])[]): PaperLine[] {
+  const drawn = groups.map((runs) => runs.filter((run) => !run.undecodable && !isAcross(run)));
   const { marks, reach } = marksOf(drawn);
   const words = drawn.map((runs) =>
     wordsOf(
