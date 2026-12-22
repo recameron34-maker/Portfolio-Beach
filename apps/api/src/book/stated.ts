@@ -94,13 +94,7 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
   }
   if (own ? !isNew : holder.onRecord) row.changes.push(...changes);
   const twin = own ? plan.twinOf(row, `${kind ?? 'value'}|${holder.id}|${asOf}`) : null;
-  if (twin !== null && !hasError(row))
-    finding(
-      row,
-      'note',
-      'same_record',
-      `${rowWords(twin, row)} is about the same ${kind === null ? 'value' : 'statement'}: the two are kept as one.`,
-    );
+  if (twin !== null) keptAsOne(row, twin, kind === null ? 'value' : 'statement');
   if (kind !== null) keepStatement(plan, row, { ...at, kind }, { given, differs, position });
 
   const value = given.value ?? null;
@@ -205,6 +199,13 @@ function keepStatement(
   row.writes.push({ what: 'statement', holder, kind, asOf, figures: given, replaces });
 }
 
+/** Two rows of a file that speak of one record add up to it, and the later one says so. */
+export function keptAsOne(row: DraftRow, twin: DraftRow, what: string): void {
+  if (hasError(row)) return;
+  const message = `${rowWords(twin, row)} is about the same ${what}: the two are kept as one.`;
+  finding(row, 'note', 'same_record', message);
+}
+
 export const noteStays = (row: DraftRow): void => {
   finding(
     row,
@@ -290,7 +291,7 @@ function mayLock(plan: Plan, row: DraftRow, position: Position, asOf: string): b
   return true;
 }
 
-/** Whether the rows of the file agree on a figure: the first to give it is held against every later one. */
+/** Whether the rows of the file agree on a figure of this date. */
 function agrees(
   plan: Plan,
   row: DraftRow,
@@ -299,22 +300,13 @@ function agrees(
 ): boolean {
   // The value is one, whoever states it. Every other figure belongs to its own source.
   const of = key === 'value' ? (positionOf(holder)?.id ?? holder.id) : `${holder.id}|${kind ?? ''}`;
-  const figure = `${of}|${asOf}|${key}`;
-  const said = plan.figuresSaid.get(figure);
-  if (said === undefined || hasError(said.row)) {
-    plan.figuresSaid.set(figure, { value: after, row });
-    return true;
-  }
-  if (said.value === after) return true;
-  const about = `${rowWords(said.row, row)} gives another ${label.toLowerCase()} for ${holderName(holder)} at ${fmtDate(asOf)}`;
-  if (key === 'note') finding(row, 'note', 'rows_differ', `${about}: that one is kept.`, key);
-  else
-    finding(
-      row,
-      'error',
-      'rows_disagree',
-      `${about}. Correct one of the two.${row.kind === 'holding' ? ' If they are two investments, give each its own investment number.' : ''}`,
-      key,
-    );
-  return false;
+  return plan.agrees(row, `${of}|${asOf}|${key}`, after, {
+    field: key,
+    label,
+    about: `${holderName(holder)} at ${fmtDate(asOf)}`,
+    isText: key === 'note',
+    ...(row.kind === 'holding'
+      ? { hint: ' If they are two investments, give each its own investment number.' }
+      : {}),
+  });
 }

@@ -15,7 +15,7 @@ import {
   positionOf,
   rowWords,
 } from './model.js';
-import type { DraftRow, Entity, Holder, Party, PlannedRow, Position } from './model.js';
+import type { DraftRow, Entity, Holder, Party, PlannedRow, Position, Text } from './model.js';
 import type { Plan } from './plan.js';
 import { readsAll } from './record.js';
 import { titleOf } from './titles.js';
@@ -55,6 +55,9 @@ const DEAL_TYPE_OF: Readonly<Record<string, string>> = {
   'vehicle_type.private_credit': 'deal_type.private_credit',
 };
 const CO_INVESTMENT = 'deal_type.co_invest_equity';
+/** The deal type of an investment nobody names one for: its vehicle's own, else a co-investment. */
+export const dealTypeIn = (vehicleType: Text): string =>
+  DEAL_TYPE_OF[vehicleType ?? ''] ?? CO_INVESTMENT;
 
 export function finishRows(plan: Plan): Planned {
   const { taking, record, sees } = plan.input;
@@ -140,7 +143,8 @@ function beginnings(plan: Plan, rows: readonly DraftRow[], counts: Counts): void
     }
   }
   for (const [holder, openers] of opened) {
-    if (stated.has(holder)) continue;
+    // Rows that are not approved now open nothing yet, so nothing is missing from them.
+    if (stated.has(holder) || !openers.some(counts)) continue;
     const { field, basis, label } = beginning(holder);
     const first = earliest.get(holder);
     const own = (row: DraftRow): string =>
@@ -328,7 +332,7 @@ function positionNeeds(plan: Plan, position: Position, row: DraftRow): void {
   position.sponsor ??= position.fund?.sponsor ?? null;
   position.sponsor ??= notStated(plan, row, holderName(position));
   if ((position.facts.dealType ?? null) !== null) return;
-  const type = DEAL_TYPE_OF[position.vehicle.facts.vehicleType ?? ''] ?? CO_INVESTMENT;
+  const type = dealTypeIn(position.vehicle.facts.vehicleType ?? null);
   position.facts.dealType = type;
   const label =
     plan.input.record.lists.get('deal_type')?.find((t) => t.code === type)?.label ?? type;

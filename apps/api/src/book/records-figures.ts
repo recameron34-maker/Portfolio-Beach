@@ -15,6 +15,7 @@ import type { RecordsOf } from './records.js';
 const cf = schema.cashFlow;
 const val = schema.valuation;
 const ps = schema.positionStatement;
+const qp = schema.quarterlyPerformance;
 
 /**
  * Every investment and every fund account by its id, as a file names it. The position that
@@ -162,5 +163,47 @@ export const FIGURE_RECORDS = {
         statedIrr: plain(values.statedIrr),
       },
     }));
+  },
+
+  quarter: async (tx, ask) => {
+    const list = ask({ sort: sortBy(qp.periodEnd), id: qp.id, names: NAMES });
+    const rows = await tx
+      .select({
+        id: qp.id,
+        sort: list.sort,
+        updatedAt: qp.updatedAt,
+        locator: qp.sourceLocator,
+        isEntrySnapshot: qp.isEntrySnapshot,
+        fromDocument: sql<boolean>`${qp.sourceDocumentId} is not null`,
+        ...AT,
+        periodEnd: qp.periodEnd,
+        revenueLtm: qp.revenueLtm,
+        ebitdaLtm: qp.ebitdaLtm,
+        ev: qp.ev,
+        netDebt: qp.netDebt,
+        cash: qp.cash,
+        totalEquity: qp.totalEquity,
+        currency: qp.currency,
+        commentary: qp.commentary,
+      })
+      .from(qp)
+      .innerJoin(PLACE, sql`place.id = ${qp.investmentId}`)
+      .where(and(list.where, eq(qp.status, 'record_status.approved')))
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(
+      ({ id, sort, updatedAt, locator, isEntrySnapshot, fromDocument, ...values }) => ({
+        id,
+        sort,
+        updatedAt,
+        locator,
+        ...(isEntrySnapshot
+          ? { source: 'The quarter the investment is measured from' }
+          : fromDocument
+            ? { source: 'Read from a document' }
+            : {}),
+        values,
+      }),
+    );
   },
 } satisfies Partial<Record<BookKind, RecordsOf>>;

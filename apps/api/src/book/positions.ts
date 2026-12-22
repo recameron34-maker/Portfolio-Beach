@@ -191,6 +191,47 @@ export class PositionLinks {
       : this.notHeld(row, company, vehicle);
   }
 
+  /**
+   * The investments in a company that still run on a day, in one vehicle or in every one, as far
+   * as the reader may know of them; every one of them when all had ended.
+   */
+  running(company: Party, vehicle: Party | null, at: Text): readonly Position[] {
+    const held = vehicle === null ? this.holding(company) : this.heldIn(company, vehicle);
+    const still = held.filter((p) => !this.endedBefore(p, at));
+    return still.length > 0 ? still : held;
+  }
+
+  /**
+   * Links a row to every one of these investments in a company, for what the company says of
+   * itself. The one vehicle there is gets named on the row; several are each shown on it.
+   */
+  useEvery(
+    row: DraftRow,
+    company: Party,
+    vehicle: Party | null,
+    held: readonly Position[],
+  ): readonly Position[] {
+    if (held.length === 0) {
+      if (vehicle === null) this.onlyVehicle(row, company, held, false);
+      else this.notHeld(row, company, vehicle);
+      return held;
+    }
+    const vehicles = [...new Set(held.map((p) => p.vehicle))];
+    if (vehicle === null && vehicles.length === 1) this.onlyVehicle(row, company, held, false);
+    for (const position of held) {
+      if (vehicles.length > 1) this.parties.implied(row, position.vehicle);
+      this.use(row, position, false);
+    }
+    if (vehicles.length > 1)
+      finding(
+        row,
+        'note',
+        'every_holder',
+        `This is about the company, so it is recorded for each vehicle that holds it: ${listNames(vehicles.map((v) => v.name))}.`,
+      );
+    return held;
+  }
+
   /** The only one of them the reader knows of, by its number from here on; else the number is asked for. */
   private oneOfSeveral(
     row: DraftRow,

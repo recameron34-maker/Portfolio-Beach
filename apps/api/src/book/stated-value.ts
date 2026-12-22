@@ -182,7 +182,8 @@ export async function lockStatedValues(input: StatedValues): Promise<string[]> {
       lockedEvent(item, principal.userId),
     ]),
   );
-  for (const investmentId of await withOpenSuggestions(tx, values))
+  const positions = [...new Set(values.map((value) => value.investmentId))];
+  for (const investmentId of await openSuggestionsOf(tx, positions))
     await suggestions.refreshPosition(tx, audit, investmentId);
   return locked.map(({ id }) => id);
 }
@@ -279,19 +280,18 @@ const lockedEvent = (item: Locked, approvedBy: string): AuditEntry => ({
   },
 });
 
-/** The positions with a suggestion that rests on their values: read as the system, because not everyone reads one. */
-async function withOpenSuggestions(tx: Tx, values: readonly StatedValue[]): Promise<string[]> {
+/** Which of these positions have a value suggested: read as the system, because not everyone reads one. */
+export async function openSuggestionsOf(
+  tx: Tx,
+  investmentIds: readonly string[],
+): Promise<string[]> {
+  if (investmentIds.length === 0) return [];
   const s = schema.valuationSuggestion;
   const open = await asSystemActor(tx, (stx) =>
     stx
       .selectDistinct({ investmentId: s.investmentId })
       .from(s)
-      .where(
-        and(
-          eq(s.state, 'Open'),
-          inArray(s.investmentId, [...new Set(values.map((value) => value.investmentId))]),
-        ),
-      )
+      .where(and(eq(s.state, 'Open'), inArray(s.investmentId, [...investmentIds])))
       .orderBy(asc(s.investmentId)),
   );
   return open.map(({ investmentId }) => investmentId);

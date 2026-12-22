@@ -239,13 +239,12 @@ export function loadFigures(
             .where(inArray(q.investmentId, [...investments]))
             .orderBy(asc(q.periodEnd)),
           (r) => r.investmentId,
-          ({ id, investmentId: _of, periodEnd, commentary, status, isEntrySnapshot, ...all }) => ({
+          ({ id, investmentId: _of, periodEnd, status, isEntrySnapshot, ...figures }) => ({
             id,
             periodEnd,
-            commentary,
             status,
             isEntrySnapshot,
-            figures: all,
+            figures,
           }),
         );
       }
