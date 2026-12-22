@@ -23,6 +23,7 @@ export * from './clearance.js';
 export * from './pacing.js';
 export * from './securities.js';
 export * from './statistics.js';
+export * from './book.js';
 export {
   routePathMatcher,
   DECK_MEDIA_TYPE,
