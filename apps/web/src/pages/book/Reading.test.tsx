@@ -613,6 +613,9 @@ describe('What was read of a PDF', () => {
     fireEvent.change(within(again).getByLabelText(/^Commitment(?! date)/), {
       target: { value: '30,000,000' },
     });
+    fireEvent.change(within(again).getByLabelText('Commitment date'), {
+      target: { value: '2024-01-15' },
+    });
     await userEvent.click(within(again).getByRole('button', { name: 'Add fund commitment' }));
     await waitFor(() => expect(screen.queryByTestId('to-settle')).toBeNull(), { timeout: 3000 });
     expect(screen.getByTestId('record-status')).toHaveTextContent('Sample Ridge Capital IV');
