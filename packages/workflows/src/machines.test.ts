@@ -365,6 +365,28 @@ describe('valuation: the source reviewers of a suggested mark (docs/18 sections 
 });
 
 describe('capital notice preconditions (docs/18 section 3, SEC-12)', () => {
+  it('a notice is read from its document, or was read in the row a person approved', () => {
+    const extract = (role: string, record: TransitionContext['record']) =>
+      attempt(capitalNoticeMachine, 'Received', 'extract', ctx([role], { record }));
+    const unread = { ...happyRecord, documentIndexed: false };
+    for (const record of [
+      unread,
+      { ...unread, rowApproved: false },
+      { ...unread, rowApproved: 'yes' },
+    ])
+      expect(extract('service', record)).toEqual({
+        ok: false,
+        code: 'precondition',
+        message: 'capital_notice: the notice document must be indexed first',
+      });
+    expect(extract('service', { ...unread, rowApproved: true })).toEqual({
+      ok: true,
+      to: 'Extracted',
+    });
+    // It stays a step of the system, whoever approved the row.
+    for (const role of EVERY_ROLE.filter((r) => r !== 'service'))
+      expect(extract(role, { ...unread, rowApproved: true }).ok, role).toBe(false);
+  });
   it('a notice with extracted bank fields can never be reviewed', () => {
     expect(
       attempt(

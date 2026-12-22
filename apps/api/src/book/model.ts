@@ -246,6 +246,8 @@ export interface NoticeOnRecord {
   amount: string;
   /** How far its workflow has taken it (docs/18 section 3). */
   state: string;
+  /** Its amount is split into parts, which add up to it. */
+  inParts: boolean;
 }
 
 /* ---- A row on its way ---- */

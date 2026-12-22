@@ -1,18 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { schema } from '@pb/db';
+import type { CapitalNoticeState } from '@pb/contracts';
+import { schema, SYSTEM_USER_ID } from '@pb/db';
+import { attempt, capitalNoticeMachine } from '@pb/workflows';
 import { inChunks, updateEach } from '../common/batch.js';
+import { workflowProblem } from '../common/problem.js';
 import { holderName, keyOf } from './model.js';
 import type { NoticeOnRecord, NoticeWrite } from './model.js';
-import { FIRST_STATE } from './plan-notices.js';
 import { noted } from './write-flows.js';
 import { notWritten } from './work.js';
 import type { ApprovedRow, Work } from './work.js';
 
 /*
  * The capital notices of an approval, written to mon.capital_notice inside the system step. One is
- * opened at the first state of its workflow (docs/18 section 3) and is put right only there: a
- * notice somebody has taken on is not touched, whatever the form was opened on.
+ * opened at the start of its workflow and taken on to where operations review it (docs/18 section
+ * 3). One that is put right stays in the state its form was compared in: a notice somebody has
+ * moved on meanwhile is not touched.
  */
 
 const TABLE = 'mon.capital_notice';
@@ -39,9 +42,23 @@ export async function writeNotices(work: Work): Promise<void> {
   await correctNotices(work, corrected);
 }
 
+const OPENS_AT = capitalNoticeMachine.initial;
+
+/** The step a document's extraction takes for any other notice: this one was read in its row. */
+function readInItsRow(): CapitalNoticeState {
+  const read = attempt(capitalNoticeMachine, OPENS_AT, 'extract', {
+    actorId: SYSTEM_USER_ID,
+    actorRoles: ['service'],
+    record: { rowApproved: true },
+  });
+  if (!read.ok) throw workflowProblem(read);
+  return read.to;
+}
+
 async function addNotices(work: Work, notices: readonly NoticeToWrite[]): Promise<void> {
   const { tx, currency } = work.approval;
   const all = notices.map((notice) => ({ ...notice, id: randomUUID() }));
+  const state = readInItsRow();
   for (const batch of inChunks(all))
     await tx.insert(schema.capitalNotice).values(
       batch.map(({ id, write }) => ({
@@ -53,16 +70,19 @@ async function addNotices(work: Work, notices: readonly NoticeToWrite[]): Promis
         dueDate: write.dueDate,
         amount: write.amount,
         currency,
-        state: FIRST_STATE,
+        state,
       })),
     );
   for (const { id, write, row } of all) {
     work.figures.set(row, id);
     work.event('capital_notice.create', TABLE, id, row, {
       about: holderName(write.holder),
-      state: FIRST_STATE,
+      state: OPENS_AT,
       ...Object.fromEntries(SAID.map((key) => [key, { before: null, after: write[key] }])),
       ...noted(row),
+    });
+    work.event('capital_notice.extract', TABLE, id, row, {
+      state: { before: OPENS_AT, after: state },
     });
   }
 }
@@ -77,8 +97,8 @@ async function correctNotices(work: Work, notices: readonly Correction[]): Promi
              due_date = x.due_date, amount = x.amount
         from jsonb_to_recordset(${list})
           as x(id uuid, investment_id uuid, commitment_id uuid, vehicle_id uuid, notice_type text,
-               issue_date date, due_date date, amount numeric)
-       where n.id = x.id and n.state = ${FIRST_STATE}
+               issue_date date, due_date date, amount numeric, state text)
+       where n.id = x.id and n.state::text = x.state
       returning n.id`,
     notices.map(({ write, corrects }) => {
       const { investmentId, commitmentId } = keyOf(write.holder);
@@ -91,6 +111,7 @@ async function correctNotices(work: Work, notices: readonly Correction[]): Promi
         issue_date: write.issueDate,
         due_date: write.dueDate,
         amount: write.amount,
+        state: corrects.state,
       };
     }),
   );

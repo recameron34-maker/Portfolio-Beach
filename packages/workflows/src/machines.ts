@@ -233,6 +233,16 @@ export type CapitalNoticeCommand =
   | 'confirmFunding'
   | 'reconcile';
 
+/**
+ * What a notice says is read from its document. One from the team's own file or a form names no
+ * document: it was read in the row a person approved (decision 0041, D6), which only the approval
+ * itself says of the notice it opens.
+ */
+const noticeIsRead: Check = (ctx) =>
+  ctx.record.documentIndexed === true || ctx.record.rowApproved === true
+    ? null
+    : 'the notice document must be indexed first';
+
 export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeCommand> = {
   name: 'capital_notice',
   states: [
@@ -261,7 +271,7 @@ export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeComm
       to: 'Extracted',
       command: 'extract',
       roles: ['service'],
-      precondition: flag('documentIndexed', true, 'the notice document must be indexed first'),
+      precondition: noticeIsRead,
     },
     {
       from: 'Extracted',

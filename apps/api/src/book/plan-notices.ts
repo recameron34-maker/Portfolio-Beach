@@ -1,6 +1,5 @@
 import { D } from '@pb/calc';
-import type { BookKind } from '@pb/contracts';
-import { capitalNoticeMachine } from '@pb/workflows';
+import type { BookKind, CapitalNoticeState } from '@pb/contracts';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount } from '../common/format.js';
 import { linkFigure } from './holders.js';
@@ -12,16 +11,16 @@ import type { KindPlanner, Plan } from './plan.js';
 /*
  * The capital calls and distributions a sponsor gave notice of (decision 0041, D6). A notice is
  * known by its position, its type, its two dates and its amount, and is matched with the record the
- * way a cash flow is: each once. It goes in at the first state of its workflow (docs/18 section 3),
- * and its form puts it right only while it is still there.
+ * way a cash flow is: each once. Its form puts it right until operations have reviewed it (docs/18
+ * section 3).
  */
 
 export const NOTICE_PLANNERS = {
   notice: { link: linkNotice, compare: compareNotice, settle: settleNotices },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
-/** The state a notice goes in at, and the only one its form changes it in. */
-export const FIRST_STATE = capitalNoticeMachine.initial;
+/** The states before the review. */
+const NOT_REVIEWED: ReadonlySet<string> = new Set<CapitalNoticeState>(['Received', 'Extracted']);
 
 type NoticeSays = Omit<NoticeWrite, 'what' | 'holder' | 'corrects' | 'movedFrom'>;
 
@@ -113,14 +112,22 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, says: NoticeSays
   if (on === undefined) return;
   row.figure = on.id;
   row.figureIsNew = false;
-  compareFields(row, { ...on }, { ...says }, { from, to: holder });
+  const { noticeType, issueDate, dueDate, amount } = on;
+  compareFields(row, { noticeType, issueDate, dueDate, amount }, { ...says }, { from, to: holder });
   if (row.changes.length === 0) return;
-  if (on.state !== FIRST_STATE)
+  if (!NOT_REVIEWED.has(on.state))
     return finding(
       row,
       'error',
       'taken_on',
-      'This notice has moved on from its first state, so its form does not change it any more. Go on with it on the capital activity page.',
+      'This notice has been reviewed, so its form does not change it any more. Go on with it on the capital activity page.',
+    );
+  if (on.inParts && row.changes.some(({ field }) => field !== 'issueDate' && field !== 'dueDate'))
+    return finding(
+      row,
+      'error',
+      'in_parts',
+      'This notice is split into parts that add up to its amount, so its form changes its dates and nothing else.',
     );
   row.writes.push({
     what: 'notice',

@@ -262,6 +262,7 @@ export function loadFigures(
               dueDate: n.dueDate,
               amount: n.amount,
               state: n.state,
+              inParts: sql<boolean>`${n.split} <> '{}'::jsonb`,
             })
             .from(n)
             .where(noticesOf)

@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { capitalNoticePage, problemDetails } from '@pb/contracts';
-import type { BookRow, BookValues, CapitalNoticeRow } from '@pb/contracts';
+import { capitalNoticeDetail, capitalNoticePage, problemDetails } from '@pb/contracts';
+import type { BookRecord, BookRow, BookValues, CapitalNoticeRow } from '@pb/contracts';
 import {
   CLIENT_FUND,
   CO_INVEST,
@@ -22,9 +23,9 @@ import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 /*
- * Capital calls and distributions a sponsor gave notice of (decision 0041, D6): each goes in at the
- * first state of its workflow, once, and can be put right from its form until the workflow has
- * taken it on.
+ * Capital calls and distributions a sponsor gave notice of (decision 0041, D6): each goes in once,
+ * at the start of its workflow, where operations review it as they do any other, and can be put
+ * right from its form until they have.
  */
 
 let h: Harness;
@@ -76,9 +77,14 @@ const onThePage = async (): Promise<CapitalNoticeRow[]> =>
   ).items;
 const listed = async (q: string) =>
   (await ops.records('notice', `?q=${encodeURIComponent(q)}`)).items;
+/** What the form of a notice is told when it cannot be kept. */
+const refused = async (record: BookRecord | undefined, values: BookValues) => {
+  const body = { kind: 'notice', recordId: record?.id ?? '', values };
+  return problemDetails.parse((await ops.post('entries', body).expect(400)).body).detail;
+};
 
 describe('a capital notice', () => {
-  it('is added in its first state, and the capital activity page shows it', async () => {
+  it('is added at the start of its workflow, and the capital activity page shows it', async () => {
     const reading = await ops.read([notice(CALL), notice(FUND_CALL)]);
     expect(problemsOf(reading.rows)).toEqual([]);
     expect(reading.rows.map((row) => [row.title, row.effect])).toEqual([
@@ -90,7 +96,7 @@ describe('a capital notice', () => {
     const [ofFund, ofCompany] = await onThePage();
     expect(ofCompany).toMatchObject({
       noticeType: 'notice_type.capital_call',
-      state: 'Received',
+      state: 'Extracted',
       vehicleName: CO_INVEST,
       investmentNumber: 'SB-001',
       companyName: CEDAR,
@@ -104,7 +110,7 @@ describe('a capital notice', () => {
     });
     // A notice of a fund hangs on the commitment alone (decision 0027).
     expect(ofFund).toMatchObject({
-      state: 'Received',
+      state: 'Extracted',
       vehicleName: PROGRAM,
       investmentId: null,
       sponsorFundName: FUND_FOUR,
@@ -127,7 +133,15 @@ describe('a capital notice', () => {
         note: null,
       },
     });
-    const [event] = await eventsOf(h, record?.id);
+    const [event, read, ...more] = await eventsOf(h, record?.id);
+    // The approved row is what a document's extraction would be: the first step is the system's.
+    expect(read).toMatchObject({
+      action: 'capital_notice.extract',
+      entity: NOTICES,
+      reason: 'taken in from holdings.xlsx',
+      details: { state: { before: 'Received', after: 'Extracted' }, row: 2 },
+    });
+    expect(more).toEqual([]);
     expect(event).toMatchObject({
       action: 'capital_notice.create',
       entity: NOTICES,
@@ -264,7 +278,7 @@ describe('the form of a notice', () => {
     });
   });
 
-  it('puts one right while nobody has taken it on', async () => {
+  it('puts one right while nobody has reviewed it', async () => {
     const [record] = await listed(FUND_FOUR);
     const saved = await ops.enter({
       kind: 'notice',
@@ -314,29 +328,53 @@ describe('the form of a notice', () => {
     });
   });
 
-  it('is closed once the workflow has taken the notice on', async () => {
+  it('is closed once operations have reviewed the notice on the capital activity page', async () => {
     const [record] = await listed('cedar');
-    await h.runtime.db.query(
-      `update mon.capital_notice set state = 'Reviewed' where id = $1 returning id`,
-      [record?.id],
-    );
-    const refused = problemDetails.parse(
-      (
-        await ops
-          .post('entries', {
-            kind: 'notice',
-            recordId: record?.id ?? '',
-            values: { amount: '1300000.00' },
-          })
-          .expect(400)
-      ).body,
-    );
-    expect(refused.detail).toBe(
-      'This notice has moved on from its first state, so its form does not change it any more. Go on with it on the capital activity page.',
+    const reviewed = await h
+      .http()
+      .post(`/api/v1/capital-notices/${record?.id ?? ''}/commands`)
+      .set('authorization', h.as('ops.one'))
+      .set('idempotency-key', randomUUID())
+      .send({ command: 'review' })
+      .expect(200);
+    expect(capitalNoticeDetail.parse(reviewed.body).state).toBe('Reviewed');
+    expect(await refused(record, { amount: '1300000.00' })).toBe(
+      'This notice has been reviewed, so its form does not change it any more. Go on with it on the capital activity page.',
     );
     expect((await listed('cedar'))[0]?.values.amount).toBe('1250000.00');
     // A file that gives it again still finds it.
     expect(effectsOf((await ops.read([notice(CALL)])).rows)).toEqual(['unchanged']);
+  });
+
+  it('leaves the amount of a distribution alone while its parts add up to it', async () => {
+    const paid = {
+      ...FUND_CALL,
+      noticeType: 'notice_type.distribution',
+      issueDate: '2025-05-05',
+      dueDate: '2025-05-19',
+      amount: '300000.00',
+    };
+    await takeAndApprove(ops, [notice(paid)]);
+    const record = (await listed(FUND_FOUR)).find((n) => n.values.dueDate === '2025-05-19');
+    await h.runtime.db.query(
+      `update mon.capital_notice set split = '{"income":"100000.00","return_of_capital":"200000.00"}'
+        where id = $1`,
+      [record?.id],
+    );
+    for (const values of [
+      { amount: '310000.00' },
+      { noticeType: 'notice_type.capital_call' },
+      { fund: null, company: CEDAR, vehicle: CO_INVEST },
+    ])
+      expect(await refused(record, values)).toBe(
+        'This notice is split into parts that add up to its amount, so its form changes its dates and nothing else.',
+      );
+    await ops.enter({
+      kind: 'notice',
+      recordId: record?.id ?? '',
+      values: { dueDate: '2025-05-20' },
+    });
+    expect((await listed(FUND_FOUR)).map((n) => n.values.dueDate)).toContain('2025-05-20');
   });
 });
 
