@@ -1,5 +1,6 @@
 import type { BookEffect, BookFinding, BookKind, BookParty } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { plural } from '../common/format.js';
 import { partsOf } from './flows.js';
@@ -349,19 +350,27 @@ function fundNeeds(plan: Plan, rows: readonly DraftRow[], fund: Party, row: Draf
   fund.sponsor = notStated(plan, row, fund.name);
 }
 
+/** The word itself, or a place in a series at the end: "Example Growth Partners III, L.P." */
+const FUND_NAME = /\bfunds?\b|\s(?:[ivx]+|\d{1,2})(?:,? ?l\.?p\.?)?$/i;
+
 function positionNeeds(plan: Plan, position: Position, row: DraftRow): void {
   position.sponsor ??= position.fund?.sponsor ?? null;
   position.sponsor ??= notStated(plan, row, holderName(position));
   if ((position.facts.dealType ?? null) !== null) return;
   const type = dealTypeIn(position.vehicle.facts.vehicleType ?? null);
   position.facts.dealType = type;
-  const label =
-    plan.input.record.lists.get('deal_type')?.find((t) => t.code === type)?.label ?? type;
+  const label = (code: string): string =>
+    plan.input.record.lists.get('deal_type')?.find((t) => t.code === code)?.label ?? code;
+  const { name } = position.company;
+  const hint =
+    position.fund === null && FUND_NAME.test(name)
+      ? ` ${name} reads like the name of a fund: if this is a commitment to one, give ${label(FUND_COMMITMENT_DEAL_TYPE)} as its deal type.`
+      : '';
   finding(
     row,
     'warning',
     'deal_type_assumed',
-    `No deal type is given: ${label} is used, from the type of the vehicle.`,
+    `No deal type is given: ${label(type)} is used, from the type of the vehicle.${hint}`,
     'dealType',
   );
 }

@@ -44,7 +44,7 @@ function linkHolding(plan: Plan, row: DraftRow): void {
   if (row.recordId !== null) return linkHeld(plan, row);
   const vehicle = plan.party(row, 'vehicle');
   plan.currency(row, vehicle);
-  const held = asInvestment(plan, row, vehicle);
+  const held = heldUnder(plan, row.values.company ?? null, vehicle);
   if (namesFund(plan, row, vehicle, held)) return linkListedFund(plan, row, vehicle, held);
   const company = plan.party(row, 'company');
   linkManager(plan, row);
@@ -82,9 +82,8 @@ function linkHeld(plan: Plan, row: DraftRow): void {
   linkManager(plan, row, position);
 }
 
-/** The investments the vehicle has in what the company column names, when that is a company on record. */
-function asInvestment(plan: Plan, row: DraftRow, vehicle: Party | null): readonly Position[] {
-  const name = row.values.company ?? null;
+/** The investments the vehicle has in a company of this name, when one is on record. */
+function heldUnder(plan: Plan, name: Text, vehicle: Party | null): readonly Position[] {
   const company = name === null ? undefined : plan.parties.exact('company', name)[0];
   if (company === undefined || vehicle === null) return [];
   return plan.positions.heldIn(company, vehicle).filter((p) => p.commitment === null);
@@ -93,8 +92,9 @@ function asInvestment(plan: Plan, row: DraftRow, vehicle: Party | null): readonl
 /**
  * Many schedules list a vehicle's fund commitments among its holdings. A row is one when its deal
  * type says so; else when its number is a commitment's, when the company it names is a fund on
- * record and no company, or when the vehicle is a program of fund commitments and no company is
- * named beside a fund. What the vehicle already holds as an investment stays one.
+ * record and no company, or one the vehicle committed to, or when the vehicle is a program of fund
+ * commitments and no company is named beside a fund. What the vehicle already holds as an
+ * investment stays one.
  */
 function namesFund(
   plan: Plan,
@@ -111,13 +111,14 @@ function namesFund(
   const numbered = investmentNumber === null ? null : plan.positions.numbered(investmentNumber);
   if (numbered !== null) return numbered.commitment !== null;
   if (held.length > 0 || company === null) return false;
-  const { parties } = plan;
-  if (parties.exact('fund', company).length > 0 && parties.exact('company', company).length === 0)
-    return true;
+  const { parties, positions } = plan;
+  const funds = parties.exact('fund', company);
+  if (funds.length > 0 && parties.exact('company', company).length === 0) return true;
+  if (vehicle === null) return false;
   return (
-    vehicle !== null &&
-    factNow(vehicle, 'vehicleType') === 'vehicle_type.primary_program' &&
-    (fund === null || normalizeName(fund) === normalizeName(company))
+    funds.some((known) => positions.hasAccount(known, vehicle)) ||
+    (factNow(vehicle, 'vehicleType') === 'vehicle_type.primary_program' &&
+      (fund === null || normalizeName(fund) === normalizeName(company)))
   );
 }
 
@@ -194,7 +195,23 @@ function linkCommitment(plan: Plan, row: DraftRow): void {
   if (sponsor !== null) fundSponsor(plan, row, fund, sponsor, false);
   if (held !== undefined) return;
   const commitment = plan.positions.account(row, { fund, vehicle, client }, true);
-  if (commitment !== null) isAbout(row, commitment);
+  if (commitment === null) return;
+  isAbout(row, commitment);
+  if (!commitment.onRecord) alsoHeld(plan, row, commitment);
+}
+
+/** An investment in a company of the fund's own name was most likely this commitment, taken in from a list without types. */
+function alsoHeld(plan: Plan, row: DraftRow, { fund, vehicle }: Commitment): void {
+  const held = heldUnder(plan, fund.name, vehicle).find((position) => position.onRecord);
+  if (held === undefined) return;
+  mention(row, held);
+  finding(
+    row,
+    'warning',
+    'also_held',
+    `${holderName(held)} is on record as an investment in a company, ${held.number ?? 'without a number'}, and both are counted. If it is the same money, reject this row, or empty the figures of that investment in its form first.`,
+    'fund',
+  );
 }
 
 /* ---- What the row says of the position ---- */

@@ -282,6 +282,70 @@ describe('a fund among the holdings', () => {
   });
 });
 
+describe('a fund that was taken in as a company', () => {
+  const palm = 'Trial Palm Partners II';
+  const listed = (vehicle: string): GivenRow =>
+    holding({
+      company: palm,
+      vehicle,
+      sponsor: 'Placeholder Capital',
+      asOf: '2025-03-31',
+      cost: '3000000.00',
+      value: '3100000.00',
+    });
+  const committed = (vehicle: string, asOf = '2025-03-31'): GivenRow =>
+    row('commitment', {
+      fund: palm,
+      vehicle,
+      sponsor: 'Placeholder Capital',
+      asOf,
+      committed: '8000000.00',
+      paidIn: '3000000.00',
+    });
+
+  it('is said to read like one while no deal type is given', async () => {
+    const hint = async (company: string, dealType: string | null = null) =>
+      said(
+        await first(
+          holding({ company, vehicle: CO_INVEST, asOf: '2025-03-31', cost: '1.00', dealType }),
+        ),
+        'deal_type_assumed',
+      );
+    const assumed =
+      'No deal type is given: Co-investment (equity) is used, from the type of the vehicle.';
+    for (const name of [palm, 'Trial Palm Fund, LP', 'Trial Palm Capital 4, L.P.'])
+      expect(await hint(name)).toBe(
+        `${assumed} ${name} reads like the name of a fund: if this is a commitment to one, give Fund commitment as its deal type.`,
+      );
+    expect(await hint('Trial Palm Bakeries')).toBe(assumed);
+    expect(await hint(palm, 'deal_type.co_invest_equity')).toBeUndefined();
+  });
+
+  it('is said to count twice when the same vehicle commits to it', async () => {
+    await takeAndApprove(ops, [listed(CO_INVEST)]);
+    const { investmentNumber } = (await recordOf('holding', palm)).values;
+    const read = await first(committed(CO_INVEST));
+    expect(said(read, 'also_held')).toBe(
+      `${palm} in ${CO_INVEST} is on record as an investment in a company, ${investmentNumber}, and both are counted. If it is the same money, reject this row, or empty the figures of that investment in its form first.`,
+    );
+    expect(problemsOf([read])).toEqual([]);
+    // What another vehicle holds is other money.
+    expect(said(await first(committed(PROGRAM)), 'also_held')).toBeUndefined();
+  });
+
+  it('is what a vehicle that committed to it means by the name', async () => {
+    await takeAndApprove(ops, [committed(CO_INVEST_TWO, '2024-12-31')]);
+    const given = [listed(CO_INVEST_TWO)];
+    const done = await takeAndApprove(ops, given);
+    expect(said(done.rows[0], 'read_as_commitment')).toBeDefined();
+    expect((await recordOf('commitment', `${palm} ${CO_INVEST_TWO}`)).values).toMatchObject({
+      asOf: '2025-03-31',
+      value: '3100000.00',
+    });
+    expect(effectsOf((await ops.read(given)).rows)).toEqual(['unchanged']);
+  });
+});
+
 describe('an account in a fund', () => {
   it('is asked for by its client when the vehicle keeps the fund for several', async () => {
     await takeAndApprove(ops, [
