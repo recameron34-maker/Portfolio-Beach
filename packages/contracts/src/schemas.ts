@@ -709,6 +709,13 @@ export const clientVehicleShare = z.object({
   distributions: decimalString.nullable(),
   nav: decimalString.nullable(),
   grossMoic: decimalString.nullable(),
+  /** How many positions of the vehicle those are pooled over. */
+  positions: z.number().int().default(0),
+  /**
+   * What those positions leave open (docs/08 section 18), its sums at the client's ownership; null
+   * when nothing is open, and with no ownership on record, which leaves every share open.
+   */
+  coverage: poolCoverage.nullable().default(null),
 });
 
 export const clientSummary = z.object({

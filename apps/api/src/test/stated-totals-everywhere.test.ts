@@ -379,6 +379,50 @@ describe('the same position on the same day', () => {
   );
 });
 
+describe("a client's share of a vehicle", () => {
+  const shares = async (client: string, who: string) =>
+    clientList.parse(await get('/clients', AS_OF, who)).items.find((c) => c.name === client)!;
+
+  it('says which positions leave it open, and what its share of the others comes to', async () => {
+    const pension = await shares(PENSION, INSIDE);
+    const one = pension.vehicles.find((v) => v.vehicleName === ONE)!;
+    // 0.6 of 33.1 is worked out; 0.6 of what was paid in is not, with one cost unknown. Of the
+    // three others it is 0.6 of 24.5, 1.3 and 30.6.
+    expect(one).toMatchObject({
+      nav: '19860000',
+      invested: null,
+      distributions: null,
+      grossMoic: null,
+      positions: 4,
+      coverage: {
+        withoutValue: 0,
+        withoutPayments: 1,
+        withoutDistributions: 0,
+        multiplesOver: {
+          count: 3,
+          invested: '14700000',
+          distributions: '780000',
+          nav: '18360000',
+          grossMoic: '1.3020408163',
+        },
+      },
+    });
+    expect(pension.totals).toMatchObject({ nav: '38260000', invested: null, grossMoic: null });
+  });
+
+  it('says nothing of a position to a reader outside its wall', async () => {
+    const one = (await shares(PENSION, OUTSIDE)).vehicles.find((v) => v.vehicleName === ONE)!;
+    expect(one).toMatchObject({
+      invested: '14700000',
+      distributions: '780000',
+      nav: '18360000',
+      grossMoic: '1.3020408163',
+      positions: 3,
+      coverage: { withoutPayments: 0, multiplesOver: null },
+    });
+  });
+});
+
 describe('a sum by group', () => {
   it('says how many of its positions are in neither the value nor what was paid in', async () => {
     const { exposures } = analyticsSummary.parse(await get('/analytics/summary', AS_OF, INSIDE));

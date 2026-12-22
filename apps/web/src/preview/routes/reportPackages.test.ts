@@ -276,6 +276,8 @@ function clientsRead(user: DatasetUser): ClientList {
             distributions: null,
             nav: null,
             grossMoic: null,
+            positions: 0,
+            coverage: null,
           })),
         totals: {
           commitment: null,
@@ -1769,6 +1771,8 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
             distributions: null,
             nav: null,
             grossMoic: null,
+            positions: 0,
+            coverage: null,
           },
         ],
         totals: {

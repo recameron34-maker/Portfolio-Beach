@@ -241,6 +241,8 @@ export const clientListFixture = (over: Partial<ClientList> = {}): ClientList =>
           distributions: '1250000.00',
           nav: '10000000.00',
           grossMoic: '1.5',
+          positions: 2,
+          coverage: null,
         },
         {
           vehicleId: uuid(12),
@@ -254,6 +256,8 @@ export const clientListFixture = (over: Partial<ClientList> = {}): ClientList =>
           distributions: null,
           nav: null,
           grossMoic: null,
+          positions: 0,
+          coverage: null,
         },
       ],
       // The credit vehicle's share is not calculable yet, so neither is any total but the commitment.
