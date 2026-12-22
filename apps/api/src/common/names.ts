@@ -1,7 +1,7 @@
 import { ne, sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { schema } from '@pb/db';
 import { NOT_STATED } from '../book/model.js';
 import { namesHold } from './text-search.js';

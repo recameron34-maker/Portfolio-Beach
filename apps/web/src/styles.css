@@ -436,6 +436,119 @@ p:last-child {
   color: var(--pb-text);
 }
 
+/* The search (components/SearchBox.tsx): its button in the bar, then a box near the top of the page
+   with its results by kind under it, on a phone the whole screen. */
+.fui-Button.pb-search-open {
+  flex: none;
+  justify-content: flex-start;
+  min-width: 132px;
+  border-color: var(--pb-border);
+  color: var(--pb-muted-strong);
+  font-weight: 500;
+}
+.pb-search-open > kbd {
+  margin-left: auto;
+  padding: 0 var(--pb-space-1);
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius-sm);
+  font-family: inherit;
+  font-size: var(--pb-text-sm);
+  line-height: 16px;
+}
+.fui-DialogSurface.pb-dialog.pb-search {
+  width: min(640px, calc(100vw - var(--pb-space-6) * 2));
+  max-width: none;
+  max-height: min(76vh, 720px);
+  margin-top: 10vh;
+  padding: var(--pb-space-4);
+}
+.pb-search-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(min(76vh, 720px) - var(--pb-space-4) * 2);
+}
+.pb-search-head {
+  display: flex;
+  align-items: center;
+  gap: var(--pb-space-2);
+}
+.pb-search-words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pb-search-status {
+  display: flex;
+  align-items: center;
+  gap: var(--pb-space-3);
+  min-height: 24px;
+  margin: var(--pb-space-3) var(--pb-space-2) var(--pb-space-1);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+.pb-search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pb-search-heading {
+  padding: var(--pb-space-3) var(--pb-space-2) var(--pb-space-1);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 600;
+  color: var(--pb-muted-strong);
+}
+.pb-search-heading::first-letter {
+  text-transform: uppercase;
+}
+.pb-search-line {
+  display: block;
+  padding: var(--pb-space-2);
+  border-radius: var(--pb-radius);
+  color: var(--pb-text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.pb-search-line[aria-selected='true'] {
+  background: var(--pb-primary-tint-12);
+}
+.pb-search-name {
+  display: block;
+  font-weight: 500;
+}
+.pb-search-detail {
+  display: block;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+.pb-search-all {
+  font-weight: 500;
+  color: var(--pb-brand-primary);
+}
+.pb-search-note {
+  margin: var(--pb-space-3) var(--pb-space-2) 0;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+@media (max-width: 760px) {
+  .fui-DialogSurface.pb-dialog.pb-search {
+    width: 100vw;
+    max-height: none;
+    height: 100dvh;
+    margin: 0;
+    padding: var(--pb-space-2) var(--pb-space-3);
+    border: 0;
+    border-radius: 0;
+  }
+  .pb-search-panel {
+    height: 100%;
+    max-height: none;
+  }
+}
+
 /* The phone's navigation: a drawer from the start edge, the rail's surface, the same groups. */
 .fui-OverlayDrawer.pb-drawer {
   --fui-Drawer--size: 300px;

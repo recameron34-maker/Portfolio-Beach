@@ -31,6 +31,7 @@ import {
   problemDetails,
   realizationOutlookDetail,
   reportFileBytes,
+  searchAnswer,
   sponsorContactList,
   sponsorDetail,
   sponsorInteractionPage,
@@ -278,6 +279,14 @@ export function auditQuery(filters: AuditFilters = {}) {
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+    retry: false,
+  });
+}
+/** The search of the shell: every list asked for the words at once (decision 0041, D31). */
+export function searchQuery(q: string) {
+  return queryOptions({
+    queryKey: ['search', q],
+    queryFn: () => api(`/api/v1/search?q=${encodeURIComponent(q)}`, searchAnswer),
     retry: false,
   });
 }

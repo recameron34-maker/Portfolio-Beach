@@ -53,6 +53,7 @@ import { userLabel } from '../lib/roles.js';
 import { DeskContext } from '../private/desk-context.js';
 import { TEAM_LINK } from '../private/nav.js';
 import { DrawerSlide, useReducedMotion } from './motion.js';
+import { SearchBox } from './SearchBox.js';
 import { byRole, initialsOf, roleWords } from './people.js';
 import { PageSkeleton } from './ui.js';
 import { Wordmark } from './Wordmark.js';
@@ -340,6 +341,10 @@ export function AppShell(): ReactNode {
           </Suspense>
         )}
         <span className="pb-topbar-spacer" />
+        {/* A box of its own for each person: the words of the one before are not kept. */}
+        {me.data === undefined ? null : (
+          <SearchBox key={me.data.userId} roles={me.data.roles} narrow={narrow} />
+        )}
         {/* The name is read again when the owner changes seats: the button that was pressed stays. */}
         {me.data !== undefined || PRIVATE !== null ? (
           <>

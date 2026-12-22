@@ -1,12 +1,13 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Button, Input, Label } from '@fluentui/react-components';
+import { Button } from '@fluentui/react-components';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import {
   EmptyLine,
   KeyValueTable,
@@ -18,6 +19,7 @@ import {
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { recordsQuery } from './api.js';
@@ -32,7 +34,6 @@ import {
   valueText,
 } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
-import { PAUSE_MS, usePaused } from './held-files.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
 import { AboutRecord, RecordPanel } from './RecordPanel.js';
@@ -151,17 +152,13 @@ function howMany(kind: BookKind, n: number, sought: string, more: boolean): stri
 function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] }): ReactNode {
   const { label, plural, says } = BOOK_KIND_SPECS[kind];
   const log = useActionLog();
-  const [typed, setTyped] = useState('');
-  const paused = usePaused(typed.trim(), PAUSE_MS);
-  // An emptied search needs no pause: all of them are shown at once.
-  const sought = typed.trim() === '' ? '' : paused;
+  const [{ q: sought = '' }, narrowBy] = useListAddress('records');
   const list = useInfiniteQuery({
     ...recordsQuery(kind, sought),
     placeholderData: keepPreviousData,
   });
   const records = list.data?.pages.flatMap((page) => page.items) ?? [];
   const [open, setOpen] = useState<BookRecord | null>(null);
-  const searchId = useId();
   const {
     list: table,
     onFocus,
@@ -172,7 +169,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
   const shown = records.length;
 
   const mayEnter = canUse(roles, 'enter');
-  const isSearching = typed.trim() !== sought || list.isPlaceholderData;
+  const isSearching = list.isPlaceholderData;
   const isEmpty = !list.isPending && !list.isError && shown === 0 && sought === '';
   const add = <RecordButton kind={kind} primary onSaid={log.record} />;
   return (
@@ -203,17 +200,12 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
             </span>
           }
         >
-          <div className="pb-field">
-            <Label htmlFor={searchId}>Search by name</Label>
-            <Input
-              id={searchId}
-              className="pb-w-l"
-              type="search"
-              value={typed}
-              autoComplete="off"
-              onChange={(_e, data) => setTyped(data.value)}
-            />
-          </div>
+          <ListSearch
+            label="Search by name"
+            className="pb-w-l"
+            words={sought}
+            narrowBy={narrowBy}
+          />
         </Toolbar>
       )}
       {list.isPending ? (

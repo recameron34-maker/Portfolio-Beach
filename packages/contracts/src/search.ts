@@ -12,6 +12,9 @@ import { dealStage, filterText, isoDate, uuid } from './schemas.js';
 /** How many records of a kind an answer shows; the kind's own list shows them all. */
 export const SEARCH_SHOWN = 5;
 
+/** How much of a document's text the hub keeps to be searched: its first characters. */
+export const DOCUMENT_TEXT_SEARCHED = 2000;
+
 export const searchQuery = z.object({ q: filterText }).strict();
 
 const count = z.number().int().nonnegative();

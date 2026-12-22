@@ -3,6 +3,7 @@ import type { DocumentStore } from '@pb/adapters';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
+import { DOCUMENT_TEXT_SEARCHED } from '@pb/contracts';
 import type { DocumentDefinitions } from '@pb/contracts';
 import { ProblemError } from '../common/problem.js';
 
@@ -17,7 +18,7 @@ import { ProblemError } from '../common/problem.js';
  */
 
 /** How much of the text the index keeps for search (doc.document.text_excerpt). */
-export const TEXT_EXCERPT_CHARS = 2000;
+export const TEXT_EXCERPT_CHARS = DOCUMENT_TEXT_SEARCHED;
 
 /** The problem code of a document the reader refuses. */
 export const UNREADABLE = 'unreadable-document';

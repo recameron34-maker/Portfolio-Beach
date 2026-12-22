@@ -13,7 +13,7 @@ import { makeReadyMade, readyMadeOr } from './ready-made.js';
 import { configFolder } from './test/configured.js';
 import { noMemoryFrom, useUpTheStack } from './test/failures.js';
 import { jsonOf, textOf } from './test/over-http.js';
-import { LISTS, ask, makeReports, openFile, readLists } from './test/walk.js';
+import { LISTS, ask, firstRequest, makeReports, openFile, readLists } from './test/walk.js';
 
 const NIL = '00000000-0000-4000-8000-000000000000';
 /** The two lists nobody is given here: the made-up people, and the register of wire instructions. */
@@ -123,7 +123,7 @@ describe('the engine', () => {
       for (const route of ROUTES.filter((r) => LISTS.includes(r.path) && r.method === 'GET')) {
         const { shape = {} } = (route.query ?? {}) as { shape?: object };
         // The pages ask for the longest page of a list.
-        const path = 'limit' in shape ? `${route.path}?limit=200` : route.path;
+        const path = 'limit' in shape ? `${route.path}?limit=200` : firstRequest(route.path);
         const answer = await engine.request({
           method: 'GET',
           path,
