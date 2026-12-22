@@ -14,6 +14,7 @@ import { rolesLabel } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { dayOf } from '../intake/intake.js';
 import { bookFileQuery, takenInQuery, useFileCommand, wantsReason, whyNotDone } from './api.js';
+import type { TakenInFile as FileInList } from './api.js';
 import { arriveWith, useArrival } from './arrival.js';
 import type { Arrival } from './arrival.js';
 import {
@@ -24,6 +25,7 @@ import {
   BOOK_ROLES,
   canUse,
   changesLocked,
+  count,
   isPaper,
   isWaiting,
   lockedSubject,
@@ -44,6 +46,7 @@ import { usePanelClose } from './panel-close.js';
 import { FILE_VIEWS } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
+import { addedBefore } from './take-in.js';
 import './book.css';
 
 const STATUS_ID = 'book-file-status';
@@ -277,6 +280,47 @@ function RowCommands({
   );
 }
 
+/* ---- Other files of the same name ---- */
+
+/** The other files of this name that were taken in, the newest first. */
+function useOthersOfThisName(file: BookFile, isAsked: boolean): readonly FileInList[] {
+  const files = useQuery({ ...takenInQuery, enabled: isAsked });
+  return (files.data?.items ?? []).filter(
+    ({ id, fileName }) => fileName === file.fileName && id !== file.id,
+  );
+}
+
+/**
+ * That rows which wait here as new were added from another file of this name. A file read another
+ * way adds its cash flows beside themselves, and who checks the rows did not see it being read.
+ */
+function AddedFromAnother({
+  file,
+  roles,
+}: {
+  file: BookFile;
+  roles: readonly string[];
+}): ReactNode {
+  const waiting = file.rows.filter(isWaiting);
+  const isAsked = waiting.some(({ effect }) => effect === 'new') && canUse(roles, 'list');
+  const other = useOthersOfThisName(file, isAsked).find(({ counts }) => counts.promoted > 0);
+  const then = useQuery({ ...bookFileQuery(other?.id ?? ''), enabled: other !== undefined });
+  if (other === undefined || then.isPending) return null;
+  const twice = then.data === undefined ? null : addedBefore(waiting, then.data.rows);
+  if (twice === 0) return null;
+  return (
+    <Notice tone="watch" testId="added-from-another">
+      Another file of this name was taken in on {dayOf(other.receivedAt)}.{' '}
+      {twice === null
+        ? 'Whether its rows are the ones here could not be looked up: compare the two before you add them.'
+        : `If this is the same file, read another way, ${count(twice)} of the rows here ${twice === 1 ? 'is' : 'are'} in the book already: added again, ${twice === 1 ? 'it' : 'they'} would be there twice.`}{' '}
+      <Link to="/data/files/$id" params={{ id: other.id }}>
+        Open the other one
+      </Link>
+    </Notice>
+  );
+}
+
 /* ---- What is left ---- */
 
 /** What still waits in the file and what moves it on, for the person who is reading. */
@@ -286,12 +330,8 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
   const toSettle = file.rows.filter((row) => row.status === 'flagged').length;
   const one = toSettle === 1;
   // What is settled is added from the file as it is taken in then: the rows here stay as they were.
-  const files = useQuery({
-    ...takenInQuery,
-    enabled: toSettle > 0 && canUse(roles, 'list'),
-  });
-  const later = files.data?.items.find(
-    ({ fileName, receivedAt }) => fileName === file.fileName && receivedAt > file.receivedAt,
+  const later = useOthersOfThisName(file, toSettle > 0 && canUse(roles, 'list')).find(
+    ({ receivedAt }) => receivedAt > file.receivedAt,
   );
   return (
     <>
@@ -400,6 +440,7 @@ function TakenInFile({
           otherwise by now.
         </MayBeBehind>
       )}
+      <AddedFromAnother file={file} roles={roles} />
       <WhatIsLeft file={file} roles={roles} />
       {file.findings.map((finding, at) => (
         <Notice key={at} tone={noticeTone(finding)}>

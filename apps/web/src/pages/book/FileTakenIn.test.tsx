@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookFile, BookRow } from '@pb/contracts';
+import type { BookChoices, BookFile, BookRow } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
-import { sentPosts } from '../../test/fixtures-valuations.js';
+import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { arriveWith } from './arrival.js';
 import { FileTakenInPage } from './FileTakenIn.js';
@@ -329,6 +329,58 @@ describe('A file taken in', () => {
     renderWithQuery(<FileTakenInPage />);
     await screen.findByTestId('rows');
     expect(screen.queryByText(/taken in later/)).toBeNull();
+  });
+
+  /** A file as it is taken in after the first time, with its answers. */
+  const takeAgain = (fileName: string, choices: BookChoices): BookFile =>
+    api.answer('POST', '/api/v1/book/files', { fileName, contentBase64: 'AAAA', choices })
+      ?.body as BookFile;
+
+  it('tells who checks the rows that they were added from another file of this name', async () => {
+    const first = takeAgain(STAND_IN_FILES.flows, {});
+    approveAll(first);
+    // The same file, read in thousands this time: a cash flow is known by its own amount.
+    const again = takeAgain(STAND_IN_FILES.flows, {
+      sheets: [{ sheet: STAND_IN_FILES.flows, use: true, scale: '1000' }],
+    });
+    at.id = again.id;
+    api.signIn(['approver']);
+    renderWithQuery(<FileTakenInPage />);
+    const said = await screen.findByTestId('added-from-another');
+    expect(said).toHaveTextContent(
+      'Another file of this name was taken in on Dec 21, 2026. If this is the same file, read another way, 198 of the rows here are in the book already: added again, they would be there twice.',
+    );
+    expect(within(said).getByRole('link', { name: 'Open the other one' })).toHaveAttribute(
+      'href',
+      `/data/files/${first.id}`,
+    );
+    cleanup();
+    api.fail(new RegExp(`/book/files/${first.id}$`), 'The service is down');
+    renderWithQuery(<FileTakenInPage />);
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('added-from-another')).toHaveTextContent(
+          'Whether its rows are the ones here could not be looked up: compare the two before you add them.',
+        ),
+      { timeout: 3000 },
+    );
+  });
+
+  it('says nothing of another file of this name when its rows are not the ones that wait', async () => {
+    const first = takeAgain(STAND_IN_FILES.holdings, {});
+    approveAll(first);
+    // The one row that was left to settle then is what waits now.
+    const again = takeAgain(STAND_IN_FILES.holdings, {
+      names: [{ party: 'fund', name: 'Example Growth Prtnrs III', recordId: null }],
+    });
+    at.id = again.id;
+    renderWithQuery(<FileTakenInPage />);
+    await screen.findByRole('button', { name: 'Add 1 row' });
+    await waitFor(() =>
+      expect(sentRequests().map(([path]) => path)).toContain(`/api/v1/book/files/${first.id}`),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByTestId('added-from-another')).toBeNull();
   });
 
   it('keeps its rows in sight when it cannot be brought up to date, and says so', async () => {
