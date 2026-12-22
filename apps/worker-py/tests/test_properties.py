@@ -1343,6 +1343,24 @@ def test_before_the_first_statement_the_record_counts_only_where_it_holds_it(
         assert early == alone
 
 
+def test_nothing_is_missing_while_each_total_of_the_first_statement_is_on_record() -> None:
+    """Money back before the call it counted ahead: no day has both totals, and both are ours."""
+    flows = [
+        {"date": "2020-01-15", "kind": "contribution", "amount": "-9000000"},
+        {"date": "2023-10-03", "kind": "distribution", "amount": "1500000"},
+        {"date": "2023-10-05", "kind": "contribution", "amount": "-1000000"},
+    ]
+    marks = [{"periodEnd": "2023-06-30", "state": "Locked", "fairValue": "12000000"}]
+    inp = {"isActive": True, "flows": flows, "marks": marks, "asOf": "2023-08-01"}
+
+    def beside(paid: int, back: int) -> dict[str, Any]:
+        return on_date.position_on_date({**inp, "statements": [said(MARKED_ON, paid, back)]})
+
+    assert beside(10_000_000, 0) == on_date.position_on_date(inp)
+    assert beside(10_000_000, 3_000_000)["payments"] == "missing"
+    assert beside(12_000_000, 0)["payments"] == "missing"
+
+
 @settings(max_examples=100, deadline=None)
 @given(
     cents(10_000_000, 40_000_000),

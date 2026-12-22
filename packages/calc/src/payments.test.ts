@@ -740,6 +740,22 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
       ),
       { numRuns: 200 },
     );
+    // Each total by itself: with money back between the statement and the call it counted ahead no
+    // day has both of them as it says, and still nothing is missing.
+    const flows = [
+      flow(START, 'contribution', '9000000.00'),
+      flow('2023-10-03', 'distribution', '1500000.00'),
+      flow('2023-10-05', 'contribution', '1000000.00'),
+    ];
+    const marks = [locked('12000000.00', '2023-06-30')];
+    const read = (statement: StatedTotals): PositionOnDate =>
+      positionOnDate({ flows, marks, statements: [statement], asOf: early, isActive: true });
+    expect(read(says('10000000.00', '0.00'))).toEqual({
+      ...positionOnDate({ flows, marks, asOf: early, isActive: true }),
+      payments: 'dated',
+    });
+    expect(read(says('10000000.00', '3000000.00')).payments).toBe('missing');
+    expect(read(says('12000000.00', '0.00')).payments).toBe('missing');
   });
 
   it('a statement that is silent on what was paid in still shows that payments are missing', () => {

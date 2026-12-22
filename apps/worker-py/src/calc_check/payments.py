@@ -140,6 +140,18 @@ def holds_from(statement: Row, flows: list[Row]) -> str | None:
     return None
 
 
+def _comes_to(stated: Fraction | None, first: date, flows: list[Row], ways: Ways) -> date | None:
+    """The day our account comes to one stated total; None when it never does.
+
+    That is the statement's own, unless we are short of it then and a payment of the month after
+    brings us to just that: that payment was in the total all along.
+    """
+    if stated is None or not _short(stated, max(ways(account(flows, first)))):
+        return first
+    month = (first + timedelta(days=n) for n in range(1, DAYS_AHEAD + 1))
+    return next((d for d in month if any(_same(stated, o) for o in ways(account(flows, d)))), None)
+
+
 def _held_to(statement: Row, flows: list[Row]) -> tuple[date, date]:
     """The last day whose payments each of a statement's two totals already held.
 
@@ -184,8 +196,15 @@ def next_falls_short(flows: list[Row], statements: list[Row], as_of: str) -> str
     ]
     if not ahead:
         return None
-    first = in_force(statements, min(ahead))
-    return None if first is None or holds_from(first, flows) is not None else str(first["asOf"])
+    said = in_force(statements, min(ahead))
+    assert said is not None
+    # Each total by itself: the two need not be ours on one day for every payment to be ours.
+    on = day(said["asOf"])
+    ours = (
+        _comes_to(said["paidIn"], on, flows, _went_in),
+        _comes_to(said["distributions"], on, flows, _came_back),
+    )
+    return str(said["asOf"]) if None in ours else None
 
 
 def _tells_more(
