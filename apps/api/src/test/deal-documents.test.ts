@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   auditPage,
   documentAddResult,
@@ -529,6 +530,32 @@ describe('the papers of a deal (decision 0041, D24)', () => {
       });
     refused(await plan(foreign!.id), 422);
     expect((await plan(document.id)).status).toBe(201);
+  });
+
+  it('is named in no report package, whoever may read it', async () => {
+    const packages = '/api/v1/report-packages';
+    const created = await kit.send('ir.one', 'post', packages, {
+      clientId: h.dataset.users.find((u) => u.externalId === 'ir.one')!.clientIds[0],
+      periodEnd: latestQuarterEndOnOrBefore(h.dataset.asOf),
+      asOf: h.dataset.asOf,
+      basis: 'gross',
+      label: 'preliminary',
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const { id } = created.body as { id: string };
+    const made = await kit.send('ir.one', 'post', `${packages}/${id}/commands`, {
+      command: 'generate',
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const said = JSON.stringify(made.body);
+    const kept = await query<{ id: string; file_name: string }>(
+      'select id, file_name from doc.document where opportunity_id is not null',
+    );
+    expect(kept.length).toBeGreaterThan(5);
+    for (const { id: document, file_name: name } of kept) {
+      expect(said).not.toContain(document);
+      expect(said).not.toContain(name);
+    }
   });
 
   it('is not read for the figures of a quarter', async () => {
