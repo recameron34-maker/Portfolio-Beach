@@ -130,7 +130,7 @@
     "weeklyMoversCount": 5,
     "capitalActivityWindowDays": 30,
     "pipelineActivityDays": 7,
-    "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}; no Locked mark for {periodEnd}.",
+    "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}, with the cash paid in and received since; no Locked mark for {periodEnd}.",
     "noValuationFootnote": "No Locked valuation on record; NAV is not calculable this quarter.",
     "packageQuarterChoices": 8,
     "fileMaxBytes": 5000000,

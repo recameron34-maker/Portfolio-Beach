@@ -151,7 +151,7 @@ describe('weekly report (M12)', () => {
     expect(entry).toBeDefined();
     expect(entry!.latestLockedPeriodEnd).toBe('2025-03-31');
     expect(entry!.footnote).toBe(
-      'Carried at the latest Locked valuation of Mar 31, 2025; no Locked mark for Jun 30, 2025.',
+      'Carried at the latest Locked valuation of Mar 31, 2025, with the cash paid in and received since; no Locked mark for Jun 30, 2025.',
     );
     expect(
       report.footnotes.some(

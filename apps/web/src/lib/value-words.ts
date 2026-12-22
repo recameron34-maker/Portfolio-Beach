@@ -1,4 +1,4 @@
-import type { ReportedValue } from '@pb/contracts';
+import type { InvestmentSummary, ReportedValue } from '@pb/contracts';
 import { formatDate, formatMoneyM, joinList } from './format.js';
 
 /*
@@ -33,6 +33,18 @@ export function valueBasis(reported: ReportedValue | null): string {
     ...(received === null ? [] : [`less ${received} received`]),
   ];
   return moved.length === 0 ? `Locked ${date}` : `${locked}, ${joinList(moved)} since`;
+}
+
+/**
+ * What a list says of a position's NAV; nothing for a realized one, or for a value that came
+ * without the mark behind it (an answer recorded before the API gave it).
+ */
+export function navBasis({
+  isActive,
+  nav,
+  reported,
+}: Pick<InvestmentSummary, 'isActive' | 'nav' | 'reported'>): string | null {
+  return isActive && (reported !== null || nav === null) ? valueBasis(reported) : null;
 }
 
 /**

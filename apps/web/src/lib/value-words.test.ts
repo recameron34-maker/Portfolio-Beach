@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportedValue } from '@pb/contracts';
-import { irrBasis, NAV_BASIS, POOLED_IRR_BASIS, valueBasis } from './value-words.js';
+import { irrBasis, NAV_BASIS, navBasis, POOLED_IRR_BASIS, valueBasis } from './value-words.js';
 
 const reported = (overrides: Partial<ReportedValue> = {}): ReportedValue => ({
   amount: '26886145.89',
@@ -44,6 +44,20 @@ describe('the line under a value (docs/08 section 2, "Value on a date")', () => 
 
   it('says when no valuation is Locked', () => {
     expect(valueBasis(null)).toBe('No Locked valuation');
+  });
+});
+
+describe('what a position of a list says of its NAV', () => {
+  it('says what a held position rests on, and that nothing is Locked when it has no value', () => {
+    expect(navBasis({ isActive: true, nav: '26886145.89', reported: reported() })).toBe(
+      'Locked Mar 31, 2025',
+    );
+    expect(navBasis({ isActive: true, nav: null, reported: null })).toBe('No Locked valuation');
+  });
+
+  it('says nothing of a realized position, or of a value that came without its mark', () => {
+    expect(navBasis({ isActive: false, nav: '0', reported: null })).toBeNull();
+    expect(navBasis({ isActive: true, nav: '26886145.89', reported: null })).toBeNull();
   });
 });
 

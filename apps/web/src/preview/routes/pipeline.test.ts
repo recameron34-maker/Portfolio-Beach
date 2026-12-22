@@ -757,6 +757,8 @@ describe('journey 6: Sourced to Closed through the gates', () => {
       isActive: true,
       exitDate: null,
       nav: null,
+      // As the API says it: nothing is Locked yet (docs/08 section 2).
+      irrFlag: 'no_valuation',
       invested: null,
     });
     // The portfolio grid lists it first; the closing is stamped with it; Closed is terminal.
