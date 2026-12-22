@@ -2,8 +2,9 @@ import type { BookChoices } from '@pb/contracts';
 
 /*
  * What a sheet can be asked that is no field of a record: how its amounts and dates are written,
- * and what the headings over its groups of rows name. The question stands in the sheet's needs
- * under one of these keys, and its answer goes back as a fact of the sheet under the same key.
+ * what the headings over its groups of rows name, and whether figures of a paper that contradict
+ * each other stand. The question stands in the sheet's needs under one of these keys, and its
+ * answer goes back as a fact of the sheet under the same key.
  *
  * The file reader has the same list (packages/validation/src/book/questions.ts, BOOK_ANSWERS).
  * It is written out here only while the two are built apart: with both in one branch this file
@@ -35,6 +36,7 @@ export const BOOK_ANSWERS = {
     'revenueLtm=Revenue, last twelve months|ebitdaLtm=EBITDA, last twelve months|ev=Enterprise value|' +
       'netDebt=Net debt|cash=Cash|totalEquity=Total equity|value=Value (NAV)',
   ),
+  asPrinted: answers('yes=Take them as printed|no=Leave them out'),
 } as const satisfies Readonly<Record<string, readonly BookAnswer[]>>;
 
 /** The answers a question about how a sheet is written takes, or undefined for a field of a record. */

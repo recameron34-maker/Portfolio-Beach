@@ -78,6 +78,18 @@ export const STAND_IN_FILES = {
   large: 'all-positions.xlsx',
   /** Refused: it cannot be opened. */
   damaged: 'damaged.xlsx',
+  /** A PDF read without a doubt: a statement of a commitment on record, with two lines of no field. */
+  statement: 'statement-q2.pdf',
+  /** A PDF of a fund with no commitment on record. Its balances do not add up, and it names no vehicle. */
+  doubtful: 'statement-to-check.pdf',
+  /** A PDF of a fund's quarterly report: four companies on one paper. */
+  report: 'fund-report.pdf',
+  /** A PDF that does not say what it is. */
+  letter: 'letter.pdf',
+  /** Two statements in one PDF, a paper each. */
+  bundle: 'two-statements.pdf',
+  /** A capital call that says where to pay. */
+  call: 'capital-call.pdf',
 } as const;
 
 /* ---- Made-up names and lists ---- */
@@ -141,6 +153,17 @@ interface StandInSheet {
   totals?: readonly { row: number; letter: string }[];
   scale?: BookScale;
   findings?: readonly BookFinding[];
+  /**
+   * Set on a page of a PDF, which has no headings: `rows` is then what each figure is called and
+   * the values, and this is the words each value was read from.
+   */
+  quotes?: readonly string[];
+  /** The fields a paper contradicts itself in: a person says whether they stand as printed. */
+  doubted?: readonly string[];
+  /** The companies a fund's report lists, each a row of its own. They stand in no figure's words. */
+  listed?: readonly string[];
+  /** What a paper gives that the book has no field for, as its reader words it. */
+  besides?: string;
 }
 
 const note = (message: string, severity: BookFinding['severity'] = 'note'): BookFinding => ({
@@ -149,6 +172,12 @@ const note = (message: string, severity: BookFinding['severity'] = 'note'): Book
   message,
   field: null,
   cell: null,
+});
+
+/** What a paper gives besides, as its reader says it. */
+const unplaced = (what: string): BookFinding => ({
+  ...note(`The paper also gives figures the book has no field for: ${what}.`),
+  code: 'no_field',
 });
 
 const TOTAL_ROW = 'It is a total of other rows.';
@@ -363,6 +392,126 @@ const valuesSheet: StandInSheet = {
   fields: ['company', 'vehicle', 'asOf', 'value', 'currency'],
 };
 
+/** A paper from its figures: what each is called, its field, its value and the words it stands in. */
+function paper(
+  file: string,
+  kind: BookKind | null,
+  figures: string,
+  more: Partial<StandInSheet> = {},
+): StandInSheet {
+  const lines = figures.split('\n').filter((line) => line.trim() !== '');
+  const each = lines.map(cells);
+  return {
+    name: file.replace('.pdf', ''),
+    kind,
+    confidence: 'sure',
+    headerRow: null,
+    rows: [each.map(([heading = '']) => heading), each.map(([, , value = '']) => value)],
+    fields: each.map(([, field = '']) => (field === '' ? null : field)),
+    quotes: each.map(([, , , words = '']) => words),
+    fixed: [{ field: 'currency', value: 'USD', from: 'the paper' }],
+    ...more,
+  };
+}
+
+const statementPaper = paper(
+  STAND_IN_FILES.statement,
+  'statement',
+  `
+  Sponsor fund | fund | Sample Ridge Capital IV | Sample Ridge Capital IV
+  Vehicle | vehicle | Trial Primary Program 2021 | Investor: Trial Primary Program 2021
+  Period end | asOf | 2026-06-30 | For the quarter ended June 30, 2026
+  Beginning capital balance | opening | 18,250,000 | Beginning capital account balance $18,250,000
+  Contributions in the period | contributionsInPeriod | 1,750,000 | Capital contributions 1,750,000
+  Distributions in the period | distributionsInPeriod | 800,000 | Distributions (800,000)
+  Ending capital balance | value | 20,050,000 | Ending capital account balance $20,050,000
+  Contributions to date | paidIn | 19,500,000 | Contributions since inception 19,500,000
+  Distributions to date | distributions | 4,300,000 | Distributions since inception 4,300,000
+  Management fees in the period | | | Management fees (75,000)
+  Partnership expenses in the period | | | Partnership expenses (12,500)`,
+  {
+    besides: 'management fees in the period 75,000 and partnership expenses in the period 12,500',
+  },
+);
+
+const callPaper = paper(
+  STAND_IN_FILES.call,
+  'notice',
+  `
+  Type | noticeType | Capital call | CAPITAL CALL NOTICE
+  Sponsor fund | fund | Sample Ridge Capital IV | Sample Ridge Capital IV
+  Vehicle | vehicle | Trial Primary Program 2021 | Limited Partner: Trial Primary Program 2021
+  Notice date | issueDate | 2026-06-22 | Notice Date: June 22, 2026
+  Due date | dueDate | 2026-07-07 | Due Date: July 7, 2026
+  Amount called | amount | 2,250,000 | Total capital call $2,250,000
+  Total commitment | | | Commitment $25,000,000`,
+  {
+    besides: 'total commitment 25,000,000',
+    findings: [
+      {
+        ...note(
+          'The paper says where to pay. Those lines are left out here: check them with the manager by phone before any money moves.',
+        ),
+        code: 'paper_note',
+      },
+    ],
+  },
+);
+
+const doubtfulPaper = paper(
+  STAND_IN_FILES.doubtful,
+  'statement',
+  `
+  Sponsor fund | fund | Trial Harbor Equity II | Trial Harbor Equity II
+  Period end | asOf | 2026-06-30 | As of June 30, 2026
+  Beginning capital balance | opening | 1,000,000 | Opening balance 1,000,000
+  Contributions in the period | contributionsInPeriod | 200,000 | Contributions 200,000
+  Ending capital balance | value | 1,190,000 | Closing balance 1,190,000`,
+  {
+    doubted: ['opening', 'contributionsInPeriod', 'value'],
+    asks: [
+      {
+        field: 'asPrinted',
+        label: 'Figures to check on the paper',
+        reason:
+          'Beginning capital balance, contributions in the period and ending capital balance: The lines between the two balances do not add up.',
+      },
+    ],
+  },
+);
+
+const reportPaper = paper(
+  STAND_IN_FILES.report,
+  'fund_holding',
+  `
+  Sponsor fund | fund | Example Growth Partners III | Example Growth Partners III
+  Sponsor | sponsor | Example Growth Partners | General Partner: Example Growth Partners
+  Net asset value | | | Net asset value 401.0
+  Net IRR | | | IRR 21.4% 16.2%`,
+  {
+    fixed: [],
+    scale: '1000000',
+    listed: cells(
+      'Trial Cedar Holdings|Sample Juniper Foods|Trial Harbor Software|Example Fern Clinics',
+    ),
+    besides: 'net asset value 401,000,000 and net IRR 16.2%',
+  },
+);
+
+const letterPaper = paper(STAND_IN_FILES.letter, null, '', {
+  confidence: 'unsure',
+  fixed: [],
+  findings: [
+    {
+      ...note(
+        'Nothing on this paper says that it is a capital account statement, a capital call, a distribution or a quarterly report, so no figure was read. Choose what it is, or enter its figures by hand.',
+        'warning',
+      ),
+      code: 'not_recognized',
+    },
+  ],
+});
+
 /** What is on record already, as last quarter's schedule states it. */
 function lastQuarterSheet(): StandInSheet {
   const sheet = holdingsSheet(3, companyName);
@@ -406,6 +555,21 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
     holdingsSheet(2_000, (i) => `Trial Parcel ${String(i + 1).padStart(4, '0')} Storage`, {
       typed: false,
     }),
+  ],
+  [STAND_IN_FILES.statement]: () => [statementPaper],
+  [STAND_IN_FILES.doubtful]: () => [doubtfulPaper],
+  [STAND_IN_FILES.report]: () => [reportPaper],
+  [STAND_IN_FILES.letter]: () => [letterPaper],
+  [STAND_IN_FILES.call]: () => [callPaper],
+  [STAND_IN_FILES.bundle]: () => [
+    { ...statementPaper, name: 'two-statements, page 1' },
+    {
+      ...statementPaper,
+      name: 'two-statements, page 2',
+      rows: statementPaper.rows.map((line) =>
+        line.map((cell) => (cell === '2026-06-30' ? '2026-03-31' : cell)),
+      ),
+    },
   ],
 };
 
@@ -733,7 +897,15 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           cell: null,
         });
     const before = onRecord(row.kind, values);
-    if (row.kind === 'holding' && before === undefined && values.dealType === undefined)
+    if (row.kind === 'statement' && onRecord('commitment', values) === undefined)
+      all.push({
+        code: 'no_commitment',
+        severity: 'error',
+        message: `No commitment to ${values.fund ?? 'this fund'} by ${values.vehicle ?? 'a vehicle'} is on record. Add it as a fund commitment first, or put it in the same file.`,
+        field: 'fund',
+        cell: 'page 1',
+      });
+    if (row.kind === 'holding' && before === undefined && (values.dealType ?? null) === null)
       all.push({
         code: 'deal_type_assumed',
         severity: 'warning',
@@ -776,18 +948,26 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
   ): { sheet: BookSheet; rows: BookRow[] } => {
     const kind = said?.kind ?? sheet.kind;
     const use = (said?.use ?? sheet.kind !== null) && kind !== null && sheet.rows.length > 0;
-    const headerRow = said?.headerRow ?? sheet.headerRow;
+    const { quotes, listed } = sheet;
+    const isPaper = quotes !== undefined;
+    const headerRow = isPaper ? null : (said?.headerRow ?? sheet.headerRow);
     const scale = said?.scale ?? sheet.scale ?? '1';
     const asRead = kind === sheet.kind && headerRow === sheet.headerRow;
-    const headings = headerRow === null ? [] : (sheet.rows[headerRow - 1] ?? []);
+    const headings = isPaper
+      ? (sheet.rows[0] ?? [])
+      : headerRow === null
+        ? []
+        : (sheet.rows[headerRow - 1] ?? []);
     const columns = headings.map((heading, at): BookSheet['columns'][number] => {
       const letter = LETTERS.charAt(at);
       const own = asRead ? (sheet.fields[at] ?? null) : kind === null ? null : guess(kind, heading);
       const chosen = said?.columns?.[letter];
-      const samples = sheet.rows
-        .slice(headerRow ?? 0)
-        .map((line) => line[at] ?? '')
-        .filter((cell) => cell !== '');
+      const samples = isPaper
+        ? [quotes[at] ?? '']
+        : sheet.rows
+            .slice(headerRow ?? 0)
+            .map((line) => line[at] ?? '')
+            .filter((cell) => cell !== '');
       return {
         letter,
         heading,
@@ -806,42 +986,63 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       fixed.push({ field, value, from: 'your answer' });
     }
     const known = new Set([...has, ...fixed.map((fact) => fact.field)]);
+    /** Groups a record gives one of, of which a paper gives none. */
+    const lacking = (kind === null || !isPaper ? [] : (BOOK_KIND_SPECS[kind].oneOf ?? [])).filter(
+      (group) => !group.some((key) => known.has(key)),
+    );
+    const ask = (field: BookField): BookSheet['needs'][number] => ({
+      field: field.key,
+      label: field.label,
+      reason: isPaper
+        ? 'The paper does not state it.'
+        : `This sheet has no column for ${field.label.toLowerCase()}.`,
+    });
     const asked: BookSheet['needs'] = [
       ...(sheet.asks ?? []),
       ...(kind === null
         ? []
         : bookFieldsOf(kind)
-            .filter((field) => field.required === true)
-            .map((field) => ({
-              field: field.key,
-              label: field.label,
-              reason: `This sheet has no column for ${field.label.toLowerCase()}.`,
-            }))),
+            .filter(
+              (field) =>
+                (field.required === true && (listed === undefined || field.key !== 'company')) ||
+                lacking.some((group) => field.key === (group.includes('fund') ? 'fund' : group[0])),
+            )
+            .map(ask)),
     ];
     const needs = asked.filter(
       (need, at) =>
         !known.has(need.field) && asked.findIndex((other) => other.field === need.field) === at,
     );
-    if (use && headerRow !== null) {
-      sheet.rows.slice(0, headerRow - 1).forEach((line, at) => {
+    if (use && (isPaper || headerRow !== null)) {
+      const before = headerRow ?? 0;
+      const lines = isPaper
+        ? (listed ?? ['']).map(() => sheet.rows[1] ?? [])
+        : sheet.rows.slice(before);
+      sheet.rows.slice(0, Math.max(before - 1, 0)).forEach((line, at) => {
         const text = textOf(line);
         const reason = text === '' ? EMPTY_ROW : 'It stands over the table.';
         skipped.push({ row: at + 1, reason, text });
       });
-      sheet.rows.slice(headerRow).forEach((line, offset) => {
-        const at = headerRow + 1 + offset;
+      lines.forEach((line, offset) => {
+        const at = before + 1 + offset;
         const text = textOf(line);
-        if (text === '') {
+        if (text === '' && !isPaper) {
           skipped.push({ row: at, reason: EMPTY_ROW, text });
           return;
         }
-        const why =
-          said?.leaveOut?.includes(at) === true ? 'You left it out.' : sheet.notRows?.[at];
+        const why = isPaper
+          ? undefined
+          : said?.leaveOut?.includes(at) === true
+            ? 'You left it out.'
+            : sheet.notRows?.[at];
         if (why !== undefined) {
           skipped.push({ row: at, reason: why, text });
           return;
         }
-        const values: BookValues = {};
+        // Every field of the kind, a gap where the file gives nothing for it.
+        const values: BookValues = Object.fromEntries(
+          bookFieldsOf(kind).map((field) => [field.key, null]),
+        );
         const findings: BookFinding[] = [];
         const take = (key: string, cell: string, where: string | null): void => {
           const field = bookField(kind, key);
@@ -861,16 +1062,46 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         };
         for (const fact of fixed) take(fact.field, fact.value, null);
         columns.forEach((column, c) => {
-          if (column.field !== null) take(column.field, line[c] ?? '', `${column.letter}${at}`);
+          if (column.field !== null)
+            take(column.field, line[c] ?? '', isPaper ? 'page 1' : `${column.letter}${at}`);
         });
+        const company = listed?.[offset];
+        if (company !== undefined) values.company = company;
         for (const need of needs)
           findings.push({
-            code: 'needed',
+            code: need.field === 'asPrinted' ? 'asked' : 'needed',
             severity: 'error',
             message: need.reason,
             field: need.field,
             cell: null,
           });
+        for (const group of lacking)
+          findings.push({
+            code: 'missing',
+            severity: 'error',
+            message: `Give at least one of: ${listNames(group.map((key) => bookField(kind, key)?.label.toLowerCase() ?? key))}.`,
+            field: null,
+            cell: null,
+          });
+        if (sheet.besides !== undefined && listed === undefined)
+          findings.push(unplaced(sheet.besides));
+        const { doubted } = sheet;
+        const stands = said?.fixed?.asPrinted;
+        if (doubted !== undefined && stands !== undefined) {
+          const which = listNames(
+            columns.flatMap(({ field, heading }) =>
+              field !== null && doubted.includes(field) ? [heading.toLowerCase()] : [],
+            ),
+          );
+          if (stands === 'no') for (const key of doubted) values[key] = null;
+          findings.push({
+            ...note(
+              `${stands === 'no' ? 'Left out' : 'Taken as printed'} at your word: ${which}.`,
+              stands === 'no' ? 'note' : 'warning',
+            ),
+            code: stands === 'no' ? 'left_out' : 'as_printed',
+          });
+        }
         rows.push(judge({ sheet: sheet.name, row: at, kind, values }, names, findings));
       });
     }
@@ -911,7 +1142,10 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         needs: use ? needs : [],
         skipped,
         totals,
-        findings: use && sheet.kind === null ? [] : [...(sheet.findings ?? [])],
+        findings: [
+          ...(use && sheet.kind === null ? [] : (sheet.findings ?? [])),
+          ...(sheet.besides !== undefined && listed !== undefined ? [unplaced(sheet.besides)] : []),
+        ],
         rowCount: rows.length,
       },
     };
@@ -1302,6 +1536,18 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     }
     for (const name of ['Example Pension Reserve', 'Sample Endowment'])
       record('client', { client: name }, 'Entered in the Client form');
+    // The one commitment on record: a statement is of a commitment that is there already.
+    record(
+      'commitment',
+      {
+        vehicle: VEHICLES[2],
+        fund: FUNDS[1].fund,
+        sponsor: FUNDS[1].sponsor,
+        committed: '25000000',
+        currency: 'USD',
+      },
+      'Entered in the Fund commitment form',
+    );
     const taken = stage(
       read({ fileName: STAND_IN_FILES.takenIn, contentBase64: 'AAAA' }) as BookReading,
       '{}',

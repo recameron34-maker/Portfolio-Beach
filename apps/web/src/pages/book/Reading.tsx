@@ -27,6 +27,8 @@ import {
   canUse,
   changesLocked,
   count,
+  isPaper,
+  isUnknown,
   noticeTone,
   openedByParty,
   partyCount,
@@ -35,7 +37,7 @@ import {
   totalsApart,
   whyNoRows,
 } from './book.js';
-import { sayRowLeftOut } from './choices.js';
+import { sayRowLeftOut, saySheetUsed } from './choices.js';
 import { useFileDrop } from './file-drop.js';
 import { bodyOf, markTaken, say, startAgain, useHeldFile, useReading } from './held-files.js';
 import type { HeldFile } from './held-files.js';
@@ -230,7 +232,7 @@ function TotalsNotice({ apart }: { apart: number }): ReactNode {
   );
 }
 
-/** Leaves one row out of what is added; it can be read again under Left out. */
+/** Leaves one row out of what is added, or one paper of several; how it was read takes it back in. */
 function LeaveOutButton({
   file,
   reading,
@@ -242,15 +244,21 @@ function LeaveOutButton({
 }): ReactNode {
   const close = usePanelClose();
   const sheet = reading.sheets.find((one) => one.name === row.sheet);
-  if (sheet === undefined) return null;
+  const paper = isPaper(reading);
+  // The companies of a fund's report are taken together: its reader leaves none of them out.
+  if (sheet === undefined || (paper && sheet.rowCount > 1)) return null;
   return (
     <Button
       onClick={() => {
-        say(file.key, (choices) => sayRowLeftOut(choices, sheet, row.row, true));
+        say(file.key, (choices) =>
+          paper
+            ? saySheetUsed(choices, sheet, false)
+            : sayRowLeftOut(choices, sheet, row.row, true),
+        );
         close();
       }}
     >
-      Leave this row out
+      Leave this {paper ? 'paper' : 'row'} out
     </Button>
   );
 }
@@ -262,11 +270,14 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
   const [view, setView] = useState('all');
   const showRows = useShowRows();
   useFileDrop(null);
+  const paper = isPaper({ fileName: file.name });
+  // What a paper could not be told for is said with the question, right below, and not here too.
+  const isAsked = paper && reading?.rows.length === 0 && reading.sheets.some(isUnknown);
   const header = (
     <PageHeader
       crumbs={CRUMBS}
       title={<span className="pb-book-title">{file.name}</span>}
-      meta={reading === null ? undefined : readingSentence(reading)}
+      meta={reading === null || isAsked ? undefined : readingSentence(reading)}
     />
   );
   const failed =
@@ -295,7 +306,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         {failed ?? (
           <>
             <p className="pb-meta" aria-live="polite">
-              Reading the rows and comparing them with what is on record.
+              Reading it and comparing it with what is on record.
             </p>
             <RowsSkeleton rows={6} label="Reading the file" />
           </>
@@ -351,6 +362,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
             title="Rows"
             rows={reading.rows}
             sheets={reading.sheets}
+            paper={paper}
             by="effect"
             views={EFFECT_VIEWS}
             view={view}
@@ -367,6 +379,8 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         <HowReadSection file={file} reading={reading} />
         <LeftOutSection
           sheets={reading.sheets}
+          rows={reading.rows}
+          paper={paper}
           choices={file.choices}
           onSay={(next) => say(file.key, next)}
         />

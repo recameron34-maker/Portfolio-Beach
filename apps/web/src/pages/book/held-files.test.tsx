@@ -13,6 +13,7 @@ import {
   bodyOf,
   forgetHeldFiles,
   holdFiles,
+  LARGEST_FILE_BYTES,
   letGo,
   markTaken,
   say,
@@ -91,15 +92,39 @@ describe('files held in the page', () => {
     );
   });
 
-  it('does not send a PDF, an empty file, one over the limit or the same file again', async () => {
+  it('reads a PDF as it reads a workbook', async () => {
     show();
-    const large = fileNamed('large.xlsx');
-    Object.defineProperty(large, 'size', { value: 4_100_000 });
-    drop(fileNamed('statement.PDF'), fileNamed('empty.csv', ''), large);
-    expect(await line('statement.PDF')).toHaveTextContent('pdf | nothing yet | no problem');
+    drop(fileNamed(STAND_IN_FILES.statement));
+    await waitFor(async () =>
+      expect(await line(STAND_IN_FILES.statement)).toHaveTextContent(
+        'held | Capital account statement: 1 new. | no problem',
+      ),
+    );
+  });
+
+  it('does not send an empty file, one over the limit or the same file again', async () => {
+    show();
+    const sized = (name: string, size: number): File => {
+      const file = fileNamed(name);
+      Object.defineProperty(file, 'size', { value: size });
+      return file;
+    };
+    drop(
+      fileNamed('empty.csv', ''),
+      sized('large.xlsx', LARGEST_FILE_BYTES + 1),
+      sized('report.PDF', 25_000_000),
+      sized('ledger.csv', 25_000_000),
+    );
     expect(await line('empty.csv')).toHaveTextContent('refused | nothing yet | The file is empty.');
+    // A byte over never reads as the limit itself.
     expect(await line('large.xlsx')).toHaveTextContent(
-      'This file is 4.1 MB; the limit is 3 MB. Save the sheets you need as a workbook of their own, and add that.',
+      'This file is 20.1 MB; the limit is 20 MB. Save the sheets you need as a workbook of their own, and add that.',
+    );
+    expect(await line('report.PDF')).toHaveTextContent(
+      'This file is 23.9 MB; the limit is 20 MB. Print the pages you need to a PDF of their own, and add that.',
+    );
+    expect(await line('ledger.csv')).toHaveTextContent(
+      'the limit is 20 MB. Split it into smaller files, and add those.',
     );
     drop(fileNamed(STAND_IN_FILES.holdings, 'same'));
     await waitFor(() => expect(readings()).toHaveLength(1));
@@ -110,6 +135,36 @@ describe('files held in the page', () => {
       ),
     );
     expect(readings()).toHaveLength(1);
+  });
+
+  it('sends a name of any length, cut in its middle so that it still says what the file is', async () => {
+    show();
+    const long = `${'Schedule of holdings '.repeat(12)}Q3.xlsx`;
+    drop(fileNamed(long));
+    await waitFor(() => expect(readings()).toHaveLength(1));
+    const { fileName } = readings()[0] as { fileName: string };
+    expect(fileName.length).toBeLessThanOrEqual(200);
+    expect(fileName).toMatch(/^Schedule of holdings .*Q3\.xlsx$/);
+    expect(held.files[0]?.name).toBe(long);
+  });
+
+  it('says why a file is refused in the words of what is wrong with it', async () => {
+    api.once(/\/book\/readings$/, () => ({
+      status: 400,
+      body: {
+        type: 'about:blank',
+        title: 'Bad request',
+        status: 400,
+        detail: 'Invalid file',
+        request_id: 'r',
+        errors: [{ path: 'contentBase64', message: 'The file did not arrive whole' }],
+      },
+    }));
+    show();
+    drop(fileNamed(STAND_IN_FILES.flows));
+    await waitFor(async () =>
+      expect(await line(STAND_IN_FILES.flows)).toHaveTextContent('The file did not arrive whole.'),
+    );
   });
 
   it('takes answers given in a row as one, and says the reading is not current until it is', async () => {

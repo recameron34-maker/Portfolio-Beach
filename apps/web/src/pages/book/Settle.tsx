@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
+import { Link } from '@tanstack/react-router';
 import { bookScale } from '@pb/contracts';
 import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
 import { bookField } from '@pb/validation';
@@ -9,7 +10,7 @@ import { Badge, Card, SectionHeader } from '../../components/ui.js';
 import { AnswerButtons } from './AnswerButtons.js';
 import { answersTo, saidAnswer } from './answers.js';
 import type { BookAnswer } from './answers.js';
-import { count, partyWord, rowsText, sheetFindings } from './book.js';
+import { count, isPaper, partyWord, rowsText, sheetFindings } from './book.js';
 import type { NameItem, NeedItem } from './book.js';
 import {
   saidColumn,
@@ -20,13 +21,16 @@ import {
   sayName,
   sayScale,
 } from './choices.js';
+import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
 import { readTyped } from './form-values.js';
 import { say } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
+import { useMay } from './may.js';
 import { nameOf, useKnownRecords } from './names.js';
 import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
+import type { ProblemReason } from './settle.js';
 import './book.css';
 
 /** Figures are read from a column; one figure for every row of a sheet is hardly ever what is meant. */
@@ -161,20 +165,23 @@ function FactAnswer({
   );
 }
 
-const headingOf = (column: BookSheet['columns'][number]): string =>
-  column.heading.trim() === ''
-    ? `Column ${column.letter}`
-    : `${column.letter}, ${column.heading.trim()}`;
+const headingOf = (column: BookSheet['columns'][number], paper: boolean): string => {
+  const heading = column.heading.trim();
+  if (heading === '') return `Column ${column.letter}`;
+  return paper ? heading : `${column.letter}, ${heading}`;
+};
 
-/** The column that holds what the sheet seems not to give, chosen among those not read yet. */
+/** The column, or figure of a paper, that holds what the sheet seems not to give: one not read yet. */
 function ColumnAnswer({
   label,
   sheet,
+  paper,
   said,
   onSay,
 }: {
   label: string;
   sheet: BookSheet;
+  paper: boolean;
   said: string | null;
   onSay: (letter: string | null) => void;
 }): ReactNode {
@@ -183,19 +190,19 @@ function ColumnAnswer({
   return (
     <FluentField label={label}>
       <Dropdown
-        placeholder="Choose a column"
-        value={chosen === undefined ? '' : headingOf(chosen)}
+        placeholder={paper ? 'Choose a figure' : 'Choose a column'}
+        value={chosen === undefined ? '' : headingOf(chosen, paper)}
         selectedOptions={said === null ? [] : [said]}
         onOptionSelect={(_e, data) =>
           onSay(data.optionValue === '' ? null : (data.optionValue ?? null))
         }
       >
         <Option value="" text="">
-          No column
+          {paper ? 'None of them' : 'No column'}
         </Option>
         {free.map((column) => (
-          <Option key={column.letter} value={column.letter} text={headingOf(column)}>
-            {headingOf(column)}
+          <Option key={column.letter} value={column.letter} text={headingOf(column, paper)}>
+            {headingOf(column, paper)}
             {column.samples.length === 0 ? null : (
               <span className="pb-meta pb-book-option-samples">{column.samples.join(', ')}</span>
             )}
@@ -212,26 +219,38 @@ const headingsOf = (sheet: BookSheet): string => {
   return headings.length <= 6 ? headings.join(', ') : `${headings.slice(0, 6).join(', ')} and more`;
 };
 
-/** What the rows of a sheet are, when its headings do not tell. */
+/** What the rows of a sheet are, when its headings do not tell; or what a paper is. */
 function KindQuestion({
   answered,
   sheet,
+  paper,
   choices,
   onSay,
 }: {
   answered: boolean;
   sheet: BookSheet;
+  paper: boolean;
   choices: BookChoices;
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
 }): ReactNode {
   const headings = headingsOf(sheet);
+  const mayEnter = useMay('enter');
   return (
     <Question
       answered={answered}
-      meta={headings === '' ? undefined : `Its headings: ${headings}`}
-      answer={<KindChoice sheet={sheet} choices={choices} onSay={onSay} />}
+      meta={
+        paper ? (
+          // A scan has no words to read: then its figures are typed in.
+          answered || !mayEnter ? undefined : (
+            <Link to="/data/records">Enter its figures under Records</Link>
+          )
+        ) : headings === '' ? undefined : (
+          `Its headings: ${headings}`
+        )
+      }
+      answer={<KindChoice sheet={sheet} paper={paper} choices={choices} onSay={onSay} />}
     >
-      What are the rows of <strong>{sheet.name}</strong>?{' '}
+      {paper ? 'What is' : 'What are the rows of'} <strong>{sheet.name}</strong>?{' '}
       {answered ? null : sheetFindings(sheet)[0]?.message}
     </Question>
   );
@@ -241,6 +260,7 @@ function NeedQuestion({
   item,
   answered,
   sheet,
+  paper,
   sheetNamed,
   choices,
   onSay,
@@ -248,6 +268,7 @@ function NeedQuestion({
   item: NeedItem;
   answered: boolean;
   sheet: BookSheet;
+  paper: boolean;
   /** The file has more than one sheet that is read, so the question says which it is about. */
   sheetNamed: boolean;
   choices: BookChoices;
@@ -259,10 +280,24 @@ function NeedQuestion({
   const known = sheet.kind === null ? undefined : bookField(sheet.kind, item.field);
   // A question that is about no field of ours is still asked: its answer goes back as typed.
   const field: BookField = known ?? { key: item.field, label: item.label, type: 'text' };
-  const isFigure = FIGURES.has(field.type);
+  const inColumn = !paper && FIGURES.has(field.type);
   const hasFreeColumn = sheet.columns.some((one) => one.field === null || one.letter === column);
+  const misread = sheet.columns.find((one) => one.letter === item.column);
   const answer =
-    written !== undefined ? (
+    misread !== undefined && sheet.kind !== null ? (
+      <div>
+        <span className="pb-book-answers-label" aria-hidden="true">
+          Column {misread.letter} holds
+        </span>
+        <ColumnChoice
+          sheet={sheet}
+          kind={sheet.kind}
+          column={misread}
+          paper={paper}
+          onSay={onSay}
+        />
+      </div>
+    ) : written !== undefined ? (
       <WrittenAnswer
         label={item.label}
         answers={written}
@@ -278,7 +313,7 @@ function NeedQuestion({
       />
     ) : (
       <>
-        {isFigure ? null : (
+        {inColumn ? null : (
           <FactAnswer
             field={field}
             said={said}
@@ -287,8 +322,11 @@ function NeedQuestion({
         )}
         {known !== undefined && hasFreeColumn ? (
           <ColumnAnswer
-            label={isFigure ? field.label : 'Or a column holds it'}
+            label={
+              inColumn ? field.label : paper ? 'Or it is on the paper as' : 'Or a column holds it'
+            }
             sheet={sheet}
+            paper={paper}
             said={column}
             onSay={(letter) =>
               onSay((c) =>
@@ -303,12 +341,18 @@ function NeedQuestion({
         ) : null}
       </>
     );
+  const about = [
+    ...(sheetNamed ? [sheet.name] : []),
+    ...(paper ? [] : [rowsText(sheet.rowCount)]),
+  ].join(', ');
   return (
-    <Question
-      answered={answered}
-      meta={sheetNamed ? `${sheet.name}, ${rowsText(sheet.rowCount)}` : rowsText(sheet.rowCount)}
-      answer={answer}
-    >
+    <Question answered={answered} meta={about === '' ? undefined : about} answer={answer}>
+      {/* "The paper does not state it" needs its subject. */}
+      {paper && known !== undefined ? (
+        <>
+          <strong>{item.label}</strong>.{' '}
+        </>
+      ) : null}
       {item.reason}
     </Question>
   );
@@ -382,6 +426,22 @@ function NameQuestion({
 /** Reasons said in full; the rows themselves tell the rest. */
 const REASONS_SHOWN = 4;
 
+/** What to do about rows that cannot be added: a record that is missing is added, a cell corrected. */
+function whatToDo(reasons: readonly ProblemReason[], one: boolean, paper: boolean): ReactNode {
+  if (reasons.length > 0 && reasons.every((reason) => reason.lacksRecord))
+    return (
+      <>
+        This file waits here while you add it under <Link to="/data/records">Records</Link>, and is
+        read again when you come back.
+      </>
+    );
+  // A paper is what its sender printed: nothing in it is there to be corrected.
+  if (paper) return 'This file waits here until you remove it or close the tab.';
+  return one
+    ? 'Correct it in the file and add the file again, or leave the row out.'
+    : 'Correct them in the file and add the file again, or leave the rows out.';
+}
+
 /** The rows that cannot be added for a reason of their own, with the reasons and the way to them. */
 function ProblemRows({
   reading,
@@ -395,21 +455,20 @@ function ProblemRows({
   const reasons = problemReasons(reading);
   const [first] = reasons;
   const one = rows === 1;
+  const paper = isPaper(reading);
   return (
     <Question
       answered={false}
-      meta={
-        one
-          ? 'Correct it in the file and add the file again, or leave the row out.'
-          : 'Correct them in the file and add the file again, or leave the rows out.'
-      }
+      meta={whatToDo(reasons, one, paper)}
       answer={
         <button type="button" className="pb-btn-quiet" onClick={onShow}>
           Show {one ? 'it' : 'them'}
         </button>
       }
     >
-      {rowsText(rows)} cannot be added as {one ? 'it is' : 'they are'}
+      {/* A paper that is one record is not a row of anything. */}
+      {paper && reading.rows.length === 1 ? 'It' : rowsText(rows)} cannot be added as{' '}
+      {one ? 'it is' : 'they are'}
       {reasons.length === 1 && first !== undefined ? (
         `: ${first.words}`
       ) : (
@@ -456,6 +515,7 @@ export function SettleSection({
   const left = questions.filter((one) => !one.answered).length + (problems > 0 ? 1 : 0);
   const shown = all ? questions : questions.slice(0, FIRST_QUESTIONS);
   const sheetNamed = reading.sheets.filter((sheet) => sheet.use).length > 1;
+  const paper = isPaper(reading);
   const onSay = (next: (choices: BookChoices) => BookChoices): void => say(file.key, next);
   return (
     <Card testId="to-settle">
@@ -483,6 +543,7 @@ export function SettleSection({
               key={item.key}
               answered={answered}
               sheet={sheet}
+              paper={paper}
               choices={file.choices}
               onSay={onSay}
             />
@@ -492,6 +553,7 @@ export function SettleSection({
               item={item}
               answered={answered}
               sheet={sheet}
+              paper={paper}
               sheetNamed={sheetNamed}
               choices={file.choices}
               onSay={onSay}

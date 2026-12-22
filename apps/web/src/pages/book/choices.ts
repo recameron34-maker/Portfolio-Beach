@@ -55,17 +55,19 @@ export const sayScale = (choices: BookChoices, sheet: SheetNow, scale: BookScale
 
 /**
  * The field a column holds, or null to leave the column out. One field has one column: the column
- * that held the field until now is left out, and the page shows both changes.
+ * that held the field until now is left out, and the page shows both changes. Only `together`
+ * leaves it, for figures of a paper that are added up.
  */
 export const sayColumn = (
   choices: BookChoices,
   sheet: SheetNow,
   letter: string,
   field: string | null,
+  together = false,
 ): BookChoices =>
   withSheet(choices, sheet, (said) => {
     const before =
-      field === null
+      field === null || together
         ? undefined
         : sheet.columns.find((column) => column.field === field && column.letter !== letter);
     return {
@@ -125,6 +127,10 @@ export const saidColumn = (choices: BookChoices, sheet: string, field: string): 
   Object.entries(choices.sheets?.find((one) => one.sheet === sheet)?.columns ?? {}).find(
     ([, held]) => held === field,
   )?.[0] ?? null;
+
+/** Whether the person said what a column holds, be it nothing. */
+export const isColumnSaid = (choices: BookChoices, sheet: string, letter: string): boolean =>
+  Object.hasOwn(choices.sheets?.find((one) => one.sheet === sheet)?.columns ?? {}, letter);
 
 /** The kind of record the person said the rows of a sheet are. */
 export const saidKind = (choices: BookChoices, sheet: string): BookKind | null =>

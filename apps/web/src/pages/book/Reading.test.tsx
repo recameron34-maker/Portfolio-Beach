@@ -222,6 +222,33 @@ describe('What was read', () => {
     });
   });
 
+  it('offers a column where its cells do not fit what it is read as', async () => {
+    await open(STAND_IN_FILES.holdings);
+    const how = within(card('how-read'));
+    await userEvent.click(how.getByText('Holdings', { selector: '.pb-book-sheet-name' }));
+    await userEvent.click(how.getByRole('combobox', { name: 'What column G, Invested on, holds' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Paid in to date' }));
+    const asked = card('to-settle');
+    await waitFor(
+      () =>
+        expect(asked).toHaveTextContent(
+          'Column G, "Invested on", is read as paid in to date, and 42 of its cells do not fit: "2020-01-15" is not a number.',
+        ),
+      { timeout: 3000 },
+    );
+    expect(card('rows')).toHaveTextContent('42 rows wait for Paid in to date, asked above.');
+    await userEvent.click(
+      within(asked).getByRole('combobox', { name: 'What column G, Invested on, holds' }),
+    );
+    await userEvent.click(await screen.findByRole('option', { name: 'Investment date' }));
+    await waitFor(() => expect(card('rows')).not.toHaveTextContent('wait for Paid in to date'), {
+      timeout: 3000,
+    });
+    // The question stays where it was, settled.
+    expect(asked).toHaveTextContent('Column G, "Invested on", is read as paid in to date');
+    expect(asked).toHaveTextContent('1 left');
+  });
+
   it('takes a file in, adds what is ready and goes to its page', async () => {
     await open(STAND_IN_FILES.holdings);
     await userEvent.click(within(bar()).getByRole('button', { name: 'Add 41 rows' }));
@@ -307,6 +334,152 @@ describe('What was read', () => {
     expect(screen.getByRole('link', { name: 'Go to Add files' })).toHaveAttribute(
       'href',
       '/data/add',
+    );
+  });
+});
+
+describe('What was read of a PDF', () => {
+  /** A figure of the paper, as the page lists it. */
+  const figure = (name: RegExp): HTMLElement => within(card('rows')).getByRole('row', { name });
+
+  it('shows every figure at once, with the words it was read from', async () => {
+    await open(STAND_IN_FILES.statement);
+    expect(screen.getByText('Capital account statement: 1 new.')).toBeInTheDocument();
+    expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
+    const says = card('rows');
+    expect(within(says).getByRole('heading', { name: 'What it says' })).toBeInTheDocument();
+    expect(within(says).getByRole('columnheader', { name: 'On the paper' })).toBeInTheDocument();
+    expect(figure(/^Closing balance/)).toHaveTextContent(
+      '$20,050,000Ending capital account balance $20,050,000',
+    );
+    expect(figure(/^Vehicle/)).toHaveTextContent('Investor: Trial Primary Program 2021');
+    expect(figure(/^Currency/)).toHaveTextContent('The paper');
+    // What the paper gives nothing for is named, and no figure is made up for it.
+    expect(says).toHaveTextContent(/Nothing on the paper for .*unfunded/);
+    expect(within(says).queryByRole('row', { name: /^Unfunded/ })).toBeNull();
+    expect(card('left-out')).toHaveTextContent(
+      'Other figuresThe paper also gives figures the book has no field for: management fees in the period 75,000',
+    );
+  });
+
+  it('says how it was read as a paper is read: by its figures, without letters or headings', async () => {
+    await open(STAND_IN_FILES.statement);
+    const how = card('how-read');
+    expect(how).toHaveTextContent('Read as a capital account statement');
+    await userEvent.click(within(how).getByText('statement-q2'));
+    expect(within(how).queryByLabelText('Headings are in row')).toBeNull();
+    const fees = within(how).getByRole('row', { name: /^Management fees in the period/ });
+    expect(fees).toHaveTextContent('Management fees (75,000)');
+    // Two lines of a period are added up, so the field keeps the figure it has.
+    await userEvent.click(
+      within(fees).getByRole('combobox', { name: 'Where Management fees in the period goes' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('option', {
+        name: 'Distributions in the period (added to Distributions in the period)',
+      }),
+    );
+    await settled();
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          { sheet: 'statement-q2', use: true, columns: { J: 'distributionsInPeriod' } },
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
+  it('asks whether figures that contradict each other stand, then for the record it lacks', async () => {
+    await open(STAND_IN_FILES.doubtful);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('The lines between the two balances do not add up.');
+    expect(card('rows')).toHaveTextContent('Waits for an answer, asked under To settle.');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Take them as printed' }));
+    await waitFor(
+      () => expect(card('rows')).toHaveTextContent('Taken as printed at your word: beginning'),
+      { timeout: 3000 },
+    );
+    expect(lastReading().choices?.sheets).toEqual([
+      { sheet: 'statement-to-check', use: true, fixed: { asPrinted: 'yes' } },
+    ]);
+    expect(card('rows')).not.toHaveTextContent('asked under To settle');
+    expect(asked).toHaveTextContent('It cannot be added as it is: No commitment to');
+    // Nothing in the paper is wrong: a commitment is missing, and the page says where to add it.
+    expect(asked).toHaveTextContent('This file waits here while you add it under Records');
+    expect(within(asked).getByRole('link', { name: 'Records' })).toHaveAttribute(
+      'href',
+      '/data/records',
+    );
+    expect(asked).not.toHaveTextContent('Correct it in the file');
+  });
+
+  it('asks what a paper is among the papers that are read, and takes its figures by hand', async () => {
+    await open(STAND_IN_FILES.letter);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('What is letter? Nothing on this paper says');
+    // Said with the question, and not over the page as well.
+    expect(screen.getAllByText(/Nothing on this paper says/)).toHaveLength(1);
+    expect(
+      within(asked).getByRole('link', { name: 'Enter its figures under Records' }),
+    ).toHaveAttribute('href', '/data/records');
+    await userEvent.click(within(asked).getByRole('combobox', { name: 'This paper is' }));
+    const offered = await screen.findAllByRole('option');
+    expect(offered.map((one) => one.textContent)).toEqual([
+      'Nothing to add: leave it out',
+      'Quarterly report of a fund',
+      'Capital account statement',
+      'Quarterly report of a company',
+      'Capital call or distribution notice',
+    ]);
+    await userEvent.click(screen.getByRole('option', { name: 'Capital account statement' }));
+    await waitFor(() => expect(asked).toHaveTextContent('Closing balance'), { timeout: 3000 });
+    expect(asked).toHaveTextContent('Closing balance. The paper does not state it.');
+    const balance = within(asked).getByRole('textbox', { name: 'Closing balance' });
+    await userEvent.type(balance, '12,500,000');
+    fireEvent.blur(balance);
+    await settled();
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          { sheet: 'letter', use: true, kind: 'statement', fixed: { value: '12500000' } },
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
+  it('leaves one paper of several out as a whole, and says so', async () => {
+    await open(STAND_IN_FILES.bundle);
+    expect(screen.getByText('2 capital account statements: 2 new.')).toBeInTheDocument();
+    const [first] = within(card('rows')).getAllByRole('button', {
+      name: /^Sample Ridge Capital IV/,
+    });
+    if (first === undefined) throw new Error('the file has two papers');
+    await userEvent.click(first);
+    const panel = await screen.findByRole('dialog');
+    expect(panel).toHaveTextContent('Capital account statement of two-statements, page 1');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Leave this paper out' }));
+    await screen.findByText('Capital account statement: 1 new.', {}, { timeout: 3000 });
+    expect(card('left-out')).toHaveTextContent('two-statements, page 1You left it out.');
+  });
+
+  it('takes the companies of a fund together, and says where each stands', async () => {
+    await open(STAND_IN_FILES.report);
+    expect(screen.getByText('Quarterly report of a fund, 4 rows: 4 new.')).toBeInTheDocument();
+    await userEvent.click(
+      within(card('rows')).getByRole('button', { name: /^Sample Juniper Foods/ }),
+    );
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByRole('row', { name: /^Company/ })).toHaveTextContent(
+      'In its list of companies',
+    );
+    expect(within(panel).queryByRole('button', { name: /^Leave this/ })).toBeNull();
+  });
+
+  it('leaves the payment details of a call for a person to check', async () => {
+    await open(STAND_IN_FILES.call);
+    expect(screen.getByText('Capital call or distribution notice: 1 new.')).toBeInTheDocument();
+    expect(card('left-out')).toHaveTextContent(
+      'check them with the manager by phone before any money moves.',
     );
   });
 });

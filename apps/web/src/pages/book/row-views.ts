@@ -2,7 +2,15 @@ import { useCallback } from 'react';
 import type { BookRow, BookSheet } from '@pb/contracts';
 import { joinList } from '../../lib/format.js';
 import { answersTo } from './answers.js';
-import { count, EFFECT_WORDS, isAskedAbove, rowsText, STANDING_WORDS, standingOf } from './book.js';
+import {
+  count,
+  EFFECT_WORDS,
+  isAskedAbove,
+  isAskedBy,
+  rowsText,
+  STANDING_WORDS,
+  standingOf,
+} from './book.js';
 import type { Standing } from './book.js';
 
 /** One way to look at the rows: those whose state is this. */
@@ -36,14 +44,18 @@ export const STANDING_VIEWS: readonly RowView[] = STANDINGS.map((standing) => ({
 }));
 
 /** What a row waits for that is asked once over the rows: "As of and Currency"; null when nothing is. */
-export function waitsFor(row: Pick<BookRow, 'findings'>, needs: BookSheet['needs']): string | null {
+export function waitsFor(
+  row: Pick<BookRow, 'kind' | 'findings'>,
+  needs: BookSheet['needs'],
+): string | null {
   const asked = row.findings.filter(
-    (finding) => finding.severity === 'error' && isAskedAbove(finding, needs),
+    (finding) => finding.severity === 'error' && isAskedAbove(finding, needs, row.kind),
   );
   if (asked.length === 0) return null;
   const facts = needs.filter(
-    ({ field }) =>
-      answersTo(field) === undefined && asked.some((finding) => finding.field === field),
+    (need) =>
+      answersTo(need.field) === undefined &&
+      asked.some((finding) => isAskedBy(finding, need, row.kind)),
   );
   return facts.length === 0 ? 'an answer' : joinList(facts.map((need) => need.label));
 }

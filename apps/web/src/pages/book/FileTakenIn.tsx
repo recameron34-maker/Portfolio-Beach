@@ -25,12 +25,13 @@ import {
   BOOK_ROLES,
   canUse,
   changesLocked,
+  isPaper,
   isWaiting,
   noticeTone,
   rowsText,
   takenWords,
   turnedDownBy,
-  whatItIs,
+  whatAndHowMany,
 } from './book.js';
 import { useFileDrop } from './file-drop.js';
 import { useHeldFiles } from './held-files.js';
@@ -314,7 +315,7 @@ function fileSentence(file: BookFile): string {
   const [first] = file.rows;
   if (file.source === 'entry')
     return `${first === undefined ? 'A record' : BOOK_KIND_SPECS[first.kind].label} entered in a form ${by}.`;
-  return `${whatItIs(file.sheets)}, ${rowsText(file.rows.length)}: ${takenWords(file.rows)}. Taken in ${by}.`;
+  return `${whatAndHowMany(file)}: ${takenWords(file.rows)}. Taken in ${by}.`;
 }
 
 function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[] }): ReactNode {
@@ -367,6 +368,7 @@ function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[]
         title="Rows"
         rows={file.rows}
         sheets={file.sheets}
+        paper={isPaper(file)}
         by="standing"
         views={STANDING_VIEWS}
         view={view}
@@ -382,7 +384,9 @@ function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[]
           <RowCommands key={row.id} file={file} row={row} roles={roles} onDone={onDone} />
         )}
       />
-      {file.sheets.length === 0 ? null : <LeftOutSection sheets={file.sheets} choices={{}} />}
+      {file.sheets.length === 0 ? null : (
+        <LeftOutSection sheets={file.sheets} rows={file.rows} paper={isPaper(file)} choices={{}} />
+      )}
     </>
   );
 }

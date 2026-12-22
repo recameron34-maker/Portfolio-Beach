@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookChoices, BookFinding, BookReading } from '@pb/contracts';
 import { bookReading } from '@pb/contracts';
-import { askedBy, ownProblems } from './book.js';
+import { askedBy, ownProblems, withMisreadColumns } from './book.js';
 import { sayColumn, sayFact, sayName, sayScale, saySheetKind, saySheetUsed } from './choices.js';
 import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
 import { standInBook, STAND_IN_FILES } from './test-api.js';
@@ -116,6 +116,55 @@ const asking = (field: string, finding: Partial<BookFinding>): BookReading => ({
   ),
 });
 
+describe('a column that was read as what it is not', () => {
+  // Dates taken for money: the reading refuses every cell, and nothing in the file is wrong.
+  const choices: BookChoices = {
+    sheets: [{ sheet: 'Holdings', use: true, columns: { G: 'paidIn' } }],
+  };
+  const raw = bookReading.parse(
+    book.answer('POST', '/api/v1/book/readings', {
+      fileName: STAND_IN_FILES.holdings,
+      contentBase64: 'AAAA',
+      choices,
+    })?.body,
+  );
+
+  it('is asked about once, and its rows wait for that', () => {
+    expect(rowsWithProblems(raw)).toBe(42);
+    const reading = withMisreadColumns(raw);
+    expect(askedBy(reading)[0]).toEqual({
+      is: 'need',
+      key: 'column|Holdings|G',
+      sheet: 'Holdings',
+      field: 'paidIn',
+      label: 'Paid in to date',
+      column: 'G',
+      reason:
+        'Column G, "Invested on", is read as paid in to date, and 42 of its cells do not fit: "2020-01-15" is not a number.',
+    });
+    expect(rowsWithProblems(reading)).toBe(0);
+  });
+
+  it('is settled by what the column holds, once the reading agrees', () => {
+    const reading = withMisreadColumns(raw);
+    const asks = askedBy(reading);
+    const answered = (settled: boolean): boolean | undefined =>
+      questionsNow(asks, choices, reading, settled)[0]?.answered;
+    expect(answered(false)).toBe(true);
+    expect(answered(true)).toBe(false);
+  });
+
+  it('is not asked about when most of its cells fit, or when one does not', () => {
+    const [bad, other] = raw.rows;
+    if (bad === undefined || other === undefined) throw new Error('the file has rows');
+    const good = { ...bad, values: { ...bad.values, paidIn: '5000000.00' }, findings: [] };
+    expect(withMisreadColumns({ ...raw, rows: [bad] }).sheets).toEqual(raw.sheets);
+    expect(withMisreadColumns({ ...raw, rows: [bad, other, good, good] }).sheets).toEqual(
+      raw.sheets,
+    );
+  });
+});
+
 describe('what a file asks about how it is written', () => {
   it('is asked once over the rows, and no row counts as wrong for it', () => {
     const reading = asking('dateOrder', {});
@@ -189,13 +238,30 @@ describe('why rows cannot be added', () => {
       })?.body,
     );
     expect(problemReasons(flows)).toEqual([
-      { rows: 1, words: '"2026-13-02" is not a date.' },
-      { rows: 1, words: '"see note" is not a number.' },
+      { rows: 1, words: '"2026-13-02" is not a date.', lacksRecord: false },
+      { rows: 1, words: '"see note" is not a number.', lacksRecord: false },
     ]);
     // The same thing on many rows is one reason, in the words of the first.
     const [bad] = flows.rows.filter((row) => row.effect === 'problem');
     if (bad === undefined) throw new Error('a row of the file cannot be read');
     const many = { ...flows, rows: [bad, { ...bad, row: 300 }, { ...bad, row: 301 }] };
-    expect(problemReasons(many)).toEqual([{ rows: 3, words: '"2026-13-02" is not a date.' }]);
+    expect(problemReasons(many)).toEqual([
+      { rows: 3, words: '"2026-13-02" is not a date.', lacksRecord: false },
+    ]);
+  });
+
+  it('tells a record that is missing from a cell to correct', () => {
+    const statement = bookReading.parse(
+      book.answer('POST', '/api/v1/book/readings', {
+        fileName: STAND_IN_FILES.doubtful,
+        contentBase64: 'AAAA',
+        choices: {
+          sheets: [{ sheet: 'statement-to-check', use: true, fixed: { asPrinted: 'yes' } }],
+        },
+      })?.body,
+    );
+    expect(problemReasons(statement)).toEqual([
+      { rows: 1, words: expect.stringMatching(/^No commitment to /), lacksRecord: true },
+    ]);
   });
 });

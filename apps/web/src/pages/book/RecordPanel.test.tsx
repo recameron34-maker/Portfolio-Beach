@@ -98,6 +98,10 @@ describe('the form for a new record', () => {
     'takes every field of a %s and sends what was given',
     async (kind) => {
       const { label } = BOOK_KIND_SPECS[kind];
+      const name = GIVEN.name.sent;
+      // A statement is of a commitment, which is on record first.
+      if (kind === 'statement')
+        api.add('commitment', { fund: name, vehicle: name, committed: '1000000', currency: 'USD' });
       const dialog = await open({ kind });
       expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
         `Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`,

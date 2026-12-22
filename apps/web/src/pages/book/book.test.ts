@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK_KINDS, ROUTES } from '@pb/contracts';
-import type { BookReading, BookRow, BookSheet } from '@pb/contracts';
+import type { BookFinding, BookReading, BookRow, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import {
   addable,
@@ -128,6 +128,7 @@ describe('the sentence over a file', () => {
     const rows = Array.from({ length: 42 }, () => row());
     expect(
       readingSentence({
+        fileName: 'schedule.xlsx',
         sheets: [sheet({ rowCount: 42 })],
         rows,
         counts: { new: 38, changed: 3, unchanged: 0, problem: 1 },
@@ -139,6 +140,7 @@ describe('the sentence over a file', () => {
   it('says so when everything is on record already, and when nothing could be read', () => {
     expect(
       readingSentence({
+        fileName: 'schedule.xlsx',
         sheets: [sheet()],
         rows: [row({ effect: 'unchanged' })],
         counts: { new: 0, changed: 0, unchanged: 1, problem: 0 },
@@ -150,6 +152,7 @@ describe('the sentence over a file', () => {
 
   /** A reading without a row, and what it says of that. */
   const nothing = (code?: string, message = ''): Parameters<typeof readingSentence>[0] => ({
+    fileName: 'schedule.xlsx',
     sheets: [],
     rows: [],
     counts: { new: 0, changed: 0, unchanged: 0, problem: 0 },
@@ -167,6 +170,51 @@ describe('the sentence over a file', () => {
       'Say what its rows are, and they are read.',
     );
     expect(readingSentence({ ...nothing('too_many_rows', many), sheets: unknown })).toBe(many);
+  });
+
+  it('says what a PDF is as a document, and names its rows only where it has several', () => {
+    const paper = (kind: BookSheet['kind'], rowCount = 1) =>
+      sheet({ name: 'A paper', kind, headerRow: null, rowCount });
+    const said = (sheets: BookSheet[], effect: BookRow['effect'] = 'new'): string => {
+      const rows = sheets.flatMap(({ rowCount }) =>
+        Array.from({ length: rowCount }, () => row({ effect })),
+      );
+      const counts = { new: 0, changed: 0, unchanged: 0, problem: 0, [effect]: rows.length };
+      return readingSentence({ fileName: 'Statement.PDF', sheets, rows, counts, findings: [] });
+    };
+    expect(said([paper('statement')])).toBe('Capital account statement: 1 new.');
+    expect(said([paper('notice')], 'problem')).toBe(
+      'Capital call or distribution notice: 1 to settle.',
+    );
+    expect(said([paper('quarter')], 'unchanged')).toBe(
+      'Quarterly report of a company: it is on record already.',
+    );
+    expect(said([paper('fund_holding', 4)])).toBe('Quarterly report of a fund, 4 rows: 4 new.');
+    expect(said([paper('statement'), paper('statement')])).toBe(
+      '2 capital account statements: 2 new.',
+    );
+    expect(said([paper('statement'), paper('notice')])).toBe(
+      '1 capital account statement and 1 capital call or distribution notice: 2 new.',
+    );
+    // Not told what it is, it says what the reader says of it, which is what to do.
+    const why = 'Nothing on this paper says what it is. Choose what it is.';
+    const unknown = sheet({
+      use: false,
+      kind: null,
+      confidence: 'unsure',
+      headerRow: null,
+      rowCount: 0,
+      findings: [
+        { code: 'not_recognized', severity: 'warning', message: why, field: null, cell: null },
+      ],
+    });
+    expect(
+      readingSentence({
+        ...nothing('no_rows', 'No row was read.'),
+        fileName: 'a.pdf',
+        sheets: [unknown],
+      }),
+    ).toBe(why);
   });
 
   it('names every kind of a workbook of several, up to three', () => {
@@ -336,6 +384,20 @@ describe('what is asked of the person', () => {
       ],
     });
     expect(thingsToSettle(reading, {})).toBe(2);
+  });
+
+  it('counts what a row must give one of as asked, once one of them is asked for', () => {
+    const lacks: BookFinding = {
+      code: 'missing',
+      severity: 'error',
+      message: 'Give at least one of: cost, paid in to date, value or commitment.',
+      field: null,
+      cell: null,
+    };
+    const needs = [{ field: 'cost', label: 'Cost', reason: 'The paper does not state it.' }];
+    const rows = [row({ effect: 'problem', findings: [lacks] })];
+    expect(hasOwnProblem(rows[0] ?? row(), [sheet({ needs })])).toBe(false);
+    expect(hasOwnProblem(rows[0] ?? row(), [sheet()])).toBe(true);
   });
 
   it('does not count a row twice for the question asked above it', () => {

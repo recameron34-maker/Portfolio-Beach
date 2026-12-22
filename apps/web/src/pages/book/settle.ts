@@ -3,7 +3,7 @@ import { bookField } from '@pb/validation';
 import { saidAnswer } from './answers.js';
 import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems } from './book.js';
 import type { NameItem, SettleItem } from './book.js';
-import { saidColumn, saidKind, saidName } from './choices.js';
+import { isColumnSaid, saidColumn, saidKind, saidName } from './choices.js';
 
 /*
  * What a file still asks (decision 0041, D7). An answered question keeps its place in the list, so
@@ -24,6 +24,7 @@ function isSaid(item: SettleItem, choices: BookChoices): boolean {
     case 'name':
       return saidName(choices, item.party, item.name) !== undefined;
     case 'need':
+      if (item.column !== undefined) return isColumnSaid(choices, item.sheet, item.column);
       return (
         saidAnswer(choices, item.sheet, item.field) !== null ||
         saidColumn(choices, item.sheet, item.field) !== null
@@ -85,23 +86,32 @@ export interface ProblemReason {
   rows: number;
   /** What is said of the first row it holds. */
   words: string;
+  /** What the row is about is not on record: no correction in the file helps, only a record. */
+  lacksRecord: boolean;
 }
+
+/** The codes under which the reading says that an investment or a commitment is not on record. */
+const LACKS_RECORD: ReadonlySet<string> = new Set(['no_investment', 'no_commitment']);
 
 /**
  * Why rows cannot be added, the reason that holds most of them first. The same thing on two
  * hundred rows is one reason: it is most often one column or one word, corrected in one place.
  */
 export function problemReasons(reading: BookReading): ProblemReason[] {
-  const reasons = new Map<string, { words: string; rows: Set<number> }>();
+  const reasons = new Map<string, { code: string; words: string; rows: Set<number> }>();
   reading.rows.forEach((row, at) => {
-    for (const finding of ownProblems(row, reading.sheets)) {
-      const key = `${finding.code}|${finding.field ?? ''}`;
-      const known = reasons.get(key) ?? { words: finding.message, rows: new Set<number>() };
+    for (const { code, field, message } of ownProblems(row, reading.sheets)) {
+      const key = `${code}|${field ?? ''}`;
+      const known = reasons.get(key) ?? { code, words: message, rows: new Set<number>() };
       known.rows.add(at);
       reasons.set(key, known);
     }
   });
   return [...reasons.values()]
-    .map(({ words, rows }) => ({ words, rows: rows.size }))
+    .map(({ code, words, rows }) => ({
+      words,
+      rows: rows.size,
+      lacksRecord: LACKS_RECORD.has(code),
+    }))
     .sort((a, b) => b.rows - a.rows);
 }
