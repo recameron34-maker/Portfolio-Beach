@@ -502,11 +502,11 @@ function broughtTo(day: IsoDate, said: Said, flows: readonly TypedCashFlow[]): S
 /**
  * What moved between the day of a value and the as-of date, beyond what the value holds (`after`).
  * That is the sum of the payments on record, unless the totals were stated after the day: a payment
- * between the two may then have no date on record. It is known where the same source stated the
- * total on or before the day as well: it is what that total moved by, set against what the source
- * said itself and the payments since, never against the record, which may count fees apart. Two
- * sources may not count alike either (fees, what was returned and called again), so between two of
- * them, and with none before the day, the payments on record are what is known.
+ * between the two may then have no date on record. What moved of a total is then the difference
+ * between it and the last one stated by the day, with the payments since; on one date the source
+ * of the totals is read first. It is set against what was stated and never against the record,
+ * which may count fees apart. The other source may as well, or round: where its word and the
+ * payments on record since come to the total only they moved, and nothing did where it said more.
  */
 export function movedSince(
   day: IsoDate,
@@ -517,19 +517,29 @@ export function movedSince(
   const onRecord = onRecordAfter(record, after);
   const { basis, statement } = payments;
   if (basis === 'dated' || statement === null || statement.asOf <= day) return onRecord;
-  const same = record.statements.filter((said) => said.source === statement.source);
-  const then = (until: IsoDate, gives: (said: StatedTotals) => boolean): Said | null => {
-    const said = latestStatement(same, day, gives);
-    return said === null ? null : broughtTo(until, inAmounts(said), record.flows);
+  const isOwn = (said: StatedTotals): boolean => said.source === statement.source;
+  const since = (
+    total: 'paidIn' | 'distributions',
+    now: Decimal,
+    { until, dated }: { until: IsoDate; dated: Decimal },
+  ): Decimal => {
+    const told = record.statements.filter(total === 'paidIn' ? saysPaidIn : saysReceived);
+    const last = latestStatement(told, day, () => true);
+    const said = told.find((other) => isOwn(other) && other.asOf === last?.asOf) ?? last;
+    const then = said === null ? null : broughtTo(until, inAmounts(said), record.flows)[total];
+    if (said === null || then === null) return dated;
+    const moved = now.minus(then);
+    if (isOwn(said)) return moved;
+    if (isThat(now, then.plus(dated), ZERO)) return dated;
+    return moved.isNegative() ? ZERO : moved;
   };
-  const paidIn = then(after.paidIn, saysPaidIn)?.paidIn ?? null;
-  const received = then(after.received, saysReceived)?.distributions ?? null;
+  const { paidIn, received } = payments;
   return {
-    paidIn: paidIn === null ? onRecord.paidIn : payments.paidIn.minus(paidIn),
+    paidIn: since('paidIn', paidIn, { until: after.paidIn, dated: onRecord.paidIn }),
     received:
-      received === null || payments.received === null
+      received === null
         ? onRecord.received
-        : payments.received.minus(received),
+        : since('distributions', received, { until: after.received, dated: onRecord.received }),
   };
 }
 

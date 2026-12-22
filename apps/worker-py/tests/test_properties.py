@@ -1352,18 +1352,20 @@ def test_a_value_holds_what_a_statement_of_its_day_counted_ahead(
         ),
         *([] if told == "one" else [said(MARKED_ON, None, back if told == "two" else None)]),
     ]
-    # More of the other total, from the source that did not say on the day of the value what it was.
-    silent = "schedule" if told == "two" and call else "capital_account"
     later = {
         "nothing": [],
         "the same": [said("2023-12-15", paid, back, source=source)],
         "more than is on record": [
-            said("2023-12-15", paid if call else paid * 2, size if call else back, source=silent)
+            said("2023-12-15", paid if call else paid * 2, size if call else back, source=source)
         ],
     }[then_says]
     now = read(flows, mark, statements=[*own, *later])
-    assert now["payments"] == ("stated" if then_says.startswith("more") else "dated")
-    assert now["nav"] == Fraction(mark)
+    more = then_says.startswith("more")
+    assert now["payments"] == ("stated" if more else "dated")
+    # More of the other total moves the value from what anyone had said it was on its day.
+    told_then = more and (not at_cost or (call and told == "two"))
+    moved = Fraction(0) if not told_then else -Fraction(size) if call else Fraction(paid)
+    assert now["nav"] == Fraction(mark) + moved
 
 
 @settings(max_examples=80, deadline=None)
@@ -1458,6 +1460,73 @@ def test_a_value_moves_by_what_the_source_said_both_times(
     assert now["payments"] == "stated"
     since = (now["reported"]["paidInSince"], now["reported"]["receivedSince"])
     assert since == (Fraction(more_paid), Fraction(more_back))
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    cents(10_000_000, 40_000_000),
+    cents(0, 20_000_000),
+    cents(40_000_000, 60_000_000),
+    cents(2_000_000, 9_000_000),
+    cents(2_000_000, 9_000_000),
+    cents(1, 9_000_000),
+    st.integers(-91, 83),
+    st.sampled_from(["nobody else", "the same source, short of it", "the same source as well"]),
+    st.sampled_from(["schedule", "capital_account"]),
+)
+def test_later_totals_are_set_against_the_last_word_on_them_by_the_day_of_the_value(
+    paid: Decimal,
+    back: Decimal,
+    mark: Decimal,
+    unseen: Decimal,
+    more_back: Decimal,
+    size: Decimal,
+    days: int,
+    beside: str,
+    source: str,
+) -> None:
+    """What was gained by then stays what it was, whichever of the two sources speaks later."""
+    june = shifted(MARKED_ON, -92)
+    other = "capital_account" if source == "schedule" else "schedule"
+    flows = [{"date": shifted(MARKED_ON, days), "kind": "contribution", "amount": str(-size)}]
+    more_paid = unseen + (size if days <= 0 else 0)
+    # Beside the word of the same source for that day, another count of it is not read.
+    apart = Decimal(300_000) if beside == "the same source as well" else Decimal(0)
+    statements = [
+        said(MARKED_ON, paid + more_paid, back + more_back, source=source),
+        said(june, paid + apart, back + apart, source=other),
+    ]
+    if beside == "the same source as well":
+        statements.append(said(june, paid, back, source=source))
+    elif beside == "the same source, short of it":
+        statements.append(said(shifted(june, -92), paid * 2 / 5, 0, source=source))
+    marks = [{"periodEnd": june, "state": "Locked", "fairValue": str(mark)}]
+    inp = {"isActive": True, "asOf": READ_ON, "flows": flows, "statements": statements}
+    now = on_date.position_on_date({**inp, "marks": marks})
+    assert now["payments"] == "stated"
+    since = more_paid + (size if days > 0 else 0)
+    assert now["reported"]["paidInSince"] == Fraction(since)
+    gain = now["received"] + now["nav"] - now["paidIn"]
+    assert gain == Fraction(mark) + Fraction(back) - Fraction(paid)
+
+
+def test_two_sources_that_count_a_little_apart_move_a_value_by_what_is_on_record() -> None:
+    """11.0m now, of which 1.0m is on record as paid in July: was it in the word of June?"""
+    june = shifted(MARKED_ON, -92)
+    flows = [{"date": "2023-07-20", "kind": "contribution", "amount": "-1000000"}]
+    marks = [{"periodEnd": june, "state": "Locked", "fairValue": "12000000"}]
+    for before, worth in (
+        # Fees, or a rounded figure: within 2% only the payment on record moved.
+        (9_950_000, 13_000_000),
+        (10_100_000, 13_000_000),
+        (8_000_000, 15_000_000),
+        # As much or more had been said by then.
+        (11_000_000, 12_000_000),
+        (11_500_000, 12_000_000),
+    ):
+        statements = [said(MARKED_ON, 11_000_000, 0), said(june, before, 0, source="schedule")]
+        inp = {"isActive": True, "asOf": READ_ON, "flows": flows, "statements": statements}
+        assert on_date.position_on_date({**inp, "marks": marks})["nav"] == worth
 
 
 def test_a_first_call_the_source_had_counted_is_not_added_to_what_it_said() -> None:
