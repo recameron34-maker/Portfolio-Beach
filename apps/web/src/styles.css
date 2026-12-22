@@ -3139,6 +3139,26 @@ p:last-child {
   .pb-file::file-selector-button {
     height: 44px;
   }
+  /* A phone zooms the page in on a tapped field whose text is under 16px, and leaves it zoomed. A
+     field is as tall as the buttons beside it; one in a table keeps its row's line. */
+  :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='file']),
+  .fui-Dropdown > .fui-Dropdown__button {
+    font-size: 16px;
+  }
+  .fui-Input,
+  .fui-Combobox,
+  .fui-Dropdown,
+  .fui-Select,
+  .fui-Select > select {
+    min-height: 44px;
+  }
+  .pb-table .fui-Input,
+  .pb-table .fui-Combobox,
+  .pb-table .fui-Dropdown,
+  .pb-table .fui-Select,
+  .pb-table .fui-Select > select {
+    min-height: 0;
+  }
 }
 @media (max-width: 560px) {
   /* The strip keeps its segments; the names give way to one line under it. */
