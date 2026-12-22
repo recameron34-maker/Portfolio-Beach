@@ -175,11 +175,24 @@ describe('A file taken in', () => {
     await open(STAND_IN_FILES.values, { as: ['approver', 'deal_team'] });
     await userEvent.click(screen.getByRole('button', { name: 'Add 3 rows' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('1 row changes a value that is locked.');
+    // Nobody gives a reason for a change they have not seen.
+    expect(dialog).toHaveTextContent(
+      '1 row changes a value that is locked. Sample Dune Logistics in Example Shore Income Fund, Jun 30, 2026: value $7,400,000, was $7,250,000. Your reason is kept with the change.',
+    );
     await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add 3 rows' }));
     expect(await screen.findByText('3 rows added to the book.')).toBeInTheDocument();
     expect(commands()).toEqual([{ command: 'approve', reason: 'The audited statement arrived' }]);
+  });
+
+  it('shows an approver the rows that change what is on record, among all that wait', async () => {
+    const file = await open(STAND_IN_FILES.holdings, { as: ['approver', 'deal_team'] });
+    const rows = within(screen.getByTestId('rows'));
+    await userEvent.click(rows.getByRole('button', { name: 'Changed 3' }));
+    const names = rows.getAllByRole('button', { name: / in / }).map((name) => name.textContent);
+    expect(names).toEqual(
+      file.rows.filter((row) => row.effect === 'changed').map((row) => row.title),
+    );
   });
 
   it('adds one row from its panel, and says a refusal beside its button', async () => {

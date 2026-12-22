@@ -35,6 +35,7 @@ import {
   standingOf,
   toldColumns,
   valueText,
+  wasWords,
   wordsOnPaper,
 } from './book.js';
 import { useRowKeys } from './row-keys.js';
@@ -101,7 +102,7 @@ export function FindingLine({ finding }: { finding: BookFinding }): ReactNode {
 function Change({ before, after }: { before: string; after: string }): ReactNode {
   return (
     <>
-      {after} <span className="pb-book-was">was {before === MISSING ? 'not given' : before}</span>
+      {after} <span className="pb-book-was">{wasWords(before)}</span>
     </>
   );
 }

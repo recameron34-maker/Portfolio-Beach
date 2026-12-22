@@ -26,6 +26,7 @@ import {
   changesLocked,
   isPaper,
   isWaiting,
+  lockedSubject,
   lowerFirst,
   noticeTone,
   rowsText,
@@ -40,22 +41,12 @@ import { useIsHere } from './is-here.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
-import { STANDING_VIEWS } from './row-views.js';
+import { FILE_VIEWS } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
 import './book.css';
 
 const STATUS_ID = 'book-file-status';
-
-/** Said over the reason a locked value changes for: what it is for, and how many it is about. */
-const lockedSubject = (rows: readonly BookRow[]): string => {
-  const n = rows.filter(changesLocked).length;
-  const what =
-    n === 0
-      ? 'A value that is locked would change'
-      : `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}`;
-  return `${what}. Your reason is kept with the change.`;
-};
 
 /** What a command did, from the answer: counted from the rows it was for, never from what was asked. */
 function resultWords(before: BookFile, after: BookFile, body: BookCommandBody): string {
@@ -421,10 +412,11 @@ function TakenInFile({
         sheets={file.sheets}
         paper={isPaper(file)}
         by="standing"
-        views={STANDING_VIEWS}
+        views={FILE_VIEWS}
         view={view}
         onView={setView}
         empty={{
+          changed: 'No row changes what was on record',
           waiting: 'No row is waiting',
           to_settle: 'Nothing is left to settle',
           added: 'No row was added',

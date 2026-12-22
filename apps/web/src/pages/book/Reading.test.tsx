@@ -485,7 +485,9 @@ describe('What was read', () => {
     await open(STAND_IN_FILES.values);
     await userEvent.click(within(bar()).getByRole('button', { name: 'Add to the book' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('1 row of this file changes a value that is locked.');
+    expect(dialog).toHaveTextContent(
+      '1 row changes a value that is locked. Sample Dune Logistics in Example Shore Income Fund, Jun 30, 2026: value $7,400,000, was $7,250,000.',
+    );
     await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add to the book' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
