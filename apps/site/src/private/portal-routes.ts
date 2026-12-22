@@ -154,11 +154,11 @@ export async function servePortal(input: PortalRequest): Promise<Response | null
       : undefined;
   if (path === undefined) return null;
   const answer = await askStore(input, path + new URL(request.url).search);
-  const version = answer.headers.get('x-pb-version');
+  const book = answer.headers.get('x-pb-book');
   return input.reply(
     answer.body,
     answer.status,
     answer.headers.get('content-type') ?? 'application/octet-stream',
-    version === null ? {} : { 'x-pb-version': version },
+    book === null ? {} : { 'x-pb-book': book },
   );
 }

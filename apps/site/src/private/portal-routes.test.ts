@@ -37,7 +37,7 @@ function around(options: { signedIn?: boolean; status?: number } = {}): {
             return Response.json({ error: 'Your session ended.' }, { status: 401 });
           return new Response('stored', {
             status: options.status ?? 200,
-            headers: { 'content-type': 'application/octet-stream', 'x-pb-version': '7' },
+            headers: { 'content-type': 'application/octet-stream', 'x-pb-book': '7' },
           });
         },
       },
@@ -158,7 +158,7 @@ describe('the book and the files', () => {
       },
     });
     expect(saved?.status).toBe(200);
-    expect(saved?.headers.get('x-pb-version')).toBe('7');
+    expect(saved?.headers.get('x-pb-book')).toBe('7');
     const [asked] = store;
     expect(asked).toMatchObject({
       url: 'https://book.internal/book',

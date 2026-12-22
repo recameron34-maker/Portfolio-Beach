@@ -109,8 +109,8 @@ function office() {
     });
   const cookieOf = (answer) => answer.headers.get('set-cookie').split(';')[0];
   /** Signs a person in through the pages, pairing the authenticator the first time. */
-  async function signIn(code, steps = 0, seed) {
-    const first = await form('/secret/team/app/unlock', { code });
+  async function signIn(code, { door = '/app', steps = 0, seed } = {}) {
+    const first = await form('/secret/team' + door + '/unlock', { code });
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/secret/team/verify');
     const step = cookieOf(first);
@@ -119,7 +119,10 @@ function office() {
     const otp = await timeCode(key, Math.floor(Date.now() / 30000) + steps);
     const done = await form('/secret/team/verify', { otp, organization: 'Example Capital' }, step);
     assert.equal(done.status, 303, await done.text());
-    assert.equal(done.headers.get('location'), '/secret/team/app/');
+    assert.equal(
+      done.headers.get('location'),
+      '/secret/team' + door + (door === '/app' ? '/' : ''),
+    );
     assert.match(done.headers.get('set-cookie'), /Secure; HttpOnly; SameSite=Strict/);
     return { cookie: cookieOf(done), key };
   }
@@ -196,7 +199,9 @@ test('the book is saved, read back and refused when someone saved in between', a
   const { cookie } = await at.signIn(at.owner);
   const state = async (who) =>
     (await at.ask('GET', '/secret/team/book/state', { cookie: who })).json();
-  assert.deepEqual(await state(cookie).then(({ remaining, ...rest }) => rest), {
+  const { remaining, ...opened } = await state(cookie);
+  assert.ok(remaining > 7 * 3600000 && remaining <= 8 * 3600000);
+  assert.deepEqual(opened, {
     seat: { id: 'owner', name: 'Owner', role: 'owner' },
     organization: 'Example Capital',
     book: null,
@@ -205,7 +210,7 @@ test('the book is saved, read back and refused when someone saved in between', a
   assert.equal((await save(at, cookie, 0, 'first')).status, 200);
   assert.equal((await save(at, cookie, 0, 'not from the newest')).status, 409);
   const back = await at.ask('GET', '/secret/team/book', { cookie });
-  assert.equal(back.headers.get('x-pb-version'), '1');
+  assert.equal(JSON.parse(decodeURIComponent(back.headers.get('x-pb-book'))).version, 1);
   assert.deepEqual(Buffer.from(await back.arrayBuffer()), book('first'));
 
   // Another site's page cannot save, whatever cookie the browser would send.
@@ -232,6 +237,22 @@ test('the book is saved, read back and refused when someone saved in between', a
     headers: { 'x-pb-base': '2' },
   });
   assert.equal((await restored.json()).saved.version, 3);
+});
+
+test('signing in again from a second tab carries the first one on and ends the older sign-in', async (t) => {
+  const at = office();
+  t.after(at.close);
+  const first = await at.signIn(at.owner);
+  await save(at, first.cookie, 0, 'first');
+  const gate = await at.ask('GET', '/secret/team/again');
+  assert.equal(gate.status, 401);
+  assert.match(await gate.text(), /action="\/secret\/team\/again\/unlock"/);
+  const second = await at.signIn(at.owner, { door: '/again', steps: 1, seed: first.key });
+  const page = await at.ask('GET', '/secret/team/again', { cookie: second.cookie });
+  assert.match(await page.text(), /You are signed in again/);
+  // The browser holds one sign-in for every tab: the new one saves, the replaced one does not.
+  assert.equal((await save(at, second.cookie, 1, 'second')).status, 200);
+  assert.equal((await save(at, first.cookie, 2, 'with the old sign-in')).status, 401);
 });
 
 test('each role reads or saves as its access says, and access can be extended and removed', async (t) => {

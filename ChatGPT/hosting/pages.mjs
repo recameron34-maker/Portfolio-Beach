@@ -201,13 +201,13 @@ function peSignIn(title, form) {
     'Private equity · Team access',
   );
 }
-/** The sign-in page. `door` is where it leads: 'app' (the full portal), 'portal' or '' (the team book). */
-export function portalGate(denied, limited = false, door = 'app', enroll = false) {
+/** The sign-in page. `door` is the address under /secret/team it leads to, the full portal's by default. */
+export function portalGate(denied, limited = false, door = '/app', enroll = false) {
   return peSignIn(
     enroll ? 'Pair your authenticator' : 'Private equity',
     `<p class="intro">${enroll ? 'For first-time setup, paste the full key from your private PE owner file. After pairing, use your short code and authenticator.' : 'Use your individual PE access code and authenticator app to open the team portfolio.'}</p>
  ${limited ? '<p role="alert">Too many attempts. Wait before trying again.</p>' : denied ? '<p role="alert">Check your PE code. It may be expired or revoked.</p>' : ''}
- <form method="post" action="/secret/team${door ? '/' + door : ''}/unlock">
+ <form method="post" action="/secret/team${door}/unlock">
  <label for="code">${enroll ? 'Full PE owner key' : 'PE access code'}</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
  <button>${enroll ? 'Continue' : 'Login'}</button></div></form><p class="hint">${enroll ? 'Keep your full key private for account recovery.' : 'First visit? Ask your PE administrator for your own code.'}</p>`,
   );
@@ -227,6 +227,13 @@ export function verifyGate({ setupKey, organization, error }) {
   ${organization ? '<label for="organization">Organization name for your private team</label><input id="organization" name="organization" maxlength="48" required autocomplete="organization">' : ''}
   <label for="otp">Six-digit code</label><div class="actions"><input id="otp" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"><button>Verify</button></div>
   </form><p class="hint">You have five minutes to verify. <a href="/secret/team/app/">Start again</a></p>`,
+  );
+}
+/** Shown in the second tab a person signed in from, while the portal waits in the first. */
+export function signedInAgainPage() {
+  return peSignIn(
+    'You are signed in again',
+    '<p class="intro">Go back to the tab with the portal: it carries on where it was, with your changes. You can close this one.</p>',
   );
 }
 export function portalPage() {

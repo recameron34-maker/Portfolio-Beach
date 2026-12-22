@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_HEADER,
   BOOKS_BUDGET,
+  BOOK_HEADER,
   BookShelf,
   KEEP_ALWAYS,
   KEEP_LAST,
   NOTE_HEADER,
   SHELF_ORIGIN,
-  VERSION_HEADER,
   serveShelf,
   versionsToKeep,
 } from './book-shelf.js';
@@ -114,7 +114,11 @@ describe('the shelf of the private store', () => {
     });
     expect((await save(ask, seat(), 1, 'second')).status).toBe(200);
     const newest = await ask(seat('reader'), 'GET', '/book');
-    expect(newest.headers.get(VERSION_HEADER)).toBe('2');
+    expect(JSON.parse(decodeURIComponent(newest.headers.get(BOOK_HEADER) ?? ''))).toMatchObject({
+      version: 2,
+      by: 'Alex Example',
+      note: 'Société, 3 rows',
+    });
     expect(new Uint8Array(await newest.arrayBuffer())).toEqual(book('second'));
     const earlier = await ask(seat(), 'GET', '/book?version=1');
     expect(shaOf(new Uint8Array(await earlier.arrayBuffer()))).toBe(shaOf(large));
@@ -134,7 +138,10 @@ describe('the shelf of the private store', () => {
     await save(ask, seat('reviewer', 'Robin Sample'), 1, 'two');
     const late = await save(ask, seat('editor', 'Alex Example'), 1, 'also from one');
     expect(late.status).toBe(409);
-    expect(await late.json()).toMatchObject({ newest: { version: 2, by: 'Robin Sample' } });
+    expect(await late.json()).toMatchObject({
+      saved: null,
+      newest: { version: 2, by: 'Robin Sample' },
+    });
     expect(shelf.versions()).toHaveLength(2);
   });
 
@@ -148,6 +155,12 @@ describe('the shelf of the private store', () => {
     expect(shelf.versions()).toHaveLength(1);
     // The same bytes from someone else are someone else's save.
     expect((await save(ask, seat('editor', 'Robin Sample'), 0, 'one')).status).toBe(409);
+    // Someone saved on top of it before it was sent again: it is still kept, and theirs is newest.
+    await save(ask, seat('editor', 'Robin Sample'), 1, 'two');
+    const later = await save(ask, seat(), 0, 'one');
+    expect(later.status).toBe(200);
+    expect(await later.json()).toMatchObject({ saved: { version: 1 }, newest: { version: 2 } });
+    expect(shelf.versions()).toHaveLength(2);
   });
 
   it('refuses what is not a book, an empty one and one over the limit, and keeps what was there', async () => {

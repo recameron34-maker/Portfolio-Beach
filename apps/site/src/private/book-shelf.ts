@@ -40,7 +40,15 @@ export interface SavedBook {
   bytes: number;
 }
 
-export type SaveAnswer = { saved: SavedBook } | { newest: SavedBook | null };
+/**
+ * What became of a save: the version it was kept as, or null when someone else saved in between
+ * and nothing was kept. `newest` is the version everyone sees now, which can be a later one than
+ * the one just kept when an answer was lost on the way and the save was sent again.
+ */
+export interface SaveAnswer {
+  saved: SavedBook | null;
+  newest: SavedBook | null;
+}
 
 const MB = 1_000_000;
 const PART = MB;
@@ -181,20 +189,20 @@ export class BookShelf {
       const current = newest?.version ?? 0;
       if (input.base !== current) {
         const [same] = this.all(
-          'SELECT version,base,at,actor,note,bytes FROM books WHERE version=? AND base=? AND sha=? AND seat=?',
-          current,
+          'SELECT version,base,at,actor,note,bytes FROM books WHERE base=? AND sha=? AND seat=? ORDER BY version DESC LIMIT 1',
           input.base,
           input.sha,
           input.seat.id,
         );
-        return same === undefined ? { newest } : { saved: savedBook(same) };
+        return { saved: same === undefined ? null : savedBook(same), newest };
       }
       const version = current + 1;
       this.keep(version, input, body.length, input.sha);
       for (const [part, bytes] of partsOf(body))
         this.storage.sql.exec('INSERT INTO book_parts VALUES(?,?,?)', version, part, bytes);
       this.prune(input.now);
-      return { saved: this.newest()! };
+      const kept = this.newest();
+      return { saved: kept, newest: kept };
     });
   }
 
@@ -202,7 +210,7 @@ export class BookShelf {
   restore(input: { version: number; base: number; seat: ShelfSeat; now: number }): SaveAnswer {
     return this.storage.transactionSync(() => {
       const newest = this.newest();
-      if (input.base !== (newest?.version ?? 0)) return { newest };
+      if (input.base !== (newest?.version ?? 0)) return { saved: null, newest };
       const [row] = this.all('SELECT bytes,sha,at FROM books WHERE version=?', input.version);
       if (row === undefined) throw new ShelfError(404, 'That version is no longer kept.');
       const version = input.base + 1;
@@ -218,7 +226,8 @@ export class BookShelf {
         input.version,
       );
       this.prune(input.now);
-      return { saved: this.newest()! };
+      const kept = this.newest();
+      return { saved: kept, newest: kept };
     });
   }
 
@@ -295,7 +304,8 @@ export const SHELF_ORIGIN = 'https://book.internal';
 /** The headers a save travels with. */
 export const BASE_HEADER = 'x-pb-base';
 export const NOTE_HEADER = 'x-pb-note';
-export const VERSION_HEADER = 'x-pb-version';
+/** Which version an opened book is: its SavedBook as JSON, encoded for a header. */
+export const BOOK_HEADER = 'x-pb-book';
 
 const SHA = /^[0-9a-f]{64}$/;
 
@@ -342,7 +352,7 @@ const bytesAnswer = (body: Uint8Array, headers: Record<string, string> = {}): Re
     headers: { 'content-type': 'application/octet-stream', ...headers },
   });
 const saveAnswer = (answer: SaveAnswer): Response =>
-  Response.json(answer, { status: 'saved' in answer ? 200 : 409 });
+  Response.json(answer, { status: answer.saved === null ? 409 : 200 });
 
 const mayChange = (seat: ShelfSeat): void => {
   if (seat.role === 'reader') throw new ShelfError(403, 'Your access is to read only.');
@@ -373,7 +383,9 @@ export async function serveShelf(
         return named === null
           ? new Response(null, { status: 204 })
           : Response.json({ error: 'That version is no longer kept.' }, { status: 404 });
-      return bytesAnswer(found.body, { [VERSION_HEADER]: String(found.book.version) });
+      return bytesAnswer(found.body, {
+        [BOOK_HEADER]: encodeURIComponent(JSON.stringify(found.book)),
+      });
     }
     if (asked === 'POST /book') {
       mayChange(seat);
