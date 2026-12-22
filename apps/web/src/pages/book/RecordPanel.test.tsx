@@ -338,6 +338,27 @@ describe('the form for a change', () => {
     return found;
   };
 
+  it('begins at what the page it opens from asks for, and says so under what the record is', async () => {
+    const record = structuredClone(holding());
+    renderWithQuery(
+      <RecordPanel
+        kind="holding"
+        record={record}
+        about="Fill in Investment date."
+        beginAt="entryDate"
+        onSaid={onSaid}
+        onClosed={onClosed}
+      />,
+    );
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(input('Investment date')).toHaveFocus());
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(record.title);
+    expect(dialog).toHaveTextContent('Fill in Investment date.');
+    expect(dialog.querySelector('.pb-book-panel-meta')).toHaveTextContent(/^Holding/);
+    // Everything else on record is there to be seen, and stays as it is.
+    expect(input('Company')).toHaveValue(record.values.company);
+  });
+
   it('shows what is on record, says what a field was, and sends only what changed', async () => {
     const record = structuredClone(holding());
     await open({ kind: 'holding', record });

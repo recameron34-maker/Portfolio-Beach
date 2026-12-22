@@ -35,7 +35,13 @@ interface Left {
 const FIRST_LINES = 10;
 
 /** A list that shows its first lines, and the rest when asked. */
-function LongList({ label, lines }: { label: string; lines: readonly ReactNode[] }): ReactNode {
+export function LongList({
+  label,
+  lines,
+}: {
+  label: string;
+  lines: readonly ReactNode[];
+}): ReactNode {
   const [all, setAll] = useState(false);
   const shown = all ? lines : lines.slice(0, FIRST_LINES);
   return (

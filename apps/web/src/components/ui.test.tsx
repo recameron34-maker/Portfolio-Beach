@@ -399,6 +399,21 @@ describe('check list', () => {
     expect(within(rows[0]!).getAllByRole('cell')[1]).toBeEmptyDOMElement();
   });
 
+  it('goes by the headings of the page where it lists something else than checks', () => {
+    render(
+      <CheckList
+        label="What the book holds"
+        heads={['What each needs', 'Have it', 'Without it']}
+        rows={[{ check: 'Value', tone: 'watch', result: '11 of 14', detail: 'No multiple' }]}
+      />,
+    );
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'What each needs',
+      'Have it',
+      'Without it',
+    ]);
+  });
+
   it('draws the tone as a dot before the result and adds no word of its own', () => {
     const { container } = render(
       <CheckList

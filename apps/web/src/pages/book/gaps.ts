@@ -1,11 +1,36 @@
 import type { BookKind, BookValues, MissingGap, MissingItem, MissingRecord } from '@pb/contracts';
-import { BOOK_KIND_ORDER } from '@pb/validation';
+import { BOOK_KIND_ORDER, bookFieldsOf } from '@pb/validation';
+import type { BookField } from '@pb/validation';
+import { asTyped } from './form-values.js';
+import type { Facts, Typed } from './record-entry.js';
 
 /*
- * What is missing as rows of the entry workbook (docs/04 M1, decision 0041 D17): one for each
- * record that closes a gap, with everything known of it. Two gaps that one record closes are one
- * row, so that nobody types a fact twice.
+ * The record that closes a gap (docs/04 M1, decision 0041 D17), with everything known of it: in its
+ * form, and as rows of the entry workbook.
  */
+
+const namesIt = ({ key, party }: BookField): boolean =>
+  party !== undefined || key === 'investmentNumber';
+
+/**
+ * A record to add as its form begins: whose it is, which is settled and not asked for, and what else
+ * is known of it, which stands in its fields and can be typed over.
+ */
+export function formOf({ kind, values }: MissingRecord): { fixed: Facts; begin: Typed } {
+  const fields = bookFieldsOf(kind).map((field) => ({ field, value: values[field.key] ?? null }));
+  return {
+    fixed: Object.fromEntries(
+      fields.filter(({ field }) => namesIt(field)).map(({ field, value }) => [field.key, value]),
+    ),
+    begin: Object.fromEntries(
+      fields
+        .filter(({ field, value }) => !namesIt(field) && value !== null)
+        .map(({ field, value }) => [field.key, asTyped(field, value)]),
+    ),
+  };
+}
+
+/* ---- As rows: two gaps that one record closes are one, so that nobody types a fact twice ---- */
 
 export interface GapRow {
   kind: BookKind;

@@ -3,10 +3,11 @@ import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
 import type { StyledCell, StyledSheetInput } from '@pb/xlsx';
-import { joinList, MISSING } from '../../lib/format.js';
+import { MISSING } from '../../lib/format.js';
 import { fieldsUsed, neededWords, valueText } from './book.js';
 import { asTyped, LONG_TEXTS } from './form-values.js';
 import type { GapRow } from './gaps.js';
+import { fieldWords } from './missing-words.js';
 import { isOwnName } from './names.js';
 
 /*
@@ -149,7 +150,7 @@ export const gapSheets = (rows: readonly GapRow[]): StyledSheetInput[] =>
     return sheetOf(
       kind,
       columns,
-      `${BOOK_KIND_SPECS[kind].says} Fill in the empty cells under ${joinList(open.map(({ label }) => label))}.${MORE_ROWS[kind] ?? ''} The rest is what is on record, and a cell that stays empty changes nothing.`,
+      `${BOOK_KIND_SPECS[kind].says} Fill in the empty cells under ${fieldWords(open.map(({ label }) => label))}.${MORE_ROWS[kind] ?? ''} The rest is what is on record, and a cell that stays empty changes nothing.`,
       own.map(({ values }) =>
         columns.map((field): StyledCell => {
           const value = values[field.key] ?? null;

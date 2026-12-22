@@ -592,14 +592,17 @@ export interface CheckRow {
  * when any row has one, a command at the end. A tone only draws the dot before the result, so a
  * page states exactly the result it states today; a row with no tone keeps the dot's room, so the
  * results line up. An empty detail stays blank. On a phone a command closes its row's detail
- * instead of taking a column, so the detail keeps room to read.
+ * instead of taking a column, so the detail keeps room to read. A list of something else than
+ * checks names its three columns itself.
  */
 export function CheckList({
   label,
+  heads: [check, result, detail] = ['Check', 'Result', 'Detail'],
   testId,
   rows,
 }: {
   label: string;
+  heads?: readonly [string, string, string];
   testId?: string | undefined;
   rows: CheckRow[];
 }): ReactNode {
@@ -612,11 +615,11 @@ export function CheckList({
       <table className="pb-table pb-table-short pb-checks" aria-label={label}>
         <thead>
           <tr>
-            <th scope="col">Check</th>
+            <th scope="col">{check}</th>
             <th scope="col" className="pb-checks-result-col">
-              Result
+              {result}
             </th>
-            <th scope="col">Detail</th>
+            <th scope="col">{detail}</th>
             {withActions ? (
               <th scope="col">
                 <span className="pb-visually-hidden">Command</span>

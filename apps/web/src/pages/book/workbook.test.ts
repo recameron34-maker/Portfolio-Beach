@@ -243,6 +243,9 @@ describe('the workbook of what is missing', () => {
     expect(over.get('Holdings')).toBe(
       'What one of our investments cost, paid back and is worth at a date. Fill in the empty cells under Investment date, As of, Distributions to date and Value. The rest is what is on record, and a cell that stays empty changes nothing.',
     );
+    expect(over.get('Company quarters')).toContain(
+      'Fill in the empty cells under Quarter end, Revenue, EBITDA, Enterprise value and Net debt.',
+    );
     expect(over.get('Cash flows')).toBe(
       'Money that moved between one of our vehicles and an investment or a fund on a day. Fill in the empty cells under Date, Type and Amount. Each payment is a row of its own, so copy the row for the next one. The rest is what is on record, and a cell that stays empty changes nothing.',
     );

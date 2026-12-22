@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { BookNeed } from '@pb/contracts';
-import { missingFixture } from '../../test/fixtures-missing.js';
-import { gapRows } from './gaps.js';
+import type { BookNeed, MissingRecord } from '@pb/contracts';
+import { LACKING, missingFixture } from '../../test/fixtures-missing.js';
+import { formOf, gapRows } from './gaps.js';
+import { readForm } from './record-entry.js';
 
 /** Each row on a line: its kind, what it is of, and the cells that somebody has to fill in. */
 const linesOf = (...needs: BookNeed[]): string[] =>
@@ -76,5 +77,65 @@ describe('the rows that close the gaps', () => {
       'statement Example Growth Partners IV: asOf, value, paidIn, distributions',
     ]);
     expect(linesOf('value')).toContain('mark MI-004: asOf, value');
+  });
+});
+
+describe('the form that closes a gap', () => {
+  const recordOf = (need: BookNeed, id: string): MissingRecord => {
+    const item = missingFixture([need]).gaps[0]?.items.find(
+      (one) => (one.investmentId ?? one.commitmentId) === id,
+    );
+    if (item === undefined || item.record === null) throw new Error(`no record for ${need}`);
+    return item.record;
+  };
+
+  it('knows whose record it is, and asks for no name', () => {
+    expect(formOf(recordOf('payments', LACKING.alder))).toEqual({
+      fixed: {
+        investmentNumber: 'MI-001',
+        company: 'Trial Alder Systems',
+        fund: null,
+        vehicle: 'Sample Beach Co-Invest I',
+        client: null,
+      },
+      begin: { flowType: 'flow_type.contribution', currency: 'USD' },
+    });
+    expect(formOf(recordOf('value', LACKING.clientsOwn)).fixed).toEqual({
+      investmentNumber: null,
+      company: null,
+      fund: 'Example Growth Partners IV',
+      vehicle: 'Sample Harvest Account',
+      client: 'Example Pension Plan',
+    });
+  });
+
+  it('starts with what is on record as somebody would type it, and sends it as it is kept', () => {
+    const record = recordOf('received', LACKING.maple);
+    const { fixed, begin } = formOf(record);
+    expect(begin).toMatchObject({
+      asOf: '2026-06-30',
+      cost: '12,500,000.55',
+      paidIn: '14,000,000',
+      ownership: '4.2',
+      sector: 'sector.software',
+    });
+    expect(begin).not.toHaveProperty('distributions');
+    const { values, problems } = readForm({
+      kind: record.kind,
+      record: null,
+      fixed,
+      typed: { ...begin, distributions: '0' },
+    });
+    expect(problems).toEqual({});
+    expect(values).toMatchObject({
+      investmentNumber: 'MI-002',
+      company: 'Trial Maple Foods',
+      vehicle: 'Sample Beach Co-Invest I',
+      asOf: '2026-06-30',
+      cost: '12500000.55',
+      paidIn: '14000000',
+      distributions: '0',
+      ownership: '0.042',
+    });
   });
 });

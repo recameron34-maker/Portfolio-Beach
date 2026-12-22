@@ -81,12 +81,24 @@ export function EditRecordButton({
   kind,
   id,
   name,
+  about,
+  beginAt,
+  label,
+  quiet = false,
   onSaid,
 }: {
   kind: BookKind;
   id: string;
   /** A name the record goes by: the API finds it by that. */
   name: string;
+  /** What it is opened for, where the page asks for something. */
+  about?: ReactNode;
+  /** The field that is asked for, by key: the form begins there. */
+  beginAt?: string | undefined;
+  /** What the button is called for someone who does not see where it stands. */
+  label?: string | undefined;
+  /** Without a frame, for a button in a row that says what it is for. */
+  quiet?: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
   const mayEnter = useMay('enter');
@@ -106,14 +118,24 @@ export function EditRecordButton({
   return (
     <>
       <Button
+        appearance={quiet ? 'subtle' : 'secondary'}
+        size={quiet ? 'small' : 'medium'}
         icon={<Edit16Regular />}
         disabledFocusable={find.isPending}
         onClick={() => find.mutate()}
+        {...(label === undefined ? {} : { 'aria-label': label })}
       >
         {find.isPending ? 'Opening' : 'Edit'}
       </Button>
       {record === null ? null : (
-        <RecordPanel kind={kind} record={record} onSaid={onSaid} onClosed={() => setRecord(null)} />
+        <RecordPanel
+          kind={kind}
+          record={record}
+          about={about}
+          beginAt={beginAt}
+          onSaid={onSaid}
+          onClosed={() => setRecord(null)}
+        />
       )}
     </>
   );

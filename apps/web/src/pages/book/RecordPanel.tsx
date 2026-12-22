@@ -105,6 +105,7 @@ export function RecordPanel({
   record: opened = null,
   fixed = NO_FACTS,
   begin = NOTHING_TYPED,
+  beginAt,
   about,
   onSaid,
   onClosed,
@@ -118,7 +119,12 @@ export function RecordPanel({
   fixed?: Facts | undefined;
   /** What a new record most likely holds: it stands in the form, to be left or changed. */
   begin?: Typed | undefined;
-  /** What a new record is for, in the place of what the kind says of itself. */
+  /** The field it is opened for, by key. */
+  beginAt?: string | undefined;
+  /**
+   * What a new record is for, in the place of what the kind says of itself; what one on record is
+   * opened for, under what it is told by.
+   */
   about?: ReactNode;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
   onClosed: () => void;
@@ -242,7 +248,16 @@ export function RecordPanel({
   return (
     <SidePanel
       title={title}
-      meta={record === null ? (about ?? spec.says) : <AboutRecord kind={kind} record={record} />}
+      meta={
+        record === null ? (
+          (about ?? spec.says)
+        ) : (
+          <>
+            <AboutRecord kind={kind} record={record} />
+            {about === undefined ? null : <span className="pb-book-panel-about">{about}</span>}
+          </>
+        )
+      }
       wide={fieldsShown(kind, fixed, record).length > MANY_FIELDS}
       mayClose={mayClose}
       onClosed={onClosed}
@@ -287,6 +302,7 @@ export function RecordPanel({
         start={start}
         problems={problems}
         refusals={refusals}
+        beginAt={beginAt}
         onTyped={(key, text) => {
           setTyped((now) => ({ ...now, [key]: text }));
           setLeaving(false);

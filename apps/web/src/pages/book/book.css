@@ -386,6 +386,11 @@
 .pb-book-panel-meta {
   margin: 2px 0 var(--pb-space-4);
 }
+.pb-book-panel-about {
+  display: block;
+  margin-top: var(--pb-space-1);
+  color: var(--pb-text);
+}
 .pb-book-panel-findings {
   margin-bottom: var(--pb-space-4);
 }
