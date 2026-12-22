@@ -1,4 +1,11 @@
+import type { TieTolerances } from '@pb/calc';
+import type { AccountingRuleConfig } from '@pb/validation';
 import { configError, configInteger, configString } from '../common/definitions.js';
+import { intakeSettingsOf } from '../intake/stage.js';
+import { suggestionSettingsOf } from '../suggestions/settings.js';
+
+/** From where on a company's figures are more likely written in two units than true: the import's own limits. */
+export type SanityLimits = Pick<AccountingRuleConfig, 'ebitdaMarginAbsMax' | 'evToEbitdaMax'>;
 
 /** What config/definitions.json says about the book (decision 0041, rule 9). */
 export interface BookSettings {
@@ -9,6 +16,9 @@ export interface BookSettings {
   quarterTolerance: number;
   /** How many days apart two flows of one amount may be and still read like one flow with a slip in it. */
   sameFlowDays: number;
+  /** How far apart the balances of a statement may be and still add up: the tolerances of the valuation suggestions. */
+  tie: TieTolerances;
+  sanity: SanityLimits;
 }
 
 export interface BookDefinitions {
@@ -24,6 +34,8 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     currency,
     maxRows: configInteger(book.maxRowsPerFile, 'book.maxRowsPerFile'),
     sameFlowDays: configInteger(book.sameFlowDays, 'book.sameFlowDays'),
+    tie: suggestionSettingsOf(definitions),
+    sanity: intakeSettingsOf(definitions).rules,
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',

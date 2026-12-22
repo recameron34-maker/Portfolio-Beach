@@ -155,7 +155,8 @@ async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<str
     source: f.source,
     fileName: f.fileName,
     sheet: sql<Text>`${r.payload} ->> 'sheet'`,
-    row: sql<Text>`${r.payload} ->> 'row'`,
+    // The accounting import keeps no row number of its own beside the staged row's.
+    row: sql<string>`coalesce(${r.payload} ->> 'row', ${r.rowNo}::text)`,
   };
   if (byTarget.length > 0) {
     const rows = await tx

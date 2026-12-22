@@ -150,6 +150,7 @@ function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
     );
   if (now.needsApprover && !shown.payload.needsApprover) throw new ComparedAgain(shown);
   if (now.effect === 'new' && shown.payload.effect !== 'new') throw new ComparedAgain(shown);
+  if (now.kind === 'quarter' && !everyVehicleShown(shown, now)) throw new ComparedAgain(shown);
   for (const change of now.changes) {
     if (change.derived === true) continue;
     const seen = shown.changes.some(
@@ -162,6 +163,17 @@ function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
     const fillsGap = change.before === null && shown.payload.effect !== 'unchanged';
     if (!seen && !fillsGap) throw new ComparedAgain(shown);
   }
+}
+
+/** A company quarter goes to every vehicle that holds it: to none the person was not shown. */
+function everyVehicleShown(shown: StagedBookRow, now: PlannedRow): boolean {
+  if (now.holders.length < 2) return true;
+  const names = new Set(
+    shown.payload.links.flatMap((link) =>
+      link.party === 'vehicle' ? [link.recordName ?? link.name] : [],
+    ),
+  );
+  return now.holders.every((holder) => names.has(holder.vehicle.name));
 }
 
 /** A figure that is locked is changed by an approver, who says why (docs/18 section 1). */

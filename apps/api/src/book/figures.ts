@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { BookKind } from '@pb/contracts';
@@ -158,7 +158,7 @@ export function loadFigures(
             .from(f)
             .where(and(eq(f.status, APPROVED), flowsOf))
             .orderBy(asc(f.flowDate), asc(f.id)),
-          (r) => r.investmentId ?? r.commitmentId,
+          (r) => r.commitmentId ?? r.investmentId,
           ({ id, date, type, amount, noticeId }) => ({ id, date, type, amount, noticeId }),
         );
       const s = schema.positionStatement;
@@ -170,7 +170,7 @@ export function loadFigures(
             .from(s)
             .where(and(eq(s.status, APPROVED), statementsOf))
             .orderBy(asc(s.asOf), asc(s.id)),
-          (r) => r.investmentId ?? r.commitmentId,
+          (r) => r.commitmentId ?? r.investmentId,
           (r): StatementOnRecord => ({
             id: r.id,
             kind: r.sourceKind === 'schedule' ? 'schedule' : 'capital_account',
@@ -208,19 +208,13 @@ export function loadFigures(
               version: v.version,
               method: v.method,
               state: v.state,
+              note: sql<string | null>`${v.inputs} ->> 'note'`,
             })
             .from(v)
             .where(inArray(v.investmentId, [...investments]))
             .orderBy(asc(v.periodEnd), asc(v.version)),
           (r) => r.investmentId,
-          ({ id, asOf, value, version, method, state }) => ({
-            id,
-            asOf,
-            value,
-            version,
-            method,
-            state,
-          }),
+          ({ investmentId: _investmentId, ...value }) => value,
         );
       }
       if (investments.size > 0 && wanted('quarters')) {
@@ -245,13 +239,12 @@ export function loadFigures(
             .where(inArray(q.investmentId, [...investments]))
             .orderBy(asc(q.periodEnd)),
           (r) => r.investmentId,
-          ({ id, investmentId: _of, periodEnd, commentary, status, isEntrySnapshot, ...all }) => ({
+          ({ id, investmentId: _of, periodEnd, status, isEntrySnapshot, ...figures }) => ({
             id,
             periodEnd,
-            commentary,
             status,
             isEntrySnapshot,
-            figures: all,
+            figures,
           }),
         );
       }

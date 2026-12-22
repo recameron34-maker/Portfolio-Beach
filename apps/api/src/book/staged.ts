@@ -97,15 +97,15 @@ export interface StagedBookRow {
   findings: BookFinding[];
 }
 
-/** Where a record or a figure came from, in the words its page shows. */
+/** Where a record or a figure came from, in the words its page shows. A text file has no sheets. */
 export const cameFrom = (
   file: { source: string; fileName: string },
   sheet: string | null,
-  row: string | number | null,
+  row: string | number,
 ): string =>
   file.source === 'entry'
     ? `Entered in the ${file.fileName}`
-    : `${file.fileName}, row ${row ?? '?'} of ${sheet ?? '?'}`;
+    : `${file.fileName}, row ${row}${sheet === null ? '' : ` of ${sheet}`}`;
 
 /**
  * The row of a file a figure came from, as the lineage column of its table keeps it

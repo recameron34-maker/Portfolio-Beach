@@ -1,3 +1,4 @@
+import type { TieTolerances } from '@pb/calc';
 import type { BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
 import { BOOK_KIND_ORDER, bookField } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
@@ -12,7 +13,10 @@ import { PositionLinks } from './positions.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
 import { POSITION_PLANNERS } from './plan-positions.js';
+import { QUARTER_PLANNERS } from './plan-quarters.js';
+import { STATED_PLANNERS } from './plan-stated.js';
 import type { OnRecord, ReaderSees } from './record.js';
+import type { SanityLimits } from './settings.js';
 
 /*
  * What taking a file in would do (decision 0041, D6 to D9). Two passes over the rows: the first
@@ -59,6 +63,10 @@ export interface PlanInput {
   sameFlowDays: number;
   /** The id of the investment or commitment each figure that a form changes belongs to, by the figure's id. */
   figureHolders: ReadonlyMap<string, string>;
+  /** How far apart the balances of a statement may be and still add up. */
+  tie: TieTolerances;
+  /** From where on the figures of a company cannot be in one unit. */
+  sanity: SanityLimits;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts
@@ -79,6 +87,8 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...PARTY_PLANNERS,
   ...POSITION_PLANNERS,
   ...FLOW_PLANNERS,
+  ...STATED_PLANNERS,
+  ...QUARTER_PLANNERS,
 };
 
 export interface FactOptions {
@@ -91,6 +101,18 @@ export interface FactOptions {
   firm?: boolean;
   /** It only follows from another fact of the row, which is the one shown. */
   silent?: boolean;
+}
+
+/** A figure as the rows of a file say it, for the sentence that holds one row against another. */
+export interface SaidOf {
+  field: string;
+  label: string;
+  /** What the figure is of, with its date. */
+  about: string;
+  /** A note or a commentary, and no figure. */
+  isText?: boolean;
+  /** What else may explain the difference. */
+  hint?: string;
 }
 
 /** What the planners of the kinds share. */
@@ -200,6 +222,27 @@ export class Plan {
     if (row.changes.some((c) => c.field === from && c.before === before && c.after === after))
       return;
     row.changes.push({ label, field: from, before, after });
+  }
+
+  /**
+   * Whether the rows of the file agree on a figure of a date: the first to give it is held against
+   * every later one. Two figures cannot both be right; of two texts the first is kept.
+   */
+  agrees(row: DraftRow, key: string, after: Text, say: SaidOf): boolean {
+    const said = this.figuresSaid.get(key);
+    if (said === undefined || hasError(said.row)) {
+      this.figuresSaid.set(key, { value: after, row });
+      return true;
+    }
+    if (said.value === after) return true;
+    const about = `${rowWords(said.row, row)} gives another ${say.label.toLowerCase()} for ${say.about}`;
+    if (say.isText === true)
+      finding(row, 'note', 'rows_differ', `${about}: that one is kept.`, say.field);
+    else {
+      const message = `${about}. Correct one of the two.${say.hint ?? ''}`;
+      finding(row, 'error', 'rows_disagree', message, say.field);
+    }
+    return false;
   }
 
   /** The row of the file that says the same as this one before it does. */

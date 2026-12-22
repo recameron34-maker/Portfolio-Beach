@@ -4,6 +4,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Text } from './model.js';
+import { plain } from './record.js';
 import type { RecordsOf } from './records.js';
 
 /*
@@ -12,6 +13,9 @@ import type { RecordsOf } from './records.js';
  */
 
 const cf = schema.cashFlow;
+const val = schema.valuation;
+const ps = schema.positionStatement;
+const qp = schema.quarterlyPerformance;
 
 /**
  * Every investment and every fund account by its id, as a file names it. The position that
@@ -81,5 +85,125 @@ export const FIGURE_RECORDS = {
       ...(noticeId === null ? {} : { source: 'Booked from a capital notice' }),
       values,
     }));
+  },
+
+  mark: async (tx, ask) => {
+    const list = ask({ sort: sortBy(val.periodEnd), id: val.id, names: NAMES });
+    const rows = await tx
+      .select({
+        id: val.id,
+        sort: list.sort,
+        updatedAt: val.updatedAt,
+        source: sql<Text>`${val.inputs} ->> 'source'`,
+        ...AT,
+        asOf: val.periodEnd,
+        value: val.fairValue,
+        currency: val.currency,
+        method: val.method,
+        note: sql<Text>`${val.inputs} ->> 'note'`,
+      })
+      .from(val)
+      .innerJoin(PLACE, sql`place.id = ${val.investmentId}`)
+      .where(and(list.where, eq(val.state, 'Locked')))
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(({ id, sort, updatedAt, source, ...values }) => ({
+      id,
+      sort,
+      updatedAt,
+      source,
+      values,
+    }));
+  },
+
+  statement: async (tx, ask) => {
+    const list = ask({ sort: sortBy(ps.asOf), id: ps.id, names: NAMES });
+    const rows = await tx
+      .select({
+        id: ps.id,
+        sort: list.sort,
+        updatedAt: ps.updatedAt,
+        ...AT,
+        asOf: ps.asOf,
+        periodStart: ps.periodStart,
+        currency: ps.currency,
+        opening: ps.opening,
+        contributionsInPeriod: ps.contributionsInPeriod,
+        distributionsInPeriod: ps.distributionsInPeriod,
+        feesInPeriod: ps.feesInPeriod,
+        gainInPeriod: ps.gainInPeriod,
+        value: ps.value,
+        committed: ps.committed,
+        paidIn: ps.paidIn,
+        distributions: ps.distributions,
+        recallable: ps.recallable,
+        unfunded: ps.unfunded,
+        statedMultiple: ps.statedMultiple,
+        statedIrr: ps.statedIrr,
+        note: ps.note,
+      })
+      .from(ps)
+      .innerJoin(PLACE, isAt(ps))
+      .where(
+        and(
+          list.where,
+          eq(ps.sourceKind, 'capital_account'),
+          eq(ps.status, 'record_status.approved'),
+        ),
+      )
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(({ id, sort, updatedAt, ...values }) => ({
+      id,
+      sort,
+      updatedAt,
+      values: {
+        ...values,
+        statedMultiple: plain(values.statedMultiple),
+        statedIrr: plain(values.statedIrr),
+      },
+    }));
+  },
+
+  quarter: async (tx, ask) => {
+    const list = ask({ sort: sortBy(qp.periodEnd), id: qp.id, names: NAMES });
+    const rows = await tx
+      .select({
+        id: qp.id,
+        sort: list.sort,
+        updatedAt: qp.updatedAt,
+        locator: qp.sourceLocator,
+        isEntrySnapshot: qp.isEntrySnapshot,
+        fromDocument: sql<boolean>`${qp.sourceDocumentId} is not null`,
+        ...AT,
+        periodEnd: qp.periodEnd,
+        revenueLtm: qp.revenueLtm,
+        ebitdaLtm: qp.ebitdaLtm,
+        ev: qp.ev,
+        netDebt: qp.netDebt,
+        cash: qp.cash,
+        totalEquity: qp.totalEquity,
+        currency: qp.currency,
+        commentary: qp.commentary,
+      })
+      .from(qp)
+      .innerJoin(PLACE, sql`place.id = ${qp.investmentId}`)
+      .where(and(list.where, eq(qp.status, 'record_status.approved')))
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(
+      ({ id, sort, updatedAt, locator, isEntrySnapshot, fromDocument, ...values }) => ({
+        id,
+        sort,
+        updatedAt,
+        locator,
+        ...(isEntrySnapshot
+          ? { source: 'The quarter the investment is measured from' }
+          : fromDocument
+            ? { source: 'Read from a document' }
+            : {}),
+        values,
+      }),
+    );
   },
 } satisfies Partial<Record<BookKind, RecordsOf>>;

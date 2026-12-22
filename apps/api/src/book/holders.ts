@@ -55,7 +55,7 @@ function namedHolder(plan: Plan, row: DraftRow, at: Text): Holder | null {
 }
 
 /** What a name column means: the fund a company column names, and the other way round. */
-function meantBy(plan: Plan, row: DraftRow, field: 'company' | 'fund'): 'company' | 'fund' {
+export function meantBy(plan: Plan, row: DraftRow, field: 'company' | 'fund'): 'company' | 'fund' {
   const name = row.values[field] ?? '';
   const other = field === 'company' ? 'fund' : 'company';
   const { parties } = plan;

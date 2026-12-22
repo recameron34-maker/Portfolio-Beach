@@ -1,3 +1,4 @@
+import type { TieTolerances } from '@pb/calc';
 import type { BookNameChoice } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { loadFigureHolders, loadFigures } from './figures.js';
@@ -6,6 +7,7 @@ import { planBook } from './plan.js';
 import type { RowInput } from './plan.js';
 import { loadRecord } from './record.js';
 import type { ReaderSees } from './record.js';
+import type { SanityLimits } from './settings.js';
 
 /* Rows held against the record as it is in this transaction: read, staged and approved the same way. */
 
@@ -16,6 +18,8 @@ export interface Against {
   today: string;
   quarterTolerance: number;
   sameFlowDays: number;
+  tie: TieTolerances;
+  sanity: SanityLimits;
 }
 
 export interface Compared extends Against {

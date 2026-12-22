@@ -170,9 +170,10 @@ export interface ValueWrite {
 export interface QuarterWrite {
   what: 'quarter';
   position: Position;
+  /** The last day of the quarter. */
   periodEnd: string;
+  /** What the record does not hold yet, by field key, the commentary among them. */
   figures: Facts;
-  commentary: Text;
   existing: QuarterOnRecord | null;
 }
 
@@ -210,6 +211,8 @@ export interface StatementOnRecord {
 
 export interface ValueOnRecord {
   id: string;
+  /** The note kept beside it (mon.valuation.inputs). */
+  note: Text;
   asOf: string;
   value: string;
   version: number;
@@ -220,8 +223,8 @@ export interface ValueOnRecord {
 export interface QuarterOnRecord {
   id: string;
   periodEnd: string;
+  /** Every figure by field key, with the commentary. */
   figures: Facts;
-  commentary: Text;
   status: string;
   isEntrySnapshot: boolean;
 }
