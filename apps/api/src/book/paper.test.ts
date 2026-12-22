@@ -69,6 +69,7 @@ describe('what a paper is filed as', () => {
     const call = row('notice', { noticeType: 'notice_type.capital_call' }, []);
     const paid = row('notice', { noticeType: 'notice_type.distribution' }, []);
     const fees = row('notice', { noticeType: 'notice_type.fee_notice' }, []);
+    const equalized = row('notice', { noticeType: 'notice_type.equalization' }, []);
     const quarter = row('quarter', { periodEnd: '2025-03-31' }, []);
     const typed = (rows: Parameters<typeof filingOf>[0]) => {
       const filing = filingOf(rows, NONE, there);
@@ -77,6 +78,7 @@ describe('what a paper is filed as', () => {
     expect(typed([call])).toEqual(['doc_type.capital_call', null]);
     expect(typed([fees])).toEqual(['doc_type.capital_call', null]);
     expect(typed([paid])).toEqual(['doc_type.distribution_notice', null]);
+    expect(typed([equalized])).toEqual(['doc_type.distribution_notice', null]);
     expect(typed([quarter])).toEqual(['doc_type.quarterly_financials', '2025-03-31']);
     expect(typed([quarter, statement(position('SB-001'))])).toEqual([
       'doc_type.quarterly_financials',
