@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildOpenApi } from './openapi.js';
+import { MAX_FILE_BYTES, base64Chars } from './route.js';
 import { ROUTES } from './routes.js';
 import {
   csvText,
   docTypeCode,
+  documentAddBody,
+  documentAddResult,
   documentCommandBody,
   documentDefinitions,
   documentDetail,
@@ -318,6 +321,82 @@ describe('documents', () => {
     // The service's own transitions never arrive through the body.
     for (const command of ['autoClassify', 'flagForReview', 'markDuplicate', 'delete'])
       expect(documentCommandBody.safeParse({ command }).success, command).toBe(false);
+  });
+});
+
+describe('a document added by hand', () => {
+  const file = { fileName: 'Letter.pdf', contentBase64: 'JVBERi0xLjc=' };
+  const refusals = (value: unknown, maxBase64Chars?: number): [string, string][] =>
+    (documentAddBody(maxBase64Chars).safeParse(value).error?.issues ?? []).map((issue) => [
+      issue.path.join('.'),
+      issue.message,
+    ]);
+
+  it('takes a file, alone or with what the person says it is', () => {
+    expect(refusals(file)).toEqual([]);
+    const filedAs = { docType: 'doc_type.quarterly_letter', investmentId: INV };
+    expect(documentAddBody().parse({ ...file, fileName: ' Letter.pdf ', filedAs })).toEqual({
+      ...file,
+      filedAs,
+    });
+    // A link alone does not say what the file is, and a command is no part of it.
+    expect(refusals({ ...file, filedAs: { investmentId: INV } })[0]?.[0]).toBe('filedAs.docType');
+    expect(refusals({ ...file, filedAs: { ...filedAs, command: 'classify' } })[0]?.[0]).toBe(
+      'filedAs',
+    );
+    expect(refusals({ ...file, docType: 'doc_type.quarterly_letter' })[0]?.[0]).toBe('');
+  });
+
+  it('says in plain words why a file cannot be taken', () => {
+    expect(refusals({ ...file, contentBase64: '' })).toEqual([
+      ['contentBase64', 'This file is empty'],
+    ]);
+    for (const broken of ['JVBE*', 'JV=BE', 'JVBE===', 'JVBE\n'])
+      expect(refusals({ ...file, contentBase64: broken }), broken).toEqual([
+        ['contentBase64', 'The file did not arrive whole: add it again'],
+      ]);
+    const tenMegabytes = base64Chars(10 * 1024 * 1024);
+    expect(refusals({ ...file, contentBase64: 'A'.repeat(tenMegabytes) }, tenMegabytes)).toEqual(
+      [],
+    );
+    expect(
+      refusals({ ...file, contentBase64: 'A'.repeat(tenMegabytes + 1) }, tenMegabytes),
+    ).toEqual([['contentBase64', 'This file is too large: up to 10 MB can be added']]);
+    expect(refusals({ ...file, fileName: 'a\u0000b.pdf' })[0]?.[0]).toBe('fileName');
+    expect(refusals({ ...file, fileName: '  ' })[0]?.[0]).toBe('fileName');
+  });
+
+  it('answers a document its reader may not open as one that is there', () => {
+    expect(documentAddResult.safeParse({ document: null, alreadyHere: true }).success).toBe(true);
+    expect(documentAddResult.safeParse({ alreadyHere: true }).success).toBe(false);
+  });
+
+  it('counts the characters a file takes as base64 text', () => {
+    for (const length of [1, 2, 3, 4, 299, 300, 301])
+      expect(base64Chars(length)).toBe(Buffer.alloc(length).toString('base64').length);
+  });
+
+  it('reads a larger body only on routes whose path is matched as it stands', () => {
+    const carriers = ROUTES.filter((route) => route.carriesFile === true);
+    expect(carriers.map((route) => `${route.method} ${route.path}`)).toContain(
+      'POST /api/v1/documents',
+    );
+    for (const route of carriers) {
+      expect(route.path).not.toContain('{');
+      expect(route.path).toBe(route.path.toLowerCase());
+      expect(route.body, route.path).toBeDefined();
+      expect(route.roles.length, route.path).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the limit in config within what a request can carry', () => {
+    const { documents } = JSON.parse(
+      readFileSync(new URL('../../../config/definitions.json', import.meta.url), 'utf8'),
+    ) as { documents: Record<string, unknown> };
+    expect(documentDefinitions.parse(documents).maxFileBytes).toBeLessThanOrEqual(MAX_FILE_BYTES);
+    expect(
+      documentDefinitions.safeParse({ ...documents, maxFileBytes: MAX_FILE_BYTES + 1 }).success,
+    ).toBe(false);
   });
 });
 

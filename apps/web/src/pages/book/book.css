@@ -1,0 +1,527 @@
+/* The team's own files and records (decision 0041). Tokens only; the shared table, badge, button
+   and form styles live in styles.css, which loads first. */
+
+/* ---- Add files ---- */
+
+/* Where files are dropped: the one dashed frame in the portal, the size of a hand's aim. */
+.pb-book-drop {
+  display: grid;
+  justify-items: start;
+  gap: var(--pb-space-1);
+  margin: 0 0 var(--pb-space-6);
+  padding: var(--pb-space-5);
+  border: 1px dashed var(--pb-border-strong);
+  border-radius: var(--pb-radius-lg);
+  background: var(--pb-card);
+}
+.pb-book-drop[data-over] {
+  border-color: var(--pb-brand-primary);
+  background: var(--pb-primary-tint-4);
+}
+.pb-book-drop > p {
+  margin: 0;
+}
+.pb-book-drop > .pb-actions {
+  margin-top: var(--pb-space-3);
+}
+.pb-book-drop-title {
+  font-size: var(--pb-text-lg);
+  line-height: var(--pb-text-lg-lh);
+  font-weight: 600;
+}
+
+/* A file on the page: its name over what it is, its state in a column of its own so the states
+   line up down the list, and its commands at the right. On a phone the three stack. */
+.pb-book-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px minmax(196px, auto);
+  align-items: start;
+  gap: var(--pb-space-1) var(--pb-space-4);
+}
+.pb-book-file-what {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pb-book-file-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pb-book-file > .pb-actions {
+  justify-content: flex-end;
+}
+.pb-book-taken-name {
+  min-width: 16ch;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .pb-book-drop {
+    padding: var(--pb-space-4);
+  }
+  .pb-book-file {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pb-book-file > .pb-actions {
+    justify-content: flex-start;
+    margin-top: var(--pb-space-1);
+  }
+}
+
+/* ---- What was read, and a file taken in ---- */
+
+/* A file's name can be one long word: it breaks rather than push the page wide. */
+.pb-book-title {
+  overflow-wrap: anywhere;
+}
+
+/* What can be done with the file, held under the top bar while the page is read: an answer far
+   down changes what the button says, and the hand finds it where it was. */
+.pb-book-bar {
+  position: sticky;
+  top: var(--pb-header-h);
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+  margin: 0 0 var(--pb-space-4);
+  padding: var(--pb-space-2) 0;
+  border-bottom: 1px solid var(--pb-hairline);
+  background: var(--pb-ground);
+}
+.pb-book-bar-note:empty {
+  display: none;
+}
+/* The bar's own line parts it from the first section under it. */
+.pb-book-place > .pb-card:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+/* The page keeps the reader's place itself while a file is read again (KeepPlace). What is brought
+   to the top of the window stops below the bar. */
+.pb-book-place {
+  overflow-anchor: none;
+  scroll-margin-top: calc(var(--pb-header-h) + 56px);
+}
+.pb-book-rows,
+.pb-book-place > .pb-card {
+  scroll-margin-top: calc(var(--pb-header-h) + 56px);
+}
+.pb-book-rows:focus {
+  outline: none;
+}
+
+/* A question: its words, its answer, and whether it is settled, each in a column of its own. */
+.pb-book-question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 400px) 84px;
+  align-items: start;
+  gap: var(--pb-space-2) var(--pb-space-5);
+}
+.pb-item-list > .pb-book-question {
+  padding-block: var(--pb-space-3);
+}
+.pb-item-list > .pb-book-question:first-child {
+  padding-top: 0;
+}
+.pb-book-question-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+.pb-book-question-answer {
+  display: grid;
+  gap: var(--pb-space-2);
+  min-width: 0;
+}
+.pb-book-question-answer > * {
+  justify-self: start;
+}
+.pb-book-question-answer > .fui-Field {
+  justify-self: stretch;
+}
+.pb-book-option-samples {
+  display: block;
+}
+/* The label over answers that stand side by side, as a field's own label stands over it. */
+.pb-book-answers-label {
+  display: block;
+  margin-bottom: var(--pb-space-1);
+  font-size: var(--pb-text-md);
+}
+/* Several reasons why rows cannot be added, a line each. */
+.pb-book-reasons {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--pb-space-1);
+  color: var(--pb-muted-strong);
+}
+
+/* Records that will be opened: how many of a sort, then their names. */
+.pb-book-opens {
+  display: grid;
+  gap: var(--pb-space-2);
+  margin: 0;
+}
+.pb-book-opens > div {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: var(--pb-space-1) var(--pb-space-4);
+}
+.pb-book-opens dt {
+  font-weight: 500;
+  color: var(--pb-muted-strong);
+}
+.pb-book-opens dd {
+  margin: 0;
+  max-width: 88ch;
+  overflow-wrap: anywhere;
+}
+.pb-book-opens dd > .pb-btn-quiet {
+  display: flex;
+}
+
+/* ---- Rows ---- */
+
+.pb-book-group + .pb-book-group {
+  margin-top: var(--pb-space-5);
+}
+.pb-book-row-number {
+  width: 1%;
+  color: var(--pb-muted-strong);
+}
+.pb-book-row-what {
+  min-width: 24ch;
+}
+/* A row's name opens what it holds: a link in looks, a button in fact, since the panel is on this
+   page. It wraps like the text it is. */
+.pb-book-row-name {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pb-accent-ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pb-book-row-name:hover {
+  text-decoration: underline;
+}
+/* What is said of a row stands under its name, whatever columns the table has. */
+.pb-book-under {
+  display: grid;
+  gap: 2px;
+  margin-top: 2px;
+  max-width: 64ch;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+  white-space: normal;
+}
+.pb-book-was {
+  font-size: var(--pb-text-sm);
+  color: var(--pb-muted-strong);
+  white-space: nowrap;
+}
+/* A finding: a dot in its tone, the cell it is about, and the words, which say it without the dot. */
+.pb-book-finding {
+  position: relative;
+  display: block;
+  padding-left: var(--pb-space-3);
+  overflow-wrap: anywhere;
+}
+.pb-book-finding::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.4em;
+  top: calc(0.5lh - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pb-border-strong);
+}
+.pb-book-finding[data-tone='bad'] {
+  color: var(--pb-bad-ink);
+}
+.pb-book-finding[data-tone='bad']::before {
+  background: var(--pb-bad);
+}
+.pb-book-finding[data-tone='watch'] {
+  color: var(--pb-watch-ink);
+}
+.pb-book-finding[data-tone='watch']::before {
+  background: var(--pb-watch);
+}
+/* On a phone a row is a card: its state and its name, then each figure beside its label. */
+.pb-book-row-card {
+  display: grid;
+  gap: var(--pb-space-1);
+}
+.pb-book-row-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pb-space-3);
+}
+.pb-book-row-facts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.pb-book-row-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--pb-space-3);
+}
+.pb-book-row-facts dt {
+  color: var(--pb-muted-strong);
+}
+.pb-book-row-facts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- How it was read, and what was left out ---- */
+
+.pb-book-sheet + .pb-book-sheet {
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-book-sheet > summary {
+  flex-wrap: wrap;
+  padding-block: var(--pb-space-1);
+}
+.pb-book-sheet-body {
+  display: grid;
+  gap: var(--pb-space-3);
+  padding: var(--pb-space-2) 0 var(--pb-space-4) var(--pb-space-4);
+}
+.pb-book-said {
+  margin: 0;
+  max-width: 88ch;
+}
+/* A list is as wide as its column of the form, not the width it would take by itself. */
+.pb-book-sheet-body :is(.fui-Dropdown, .fui-Combobox),
+.pb-book-question-answer :is(.fui-Dropdown, .fui-Combobox),
+.pb-book-form :is(.fui-Dropdown, .fui-Combobox) {
+  min-width: 0;
+}
+.pb-book-columns {
+  width: auto;
+  min-width: min(100%, 720px);
+}
+.pb-book-holds {
+  width: 260px;
+}
+.pb-book-holds > .fui-Dropdown {
+  width: 240px;
+}
+.pb-book-samples {
+  min-width: 26ch;
+}
+/* One cell of the file stays in one piece while it fits. */
+.pb-book-samples > span {
+  display: inline-block;
+  margin-right: var(--pb-space-3);
+}
+.pb-book-samples > span:not(:last-child)::after {
+  content: ';';
+  color: var(--pb-muted-strong);
+}
+/* One thing left out: where it stands, then why, then what can be done about it. */
+.pb-book-left {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--pb-space-1) var(--pb-space-4);
+}
+.pb-book-left-where {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.pb-book-left-what {
+  display: block;
+  max-width: 88ch;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Records ---- */
+
+/* A file, a row and a sheet in at most two lines, also where the table scrolls in its frame. */
+.pb-book-source {
+  min-width: 24ch;
+  overflow-wrap: anywhere;
+}
+
+/* ---- The panel for one row or one form ---- */
+
+.fui-OverlayDrawer.pb-drawer.pb-book-panel {
+  --fui-Drawer--size: 520px;
+  max-width: 100vw;
+  background: var(--pb-ground);
+}
+.fui-OverlayDrawer.pb-drawer.pb-book-panel.is-wide {
+  --fui-Drawer--size: 720px;
+}
+.fui-DrawerHeader.pb-drawer-head:has(+ .pb-book-panel-body) {
+  padding-left: var(--pb-space-4);
+}
+.fui-DrawerBody.pb-drawer-body.pb-book-panel-body {
+  padding: 0 var(--pb-space-5) var(--pb-space-6);
+}
+.pb-book-panel-title {
+  margin: 0;
+  font-size: var(--pb-text-xl);
+  line-height: var(--pb-text-xl-lh);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pb-book-panel-meta {
+  margin: 2px 0 var(--pb-space-4);
+}
+.pb-book-panel-findings {
+  margin-bottom: var(--pb-space-4);
+}
+.fui-DrawerFooter.pb-book-panel-foot {
+  display: grid;
+  justify-content: start;
+  gap: var(--pb-space-2);
+  padding: var(--pb-space-3) var(--pb-space-5);
+  border-top: 1px solid var(--pb-hairline);
+}
+.fui-DrawerFooter.pb-book-panel-foot:empty {
+  display: none;
+}
+.pb-book-panel-refusal > .pb-notice,
+.pb-book-panel-foot > .pb-meta {
+  margin: 0;
+}
+.pb-book-panel-refusal {
+  display: grid;
+  gap: var(--pb-space-1);
+}
+.pb-book-panel-refusal:empty {
+  display: none;
+}
+.pb-book-form-asks {
+  margin: 0 0 var(--pb-space-4);
+}
+.pb-book-form {
+  gap: var(--pb-space-4);
+}
+.pb-book-form > .is-long {
+  grid-column: 1 / -1;
+}
+/* What is asked about a field stands under its words, not beside the next field. */
+.pb-book-form .pb-book-answers,
+.pb-book-form .pb-btn-quiet {
+  margin-top: var(--pb-space-2);
+}
+.pb-book-values th[scope='row'] {
+  width: 36%;
+  font-weight: 500;
+  color: var(--pb-muted-strong);
+}
+.pb-book-values td {
+  overflow-wrap: anywhere;
+}
+.pb-book-values-cell {
+  width: 24%;
+  font-size: var(--pb-text-sm);
+  color: var(--pb-muted-strong);
+}
+/* The words a figure of a paper was read from take the room a cell's name does not need. */
+.pb-book-values.is-paper th[scope='row'] {
+  width: 28%;
+}
+.pb-book-values.is-paper .pb-book-values-cell {
+  width: 42%;
+}
+.pb-book-only {
+  margin: 0 0 var(--pb-space-2);
+}
+
+@media (max-width: 1080px) {
+  .pb-book-question {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pb-book-question-answer {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    max-width: 480px;
+  }
+}
+@media (max-width: 760px) {
+  .pb-book-opens > div,
+  .pb-book-left {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pb-book-sheet-body {
+    padding-left: 0;
+  }
+  .pb-book-holds,
+  .pb-book-holds > .fui-Dropdown {
+    width: 200px;
+    min-width: 200px;
+  }
+  .pb-book-bar {
+    margin-bottom: var(--pb-space-3);
+  }
+  .pb-book-bar + .pb-book-bar-note {
+    display: block;
+    margin-bottom: var(--pb-space-4);
+  }
+  .pb-book-bar + .pb-book-bar-note:empty {
+    display: none;
+  }
+  .fui-DrawerBody.pb-drawer-body.pb-book-panel-body,
+  .fui-DrawerFooter.pb-book-panel-foot {
+    padding-inline: var(--pb-space-4);
+  }
+}
+
+/* ---- Start here, on Home while nothing is on record ---- */
+.pb-start-lead {
+  max-width: 72ch;
+  margin: 0 0 var(--pb-space-4);
+}
+/* Numbered, because the order is what the list says. The names share one column on a wide screen. */
+.pb-start-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: pb-start;
+}
+.pb-start-list > li {
+  display: grid;
+  grid-template-columns: 2ch 18ch minmax(0, 1fr);
+  column-gap: var(--pb-space-3);
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+  counter-increment: pb-start;
+}
+.pb-start-list > li::before {
+  content: counter(pb-start);
+  color: var(--pb-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pb-start-name {
+  font-weight: 600;
+}
+.pb-start-gives {
+  color: var(--pb-muted);
+}
+@media (max-width: 760px) {
+  .pb-start-list > li {
+    grid-template-columns: 2ch minmax(0, 1fr);
+  }
+  .pb-start-gives {
+    grid-column: 2;
+  }
+}

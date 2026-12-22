@@ -1,49 +1,61 @@
 import { and, eq } from 'drizzle-orm';
-import { D } from '@pb/calc';
-import type { AllocationRow } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { compareText } from '../common/order.js';
+import { FUND_COMMITMENT_DEAL_TYPE, largestShare } from '@pb/workflows';
+import type { VehicleShare } from '@pb/workflows';
+import { isUniqueViolation } from '../common/pg-errors.js';
 import { ProblemError } from '../common/problem.js';
-import type { AuditEntry } from '../db/db.service.js';
-import { nextInvestmentNumber } from '../portfolio/investment-number.js';
+import type { AuditWriter } from '../db/db.service.js';
+import { openCommitmentPositions } from '../portfolio/commitment-position.js';
+import { nextInvestmentNumbers } from '../portfolio/investment-number.js';
 import type { LockedOpportunity } from './rows.js';
 
 /*
- * The conversion of a closed deal into a position (docs/04 M5 AC: data captured once; M8). The
- * one write into core.investment from the pipeline: the company, sponsor, fund and deal type come
- * from the opportunity as they were captured, the entry date is the closing's close date (the
- * single source of every close date), the vehicle is the one with the largest allocation line,
- * and the portfolio company is created from the company name when the deal did not name one yet
- * (or linked to the company already on record under that name, so no second record is made). The
- * next investment number counts every position, walled ones included, so it is read as the system
- * actor (portfolio/investment-number.ts); nothing read there is returned to the caller. A walled
- * deal becomes a walled position: every wall of the opportunity is carried to the investment in
- * the same transaction (carryWalls).
+ * What a closed deal becomes (docs/18 section 4, docs/04 M5 AC: data captured once; M8): one
+ * position for each vehicle that received something of it, by vehicle name. The company, sponsor,
+ * fund and deal type come from the opportunity as they were captured, and the entry date is the
+ * closing's close date (the single source of every close date). The portfolio company is created
+ * from the company name when the deal did not name one yet, or linked to the company already on
+ * record under that name, so no second record is made.
+ *
+ * A deal into a fund becomes commitments: each vehicle's commitment to the fund, for what it
+ * received, and the position that carries it (portfolio/commitment-position.ts), whose company
+ * stands for the fund. The company name on such a deal is display text and is not read.
+ *
+ * No payment and no value is written here: an allocation says what a vehicle was given of a deal
+ * and not that money moved or what the stake is worth (CLAUDE.md rules 5 and 10). The deal's page
+ * offers both, filled in, to whoever keeps the records.
+ *
+ * The next investment number counts every position, walled ones included, so it is read as the
+ * system actor (portfolio/investment-number.ts); nothing read there is returned to the caller. A
+ * walled deal becomes walled positions: every wall of the opportunity is carried to each of them
+ * in the same transaction (carryWalls).
  */
 
-export interface Conversion {
+/** One position a deal became. */
+export interface OpenedPosition {
   investmentId: string;
   investmentNumber: string;
   portfolioCompanyId: string;
-  /** True when the company was created from the opportunity's company name. */
+  /** True on the first position of a company written by this conversion. */
   portfolioCompanyCreated: boolean;
   vehicleId: string;
+  /** What the vehicle received of the deal. */
+  amount: string;
+  /** The commitment the position carries, for a deal into a fund. */
+  commitmentId: string | null;
+}
+
+/** Every position of a deal, and the one the deal and its closing name: the largest. */
+export interface Conversion {
+  lead: OpenedPosition;
+  positions: OpenedPosition[];
   entryDate: string;
 }
 
 /** The canonical form of a company name, as the directory keys it: lower case, no periods or commas, single spaces. */
 export const canonicalName = (name: string): string =>
   name.toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim();
-
-/** The line that names the vehicle the position closes into: the largest by received (else requested), then by vehicle name. */
-export function largestAllocation(rows: readonly AllocationRow[]): AllocationRow | undefined {
-  return [...rows].sort(
-    (a, b) =>
-      D(b.received ?? b.requested).comparedTo(D(a.received ?? a.requested)) ||
-      compareText(a.vehicle.name, b.vehicle.name),
-  )[0];
-}
 
 /**
  * The walls of the opportunity, carried to the position it became (SEC-5.3): a walled deal must
@@ -84,104 +96,204 @@ export async function carryWalls(
   return carried.size;
 }
 
-export async function convertToInvestment(
+/** What the conversion reads of the closing. */
+export interface ClosedRecord {
+  id: string;
+  closeDate: string;
+  currency: string;
+}
+
+const notWritten = (what: string): ProblemError =>
+  new ProblemError(500, 'internal', `conversion: ${what} was not written`);
+
+export async function convertDeal(
   tx: Tx,
-  audit: (entry: AuditEntry) => Promise<void>,
+  audit: AuditWriter,
   opportunity: LockedOpportunity,
-  closing: { id: string; closeDate: string; currency: string },
-  allocations: readonly AllocationRow[],
+  closing: ClosedRecord,
+  shares: readonly VehicleShare[],
 ): Promise<Conversion> {
-  const largest = largestAllocation(allocations);
+  const largest = largestShare(shares);
   if (largest === undefined)
     throw new ProblemError(
       422,
       'workflow-precondition',
-      'no allocation names the vehicle the position closes into (M22)',
+      'no vehicle received anything of this deal, so there is no position to open (M22)',
     );
-  const investmentNumber = await nextInvestmentNumber(tx);
+  const positions =
+    opportunity.dealType === FUND_COMMITMENT_DEAL_TYPE
+      ? await openCommitments(tx, audit, opportunity, closing, shares)
+      : await openInvestments(tx, audit, opportunity, closing, shares);
+  const lead = positions.find((p) => p.vehicleId === largest.vehicle.id);
+  if (lead === undefined) throw notWritten('the position of the largest allocation');
+  return { lead, positions, entryDate: closing.closeDate };
+}
 
-  let portfolioCompanyId = opportunity.portfolioCompanyId;
-  let portfolioCompanyCreated = false;
-  if (portfolioCompanyId === null) {
-    const canonical = canonicalName(opportunity.companyName);
-    const onRecord = (
-      await tx
-        .select({ id: schema.portfolioCompany.id })
-        .from(schema.portfolioCompany)
-        .where(eq(schema.portfolioCompany.canonicalName, canonical))
-        .limit(1)
-    )[0];
-    if (onRecord !== undefined) {
-      portfolioCompanyId = onRecord.id;
-    } else {
-      const created = (
-        await tx
-          .insert(schema.portfolioCompany)
-          .values({
-            name: opportunity.companyName,
-            canonicalName: canonical,
-            sector: opportunity.sector,
-            geography: opportunity.geography,
-            description: null,
-          })
-          .returning()
-      )[0];
-      if (created === undefined)
-        throw new ProblemError(
-          500,
-          'internal',
-          'conversion: the portfolio company was not written',
-        );
-      portfolioCompanyId = created.id;
-      portfolioCompanyCreated = true;
-    }
-  }
-
-  const investment = (
+/** The company the deal is in: the one it names, the one on record under its name, or a new one. */
+async function companyOf(
+  tx: Tx,
+  opportunity: LockedOpportunity,
+): Promise<{ id: string; created: boolean }> {
+  if (opportunity.portfolioCompanyId !== null)
+    return { id: opportunity.portfolioCompanyId, created: false };
+  const pc = schema.portfolioCompany;
+  const canonical = canonicalName(opportunity.companyName);
+  const onRecord = (
+    await tx.select({ id: pc.id }).from(pc).where(eq(pc.canonicalName, canonical)).limit(1)
+  )[0];
+  if (onRecord !== undefined) return { id: onRecord.id, created: false };
+  const created = (
     await tx
-      .insert(schema.investment)
+      .insert(pc)
       .values({
-        investmentNumber,
-        vehicleId: largest.vehicle.id,
-        portfolioCompanyId,
-        sponsorFundId: opportunity.sponsorFundId,
-        sponsorId: opportunity.sponsorId,
-        dealType: opportunity.dealType,
-        entryDate: closing.closeDate,
-        exitDate: null,
-        isActive: true,
-        currency: closing.currency,
+        name: opportunity.companyName,
+        canonicalName: canonical,
+        sector: opportunity.sector,
+        geography: opportunity.geography,
+        description: null,
       })
       .returning()
   )[0];
-  if (investment === undefined)
-    throw new ProblemError(500, 'internal', 'conversion: the investment was not written');
-  const wallsCarried = await carryWalls(tx, opportunity.id, investment.id);
+  if (created === undefined) throw notWritten('the portfolio company');
+  return { id: created.id, created: true };
+}
 
-  await audit({
-    action: 'investment.create',
-    entity: 'core.investment',
-    entityId: investment.id,
-    details: {
+/** The positions of a deal into a company, one for each vehicle. */
+async function openInvestments(
+  tx: Tx,
+  audit: AuditWriter,
+  opportunity: LockedOpportunity,
+  closing: ClosedRecord,
+  shares: readonly VehicleShare[],
+): Promise<OpenedPosition[]> {
+  const numbers = await nextInvestmentNumbers(tx, shares.length);
+  const company = await companyOf(tx, opportunity);
+  const opened: OpenedPosition[] = [];
+  for (const [i, { vehicle, amount }] of shares.entries()) {
+    const investmentNumber = numbers[i];
+    if (investmentNumber === undefined) throw notWritten('an investment number');
+    const investment = (
+      await tx
+        .insert(schema.investment)
+        .values({
+          investmentNumber,
+          vehicleId: vehicle.id,
+          portfolioCompanyId: company.id,
+          sponsorFundId: opportunity.sponsorFundId,
+          sponsorId: opportunity.sponsorId,
+          dealType: opportunity.dealType,
+          entryDate: closing.closeDate,
+          exitDate: null,
+          isActive: true,
+          currency: closing.currency,
+        })
+        .returning()
+    )[0];
+    if (investment === undefined) throw notWritten('the investment');
+    const wallsCarried = await carryWalls(tx, opportunity.id, investment.id);
+    const portfolioCompanyCreated = company.created && i === 0;
+    await audit({
+      action: 'investment.create',
+      entity: 'core.investment',
+      entityId: investment.id,
+      details: {
+        investmentNumber,
+        opportunityId: opportunity.id,
+        closingId: closing.id,
+        vehicleId: vehicle.id,
+        amount,
+        portfolioCompanyId: company.id,
+        portfolioCompanyCreated,
+        sponsorId: opportunity.sponsorId,
+        sponsorFundId: opportunity.sponsorFundId,
+        dealType: opportunity.dealType,
+        entryDate: closing.closeDate,
+        wallsCarried,
+      },
+    });
+    opened.push({
+      investmentId: investment.id,
       investmentNumber,
-      opportunityId: opportunity.id,
-      closingId: closing.id,
-      vehicleId: largest.vehicle.id,
-      portfolioCompanyId,
+      portfolioCompanyId: company.id,
       portfolioCompanyCreated,
-      sponsorId: opportunity.sponsorId,
-      sponsorFundId: opportunity.sponsorFundId,
-      dealType: opportunity.dealType,
+      vehicleId: vehicle.id,
+      amount,
+      commitmentId: null,
+    });
+  }
+  return opened;
+}
+
+/** The commitments of a deal into a fund, each with its position. The gate has named the fund. */
+async function openCommitments(
+  tx: Tx,
+  audit: AuditWriter,
+  opportunity: LockedOpportunity,
+  closing: ClosedRecord,
+  shares: readonly VehicleShare[],
+): Promise<OpenedPosition[]> {
+  const { sponsorFundId } = opportunity;
+  if (sponsorFundId === null) throw notWritten('a commitment to a fund nobody named');
+  const from = { opportunityId: opportunity.id, closingId: closing.id };
+  const committed: { id: string; amount: string }[] = [];
+  for (const { vehicle, amount } of shares) {
+    const row = (
+      await tx
+        .insert(schema.commitment)
+        .values({
+          vehicleId: vehicle.id,
+          sponsorFundId,
+          clientId: null,
+          amount,
+          currency: closing.currency,
+          commitmentDate: closing.closeDate,
+        })
+        .returning()
+        .catch((error: unknown) => {
+          // One the caller may not read, or one written since the gate was read.
+          if (isUniqueViolation(error))
+            throw new ProblemError(
+              409,
+              'conflict',
+              `The commitment of ${vehicle.name} to this fund could not be recorded: one is on record already. Someone who may read every record of the vehicle can raise its amount.`,
+            );
+          throw error;
+        })
+    )[0];
+    if (row === undefined) throw notWritten('the commitment');
+    committed.push({ id: row.id, amount });
+    await audit({
+      action: 'commitment.create',
+      entity: 'core.commitment',
+      entityId: row.id,
+      details: {
+        vehicleId: vehicle.id,
+        sponsorFundId,
+        clientId: null,
+        amount,
+        currency: closing.currency,
+        commitmentDate: closing.closeDate,
+        ...from,
+      },
+    });
+  }
+  const positions = await openCommitmentPositions(
+    tx,
+    audit,
+    committed.map(({ id }) => ({
+      commitmentId: id,
       entryDate: closing.closeDate,
-      wallsCarried,
-    },
-  });
-  return {
-    investmentId: investment.id,
-    investmentNumber,
-    portfolioCompanyId,
-    portfolioCompanyCreated,
-    vehicleId: largest.vehicle.id,
-    entryDate: closing.closeDate,
-  };
+      details: from,
+    })),
+  );
+  for (const { investmentId } of positions) await carryWalls(tx, opportunity.id, investmentId);
+  return positions.map((position, i) => ({
+    investmentId: position.investmentId,
+    investmentNumber: position.investmentNumber,
+    portfolioCompanyId: position.portfolioCompanyId,
+    portfolioCompanyCreated: position.portfolioCompanyCreated,
+    vehicleId: position.vehicleId,
+    amount: committed[i]?.amount ?? '0.00',
+    commitmentId: position.commitmentId,
+  }));
 }

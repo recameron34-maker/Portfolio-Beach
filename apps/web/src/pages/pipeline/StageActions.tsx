@@ -26,7 +26,7 @@ import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { plainWords } from '../../components/plain-words.js';
 import { CommandButtons, ReasonDialog } from '../../components/WorkflowActions.js';
-import { formatMoneyM, labelOf } from '../../lib/format.js';
+import { formatMoneyM, labelOf, plural } from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { resultSuffix } from '../../lib/workflow.js';
@@ -268,9 +268,9 @@ export function StageActions({
           log.record(
             'good',
             `${updated.name} is now ${humanizeState(updated.stage)}${
-              updated.stage === 'Closed' && updated.investmentId !== null
-                ? ' and converted into a position'
-                : ''
+              updated.positions.length === 0
+                ? ''
+                : ` and opened ${plural(updated.positions.length, 'position')}`
             } ${resultSuffix()}`,
           ),
         onError: (error) =>

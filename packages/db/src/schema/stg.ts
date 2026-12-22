@@ -35,6 +35,8 @@ export const intakeFile = stg.table('intake_file', {
   status: stagingStatus('status').notNull().default('new'),
   /** File-level findings (an unknown or missing column, an empty file); a refused file holds no rows. */
   findings: jsonb('findings').notNull().default([]),
+  /** What the reader made of a file of the book, sheet by sheet (migration 0055); null for every other source. */
+  reading: jsonb('reading'),
   ...standardColumns,
 });
 

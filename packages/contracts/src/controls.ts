@@ -615,6 +615,8 @@ export type StageHistoryEntry = z.infer<typeof stageHistoryEntry>;
  * `icDecision.ok` reads the decisions recorded since the deal last entered IC: one from before a
  * pass never opens Approved. `closing.confirmed` is the operations confirmation of the closing
  * record (docs/18 section 12), and `closing.ok` needs it with the checklist and the tie-out.
+ * `fundCommitment` stands for a deal into a fund from Approved until it closes, and is null
+ * otherwise: whether the commitments it becomes can be written, and the reason when they cannot.
  */
 export const opportunityGates = z.object({
   diligence: z.object({
@@ -629,8 +631,28 @@ export const opportunityGates = z.object({
     confirmed: z.boolean(),
     ok: z.boolean(),
   }),
+  fundCommitment: z.object({ ok: z.boolean(), reason: z.string().nullable() }).nullable(),
 });
 export type OpportunityGates = z.infer<typeof opportunityGates>;
+
+/**
+ * One position a closed deal became (docs/18 section 4): one for each vehicle that received
+ * something of it. A position is opened with no payment and no value, because an allocation proves
+ * neither; `hasPayments` and `hasValue` say what is on record for it by now.
+ */
+export const dealPosition = z.object({
+  investmentId: s.uuid,
+  investmentNumber: z.string(),
+  /** The commitment to the fund that the position carries, for a deal into a fund. */
+  commitmentId: s.uuid.nullable(),
+  vehicle: namedRef,
+  /** What the vehicle received of the deal, over every line, shown to the caller or not. */
+  amount: s.decimalString,
+  hasPayments: z.boolean(),
+  /** A Locked value: one still in review is not on record. */
+  hasValue: z.boolean(),
+});
+export type DealPosition = z.infer<typeof dealPosition>;
 
 export const opportunityDetail = opportunityRow.extend({
   source: z.string().nullable(),
@@ -644,6 +666,8 @@ export const opportunityDetail = opportunityRow.extend({
   allocationTotals,
   closing: closingSummary.nullable(),
   gates: opportunityGates,
+  /** What the deal became when it closed, by vehicle name; empty before. */
+  positions: z.array(dealPosition),
 });
 export type OpportunityDetail = z.infer<typeof opportunityDetail>;
 
@@ -701,12 +725,20 @@ export const opportunityFit = z.object({
     /** Our positions with the sponsor, held and realized, and their pooled gross MOIC. */
     sponsorPositions: z.number().int(),
     sponsorMoic: s.decimalString.nullable(),
+    /**
+     * What those positions leave open and what the rest come to (docs/08 section 18); null when
+     * each has all of it. This and the two counts below take their defaults on parse, so answers
+     * recorded before the fields existed still read.
+     */
+    sponsorCoverage: s.poolCoverage.nullable().default(null),
     commitment: fundCommitmentKind,
     sector: z.string().nullable(),
     sectorShare: s.decimalString.nullable(),
     sponsorShare: s.decimalString.nullable(),
     geography: z.string().nullable(),
     geographyShare: s.decimalString.nullable(),
+    /** Held positions with no Locked valuation: in none of the three shares. */
+    withoutValue: z.number().int().default(0),
     /** As recorded on the deal, in its own currency. */
     targetCommitment: s.decimalString.nullable(),
     currency: z.string(),
@@ -716,6 +748,8 @@ export const opportunityFit = z.object({
      * commitments that have a position, by their amounts (decision 0027).
      */
     comparablePositions: z.number().int(),
+    /** Held positions of that type left out of the median: payments are missing from the record. */
+    comparableMissing: z.number().int().default(0),
     medianPosition: s.decimalString.nullable(),
     /**
      * The target as a multiple of that median, the figure the size score reads; null with no

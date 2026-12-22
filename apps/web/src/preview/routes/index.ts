@@ -42,6 +42,7 @@ import {
 import { recordDistributionRoute } from './distributions.js';
 import {
   documentCommandRoute,
+  documentFileRoute,
   documentPagesRoute,
   documentRoute,
   documentsRoute,
@@ -205,6 +206,7 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   indexDocumentsRoute,
   documentRoute,
   documentPagesRoute,
+  documentFileRoute,
   documentCommandRoute,
   expectedDocumentsRoute,
   generateExpectedDocumentsRoute,

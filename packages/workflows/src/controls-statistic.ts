@@ -1,4 +1,5 @@
 import { dateWords } from '@pb/calc';
+import { CANNOT_CITE } from './controls-disclosure.js';
 
 /*
  * The rules of the approved statistics register (docs/18 section 21, decision 0031 D26 and "As
@@ -130,16 +131,16 @@ export function citeStatistic(
   const label = labelOf(name);
   if (latest === null)
     return {
-      refused: `${label}: no Approved statistic is as of ${dateWords(day)} or an earlier day, so the package cannot cite it. Investor relations propose one and another person approves it first.`,
+      refused: `${label}: no Approved statistic is as of ${dateWords(day)} or an earlier day, so the package ${CANNOT_CITE}. Investor relations propose one and another person approves it first.`,
     };
   if (statisticExpired(latest.expiresAt, today))
     return {
-      refused: `${label} as of ${dateWords(latest.asOf)} expired on ${dateWords(latest.expiresAt)}, so the package cannot cite it. Investor relations propose it again with a later expiry and another person approves it first.`,
+      refused: `${label} as of ${dateWords(latest.asOf)} expired on ${dateWords(latest.expiresAt)}, so the package ${CANNOT_CITE}. Investor relations propose it again with a later expiry and another person approves it first.`,
     };
   const now = countMoved(latest, latest.value);
   if (now !== null)
     return {
-      refused: `${label} as of ${dateWords(latest.asOf)} reads ${latest.value}, but the positions on record now count ${now} at that date, so the package cannot cite it. An approver withdraws it and investor relations propose it again.`,
+      refused: `${label} as of ${dateWords(latest.asOf)} reads ${latest.value}, but the positions on record now count ${now} at that date, so the package ${CANNOT_CITE}. An approver withdraws it and investor relations propose it again.`,
     };
   return citedOf(latest);
 }

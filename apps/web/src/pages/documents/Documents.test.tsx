@@ -10,6 +10,7 @@ import {
   sentRequests,
 } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { navigate } from '../../test/router-mock.js';
 import { DocumentsPage } from './Documents.js';
 import {
   DOC_ID,
@@ -160,13 +161,31 @@ describe('documents hub', () => {
     expect(within(table()).getAllByRole('row')).toHaveLength(2);
   });
 
-  it('tells any other role that operations indexes; no button', async () => {
-    mockApi(routes(['deal_team']));
+  it('leads the deal team and operations to where a document is added by hand', async () => {
+    for (const roles of [['deal_team'], ['operations']] as const) {
+      mockApi(routes([...roles]));
+      renderWithQuery(<DocumentsPage />);
+      await screen.findByRole('table', { name: 'Documents' });
+      navigate.mockClear();
+      await userEvent.click(screen.getByRole('button', { name: 'Add documents' }));
+      expect(navigate).toHaveBeenCalledWith({ to: '/data/add' });
+      expect(screen.queryByTestId('documents-read-only')).not.toBeInTheDocument();
+      // The store is indexed by operations alone.
+      expect(screen.queryAllByRole('button', { name: 'Index documents' })).toHaveLength(
+        roles[0] === 'operations' ? 1 : 0,
+      );
+      cleanup();
+    }
+  });
+
+  it('tells any other role who adds documents; no way to add one', async () => {
+    mockApi(routes(['viewer']));
     renderWithQuery(<DocumentsPage />);
     await screen.findByRole('table', { name: 'Documents' });
     expect(screen.queryByRole('button', { name: 'Index documents' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add documents' })).not.toBeInTheDocument();
     expect(screen.getByTestId('documents-read-only')).toHaveTextContent(
-      'Operations indexes documents; your role reads the hub.',
+      'The deal team and operations add documents; your role reads them.',
     );
   });
 

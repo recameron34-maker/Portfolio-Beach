@@ -25,6 +25,7 @@ import {
   inputEntries,
   inputEntriesProblem,
   inputsFromEntries,
+  methodChoices,
   sameInputs,
   versionLabel,
 } from './board.js';
@@ -32,17 +33,6 @@ import type { InputEntry } from './board.js';
 import { isSuggestionKey, splitSuggestionKeys } from './suggestions.js';
 import './valuations.css';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
-
-/** The active valuation methods of the taxonomy, in its order, with the version's own method always among them. */
-function methodChoices(
-  domains: readonly { domain: string; terms: readonly { code: string; active: boolean }[] }[],
-  current: string,
-): string[] {
-  const active = domains
-    .filter((d) => d.domain === 'valuation_method')
-    .flatMap((d) => d.terms.filter((t) => t.active).map((t) => t.code));
-  return active.includes(current) ? active : [current, ...active];
-}
 
 /** Why a row named like a suggestion's own key is refused: the API would drop it without a word. */
 const SUGGESTION_NAME =

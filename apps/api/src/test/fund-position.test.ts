@@ -190,7 +190,13 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
         nav: C.nav,
         navDate: asOf,
         markReason: null,
+        // Worked example 2 of docs/08 section 13, and the multiple and IRR the position shows.
+        dpi: '0.1410638298',
+        tvpi: '1.084893617',
+        irr: '0.1022458099',
+        irrFlag: null,
       });
+      expect([row!.tvpi, row!.irr]).toEqual([position.grossMoic, position.grossIrr]);
     });
 
     it("says why a commitment shows no value: no position yet, a client's separate account, no Locked mark by the date", async () => {
@@ -206,6 +212,9 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
         expect(row.nav).toBeNull();
         expect(row.navDate).toBeNull();
         expect(row.markReason).toBe(row.clientName === null ? 'no_position' : 'client_directed');
+        // Without a value nothing but what came back is known of its return.
+        expect([row.tvpi, row.irr, row.irrFlag]).toEqual([null, null, 'no_valuation']);
+        expect(row.dpi === null).toBe(row.called === null);
       }
       expect(today.some((c) => c.markReason === 'client_directed')).toBe(true);
       expect(today.some((c) => c.markReason === 'no_position')).toBe(true);
@@ -502,7 +511,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
     });
 
     it('the watchlist', async () => {
-      // Clear today; a quarter end with no mark of its own raises the stale mark flag on it.
+      // Clear today. On Dec 31, 2024 the September quarter was the one due, and its newest mark
+      // was for June: a fund commitment owes a value every quarter, and no figures of a company.
       expect(after.watchClear).toBe(before.watchClear + 1);
       const stale = watchlist.parse(
         (await get('deal.three', '/api/v1/monitoring/watchlist?asOf=2024-12-31').expect(200)).body,
@@ -672,6 +682,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
           invested: C.paidIn,
           nav: C.nav,
           navShare: toDecimalString(D(C.nav).div(after.analytics.active.nav!)),
+          withoutValue: 0,
+          withoutPayments: 0,
         });
         // Every other bucket holds what it held; only its share of the larger total moved.
         expect(bucketOf(is, 'unknown')).toEqual(bucketOf(was, 'unknown'));

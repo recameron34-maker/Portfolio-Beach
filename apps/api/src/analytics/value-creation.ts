@@ -13,8 +13,8 @@ import {
   latestPeriod,
   lockedNear,
   netDebtToEbitda,
+  positionOnDate,
   sinceEntryMeasures,
-  summarizeFlows,
   toSignedFlows,
   totalGain,
   turnBands,
@@ -22,12 +22,12 @@ import {
   valueCreationBridge,
   valueCreationRollup,
   valueOnDate,
+  yearOf,
 } from '@pb/calc';
-import type { Decimal, TypedCashFlow, ValueCreationBridge } from '@pb/calc';
+import type { Decimal, PositionOnDateInput, StatedTotals, ValueCreationBridge } from '@pb/calc';
 import { matchesValueCreationFilters } from '@pb/contracts';
 import type {
   BridgeReason,
-  InvestmentSummary,
   ValueCreation,
   ValueCreationFilters,
   ValueCreationPoint,
@@ -39,9 +39,9 @@ import { toCsv } from '@pb/validation';
 import { configDecimal, configError } from '../common/definitions.js';
 import { compareText } from '../common/order.js';
 import { QUARTERLY_REPORTING_DEAL_TYPES } from '../documents/expected.js';
-import type { InvestmentBaseRow } from '../portfolio/loaders.js';
+import type { InvestmentBaseRow, LoadedPosition } from '../portfolio/loaders.js';
 import { str, typedFlows } from '../portfolio/metrics.js';
-import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
+import type { OperatingRow, ValuationRow } from '../portfolio/metrics.js';
 
 /*
  * Value creation and entry metric analytics (docs/04 M13 and M20, docs/08 section 8), pure so the
@@ -90,11 +90,7 @@ export function entryBandsOf(definitions: { analytics?: unknown }): EntryBands {
 }
 
 /** One visible position with everything the views derive from. */
-export interface PositionInputs {
-  row: InvestmentBaseRow;
-  summary: InvestmentSummary;
-  flows: FlowRow[];
-  valuations: ValuationRow[];
+export interface PositionInputs extends LoadedPosition {
   operating: OperatingRow[];
 }
 
@@ -214,6 +210,7 @@ export function computePosition(
   bands: EntryBands,
 ): ValueCreationPosition {
   const { row, summary } = inputs;
+  const bought = summary.entryDateKnown ? summary.entryDate : null;
   const { entry, current, forwardDated } = entryAndCurrent(inputs.operating, asOf, row.exitDate);
   const measures =
     entry === null || current === null
@@ -244,8 +241,8 @@ export function computePosition(
     sponsorName: row.sponsorName,
     sector: row.sector,
     dealType: row.dealType,
-    entryDate: row.entryDate,
-    entryYear: Number(row.entryDate.slice(0, 4)),
+    entryDate: bought,
+    entryYear: bought === null ? null : yearOf(bought),
     exitDate: row.exitDate,
     isActive: row.isActive,
     status: row.isActive ? 'active' : 'realized',
@@ -282,6 +279,7 @@ export function computePosition(
           },
     notCalculable: reason,
     invested,
+    payments: summary.payments,
     nav,
     reported: summary.reported,
     distributions,
@@ -347,16 +345,20 @@ export function leftOutOf(
 /**
  * A mark per 100 of the capital it was given for: what was paid in by the date the mark is counted
  * from (docs/08 section 2), which a sponsor closing its books a few days early or late, or a deal
- * valued at its closing and paid after it, puts off the quarter end.
+ * valued at its closing and paid after it, puts off the quarter end. Null where what was paid in by
+ * then is neither on record nor stated (section 18).
  */
 function markIndexOf(
   mark: ValuationRow,
-  flows: readonly TypedCashFlow[],
+  position: Pick<PositionOnDateInput, 'flows' | 'statements' | 'marks'>,
   asOf: string,
 ): string | null {
-  const { countedFrom } = valueOnDate(mark, flows, asOf).reported;
-  const { contributions } = summarizeFlows(flows.filter((f) => f.date <= countedFrom));
-  return str(indexedLevel(mark.fairValue, contributions));
+  const { flows, statements } = position;
+  const { countedFrom } = valueOnDate(mark, flows, asOf, statements).reported;
+  const { totals } = positionOnDate({ ...position, asOf: countedFrom, isActive: true });
+  return totals.contributions === null
+    ? null
+    : str(indexedLevel(mark.fairValue, totals.contributions));
 }
 
 /**
@@ -369,6 +371,7 @@ function markIndexOf(
  */
 export function seriesOf(
   inputs: Pick<PositionInputs, 'flows' | 'valuations' | 'operating'> & {
+    statements: readonly StatedTotals[];
     row: Pick<InvestmentBaseRow, 'exitDate'>;
   },
   asOf: string,
@@ -392,7 +395,7 @@ export function seriesOf(
   if (entry !== null)
     points.push({ periodEnd: entry.periodEnd, isEntry: true, ...company(entry), markIndex: null });
   const marks = inputs.valuations.filter((v) => v.periodEnd <= asOf);
-  const flows = typedFlows(inputs.flows);
+  const position = { flows: typedFlows(inputs.flows), statements: inputs.statements, marks };
   const quarters = withCalcStatus(inputs.operating)
     .filter(
       (r) =>
@@ -412,13 +415,17 @@ export function seriesOf(
       periodEnd: quarter.periodEnd,
       isEntry: false,
       ...company(quarter),
-      markIndex: mark === null ? null : markIndexOf(mark, flows, asOf),
+      markIndex: mark === null ? null : markIndexOf(mark, position, asOf),
     });
   }
   return points;
 }
 
-/** The export's columns, in order: identity, the company at entry and now, the bridge, then ours. */
+/**
+ * The export's columns, in order: identity, the company at entry and now, the bridge, then ours.
+ * How the payments of a position are known (docs/08 section 18) came last, so that the others
+ * stay where a reader of the file has them.
+ */
 export const VALUE_CREATION_CSV_COLUMNS = [
   'investmentNumber',
   'companyName',
@@ -482,6 +489,7 @@ export const VALUE_CREATION_CSV_COLUMNS = [
   'entryMultipleBand',
   'entryLeverageBand',
   'investmentId',
+  'payments',
 ] as const;
 type CsvColumn = (typeof VALUE_CREATION_CSV_COLUMNS)[number];
 
@@ -499,7 +507,7 @@ function csvCells(
     sector: p.sector,
     dealType: p.dealType,
     entryDate: p.entryDate,
-    entryYear: String(p.entryYear),
+    entryYear: p.entryYear === null ? null : String(p.entryYear),
     exitDate: p.exitDate,
     status: p.status,
     entryPeriodEnd: p.entry?.periodEnd ?? null,
@@ -554,6 +562,7 @@ function csvCells(
     entryMultipleBand: multipleLabels.get(p.entryMultipleBand) ?? p.entryMultipleBand,
     entryLeverageBand: leverageLabels.get(p.entryLeverageBand) ?? p.entryLeverageBand,
     investmentId: p.id,
+    payments: p.payments,
   };
 }
 

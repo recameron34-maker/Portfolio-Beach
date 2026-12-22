@@ -610,14 +610,27 @@ describe('fund commitments (docs/08 section 13)', () => {
           marks: null,
           exitDate: null,
         });
-        const five = total([
+        const parts = [
           account.incomeToDate,
           account.returnOfCapitalToDate,
           account.realisedGainToDate,
           account.otherToDate,
           account.notSplitToDate,
-        ]);
-        expect(five.eq(D(account.distributed ?? 'NaN'))).toBe(true);
+        ];
+        // Money received with no call on record before it: some payments into it are missing, and
+        // with them every figure they give, never the part that is known (docs/08 section 18).
+        const firstOf = (kinds: readonly string[]): string | undefined =>
+          flows
+            .filter((f) => kinds.includes(f.kind))
+            .map((f) => f.date)
+            .sort()[0];
+        const received = firstOf(['distribution', 'recallable']);
+        const called = firstOf(['contribution']);
+        const missing = received !== undefined && (called === undefined || called > received);
+        expect(account.payments).toBe(missing ? 'missing' : 'dated');
+        if (account.payments === 'missing')
+          expect([...parts, account.distributed, account.paidIn]).toEqual(Array(7).fill(null));
+        else expect(total(parts).eq(D(account.distributed ?? 'NaN'))).toBe(true);
         expect(account.markReason).toBe('no_position');
         expect(account.irrFlag).toBe('no_valuation');
       }),

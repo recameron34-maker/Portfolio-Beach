@@ -390,6 +390,10 @@ describe('describeActionError', () => {
       'Blocked by a rule. The preparer cannot approve',
     );
     expect(describeActionError(new Error('network down'))).toBe('network down');
+    // The browser's own words for a request nothing answered say nothing to a person.
+    expect(describeActionError(new TypeError('Failed to fetch'))).toBe(
+      'The portal did not answer. Check your connection, then try again.',
+    );
     expect(describeActionError('odd')).toBe('The action failed.');
   });
 

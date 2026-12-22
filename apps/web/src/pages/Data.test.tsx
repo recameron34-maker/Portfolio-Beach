@@ -78,8 +78,12 @@ describe('Data Health: client ownership', () => {
       within(row('Open exceptions')).getByRole('link', { name: 'Open the queue' }),
     ).toHaveAttribute('href', '/data/exceptions');
     expect(row('Positions without recent financials')).toHaveTextContent(
-      'No approved financials in 75 days',
+      'Quarter to Mar 31, 2025, due since Jun 14, 2025',
     );
+    // A count names nobody: the watchlist does, the late ones and those that never gave a figure.
+    expect(
+      within(row('Positions without recent financials')).getByRole('link', { name: 'See which' }),
+    ).toHaveAttribute('href', '/portfolio/watchlist');
     // The quarter is named, so the count can be held against the valuation board's.
     expect(row('Locked valuations, latest quarter')).toHaveTextContent(
       'Quarter to Jun 30, 2025, 16 active positions',
@@ -113,6 +117,7 @@ describe('Data Health: client ownership', () => {
     expect(tone('Orphan investments')).toBeNull();
     expect(tone('Open exceptions')).toBe('watch');
     expect(tone('Positions without recent financials')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'See which' })).not.toBeInTheDocument();
     expect(tone('Locked valuations, latest quarter')).toBeNull();
     expect(tone('Client ownership')).toBe('good');
   });

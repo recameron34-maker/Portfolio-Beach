@@ -59,6 +59,7 @@ import {
   pikShareDividend,
   planHeadline,
   planMetrics,
+  poolCoverage,
   pooledFigures,
   pooledOnDate,
   positionOnDate,
@@ -76,6 +77,7 @@ import {
   sinceEntryMeasures,
   sourceCrossCheck,
   splitFindings,
+  statedAsItTravels,
   statementMark,
   statementTieTolerance,
   tableTieOut,
@@ -138,6 +140,7 @@ import type {
   SharesOutstandingInput,
   SplitFindingsInput,
   StakeMarkInput,
+  StatedTotals,
   StatementLines,
   TieOutInput,
   TieTolerances,
@@ -629,6 +632,46 @@ describe('golden fixtures', () => {
               pooledFigures(pooledOnDate(positions.map((name) => on(name, asOf)))),
             ),
           ).toEqual(fx.expected.pools);
+          break;
+        }
+        case 'stated_totals': {
+          const input = fx.input as {
+            positions: Record<string, Omit<PositionOnDateInput, 'asOf'>>;
+            cases: { position: string; asOf: string }[];
+            pools: { positions: string[]; asOf: string }[];
+            accounts: {
+              commitment: string;
+              asOf: string;
+              exitDate: string | null;
+              flows: FundFlow[];
+              marks: FundMark[];
+              statements: StatedTotals[];
+            }[];
+          };
+          const on = (name: string, asOf: string): PositionOnDate =>
+            positionOnDate({ ...input.positions[name]!, asOf });
+          expect(
+            input.cases.map(({ position, asOf }) => {
+              const held = on(position, asOf);
+              return {
+                ...pooledFigures(pooledOnDate([held])),
+                payments: held.payments,
+                missing: held.missing,
+                firstContributionDate: held.totals.firstContributionDate,
+                stated: statedAsItTravels(held.stated),
+                reported: reportedAsItTravels(held.reported),
+              };
+            }),
+          ).toEqual(fx.expected.cases);
+          expect(
+            input.pools.map(({ positions, asOf }) => {
+              const held = positions.map((name) => on(name, asOf));
+              return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
+            }),
+          ).toEqual(fx.expected.pools);
+          expect(input.accounts.map((account) => commitmentAccount(account))).toEqual(
+            fx.expected.accounts,
+          );
           break;
         }
         case 'entry_bands': {

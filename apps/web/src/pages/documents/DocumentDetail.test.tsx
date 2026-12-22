@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DocumentDetail } from '@pb/contracts';
 import { STATEMENT_HOLD_REASONS } from '@pb/validation';
-import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { failing, mockApi, ok, okBytes } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { ID, investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
 import {
@@ -46,6 +46,7 @@ const SPONSORS = '/api/v1/sponsors';
 const detailPath = (id: string): string => `/api/v1/documents/${id}`;
 const pagesPath = (id: string): string => `${detailPath(id)}/pages`;
 const commandsPath = (id: string): string => `${detailPath(id)}/commands`;
+const filePath = (id: string): string => `${detailPath(id)}/file`;
 /** Dropdown journeys drive Fluent popovers; give them room on a loaded test runner. */
 const TIMEOUT = { timeout: 15_000 };
 
@@ -205,6 +206,126 @@ describe('a document', () => {
       "The document's text could not load: unreadable document (encrypted): the file is encrypted",
     );
     expect(metadata()).toBeInTheDocument();
+  });
+
+  describe('the file itself', () => {
+    const PDF = new TextEncoder().encode('%PDF-1.7 made up');
+    /** The files handed to the browser, by the address each was given. */
+    const handed = new Map<string, Blob>();
+    const saved: { name: string; address: string }[] = [];
+
+    /** What the page does with a new tab. */
+    function fakeTab() {
+      return {
+        opener: 'the portal' as unknown,
+        document: { title: '', body: { textContent: '' } },
+        location: { replace: vi.fn<(address: string) => void>() },
+        close: vi.fn(),
+      };
+    }
+
+    beforeEach(() => {
+      handed.clear();
+      saved.length = 0;
+      Object.defineProperty(URL, 'createObjectURL', {
+        value: (blob: Blob) => {
+          const address = `blob:${handed.size}`;
+          handed.set(address, blob);
+          return address;
+        },
+        configurable: true,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        saved.push({ name: this.download, address: this.href });
+      });
+    });
+
+    it('opens a PDF in a tab of its own, asked for before the file has come', async () => {
+      const doc = documentDetailFixture();
+      const tab = fakeTab();
+      const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+      // Whatever the answer calls it, what is shown in a tab is a PDF and nothing else.
+      mockApi(routes(['viewer'], doc, { [filePath(doc.id)]: okBytes(PDF, 'text/html') }));
+      renderWithQuery(<DocumentDetailPage />);
+      const button = await screen.findByRole('button', { name: 'Open the file' });
+      expect(within(banner()).getByRole('button', { name: 'Open the file' })).toBe(button);
+      await userEvent.click(button);
+      expect(open).toHaveBeenCalledWith('', '_blank');
+      expect(tab.opener).toBeNull();
+      expect(tab.document.title).toBe(REPORT_FILE);
+      expect(tab.document.body.textContent).toBe(`Opening ${REPORT_FILE}`);
+      await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith('blob:0'));
+      expect(handed.get('blob:0')?.type).toBe('application/pdf');
+      expect(await handed.get('blob:0')?.text()).toBe('%PDF-1.7 made up');
+      expect(saved).toEqual([]);
+      expect(tab.close).not.toHaveBeenCalled();
+    });
+
+    it('saves the file when asked to, and where the browser opens no tab', async () => {
+      const doc = documentDetailFixture();
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      mockApi(routes(['viewer'], doc, { [filePath(doc.id)]: okBytes(PDF, 'application/pdf') }));
+      renderWithQuery(<DocumentDetailPage />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(saved).toEqual([{ name: REPORT_FILE, address: 'blob:0' }]));
+      expect(open).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Open the file' }));
+      await waitFor(() => expect(saved).toHaveLength(2));
+      expect(status()).toHaveTextContent(`Download started: ${REPORT_FILE}`);
+    });
+
+    it('closes the tab and says why when the file cannot be reached', async () => {
+      const doc = documentDetailFixture();
+      const tab = fakeTab();
+      vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+      mockApi(
+        routes(['viewer'], doc, {
+          [filePath(doc.id)]: {
+            status: 503,
+            body: {
+              type: 'https://portfolio-beach.example/problems/upstream',
+              title: 'Service unavailable',
+              status: 503,
+              detail: 'The private store does not answer. Try again in a minute.',
+              instance: filePath(doc.id),
+              request_id: 'test',
+            },
+          },
+        }),
+      );
+      renderWithQuery(<DocumentDetailPage />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Open the file' }));
+      await waitFor(() => expect(tab.close).toHaveBeenCalled());
+      expect(status()).toHaveTextContent('The private store does not answer.');
+      expect(status()).toHaveTextContent(REPORT_FILE);
+      expect(tab.location.replace).not.toHaveBeenCalled();
+    });
+
+    it('says what a file that is no PDF is, asks for no text of it, and saves it', async () => {
+      const doc = scanDetailFixture({
+        title: 'Side letter',
+        fileName: 'Side letter.docx',
+        folder: 'uploads',
+        pageCount: null,
+        classificationConfidence: null,
+        classifierEvidence: { keywords: [], candidates: [{ reason: 'only a PDF is read' }] },
+      });
+      mockApi(routes(['deal_team'], doc));
+      renderWithQuery(<DocumentDetailPage />);
+      expect(await screen.findByTestId('document-no-text')).toHaveTextContent(
+        'This is a Word document, and only the text of a PDF is shown here. Download it to read it.',
+      );
+      expect(value('Folder')).toHaveTextContent('Added by hand');
+      expect(screen.getByTestId('document-classify')).toHaveTextContent(
+        'Only a PDF is read, so nothing has said what this file is.',
+      );
+      expect(screen.queryByRole('button', { name: 'Open the file' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+      expect(sentRequests().map(([url]) => url)).not.toContain(pagesPath(doc.id));
+    });
   });
 
   it(

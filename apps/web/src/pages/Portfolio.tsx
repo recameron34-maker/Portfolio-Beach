@@ -21,14 +21,23 @@ import {
 import { AgGridReact } from 'ag-grid-react';
 import type { ColDef, GridApi, ICellRendererParams, ValueGetterParams } from 'ag-grid-community';
 import type { InvestmentSummary } from '@pb/contracts';
+import { privateMode } from '../app/env.js';
 import { PORTFOLIO_TABS } from '../app/nav.js';
 import { investmentsQuery } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
-import { Badge, ErrorState, PageHeader, TabNav } from '../components/ui.js';
+import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
-import { POSITION_DEAL_TYPES } from '../lib/labels.js';
+import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
-import { navBasis } from '../lib/value-words.js';
+import {
+  entryDay,
+  irrBasis,
+  navBasis,
+  NO_INVESTMENT_DATE,
+  openReasons,
+  paymentsBasis,
+  rowNotes,
+} from '../lib/value-words.js';
 import {
   formatDate,
   formatMoic,
@@ -38,26 +47,35 @@ import {
   MISSING,
   plural,
 } from '../lib/format.js';
+import { useActionLog } from '../lib/workflow.js';
+import { AddFilesLine } from './book/AddFilesLine.js';
+import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
+import { RecordButton, RecordResult } from './book/RecordButton.js';
 
 const DEAL_TYPES = [{ value: '', label: 'All deal types' }, ...POSITION_DEAL_TYPES];
 
 type DecimalField = 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr';
 
-/** Decimal strings compared as numbers; a figure that is not calculable sorts last either way. */
-function compareDecimals(
-  a: string | null,
-  b: string | null,
-  _nodeA: unknown,
-  _nodeB: unknown,
-  isDescending: boolean,
-): number {
-  if (a === null || b === null) {
+/** Orders the values of a column that are there; one that is open sorts last either way. */
+const openLast =
+  (compare: (a: string, b: string) => number) =>
+  (
+    a: string | null,
+    b: string | null,
+    _nodeA: unknown,
+    _nodeB: unknown,
+    isDescending: boolean,
+  ): number => {
+    if (a !== null && b !== null) return compare(a, b);
     if (a === b) return 0;
     // The grid negates the result for a descending sort, so the sign flips to keep nulls last.
     return (a === null ? 1 : -1) * (isDescending ? -1 : 1);
-  }
-  return Number(a) - Number(b);
-}
+  };
+
+/** Decimal strings compared as numbers. */
+const compareDecimals = openLast((a, b) => Number(a) - Number(b));
+/** Days as the API writes them ("2021-06-30"), which sort as text. */
+const compareDays = openLast((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 /** The number filter reads the decimal string as a number; a null stays out of every range. */
 function decimalFilterValue(p: ValueGetterParams<InvestmentSummary>): number | null {
@@ -102,13 +120,29 @@ const decimalColumn: Pick<
   filterValueGetter: decimalFilterValue,
 };
 
+/** What the pointer is told over a figure: what it rests on, or why it is missing. */
+const said = (
+  row: InvestmentSummary | undefined,
+  words: (row: InvestmentSummary) => string | null,
+): string | null => (row === undefined ? null : words(row));
+
+/** Over an amount: why it is open, or whether it is the payments or the totals of a statement. */
+const amountBasis =
+  (of: 'invested' | 'distributions') =>
+  (row: InvestmentSummary): string | null =>
+    openReasons(row)[of] ?? paymentsBasis(row, [row.invested, row.distributions]);
+
+/** The column of the file that has the words for a row's figures. */
+const NOTES = 'notes';
+
 /**
  * Identity first and pinned, then the figures, then the state, then the details: every column the
  * grid has always had, in the order a row is read. Long names clip with their whole text in a
  * tooltip. On a phone only the number stays pinned and the company is narrower, so the first
  * figure column fits whole beside it.
  */
-const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
+// eslint-disable-next-line react-refresh/only-export-components -- its own test reads the columns
+export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
   { field: 'investmentNumber', headerName: 'Inv #', width: 88, pinned: 'left' },
   // A pinned column keeps its width (the grid flexes only the unpinned ones).
   {
@@ -129,6 +163,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 104,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('invested')),
   },
   {
     field: 'distributions',
@@ -136,6 +171,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('distributions')),
   },
   {
     field: 'nav',
@@ -144,7 +180,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
     // Which Locked valuation the figure rests on, and the cash since (docs/08 section 2).
-    tooltipValueGetter: (p) => (p.data === undefined ? null : navBasis(p.data)),
+    tooltipValueGetter: (p) => said(p.data, navBasis),
   },
   {
     field: 'grossMoic',
@@ -152,6 +188,7 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoic(p.value as string | null),
+    tooltipValueGetter: (p) => said(p.data, (row) => openReasons(row).grossMoic ?? null),
   },
   {
     field: 'grossIrr',
@@ -162,6 +199,8 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
       'pb-cell-nm': (p) => p.data?.irrFlag === 'short_period' || p.data?.irrFlag === 'multiple_irr',
     },
     valueFormatter: (p) => (p.data === undefined ? MISSING : irrDisplay(p.data)),
+    tooltipValueGetter: (p) =>
+      said(p.data, (row) => irrFlagHint(row.irrFlag) ?? irrBasis(row.reported)),
   },
   {
     field: 'isActive',
@@ -194,12 +233,27 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     field: 'entryDate',
     headerName: 'Entry',
     width: 116,
-    valueFormatter: (p) => formatDate(p.value as string),
+    valueGetter: (p) => (p.data === undefined ? null : entryDay(p.data)),
+    comparator: compareDays,
+    valueFormatter: (p) => formatDate(p.value as string | null),
+    tooltipValueGetter: (p) =>
+      said(p.data, (row) => (entryDay(row) === null ? NO_INVESTMENT_DATE : null)),
+  },
+  {
+    // In the file alone: the grid says this over each figure.
+    colId: NOTES,
+    headerName: 'Notes',
+    hide: true,
+    valueGetter: (p) => (p.data === undefined ? '' : rowNotes(p.data)),
   },
 ];
 
-/** The export keeps the columns in the order the file has always had, whatever the grid shows. */
-const EXPORT_COLUMNS: (keyof InvestmentSummary)[] = [
+/**
+ * The export keeps the columns in the order the file has always had, whatever the grid shows, and
+ * ends with what the figures of a row rest on.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- its own test reads the file
+export const EXPORT_COLUMNS: (keyof InvestmentSummary | typeof NOTES)[] = [
   'investmentNumber',
   'companyName',
   'sponsorName',
@@ -212,6 +266,7 @@ const EXPORT_COLUMNS: (keyof InvestmentSummary)[] = [
   'grossMoic',
   'grossIrr',
   'isActive',
+  NOTES,
 ];
 
 /** "12 positions shown", or "3 of 12 positions shown" while a filter hides some of the page. */
@@ -264,22 +319,46 @@ export function PortfolioPage(): ReactNode {
     [dealType, activeOnly, cursors],
   );
   const page = useQuery(investmentsQuery(filters));
+  const log = useActionLog();
   const narrow = useNarrowScreen();
   const columns = useMemo(() => columnsFor(narrow), [narrow]);
+  const isEmpty = page.data?.items.length === 0 && dealType === '' && cursors.length === 0;
+  const start = useNoneOnRecord(POSITIONS, isEmpty);
   if (page.isError) return <ErrorState title="Portfolio unavailable" detail={page.error.message} />;
   const open = (id: string) => void navigate({ to: '/portfolio/$id', params: { id } });
   const morePages = cursors.length > 0 || (page.data?.nextCursor ?? null) !== null;
-  return (
+  const header = (
     <>
       <PageHeader
         title="Portfolio"
         meta={
-          page.data !== undefined ? (
-            <>As of {formatDate(page.data.asOf)}. Open a row for the one-pager.</>
-          ) : undefined
+          page.data !== undefined
+            ? `As of ${formatDate(page.data.asOf)}.${isEmpty ? '' : ' Open a row for the one-pager.'}`
+            : undefined
         }
+        actions={<RecordButton kind="holding" primary onSaid={log.record} />}
       />
       <TabNav label="Portfolio" items={PORTFOLIO_TABS} />
+      <RecordResult log={log} />
+    </>
+  );
+  if (start.isNone)
+    return (
+      <>
+        {header}
+        <Card>
+          <EmptyState
+            title="No positions on record yet"
+            detail="A position appears here with its vehicle, cost, value and returns."
+            testId="portfolio-empty"
+          />
+          <AddFilesLine />
+        </Card>
+      </>
+    );
+  return (
+    <>
+      {header}
       {/* One row of controls over the grid; the tab names the page, so no section title. */}
       <div className="pb-grid-toolbar">
         <div className="pb-grid-search">
@@ -340,7 +419,7 @@ export function PortfolioPage(): ReactNode {
             icon={<ArrowDownload16Regular />}
             onClick={() =>
               gridRef.current?.api.exportDataAsCsv({
-                fileName: 'portfolio-synthetic.csv',
+                fileName: privateMode ? 'portfolio.csv' : 'portfolio-synthetic.csv',
                 columnKeys: EXPORT_COLUMNS,
               })
             }
@@ -354,7 +433,7 @@ export function PortfolioPage(): ReactNode {
           ref={gridRef}
           theme={compact ? themes.compact : themes.comfortable}
           rowData={page.data?.items ?? []}
-          loading={page.isPending}
+          loading={page.isPending || start.isPending}
           quickFilterText={quick}
           columnDefs={columns}
           defaultColDef={{ sortable: true, resizable: true, filter: true }}

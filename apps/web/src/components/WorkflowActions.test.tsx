@@ -7,7 +7,7 @@ import { Button } from '@fluentui/react-components';
 import type { CommandOption } from '../lib/states.js';
 import { ActionLogCard, ActionStatus, CommandButtons, ReasonDialog } from './WorkflowActions.js';
 
-const env = vi.hoisted(() => ({ previewMode: false }));
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
 vi.mock('../app/env.js', () => env);
 
 type Option = CommandOption<string, string>;

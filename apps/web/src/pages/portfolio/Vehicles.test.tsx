@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { vehicleDetail, vehicleList } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { AS_OF, ID } from '../../test/fixtures.js';
+import {
+  AS_OF,
+  COVERAGE_LINE,
+  ID,
+  openPooledFixture,
+  openPositions,
+  reasonsIn,
+} from '../../test/fixtures.js';
 import {
   primaryProgramFixture,
   vehicleDetailFixture,
@@ -286,6 +293,17 @@ describe('vehicle detail', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('counts closings only where one is on record', async () => {
+    params.id = VS_ID.vehiclePrimary;
+    mockApi({
+      [vehiclePath(VS_ID.vehiclePrimary)]: ok({ ...primaryProgramFixture(), closingCount: 0 }),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const banner = await screen.findByTestId('vehicle-banner');
+    expect(banner).not.toHaveTextContent(/closings?/);
+    expect(within(banner).getByText('Final close not yet')).toBeInTheDocument();
+  });
+
   it('shows the primary program as fund commitments only, and who may see client data', async () => {
     params.id = VS_ID.vehiclePrimary;
     mockApi({ [vehiclePath(VS_ID.vehiclePrimary)]: ok(primaryProgramFixture()) });
@@ -313,9 +331,30 @@ describe('vehicle detail', () => {
     expect(within(kelpwood).getByText('$25.0M')).toBeInTheDocument();
     expect(within(kelpwood).getByText('$22.8M')).toBeInTheDocument();
     expect(within(kelpwood).getByText('Mar 31, 2015')).toBeInTheDocument();
-    // A commitment with no recorded cash flow yet: called, distributed, recallable and unfunded are missing.
-    const marram = rowWith(funds, 'Marram Fund III');
-    expect(within(marram).getAllByText('-')).toHaveLength(4);
+    // The figures of a commitment read as on the commitments page: one table's worth of columns.
+    expect(
+      within(funds)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Sponsor fund',
+      'Committed',
+      'Called',
+      'Distributed',
+      'Unfunded',
+      'NAV',
+      'TVPI',
+      'IRR',
+    ]);
+    // A commitment with no recorded cash flow yet: called, distributed and unfunded are missing,
+    // and with no position it has no value and no return.
+    const marram = within(rowWith(funds, 'Marram Fund III')).getAllByRole('cell').slice(2);
+    expect(marram.map((cell) => cell.textContent)).toEqual([
+      '-',
+      '-',
+      '-',
+      ...Array.from({ length: 3 }, () => '- This commitment has no position yet.'),
+    ]);
     expect(screen.getByText(NO_CASH_FLOW_NOTE)).toBeInTheDocument();
 
     expect(screen.getByTestId('client-commitments-hidden')).toHaveTextContent(
@@ -369,6 +408,56 @@ describe('vehicle detail', () => {
     expect(screen.getByTestId('client-commitments-empty')).toHaveTextContent(
       'No client commitments',
     );
+  });
+
+  it('says which positions leave the figures open, and what the others come to', async () => {
+    params.id = VS_ID.vehicleCv;
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok(vehicleDetailFixture({ metrics: openPooledFixture() })),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+    expect(
+      screen
+        .getByTestId('vehicle-tiles')
+        .compareDocumentPosition(screen.getByTestId('coverage-note')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('says in the schedule why each open figure is open, of a position and of the total', async () => {
+    params.id = VS_ID.vehicleCv;
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok(
+        vehicleDetailFixture({ positions: openPositions(), metrics: openPooledFixture() }),
+      ),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const table = await screen.findByRole('table', { name: 'Schedule of investments' });
+    const missing = 'Payments missing from the record';
+    expect(reasonsIn(table, 'Trial Elm Software')).toEqual({
+      Entry: 'No investment date on record',
+      Invested: missing,
+      Distributed: missing,
+      'Gross MOIC': missing,
+      'Gross IRR': 'Not calculable: payments are missing from the record',
+    });
+    expect(reasonsIn(table, 'Trial Dune Foods')).toEqual({
+      Distributed: 'What was received is not on record',
+      'Gross MOIC': 'What was received is not on record',
+      'Gross IRR': 'Not calculable: what was paid in is known only as a total, without dates',
+    });
+    expect(reasonsIn(table, 'Trial Iris Tools')).toEqual({
+      NAV: 'No Locked valuation',
+      'Gross MOIC': 'No Locked valuation',
+      'Gross IRR': 'Not calculable: a position still held has no Locked valuation',
+    });
+    const [invested, distributed, nav, moic, irr] = [...table.querySelectorAll('tfoot td')].map(
+      (cell) => cell.getAttribute('title'),
+    );
+    const open = 'Not calculable: 1 of 2 positions has payments missing from the record';
+    expect([invested, distributed, nav, moic]).toEqual([open, open, null, open]);
+    expect(irr).toBe('Not calculable: payments are missing from the record');
   });
 
   it('says not found or not visible for a 404 and for a 403', async () => {

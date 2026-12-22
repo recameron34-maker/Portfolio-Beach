@@ -442,6 +442,8 @@ export function packageClientsFixture(): ClientList {
         distributions: null,
         nav: null,
         grossMoic: null,
+        positions: 0,
+        coverage: null,
       },
     ],
     totals: {

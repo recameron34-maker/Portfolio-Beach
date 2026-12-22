@@ -1056,7 +1056,9 @@ describe('opportunity bodies', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
+      positions: [],
     };
     expect(parses(opportunityDetail, detail)).toBe(true);
     expect(parses(opportunityDetail, { ...detail, closing: null })).toBe(true);

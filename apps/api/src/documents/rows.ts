@@ -25,7 +25,7 @@ import { EXACT_AT_FORMAT } from '../common/cursor.js';
 export const NOT_FOUND = 'Document not found';
 /** The store the prototype indexes (docs/04 M3: SharePoint in production). */
 export const SOURCE_SYSTEM = 'local_folder';
-/** The folder the index scans. */
+/** The folder the index scans. A document added by hand (UPLOADS_FOLDER) has its row already. */
 export const INBOX = 'inbox';
 
 export const d = schema.document;

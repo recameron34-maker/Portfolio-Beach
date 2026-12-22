@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
+import type { StatedTotals } from '@pb/calc';
 import { lockedNavSeries, pooledPositionMetrics, positionMetrics } from '../portfolio/metrics.js';
-import type { FlowRow, ValuationRow } from '../portfolio/metrics.js';
+import type { DatedPosition, FlowRow, ValuationRow } from '../portfolio/metrics.js';
 import { NOTHING_POOLED } from './pools.js';
 
 const mark = (periodEnd: string, fairValue: string, state = 'Locked'): ValuationRow => ({
@@ -18,6 +19,22 @@ const flow = (flowDate: string, flowType: string, amount: string): FlowRow => ({
   amount,
 });
 
+/** A position held with no statement of anybody's: what a case says nothing of. */
+const position = (
+  flows: FlowRow[],
+  valuations: ValuationRow[],
+  rest: Partial<DatedPosition> = {},
+): DatedPosition => ({
+  flows,
+  statements: [],
+  valuations,
+  isActive: true,
+  entryDate: '2020-01-15',
+  entryDateBasis: 'stated',
+  exitDate: null,
+  ...rest,
+});
+
 const RULE = { quarters: 8, toleranceDays: 7 };
 
 describe('pooledPositionMetrics: one answer for every pooled view', () => {
@@ -31,17 +48,14 @@ describe('pooledPositionMetrics: one answer for every pooled view', () => {
       flow('2023-06-30', 'distribution', '150'),
     ];
     const realized = pooledPositionMetrics(
-      [{ flows, valuations: [], isActive: false }],
+      [position(flows, [], { isActive: false })],
       '2025-06-30',
     );
     expect(realized.count).toBe(1);
     expect(realized.nav).toBe('0');
     expect(realized.invested).toBe('100');
     expect(realized.grossMoic).toBe('1.5');
-    const unmarked = pooledPositionMetrics(
-      [{ flows: flows.slice(0, 1), valuations: [], isActive: true }],
-      '2025-06-30',
-    );
+    const unmarked = pooledPositionMetrics([position(flows.slice(0, 1), [])], '2025-06-30');
     expect(unmarked.count).toBe(1);
     expect(unmarked.nav).toBeNull();
     expect(unmarked.rvpi).toBeNull();
@@ -53,20 +67,19 @@ describe('pooledPositionMetrics: one answer for every pooled view', () => {
   });
 
   it('leaves the whole pool not calculable while one held position has no Locked mark', () => {
-    const marked = {
-      flows: [flow('2020-01-15', 'contribution', '-100')],
-      valuations: [mark('2025-06-30', '180')],
-      isActive: true,
-    };
-    const unmarked = {
-      flows: [flow('2024-01-15', 'contribution', '-10'), flow('2024-07-30', 'distribution', '2')],
-      valuations: [mark('2025-06-30', '9', 'Draft')],
-      isActive: true,
-    };
+    const marked = position(
+      [flow('2020-01-15', 'contribution', '-100')],
+      [mark('2025-06-30', '180')],
+    );
+    const unmarked = position(
+      [flow('2024-01-15', 'contribution', '-10'), flow('2024-07-30', 'distribution', '2')],
+      [mark('2025-06-30', '9', 'Draft')],
+    );
     const alone = pooledPositionMetrics([marked], '2025-06-30');
     expect(alone.nav).toBe('180');
     expect(alone.grossMoic).toBe('1.8');
     expect(alone.grossIrr).not.toBeNull();
+    expect(alone.coverage).toBeNull();
     const pool = pooledPositionMetrics([marked, unmarked], '2025-06-30');
     // Counting the unmarked position as 0 would understate NAV by its value and invent MOIC.
     expect(pool.nav).toBeNull();
@@ -77,20 +90,38 @@ describe('pooledPositionMetrics: one answer for every pooled view', () => {
     // What needs no NAV still shows.
     expect(pool.invested).toBe('110');
     expect(pool.dpi).toBe(D('2').div('110').toFixed(10).replace(/0+$/, ''));
+    // And so does what the other position comes to, named as one of the two.
+    expect(pool.coverage).toEqual({
+      withoutValue: 1,
+      withoutPayments: 0,
+      withoutDistributions: 0,
+      withoutDates: 0,
+      multiplesOver: {
+        count: 1,
+        invested: '100',
+        distributions: '0',
+        nav: '180',
+        dpi: '0',
+        rvpi: '1.8',
+        tvpi: '1.8',
+        grossMoic: '1.8',
+      },
+      irrOver: { count: 1, grossIrr: alone.grossIrr, irrFlag: null },
+    });
   });
 });
 
 describe('positionMetrics: a held position without a Locked mark', () => {
   it('shows no NAV, MOIC or IRR, never a figure as if NAV were 0', () => {
     const m = positionMetrics(
-      [
-        flow('2023-01-15', 'contribution', '-10000000'),
-        flow('2024-07-30', 'distribution', '2000000'),
-      ],
-      [mark('2025-06-30', '9000000', 'Draft')],
+      position(
+        [
+          flow('2023-01-15', 'contribution', '-10000000'),
+          flow('2024-07-30', 'distribution', '2000000'),
+        ],
+        [mark('2025-06-30', '9000000', 'Draft')],
+      ),
       '2025-06-30',
-      true,
-      null,
     );
     // Held at the as-of date: the holding period runs from the first contribution to that date.
     expect(m.holdingPeriodYears).toBe(D('897').div('365').toFixed(10).replace(/0+$/, ''));
@@ -119,11 +150,8 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
 
   it('takes money received since the last mark out of the value, so it is counted once', () => {
     const m = positionMetrics(
-      [paid, flow('2023-11-15', 'distribution', '2400000')],
-      marked,
+      position([paid, flow('2023-11-15', 'distribution', '2400000')], marked),
       AS_OF,
-      true,
-      null,
     );
     // 14.4m less 2.4m received: 12.0m, and (2.4 + 12.0) / 10 = 1.44, never (2.4 + 14.4) / 10.
     expect(m).toMatchObject({
@@ -141,11 +169,8 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
 
   it('holds money paid in since the last mark at what was paid, so a call is no loss', () => {
     const m = positionMetrics(
-      [paid, flow('2023-10-20', 'contribution', '-5000000')],
-      marked,
+      position([paid, flow('2023-10-20', 'contribution', '-5000000')], marked),
       AS_OF,
-      true,
-      null,
     );
     expect(m).toMatchObject({
       invested: '15000000',
@@ -158,11 +183,11 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
 
   it('shows nothing left, and says so, once more came back than the last mark', () => {
     const m = positionMetrics(
-      [paid, flow('2023-09-30', 'distribution', '14400000')],
-      [mark('2023-06-30', '14000000')],
+      position(
+        [paid, flow('2023-09-30', 'distribution', '14400000')],
+        [mark('2023-06-30', '14000000')],
+      ),
       AS_OF,
-      true,
-      null,
     );
     expect(m).toMatchObject({
       nav: '0',
@@ -175,11 +200,8 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
 
   it('counts a mark given for the first payment from that payment', () => {
     const m = positionMetrics(
-      [flow('2023-10-05', 'contribution', '-10000000')],
-      [mark('2023-09-30', '10000000')],
+      position([flow('2023-10-05', 'contribution', '-10000000')], [mark('2023-09-30', '10000000')]),
       AS_OF,
-      true,
-      null,
     );
     expect(m).toMatchObject({
       nav: '10000000',
@@ -191,14 +213,14 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
 
   it('has no mark behind the zero of a realized position, nor behind a value there is not', () => {
     const exited = positionMetrics(
-      [paid, flow('2023-10-31', 'distribution', '15000000')],
-      marked,
+      position([paid, flow('2023-10-31', 'distribution', '15000000')], marked, {
+        isActive: false,
+        exitDate: '2023-10-31',
+      }),
       AS_OF,
-      false,
-      '2023-10-31',
     );
     expect(exited).toMatchObject({ nav: '0', navDate: null, reported: null, grossMoic: '1.5' });
-    expect(positionMetrics([paid], [], AS_OF, true, null)).toMatchObject({
+    expect(positionMetrics(position([paid], []), AS_OF)).toMatchObject({
       nav: null,
       navDate: null,
       reported: null,
@@ -206,7 +228,16 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
   });
 
   it('gives a position and a pool that holds it alone one answer, whatever its state', () => {
-    const cases: [string, FlowRow[], ValuationRow[], boolean][] = [
+    const said = (paidIn: string) => ({
+      asOf: '2023-09-30',
+      source: 'capital_account' as const,
+      paidIn,
+      cost: null,
+      distributions: '0',
+      recallable: null,
+      unfunded: null,
+    });
+    const cases: [string, FlowRow[], ValuationRow[], boolean, StatedTotals[]?][] = [
       ['marked', [paid], marked, true],
       ['received since', [paid, flow('2023-11-15', 'interest', '2400000')], marked, true],
       ['called since', [paid, flow('2023-10-20', 'contribution', '-5000000')], marked, true],
@@ -217,10 +248,13 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
       ['realized', [paid, flow('2022-09-30', 'distribution', '12000000')], marked, false],
       ['nothing yet', [], [], true],
       ['closed today', [flow(AS_OF, 'contribution', '-1000')], [mark(AS_OF, '1000')], true],
+      ['known as totals', [], marked, true, [said('12000000')]],
+      ['no payment known', [], marked, true],
     ];
-    for (const [name, flows, valuations, isActive] of cases) {
-      const alone = positionMetrics(flows, valuations, AS_OF, isActive, null);
-      const pool = pooledPositionMetrics([{ flows, valuations, isActive }], AS_OF);
+    for (const [name, flows, valuations, isActive, statements = []] of cases) {
+      const held = position(flows, valuations, { isActive, statements });
+      const alone = positionMetrics(held, AS_OF);
+      const pool = pooledPositionMetrics([held], AS_OF);
       expect(
         [pool.invested, pool.distributions, pool.nav, pool.grossMoic, pool.grossIrr, pool.irrFlag],
         name,
@@ -234,7 +268,7 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
       ]);
     }
     // A write-off has paid in and nothing else: no rate, and the flag says why on both.
-    expect(positionMetrics([paid], [mark('2023-09-30', '0')], AS_OF, true, null).irrFlag).toBe(
+    expect(positionMetrics(position([paid], [mark('2023-09-30', '0')]), AS_OF).irrFlag).toBe(
       'same_sign',
     );
   });
@@ -243,20 +277,15 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
     // 100 to 144 over two years to September, and 100 to 120 over one year to June: 20% each,
     // so 20% together, whatever day the page is opened on.
     const pool = [
-      {
-        flows: [
+      position(
+        [
           flow('2021-09-30', 'contribution', '-100'),
           // After the September mark: out of the value, and not in the rate.
           flow('2023-11-15', 'distribution', '24'),
         ],
-        valuations: [mark('2023-09-30', '144')],
-        isActive: true,
-      },
-      {
-        flows: [flow('2022-06-30', 'contribution', '-100')],
-        valuations: [mark('2023-06-30', '120')],
-        isActive: true,
-      },
+        [mark('2023-09-30', '144')],
+      ),
+      position([flow('2022-06-30', 'contribution', '-100')], [mark('2023-06-30', '120')]),
     ];
     for (const asOf of ['2023-11-15', AS_OF])
       expect(pooledPositionMetrics(pool, asOf), asOf).toMatchObject({
@@ -277,7 +306,7 @@ describe('lockedNavSeries: the NAV date rule at every quarter end', () => {
     entryDate = '2020-01-15',
     exitDate: string | null = null,
     flows: FlowRow[] = [],
-  ) => ({ flows, valuations, entryDate, exitDate });
+  ) => position(flows, valuations, { entryDate, exitDate });
 
   it('folds marks a few days off the quarter end into that quarter end', () => {
     const shifted = held([mark('2025-03-28', '10'), mark('2025-06-27', '11')]);

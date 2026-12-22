@@ -193,6 +193,8 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(booked, ts, "flows"))
     elif kind == "position_on_date":
         problems.extend(uw.differences(od.answers(inp), ts, "on date"))
+    elif kind == "stated_totals":
+        problems.extend(uw.differences(fund.stated_answers(inp), ts, "stated"))
     elif kind == "fund_account":
         # The IRR travels at ten places like every other figure and is compared to the last one.
         problems.extend(uw.differences(fund.commitment_account(inp), ts["account"], "account"))

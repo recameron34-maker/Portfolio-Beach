@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import type { PGliteOptions } from '@electric-sql/pglite';
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import type { PgliteDatabase } from 'drizzle-orm/pglite';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
@@ -10,7 +11,12 @@ export type Schema = typeof schema;
 export type Db = PgliteDatabase<Schema> | NodePgDatabase<Schema>;
 
 export type DbConfig =
-  | { kind: 'pglite'; dataDir?: string }
+  | {
+      kind: 'pglite';
+      dataDir?: string;
+      /** What a process finds by itself and a browser has to be given: PGlite's own files, or a database made beforehand. */
+      options?: Omit<PGliteOptions, 'dataDir'>;
+    }
   | { kind: 'postgres'; connectionString: string; max?: number };
 
 export interface DbHandle {
@@ -28,7 +34,10 @@ export interface DbHandle {
  */
 export async function createDb(config: DbConfig): Promise<DbHandle> {
   if (config.kind === 'pglite') {
-    const client = config.dataDir === undefined ? new PGlite() : new PGlite(config.dataDir);
+    const client = new PGlite({
+      ...config.options,
+      ...(config.dataDir === undefined ? {} : { dataDir: config.dataDir }),
+    });
     await client.waitReady;
     const db = drizzlePglite(client, { schema });
     return {

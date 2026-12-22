@@ -44,14 +44,7 @@ export const MAX_WORKBOOK_BYTES: number = Math.floor(
   (definitions.intake.maxWorkbookBase64Chars * 3) / 4,
 );
 
-/** The file as base64 for the upload body, encoded in slices so a large workbook never overflows the call stack. */
-export function base64Of(bytes: Uint8Array): string {
-  const SLICE = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += SLICE)
-    binary += String.fromCharCode(...bytes.subarray(i, i + SLICE));
-  return btoa(binary);
-}
+export { base64Of } from '../../lib/file-bytes.js';
 
 /** Where a file came from, in the words the list and the banner use (docs/04 M2). */
 export const SOURCE_WORDS: Readonly<Record<IntakeSource, string>> = {
@@ -59,6 +52,8 @@ export const SOURCE_WORDS: Readonly<Record<IntakeSource, string>> = {
   weekly: 'Weekly values',
   lookthrough: 'Look-through',
   ops_drop: 'Ops drop',
+  book: 'Team file',
+  entry: 'Form',
 };
 
 export function sourceWord(source: IntakeSource): string {
@@ -68,18 +63,21 @@ export function sourceWord(source: IntakeSource): string {
 /** The pages that show one intake file; the accounting detail reads accounting and ops drop files only. */
 export type FileRoute = '/data/intake/$id' | '/data/weekly/$id' | '/data/lookthrough/$id';
 
-export const FILE_ROUTES: Readonly<Record<IntakeSource, FileRoute>> = {
+/** Null for a source whose file has no page: the list shows its name without a link. */
+export const FILE_ROUTES: Readonly<Record<IntakeSource, FileRoute | null>> = {
   accounting: '/data/intake/$id',
   ops_drop: '/data/intake/$id',
   weekly: '/data/weekly/$id',
   lookthrough: '/data/lookthrough/$id',
+  book: null,
+  entry: null,
 };
 
 /**
  * Where a file in the list opens: the page of its source, so a weekly or a look-through file never
  * lands on the accounting detail, which does not know it (404).
  */
-export function fileRoute(source: IntakeSource): FileRoute {
+export function fileRoute(source: IntakeSource): FileRoute | null {
   return FILE_ROUTES[source];
 }
 
@@ -135,15 +133,17 @@ export function workbookSamplePath(fileName: string): string {
 /** What the page says of a file with nothing in it; the API would refuse it with a less plain message. */
 export const EMPTY_FILE_PROBLEM = 'The file is empty.';
 
+/** A size in bytes as "3 MB" or "4.1 MB". */
+export function megabytes(bytes: number): string {
+  const value = bytes / 1_000_000;
+  return `${Number.isInteger(value) ? String(value) : value.toFixed(1)} MB`;
+}
+
 /** "This file is 2.4 MB; the limit is 2 MB.", "The file is empty.", or null when the file may be sent. */
 export function uploadSizeProblem(bytes: number, limit: number = MAX_UPLOAD_BYTES): string | null {
   if (bytes === 0) return EMPTY_FILE_PROBLEM;
   if (bytes <= limit) return null;
-  const mb = (n: number): string => {
-    const value = n / 1_000_000;
-    return Number.isInteger(value) ? String(value) : value.toFixed(1);
-  };
-  return `This file is ${mb(bytes)} MB; the limit is ${mb(limit)} MB.`;
+  return `This file is ${megabytes(bytes)}; the limit is ${megabytes(limit)}.`;
 }
 
 /** "Jul 1, 2025" from an API timestamp: the date part only, as the list and the header show it. */

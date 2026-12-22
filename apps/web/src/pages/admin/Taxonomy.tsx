@@ -142,7 +142,7 @@ export function TaxonomyPage(): ReactNode {
               title={domains.length === 0 ? 'No taxonomy terms' : 'No terms match'}
               detail={
                 domains.length === 0
-                  ? 'The taxonomy is empty; seed the synthetic dataset to fill it.'
+                  ? 'No list has a term yet.'
                   : 'Clear the filter to see every domain.'
               }
               testId="taxonomy-empty"

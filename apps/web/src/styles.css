@@ -422,7 +422,9 @@ p:last-child {
   color: var(--pb-muted-strong);
 }
 .fui-Button.pb-topbar-signout {
+  flex: none;
   min-width: 0;
+  white-space: nowrap;
   color: var(--pb-muted-strong);
   font-weight: 500;
 }
@@ -545,6 +547,10 @@ p:last-child {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pb-space-2);
+}
+/* Buttons that are only for some roles leave no gap for the others. */
+.pb-banner-actions:empty {
+  display: none;
 }
 /* A page's mark (the monitoring board's postmark) at the far right, across title and meta: a
    little taller than the two, it overhangs them by 2px rather than push the page down. */
@@ -2394,10 +2400,12 @@ p:last-child {
 /* A client of the look-through (Reporting and Analytics, Clients): why a total is missing, said
    once under the strip it explains; how a share is worked out, once after the last client. */
 .pb-tiles:has(+ .pb-client-reason),
-.pb-tiles:has(+ .pb-tiles-note) {
+.pb-tiles:has(+ .pb-tiles-note),
+.pb-tiles-groups:has(+ .pb-tiles-note) {
   margin-bottom: var(--pb-space-2);
 }
-/* What a strip of tiles covers, said once under it (Commitments: rows with no cash flow). */
+/* What a strip of tiles covers, said once under it (Commitments: rows with no cash flow; pooled
+   figures: the positions that leave one open, and what the others come to). */
 .pb-tiles-note {
   margin: 0 0 var(--pb-space-5);
 }

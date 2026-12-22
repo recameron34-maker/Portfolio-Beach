@@ -34,7 +34,7 @@ import { ProblemError } from '../../common/problem.js';
 import { ADAPTERS, DEFINITIONS, LOOKTHROUGH_MAPPING } from '../../common/tokens.js';
 import { requireUuid } from '../../common/validate.js';
 import { DbService } from '../../db/db.service.js';
-import { loadFlowsAndValuations } from '../../portfolio/loaders.js';
+import { loadPositionRecords } from '../../portfolio/loaders.js';
 import { positionMetrics } from '../../portfolio/metrics.js';
 import { investmentDirectory, matchGuards } from '../directory.js';
 import { contentHashOf, loadHeader, receiveFile, visibleRowsFor, writeStaged } from '../stage.js';
@@ -254,6 +254,8 @@ export class LookthroughService {
     const companies = await tx
       .select({
         id: schema.investment.id,
+        entryDate: schema.investment.entryDate,
+        entryDateBasis: schema.investment.entryDateBasis,
         exitDate: schema.investment.exitDate,
         sector: schema.portfolioCompany.sector,
         geography: schema.portfolioCompany.geography,
@@ -264,17 +266,11 @@ export class LookthroughService {
         eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
       )
       .where(inArray(schema.investment.id, [...investmentIds]));
-    const { flows, valuations } = await loadFlowsAndValuations(tx, investmentIds);
+    const recordOf = await loadPositionRecords(tx, investmentIds);
     for (const c of companies) {
       // Held on the as-of date: not exited by it (portfolio/loaders.ts asOfStatus).
-      const heldOnAsOf = c.exitDate === null || c.exitDate > asOf;
-      const metrics = positionMetrics(
-        flows.get(c.id) ?? [],
-        valuations.get(c.id) ?? [],
-        asOf,
-        heldOnAsOf,
-        c.exitDate,
-      );
+      const isActive = c.exitDate === null || c.exitDate > asOf;
+      const metrics = positionMetrics({ ...c, ...recordOf(c.id), isActive }, asOf);
       out.set(c.id, {
         sector: c.sector,
         geography: c.geography,

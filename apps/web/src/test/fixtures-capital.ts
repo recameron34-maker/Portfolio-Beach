@@ -419,7 +419,13 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
     investmentNumber: null,
     nav: null,
     navDate: null,
+    payments: 'dated',
+    stated: null,
     markReason: 'no_position',
+    dpi: '0.1658177827',
+    tvpi: null,
+    irr: null,
+    irrFlag: 'no_valuation',
     ...overrides,
   };
   return { ...row, reported: overrides.reported ?? markBehind(row) };

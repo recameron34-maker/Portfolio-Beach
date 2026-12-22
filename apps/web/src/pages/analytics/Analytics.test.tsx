@@ -1,15 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { InvestmentSummary } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import {
   analyticsFixture,
+  COVERAGE_LINE,
   CREDIT_BUCKET,
   CV_BUCKET,
   ID,
   investmentFixture,
   investmentPageFixture,
+  coverageFixture,
+  openPooledFixture,
+  openPositions,
   performanceFixture,
+  reasonsIn,
 } from '../../test/fixtures.js';
 import { renderWithQuery } from '../../test/render.js';
 import {
@@ -151,6 +157,8 @@ describe('analytics tabs', () => {
       invested: '6900000.00',
       nav: '27400000.00',
       navShare: '0.06',
+      withoutValue: 0,
+      withoutPayments: 0,
     };
     const cv = { ...CV_BUCKET, invested: '68453708.54', nav: '78493922.44', navShare: '0.17' };
     const base = analyticsFixture();
@@ -188,6 +196,83 @@ describe('analytics tabs', () => {
     ).toBeInTheDocument();
   });
 
+  it('exposure: says beside a sum how many of its positions it is over, and what the page leaves out', async () => {
+    const base = analyticsFixture();
+    const open = { withoutValue: 0, withoutPayments: 0 };
+    mockApi({
+      [ANALYTICS]: ok(
+        analyticsFixture({
+          activeInvestments: 8,
+          exposures: {
+            ...base.exposures,
+            sector: [
+              {
+                key: 'unknown',
+                label: 'Not recorded',
+                count: 6,
+                invested: '18500000',
+                nav: '26700000',
+                navShare: '0.6',
+                withoutValue: 1,
+                withoutPayments: 2,
+              },
+              // Nobody gives the cost of the one, nor a value of the other.
+              {
+                ...open,
+                key: 'sector.healthcare',
+                label: 'Healthcare',
+                count: 1,
+                invested: null,
+                nav: '17800000',
+                navShare: '0.4',
+                withoutPayments: 1,
+              },
+              {
+                ...open,
+                key: 'sector.consumer',
+                label: 'Consumer',
+                count: 1,
+                invested: '7000000',
+                nav: null,
+                navShare: null,
+                withoutValue: 1,
+              },
+            ],
+          },
+        }),
+      ),
+    });
+    renderWithQuery(<ExposureTab />);
+    const table = await screen.findByRole('table', { name: 'Exposure by sector' });
+    const cellsOf = (name: string) =>
+      within(within(table).getByText(name).closest('tr')!).getAllByRole('cell').slice(2);
+    expect(cellsOf('Not recorded').map((c) => c.textContent)).toEqual([
+      '$18.5M4 of 6 positions',
+      '$26.7M5 of 6 positions',
+      '60.0%',
+    ]);
+    expect(cellsOf('Healthcare').map((c) => c.textContent)).toEqual([
+      '- Payments missing from the record',
+      '$17.8M',
+      '40.0%',
+    ]);
+    expect(cellsOf('Consumer').map((c) => c.textContent)).toEqual([
+      '$7.0M',
+      '- No Locked valuation',
+      '- No Locked valuation',
+    ]);
+    expect(screen.getByTestId('exposure-left-out')).toHaveTextContent(
+      '2 active positions have no Locked valuation, so they are in no NAV here. 3 active positions have payments missing from the record, so they are in no invested figure here.',
+    );
+    // With every position in every sum there is nothing to say.
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [ANALYTICS]: ok(base) });
+    renderWithQuery(<ExposureTab />);
+    await screen.findByRole('table', { name: 'Exposure by sector' });
+    expect(screen.queryByTestId('exposure-left-out')).toBeNull();
+  });
+
   it('exposure: says so when no active position has a Locked valuation', async () => {
     const base = analyticsFixture();
     mockApi({
@@ -200,6 +285,25 @@ describe('analytics tabs', () => {
     expect(
       screen.queryByRole('group', { name: 'NAV by vehicle and deal type' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('performance: says which positions have no payments in the flows by year', async () => {
+    const summary = analyticsFixture();
+    const coverage = coverageFixture({ withoutDates: 30, withoutPayments: 3 });
+    mockApi({
+      [ANALYTICS]: ok({ ...summary, totals: openPooledFixture({ count: 40, coverage }) }),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByTestId('flows-left-out')).toHaveTextContent(
+      'Only dated payments are in these figures. What was paid into 30 positions is known only as a total, without dates, and 3 positions have payments missing from the record.',
+    );
+    // With every payment on record there is nothing to say.
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [ANALYTICS]: ok(summary) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByTestId('performance-contributions')).toBeInTheDocument();
+    expect(screen.queryByTestId('flows-left-out')).not.toBeInTheDocument();
   });
 
   it('performance: totals, the NAV series, flows by year and the largest positions', async () => {
@@ -230,6 +334,41 @@ describe('analytics tabs', () => {
     );
     expect(within(top).getByText('17.0%')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Ashby Renewables Group: $79.1M' })).toBeInTheDocument();
+  });
+
+  it('performance: says which positions leave the figures open, and what the others come to', async () => {
+    mockApi({ [ANALYTICS]: ok(analyticsFixture({ totals: openPooledFixture() })) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    await screen.findByTestId('performance-tiles');
+    expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+  });
+
+  it('performance: says why a large position has no multiple, and why there is no share of NAV', async () => {
+    const [valueAlone, costAlone, neverValued] = openPositions();
+    const line = (p: InvestmentSummary) => ({ ...p, navShare: null });
+    mockApi({
+      [ANALYTICS]: ok(
+        analyticsFixture({ topPositions: [valueAlone!, costAlone!, neverValued!].map(line) }),
+      ),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const top = await screen.findByRole('table', { name: 'Largest positions' });
+    const share = 'Not calculable: an active position has no Locked valuation';
+    expect(reasonsIn(top, 'Trial Elm Software')).toEqual({
+      'Share of NAV': share,
+      'Gross MOIC': 'Payments missing from the record',
+    });
+    expect(reasonsIn(top, 'Trial Dune Foods')).toEqual({
+      'Share of NAV': share,
+      'Gross MOIC': 'What was received is not on record',
+    });
+    expect(reasonsIn(top, 'Trial Iris Tools')).toEqual({
+      NAV: 'No Locked valuation',
+      'Share of NAV': 'No Locked valuation',
+      'Gross MOIC': 'No Locked valuation',
+    });
+    // The words over the bars leave out the share nobody can give.
+    expect(screen.getByText('The largest position is Trial Elm Software at $27.4M.')).toBeVisible();
   });
 
   it('performance: on a phone the largest positions hold the company, with its number under it', async () => {
@@ -340,6 +479,63 @@ describe('analytics tabs', () => {
       within(card).getByText('This direct loan has no facility terms on record.'),
     ).toBeInTheDocument();
     expect(card).not.toHaveTextContent(/private credit/i);
+  });
+
+  it('realizations: says which positions leave the figures open, and what the others come to', async () => {
+    mockApi({
+      [ANALYTICS]: ok(analyticsFixture({ realized: openPooledFixture() })),
+      [REALIZED]: ok(investmentPageFixture([])),
+    });
+    renderWithQuery(<RealizationsTab />);
+    await screen.findByTestId('realizations-tiles');
+    expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+  });
+
+  it('realizations: with nothing realized there is no figure to explain, only the reason', async () => {
+    mockApi({
+      [ANALYTICS]: ok(analyticsFixture({ realizedInvestments: 0 })),
+      [REALIZED]: ok(investmentPageFixture([])),
+    });
+    renderWithQuery(<RealizationsTab />);
+    expect(await screen.findByText('No realized positions')).toBeInTheDocument();
+    expect(screen.queryByTestId('realizations-tiles')).not.toBeInTheDocument();
+    expect(screen.queryByText(/cash flows/i)).not.toBeInTheDocument();
+  });
+
+  it('realizations: says why a figure is open, and where a holding period starts', async () => {
+    const [valueAlone, costAlone] = openPositions();
+    const sold = { isActive: false, exitDate: '2024-09-30', nav: '0' };
+    mockApi({
+      [ANALYTICS]: ok(analyticsFixture()),
+      [REALIZED]: ok(
+        investmentPageFixture([
+          { ...valueAlone!, ...sold },
+          { ...costAlone!, ...sold },
+        ]),
+      ),
+    });
+    renderWithQuery(<RealizationsTab />);
+    const table = await screen.findByRole('table', { name: 'Realized positions' });
+    const missing = 'Payments missing from the record';
+    expect(reasonsIn(table, 'Trial Elm Software')).toEqual({
+      Entry: 'No investment date on record',
+      'Holding period': 'Not all payments are on record, and no investment date was given',
+      Invested: missing,
+      Distributions: missing,
+      'Gross MOIC': missing,
+      'Gross IRR': 'Not calculable: payments are missing from the record',
+    });
+    expect(reasonsIn(table, 'Trial Dune Foods')).toEqual({
+      Distributions: 'What was received is not on record',
+      'Gross MOIC': 'What was received is not on record',
+      'Gross IRR': 'Not calculable: what was paid in is known only as a total, without dates',
+    });
+    // A position known by its totals has no first contribution to count from (docs/08 rule 18.8).
+    expect(
+      screen.getByText(/^A holding period runs to the exit from the first contribution/),
+    ).toHaveTextContent(
+      'A holding period runs to the exit from the first contribution, or from the investment date where payments are not all on record, in 365-day years.',
+    );
   });
 
   it('realizations: realized tiles and the table with holding period and NM', async () => {

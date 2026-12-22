@@ -140,6 +140,54 @@ describe('deal workspace: value creation card', () => {
     ]);
   });
 
+  it('gives the last figure of a line whose last quarter has none, with its date', async () => {
+    const answer = investmentValueCreationFixture();
+    mockApi({
+      [PATH]: ok({
+        ...answer,
+        // The usual order of a quarter: the company's figures are in, our mark is still to come.
+        series: answer.series.map((point) =>
+          point.periodEnd === '2025-06-30' ? { ...point, markIndex: null } : point,
+        ),
+      }),
+    });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    expect(await screen.findByTestId('deal-value-creation-index')).toHaveTextContent(
+      'over 4 points to Jun 30, 2025: EBITDA 162.5, EV 178.8, equity value 238.0 against 100 at entry, and our mark 145.0 per 100 invested on Mar 31, 2025.',
+    );
+  });
+
+  it('says why our mark has no line, where what was paid in is not on record', async () => {
+    const answer = investmentValueCreationFixture();
+    const open = {
+      payments: 'missing',
+      invested: null,
+      distributions: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'payments_missing',
+      gain: null,
+      gainByDriver: null,
+      gainNotCalculable: 'no_gain',
+    } as const;
+    mockApi({
+      [PATH]: ok({
+        ...answer,
+        position: { ...answer.position, ...open },
+        series: answer.series.map((point) => ({ ...point, markIndex: null })),
+      }),
+    });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    const figure = await screen.findByTestId('deal-value-creation-index');
+    expect(
+      within(within(figure).getByRole('list', { name: 'Legend' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['EBITDA', 'EV', 'Equity value']);
+    expect(figure).toHaveTextContent('No line for our mark: payments missing from the record');
+    expect(figure).not.toHaveTextContent('per 100 invested');
+  });
+
   it('sets entry against current metrics, with the change since entry', async () => {
     mockApi({ [PATH]: ok(investmentValueCreationFixture()) });
     renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
@@ -225,10 +273,59 @@ describe('deal workspace: value creation card', () => {
       `Equity value${MISSING}$595.0M${MISSING}`,
     );
     expect(card()).not.toHaveTextContent('$0.0M');
-    expect(screen.getByRole('group', { name: 'Indexed since entry' })).toBeInTheDocument();
+    // The company has nothing to be indexed to, so the chart names our mark alone and says why.
+    const figure = screen.getByTestId('deal-value-creation-index');
+    expect(figure).toHaveTextContent(
+      "Our mark per 100 invested. No line for the company's figures: the entry snapshot is dated after the as-of date",
+    );
+    await userEvent.click(within(figure).getByRole('button', { name: 'Show table' }));
+    expect(
+      within(figure)
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual(['Period', 'Our mark']);
+    // Its figures are on record: they are not said to be missing.
+    expect(figure).not.toHaveTextContent('EBITDA not on record');
     expect(screen.getByTestId('deal-value-creation-ours')).toHaveTextContent(
       'Our gain on this position is $1.0M. It is not split by driver: The entry snapshot is dated after the as-of date.',
     );
+  });
+
+  it('names what our gain lacks, not what its split lacks, and draws no chart with no line', async () => {
+    // A position known by its value alone, whose company has no entry snapshot either: an entry
+    // snapshot would not give its gain.
+    const answer = investmentValueCreationFixture();
+    const bare = {
+      entry: null,
+      bridge: null,
+      notCalculable: 'no_entry_snapshot',
+      payments: 'missing',
+      invested: null,
+      distributions: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'payments_missing',
+      gain: null,
+      gainByDriver: null,
+      gainNotCalculable: 'no_entry_snapshot',
+    } as const;
+    const nothing = { ebitdaIndex: null, evIndex: null, equityValueIndex: null, markIndex: null };
+    mockApi({
+      [PATH]: ok({
+        ...answer,
+        position: saltmarsh(bare),
+        series: answer.series.slice(1).map((point) => ({ ...point, ...nothing })),
+      }),
+    });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    expect(await screen.findByTestId('deal-value-creation-ours')).toHaveTextContent(
+      'Our gain on this position is not calculable: Payments missing from the record.',
+    );
+    expect(screen.getByText('Nothing to index since entry')).toBeInTheDocument();
+    expect(card()).toHaveTextContent(
+      "No line for the company's figures: no approved entry snapshot. No line for our mark: payments missing from the record.",
+    );
+    expect(screen.queryByTestId('deal-value-creation-index')).not.toBeInTheDocument();
   });
 
   it('names EBITDA at or below zero as the reason and keeps the growth figures that exist', async () => {

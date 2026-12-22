@@ -4,6 +4,7 @@ import { Outlet, useSearch } from '@tanstack/react-router';
 import { ANALYTICS_TABS } from '../../app/nav.js';
 import { ClientLookThrough } from '../../components/ClientLookThrough.js';
 import { PageHeader, PageSkeleton, TabNav } from '../../components/ui.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { parseValueCreationSearch, valueCreationSearch } from './value-creation-filters.js';
 import './analytics.css';
 
@@ -72,5 +73,5 @@ export function AnalyticsLayout(): ReactNode {
 
 /** The client look-through is shared with Reporting and built there; Analytics renders the same component. */
 export function ClientAnalyticsTab(): ReactNode {
-  return <ClientLookThrough />;
+  return <ClientLookThrough whenEmpty={<AddFilesLine without={['client']} />} />;
 }

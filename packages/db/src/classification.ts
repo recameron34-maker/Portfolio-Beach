@@ -58,6 +58,9 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     },
   },
   'core.fund_alias': { default: 'internal', retention: 'books_and_records' },
+  // Another name of a vehicle, a sponsor or a client (migration 0055): a client's name is client
+  // data, so the table takes the class of core.client.
+  'core.record_alias': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.company_alias': { default: 'internal', retention: 'books_and_records' },
   'core.portfolio_company': {
     default: 'restricted_mnpi',
@@ -98,6 +101,8 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     },
   },
   'mon.cash_flow': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // What a schedule or a capital account statement states about a position (migration 0055).
+  'mon.position_statement': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'mon.realization_outlook': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // The wire instruction register (migration 0013, SEC-12.2): payment data by default. The bank
   // details are ciphertext and the masked form still names the bank; who proposed and who called
@@ -425,7 +430,13 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     retention: 'operational_2y',
     columns: { payload: 'restricted_mnpi' },
   },
-  'stg.intake_file': { default: 'internal', retention: 'operational_2y' },
+  // What the reader made of a file (migration 0055) holds headings, cells and totals of the team's
+  // own schedule; the rest of the row is the file's bookkeeping.
+  'stg.intake_file': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: { reading: 'restricted_mnpi' },
+  },
   'stg.intake_row': { default: 'restricted_mnpi', retention: 'operational_2y' },
   'stg.valuation': { default: 'restricted_mnpi', retention: 'operational_2y' },
   // An extracted value is a figure from a sponsor report until approved; the reviewer is personal.

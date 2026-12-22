@@ -7,6 +7,7 @@ import { RadarChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Badge, Card, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
+import { leftOutNote } from '../../lib/value-words.js';
 import { opportunityFitQuery } from './api.js';
 import { fitRows, fitSummary } from './deal-fit.js';
 import type { FitRow } from './deal-fit.js';
@@ -71,6 +72,8 @@ function FitBody({ fit, detail }: { fit: OpportunityFit; detail: OpportunityDeta
     dealType: detail.dealType,
   });
   const summary = fitSummary(rows);
+  const { withoutValue } = fit.inputs;
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
   return (
     <>
       <p className="pb-meta pb-fit-lead" data-testid="opportunity-fit-lead">
@@ -99,6 +102,11 @@ function FitBody({ fit, detail }: { fit: OpportunityFit; detail: OpportunityDeta
             A draft set of measures, not a recommendation. Every threshold can be changed. A measure
             whose figure is not recorded has no score.
           </p>
+          {leftOut === null ? null : (
+            <p className="pb-meta pb-fit-note" data-testid="opportunity-fit-left-out">
+              {leftOut}
+            </p>
+          )}
         </div>
         <ul className="pb-fit-list" aria-label="Fit measures">
           {rows.map((row, i) => (

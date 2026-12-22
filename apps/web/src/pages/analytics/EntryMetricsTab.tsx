@@ -10,6 +10,7 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   TableWrap,
 } from '../../components/ui.js';
@@ -25,9 +26,16 @@ import { valueCreationQuery } from './value-creation-queries.js';
 import { hasFilters } from './value-creation-filters.js';
 import { shownView } from './value-creation-view.js';
 import type { ShownView } from './value-creation-view.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useValueCreationFilters } from './useValueCreationFilters.js';
 import { ValueCreationFilterBar } from './ValueCreationFilterBar.js';
-import { entryMultiplePoints, leftOutText, listedCohorts, moicBars } from './value-creation.js';
+import {
+  entryMultiplePoints,
+  leftOutText,
+  listedCohorts,
+  moicBars,
+  openBandNotes,
+} from './value-creation.js';
 import './analytics.css';
 
 /** The cohorts of one entry metric: MOIC as bars, then count, invested, NAV, distributions, IRR and EBITDA growth. */
@@ -35,6 +43,7 @@ function CohortCard({
   metric,
   measure,
   cohorts,
+  notes,
   testId,
 }: {
   /** "entry purchase multiple": the words the section, its chart and its table are named with. */
@@ -42,6 +51,8 @@ function CohortCard({
   /** "Entry EV / EBITDA": how the band is measured. */
   measure: string;
   cohorts: readonly EntryCohort[];
+  /** Which positions leave a band without a figure. */
+  notes: readonly string[];
   testId: string;
 }): ReactNode {
   const bars = moicBars(cohorts);
@@ -53,7 +64,7 @@ function CohortCard({
       {best === undefined ? (
         <EmptyState
           title="No band has a MOIC"
-          detail="A band's MOIC needs invested capital and a Locked valuation for every position it holds."
+          detail="A band's MOIC needs what was paid in and received, and a Locked valuation, for every position it holds."
         />
       ) : (
         <HorizontalBars
@@ -91,7 +102,14 @@ function CohortCard({
                 <NumCell>{formatMoneyM(c.distributions)}</NumCell>
                 <NumCell>{formatMoic(c.grossMoic)}</NumCell>
                 <NumCell>{irrDisplay(c)}</NumCell>
-                <NumCell>{formatPct(c.ebitdaGrowth)}</NumCell>
+                <ReasonCell
+                  text={formatPct(c.ebitdaGrowth)}
+                  sub={
+                    c.ebitdaGrowthPositions < c.count
+                      ? `${c.ebitdaGrowthPositions} of ${plural(c.count, 'position')}`
+                      : undefined
+                  }
+                />
               </tr>
             ))}
           </tbody>
@@ -99,8 +117,13 @@ function CohortCard({
       </TableWrap>
       <p className="pb-meta pb-analytics-note">
         MOIC and IRR are pooled over each band&apos;s positions; EBITDA growth since entry is
-        weighted by invested capital.
+        weighted by invested capital, over the positions that have both figures.
       </p>
+      {notes.length === 0 ? null : (
+        <p className="pb-meta pb-analytics-note" data-testid="band-notes">
+          {notes.join(' ')}
+        </p>
+      )}
     </Card>
   );
 }
@@ -172,6 +195,7 @@ export function EntryMetricsTab(): ReactNode {
           title="No equity or continuation vehicle positions"
           detail={`Entry metrics are measured for equity co-investments and continuation vehicles visible to you, as of ${formatDate(view.asOf)}.${left === null ? '' : ` ${left}`}`}
         />
+        <AddFilesLine without={['holding']} />
       </Card>
     );
   }
@@ -209,6 +233,7 @@ export function EntryMetricsTab(): ReactNode {
       </>
     );
   }
+  const notes = openBandNotes(shown.positions);
   return (
     <>
       {context}
@@ -217,12 +242,14 @@ export function EntryMetricsTab(): ReactNode {
         metric="entry purchase multiple"
         measure="Entry EV / EBITDA"
         cohorts={shown.cohorts.byEntryMultiple}
+        notes={notes}
         testId="entry-multiple"
       />
       <CohortCard
         metric="entry net leverage"
         measure="Entry net debt / EBITDA"
         cohorts={shown.cohorts.byEntryLeverage}
+        notes={notes}
         testId="entry-leverage"
       />
       <EntryScatterCard view={shown} />

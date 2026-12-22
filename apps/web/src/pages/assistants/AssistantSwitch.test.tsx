@@ -5,7 +5,7 @@ import { setCredential, clearCredential } from '../../app/session.js';
 import { AssistantSwitch } from './AssistantSwitch.js';
 import { mockApi, mockUsersFixture, principalFixture, withQueries } from './test-support.js';
 
-const env = vi.hoisted(() => ({ previewMode: true }));
+const env = vi.hoisted(() => ({ previewMode: true, privateMode: false }));
 vi.mock('../../app/env.js', () => env);
 
 const urlOf = (input: RequestInfo | URL): string =>

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
 import type { DocumentDetail, DocumentPages } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
+import { privateMode } from '../../app/env.js';
 import { describeActionError, useClassifyDocument } from '../../app/mutations.js';
 import {
   documentPagesQuery,
@@ -46,15 +47,20 @@ import {
   dayOf,
   docTypeLabel,
   docTypeOptions,
+  folderText,
   hashShort,
+  isPdf,
   keywordsText,
   mayClassify,
+  noTextLine,
   reviewWord,
   sizeText,
   statementHoldLine,
   subjectOf,
+  whyAskedLine,
 } from './documents.js';
 import type { ClassifyForm } from './documents.js';
+import { FileActions } from './FileActions.js';
 import './documents.css';
 
 /** The candidate the API writes for the classifier's own suggestion: "classifier suggestion: <code>". */
@@ -113,6 +119,35 @@ function Links({ doc }: { doc: DocumentDetail }): ReactNode {
   );
 }
 
+/** Who, or what, named the type: a person, or the words of the document itself. */
+function namedBy(doc: DocumentDetail): string {
+  if (doc.classifiedAt === null) return MISSING;
+  const day = dayOf(doc.classifiedAt);
+  if (doc.classifiedBy !== null) return `${doc.classifiedBy}, ${day}`;
+  const { keywords } = doc.classifierEvidence;
+  return keywords.length === 0 ? `Its name. ${day}` : `Its text: ${keywords.join(', ')}. ${day}`;
+}
+
+/** The private portal: where the file came from and what named its type, in a person's words. */
+function FileFactsCard({ doc }: { doc: DocumentDetail }): ReactNode {
+  return (
+    <Card testId="document-detail">
+      <SectionHeader>About this file</SectionHeader>
+      <KeyValueTable
+        label="About this file"
+        rows={[
+          { label: 'File name', value: doc.fileName },
+          { label: 'How it came in', value: folderText(doc.folder) },
+          { label: 'Size', value: sizeText(doc.sizeBytes) },
+          { label: 'Pages', value: doc.pageCount === null ? MISSING : String(doc.pageCount) },
+          { label: 'Added', value: dayOf(doc.indexedAt) },
+          { label: 'Type named by', value: namedBy(doc) },
+        ]}
+      />
+    </Card>
+  );
+}
+
 /** The store's metadata and what the classifier found; never the document's own content. */
 function MetadataCard({ doc }: { doc: DocumentDetail }): ReactNode {
   return (
@@ -122,7 +157,7 @@ function MetadataCard({ doc }: { doc: DocumentDetail }): ReactNode {
         label="Document metadata"
         rows={[
           { label: 'File name', value: doc.fileName },
-          { label: 'Folder', value: doc.folder },
+          { label: 'Folder', value: folderText(doc.folder) },
           {
             label: 'Content hash',
             value: (
@@ -177,7 +212,7 @@ function DuplicatesCard({ doc }: { doc: DocumentDetail }): ReactNode {
       </SectionHeader>
       {doc.duplicateOfId === null ? null : (
         <p className="pb-meta">
-          The same bytes were indexed before:{' '}
+          The same {privateMode ? 'file was added' : 'bytes were indexed'} before:{' '}
           <Link to="/documents/$id" params={{ id: doc.duplicateOfId }}>
             open the original
           </Link>
@@ -191,8 +226,10 @@ function DuplicatesCard({ doc }: { doc: DocumentDetail }): ReactNode {
               <Link to="/documents/$id" params={{ id: d.id }}>
                 {d.fileName}
               </Link>
-              <span className="pb-meta">{d.folder}</span>
-              <span className="pb-meta">Indexed {dayOf(d.indexedAt)}</span>
+              <span className="pb-meta">{folderText(d.folder)}</span>
+              <span className="pb-meta">
+                {privateMode ? 'Added' : 'Indexed'} {dayOf(d.indexedAt)}
+              </span>
               <Badge tone={reviewStatusTone(d.reviewStatus)}>{reviewWord(d.reviewStatus)}</Badge>
             </li>
           ))}
@@ -255,13 +292,18 @@ function PagesView({ pages }: { pages: DocumentPages }): ReactNode {
 
 /** The document's text page by page, read from the store on demand (audited); a file the reader refuses says so. */
 function PagesCard({ doc }: { doc: DocumentDetail }): ReactNode {
-  const q = useQuery(documentPagesQuery(doc.id));
+  const without = noTextLine(doc);
+  const q = useQuery({ ...documentPagesQuery(doc.id), enabled: without === null });
   return (
     <Card testId="document-pages">
       <SectionHeader aside={doc.pageCount === null ? undefined : plural(doc.pageCount, 'page')}>
         Pages
       </SectionHeader>
-      {q.isPending ? (
+      {without !== null ? (
+        <p className="pb-meta" data-testid="document-no-text">
+          {without}
+        </p>
+      ) : q.isPending ? (
         <RowsSkeleton rows={4} label="Loading the document's text" />
       ) : q.isError ? (
         <UnavailableState
@@ -276,6 +318,9 @@ function PagesCard({ doc }: { doc: DocumentDetail }): ReactNode {
     </Card>
   );
 }
+
+/** A link left as it is: the one the classifier found, or, in the private portal, the one it has. */
+const KEEP_LINK = privateMode ? 'Keep the one it has' : "Keep the classifier's";
 
 /**
  * Deal team and operations: name the type and the links of a NeedsReview document (docs/18
@@ -336,9 +381,10 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
         </p>
       )}
       <p className="pb-meta">
-        {hold === null ? 'The classifier was not sure. ' : null}
+        {hold === null ? `${whyAskedLine(doc)} ` : null}
         Name the type, and the position or the sponsor fund and the period the document is about; a
-        link left blank keeps what the classifier found. The decision is audited with your reason.
+        link left blank keeps {privateMode ? 'the one it has now' : 'what the classifier found'}.
+        The decision is audited with your reason.
       </p>
       <form
         className="pb-documents-form"
@@ -372,13 +418,13 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
           <Dropdown
             id={investmentId}
             className="pb-documents-search"
-            placeholder="Keep the classifier's"
+            placeholder={KEEP_LINK}
             value={investmentLabel(form.investmentId)}
             selectedOptions={[form.investmentId]}
             disabled={busy}
             onOptionSelect={(_e, d) => setForm({ ...form, investmentId: d.optionValue ?? '' })}
           >
-            <Option value="">Keep the classifier&apos;s</Option>
+            <Option value="">{KEEP_LINK}</Option>
             {positions.map((p) => (
               <Option key={p.id} value={p.id} text={`${p.investmentNumber} ${p.companyName}`}>
                 {p.investmentNumber} {p.companyName}
@@ -413,13 +459,13 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
           <Dropdown
             id={fundId}
             className="pb-documents-filter"
-            placeholder={sponsor === '' ? 'Pick a sponsor first' : "Keep the classifier's"}
+            placeholder={sponsor === '' ? 'Pick a sponsor first' : KEEP_LINK}
             value={funds.find((f) => f.id === form.sponsorFundId)?.name ?? ''}
             selectedOptions={[form.sponsorFundId]}
             disabled={busy || sponsor === ''}
             onOptionSelect={(_e, d) => setForm({ ...form, sponsorFundId: d.optionValue ?? '' })}
           >
-            <Option value="">Keep the classifier&apos;s</Option>
+            <Option value="">{KEEP_LINK}</Option>
             {funds.map((f) => (
               <Option key={f.id} value={f.id}>
                 {f.name}
@@ -510,6 +556,7 @@ function DocumentBody({
             <Links doc={doc} />
           </span>
         }
+        actions={<FileActions id={doc.id} fileName={doc.fileName} pdf={isPdf(doc)} log={log} />}
         testId="document-banner"
       />
       <ActionStatus latest={log.latest} testId="document-action-status" />
@@ -519,7 +566,7 @@ function DocumentBody({
           {CLASSIFY_READ_ONLY}
         </p>
       ) : null}
-      <MetadataCard doc={doc} />
+      {privateMode ? <FileFactsCard doc={doc} /> : <MetadataCard doc={doc} />}
       <DuplicatesCard doc={doc} />
       <PagesCard doc={doc} />
     </>

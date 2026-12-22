@@ -46,6 +46,9 @@ import type {
   WeeklyFileRenderer,
 } from '@pb/report-engine';
 import { z } from 'zod';
+import { bookFileReader } from './book/file-reader.js';
+import type { BookFileReader } from './book/reader.js';
+import { bookSettingsOf } from './book/settings.js';
 import type { ApiConfig } from './config.js';
 import { fieldCipherFor } from './common/fieldCipher.js';
 import { createLogger } from './common/logging.js';
@@ -82,6 +85,8 @@ export interface Runtime {
   lookthroughMapping: LookthroughMapping;
   /** config/ops_drop_templates.json, checked at startup: a bad template file stops the process. */
   opsDropTemplates: OpsDropTemplates;
+  /** Reads the team's own files into rows (decision 0041, D7); the one place it is named. */
+  bookReader: BookFileReader;
   /** config/extraction_schema.json as @pb/ai loads it, checked at startup: a bad schema file stops the process. */
   extractionSchemas: ExtractionSchemas;
   /** config/closing_checklist.json, checked at startup: the items every closing starts with (docs/04 M8). */
@@ -110,6 +115,8 @@ export interface RuntimeOverrides {
   logger?: Logger;
   mockUsers?: readonly MockUser[];
   clock?: Clock;
+  /** A reader that hands in rows in place of the one that reads files. */
+  bookReader?: BookFileReader;
   /** The environment the field key is read from (PB_FIELD_KEY_HEX); process.env when omitted. */
   env?: NodeJS.ProcessEnv;
 }
@@ -217,10 +224,11 @@ export function loadPacingConfig(configDir: string): PacingConfig {
  * not on record stops the process, naming the plan by its path, never the vehicle
  * (pacingPlansOffRecord). No
  * other check at start reads the record; this one reads core.vehicle once, as the system actor
- * since no person asks, and that holds while the process runs because no route of the API writes
- * a vehicle (the seed or a load does). A record with no vehicle has no book loaded yet and would
- * refuse every name, so it is not checked and a warning says so, as for no made-up people; the
- * pacing view checks the plans once vehicles are on record (PacingService, decision 0033 item 33).
+ * since no person asks. The book opens vehicles and can rename one while the process runs, so a
+ * vehicle renamed away from its plan is said by the pacing view, not here. A record with no
+ * vehicle has no book loaded yet and would refuse every name, so it is not checked and a warning
+ * says so, as for no made-up people; the pacing view checks the plans once vehicles are on record
+ * (PacingService, decision 0033 item 33).
  */
 async function loadPacingConfigOnRecord(
   configDir: string,
@@ -451,6 +459,8 @@ export async function buildRuntime(
   // where its conditions are filed as tasks (decision 0033).
   fitFlagFloorsOf(definitions);
   icConditionTaskConfigOf(definitions);
+  // The book reads its currency and its limits at every file and form (decision 0041).
+  bookSettingsOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
   suggestionSchemasOf(extractionSchemas);
   const templates = loadReportTemplates(config.PB_CONFIG_DIR);
@@ -465,6 +475,7 @@ export async function buildRuntime(
     accountingLayout: loadAccountingLayout(config.PB_CONFIG_DIR),
     lookthroughMapping: loadLookthroughMapping(config.PB_CONFIG_DIR),
     opsDropTemplates: loadOpsDropTemplates(config.PB_CONFIG_DIR),
+    bookReader: overrides.bookReader ?? bookFileReader,
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),

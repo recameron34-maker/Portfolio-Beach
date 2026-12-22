@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { DocumentSummary } from '@pb/contracts';
+import { privateMode } from '../../app/env.js';
 import { Badge, NumCell, TableWrap } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
@@ -40,9 +41,10 @@ function SubjectCell({ doc }: { doc: DocumentSummary }): ReactNode {
  * The hub's table, shared by the hub, the review queue and any tab that lists documents: title
  * (a link to the document) with its file name and, for a statement held because the position it
  * names did not link, what the reviewer is asked to choose; then type, company or fund, period, status, received,
- * the classifier's confidence and the latest extraction run (a link to its review page). The title
- * and the file name keep one line each, cut short with their whole text in the title. `busy` dims
- * the rows while a new search or filter replaces them.
+ * the classifier's confidence and the latest extraction run (a link to its review page). The
+ * private portal has no model that reads a report, so the last two are not there. The title and
+ * the file name keep one line each, cut short with their whole text in the title. `busy` dims the
+ * rows while a new search or filter replaces them.
  */
 export function DocumentsTable({
   items,
@@ -66,8 +68,12 @@ export function DocumentsTable({
             <th>Period</th>
             <th>Status</th>
             <th>Received</th>
-            <th className="num">Confidence</th>
-            <th>Latest run</th>
+            {privateMode ? null : (
+              <>
+                <th className="num">Confidence</th>
+                <th>Latest run</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -106,18 +112,22 @@ export function DocumentsTable({
                   </Badge>
                 </td>
                 <td className="pb-nowrap">{dayOf(doc.receivedAt)}</td>
-                <NumCell>{confidenceText(doc.classificationConfidence)}</NumCell>
-                <td>
-                  {doc.latestRun === null ? (
-                    <span className="pb-meta">{MISSING}</span>
-                  ) : (
-                    <Link to="/documents/extraction/$id" params={{ id: doc.latestRun.id }}>
-                      <Badge tone={runStateTone(doc.latestRun.state)}>
-                        {runStateWord(doc.latestRun.state)}
-                      </Badge>
-                    </Link>
-                  )}
-                </td>
+                {privateMode ? null : (
+                  <>
+                    <NumCell>{confidenceText(doc.classificationConfidence)}</NumCell>
+                    <td>
+                      {doc.latestRun === null ? (
+                        <span className="pb-meta">{MISSING}</span>
+                      ) : (
+                        <Link to="/documents/extraction/$id" params={{ id: doc.latestRun.id }}>
+                          <Badge tone={runStateTone(doc.latestRun.state)}>
+                            {runStateWord(doc.latestRun.state)}
+                          </Badge>
+                        </Link>
+                      )}
+                    </td>
+                  </>
+                )}
               </tr>
             );
           })}

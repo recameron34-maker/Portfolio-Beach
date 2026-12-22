@@ -37,6 +37,8 @@ import { expectedStatusTone, runStateTone, runStateWord } from '../../lib/states
 import { balanceTiles } from '../../lib/tiles.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { POSITIONS } from '../book/nothing-on-record.js';
 import {
   ageLabel,
   approvalTone,
@@ -425,11 +427,14 @@ export function MonitoringPage(): ReactNode {
             <ActionStatus latest={log.latest} testId="monitoring-action-status" />
             <NotGeneratedLine rows={data.rows} />
             {data.rows.length === 0 ? (
-              <EmptyState
-                title="No positions on the board"
-                detail={`No position in your view was held on ${formatDate(data.periodEnd)}. Positions behind a wall appear only to wall members.`}
-                testId="monitoring-empty"
-              />
+              <>
+                <EmptyState
+                  title="No positions on the board"
+                  detail={`No position in your view was held on ${formatDate(data.periodEnd)}. Positions behind a wall appear only to wall members.`}
+                  testId="monitoring-empty"
+                />
+                <AddFilesLine without={POSITIONS} />
+              </>
             ) : (
               <BoardTable rows={data.rows} busy={board.isPlaceholderData} />
             )}

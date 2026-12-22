@@ -117,7 +117,7 @@ Full entries: [everything-else.md](everything-else.md)
 | EE-26 | No. A vehicle's total is stated only from lines the reader is shown. While any line of the deal is hidden from a reader, every vehicle total is the placeholder with its ... |  | Stands as built |
 | EE-27 | Not today. No write path for LP commitments or for a final close date exists (they come from the seed alone), so there is no event to open an exception on and nobody who ... |  | Stands as built |
 | EE-28 | The route stays open to every signed-in role with counts under the caller's own row-level security, and the page says the counts cover the records the reader can see. ... | small | To build |
-| EE-29 | Yes. asOf goes through the shared as-of query schema with parseOrProblem: a malformed or impossible date answers 400 validation, an absent one means the clock's today. ... | small | To build |
+| EE-29 | Yes. asOf goes through the shared as-of query schema with parseOrProblem: a malformed or impossible date answers 400 validation, an absent one means the clock's today. ... | small | To build (built in part) |
 | EE-30 | Config is the one home of every threshold, and a key nothing reads is deleted. (1) irr.minHoldYearsForDisplay: read by one strict reader and passed into packages/calc; ... | medium | To build |
 | EE-31 | It is the firm's definitions and thresholds in words, for every signed-in role, as the UI pass left the page (names in words, build notes and file paths not shown). Two ... | small | To build |
 | EE-32 | No. The system step stays, and no column grant is given to deal_team on mon.deal_change_request or to approver on mon.capital_notice. A step is taken only after the ... |  | Stands as built |

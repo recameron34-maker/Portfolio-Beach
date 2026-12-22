@@ -8,6 +8,8 @@ import type { SponsorDetail, SponsorSummary } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { sponsorQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
+import { CoverageNote } from '../../components/CoverageNote.js';
+import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -22,16 +24,17 @@ import {
   StatTile,
   TableWrap,
 } from '../../components/ui.js';
-import {
-  formatDate,
-  formatMoic,
-  formatMoneyM,
-  irrDisplay,
-  labelOf,
-  MISSING,
-} from '../../lib/format.js';
+import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import {
+  COMMITMENT_RETURNS,
+  CommitmentFigures,
+  CommitmentHeads,
+} from '../capital/commitment-figures.js';
+import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import {
   filterSponsors,
   fundSizeLabel,
@@ -94,6 +97,7 @@ function countText(shown: number, total: number, more: boolean): string {
 export function SponsorsPage(): ReactNode {
   const q = useQuery({ ...sponsorsQuery, placeholderData: keepPreviousData });
   const [search, setSearch] = useState('');
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton rows={8} />;
   const items = q.isError ? [] : q.data.items;
   const shown = filterSponsors(items, search);
@@ -114,22 +118,26 @@ export function SponsorsPage(): ReactNode {
           </span>
         }
         actions={
-          listed ? (
-            <span className="pb-sponsors-search">
-              <Label htmlFor="sponsor-search" className="pb-visually-hidden">
-                Search
-              </Label>
-              <Input
-                id="sponsor-search"
-                contentBefore={<Search16Regular />}
-                placeholder="Search sponsors"
-                value={search}
-                onChange={(_e, d) => setSearch(d.value)}
-              />
-            </span>
-          ) : undefined
+          <>
+            {listed ? (
+              <span className="pb-sponsors-search">
+                <Label htmlFor="sponsor-search" className="pb-visually-hidden">
+                  Search
+                </Label>
+                <Input
+                  id="sponsor-search"
+                  contentBefore={<Search16Regular />}
+                  placeholder="Search sponsors"
+                  value={search}
+                  onChange={(_e, d) => setSearch(d.value)}
+                />
+              </span>
+            ) : null}
+            <RecordButton kind="sponsor" primary onSaid={log.record} />
+          </>
         }
       />
+      <RecordResult log={log} />
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Sponsors" testId="sponsors-unavailable" />
       ) : items.length === 0 ? (
@@ -139,6 +147,7 @@ export function SponsorsPage(): ReactNode {
             detail="Sponsors appear here once operations adds them."
             testId="sponsors-empty"
           />
+          <AddFilesLine />
         </Card>
       ) : (
         <Card>
@@ -203,26 +212,29 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
     );
   }
   return (
-    <div ref={balanceTiles} className="pb-tiles pb-sponsors-tiles" data-testid="sponsor-tiles">
-      <StatTile
-        label="Positions"
-        value={String(m.count)}
-        hint={`${sponsor.activeInvestments} active`}
-      />
-      <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
-      <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
-      <StatTile
-        label="Gross MOIC"
-        value={formatMoic(m.grossMoic)}
-        hint="(Distributions + NAV) / invested"
-      />
-      <StatTile
-        label="Gross IRR"
-        value={irrDisplay(m)}
-        hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
-      />
-      <CommittedTile sponsor={sponsor} />
-    </div>
+    <>
+      <div ref={balanceTiles} className="pb-tiles pb-sponsors-tiles" data-testid="sponsor-tiles">
+        <StatTile
+          label="Positions"
+          value={String(m.count)}
+          hint={`${sponsor.activeInvestments} active`}
+        />
+        <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
+        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
+        <StatTile
+          label="Gross MOIC"
+          value={formatMoic(m.grossMoic)}
+          hint="(Distributions + NAV) / invested"
+        />
+        <StatTile
+          label="Gross IRR"
+          value={irrDisplay(m)}
+          hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
+        />
+        <CommittedTile sponsor={sponsor} />
+      </div>
+      <CoverageNote metrics={m} />
+    </>
   );
 }
 
@@ -273,9 +285,12 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
         Funds
       </SectionHeader>
       {funds.length === 0 ? (
-        <EmptyLine testId="sponsor-funds-empty">
-          No funds recorded. Funds this sponsor raises appear here once operations records them.
-        </EmptyLine>
+        <>
+          <EmptyLine testId="sponsor-funds-empty">
+            No funds recorded. Funds this sponsor raises appear here once operations records them.
+          </EmptyLine>
+          <AddFilesLine />
+        </>
       ) : (
         <TableWrap label="Funds">
           <table className="pb-table" aria-label="Funds">
@@ -368,11 +383,8 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                     <span className="pb-sponsors-sub">{p.vehicleName}</span>
                   </td>
                   <td>{labelOf(p.dealType)}</td>
-                  <td className="pb-nowrap">{formatDate(p.entryDate)}</td>
-                  <NumCell>{formatMoneyM(p.invested)}</NumCell>
-                  <NumCell>{formatMoneyM(p.nav)}</NumCell>
-                  <NumCell>{formatMoic(p.grossMoic)}</NumCell>
-                  <NumCell>{irrDisplay(p)}</NumCell>
+                  <EntryCell of={p} />
+                  <FigureCells of={p} why={openReasons(p)} distributions={false} />
                   <td>
                     <StatusBadge active={p.isActive} />
                   </td>
@@ -384,10 +396,7 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                 <th scope="row" colSpan={4}>
                   Total
                 </th>
-                <NumCell>{formatMoneyM(m.invested)}</NumCell>
-                <NumCell>{formatMoneyM(m.nav)}</NumCell>
-                <NumCell>{formatMoic(m.grossMoic)}</NumCell>
-                <NumCell>{irrDisplay(m)}</NumCell>
+                <FigureCells of={m} why={openTotals(m)} distributions={false} />
                 <td />
               </tr>
             </tfoot>
@@ -417,16 +426,13 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
       ) : (
         <>
           <TableWrap label="Commitments">
-            <table className="pb-table" aria-label="Commitments">
+            <table className="pb-table pb-cap-commitments" aria-label="Commitments">
               <thead>
                 <tr>
                   <th>Vehicle</th>
                   <th>Sponsor fund</th>
                   {withClient ? <th>Client</th> : null}
-                  <th className="num">Committed</th>
-                  <th className="num">Called</th>
-                  <th className="num">Unfunded</th>
-                  <th>Date</th>
+                  <CommitmentHeads />
                 </tr>
               </thead>
               <tbody>
@@ -443,10 +449,7 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                         {c.clientName ?? MISSING}
                       </td>
                     ) : null}
-                    <NumCell>{formatMoneyM(c.amount)}</NumCell>
-                    <NumCell>{formatMoneyM(c.called)}</NumCell>
-                    <NumCell>{formatMoneyM(c.unfunded)}</NumCell>
-                    <td className="pb-nowrap">{formatDate(c.commitmentDate)}</td>
+                    <CommitmentFigures row={c} />
                   </tr>
                 ))}
               </tbody>
@@ -456,18 +459,17 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                     Total
                   </th>
                   <NumCell>{formatMoneyM(sponsor.totalCommitted)}</NumCell>
-                  <td />
-                  <td />
-                  <td />
+                  <td colSpan={6} />
                 </tr>
               </tfoot>
             </table>
           </TableWrap>
-          {noFlows ? (
-            <p className="pb-note">
-              A commitment with no recorded cash flow yet shows {MISSING} for called and unfunded.
-            </p>
-          ) : null}
+          <p className="pb-note">
+            {noFlows
+              ? `A commitment with no recorded cash flow yet shows ${MISSING} for called and unfunded. `
+              : ''}
+            {COMMITMENT_RETURNS}
+          </p>
         </>
       )}
     </Card>
@@ -534,7 +536,7 @@ export function SponsorDetailPage(): ReactNode {
       <PositionsCard sponsor={s} />
       {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
       <CommitmentsCard sponsor={s} />
-      <SponsorRelationships sponsorId={s.id} />
+      <SponsorRelationships sponsor={s} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.
       </p>

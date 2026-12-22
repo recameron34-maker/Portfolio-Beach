@@ -124,6 +124,18 @@ describe('unfunded chart', () => {
     ]);
   });
 
+  it('says which are left out for payments that are missing, apart from those with no cash flow', () => {
+    const items = commitmentListFixture().items.map((r) =>
+      r.sponsorFundName === 'Skerry Fund I' || r.sponsorFundName === 'Kelpwood Fund I'
+        ? { ...r, payments: 'missing' as const, called: null, unfunded: null }
+        : r,
+    );
+    expect(unfundedCaveats(unfundedChart(items)).slice(0, 2)).toEqual([
+      '1 commitment has no recorded cash flow, so its unfunded is not known and it is left out.',
+      '2 commitments have payments missing from the record, so their unfunded is not known and they are left out.',
+    ]);
+  });
+
   it('keeps one bar per commitment when two accounts commit to the same fund', () => {
     const items = commitmentListFixture().items.map((r) =>
       r.clientName === null ? r : { ...r, called: '1000000', recallable: '0', unfunded: '5000000' },

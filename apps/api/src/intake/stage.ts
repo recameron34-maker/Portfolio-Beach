@@ -46,7 +46,7 @@ import type {
 import { z } from 'zod';
 import { configError } from '../common/definitions.js';
 import { ProblemError } from '../common/problem.js';
-import type { DbService } from '../db/db.service.js';
+import type { AuditWriter, DbService } from '../db/db.service.js';
 import { investmentDirectory, matchGuards } from './directory.js';
 
 /*
@@ -88,9 +88,11 @@ const IMPORT_LABEL: Readonly<Record<IntakeSource, string>> = {
   ops_drop: 'ops drop import',
   weekly: 'weekly import',
   lookthrough: 'look-through reconcile',
+  book: 'taken in from',
+  entry: 'entered in the',
 };
 
-/** "accounting import <file>" or "ops drop import <file>": the default reason a promotion records. */
+/** "accounting import <file>" or "taken in from <file>": the default reason a promotion records. */
 export function importLabel(file: Pick<IntakeFile, 'source' | 'fileName'>): string {
   return `${IMPORT_LABEL[file.source]} ${file.fileName}`;
 }
@@ -150,8 +152,18 @@ export interface ReadResult<P> {
   fileFindings: Finding[];
   /** The ops-drop template the workbook matched (config/ops_drop_templates.json); null for every other source. */
   templateSignature: string | null;
+  /**
+   * What is kept of the reading beside the rows (stg.intake_file.reading), asked for once the rows
+   * are prepared, and with none for a refused file; the book alone keeps any.
+   */
+  reading?: (prepared: readonly P[]) => unknown;
   /** Links, compares and checks the rows as the system actor; not called for a refused file. */
   prepare: (tx: Tx) => Promise<P[]>;
+  /**
+   * Puts the file itself away, once its rows are prepared and before the database is asked to wait
+   * for anything; not called for a refused file. The book alone keeps any.
+   */
+  keep?: () => Promise<void>;
 }
 
 export interface ReceiveInput<P extends { status: StagingState }, D extends IntakeFile> {
@@ -170,7 +182,12 @@ export interface ReceiveInput<P extends { status: StagingState }, D extends Inta
    */
   read: () => Promise<ReadResult<P>> | ReadResult<P>;
   /** Writes the staged rows and the exceptions they open (writeStaged); answers what the audit event carries beyond the counts. */
-  insertRows: (tx: Tx, fileId: string, prepared: readonly P[]) => Promise<Record<string, unknown>>;
+  insertRows: (
+    tx: Tx,
+    fileId: string,
+    prepared: readonly P[],
+    audit: AuditWriter,
+  ) => Promise<Record<string, unknown>>;
   /** The file by id as this intake's detail, or null when there is no such file of this intake. */
   load: (tx: Tx, fileId: string) => Promise<D | null>;
 }
@@ -203,6 +220,8 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
   const refused = read.fileFindings.some((f) => f.severity === 'error');
   // The system actor links against the whole book (see the module comment); it reads only.
   const prepared = refused ? [] : await db.runAsSystem((tx) => read.prepare(tx));
+  const kept = read.reading === undefined ? {} : { reading: read.reading(prepared) };
+  if (!refused) await read.keep?.();
 
   return db.run(principal, requestId, async (tx, audit) => {
     const counts = countsOf(prepared.map((p) => p.status));
@@ -211,6 +230,7 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
       status: fileStatusOf(counts),
       findings: read.fileFindings,
       templateSignature: read.templateSignature,
+      ...kept,
     };
     // The same content landed from another request meanwhile: answer that file.
     const raced = async (): Promise<D & { duplicate: boolean }> => {
@@ -246,7 +266,7 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
         .update(file)
         .set(
           refused
-            ? { findings: read.fileFindings }
+            ? { findings: read.fileFindings, ...kept }
             : { ...header, receivedAt: sql`now()`, receivedBy: principal.userId },
         )
         .where(and(eq(file.id, existing.id), eq(file.status, 'new'), eq(file.rowCount, 0)))
@@ -256,7 +276,7 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
       name = existing.fileName;
     }
 
-    const written = await input.insertRows(tx, fileId, prepared);
+    const written = await input.insertRows(tx, fileId, prepared, audit);
     await audit({
       action: input.action,
       entity: 'stg.intake_file',

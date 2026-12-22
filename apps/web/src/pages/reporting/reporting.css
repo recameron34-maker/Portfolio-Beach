@@ -86,3 +86,9 @@
 .pb-schedule-table tbody tr.pb-group-row:hover > * {
   background: var(--pb-surface-2);
 }
+
+/* Where a refused report is settled, close under the sentence that refused it. */
+.pb-way-to-cite {
+  margin: calc(-1 * var(--pb-space-1)) 0 var(--pb-space-3);
+  font-size: var(--pb-text-prose);
+}
