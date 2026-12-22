@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -360,15 +360,15 @@ function Versions(): ReactNode {
           </table>
         </TableWrap>
       )}
-      {versions.length > shown.length ? (
+      {versions.length > FIRST_VERSIONS ? (
         <Button
           size="small"
           appearance="subtle"
           onClick={() => {
-            setAll(true);
+            setAll(!all);
           }}
         >
-          {`Show all ${String(versions.length)}`}
+          {all ? `Show the last ${String(FIRST_VERSIONS)}` : `Show all ${String(versions.length)}`}
         </Button>
       ) : null}
       <Said said={said} />
@@ -384,7 +384,11 @@ function Versions(): ReactNode {
               {...opener}
               type="file"
               accept={BOOK_FILE}
-              disabled={open.busy}
+              // Switched off for real, the browser would take the keyboard off it.
+              aria-disabled={open.busy}
+              onClick={(event) => {
+                if (open.busy) event.preventDefault();
+              }}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 // The same file can be chosen again after a refusal.
@@ -444,6 +448,20 @@ function Versions(): ReactNode {
   );
 }
 
+/** Where the keyboard goes on when what it was on has gone: a row removed, a code passed on. */
+function useNextPlace(things: number): (button: HTMLButtonElement | null) => void {
+  const place = useRef<HTMLButtonElement | null>(null);
+  const before = useRef(things);
+  useEffect(() => {
+    if (things < before.current && document.activeElement === document.body)
+      place.current?.focus({ preventScroll: true });
+    before.current = things;
+  }, [things]);
+  return useCallback((button) => {
+    place.current = button;
+  }, []);
+}
+
 const ROLES = ['editor', 'reviewer', 'reader'] as const;
 
 function People(): ReactNode {
@@ -477,6 +495,7 @@ function People(): ReactNode {
     (_result, member) => `${member.alias} no longer has access.`,
   );
   const members = list.data ?? [];
+  const inviting = useNextPlace(members.length + (given === null ? 0 : 1));
   const address = new URL('./', window.location.href).href;
   return (
     <Card>
@@ -587,6 +606,7 @@ function People(): ReactNode {
           </Select>
         </Field>
         <Button
+          ref={inviting}
           type="submit"
           appearance="primary"
           disabledFocusable={invite.busy || name.trim() === ''}

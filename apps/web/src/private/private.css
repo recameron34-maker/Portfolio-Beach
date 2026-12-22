@@ -183,3 +183,6 @@
   display: block;
   margin-top: var(--pb-space-1);
 }
+.pb-team-file [aria-disabled='true'] {
+  opacity: 0.5;
+}

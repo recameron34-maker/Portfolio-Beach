@@ -595,6 +595,29 @@ describe('versions and team', () => {
     expect(extend).toHaveFocus();
   });
 
+  it('gives the keyboard another place when a button goes with what it did', async () => {
+    const { store, desk, user } = await ownersPage();
+    const press = async (name: string): Promise<void> => {
+      (await button(name)).focus();
+      await user.keyboard('{Enter}');
+    };
+    for (let n = 0; n < 12; n += 1) store.saveAs('Robin Sample', [{ id: ID, name: `more ${n}` }]);
+    await act(() => desk.check());
+    await press('Show all 14');
+    expect(await button('Show the last 12')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Go back to version 1' })).toBeVisible();
+
+    await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader{Enter}');
+    await press('I have passed it on');
+    expect(await button('Invite')).toHaveFocus();
+
+    store.members.mockResolvedValue([]);
+    await press('Remove access, Robin Sample');
+    await press('Remove access');
+    expect(await screen.findByText('Only you so far')).toBeVisible();
+    expect(await button('Invite')).toHaveFocus();
+  });
+
   it('offers another try where a list could not be read', async () => {
     const store = people(new SmallStore());
     store.saveAs('Robin Sample', [{ id: ID, name: 'first' }]);
@@ -626,7 +649,20 @@ describe('versions and team', () => {
     await user.click(await button('Cancel'));
     expect(store.newest?.version).toBe(2);
     await user.upload(choose, copy);
+    let answer = (): void => undefined;
+    vi.spyOn(store, 'state').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(store.state());
+          };
+        }),
+    );
     await user.click(await button('Open the copy'));
+    // It says that it is busy; switched off, the keyboard would be thrown off it.
+    expect(choose).toBeEnabled();
+    expect(choose).toHaveAttribute('aria-disabled', 'true');
+    answer();
     expect(
       await screen.findByText('sample.pbbook is open now and saved as the newest version.'),
     ).toBeVisible();
