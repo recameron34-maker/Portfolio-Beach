@@ -11,15 +11,15 @@ const ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 /** The private area with what was saved last: things by name, each version made by a colleague. */
 async function opened(names: string[]) {
   let version = 1;
+  const things = () => JSON.stringify(names.map((name) => ({ id: ID, name, of: null, version })));
   const book = () => ({
     version,
     base: version - 1,
     at: 1,
     by: 'Robin Sample',
     note: '',
-    bytes: 1,
+    bytes: things().length,
   });
-  const things = () => names.map((name) => ({ id: ID, name, of: null, version }));
   /** Takes a save made from the newest version, and answers any other with that version. */
   const save = (base: number): Response => {
     const takes = base === version;
@@ -40,7 +40,7 @@ async function opened(names: string[]) {
           })
         : init?.method === 'POST'
           ? save(Number(new Headers(init.headers).get('x-pb-base')))
-          : new Response(JSON.stringify(things()), {
+          : new Response(things(), {
               headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book())) },
             }),
     ),
