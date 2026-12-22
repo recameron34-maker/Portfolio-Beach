@@ -22,7 +22,7 @@ describe('CoverageNote', () => {
   });
 
   it('leads to what would close it', () => {
-    render(<CoverageNote metrics={{ count: 2, coverage: coverageFixture() }} />);
+    render(<CoverageNote metrics={{ count: 2, invested: null, coverage: coverageFixture() }} />);
     expect(screen.getByRole('link', { name: 'See what is missing' })).toHaveAttribute(
       'href',
       '/data/missing',
