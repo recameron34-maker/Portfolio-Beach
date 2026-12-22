@@ -582,7 +582,7 @@ const LINES_BETWEEN = 3;
 /**
  * The columns with their cells. Figures are set to the right of a cell, and its heading may stand
  * to the left or in the middle of it, over nothing. A line above with one heading for every column,
- * each between the figures before its own and those behind, shows where such a cell begins.
+ * each between the figures before its own and the end of its own, shows where such a cell begins.
  */
 function withCells(
   stream: readonly ReadLine[],
@@ -597,12 +597,13 @@ function withCells(
   for (let index = first - 1; index >= Math.max(first - HEADING_LINES, 0); index -= 1) {
     const { prose, pieces } = at(stream, index);
     if (prose) break;
-    const over = pieces.filter(({ left }) => left > start).slice(-columns.length);
+    const over = pieces.filter(({ left }) => left > start);
     const isPaired = over.every(({ left, right }, place) => {
-      const [before, behind] = [columns[place - 1], columns[place + 1]];
-      return left > (before?.right ?? start) && right < (behind?.left ?? Infinity);
+      const [before, own, behind] = [columns[place - 1], columns[place], columns[place + 1]];
+      const isIn = left > (before?.right ?? start) && right < (behind?.left ?? Infinity);
+      return isIn && left < (own?.right ?? 0);
     });
-    if (pieces.length < 2 || over.length < columns.length || !isPaired || !isOfTable(index))
+    if (pieces.length < 2 || over.length !== columns.length || !isPaired || !isOfTable(index))
       continue;
     return columns.map((column, place) => {
       const heading = over[place];

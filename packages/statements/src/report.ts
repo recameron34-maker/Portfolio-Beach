@@ -58,19 +58,19 @@ const STANDING = [
 export function readCompany(sheet: Sheet): Draft {
   const draft = draftOf('company_report');
   draft.figures.period_end = sheet.period.figures.period_end;
-  const all = sheet.facts.filter(
-    ({ basis, account, single }) => basis === null && account === null && !single,
-  );
+  const all = sheet.facts
+    .filter(({ basis, account, single }) => basis === null && account === null && !single)
+    .map(asAmount);
   const flows = new Map<string, Fact>();
   for (const flow of FLOWS) readFlow(flow, all, { draft, flows, end: sheet.period.end });
   checkMargin(flows, all, draft);
-  const now = bridged(
+  const { facts: now, doubts } = signed(
     all.filter(({ prior, moment }) => prior === null && moment !== 'opening').map(withoutLess),
   );
   const chosen = new Map<string, Fact>();
   for (const [key, concept] of STANDING) {
     const answer = choose(
-      concept === 'fund_fair_value' ? valued(now) : standing(now, concept, 'plain'),
+      concept === 'fund_fair_value' ? valued(now) : standing(now, concept, 'plain', doubts),
     );
     if (answer === null) continue;
     draft.figures[key] = answer.figure;
@@ -88,46 +88,95 @@ export function readCompany(sheet: Sheet): Draft {
   return draft;
 }
 
-const TAKEN_OFF: ReadonlySet<Concept> = new Set<Concept>([
-  'net_debt',
-  'gross_debt',
-  'cash',
-  'minority',
-  'fund_cost',
-]);
+// Signs. A statement of cash flows prints what was spent in brackets, and a bridge what it takes off.
+
+/** What is spent, owed or paid for something is an amount, whichever way it is printed. */
+const AMOUNTS: ReadonlySet<Concept> = new Set<Concept>(['capex', 'gross_debt', 'fund_cost']);
+const TAKEN_OFF: ReadonlySet<Concept> = new Set<Concept>(['net_debt', 'cash', 'minority']);
+
+const isBelow = ({ value }: Fact): boolean => value?.startsWith('-') === true;
 const turned = (fact: Fact): Fact =>
   fact.value === null
     ? fact
-    : { ...fact, value: fact.value.startsWith('-') ? fact.value.slice(1) : `-${fact.value}` };
+    : { ...fact, value: isBelow(fact) ? fact.value.slice(1) : `-${fact.value}` };
+const asAmount = (fact: Fact): Fact =>
+  AMOUNTS.has(fact.name.concept) && isBelow(fact) ? turned(fact) : fact;
 
 /** "Less: net debt (91.5)" is a net debt of 91.5: the brackets say again that it is taken off. */
 const withoutLess = (fact: Fact): Fact =>
-  fact.label.sign === '-' &&
-  TAKEN_OFF.has(fact.name.concept) &&
-  fact.value?.startsWith('-') === true
+  fact.label.sign === '-' && TAKEN_OFF.has(fact.name.concept) && isBelow(fact)
     ? turned(fact)
     : fact;
 
+/** "Net debt / (net cash)": the word in brackets is what brackets around the figure mean. */
+const CASH_IN_BRACKETS = /\(\s?(?:net )?cash\s?\)/i;
+const DEBT_IN_BRACKETS = /\(\s?(?:net )?debt\s?\)/i;
+const DEBT_OR_CASH = 'The paper prints it in brackets, which may mean cash in hand or a debt.';
+const OVERDRAWN =
+  'The paper prints it in brackets, which may mean that it is taken off or that it is owed.';
+
 /**
- * A bridge from the value of a company to its equity may print its net debt in brackets and leave
- * out the word. The figure is a debt when only that makes the sum, and cash in hand when only that does.
+ * Which way net debt and cash are printed. What they make settles it: debt less cash, or what a
+ * company is worth less what its owners have. Then the label does, and with neither a figure in
+ * brackets is not sure.
  */
-function bridged(now: readonly Fact[]): Fact[] {
-  const of = (concept: Concept, table: number): Fact | undefined =>
-    now.find((fact) => fact.name.concept === concept && fact.table === table);
-  return now.map((fact) => {
-    if (fact.name.concept !== 'net_debt') return fact;
-    const [value, equity] = [of('enterprise_value', fact.table), of('total_equity', fact.table)];
-    const others = of('minority', fact.table);
-    if (value === undefined || equity === undefined) return fact;
-    const makes = (debt: Fact): boolean => {
-      const [whole, owed, left] = [value, debt, equity].map(wholeOf);
-      if (!whole || !owed || !left) return false;
-      const rest = others === undefined ? null : wholeOf(others);
-      return meets(whole.minus(owed).minus(rest ?? '0'), left, [value, debt, equity]);
+function signed(now: readonly Fact[]): { facts: Fact[]; doubts: Map<Fact, string> } {
+  const doubts = new Map<Fact, string>();
+  const facts = now.map((fact) => {
+    const { concept } = fact.name;
+    if (concept !== 'net_debt' && concept !== 'cash') return fact;
+    const beside = (other: Concept): Fact | undefined => {
+      const all = now.filter(({ name, table }) => name.concept === other && table === fact.table);
+      return all.find(({ column }) => column === fact.column) ?? all[0];
     };
-    return !makes(fact) && makes(turned(fact)) ? turned(fact) : fact;
+    const proven = provenBy(fact, beside);
+    if (proven !== null) return proven;
+    const { text } = fact.label;
+    if (concept === 'cash') {
+      if (!isBelow(fact)) return fact;
+      const cash = turned(fact);
+      doubts.set(cash, OVERDRAWN);
+      return cash;
+    }
+    if (DEBT_IN_BRACKETS.test(text)) return turned(fact);
+    if (isBelow(fact) && !CASH_IN_BRACKETS.test(text)) doubts.set(fact, DEBT_OR_CASH);
+    return fact;
   });
+  return { facts, doubts };
+}
+
+/** The figure with the sign that makes a sum with those beside it come out, or null when none does. */
+function provenBy(fact: Fact, beside: (concept: Concept) => Fact | undefined): Fact | null {
+  const bothWays = (one: Fact | undefined): Fact[] => (one === undefined ? [] : [one, turned(one)]);
+  const comesOut = (whole: Fact, off: readonly Fact[], left: Fact): boolean => {
+    const amounts = [whole, ...off, left].map(wholeOf);
+    if (amounts.some((amount) => amount === null)) return false;
+    const [all, ...others] = amounts.map((amount) => amount ?? ZERO);
+    const rest = others.pop();
+    if (all === undefined || rest === undefined) return false;
+    const made = others.reduce((sum, one) => sum.minus(one), all);
+    return meets(made, rest, [whole, ...off, left]);
+  };
+  const debt = beside('gross_debt');
+  const isNet = fact.name.concept === 'net_debt';
+  const [value, equity, others] = (['enterprise_value', 'total_equity', 'minority'] as const).map(
+    beside,
+  );
+  const byDebt = (one: Fact): boolean =>
+    debt !== undefined &&
+    bothWays(beside(isNet ? 'cash' : 'net_debt')).some((other) =>
+      isNet ? comesOut(debt, [other], one) : comesOut(debt, [one], other),
+    );
+  const byValue = (one: Fact): boolean =>
+    isNet &&
+    value !== undefined &&
+    equity !== undefined &&
+    comesOut(value, others === undefined ? [one] : [one, others], equity);
+  for (const comes of [byDebt, byValue]) {
+    const [one, two] = bothWays(fact).filter(comes);
+    if (one !== undefined && two === undefined) return one;
+  }
+  return null;
 }
 
 /** An amount in whole units, or as printed where the paper names no scale: enough to hold sums against each other. */
@@ -135,10 +184,20 @@ const wholeOf = (fact: Fact): DecimalValue | null =>
   wholeUnits(fact.scale === null ? { ...fact, scale: 'ones' } : fact);
 
 /** What stands at a day is right under any heading of the paper's own time, the day itself before others. */
-const standing = (now: readonly Fact[], concept: Concept, kind: Fact['kind']): Candidate[] =>
+const standing = (
+  now: readonly Fact[],
+  concept: Concept,
+  kind: Fact['kind'],
+  doubts: ReadonlyMap<Fact, string> = new Map(),
+): Candidate[] =>
   now
     .filter((fact) => fact.name.concept === concept && fact.kind === kind && !fact.name.bare)
-    .map((fact) => ({ fact, rank: 0, order: fact.span === null ? 0 : 1 }));
+    .map((fact) => ({
+      fact,
+      rank: 0,
+      order: fact.span === null ? 0 : 1,
+      doubt: doubts.get(fact) ?? null,
+    }));
 
 /** "Fair value" is our investment's beside what it cost, or beside our share of the company. */
 function valued(now: readonly Fact[]): Candidate[] {

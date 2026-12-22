@@ -1117,6 +1117,11 @@ const COMPANY = {
     'net borrowings',
     'net third party debt',
     'debt net of cash',
+    // "Net debt / (net cash)" and "Net (debt) / cash": the brackets say which way it is printed.
+    'net debt net cash',
+    'net debt cash',
+    'net cash net debt',
+    'net cash debt',
   ],
   cash: [
     'cash',

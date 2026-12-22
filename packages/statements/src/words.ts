@@ -140,6 +140,8 @@ export function plainWords(text: string): string[] {
 /** Whether words go on from the line above: they start small, or with a bracket or a joining word. */
 export const goesOn = (text: string): boolean =>
   /^(?:[a-z(&/]|And\b|Or\b|Of\b|From\b|In\b|To\b)/.test(text);
-/** Whether words ask for the next line. */
+/** Whether words ask for the next line: "Fair value of", or "Adjusted" over "EBITDA". */
 export const unfinished = (text: string): boolean =>
-  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the))$/i.test(text);
+  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the|adjusted|(?:un)?reali[sz]ed|remaining|carried|incentive|enterprise|management|partnership))$/i.test(
+    text,
+  );

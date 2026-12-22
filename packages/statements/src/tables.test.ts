@@ -525,6 +525,21 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it('leaves a heading over nothing out of the column beside it', async () => {
+    const read = await rows(
+      (p) => {
+        p.row('', 'Quarter to date', 'Year to date');
+        p.row('Beginning balance', '20,630,000', '');
+        p.row('Ending balance', '21,500,000', '');
+      },
+      { stops: [left(72), right(400), right(540)] },
+    );
+    expect(read).toEqual([
+      'balance, opening: 20630000 [quarter]',
+      'balance, closing: 21500000 [quarter]',
+    ]);
+  });
+
   it('goes on with the headings of the page before where the columns do', async () => {
     const stops = [left(72), right(400), right(540)];
     const head = page(
