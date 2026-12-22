@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appRole, commitmentList, investmentPage } from '@pb/contracts';
-import type { AppRole, BookKind, BookRecordList, BookValues } from '@pb/contracts';
+import type { AppRole, BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
 import {
   CLIENT_FUND,
   CONTINUATION_FUND,
@@ -475,6 +475,37 @@ describe('a wall around investments', () => {
     await outside
       .post('entries', { kind: 'mark', recordId: record?.id ?? '', values: { value: '1.00' } })
       .expect(404);
+  });
+
+  it('leaves a fund with its sponsor until someone who reads its deals moves it', async () => {
+    const sponsor = 'Example Growth Partners';
+    await takeAndApprove(inside, [
+      {
+        kind: 'deal',
+        values: {
+          name: 'Project Example Lantern',
+          fund: 'Trial Beacon Fund I',
+          sponsor,
+          receivedDate: '2025-05-30',
+        },
+      },
+    ]);
+    const [deal] = (await inside.records('deal', '?q=lantern')).items;
+    await wall('Project Lamp', 'opportunity', [deal?.id ?? '']);
+    const fund = async (): Promise<BookRecord | undefined> =>
+      (await outside.records('fund', '?q=beacon')).items[0];
+    const sent = await outside.enter({
+      kind: 'fund',
+      recordId: (await fund())?.id ?? '',
+      values: { sponsor: 'Placeholder Capital' },
+    });
+    expect(sent.rows).toEqual([]);
+    expect(JSON.stringify(sent)).not.toContain('Lantern');
+    expect((await fund())?.values.sponsor).toBe(sponsor);
+    await inside.command(sent.id, { command: 'approve' });
+    expect((await fund())?.values.sponsor).toBe('Placeholder Capital');
+    const [followed] = (await inside.records('deal', '?q=lantern')).items;
+    expect(followed?.values.sponsor).toBe('Placeholder Capital');
   });
 
   it('still lets the person outside it add what is their own', async () => {

@@ -3,6 +3,7 @@ import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { bookField } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import type { NameGuard } from './names.js';
@@ -399,7 +400,10 @@ export function loadRecord(
           : [],
         fundHoldings: kinds.has('fund_holding') ? await loadFundHoldings(stx, find) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
-        deals: kinds.has('deal') ? await loadDeals(stx, find) : [],
+        // A deal follows its fund to another sponsor, so they are read for whatever may name one.
+        deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
+          ? await loadDeals(stx, find)
+          : [],
         statedUntil:
           kinds.has('holding') || kinds.has('commitment') ? await loadStatedUntil(stx) : new Map(),
         walled: new Set(

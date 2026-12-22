@@ -164,8 +164,8 @@ function otherNames(plan: Plan, row: DraftRow, company: Party): void {
 
 /**
  * The sponsor of a fund. A file may name it where nobody had; it never moves a fund from one
- * sponsor to another, which is done in the fund's own form. The positions that took their sponsor
- * from the fund follow it.
+ * sponsor to another, which is done in the fund's own form. The positions and the deals that took
+ * their sponsor from the fund follow it.
  */
 export function fundSponsor(
   plan: Plan,
@@ -206,9 +206,9 @@ export function fundSponsor(
   }
   if (named !== null && named !== held && named !== sponsor) return inAnotherRow(named);
   plan.fact(row, fund, 'sponsor', { after: sponsor.name, points: sponsor });
-  for (const position of plan.input.record.positions)
-    if (position.fund === fund && position.sponsor === held)
-      plan.fact(row, position, 'sponsor', { after: sponsor.name, points: sponsor });
+  for (const through of [...plan.input.record.positions, ...plan.input.record.deals])
+    if (through.fund === fund && through.sponsor === held)
+      plan.fact(row, through, 'sponsor', { after: sponsor.name, points: sponsor });
   return true;
 }
 

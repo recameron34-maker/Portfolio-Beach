@@ -483,6 +483,37 @@ describe('a fund', () => {
     expect((await only('holding', 'SB-001')).values.sponsor).toBe(GROWTH);
   });
 
+  it('takes its deals along to the sponsor it moves to, and their forms go on working', async () => {
+    const fund = 'Trial Shoreline Fund I';
+    const deal = { name: 'Project Example Shoreline', fund, sponsor: GROWTH };
+    await takeAndApprove(ops, [
+      { kind: 'deal', values: { ...deal, receivedDate: '2025-04-07' } },
+      // A deal of the same sponsor that is on no fund stays where it is.
+      {
+        kind: 'deal',
+        values: { name: 'Project Example Breaker', sponsor: GROWTH, receivedDate: '2025-04-07' },
+      },
+    ]);
+    const { id } = await only('fund', 'shoreline');
+    const moved = await ops.enter({
+      kind: 'fund',
+      recordId: id,
+      values: { sponsor: PLACEHOLDER },
+    });
+    expect(changesOf(moved.rows[0])).toEqual([`Sponsor: ${GROWTH} to ${PLACEHOLDER}`]);
+    const followed = await only('deal', 'shoreline');
+    expect(followed.values).toMatchObject({ fund, sponsor: PLACEHOLDER });
+    expect((await only('deal', 'breaker')).values.sponsor).toBe(GROWTH);
+    expect((await eventsOf(h, followed.id)).at(-1)).toMatchObject({
+      action: 'opportunity.update',
+      details: { sponsor: { before: GROWTH, after: PLACEHOLDER } },
+    });
+    const [saved] = (
+      await ops.enter({ kind: 'deal', recordId: followed.id, values: { source: 'Sponsor call' } })
+    ).rows;
+    expect(changesOf(saved)).toEqual(['Source: none to Sponsor call']);
+  });
+
   it('is said to have two sponsors when the rows of one file disagree', async () => {
     const reading = await ops.read([
       { kind: 'fund', values: { fund: 'Trial Lagoon Fund I', sponsor: GROWTH } },
