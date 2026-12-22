@@ -23,6 +23,9 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint, isFundPosition } from '../../lib/labels.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { InvestmentActions } from '../book/InvestmentActions.js';
+import { RecordResult } from '../book/RecordButton.js';
 import { isOverCalled } from '../capital/notices.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -30,9 +33,16 @@ import { balanceTiles } from '../../lib/tiles.js';
 /**
  * The workspace header (docs/06 section 2): the trail (Portfolio, then the position's vehicle),
  * the company with its investment number and its state beside the title, and one meta line with
- * the deal type, the investment date and the as-of date. Every tab shares it.
+ * the deal type, the investment date and the as-of date. Every tab shares it, and with it what
+ * those who keep the records may change or add.
  */
-function DealBanner({ detail: d }: { detail: InvestmentDetail }): ReactNode {
+function DealBanner({
+  detail: d,
+  actions,
+}: {
+  detail: InvestmentDetail;
+  actions: ReactNode;
+}): ReactNode {
   return (
     <PageHeader
       testId="detail-banner"
@@ -54,6 +64,7 @@ function DealBanner({ detail: d }: { detail: InvestmentDetail }): ReactNode {
           <span>As of {formatDate(d.navDate ?? d.latestPeriodEnd)}</span>
         </span>
       }
+      actions={actions}
     />
   );
 }
@@ -173,6 +184,7 @@ export function DealWorkspace(): ReactNode {
     enabled: isFund && q.data.commitmentId !== null,
     retry: false,
   });
+  const log = useActionLog();
   if (q.isPending || commitments.isLoading) return <PageSkeleton tiles={4} rows={6} />;
   // A 404 or 403 hides the position even when a refetch fails over cached data: after an
   // identity change the cache may still hold what the previous user was allowed to see.
@@ -200,7 +212,8 @@ export function DealWorkspace(): ReactNode {
           : { missing: 'Its commitment is not on the commitments list' };
   return (
     <>
-      <DealBanner detail={d} />
+      <DealBanner detail={d} actions={<InvestmentActions detail={d} onSaid={log.record} />} />
+      <RecordResult log={log} />
       <DealTiles detail={d} commitment={commitment} />
       <TabNav
         label="Deal workspace"

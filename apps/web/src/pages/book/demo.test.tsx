@@ -4,12 +4,14 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import { analyticsFixture } from '../../test/fixtures.js';
+import { dealDetailFixture } from '../../test/fixtures-deal.js';
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { HomePage } from '../Home.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { AddFilesPage } from './AddFiles.js';
 import { FileTakenInPage } from './FileTakenIn.js';
+import { InvestmentActions } from './InvestmentActions.js';
 import { ReadingPage } from './Reading.js';
 import { RecordButton } from './RecordButton.js';
 import { RecordListPage } from './RecordList.js';
@@ -59,6 +61,7 @@ describe('in the demo', () => {
     renderWithQuery(
       <>
         <RecordButton kind="holding" onSaid={() => undefined} />
+        <InvestmentActions detail={dealDetailFixture()} onSaid={() => undefined} />
         <AddFilesLine />
       </>,
     );

@@ -37,6 +37,8 @@ import {
   MISSING,
   plural,
 } from '../lib/format.js';
+import { useActionLog } from '../lib/workflow.js';
+import { RecordButton, RecordResult } from './book/RecordButton.js';
 
 const DEAL_TYPES = [{ value: '', label: 'All deal types' }, ...POSITION_DEAL_TYPES];
 
@@ -261,6 +263,7 @@ export function PortfolioPage(): ReactNode {
     [dealType, activeOnly, cursors],
   );
   const page = useQuery(investmentsQuery(filters));
+  const log = useActionLog();
   const narrow = useNarrowScreen();
   const columns = useMemo(() => columnsFor(narrow), [narrow]);
   if (page.isError) return <ErrorState title="Portfolio unavailable" detail={page.error.message} />;
@@ -275,8 +278,10 @@ export function PortfolioPage(): ReactNode {
             <>As of {formatDate(page.data.asOf)}. Open a row for the one-pager.</>
           ) : undefined
         }
+        actions={<RecordButton kind="holding" primary onSaid={log.record} />}
       />
       <TabNav label="Portfolio" items={PORTFOLIO_TABS} />
+      <RecordResult log={log} />
       {/* One row of controls over the grid; the tab names the page, so no section title. */}
       <div className="pb-grid-toolbar">
         <div className="pb-grid-search">

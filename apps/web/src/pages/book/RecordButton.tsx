@@ -2,23 +2,24 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
 import { Add16Regular, Edit16Regular } from '@fluentui/react-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
-import { previewMode } from '../../app/env.js';
-import { meQuery } from '../../app/queries.js';
-import { canUse, lowerFirst } from './book.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
+import type { ActionLog } from '../../lib/workflow.js';
+import { oneRecordQuery } from './api.js';
+import { lowerFirst } from './book.js';
+import { useMay } from './may.js';
 import type { Facts } from './record-entry.js';
 import { RecordPanel } from './RecordPanel.js';
 
 /**
- * "Add holding" or "Edit" on any page: the one form for a record of the kind, in a side panel over
- * the page. It is there for the roles that enter records, and not in the demo, whose records are
- * its own. What came of it is said by the page, through `onSaid`.
+ * "Add holding" on any page: the one form for a record of the kind, in a side panel over the page.
+ * It is there for the roles that enter records, and not in the demo, whose records are its own.
+ * What came of it is said by the page, through `onSaid`.
  */
 export function RecordButton({
   kind,
-  record,
   fixed,
   about,
   label,
@@ -27,9 +28,7 @@ export function RecordButton({
   onSaid,
 }: {
   kind: BookKind;
-  /** The record to change; left out to add one. */
-  record?: BookRecord | undefined;
-  /** What the page has settled for a new record, by field: the form does not ask for it. */
+  /** What the page has settled for the record, by field: the form does not ask for it. */
   fixed?: Facts | undefined;
   about?: ReactNode;
   label?: string | undefined;
@@ -38,27 +37,24 @@ export function RecordButton({
   quiet?: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
-  const me = useQuery(meQuery);
+  const mayEnter = useMay('enter');
   const [isOpen, setIsOpen] = useState(false);
-  if (previewMode || !canUse(me.data?.roles ?? [], 'enter')) return null;
-  const isNew = record === undefined;
-  const does = isNew ? 'Add' : 'Edit';
-  const words = label ?? (isNew ? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}` : 'Edit');
+  if (!mayEnter) return null;
+  const words = label ?? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}`;
   return (
     <>
       <Button
         appearance={primary ? 'primary' : quiet ? 'subtle' : 'secondary'}
         size={quiet ? 'small' : 'medium'}
-        icon={isNew ? <Add16Regular /> : <Edit16Regular />}
+        icon={<Add16Regular />}
         onClick={() => setIsOpen(true)}
         {...(quiet ? { 'aria-label': words } : {})}
       >
-        {quiet ? does : words}
+        {quiet ? 'Add' : words}
       </Button>
       {isOpen ? (
         <RecordPanel
           kind={kind}
-          record={record}
           fixed={fixed}
           about={about}
           onSaid={onSaid}
@@ -67,4 +63,55 @@ export function RecordButton({
       ) : null}
     </>
   );
+}
+
+/**
+ * "Edit" on the page of something that has a record: the same form, over what is on record. The
+ * page knows which record it is about and not what a form shows of it, so that is read first.
+ */
+export function EditRecordButton({
+  kind,
+  id,
+  name,
+  onSaid,
+}: {
+  kind: BookKind;
+  id: string;
+  /** A name the record goes by: the API finds it by that. */
+  name: string;
+  onSaid: (tone: 'good' | 'bad', words: string) => void;
+}): ReactNode {
+  const mayEnter = useMay('enter');
+  const queryClient = useQueryClient();
+  const [record, setRecord] = useState<BookRecord | null>(null);
+  const find = useMutation({
+    // Read anew each time: the form is over what is on record now.
+    mutationFn: () => queryClient.fetchQuery({ ...oneRecordQuery(kind, id, name), staleTime: 0 }),
+    onSuccess: (found) => {
+      if (found === null)
+        onSaid('bad', 'This record was not found. Look for it on the Records page.');
+      setRecord(found);
+    },
+    onError: (error) => onSaid('bad', `This record could not be opened. ${error.message}`),
+  });
+  if (!mayEnter) return null;
+  return (
+    <>
+      <Button
+        icon={<Edit16Regular />}
+        disabledFocusable={find.isPending}
+        onClick={() => find.mutate()}
+      >
+        {find.isPending ? 'Opening' : 'Edit'}
+      </Button>
+      {record === null ? null : (
+        <RecordPanel kind={kind} record={record} onSaid={onSaid} onClosed={() => setRecord(null)} />
+      )}
+    </>
+  );
+}
+
+/** Where a page says what came of its record buttons: on the page of whoever has them. */
+export function RecordResult({ log }: { log: ActionLog }): ReactNode {
+  return useMay('enter') ? <ActionStatus latest={log.latest} testId="record-status" /> : null;
 }

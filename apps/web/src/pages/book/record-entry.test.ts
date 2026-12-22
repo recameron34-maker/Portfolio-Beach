@@ -116,6 +116,26 @@ describe('a new record in a form', () => {
     expect(values).toEqual({ ...fixed, asOf: '2026-09-30', value: '-250' });
   });
 
+  it('neither asks for nor sends what another fact of the page has settled', () => {
+    const fixed = { investmentNumber: 'INV-0012', company: null, fund: null, vehicle: null };
+    expect(fieldsShown('mark', fixed, null).map((field) => field.key)).toEqual([
+      'asOf',
+      'value',
+      'currency',
+      'method',
+      'note',
+    ]);
+    expect(groupsAsked('mark', fixed)).toEqual([]);
+    const { values, problems } = readForm({
+      kind: 'mark',
+      record: null,
+      fixed,
+      typed: { asOf: '2026-09-30', value: '250' },
+    });
+    expect(problems).toEqual({});
+    expect(values).toEqual({ investmentNumber: 'INV-0012', asOf: '2026-09-30', value: '250' });
+  });
+
   it('asks for a cash flow in one way, a type and an amount, and needs the amount', () => {
     const shown = fieldsShown('cash_flow', NONE, null).map((field) => field.key);
     expect(shown).toContain('flowType');

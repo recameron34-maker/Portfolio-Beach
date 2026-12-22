@@ -41,6 +41,8 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -153,14 +155,17 @@ function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
 /** Every firm vehicle with its type, vintage, active positions and, for entitled roles, LP commitments (M17). */
 export function VehiclesPage(): ReactNode {
   const q = useQuery({ ...vehiclesQuery, placeholderData: keepPreviousData });
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton rows={6} />;
   return (
     <>
       <PageHeader
         title="Vehicles"
         meta="The firm's funds and vehicles. Open one for its schedule of investments, commitments and closings."
+        actions={<RecordButton kind="vehicle" primary onSaid={log.record} />}
       />
       <TabNav label="Portfolio" items={PORTFOLIO_TABS} />
+      <RecordResult log={log} />
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Vehicles" testId="vehicles-unavailable" />
       ) : (
