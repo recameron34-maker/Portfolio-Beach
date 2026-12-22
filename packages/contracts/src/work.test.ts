@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { intakeSource } from './schemas.js';
-import { hiddenWork, readsWork, rolesOfFile, rolesOfRoute, rolesOfStep } from './work-roles.js';
+import { calendarQuery } from './calendar.js';
+import {
+  hiddenDays,
+  hiddenWork,
+  readsWork,
+  rolesOfFile,
+  rolesOfRoute,
+  rolesOfStep,
+} from './work-roles.js';
 import { workKind, workListQuery } from './work.js';
 
 /* Who My work asks, and whom it says nothing to, read from the routes of the pages it leads to. */
@@ -30,6 +38,35 @@ describe('what a reader is told of', () => {
 
   it('names a route that is not there', () => {
     expect(() => rolesOfRoute('GET', '/no-such-list')).toThrow('No route GET /no-such-list');
+  });
+});
+
+describe('what a reader finds on the calendar', () => {
+  it('is what the list of each day lets them open', () => {
+    expect(hiddenDays(['operations'])).toEqual([]);
+    expect(hiddenDays(['investor_relations'])).toEqual([]);
+    expect(hiddenDays(['viewer'])).toEqual(['client_reports_due']);
+    // The administrator of the platform opens no deal and no report.
+    expect(hiddenDays(['platform_admin'])).toEqual([
+      'answer_by',
+      'expected_close',
+      'close',
+      'client_reports_due',
+      'diligence_due',
+    ]);
+  });
+
+  it('is asked for by whole months, a year at the most', () => {
+    expect(calendarQuery.parse({})).toEqual({ months: 1 });
+    expect(calendarQuery.parse({ month: '2025-07', months: '12' })).toEqual({
+      month: '2025-07',
+      months: 12,
+    });
+    for (const month of ['2025-13', '2025-7', '2025-07-01', '0000-01', '1899-12', '2200-01'])
+      expect(calendarQuery.safeParse({ month }).success, month).toBe(false);
+    for (const months of ['0', '13', '1.5'])
+      expect(calendarQuery.safeParse({ months }).success, months).toBe(false);
+    expect(calendarQuery.safeParse({ day: '2025-07-01' }).success).toBe(false);
   });
 });
 

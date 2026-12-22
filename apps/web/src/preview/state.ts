@@ -19,6 +19,7 @@ import type {
   ClassifierEvidence,
   ClosingItem,
   ClosingState,
+  CommentRow,
   DataExceptionState,
   DealPosition,
   DiligenceTask,
@@ -45,6 +46,7 @@ import type {
   Person,
   QuarterSource,
   RealizationOutlookCode,
+  RecordKey,
   ReportPackageDetail,
   ReportFile,
   ReportPackageFile,
@@ -53,6 +55,7 @@ import type {
   SuggestionBasis,
   SuggestionReason,
   SuggestionSupersededReason,
+  TaskRow,
   TradeTicketState,
   UnderwritingCaseVersion,
   ValuationApproval,
@@ -473,7 +476,9 @@ export interface SimAuditEvent {
     | 'weekly_issue'
     | 'disclosure'
     | 'approved_statistic'
-    | 'distribution_log';
+    | 'distribution_log'
+    | 'task'
+    | 'comment';
   entityId: string;
   reason: string | null;
   from: string | null;
@@ -540,6 +545,15 @@ export interface SimReminder {
   by: string;
   createdAt: string;
 }
+
+/** A task (ops.task) with what it is about by its key: the name is the reader's to be told or not. */
+export type SimTask = Omit<TaskRow, 'about'> & { about: RecordKey | null };
+
+/** A comment on a record (ops.comment), with the people it names who have had the record open since. */
+export type SimComment = Omit<CommentRow, 'waitsForYou'> & {
+  about: RecordKey;
+  openedBy: Set<string>;
+};
 
 /** An extraction batch (ops.job of type extraction_batch). */
 export interface SimBatch {
@@ -780,6 +794,10 @@ export interface PreviewState {
   openedQuarters: Set<string>;
   /** The reminders recorded this session, in the order they were. */
   reminders: SimReminder[];
+  /** Tasks added this session, by id: nothing is recorded, so there is none before. */
+  tasks: Map<string, SimTask>;
+  /** What was said about records this session, in the order it was. */
+  comments: SimComment[];
   /** Extraction batches started this session, by id. */
   batches: Map<string, SimBatch>;
   /** Extraction runs queued this session, by id. */
@@ -887,6 +905,8 @@ export function createPreviewState(): PreviewState {
     documents: new Map(),
     openedQuarters: new Set(),
     reminders: [],
+    tasks: new Map(),
+    comments: [],
     batches: new Map(),
     runs: new Map(),
     values: new Map(),
@@ -923,6 +943,8 @@ export function resetPreviewState(state: PreviewState): void {
   state.documents.clear();
   state.openedQuarters.clear();
   state.reminders.length = 0;
+  state.tasks.clear();
+  state.comments.length = 0;
   state.batches.clear();
   state.runs.clear();
   state.values.clear();

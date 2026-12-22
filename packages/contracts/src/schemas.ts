@@ -231,14 +231,17 @@ export type StatedPayments = z.infer<typeof statedPayments>;
 
 /**
  * One row of the portfolio grid (M9 metrics from packages/calc, null where not calculable). The
- * vehicle and sponsor ids let a page link a position to its vehicle and sponsor.
+ * ids let a page link a position to its vehicle and sponsor, and tie a task to its company or its
+ * fund. The last two default to null on parse so answers recorded before they existed still read.
  */
 export const investmentSummary = z.object({
   id: uuid,
   investmentNumber: z.string(),
+  companyId: uuid.nullable().default(null),
   companyName: z.string(),
   sponsorId: uuid,
   sponsorName: z.string(),
+  sponsorFundId: uuid.nullable().default(null),
   sponsorFundName: z.string().nullable(),
   vehicleId: uuid,
   vehicleName: z.string(),

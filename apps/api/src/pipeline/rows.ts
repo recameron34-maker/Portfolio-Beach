@@ -306,6 +306,7 @@ export async function loadStageMoves(tx: Tx, opportunityId: string): Promise<Sta
 /** The diligence tasks by workstream (the taxonomy's order), then as created, then by title. */
 export async function loadTasks(tx: Tx, opportunityId: string): Promise<DiligenceTask[]> {
   const t = schema.diligenceTask;
+  const said = schema.comment;
   const workstream = schema.taxonomyTerm;
   const rows = await tx
     .select({
@@ -319,6 +320,10 @@ export async function loadTasks(tx: Tx, opportunityId: string): Promise<Diligenc
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: t.evidenceDocumentId,
       waivedReason: t.waivedReason,
+      // A deal is read by more people than what is said about its tasks (docs/18 section 26).
+      comments: sql<number | null>`case when pb.comment_readable('deal.diligence_task', ${t.id})
+        then (select count(*)::int from ${said} where ${said.entity} = 'deal.diligence_task'
+          and ${said.entityId} = ${t.id}) end`,
     })
     .from(t)
     .leftJoin(owner, eq(owner.id, t.ownerId))
@@ -335,6 +340,7 @@ export async function loadTasks(tx: Tx, opportunityId: string): Promise<Diligenc
     requiredForIc: r.requiredForIc,
     evidenceDocumentId: r.evidenceDocumentId,
     waivedReason: r.waivedReason,
+    comments: r.comments,
   }));
 }
 

@@ -144,17 +144,22 @@ export interface ExpectedLine {
 
 const isYearEnd = (quarterEnd: string): boolean => quarterEnd.endsWith('-12-31');
 
+/** The days a report may take: the last quarter of a year has its own. */
+export const reportDaysFor = (quarterEnd: string, { quarter, yearEnd }: ReportDays): number =>
+  isYearEnd(quarterEnd) ? yearEnd : quarter;
+
 /** Days after the quarter end until a fund's papers are due, by the kind of the fund. */
 export function fundDueDays(
   strategy: string | null,
   quarterEnd: string,
   { fundReportDueDays: days }: Pick<ExpectedSettings, 'fundReportDueDays'>,
 ): number {
-  const kind =
+  return reportDaysFor(
+    quarterEnd,
     strategy !== null && days.fundOfFundsStrategies.includes(strategy)
       ? days.fundOfFunds
-      : days.fund;
-  return isYearEnd(quarterEnd) ? kind.yearEnd : kind.quarter;
+      : days.fund,
+  );
 }
 
 const NO_SOURCE: ExpectedSource = {

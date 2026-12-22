@@ -8,8 +8,10 @@ import type { Desk } from '../composition.js';
 import { ADAPTERS, CLOSING_CHECKLIST, DEFINITIONS, DESK } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadRecordRefs, recordKeyText, requireRecord } from './records.js';
+import { workDaysOf } from './settings.js';
+import type { WorkSettings } from './settings.js';
 import { WORK_SOURCES } from './sources.js';
-import type { FoundWork, Settings, WorkRead } from './sources.js';
+import type { FoundWork, WorkRead } from './sources.js';
 
 /*
  * My work (decision 0041 D32, docs/18 section 26): one list over the whole book of what waits for
@@ -24,7 +26,7 @@ export class WorkService {
   constructor(
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
-    @Inject(DEFINITIONS) private readonly definitions: Settings,
+    @Inject(DEFINITIONS) private readonly definitions: WorkSettings,
     @Inject(DESK) private readonly desk: Desk,
     @Inject(CLOSING_CHECKLIST) private readonly checklist: ClosingChecklist,
   ) {}
@@ -40,6 +42,7 @@ export class WorkService {
       today,
       position: asked.investmentId ?? null,
       definitions: this.definitions,
+      days: workDaysOf(this.definitions),
       desk: {
         tradeTickets: this.desk.tradeTickets,
         recordPayment: rolesOfStep('record_payment'),

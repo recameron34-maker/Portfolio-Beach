@@ -1,6 +1,8 @@
 /** Navigation groups from docs/06 section 2, with the secondary tabs each area shows. */
 export const NAV_GROUPS: { label: string; to: string }[] = [
   { label: 'Home', to: '/' },
+  // What waits for the person signed in (decision 0041 D32); a phone opens on it.
+  { label: 'My work', to: '/work' },
   { label: 'Pipeline', to: '/pipeline' },
   { label: 'Portfolio', to: '/portfolio' },
   { label: 'Sponsors', to: '/sponsors' },

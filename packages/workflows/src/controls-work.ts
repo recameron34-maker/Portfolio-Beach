@@ -1,6 +1,8 @@
 import { addDays, containingQuarterEnd, daysBetween, nextQuarterEnd } from '@pb/calc';
+import { reportDueDay } from './controls-calendar.js';
 import { isSettled, weekdayOf } from './controls-capital.js';
 import { dueQuarter, quarterlyStanding } from './controls-due.js';
+import type { ReportDays } from './controls-expected.js';
 import { statisticExpired } from './controls-statistic.js';
 import type { Machine } from './machine.js';
 import {
@@ -789,6 +791,8 @@ export function packageWork<A extends WorkAbout>(
     preparers: readonly string[];
     submittedBy: string | null;
   },
+  /** The days a report to a client may take after its quarter ends. */
+  reportDays: ReportDays,
 ): WorkItem<A> | null {
   const next =
     pack.state === 'QAFailed'
@@ -811,6 +815,7 @@ export function packageWork<A extends WorkAbout>(
     facts: { periodEnd: pack.periodEnd, version: pack.version, count: pack.failed },
     bars: next.step === 'approve_package' ? [...pack.preparers, pack.submittedBy] : [],
     since: pack.since,
+    due: reportDueDay(pack.periodEnd, reportDays),
   });
 }
 

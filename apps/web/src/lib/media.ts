@@ -13,10 +13,9 @@ function subscribe(onChange: () => void): () => void {
 }
 
 /** True on a phone-width screen; false where matchMedia is missing (tests), so desktop is the default. */
+export const isNarrowScreen = (): boolean => query()?.matches ?? false;
+
+/** The same, followed while a page is on screen. */
 export function useNarrowScreen(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => query()?.matches ?? false,
-    () => false,
-  );
+  return useSyncExternalStore(subscribe, isNarrowScreen, () => false);
 }

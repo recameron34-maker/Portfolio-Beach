@@ -92,6 +92,7 @@ import {
   suggestionFacts,
   suggestionOnDraft,
 } from './suggestions.js';
+import { RecordComments } from '../work/Comments.js';
 import './valuations.css';
 
 type ValuationOption = CommandOption<ValuationState, ValuationCommand>;
@@ -779,5 +780,10 @@ export function ValuationDetailPage(): ReactNode {
       </>
     );
   }
-  return <DetailBody detail={q.data} roles={me.data?.roles ?? []} />;
+  return (
+    <>
+      <DetailBody detail={q.data} roles={me.data?.roles ?? []} />
+      <RecordComments about={{ entity: 'mon.valuation', id }} />
+    </>
+  );
 }

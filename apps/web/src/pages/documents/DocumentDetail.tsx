@@ -61,6 +61,7 @@ import {
 } from './documents.js';
 import type { ClassifyForm } from './documents.js';
 import { FileActions } from './FileActions.js';
+import { RecordComments } from '../work/Comments.js';
 import './documents.css';
 
 /** The candidate the API writes for the classifier's own suggestion: "classifier suggestion: <code>". */
@@ -608,5 +609,10 @@ export function DocumentDetailPage(): ReactNode {
       </>
     );
   }
-  return <DocumentBody doc={q.data} roles={me.data?.roles ?? []} />;
+  return (
+    <>
+      <DocumentBody doc={q.data} roles={me.data?.roles ?? []} />
+      <RecordComments about={{ entity: 'doc.document', id }} />
+    </>
+  );
 }

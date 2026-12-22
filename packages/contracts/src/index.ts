@@ -28,6 +28,7 @@ export * from './routes-book.js';
 export * from './missing.js';
 export * from './tasks.js';
 export * from './work.js';
+export * from './calendar.js';
 export * from './work-roles.js';
 export * from './routes-work.js';
 export {

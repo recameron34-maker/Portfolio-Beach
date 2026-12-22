@@ -13,6 +13,7 @@ import {
 import type { Response } from 'express';
 import type { Principal } from '@pb/adapters';
 import {
+  calendarQuery,
   commentCreateBody,
   commentListQuery,
   commentsOpenedBody,
@@ -22,6 +23,7 @@ import {
   workListQuery,
 } from '@pb/contracts';
 import type {
+  CalendarPage,
   CommentPage,
   CommentRow,
   CommentsOpened,
@@ -34,17 +36,19 @@ import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ifMatchVersions, withEtag } from '../common/row-version.js';
 import { parseOrProblem } from '../common/validate.js';
+import { CalendarService } from './calendar.js';
 import { CommentsService } from './comments.service.js';
 import { TasksService } from './tasks.service.js';
 import { WorkService } from './work.service.js';
 
-/** My work, tasks, comments and the people they name (routes-work.ts of the contracts, whose roles these mirror). */
+/** My work, the calendar, tasks, comments and the people they name (routes-work.ts of the contracts, whose roles these mirror). */
 @Controller('api/v1')
 export class WorkController {
   constructor(
     private readonly tasks: TasksService,
     private readonly comments: CommentsService,
     private readonly work: WorkService,
+    private readonly calendar: CalendarService,
   ) {}
 
   @Get('work')
@@ -55,6 +59,16 @@ export class WorkController {
   ): Promise<WorkPage> {
     const q = parseOrProblem(workListQuery, query, 'query');
     return this.work.read(principal, req.id ?? 'unknown', q);
+  }
+
+  @Get('calendar')
+  readCalendar(
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<CalendarPage> {
+    const q = parseOrProblem(calendarQuery, query, 'query');
+    return this.calendar.read(principal, req.id ?? 'unknown', q);
   }
 
   @Get('people')

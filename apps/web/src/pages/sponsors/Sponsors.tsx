@@ -36,6 +36,8 @@ import {
 } from '../capital/commitment-figures.js';
 import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import { NO_CASH_FLOW_NOTE } from '../portfolio/vehicle-ui.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import {
   filterSponsors,
   fundSizeLabel,
@@ -536,6 +538,11 @@ export function SponsorDetailPage(): ReactNode {
       {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
       <CommitmentsCard sponsor={s} />
       <SponsorRelationships sponsor={s} />
+      <RecordTasks
+        about={{ entity: 'core.sponsor', id: s.id, name: s.name, under: null }}
+        empty="A task about this manager stands here until it is done."
+      />
+      <RecordComments about={{ entity: 'core.sponsor', id: s.id }} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.
       </p>

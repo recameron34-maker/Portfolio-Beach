@@ -132,9 +132,10 @@ test('the skip link takes the keyboard past the navigation to the page @a11y', a
 test('the phone bar and its navigation drawer @a11y', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAs(page, 'ops.one', d);
-  await page.getByTestId('home-tiles').waitFor();
+  // A phone opens on what waits for the person holding it (decision 0041 D32).
+  await page.getByTestId('work-line').first().waitFor();
   // The data rule stays in the bar, the navigation waits in the drawer.
-  await expect(page.getByRole('status')).toContainText('synthetic data only');
+  await expect(page.getByRole('status').filter({ hasText: 'synthetic data only' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
   await expectNoSeriousViolations(page);
   await page.getByRole('button', { name: 'Open navigation' }).click();
@@ -350,7 +351,21 @@ test('charts draw and grow in once and are still under reduced motion @a11y', as
 /** A page to scan and what shows once its own data has arrived. */
 interface Visit {
   path: string;
+  /** How it is opened, where its address alone does not lead there. */
+  open?: (page: Page) => Promise<void>;
   ready: (page: Page) => Locator;
+}
+
+/** Home by its link: on a phone the portal's own address opens My work (decision 0041 D32). */
+async function openHome(page: Page): Promise<void> {
+  await page.goto('/work');
+  await page.getByTestId('work-line').first().waitFor();
+  const menu = page.getByRole('button', { name: 'Open navigation' });
+  if (await menu.isVisible()) await menu.click();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Home', exact: true })
+    .click();
 }
 
 const heading = (page: Page): Locator => page.getByRole('heading', { level: 1 });
@@ -384,6 +399,7 @@ const sponsor = idOf(
     .sort((a, b) => b.active - a.active || a.id.localeCompare(b.id))[0],
   'sponsor',
 ).id;
+const client = idOf(full.clients[0], 'client').id;
 const notice = idOf(
   full.capitalNotices.find((n) => n.scenarioTag === 'wire_change'),
   'wire change notice',
@@ -395,7 +411,8 @@ const wire = idOf(
 ).id;
 
 const PORTFOLIO_PAGES: Visit[] = [
-  { path: '/', ready: (p) => p.getByTestId('home-tiles') },
+  { path: '/', open: openHome, ready: (p) => p.getByTestId('home-tiles') },
+  { path: '/work?who=everyone', ready: (p) => p.getByTestId('work-line') },
   ...ANALYTICS_TABS.map((t) => ({ path: t.to, ready: heading })),
   { path: '/portfolio/watchlist', ready: heading },
   { path: '/portfolio/monitoring', ready: (p) => p.getByTestId('monitoring-board') },
@@ -418,6 +435,7 @@ const WORKFLOW_PAGES: Visit[] = [
   // Reporting packages (decision 0024): the list as operations reads it, with none started.
   { path: '/reporting/packages', ready: (p) => p.getByTestId('packages-card') },
   { path: '/reporting/clients', ready: heading },
+  { path: `/reporting/clients/${client}`, ready: (p) => p.getByTestId('client-banner') },
   { path: '/assistants', ready: heading },
 ];
 const ADMIN_PAGES: Visit[] = [
@@ -475,7 +493,7 @@ const dealTabs = (id: string): Visit[] =>
 async function scanPages(page: Page, visits: readonly Visit[]): Promise<void> {
   const findings: string[] = [];
   for (const visit of visits) {
-    await page.goto(visit.path);
+    await (visit.open === undefined ? page.goto(visit.path) : visit.open(page));
     await visit.ready(page).first().waitFor();
     await page.waitForLoadState('networkidle');
     await expect(page.locator('[aria-busy="true"], .fui-Spinner')).toHaveCount(0, {

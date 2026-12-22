@@ -411,9 +411,17 @@ const INTAKE_KEYS: QueryKey[] = [
   ['audit'],
 ];
 
-/** Refresh every read under these keys; the per-domain api files call it after their own writes. */
+/** What any write can change: a line leaves My work, and a day of the calendar is done, by its step. */
+export const DUE_KEYS: QueryKey[] = [['work'], ['calendar']];
+
+/**
+ * Refresh every read under these keys, with what waits and what is due. The per-domain api files
+ * call it after their own writes.
+ */
 export function invalidate(queryClient: QueryClient, keys: QueryKey[]): void {
-  void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  void Promise.all(
+    [...keys, ...DUE_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
 }
 
 export function useValuationCommand(): UseMutationResult<

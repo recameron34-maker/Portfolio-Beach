@@ -42,8 +42,9 @@ export function namesPrivateFolder(pathname: string): boolean {
 }
 
 /**
- * The page's own rules: its scripts, its worker and its data come from this site only; the
- * database is WebAssembly; a PDF of the team's is shown from the page's own memory (blob:).
+ * The page's own rules: its scripts, its worker, its data and what a phone needs to keep it on the
+ * home screen come from this site only; the database is WebAssembly; a PDF of the team's is shown
+ * from the page's own memory (blob:).
  */
 export const APP_POLICY = [
   "default-src 'none'",
@@ -53,6 +54,7 @@ export const APP_POLICY = [
   "font-src 'self' data:",
   "img-src 'self' data: blob:",
   "connect-src 'self'",
+  "manifest-src 'self'",
   'frame-src blob:',
   "base-uri 'none'",
   "form-action 'self'",

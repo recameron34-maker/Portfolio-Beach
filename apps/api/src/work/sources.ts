@@ -52,7 +52,6 @@ import { loadInstructionRows } from '../capital/register.js';
 import { noticesWithPayments, settlementRuleOf } from '../capital/settlement.js';
 import { OPEN_STATES, changeRequest, pageChangeRequests } from '../change-requests/queries.js';
 import { closingStateOf, loadClosingItems } from '../closing/summary.js';
-import { configInteger } from '../common/definitions.js';
 import { fundOfPosition, loadLate } from '../documents/expected.js';
 import { d as document, loadDocuments } from '../documents/rows.js';
 import { documentSettingsOf } from '../documents/settings.js';
@@ -63,6 +62,7 @@ import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 import { statedEntryDate } from '../portfolio/metrics.js';
 import { pageSuggestions, suggestion } from '../suggestions/rows.js';
 import { loadComments } from './comments.service.js';
+import type { WorkDays, WorkSettings } from './settings.js';
 import { loadTasks } from './tasks.service.js';
 
 /*
@@ -81,16 +81,10 @@ export interface WorkRead {
   today: string;
   /** One position alone; the whole book when null. */
   position: string | null;
-  definitions: Settings;
+  definitions: WorkSettings;
+  days: WorkDays;
   desk: WorkDesk;
   checklist: ClosingChecklist;
-}
-
-/** What the list reads of config/definitions.json. */
-export interface Settings {
-  capitalActivity?: unknown;
-  watchlist?: { missingValuationDays?: unknown };
-  priorYearPeriodEndToleranceDays?: unknown;
 }
 
 interface Source {
@@ -103,7 +97,12 @@ interface Source {
 /** No list of open work is this long, and the readers of the lists take a number. */
 const MOST = 10_000;
 
-const key = (entity: RecordKind, id: string): RecordRef => ({ entity, id, name: '', under: null });
+export const key = (entity: RecordKind, id: string): RecordRef => ({
+  entity,
+  id,
+  name: '',
+  under: null,
+});
 const keyOf = (entity: RecordKind, id: string | null): RecordRef | null =>
   id === null ? null : key(entity, id);
 const position = (id: string): RecordRef => key('core.investment', id);
@@ -121,13 +120,17 @@ const dayIn = (at: Date | null): string | null =>
 const personOf = (id: string | null, name: string | null): WorkPerson | null =>
   id === null || name === null ? null : { id, name };
 
-const daysOfValues = ({ definitions }: WorkRead): number =>
-  configInteger(definitions.watchlist?.missingValuationDays, 'watchlist.missingValuationDays');
-
-const toleranceOf = ({ definitions }: WorkRead): number =>
-  configInteger(definitions.priorYearPeriodEndToleranceDays, 'priorYearPeriodEndToleranceDays');
-
 /* ---- Capital ---- */
+
+/** The position a notice is of, else the commitment it draws on, else our vehicle. */
+export const aboutNotice = (notice: {
+  investmentId: string | null;
+  commitmentId: string | null;
+  vehicleId: string;
+}): RecordRef =>
+  keyOf('core.investment', notice.investmentId) ??
+  keyOf('core.commitment', notice.commitmentId) ??
+  key('core.vehicle', notice.vehicleId);
 
 async function notices(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   const open = and(
@@ -140,10 +143,7 @@ async function notices(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
     noticeWork(
       {
         ...row,
-        about:
-          keyOf('core.investment', row.investmentId) ??
-          keyOf('core.commitment', row.commitmentId) ??
-          key('core.vehicle', row.vehicleId),
+        about: aboutNotice(row),
         payment: noticePayment(row, beside),
       },
       at.desk,
@@ -207,7 +207,7 @@ async function reviewersBehind(
 }
 
 async function valuations(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
-  const tolerance = toleranceOf(at);
+  const { tolerance } = at.days;
   const step = schema.valuationApproval;
   const rows = await tx
     .select({
@@ -247,14 +247,14 @@ async function valuations(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
         quarterEnd,
         sourceReviewers: behind(row.investmentId, quarterEnd),
       },
-      daysOfValues(at),
+      at.days.values,
     );
   });
 }
 
 /** The values nobody has begun, of the positions held today (the watchlist's own question). */
 async function missingValues(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
-  const tolerance = toleranceOf(at);
+  const { tolerance } = at.days;
   const held = await loadInvestmentRows(tx, {
     where: and(heldOn(at.today), isPosition(schema.investment.id, at)),
   });
@@ -292,7 +292,7 @@ async function missingValues(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]
         .map(({ periodEnd }) => alignedQuarterEnd(periodEnd, tolerance)),
     })),
     at.today,
-    { days: daysOfValues(at), toleranceDays: tolerance, roles: rolesOfStep('propose_value') },
+    { days: at.days.values, toleranceDays: tolerance, roles: rolesOfStep('propose_value') },
   );
 }
 
@@ -303,7 +303,7 @@ async function suggestions(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> 
       id: row.id,
       about: position(row.investmentId),
       state: valuationSuggestionState.parse(row.state),
-      quarterEnd: alignedQuarterEnd(row.periodEnd, toleranceOf(at)),
+      quarterEnd: alignedQuarterEnd(row.periodEnd, at.days.tolerance),
       value: row.suggestedValue,
       // The table keeps dollars alone (decision 0023).
       currency: 'USD',
@@ -632,7 +632,7 @@ async function diligence(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
 
 /* ---- Reports to clients ---- */
 
-async function packages(tx: Tx): Promise<(FoundWork | null)[]> {
+async function packages(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   const pack = schema.reportingPackage;
   const found = schema.qaResult;
   const rows = await tx
@@ -674,12 +674,15 @@ async function packages(tx: Tx): Promise<(FoundWork | null)[]> {
       changeLog: storedChangeLog.parse(changeLog),
       submittedBy: row.submittedBy,
     });
-    return packageWork({
-      ...row,
-      about: key('core.client', clientId),
-      failed: latest.get(row.id) ?? 0,
-      preparers: [preparedBy, ...record.generatedBy, ...record.overriddenBy],
-    });
+    return packageWork(
+      {
+        ...row,
+        about: key('core.client', clientId),
+        failed: latest.get(row.id) ?? 0,
+        preparers: [preparedBy, ...record.generatedBy, ...record.overriddenBy],
+      },
+      at.days.reports,
+    );
   });
 }
 

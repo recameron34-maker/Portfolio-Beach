@@ -316,7 +316,7 @@ const movableBy = (
 };
 
 /** The counts of the latest QA run, read from its findings. */
-function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
+export function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
   return {
     runNo: sim.findings[0]?.runNo ?? null,
     findings: sim.findings.length,

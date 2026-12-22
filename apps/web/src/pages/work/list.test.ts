@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { workLine } from './fixtures.js';
+import {
+  groupsOf,
+  hiddenWords,
+  lookOf,
+  mayWriteTasks,
+  parseWorkSearch,
+  rowsOf,
+  secondPersonWords,
+  summaryOf,
+} from './list.js';
+
+const id = (n: number): string => `0197a000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+const values = (n: number) =>
+  Array.from({ length: n }, (_, i) => workLine({ kind: 'value_to_propose', id: id(i) }));
+
+describe('the address of My work', () => {
+  it('keeps what the page knows and drops the rest', () => {
+    expect(parseWorkSearch({ who: 'everyone', kind: 'notice' })).toEqual({
+      who: 'everyone',
+      kind: 'notice',
+    });
+    expect(parseWorkSearch({ who: 'mine' })).toEqual({});
+    expect(parseWorkSearch({ who: 'nobody', kind: 'horse', on: '2020-01-01' })).toEqual({});
+  });
+});
+
+describe('the groups', () => {
+  it('are in the order of the day, and only those with something in them', () => {
+    const lines = [
+      workLine({ id: id(1), when: 'no_date' }),
+      workLine({ id: id(2), when: 'overdue' }),
+      workLine({ id: id(3), when: 'overdue' }),
+    ];
+    expect(groupsOf(lines).map((group) => [group.when, group.lines.length])).toEqual([
+      ['overdue', 2],
+      ['no_date', 1],
+    ]);
+    expect(groupsOf([])).toEqual([]);
+  });
+
+  it('show the first of a kind that fills one, and how many more there are', () => {
+    const task = workLine({ kind: 'task', id: id(99) });
+    const rows = rowsOf([...values(9), task], new Set());
+    expect(rows).toHaveLength(7);
+    expect(rows[5]).toEqual({ fold: 'value_to_propose', more: 4, open: false });
+    // Another kind that follows is not folded away with it.
+    expect(rows[6]).toEqual({ line: task });
+    // Opened, they all stand there, and the way to fold them comes after the last.
+    const opened = rowsOf([...values(9), task], new Set(['value_to_propose']));
+    expect(opened).toHaveLength(11);
+    expect(opened[9]).toEqual({ fold: 'value_to_propose', more: 4, open: true });
+  });
+
+  it('fold nothing away to save a line or two', () => {
+    expect(rowsOf(values(7), new Set())).toHaveLength(7);
+    expect(rowsOf(values(8), new Set())).toHaveLength(6);
+  });
+});
+
+describe('the step taken from the list itself', () => {
+  const look = (over: Parameters<typeof workLine>[0], roles = ['approver']) =>
+    lookOf(workLine(over), roles);
+
+  it("is one that needs no more than a look, and is the reader's own", () => {
+    expect(look({ kind: 'valuation', step: 'lock_value', mine: 'role' })).toBe('value');
+    expect(look({ kind: 'valuation', step: 'lock_value', mine: null })).toBeNull();
+    // A draft is prepared on its own page: it needs its figures and its papers.
+    expect(look({ kind: 'valuation', step: 'prepare_value', mine: 'role' })).toBeNull();
+    expect(look({ kind: 'disclosure', step: 'approve_wording', mine: 'role' })).toBe('wording');
+  });
+
+  it('is there for a task whoever has it, for those who write tasks', () => {
+    expect(look({ kind: 'task', step: 'finish_task', mine: null }, ['operations'])).toBe('task');
+    expect(look({ kind: 'question', step: 'answer_client', mine: null }, ['viewer'])).toBeNull();
+    // A diligence task is finished on its deal, which keeps what a tick there means.
+    expect(look({ kind: 'diligence', step: 'finish_task', mine: 'owner' })).toBeNull();
+  });
+});
+
+describe('what the page says of the list', () => {
+  it('counts what waits and what is overdue', () => {
+    const late = workLine({ when: 'overdue' });
+    const other = workLine({ id: id(1), when: 'later' });
+    expect(summaryOf({ lines: [late, other], more: 0 }, 'mine')).toBe(
+      '2 items wait for you, 1 overdue',
+    );
+    expect(summaryOf({ lines: [late], more: 40 }, 'mine')).toBe('41 items wait for you, 1 overdue');
+    expect(summaryOf({ lines: [other], more: 0 }, 'everyone')).toBe('1 item waits for somebody');
+    expect(summaryOf({ lines: [], more: 0 }, 'mine')).toBe('Nothing waits for you');
+  });
+
+  it('says what a second person has to look at, and how to take that look alone', () => {
+    expect(secondPersonWords(0, true)).toBeNull();
+    expect(secondPersonWords(1, false)).toBe('1 item you worked on waits for a second person.');
+    expect(secondPersonWords(3, true)).toBe(
+      '3 items you worked on wait for a second person. Ask a colleague, or choose "Take a second look" to approve them yourself.',
+    );
+  });
+
+  it('names what the role does not open', () => {
+    expect(hiddenWords([])).toBeNull();
+    expect(hiddenWords(['file', 'exception'])).toBe(
+      'Not listed, because your role does not open them: files and data exceptions.',
+    );
+  });
+
+  it('knows who writes a task', () => {
+    expect(mayWriteTasks(['deal_team'])).toBe(true);
+    expect(mayWriteTasks(['viewer', 'auditor'])).toBe(false);
+  });
+});

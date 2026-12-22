@@ -24,6 +24,7 @@ import { PositionGaps } from './book/PositionGaps.js';
 import { AsStatedCard } from './deal/AsStatedCard.js';
 import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail } from './deal/data.js';
+import { RecordComments } from './work/Comments.js';
 
 function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
   const o = detail.operating;
@@ -224,6 +225,7 @@ export function InvestmentDetailPage(): ReactNode {
         <SectionHeader>Cash flows</SectionHeader>
         <CashFlowTable flows={d.cashFlows} />
       </Card>
+      <RecordComments about={{ entity: 'core.investment', id: d.id }} />
     </>
   );
 }

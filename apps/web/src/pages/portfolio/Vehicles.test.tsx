@@ -289,7 +289,8 @@ describe('vehicle detail', () => {
     expect(screen.getByTestId('vehicle-calc-version')).toHaveTextContent(
       'Figures use calculation rules version 0.1.0.',
     );
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // The tasks and the comments of the vehicle each have a place to say what was done: nothing yet.
+    for (const status of screen.getAllByRole('status')) expect(status).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 

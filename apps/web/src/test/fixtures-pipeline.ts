@@ -228,6 +228,7 @@ export function diligenceTaskFixture(overrides: Partial<DiligenceTask> = {}): Di
     requiredForIc: true,
     evidenceDocumentId: PIPE_ID.document,
     waivedReason: null,
+    comments: 0,
     ...overrides,
   };
 }

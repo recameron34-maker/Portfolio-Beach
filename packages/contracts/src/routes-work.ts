@@ -1,3 +1,4 @@
+import { calendarPage, calendarQuery } from './calendar.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
 import * as t from './tasks.js';
@@ -20,6 +21,17 @@ export const WORK_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: workListQuery,
     response: workPage,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/calendar`,
+    summary:
+      'The calendar of what is due: notices, deals, the papers, values and reports of each quarter, planned exits, commitments, terms and tasks, for up to a year of months (docs/18 section 26)',
+    tags: ['work'],
+    roles: [],
+    auth: true,
+    query: calendarQuery,
+    response: calendarPage,
   },
   {
     method: 'GET',

@@ -60,6 +60,7 @@ const listFor = (items: readonly (Item | null)[], roles: string[], id = 'ana', t
     today,
   );
 
+const REPORT_DAYS = { quarter: 90, yearEnd: 120 };
 const notice = (state: CapitalNoticeState, over: object = {}) => ({
   id: 'n-1',
   about: COMPANY,
@@ -455,7 +456,7 @@ describe('what else waits', () => {
       rowVersion: 1,
     };
     const steps = reportingPackageMachine.states.map((state) => {
-      const item = packageWork({ ...pack, state });
+      const item = packageWork({ ...pack, state }, REPORT_DAYS);
       return [state, item?.step ?? null, item?.with.roles ?? []];
     });
     expect(steps).toEqual([
@@ -468,11 +469,16 @@ describe('what else waits', () => {
       ['Released', null, []],
     ]);
     const seen = (id: string) =>
-      listFor([packageWork({ ...pack, state: 'InReview' })], ['approver'], id).lines[0];
+      listFor([packageWork({ ...pack, state: 'InReview' }, REPORT_DAYS)], ['approver'], id)
+        .lines[0];
     expect(seen('ana')).toMatchObject({ mine: null, barred: true });
     expect(seen('cal')).toMatchObject({ mine: null, barred: true });
     expect(seen('dee')).toMatchObject({ mine: 'role', barred: false });
-    expect(packageWork({ ...pack, state: 'QAFailed' })?.facts.count).toBe(2);
+    // Due the day the calendar says the reports of its quarter are, the last quarter of a year later.
+    const failed = (periodEnd: string) =>
+      packageWork({ ...pack, state: 'QAFailed', periodEnd }, REPORT_DAYS);
+    expect(failed('2025-06-30')).toMatchObject({ facts: { count: 2 }, due: '2025-09-28' });
+    expect(failed('2025-12-31')?.due).toBe('2026-04-30');
   });
 
   it('is a base case, a wording, a statistic and an instruction, each for a second person', () => {
@@ -740,15 +746,18 @@ describe('the list', () => {
         }),
       ),
       ...reportingPackageMachine.states.map((state) =>
-        packageWork({
-          ...at,
-          state,
-          periodEnd: '2025-06-30',
-          version: 1,
-          failed: 0,
-          preparers: [],
-          submittedBy: null,
-        }),
+        packageWork(
+          {
+            ...at,
+            state,
+            periodEnd: '2025-06-30',
+            version: 1,
+            failed: 0,
+            preparers: [],
+            submittedBy: null,
+          },
+          REPORT_DAYS,
+        ),
       ),
     ];
     expect(everyState.length).toBeGreaterThan(50);

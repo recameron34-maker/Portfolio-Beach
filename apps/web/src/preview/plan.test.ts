@@ -62,6 +62,7 @@ import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/pack
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
+import { commentsQuery, peopleQuery, tasksQuery, workQuery } from '../pages/work/api.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
 import { SIM_ROUTES } from './routes/index.js';
 import {
@@ -274,6 +275,12 @@ describe('the recording plan', () => {
       reportPackageQuery(INV),
       weeklyIssuesQuery,
       weeklyIssueQuery(INV),
+      workQuery({ who: 'mine', on: '2025-06-30' }),
+      workQuery({ who: 'everyone', investmentId: INV, on: '2025-06-30' }),
+      peopleQuery,
+      tasksQuery(null, 'done'),
+      tasksQuery({ entity: 'core.sponsor', id: SPO }, 'open'),
+      commentsQuery({ entity: 'core.investment', id: INV }),
     ];
     for (const limit of [undefined, ...INVESTMENT_LIMITS])
       for (const dealType of [undefined, ...DEAL_TYPES])
@@ -344,7 +351,17 @@ describe('the recording plan', () => {
       // Nor are the issued weekly reports: one exists only once operations issue it in the session.
       '/api/v1/reports/weekly/issues',
       `/api/v1/reports/weekly/issues/${INV}`,
+      // My work gathers what the other pages answer as the session stands; tasks and comments
+      // exist only once somebody writes one in the session.
+      '/api/v1/work?who=mine&on=2025-06-30',
+      `/api/v1/work?who=everyone&investmentId=${INV}&on=2025-06-30`,
+      '/api/v1/people',
+      '/api/v1/tasks?state=done&limit=200',
+      `/api/v1/tasks?entity=core.sponsor&entityId=${SPO}&state=open&limit=200`,
+      `/api/v1/comments?entity=core.investment&entityId=${INV}&limit=200`,
     ]);
+    // The API's own list of what waits is recorded for the probe to hold the demo's against.
+    expect(planned.has(keyOf('/api/v1/work?who=everyone'))).toBe(true);
     // The hub's empty state, each investment's documents, its outlook and its base case are
     // recorded all the same, so the recordings hold the API's own answer before the simulation
     // adds anything.

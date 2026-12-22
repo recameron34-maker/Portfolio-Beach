@@ -255,6 +255,35 @@ check('viewer: data health renders', true);
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
+{
+  // My work (decision 0041 D32): before anything is done in the session, the list the demo works
+  // out for each person is the API's own, line by line: what waits, its one step, what it is for,
+  // by when, and whether it is theirs.
+  const told = (lines) =>
+    new Map(
+      lines.map(({ key, step, about, due, mine, barred }) => [
+        key,
+        JSON.stringify([step, about?.name ?? null, due, mine, barred]),
+      ]),
+    );
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    const own = told(recorded(externalId, '/api/v1/work?who=everyone').json?.lines ?? []);
+    const shown = told(
+      (await api(externalId, 'GET', '/api/v1/work?who=everyone')).json?.lines ?? [],
+    );
+    const apart = [...new Set([...own.keys(), ...shown.keys()])].filter(
+      (key) => own.get(key) !== shown.get(key),
+    );
+    check(
+      `my work: ${externalId} is shown the ${own.size} lines the API gives, and no other`,
+      own.size > 0 && apart.length === 0,
+      apart
+        .slice(0, 3)
+        .map((key) => `${key}: ${own.get(key)} and ${shown.get(key)}`)
+        .join(' | '),
+    );
+  }
+}
 
 // A client allocation line follows the client's entitlement (review finding D1-06). The deal at
 // Closing holds client lines only: a viewer is shown none of them, reads the deal's own
@@ -901,6 +930,9 @@ function visitsFor(externalId, paths) {
       if (vehicle !== undefined) visits.push(path.replace('$id', vehicle));
     } else if (path === '/sponsors/$id') {
       if (sponsor !== undefined) visits.push(path.replace('$id', sponsor));
+    } else if (path === '/reporting/clients/$id') {
+      // A client of the reader's own list, else one they do not read: "Client not found".
+      visits.push(path.replace('$id', firstId(externalId, '/api/v1/clients') ?? d.clients[0].id));
     } else if (path === '/capital-activity/$id') {
       visits.push(path.replace('$id', notice));
     } else if (path === '/valuations/$id') {

@@ -102,6 +102,7 @@ import { ValuationsService } from './valuations/valuations.service.js';
 import { ValuationWorkflowService } from './valuations/workflow.service.js';
 import { VehiclesController } from './vehicles/vehicles.controller.js';
 import { VehiclesService } from './vehicles/vehicles.service.js';
+import { CalendarService } from './work/calendar.js';
 import { CommentsService } from './work/comments.service.js';
 import { TasksService } from './work/tasks.service.js';
 import { WorkService } from './work/work.service.js';
@@ -216,6 +217,7 @@ export class AppModule implements NestModule {
         TasksService,
         CommentsService,
         WorkService,
+        CalendarService,
         { provide: APP_GUARD, useClass: AuthGuard },
         // Idempotency-Key on the routes the contract marks idempotent (docs/17 section 3).
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },

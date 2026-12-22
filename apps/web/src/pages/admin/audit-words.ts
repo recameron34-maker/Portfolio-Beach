@@ -1,5 +1,6 @@
 import type { AuditEventRow, BookKind } from '@pb/contracts';
 import { bookField } from '@pb/validation';
+import { pageOfRecord } from '../../lib/record-path.js';
 import { valueText } from '../book/book.js';
 
 /*
@@ -217,23 +218,10 @@ export function changeLines({
     });
 }
 
-const PAGES: Record<string, string> = {
-  'core.investment': '/portfolio/',
-  'core.vehicle': '/portfolio/vehicles/',
-  'core.sponsor': '/sponsors/',
-  'mon.valuation': '/valuations/',
-  'mon.capital_notice': '/capital-activity/',
-  'doc.document': '/documents/',
-  'deal.opportunity': '/pipeline/',
-  'rpt.package': '/reporting/packages/',
-  'rpt.weekly_issue': '/reporting/issues/',
-};
-
 /** The page of the record itself, when it has one. */
 export function recordAddress({
   entity,
   entityId,
 }: Pick<AuditEventRow, 'entity' | 'entityId'>): string | null {
-  const page = PAGES[entity];
-  return page === undefined || entityId === null ? null : `${page}${entityId}`;
+  return entityId === null ? null : pageOfRecord(entity, entityId);
 }

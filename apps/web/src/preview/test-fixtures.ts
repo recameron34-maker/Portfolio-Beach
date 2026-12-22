@@ -841,6 +841,7 @@ function templateTasks(
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: s === 'waived' ? 'covered by the sponsor review' : null,
+      comments: 0,
     };
   });
 }

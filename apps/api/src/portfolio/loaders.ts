@@ -293,18 +293,13 @@ export const figuresInput = (p: OnRecord & Pick<LoadedPosition, 'row'>): DatedPo
   exitDate: p.row.exitDate,
 });
 
-/**
- * The grid row: base columns (with the vehicle and sponsor ids pages link to) plus the calculated
- * position metrics as of a date. The fund and company ids stay with the detail.
- */
+/** The grid row: base columns plus the calculated position metrics as of a date. */
 export function summarizeInvestment(
   row: InvestmentBaseRow,
   record: OnRecord,
   asOf: string,
 ): InvestmentSummary {
   const {
-    sponsorFundId: _f,
-    companyId: _c,
     entryDateBasis: _b,
     sponsorFundStrategy,
     hqCity,

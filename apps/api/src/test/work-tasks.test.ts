@@ -3,6 +3,7 @@ import {
   commentPage,
   commentRow,
   commentsOpened,
+  opportunityDetail,
   peopleList,
   problemDetails,
   taskPage,
@@ -356,6 +357,21 @@ describe('tasks and comments', () => {
           await get(who, `/comments?${about(key)}`).expect(403);
         await post('ops.one', '/comments', { about: key, body: 'Seen.' }).expect(403);
       }
+      // The deal says how much was said about each of its tasks, to those who are shown it.
+      const counted = async (who: string): Promise<Record<string, number | null>> =>
+        Object.fromEntries(
+          opportunityDetail
+            .parse((await get(who, `/opportunities/${deal.id}`).expect(200)).body)
+            .diligenceTasks.map((t) => [t.id, t.comments]),
+        );
+      const tasks = h.dataset.diligenceTasks!.filter((t) => t.opportunityId === deal.id);
+      for (const who of ['deal.one', 'head.one', 'audit.one'])
+        expect(await counted(who), who).toEqual(
+          Object.fromEntries(tasks.map((t) => [t.id, t.id === task.id ? 1 : 0])),
+        );
+      expect(await counted('viewer.one')).toEqual(
+        Object.fromEntries(tasks.map((t) => [t.id, null])),
+      );
     });
 
     it('is up to 2,000 characters of text, and nobody changes or deletes one', async () => {

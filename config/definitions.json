@@ -136,6 +136,7 @@
     "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}, with the cash paid in and received since; no Locked mark for {periodEnd}.",
     "noValuationFootnote": "No Locked valuation on record; NAV is not calculable this quarter.",
     "packageQuarterChoices": 8,
+    "clientReportDueDays": { "quarter": 90, "yearEnd": 120 },
     "fileMaxBytes": 5000000,
     "statisticExpiryDays": 365
   },

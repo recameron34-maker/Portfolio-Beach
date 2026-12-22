@@ -113,7 +113,7 @@ describe('capital notice detail (preview)', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Review' }));
     const message = `Capital call for Silverline Staffing Holdings is now Reviewed ${SUFFIX}`;
-    expect(await within(screen.getByRole('status')).findByText(message)).toHaveClass(
+    expect(await within(screen.getByTestId('notice-action-status')).findByText(message)).toHaveClass(
       'pb-notice-good',
     );
     expect(sentPosts()).toEqual([[commandsPath(NOTICE_ID.extracted), { command: 'review' }]]);
@@ -228,7 +228,7 @@ describe('capital notice detail (preview)', () => {
     expect(screen.getAllByText('Simulated')).toHaveLength(1);
     await userEvent.click(settle);
     expect(
-      await within(screen.getByRole('status')).findByText(
+      await within(screen.getByTestId('notice-action-status')).findByText(
         `Distribution for Kelpwood Fund I is now Reconciled ${SUFFIX}`,
       ),
     ).toHaveClass('pb-notice-good');
@@ -252,7 +252,7 @@ describe('capital notice detail (preview)', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Approve ticket' }));
     expect(
-      await within(screen.getByRole('status')).findByText(
+      await within(screen.getByTestId('notice-action-status')).findByText(
         'Approve ticket: Blocked by a rule. The wire instruction is not verified',
       ),
     ).toHaveClass('pb-notice-bad');

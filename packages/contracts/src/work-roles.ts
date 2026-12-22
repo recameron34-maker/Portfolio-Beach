@@ -1,3 +1,5 @@
+import { calendarDay } from './calendar.js';
+import type { CalendarDay } from './calendar.js';
 import type { IntakeSource } from './schemas.js';
 import { API_PREFIX } from './route.js';
 import type { RouteDefinition } from './route.js';
@@ -7,9 +9,9 @@ import { workKind } from './work.js';
 import type { WorkKind, WorkStep } from './work.js';
 
 /*
- * Who My work asks and who it says nothing to, where the roles of a route decide it and no
- * transition table does. Read from the routes themselves, so the list and the pages it leads to
- * never disagree.
+ * Who My work asks, and who My work and the calendar say nothing to, where the roles of a route
+ * decide it and no transition table does. Read from the routes themselves, so what is listed and
+ * the pages it leads to never disagree.
  */
 
 /** The roles a route admits; empty for whoever is signed in. */
@@ -43,17 +45,46 @@ const LIST_OF: Readonly<Record<WorkKind, string>> = {
   mention: '/comments',
 };
 
+const admits = (admitted: readonly string[], roles: readonly string[]): boolean =>
+  admitted.length === 0 || admitted.some((role) => roles.includes(role));
+
 /** Whether a reader may open the list a kind of line belongs to: if not, My work holds none of it. */
-export function readsWork(kind: WorkKind, roles: readonly string[]): boolean {
-  // The register of statistics answers 404 to anyone but its readers, which its route cannot say.
-  const admitted: readonly string[] =
-    kind === 'statistic' ? STATISTIC_READERS : rolesOfRoute('GET', LIST_OF[kind]);
-  return admitted.length === 0 || admitted.some((role) => roles.includes(role));
-}
+export const readsWork = (kind: WorkKind, roles: readonly string[]): boolean =>
+  admits(
+    // The register of statistics answers 404 to anyone but its readers, which its route cannot say.
+    kind === 'statistic' ? STATISTIC_READERS : rolesOfRoute('GET', LIST_OF[kind]),
+    roles,
+  );
 
 /** The kinds the reader is told nothing of. */
 export const hiddenWork = (roles: readonly string[]): WorkKind[] =>
   workKind.options.filter((kind) => !readsWork(kind, roles));
+
+/** The list each day of the calendar is read from; the end of a quarter is in none. */
+const LIST_OF_DAY: Readonly<Record<CalendarDay, string | null>> = {
+  notice_due: '/capital-notices',
+  answer_by: '/opportunities',
+  expected_close: '/opportunities',
+  close: '/closings/{id}',
+  papers_due: '/expected-documents',
+  quarter_end: null,
+  values_due: '/valuations',
+  client_reports_due: '/report-packages',
+  planned_exit: '/investments/{id}/underwriting',
+  committed: '/commitments',
+  investment_period_end: '/vehicles',
+  term_end: '/vehicles',
+  task_due: '/tasks',
+  question_due: '/tasks',
+  diligence_due: '/opportunities',
+};
+
+/** The days the reader is told nothing of. */
+export const hiddenDays = (roles: readonly string[]): CalendarDay[] =>
+  calendarDay.options.filter((day) => {
+    const list = LIST_OF_DAY[day];
+    return list !== null && !admits(rolesOfRoute('GET', list), roles);
+  });
 
 /** The route of each step that is in no transition table. */
 const STEP_ROUTES = {

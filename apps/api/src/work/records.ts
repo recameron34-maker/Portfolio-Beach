@@ -284,6 +284,72 @@ export async function loadRecordRefs(
   return out;
 }
 
+type Outside = { id: string; name: string }[];
+
+/** The kinds of record that concern somebody outside: the name of the company, the fund or the manager. */
+const OUTSIDE: Readonly<Partial<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Outside>>>> =
+  {
+    'core.sponsor': NAMES['core.sponsor'],
+    'core.sponsor_fund': NAMES['core.sponsor_fund'],
+    'core.portfolio_company': NAMES['core.portfolio_company'],
+    'core.investment': (tx, ids) =>
+      tx
+        .select({ id: investment.id, name: portfolioCompany.name })
+        .from(investment)
+        .innerJoin(portfolioCompany, eq(portfolioCompany.id, investment.portfolioCompanyId))
+        .where(inArray(investment.id, ids)),
+    'core.commitment': (tx, ids) =>
+      tx
+        .select({ id: commitment.id, name: sponsorFund.name })
+        .from(commitment)
+        .innerJoin(sponsorFund, eq(sponsorFund.id, commitment.sponsorFundId))
+        .where(inArray(commitment.id, ids)),
+    // What we call a deal among ourselves stays here.
+    'deal.opportunity': (tx, ids) =>
+      tx
+        .select({ id: opportunity.id, name: opportunity.companyName })
+        .from(opportunity)
+        .where(inArray(opportunity.id, ids)),
+  };
+
+/** A name in words of small letters and digits, a space at each end: whole words are looked for. */
+const inWords = (name: string): string =>
+  ` ${name
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()} `;
+
+/**
+ * What each record may be called in a file that leaves the portal, by recordKeyText: the company,
+ * the fund or the manager it concerns, or the record above it does. A client has no such name, nor
+ * has a vehicle of ours, which can be named after one; and a fund or a company that carries the
+ * name of a client the caller knows is left without.
+ */
+export async function outsideNames(
+  tx: Tx,
+  refs: readonly RecordRef[],
+): Promise<ReadonlyMap<string, string>> {
+  const named = refs.flatMap((ref) => {
+    const from = [ref, ref.under].find((key) => key !== null && OUTSIDE[key.entity] !== undefined);
+    return from === undefined || from === null ? [] : [{ ref, from }];
+  });
+  const names = new Map<string, string>();
+  for (const [entity, read] of Object.entries(OUTSIDE)) {
+    const ids = new Set(named.flatMap(({ from }) => (from.entity === entity ? [from.id] : [])));
+    if (ids.size === 0) continue;
+    for (const { id, name } of await read(tx, [...ids])) names.set(`${entity}|${id}`, name);
+  }
+  if (names.size === 0) return names;
+  const clients = (await tx.select({ name: client.name }).from(client)).map((c) => inWords(c.name));
+  const out = new Map<string, string>();
+  for (const { ref, from } of named) {
+    const name = names.get(recordKeyText(from));
+    if (name !== undefined && !clients.some((one) => inWords(name).includes(one)))
+      out.set(recordKeyText(ref), name);
+  }
+  return out;
+}
+
 /** 404 for a record the caller does not read: what is said about it is not there for them either. */
 export async function requireRecord(tx: Tx, { entity, id }: RecordKey): Promise<void> {
   const found = await tx.execute<{ visible: boolean }>(
