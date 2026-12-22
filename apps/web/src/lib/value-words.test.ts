@@ -470,7 +470,7 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
     ]);
   });
 
-  it('says once of a set nobody has paid into yet that no payment is on record', () => {
+  it('says once of a set nobody has paid into yet that no contribution is on record', () => {
     const signed = { ...none, withoutValue: 5 };
     expect(coverageNotes({ count: 5, coverage: signed, invested: null })).toEqual([
       '5 of 5 positions have no Locked valuation and 5 have no contribution on record.',
