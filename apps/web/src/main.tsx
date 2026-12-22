@@ -50,6 +50,7 @@ async function bootstrap(): Promise<void> {
         import('./pages/book/workbook.js'),
         import('./pages/book/entry-workbook.js'),
         import('./pages/book/entry-words.js'),
+        import('./pages/book/totals-workbook.js'),
       ]);
       const start = new PortalStart({
         makeEngine: createEngine,

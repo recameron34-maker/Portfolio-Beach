@@ -63,6 +63,8 @@ export const BOOK_ROLES = {
   list: rolesOf('GET', '/intake/files', ['operations', 'deal_team', 'approver', 'auditor']),
   /** Add the rows of a file taken in to the book, or turn them down. */
   decide: rolesOf('POST', '/book/files/{id}/commands', ['operations', 'deal_team', 'approver']),
+  /** Say what totals of a file taken in should be. */
+  total: rolesOf('POST', '/book/files/{id}/totals', ['operations', 'deal_team', 'approver']),
   /** Add or change one record in a form. */
   enter: rolesOf('POST', '/book/entries', ['operations', 'deal_team', 'approver']),
   /** See what is on record. */
@@ -941,10 +943,9 @@ const MOST_NAMED = 3;
 
 /**
  * Said over the reason locked values change for: each, with what it is and was, so that nobody
- * gives a reason for a change they have not seen. None is named where the API is the first to say
- * that a value is locked.
+ * gives a reason for a change they have not seen.
  */
-export function lockedSubject(rows: readonly BookRow[]): string {
+export function lockedWords(rows: readonly BookRow[]): string {
   const locked = rows.filter(changesLocked);
   const n = locked.length;
   const named = locked.slice(0, MOST_NAMED).map((row) => {
@@ -955,14 +956,14 @@ export function lockedSubject(rows: readonly BookRow[]): string {
     return `${row.title}: ${changes.join('; ')}.`;
   });
   return [
-    n === 0
-      ? 'A value that is locked would change.'
-      : `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}.`,
+    `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}.`,
     ...named,
     ...(n > MOST_NAMED ? [`And ${count(n - MOST_NAMED)} more.`] : []),
-    'Your reason is kept with the change.',
   ].join(' ');
 }
+
+export const lockedSubject = (rows: readonly BookRow[]): string =>
+  `${lockedWords(rows)} Your reason is kept with the change.`;
 
 export interface Addable {
   /** The rows that would be added now, by someone with these roles. */

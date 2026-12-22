@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
-import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
+import type { BookChoices, BookFile, BookReading, BookTotalGiven } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
@@ -20,6 +20,8 @@ import {
 } from './book.js';
 import type { FileStanding, SettleItem } from './book.js';
 import { withOtherNames } from './other-names.js';
+import { withTotals } from './totals.js';
+import type { TotalsSaid } from './totals.js';
 
 /*
  * The files added on the page, held until they are taken in or removed. They live in the memory
@@ -53,6 +55,8 @@ export interface HeldFile {
   status: 'opening' | 'held' | 'same' | 'refused' | 'taken';
   problem: string | null;
   choices: BookChoices;
+  /** What its totals should be. They change nothing of how it is read, and are kept once it is in. */
+  expected: readonly BookTotalGiven[];
   /** Everything the file has asked, in the order it did, so an answered question keeps its place. */
   asked: readonly SettleItem[];
   /** The last reading, shown while the file is read again. */
@@ -149,6 +153,7 @@ async function hold(file: File): Promise<void> {
     status: 'opening',
     problem: null,
     choices: {},
+    expected: [],
     asked: [],
     reading: null,
     taking: null,
@@ -198,6 +203,13 @@ export function letGo(key: string): void {
 export function say(key: string, next: (choices: BookChoices) => BookChoices): void {
   const entry = entries.find((one) => one.key === key);
   if (entry !== undefined) change(key, { choices: next(entry.choices), notTaken: null });
+}
+
+/** Holds what totals of a file should be. They stay when the file is read another way. */
+export function sayTotals(key: string, said: TotalsSaid): void {
+  const entry = entries.find((one) => one.key === key);
+  if (entry !== undefined)
+    change(key, { expected: withTotals(entry.expected, said), notTaken: null });
 }
 
 /** Takes back everything said about a file, when it can no longer be read with it. */

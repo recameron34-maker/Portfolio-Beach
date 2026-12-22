@@ -200,6 +200,37 @@ describe('the stand-in for the book', () => {
     expect(waits()).toBe(0);
   });
 
+  it('keeps what totals should be, and adds rows while one differs only with a reason', () => {
+    const book = standInBook();
+    const paidIn = { sheet: 'Holdings', measure: 'rows', given: '42' };
+    const upload = {
+      fileName: STAND_IN_FILES.holdings,
+      contentBase64: 'AAAA',
+      expected: [paidIn],
+    };
+    const file = bookFile.parse(book.answer('POST', '/api/v1/book/files', upload)?.body);
+    expect(file.expected).toMatchObject([{ ...paidIn, by: 'Operations One', reason: null }]);
+    const total = (given: string | null) =>
+      book.answer('POST', `/api/v1/book/files/${file.id}/totals`, {
+        totals: [{ ...paidIn, given }],
+      });
+    expect(total('some')?.status).toBe(400);
+    expect(bookFile.parse(total('41')?.body).expected).toMatchObject([{ given: '41' }]);
+    total('42');
+    const approve = (reason?: string) =>
+      book.answer('POST', `/api/v1/book/files/${file.id}/commands`, {
+        command: 'approve',
+        ...(reason === undefined ? {} : { reason }),
+      });
+    // One row has a name to settle, so 41 go into the book.
+    expect(approve()?.status).toBe(422);
+    expect(bookFile.parse(approve('One is settled later')?.body).expected).toMatchObject([
+      { given: '42', reason: { text: 'One is settled later', inBook: '41' } },
+    ]);
+    expect(approve()?.status).toBe(200);
+    expect(bookFile.parse(total(null)?.body).expected).toEqual([]);
+  });
+
   it('answers a form as a file of one row, and says what is missing by field', () => {
     const book = standInBook();
     const refused = book.answer('POST', '/api/v1/book/entries', { kind: 'holding', values: {} });

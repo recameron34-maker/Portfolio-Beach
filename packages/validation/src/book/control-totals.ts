@@ -64,6 +64,8 @@ export interface TotalLine {
 export interface SheetTotals {
   sheet: string;
   kind: BookKind;
+  /** The day its figures are of, when all of them are of one. */
+  day: string | null;
   whole: TotalLine[];
   /** One for each day, year or vehicle; the latest date first. */
   groups: { value: string; lines: TotalLine[] }[];
@@ -221,6 +223,18 @@ function dateOf({ kind, values }: CountedRow): string {
   return (values[date ?? ''] ?? '').slice(0, 4);
 }
 
+const CUT_BY: Readonly<Record<TotalsCut, (row: CountedRow) => string>> = {
+  date: dateOf,
+  vehicle: vehicleOf,
+};
+/** Several dates, or a vehicle at all: one date is that of the whole sheet. */
+function isParted(rows: readonly CountedRow[], cut: TotalsCut): boolean {
+  const [first] = rows.map(CUT_BY[cut]);
+  return rows.some((row) =>
+    cut === 'date' ? CUT_BY.date(row) !== first : CUT_BY.vehicle(row) !== '',
+  );
+}
+
 const distinct = <T>(all: readonly T[]): T[] => [...new Set(all)];
 function grouped<T, K>(all: readonly T[], by: (one: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>();
@@ -255,6 +269,8 @@ export class ControlTotals {
   private readonly rows: readonly CountedRow[];
   private readonly sheets: ReadonlyMap<string, readonly CountedRow[]>;
   private readonly amounts = new Map<CountedRow, Map<string, DecimalValue>>();
+  /** Added up once: a page asks for the same again with each total that is typed. */
+  private readonly added = new Map<TotalsCut | 'whole', SheetTotals[]>();
 
   constructor(readonly file: CountedFile) {
     this.rows = countedRows(file);
@@ -262,28 +278,46 @@ export class ControlTotals {
   }
 
   /** The totals of every sheet with records, and of each part of one where that is asked for. */
-  of(cut?: TotalsCut): SheetTotals[] {
+  of(cut?: TotalsCut): readonly SheetTotals[] {
+    const known = this.added.get(cut ?? 'whole');
+    if (known !== undefined) return known;
+    const added = this.addUp(cut);
+    this.added.set(cut ?? 'whole', added);
+    return added;
+  }
+
+  private addUp(cut: TotalsCut | undefined): SheetTotals[] {
     return [...this.sheets].flatMap(([sheet, rows]) => {
       const [first] = rows;
       if (first === undefined) return [];
+      const { kind } = first;
+      const [day = '', another] =
+        countedBy(kind).day === undefined ? [] : distinct(rows.map(dateOf));
       return {
         sheet,
-        kind: first.kind,
+        kind,
+        day: day === '' || another !== undefined ? null : day,
         whole: this.linesOf(rows, {}),
         groups: this.cut(rows, cut),
       };
     });
   }
 
+  /** Whether a cut tells rows of any sheet apart. */
+  parts(cut: TotalsCut): boolean {
+    return [...this.sheets.values()].some((rows) => isParted(rows, cut));
+  }
+
+  /** One line, also one that no sheet has rows for: then it is nothing. */
+  at(place: TotalPlace): TotalLine {
+    return this.line(this.rowsOf(place), place);
+  }
+
   private cut(rows: readonly CountedRow[], cut: TotalsCut | undefined): SheetTotals['groups'] {
-    if (cut === undefined) return [];
-    const by = cut === 'date' ? dateOf : vehicleOf;
-    const groups = [...grouped(rows, by)];
+    if (cut === undefined || !isParted(rows, cut)) return [];
+    const groups = [...grouped(rows, CUT_BY[cut])];
     if (cut === 'date') groups.sort(([a], [b]) => (a < b ? 1 : -1));
-    const isTold = cut === 'date' ? groups.length > 1 : groups.some(([value]) => value !== '');
-    return isTold
-      ? groups.map(([value, own]) => ({ value, lines: this.linesOf(own, { [cut]: value }) }))
-      : [];
+    return groups.map(([value, own]) => ({ value, lines: this.linesOf(own, { [cut]: value }) }));
   }
 
   /** The count of some rows of a sheet and the sum of each amount, by currency and by type. */
@@ -296,14 +330,14 @@ export class ControlTotals {
     const { sheet, kind } = first;
     const isWhole = Object.keys(of).length === 0;
     const types = distinct((this.sheets.get(sheet) ?? []).map(typeOf));
-    const isParted = countedBy(kind).type !== undefined && types.length > 1;
+    const isTyped = countedBy(kind).type !== undefined && types.length > 1;
     const lines = [this.line(rows, { sheet, measure: ROW_COUNT, ...of })];
     for (const measure of amountsOf(kind)) {
       const own = rows.filter((row) => this.holds(row, measure));
       for (const currency of distinct(own.map((row) => this.currencyIn(row)))) {
         const place = { sheet, measure, currency };
         const inIt = own.filter((row) => this.currencyIn(row) === currency);
-        const byType = isParted && measure === 'amount';
+        const byType = isTyped && measure === 'amount';
         if (isWhole || !byType) lines.push(this.line(inIt, { ...place, ...of }));
         if (!byType) continue;
         for (const type of types) {

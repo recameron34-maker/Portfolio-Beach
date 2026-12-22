@@ -501,10 +501,6 @@ describe('what can be added', () => {
     expect(lockedSubject(many)).toBe(
       '5 rows change values that are locked. Trial 1: value $2,000,000, was not given. Trial 2: value $2,000,000, was $1,000,000. Trial 3: value $2,000,000, was $1,000,000. And 2 more. Your reason is kept with the change.',
     );
-    // The API can be the first to say so.
-    expect(lockedSubject([row()])).toBe(
-      'A value that is locked would change. Your reason is kept with the change.',
-    );
   });
 
   it('lists what will be opened by sort, in the order a book is filled', () => {

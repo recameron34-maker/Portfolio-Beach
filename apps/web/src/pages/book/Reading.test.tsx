@@ -34,6 +34,8 @@ const lastReading = (): BookUploadBody =>
   sentPosts()
     .filter(([path]) => path.endsWith('/book/readings'))
     .at(-1)?.[1] as BookUploadBody;
+/** What was sent to an address that ends so, the first time. */
+const sentTo = (end: string): unknown => sentPosts().find(([path]) => path.endsWith(end))?.[1];
 /** Has a file read as the stand-in reads it, but for one change. */
 function readAs(name: string, change: (reading: BookReading) => BookReading): void {
   const body = { fileName: name, contentBase64: 'AAAA' };
@@ -507,6 +509,50 @@ describe('What was read', () => {
       command: 'approve',
       reason: 'The audited statement arrived',
     });
+  });
+
+  it('holds the file against a total that is typed, and asks why before it adds rows that differ', async () => {
+    await open(STAND_IN_FILES.holdings);
+    const total = within(card('control-totals')).getByRole('textbox', {
+      name: 'Holdings, Cost, USD should be',
+    });
+    await userEvent.type(total, '855.75m{Enter}');
+    expect(card('control-totals')).toHaveTextContent('$27,500,000 less here');
+    expect(bar()).toHaveTextContent('1 total differs: you are asked why before anything is added.');
+    // What is typed is held against the file here: nothing is read again for it.
+    expect(sentPosts().filter(([path]) => path.endsWith('/book/readings'))).toHaveLength(1);
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add 41 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'A total differs from what it should be. Holdings, Cost, USD should be 855.75m and is $828,250,000. Your reason is kept with the total and with what you add.',
+    );
+    await userEvent.type(within(dialog).getByRole('textbox'), 'One fund is settled later');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect((sentTo('/book/files') as BookUploadBody).expected).toEqual([
+      { sheet: 'Holdings', measure: 'cost', currency: 'USD', given: '855.75m' },
+    ]);
+    expect(sentTo('/commands')).toEqual({
+      command: 'approve',
+      reason: 'One fund is settled later',
+    });
+  });
+
+  it('asks for no reason while every total agrees', async () => {
+    await open(STAND_IN_FILES.holdings);
+    await userEvent.type(
+      within(card('control-totals')).getByRole('textbox', { name: 'Holdings, Rows should be' }),
+      '41{Enter}',
+    );
+    expect(bar()).not.toHaveTextContent('differs');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sentTo('/commands')).toEqual({ command: 'approve' });
+  });
+
+  it('adds up no paper: it shows its figures one by one', async () => {
+    await open(STAND_IN_FILES.statement);
+    expect(screen.queryByTestId('control-totals')).toBeNull();
   });
 
   it('lets the deal team see what a file holds, and says who can add it', async () => {

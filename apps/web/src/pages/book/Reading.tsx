@@ -27,7 +27,6 @@ import {
   count,
   isPaper,
   isUnknown,
-  lockedSubject,
   noticeTone,
   openedByParty,
   partyCount,
@@ -45,6 +44,7 @@ import {
   failTaking,
   markTaken,
   say,
+  sayTotals,
   startAgain,
   startTaking,
   TAKING_WORDS,
@@ -63,6 +63,10 @@ import { EFFECT_VIEWS, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
 import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
+import { apartNote, isPartial, openTotals, reasonSubject } from './totals.js';
+import type { TotalsNow } from './totals.js';
+import { TotalsSection } from './Totals.js';
+import { useTotals } from './use-totals.js';
 import './book.css';
 
 const CRUMBS = [{ label: 'Add files', to: '/data/add' }];
@@ -155,10 +159,12 @@ function useBefore(reading: BookReading | null, roles: readonly string[]): Befor
 function AddBar({
   file,
   now,
+  totals,
   roles,
 }: {
   file: HeldFile;
   now: Current;
+  totals: TotalsNow | null;
   roles: readonly string[];
 }): ReactNode {
   const { reading, before } = now;
@@ -180,7 +186,13 @@ function AddBar({
     if (body === null) return;
     setAsking(false);
     startTaking(file.key, review ? 'review' : 'add');
-    const request = { body, shown: reading.rows, roles, review };
+    const { expected } = file;
+    const request = {
+      body: expected.length === 0 ? body : { ...body, expected: [...expected] },
+      shown: reading.rows,
+      roles,
+      review,
+    };
     // What came of it is kept with the file, wherever the person is by then.
     take.mutateAsync(reason === undefined ? request : { ...request, reason }).then(
       (taken) => {
@@ -205,9 +217,10 @@ function AddBar({
   const addWords =
     left === null && again === '' ? 'Add to the book' : `Add ${rowsText(rows.length)}${again}`;
   const open = whatStaysOpen(reading, file.choices);
+  const apart = totals === null ? [] : openTotals(reading, totals);
   const note = (
     <span id="book-bar-note" className="pb-meta pb-book-bar-note" aria-live="polite">
-      {blocked ?? [left, open].filter((words) => words !== null).join(' ')}
+      {blocked ?? [left, open, apartNote(apart)].filter((words) => words !== null).join(' ')}
     </span>
   );
   // On a phone only the buttons stay in sight: the note would take a fifth of the window with them.
@@ -223,7 +236,7 @@ function AddBar({
                 aria-describedby={`book-bar-note ${TAKEN_BEFORE_ID}`}
                 disabledFocusable={blocked !== null}
                 onClick={() => {
-                  if (rows.some(changesLocked)) setAsking(true);
+                  if (rows.some(changesLocked) || apart.length > 0) setAsking(true);
                   else issue(false);
                 }}
               >
@@ -256,7 +269,7 @@ function AddBar({
       {asking ? (
         <ReasonDialog
           title={addWords}
-          subject={lockedSubject(rows)}
+          subject={reasonSubject(rows, reading.sheets, apart)}
           onCancel={() => setAsking(false)}
           onSubmit={(reason) => issue(false, reason)}
         />
@@ -358,6 +371,7 @@ function LeaveOutButton({
 function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[] }): ReactNode {
   const { reading, settled, problem, again } = useReading(file);
   const before = useBefore(reading, roles);
+  const totals = useTotals(reading, file.expected);
   const [view, setView] = useState('all');
   const showRows = useShowRows();
   /** What came of a record that was added here, for a paper that lacked it. */
@@ -420,7 +434,12 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
     <>
       {header}
       {failed}
-      <AddBar file={file} now={{ reading, settled, problem, before }} roles={roles} />
+      <AddBar
+        file={file}
+        now={{ reading, settled, problem, before }}
+        totals={totals}
+        roles={roles}
+      />
       <RecordResult log={added} />
       <KeepPlace>
         <TakenBefore file={file} reading={reading} before={before} roles={roles} />
@@ -436,6 +455,15 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
           }}
           onSaid={added.record}
         />
+        {totals === null ? null : (
+          <TotalsSection
+            now={totals}
+            sheets={reading.sheets}
+            where="reading"
+            partial={isPartial(reading)}
+            onGive={(said) => sayTotals(file.key, said)}
+          />
+        )}
         <OpensSection opens={reading.opens} />
         {reading.rows.length === 0 ? null : (
           <RowsSection

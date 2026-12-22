@@ -16,6 +16,8 @@ import type {
   BookScale,
   BookSheet,
   BookSheetChoice,
+  BookTotalKept,
+  BookTotalsBody,
   BookUploadBody,
   BookValues,
   ProblemDetails,
@@ -24,8 +26,11 @@ import {
   BOOK_KIND_SPECS,
   bookField,
   bookFieldsOf,
+  ControlTotals,
   isNearMiss,
   normalizeName,
+  readTotal,
+  totalKey,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 
@@ -818,6 +823,11 @@ const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }
     path: /^\/book\/files\/[^/]+\/commands$/,
     roles: ['operations', 'deal_team', 'approver'],
   },
+  {
+    method: 'POST',
+    path: /^\/book\/files\/[^/]+\/totals$/,
+    roles: ['operations', 'deal_team', 'approver'],
+  },
   { method: 'POST', path: /^\/book\/entries$/, roles: ['operations', 'deal_team', 'approver'] },
   {
     method: 'GET',
@@ -1413,6 +1423,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       sheets: reading.sheets,
       counts: reading.counts,
       findings: reading.findings,
+      expected: [],
       duplicate: false,
       // A paper is kept as the document it is; a workbook is not.
       ...(reading.fileName.endsWith('.pdf') ? { documentId: newId() } : {}),
@@ -1420,6 +1431,66 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     refresh(file);
     files.set(source === 'book' ? key : file.id, file);
     return file;
+  };
+
+  /** Keeps what totals of a file should be, line by line. */
+  const keepTotals = (file: BookFile, said: BookTotalsBody['totals']): StandInAnswer => {
+    const wrong = said.flatMap(({ given: total }, at) =>
+      total === null || readTotal(total) !== null
+        ? []
+        : [
+            {
+              path: `totals.${at}.given`,
+              message: 'Write a total as a number: 412,000,000 or 412m.',
+            },
+          ],
+    );
+    if (wrong.length > 0) return problem(400, wrong[0]?.message ?? '', wrong);
+    const now = new Map((file.expected ?? []).map((total) => [totalKey(total), total]));
+    for (const total of said) {
+      const key = totalKey(total);
+      if (total.given === null) now.delete(key);
+      else if (now.get(key)?.given !== total.given)
+        now.set(key, {
+          ...total,
+          given: total.given,
+          by: 'Operations One',
+          at: TODAY,
+          reason: null,
+        });
+    }
+    file.expected = [...now.values()];
+    return { status: 200, body: file };
+  };
+
+  /** A total that differs is added with a reason, once for the same sum. */
+  const heldByTotals = (file: BookFile, reason?: string): StandInAnswer | null => {
+    const control = new ControlTotals(file);
+    const isOpen = (total: BookTotalKept): boolean => {
+      const { agrees, inBook } = control.compare(total);
+      return !agrees && total.reason?.inBook !== inBook;
+    };
+    const open = (file.expected ?? []).filter(isOpen);
+    if (open.length > 0 && reason === undefined)
+      return problem(
+        422,
+        `${open.length} of its totals should be another. Say why it goes into the book as it is.`,
+        [{ path: 'reason', message: 'Say why the rows are added although a total differs.' }],
+      );
+    file.expected = (file.expected ?? []).map((total) =>
+      isOpen(total)
+        ? {
+            ...total,
+            reason: {
+              text: reason ?? '',
+              by: 'Head One',
+              at: TODAY,
+              inBook: control.compare(total).inBook,
+            },
+          }
+        : total,
+    );
+    return null;
   };
 
   const promote = (row: BookRow, from: string): void => {
@@ -1466,6 +1537,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       const held = heldByLock(row, row.sheet, reason);
       if (held !== null) return held;
     }
+    const apart = heldByTotals(file, reason);
+    if (apart !== null) return apart;
     for (const row of chosen)
       if (row.status === 'validated')
         promote(row, `${file.fileName}, row ${row.row} of ${row.sheet}`);
@@ -1641,15 +1714,21 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     if (method === 'POST' && path === '/book/files') {
       const upload = body as BookUploadBody;
       const reading = read(upload);
-      return 'status' in reading
-        ? reading
-        : { status: 201, body: stage(reading, JSON.stringify(upload.choices ?? {})) };
+      if ('status' in reading) return reading;
+      const taken = stage(reading, JSON.stringify(upload.choices ?? {}));
+      if (upload.expected !== undefined) {
+        const file = [...files.values()].find(({ id }) => id === taken.id) ?? taken;
+        keepTotals(file, upload.expected);
+        taken.expected = file.expected;
+      }
+      return { status: 201, body: taken };
     }
     if (method === 'POST' && path === '/book/entries') return enter(body as BookEntryBody);
-    const one = /^\/book\/files\/([0-9a-f-]+)(\/commands)?$/.exec(path);
+    const one = /^\/book\/files\/([0-9a-f-]+)(\/commands|\/totals)?$/.exec(path);
     if (one !== null) {
       const file = [...files.values()].find((candidate) => candidate.id === one[1]);
       if (file === undefined) return problem(404, 'Not found');
+      if (one[2] === '/totals') return keepTotals(file, (body as BookTotalsBody).totals);
       return one[2] === undefined
         ? { status: 200, body: file }
         : command(file, body as BookCommandBody);

@@ -50,7 +50,7 @@ const said = ({ place, all, inBook, parts, unread }: TotalLine): string => {
     ...(unread.length > 0 ? [`without rows ${unread.join(', ')}`] : []),
   ].join(' ');
 };
-const lines = (totals: SheetTotals[]): string[] =>
+const lines = (totals: readonly SheetTotals[]): string[] =>
   totals.flatMap(({ sheet, whole, groups }) => [
     `${sheet}`,
     ...whole.map((line) => `  ${said(line)}`),
@@ -247,6 +247,44 @@ describe('the control totals of a file', () => {
       '  rows: 3 (new 2, leftOut 1) in the book 2',
       '  value USD: 29000000.00 without rows 3',
     ]);
+  });
+
+  it('says which day the figures of a sheet are of, when all are of one', () => {
+    const dayOf = (grid: BookGrid): (string | null)[] =>
+      totalsOf(grid)
+        .of()
+        .map(({ day }) => day);
+    expect(dayOf(HOLDINGS)).toEqual(['2026-09-30']);
+    expect(dayOf(VALUES)).toEqual([null]);
+    // Movements have no day in common, not even when there is one alone.
+    expect(dayOf(FLOWS)).toEqual([null]);
+  });
+
+  it('says whether a sheet can be parted at all', () => {
+    const parts = (grid: BookGrid): boolean[] => {
+      const totals = totalsOf(grid);
+      return [totals.parts('date'), totals.parts('vehicle')];
+    };
+    expect(parts(HOLDINGS)).toEqual([false, true]);
+    expect(parts(VALUES)).toEqual([true, true]);
+    const PEOPLE = drawnSheet(
+      'Clients',
+      `
+      Client                  | Client type
+      Example Pension Reserve | Pension
+    `,
+    );
+    expect(parts(PEOPLE)).toEqual([false, false]);
+  });
+
+  it('gives any one line, and nothing for a line that no row is of', () => {
+    const totals = totalsOf(HOLDINGS, { 3: 'problem' });
+    const at = (vehicle: string): string =>
+      said(totals.at({ sheet: 'Holdings', measure: 'paidIn', currency: 'USD', vehicle }));
+    expect(at('Sample Beach Co-Invest I')).toBe(
+      'paidIn USD Sample Beach Co-Invest I: 20000000.00 (new 12000000.00, problem 8000000.00) in the book 12000000.00',
+    );
+    expect(at('Trial Beach Fund')).toBe('paidIn USD Trial Beach Fund: 0.00');
   });
 
   it('has nothing for a sheet that is not read', () => {

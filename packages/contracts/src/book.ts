@@ -106,7 +106,8 @@ export type BookChoices = z.infer<typeof bookChoices>;
  * give none.
  */
 const totalPlace = {
-  sheet: words(200),
+  /** As the file has it, with a space before or after it too. */
+  sheet: z.string().min(1).max(200),
   /** "rows", or the amount field that is added up. */
   measure: words(60),
   currency: z.string().max(10).optional(),

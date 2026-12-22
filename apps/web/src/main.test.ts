@@ -15,6 +15,7 @@ const PARTS = [
   'pages/book/workbook',
   'pages/book/entry-workbook',
   'pages/book/entry-words',
+  'pages/book/totals-workbook',
 ] as const;
 
 /** Every file the app asks for only when it is used, by its place under src; not the demo's own. */

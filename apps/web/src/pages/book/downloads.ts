@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
-import type { BookKind, BookRecord, MissingGap } from '@pb/contracts';
+import type { BookFile, BookKind, BookRecord, MissingGap } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
@@ -8,11 +8,12 @@ import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
 import { everyRecordQuery } from './api.js';
 import { count, lowerFirst, sentence } from './book.js';
 import { gapRows } from './gaps.js';
+import type { TotalsNow } from './totals.js';
 
 /*
  * The records as a workbook, handed to the browser as a file: blank, for a team to fill in, with
- * everything on record, or with a row for each that lacks something. The writer is loaded with the
- * first one that somebody asks for.
+ * everything on record, or with a row for each that lacks something, and the control totals of a
+ * file. The writer is loaded with the first one that somebody asks for.
  */
 
 /** The workbook to fill in, with the lists as they stand on record (decision 0041, D23). */
@@ -69,4 +70,17 @@ export async function downloadGaps(gaps: readonly MissingGap[]): Promise<string>
   const { gapWorkbook } = await import('./workbook.js');
   downloadBytes(fileName, gapWorkbook(rows), WORKBOOK_MEDIA_TYPE);
   return `${downloadStartedWords(fileName)}, ${count(rows.length)} ${rows.length === 1 ? 'row' : 'rows'} to fill in.`;
+}
+
+/** The control totals of a file taken in, and what they are held against (decision 0041, D23). */
+export async function downloadTotals(
+  { fileName }: Pick<BookFile, 'fileName'>,
+  about: string,
+  now: TotalsNow,
+): Promise<string> {
+  const { totalsWorkbook } = await import('./totals-workbook.js');
+  // "control-totals-holdings.xlsx" of "holdings.csv", for they stand side by side in a folder.
+  const own = `control-totals-${fileName.replace(/\.[^.]*$/, '')}.xlsx`;
+  downloadBytes(own, totalsWorkbook(fileName, about, now), WORKBOOK_MEDIA_TYPE);
+  return `${downloadStartedWords(own)}.`;
 }
