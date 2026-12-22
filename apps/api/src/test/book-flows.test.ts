@@ -818,6 +818,28 @@ describe('a ledger that comes back corrected', () => {
     expect(both.rows.flatMap(codesOf)).toEqual([]);
   });
 
+  it('asks about it too when nothing else of the investment it stood under is in the file', async () => {
+    const moved = of('2024-03-15', IN, '600000.00', 'SB-071');
+    const { rows } = await ops.read([other, moved]);
+    expect(saysOf(rows[1], 'same_money')).toContain(`Mar 15, 2024 under ${reef}: distribution`);
+    // What another vehicle received is not in a file that says nothing of that vehicle.
+    const elsewhere = await ops.read([of('2024-03-15', IN, '600000.00', 'SB-004')]);
+    expect(elsewhere.rows.flatMap(codesOf)).toEqual([]);
+    // What one investment paid out may well be put into another the same day: both count.
+    const rolled = await ops.read([of('2024-03-15', OUT, '600000.00', 'SB-071')]);
+    expect(rolled.rows.flatMap(codesOf)).toEqual([]);
+  });
+
+  it('asks about the first and the last flow it gives, when their day is put right by weeks', async () => {
+    const late = await ops.read([of('2023-03-15', OUT, '4000000.00'), fee, received, followOn]);
+    expect(saysOf(late.rows[0], 'same_money')).toContain('Jan 31, 2023: contribution, 4,000,000');
+    const early = await ops.read([paid, fee, received, of('2024-10-15', OUT, '750000.00')]);
+    expect(saysOf(early.rows[3], 'same_money')).toContain('Nov 29, 2024: contribution, 750,000');
+    // The fee of another year, in a ledger of that year alone, is another fee.
+    const [next] = (await ops.read([of('2024-07-31', FEE, '20000.00')])).rows;
+    expect(codesOf(next)).toEqual([]);
+  });
+
   it('says which flow on record it does not give any more', async () => {
     // The follow-on is put right by a month and by its amount, and the fee is gone.
     const { rows } = await ops.read([

@@ -99,6 +99,8 @@ export interface PlanInput {
 /** How one kind is linked, and how its figures are compared once the ones on record are read. */
 export interface KindPlanner {
   link(plan: Plan, row: DraftRow): void;
+  /** Whose figures on record are read beside those of what the rows are about. */
+  alsoRead?(plan: Plan): readonly Holder[];
   compare?(plan: Plan, row: DraftRow): void;
   /** What can only be said once every row of the kind is compared. */
   settle?(plan: Plan): void;
@@ -435,10 +437,16 @@ export async function planBook(input: PlanInput): Promise<Planned> {
     else planner.link(plan, row);
   }
   plan.positions.settleNumbers();
-  plan.figures = await input.figuresOf(new Set(plan.rows.flatMap((row) => row.holders)));
+  const planners = [...new Set(plan.rows.map((row) => row.kind))].map((kind) => PLANNERS[kind]);
+  plan.figures = await input.figuresOf(
+    new Set([
+      ...plan.rows.flatMap((row) => row.holders),
+      ...planners.flatMap((planner) => planner?.alsoRead?.(plan) ?? []),
+    ]),
+  );
   // Rows already taken in go first: what is on record because of them is theirs.
   for (const done of [true, false])
     for (const row of plan.rows) if (row.done === done) PLANNERS[row.kind]?.compare?.(plan, row);
-  for (const kind of new Set(plan.rows.map((row) => row.kind))) PLANNERS[kind]?.settle?.(plan);
+  for (const planner of planners) planner?.settle?.(plan);
   return finishRows(plan);
 }

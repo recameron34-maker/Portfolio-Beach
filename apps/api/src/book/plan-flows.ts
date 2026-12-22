@@ -20,7 +20,7 @@ import { isWalled } from './record.js';
  */
 
 export const FLOW_PLANNERS = {
-  cash_flow: { link: linkFlow, compare: compareFlow, settle: settleFlows },
+  cash_flow: { link: linkFlow, alsoRead: besideLedger, compare: compareFlow, settle: settleFlows },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 /* ---- What the row says moved ---- */
@@ -384,7 +384,8 @@ function settleFlows(plan: Plan): void {
         (f) => f.date === row.values.date && unsigned(f.amount) === unsigned(part.amount),
       );
   }
-  leftOut(plan, sameMoney(plan));
+  const sheets = sheetsOf(plan);
+  leftOut(plan, sheets, sameMoney(plan, sheets));
   comesInFirst(plan);
 }
 
@@ -418,18 +419,85 @@ interface Left {
   flow: FlowOnRecord;
 }
 
+/** What a sheet gives of one investment or fund account. */
+interface Given {
+  from: string;
+  to: string;
+  /** Some of it was on record before, so the sheet goes over what it gave then. */
+  again: boolean;
+  /** The row to say something of it beside: one that adds a flow, when there is one. */
+  row: DraftRow | null;
+}
+
+/** The days a sheet runs over, the types it gives, and what it gives of each position. */
+interface Sheet {
+  from: string;
+  to: string;
+  types: Set<string>;
+  of: Map<Holder, Given>;
+}
+
+function sheetsOf(plan: Plan): ReadonlyMap<string, Sheet> {
+  const sheets = new Map<string, Sheet>();
+  const widen = (days: { from: string; to: string }, date: string): void => {
+    if (date < days.from) days.from = date;
+    if (date > days.to) days.to = date;
+  };
+  for (const row of plan.rows) {
+    const { date = null } = row.values;
+    if (row.kind !== 'cash_flow' || row.recordId !== null || date === null) continue;
+    const sheet: Sheet = sheets.get(row.sheet) ?? {
+      from: date,
+      to: date,
+      types: new Set(),
+      of: new Map(),
+    };
+    sheets.set(row.sheet, sheet);
+    widen(sheet, date);
+    for (const { type } of partsOf(row.values)) if (type !== null) sheet.types.add(type);
+    const { subject: holder } = row;
+    if (holder === null || !isHolder(holder)) continue;
+    const given = sheet.of.get(holder) ?? { from: date, to: date, again: false, row: null };
+    sheet.of.set(holder, given);
+    widen(given, date);
+    if (row.figure !== null) given.again = true;
+    if (!row.done && (row.writes.length > 0 || (given.row?.writes.length ?? 0) === 0))
+      given.row = row;
+  }
+  return sheets;
+}
+
+/**
+ * Everything the vehicles of a ledger hold: a flow that was put under the wrong investment is
+ * still on record there, also when the corrected ledger has no other row of it.
+ */
+function besideLedger(plan: Plan): Holder[] {
+  const vehicles = new Set(
+    plan.rows.flatMap(({ kind, recordId, subject }) =>
+      kind === 'cash_flow' && recordId === null && subject !== null && isHolder(subject)
+        ? [subject.vehicle]
+        : [],
+    ),
+  );
+  const { positions, commitments } = plan.input.record;
+  // The flows of a commitment hang on the commitment, and not on the position with its value.
+  return [...positions.filter(({ commitment }) => commitment === null), ...commitments].filter(
+    ({ vehicle }) => vehicles.has(vehicle),
+  );
+}
+
 /**
  * A corrected ledger comes back with a date, an amount, a type or an investment put right. The
  * flow it had before is still on record and no row gives it any more, so the two would count
  * twice: the row says so. Answers the flows on record that were asked about.
  */
-function sameMoney(plan: Plan): Set<string> {
+function sameMoney(plan: Plan, sheets: ReadonlyMap<string, Sheet>): Set<string> {
   const { sameFlowDays, record } = plan.input;
   /** By the day and the amount, whatever the type and wherever they stand. */
   const byMoney = new Map<string, Left[]>();
   const moneyOf = ({ date, amount }: { date: string; amount: string }): string =>
     `${date}|${unsigned(amount)}`;
-  for (const holder of new Set(plan.rows.map((row) => row.subject))) {
+  for (const holder of new Set([...plan.rows.map((row) => row.subject), ...besideLedger(plan)])) {
     if (holder === null || !isHolder(holder)) continue;
     for (const flow of plan.figures.flows.get(holder.id) ?? []) {
       if (plan.taken.has(flow.id)) continue;
@@ -438,21 +506,29 @@ function sameMoney(plan: Plan): Set<string> {
       else list.push({ holder, flow });
     }
   }
-  const slipOf = (write: FlowWrite): Left | undefined => {
-    const { holder } = write;
+  const slipOf = (row: DraftRow, { holder, date, type, amount }: FlowWrite): Left | undefined => {
     const alike = (plan.figures.flows.get(holder.id) ?? []).filter(
-      (f) => f.type === write.type && !plan.taken.has(f.id),
+      (f) => f.type === type && !plan.taken.has(f.id),
     );
-    const [from, to] = [addDays(write.date, -sameFlowDays), addDays(write.date, sameFlowDays)];
+    const [from, to] = [addDays(date, -sameFlowDays), addDays(date, sameFlowDays)];
+    const sheet = sheets.get(row.sheet);
+    const given = sheet?.of.get(holder);
+    /** Before the first day of the sheet, or after its last, when this flow is the one at that end. */
+    const beyond = (f: FlowOnRecord): boolean =>
+      sheet !== undefined &&
+      given?.again === true &&
+      ((date === given.from && f.date < sheet.from) || (date === given.to && f.date > sheet.to));
     const flow =
-      alike.find((f) => f.amount === write.amount && f.date >= from && f.date <= to) ??
-      alike.find((f) => f.date === write.date);
+      alike.find((f) => f.amount === amount && f.date >= from && f.date <= to) ??
+      alike.find((f) => f.date === date) ??
+      alike.find((f) => f.amount === amount && beyond(f));
     if (flow !== undefined) return { holder, flow };
-    const money = byMoney.get(moneyOf(write)) ?? [];
+    const money = byMoney.get(moneyOf({ date, amount })) ?? [];
     return (
       money.find((left) => left.holder === holder) ??
-      // One that stands behind a wall is never brought up beside another investment.
-      money.find((left) => !isWalled(record, left.holder))
+      // Paid out of one investment and into another on one day is two flows. And one that stands
+      // behind a wall is never brought up beside another investment.
+      money.find((left) => left.flow.amount === amount && !isWalled(record, left.holder))
     );
   };
   const asked = new Set<string>();
@@ -460,7 +536,7 @@ function sameMoney(plan: Plan): Set<string> {
     if (row.kind !== 'cash_flow' || row.done || hasError(row)) continue;
     for (const write of row.writes) {
       if (write.what !== 'flow' || write.corrects !== null) continue;
-      const slip = slipOf(write);
+      const slip = slipOf(row, write);
       if (slip === undefined) continue;
       const { holder, flow } = slip;
       asked.add(flow.id);
@@ -476,13 +552,6 @@ function sameMoney(plan: Plan): Set<string> {
   return asked;
 }
 
-/** The days a sheet runs over, the types it gives, and a row to say something of each position beside. */
-interface Covered {
-  from: string;
-  to: string;
-  types: Set<string>;
-  rows: Map<Holder, DraftRow>;
-}
 /** How many flows one sentence lists. */
 const LISTED = 5;
 
@@ -491,29 +560,10 @@ const LISTED = 5;
  * record within the days of a sheet, of a type the sheet gives, that no row gives and nobody was
  * asked about is said beside a row of its investment.
  */
-function leftOut(plan: Plan, asked: ReadonlySet<string>): void {
-  const sheets = new Map<string, Covered>();
-  for (const row of plan.rows) {
-    const { date = null } = row.values;
-    if (row.kind !== 'cash_flow' || row.recordId !== null || date === null) continue;
-    const sheet = sheets.get(row.sheet) ?? {
-      from: date,
-      to: date,
-      types: new Set(),
-      rows: new Map<Holder, DraftRow>(),
-    };
-    sheets.set(row.sheet, sheet);
-    if (date < sheet.from) sheet.from = date;
-    if (date > sheet.to) sheet.to = date;
-    for (const { type } of partsOf(row.values)) if (type !== null) sheet.types.add(type);
-    const { subject: holder } = row;
-    if (row.done || holder === null || !isHolder(holder)) continue;
-    // A row that adds a flow is the one a person looks at.
-    if (row.writes.length > 0 || (sheet.rows.get(holder)?.writes.length ?? 0) === 0)
-      sheet.rows.set(holder, row);
-  }
-  for (const { from, to, types, rows } of sheets.values())
-    for (const [holder, row] of from === to ? [] : rows) {
+function leftOut(plan: Plan, sheets: ReadonlyMap<string, Sheet>, asked: ReadonlySet<string>): void {
+  for (const { from, to, types, of } of sheets.values())
+    for (const [holder, { row }] of from === to ? [] : of) {
+      if (row === null) continue;
       const left = (plan.figures.flows.get(holder.id) ?? []).filter(
         (f) =>
           !plan.taken.has(f.id) &&
