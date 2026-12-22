@@ -164,6 +164,30 @@ describe('the shelf of the private store', () => {
     expect(shelf.versions()).toHaveLength(2);
   });
 
+  it('knows a save sent again even when its version is no longer kept', async () => {
+    // The computer went to sleep before the answer came, and the team worked on all afternoon.
+    // Told that nothing was kept, the page would put the same changes on top a second time.
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    await save(ask, seat(), 0, 'one');
+    await save(ask, seat(), 1, 'the answer to this one was lost');
+    for (let base = 2; base < KEEP_LAST + 5; base += 1)
+      await save(ask, seat('editor', 'Robin Sample'), base, `later ${String(base)}`);
+    expect(shelf.book(2)).toBeNull();
+    const again = await save(ask, seat(), 1, 'the answer to this one was lost');
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({
+      saved: { version: 2, base: 1, by: 'Alex Example' },
+      newest: { version: KEEP_LAST + 5 },
+    });
+    // Only that save: another one from the same version was never kept.
+    expect((await save(ask, seat(), 1, 'something else')).status).toBe(409);
+    expect(
+      (await save(ask, seat('editor', 'Kim Sample'), 1, 'the answer to this one was lost')).status,
+    ).toBe(409);
+    expect(shelf.versions()).toHaveLength(KEEP_LAST);
+  });
+
   it('refuses what is not a book, an empty one and one over the limit, and keeps what was there', async () => {
     const shelf = new BookShelf(storage());
     const ask = asker(shelf);

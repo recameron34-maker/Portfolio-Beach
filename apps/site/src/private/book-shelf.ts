@@ -1,7 +1,7 @@
 /*
  * The shelf of the private store (decision 0041, D3): every saved version of the book and every
  * uploaded file. It lives in the Durable Object that already holds the seats (TeamBook in
- * ChatGPT/hosting/team/store.mjs), adds four tables and changes none of those that are there.
+ * ChatGPT/hosting/team/store.mjs), adds five tables and changes none of those that are there.
  *
  * It keeps bytes and never reads them: what a book says is the engine's business. A body is kept
  * in parts of 1 MB (one value may hold at most 8 MB, Cloudflare's limits page of 2026-11-13).
@@ -132,6 +132,8 @@ export class BookShelf {
     storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT); ' +
         'CREATE TABLE IF NOT EXISTS book_parts(version INTEGER, part INTEGER, body BLOB, PRIMARY KEY(version,part)); ' +
+        // What is left of a version that is no longer kept: its line in books, without a body.
+        'CREATE TABLE IF NOT EXISTS thinned_books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT); ' +
         'CREATE TABLE IF NOT EXISTS files(sha TEXT PRIMARY KEY, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT); ' +
         'CREATE TABLE IF NOT EXISTS file_parts(sha TEXT, part INTEGER, body BLOB, PRIMARY KEY(sha,part));',
     );
@@ -171,7 +173,8 @@ export class BookShelf {
 
   /**
    * Keeps a new version made from `base`. When someone else saved since, nothing is kept and the
-   * newest version is named instead. A save sent twice (its answer was lost) is kept once.
+   * newest version is named instead. A save sent twice (its answer was lost) is kept once, however
+   * much was saved in between: told that it was not kept, the page would make its changes again.
    */
   save(input: {
     base: number;
@@ -189,9 +192,10 @@ export class BookShelf {
       const newest = this.newest();
       const current = newest?.version ?? 0;
       if (input.base !== current) {
+        // Had it been kept, it would be the version after the one it was made from.
         const [same] = this.all(
-          'SELECT version,base,at,actor,note,bytes FROM books WHERE base=? AND sha=? AND seat=? ORDER BY version DESC LIMIT 1',
-          input.base,
+          'SELECT version,base,at,actor,note,bytes FROM (SELECT * FROM books UNION ALL SELECT * FROM thinned_books) WHERE version=? AND sha=? AND seat=?',
+          input.base + 1,
           input.sha,
           input.seat.id,
         );
@@ -255,9 +259,14 @@ export class BookShelf {
     const kept = versionsToKeep(versions, now);
     for (const { version } of versions) {
       if (kept.has(version)) continue;
+      this.storage.sql.exec(
+        'INSERT INTO thinned_books SELECT * FROM books WHERE version=?',
+        version,
+      );
       this.storage.sql.exec('DELETE FROM book_parts WHERE version=?', version);
       this.storage.sql.exec('DELETE FROM books WHERE version=?', version);
     }
+    this.storage.sql.exec('DELETE FROM thinned_books WHERE at<?', now - KEEP_DAYS * DAY);
   }
 
   /** Keeps an uploaded file once, under the SHA-256 of its bytes. */
