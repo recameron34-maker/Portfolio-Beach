@@ -14,15 +14,16 @@ import {
   CountTile,
   EmptyState,
   Field,
-  NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   TableWrap,
   Toolbar,
 } from '../../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
 import { useNarrowScreen } from '../../../lib/media.js';
+import { openReasons } from '../../../lib/value-words.js';
 import { AddFilesLine } from '../../book/AddFilesLine.js';
 import { WorldMap } from './WorldMap.js';
 import {
@@ -87,6 +88,8 @@ const distinct = (values: readonly (string | null)[]): string[] =>
   [...new Set(values.filter((v): v is string => v !== null))].sort((a, b) => a.localeCompare(b));
 
 function PositionLine({ position }: { position: InvestmentSummary }): ReactNode {
+  const { nav, grossMoic } = openReasons(position);
+  const open = [...new Set([nav, grossMoic])].filter((why) => why !== undefined);
   return (
     <li className="pb-map-position">
       <Link to="/portfolio/$id" params={{ id: position.id }} className="pb-map-position-name">
@@ -106,6 +109,7 @@ function PositionLine({ position }: { position: InvestmentSummary }): ReactNode 
           MOIC <strong>{formatMoic(position.grossMoic)}</strong>
         </span>
       </span>
+      {open.length === 0 ? null : <span className="pb-map-position-meta">{open.join('. ')}</span>}
     </li>
   );
 }
@@ -470,6 +474,7 @@ export function MapTab(): ReactNode {
                   .filter((p) => p.hq !== null)
                   .map((p) => {
                     const site = siteOf.get(p.id);
+                    const why = openReasons(p);
                     return (
                       <tr
                         key={p.id}
@@ -491,8 +496,8 @@ export function MapTab(): ReactNode {
                         <td className="pb-col-text">{p.sponsorName}</td>
                         <td className="pb-col-text">{p.vehicleName}</td>
                         <td className="pb-col-text">{labelOf(p.dealType)}</td>
-                        <NumCell>{formatMoneyM(p.nav)}</NumCell>
-                        <NumCell>{formatMoic(p.grossMoic)}</NumCell>
+                        <ReasonCell text={formatMoneyM(p.nav)} why={why.nav} />
+                        <ReasonCell text={formatMoic(p.grossMoic)} why={why.grossMoic} />
                         <td className="pb-map-locate-cell">
                           {site === undefined ? null : (
                             <button
@@ -547,7 +552,7 @@ export function MapTab(): ReactNode {
                     <td className="pb-col-text">{p.sponsorName}</td>
                     <td className="pb-col-text">{p.vehicleName}</td>
                     <td className="pb-col-text">{labelOf(p.dealType)}</td>
-                    <NumCell>{formatMoneyM(p.nav)}</NumCell>
+                    <ReasonCell text={formatMoneyM(p.nav)} why={openReasons(p).nav} />
                   </tr>
                 ))}
               </tbody>

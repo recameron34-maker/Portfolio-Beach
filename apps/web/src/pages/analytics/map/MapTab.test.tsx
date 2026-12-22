@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event';
 import type { InvestmentSummary } from '@pb/contracts';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../../lib/format.js';
 import { failing, mockApi, ok } from '../../../test/api-mock.js';
-import { investmentFixture, investmentPageFixture } from '../../../test/fixtures.js';
+import {
+  investmentFixture,
+  investmentPageFixture,
+  openPositions,
+  reasonsIn,
+} from '../../../test/fixtures.js';
 import { renderWithQuery } from '../../../test/render.js';
 import { MapTab } from './MapTab.js';
 
@@ -145,6 +150,35 @@ describe('co-investment map', () => {
     );
     expect(marker('Austin, United States: 2 positions')).toHaveAttribute('aria-pressed', 'true');
     expect(marker('London, United Kingdom: 1 position')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('says why the value or the multiple of a position is open, in the tables and at its marker', async () => {
+    const [valueAlone, costAlone, neverValued] = openPositions();
+    open([
+      { ...valueAlone!, hq: AUSTIN },
+      { ...costAlone!, hq: AUSTIN },
+      { ...neverValued!, hq: null },
+    ]);
+    await screen.findByTestId('world-map');
+    const table = screen.getByRole('table', { name: 'Positions on the map' });
+    expect(reasonsIn(table, 'Trial Elm Software')).toEqual({
+      'Gross MOIC': 'Payments missing from the record',
+    });
+    expect(reasonsIn(table, 'Trial Dune Foods')).toEqual({
+      'Gross MOIC': 'What was received is not on record',
+    });
+    expect(
+      reasonsIn(
+        screen.getByRole('table', { name: 'Positions with no head office recorded' }),
+        'Trial Iris Tools',
+      ),
+    ).toEqual({ NAV: 'No Locked valuation' });
+
+    await userEvent.click(marker('Austin, United States: 2 positions'));
+    const panel = within(screen.getByTestId('map-panel'));
+    const line = (company: string) => panel.getByRole('link', { name: company }).closest('li');
+    expect(line('Trial Elm Software')).toHaveTextContent('Payments missing from the record');
+    expect(line('Trial Dune Foods')).toHaveTextContent('What was received is not on record');
   });
 
   it('colours a marker by its deal type, and a marker of both types in the third chart series', async () => {

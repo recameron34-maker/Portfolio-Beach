@@ -140,6 +140,37 @@ describe('deal workspace: value creation card', () => {
     ]);
   });
 
+  it('says why our mark has no line, where what was paid in is not on record', async () => {
+    const answer = investmentValueCreationFixture();
+    const open = {
+      payments: 'missing',
+      invested: null,
+      distributions: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'payments_missing',
+      gain: null,
+      gainByDriver: null,
+      gainNotCalculable: 'no_gain',
+    } as const;
+    mockApi({
+      [PATH]: ok({
+        ...answer,
+        position: { ...answer.position, ...open },
+        series: answer.series.map((point) => ({ ...point, markIndex: null })),
+      }),
+    });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    const figure = await screen.findByTestId('deal-value-creation-index');
+    expect(
+      within(within(figure).getByRole('list', { name: 'Legend' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['EBITDA', 'EV', 'Equity value']);
+    expect(figure).toHaveTextContent('No line for our mark: payments missing from the record');
+    expect(figure).not.toHaveTextContent('per 100 invested');
+  });
+
   it('sets entry against current metrics, with the change since entry', async () => {
     mockApi({ [PATH]: ok(investmentValueCreationFixture()) });
     renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
