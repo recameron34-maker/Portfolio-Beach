@@ -1,0 +1,271 @@
+import { D } from '@pb/calc';
+import type { BookFinding, BookKind } from '@pb/contracts';
+import { normalizeName } from '../linking.js';
+import { isMoney } from './columns.js';
+import type { BookField } from './kinds.js';
+import { inSentence, listed, moneyWords, say, spans, upper } from './say.js';
+import { DAY_OF } from './sections.js';
+
+/*
+ * The lines of one position (decision 0041, D7). A schedule can have a line for each security of
+ * a company, or for each purchase. The record keeps one figure for the position, and the first
+ * line would stand for all of it, so the lines are added up: only when something on them says
+ * that they are parts, and never across currencies.
+ */
+
+/** One value of a row, with the cell it came from. */
+export interface Filled {
+  field: BookField;
+  value: string | null;
+  cell: string | null;
+}
+
+/** A row that can be a part of a position. */
+export interface PositionLine {
+  /** As the spreadsheet counts rows. */
+  row: number;
+  values: Map<string, Filled>;
+  findings: BookFinding[];
+  /** Which security it says it is. */
+  part: string | null;
+}
+
+/** Rows that were added to another one, or that another one has added up already. */
+export interface AddedLine<Line extends PositionLine> {
+  line: Line;
+  reason: string;
+}
+
+/** What two lines of one position cannot say differently. */
+const OF_WHOM = ['company', 'investmentNumber', 'vehicle', 'client', 'fund', 'sponsor', 'dealType'];
+
+const valueOf = ({ values }: PositionLine, key: string): string | null =>
+  values.get(key)?.value ?? null;
+
+/** What shows that some lines are different parts: their securities, or the days they were bought. */
+function toldBy(lines: readonly PositionLine[]): 'part' | 'entryDate' | null {
+  const areApart = (says: readonly (string | null)[]): boolean =>
+    says.every((text) => text !== null) &&
+    new Set(says.map((text) => normalizeName(text ?? ''))).size === says.length;
+  if (areApart(lines.map(({ part }) => part))) return 'part';
+  return areApart(lines.map((line) => valueOf(line, 'entryDate'))) ? 'entryDate' : null;
+}
+
+/** The lines of one position, with what they say together of its day and of whose it is. */
+interface Group<Line extends PositionLine> {
+  /** Its place among them, in the order of the sheet. */
+  at: number;
+  lines: Line[];
+  says: (string | null)[];
+}
+
+/** The lines of each position, in the order of the sheet. */
+function groupsOf<Line extends PositionLine>(kind: BookKind, lines: readonly Line[]): Line[][] {
+  const keys = [DAY_OF[kind] ?? '', ...OF_WHOM];
+  const groups: Group<Line>[] = [];
+  // By name and by day: a history has one name on thousands of days, each a position of its own.
+  const named = new Map<string, Map<string | null, Group<Line>[]>>();
+  for (const line of lines) {
+    const says = keys.map((key) => {
+      const value = valueOf(line, key);
+      return value === null ? null : normalizeName(value);
+    });
+    const [day = null, company = null, number = null] = says;
+    const name = company ?? number;
+    const days =
+      (name === null ? null : named.get(name)) ?? new Map<string | null, Group<Line>[]>();
+    if (name !== null) named.set(name, days);
+    // A line that does not say its day can be of any, and one that does of a line that does not.
+    const near = [...(day === null ? days.keys() : [day, null])]
+      .flatMap((one) => days.get(one) ?? [])
+      .sort((a, b) => a.at - b.at);
+    const own = near.find((group) =>
+      group.says.every((said, i) => said === null || says[i] === null || said === says[i]),
+    );
+    if (own === undefined) {
+      const group = { at: groups.length, lines: [line], says };
+      groups.push(group);
+      const same = days.get(day);
+      if (same === undefined) days.set(day, [group]);
+      else same.push(group);
+    } else {
+      own.lines.push(line);
+      own.says = own.says.map((said, i) => said ?? says[i] ?? null);
+    }
+  }
+  return groups.map((group) => group.lines);
+}
+
+/** Cells of one column in rows under each other as a range, and any others by name. */
+function cellsOf(cells: readonly string[]): string {
+  const at = cells.map((cell) => /^([A-Z]+)(\d+)$/.exec(cell));
+  const [first] = at;
+  const isRun = at.every(
+    (cell, i) =>
+      cell !== null && cell[1] === first?.[1] && Number(cell[2]) === Number(first?.[2]) + i,
+  );
+  const last = cells.at(-1);
+  return isRun && cells.length > 1 ? `${cells[0] ?? ''}:${last ?? ''}` : cells.join(', ');
+}
+
+const rowsOf = (lines: readonly PositionLine[]): string => {
+  const rows = [...new Set(lines.map(({ row }) => row))];
+  return `${rows.length === 1 ? 'row' : 'rows'} ${spans(rows)}`;
+};
+
+/** What several lines say of one field, as the position has it, with what there is to say of that. */
+function together(
+  field: BookField,
+  lines: readonly PositionLine[],
+): { filled: Filled; findings: BookFinding[] } {
+  const { key, label, type } = field;
+  const all = lines.flatMap((line) => {
+    const filled = line.values.get(key);
+    return filled === undefined || filled.value === null
+      ? []
+      : [{ line, value: filled.value, cell: filled.cell }];
+  });
+  const [first] = all;
+  const none: Filled = { field, value: null, cell: null };
+  if (first === undefined) return { filled: lines[0]?.values.get(key) ?? none, findings: [] };
+  const asIs: Filled = { field, value: first.value, cell: first.cell };
+  const distinct = new Set(all.map(({ value }) => value));
+  if (isMoney(field)) {
+    const value = all.reduce((sum, one) => sum.plus(one.value), D('0')).toFixed(2);
+    const cells = all.flatMap(({ cell }) => cell ?? []);
+    const filled = { field, value, cell: cells.length === 0 ? null : cellsOf(cells) };
+    const lacking = lines.filter((line) => valueOf(line, key) === null);
+    if (lacking.length === 0) return { filled, findings: [] };
+    const gives = lacking.length === 1 ? 'gives' : 'give';
+    const message = `${upper(rowsOf(lacking))} ${gives} no ${inSentence(label)}, so the ${inSentence(label)} added up is without ${lacking.length === 1 ? 'it' : 'them'}.`;
+    // The empty cell stands in the column the others are in.
+    const [letters] = /^[A-Z]+/.exec(first.cell ?? '') ?? [];
+    const at = letters === undefined ? null : `${letters}${lacking[0]?.row ?? ''}`;
+    return { filled, findings: [say('lines_lack', 'warning', message, key, at)] };
+  }
+  if (type === 'date') {
+    const byDay = [...all].sort((a, b) => (a.value < b.value ? -1 : 1));
+    // It is over only once every part of it is.
+    if (key === 'exitDate' && all.length < lines.length) return { filled: none, findings: [] };
+    const chosen = key === 'exitDate' ? byDay.at(-1) : byDay[0];
+    return {
+      filled: { field, value: chosen?.value ?? null, cell: chosen?.cell ?? null },
+      findings: [],
+    };
+  }
+  const isMeasure = type === 'percent' || type === 'multiple';
+  // A return on one line of several is that line's, not the position's.
+  if (distinct.size === 1 && (!isMeasure || all.length === lines.length))
+    return { filled: asIs, findings: [] };
+  if (key === 'note') return { filled: { ...asIs, value: [...distinct].join('; ') }, findings: [] };
+  if (type === 'name' || type === 'text') return { filled: asIs, findings: [] };
+  const message = isMeasure
+    ? `The ${inSentence(label)} is given line by line, so none is read for the position.`
+    : `The lines give different values for the ${inSentence(label)}, so none is read for the position.`;
+  return {
+    filled: none,
+    findings: [
+      say(isMeasure ? 'lines_own' : 'lines_differ', isMeasure ? 'note' : 'warning', message, key),
+    ],
+  };
+}
+
+/** The lines of one position as its first one, with their figures added up. */
+function addUp<Line extends PositionLine>(
+  lines: readonly Line[],
+  first: Line,
+  by: 'part' | 'entryDate',
+): Line {
+  const keys = new Map(
+    lines.flatMap(({ values }) => [...values].map(([key, { field }]) => [key, field])),
+  );
+  const values = new Map<string, Filled>();
+  const findings: BookFinding[] = [];
+  for (const [key, field] of keys) {
+    const { filled, findings: said } = together(field, lines);
+    values.set(key, filled);
+    findings.push(...said);
+  }
+  const rows = upper(rowsOf(lines));
+  const added =
+    by === 'part'
+      ? say(
+          'lines_added',
+          'note',
+          `${rows} are added up as one position: ${listed(lines.map(({ part }) => `"${part ?? ''}"`))}.`,
+        )
+      : say(
+          'lines_added',
+          'warning',
+          `${rows} are added up as one position, because they give ${lines.length === 2 ? 'two' : lines.length} investment dates: ${listed(lines.map((line) => valueOf(line, 'entryDate') ?? ''))}. Leave one out if it is not a purchase of its own.`,
+        );
+  return {
+    ...first,
+    values,
+    findings: once([added, ...findings, ...lines.flatMap(({ findings: own }) => own)]),
+  };
+}
+
+/** Findings without the ones that say the same of the same thing, as each line does of the sheet. */
+function once(findings: readonly BookFinding[]): BookFinding[] {
+  const said = new Set<string>();
+  return findings.filter(({ code, message, field, cell }) => {
+    const key = [code, message, field, cell].join('|');
+    if (said.has(key)) return false;
+    said.add(key);
+    return true;
+  });
+}
+
+/** A line of the company over the lines of its securities: whether they add up to it. */
+function checkLead<Line extends PositionLine>(lead: Line, parts: readonly Line[]): BookFinding[] {
+  for (const [key, { field, value, cell }] of lead.values) {
+    const own = parts.flatMap((line) => valueOf(line, key) ?? []);
+    if (!isMoney(field) || value === null || own.length === 0) continue;
+    const sum = own.reduce((all, one) => all.plus(one), D('0'));
+    if (sum.eq(value)) continue;
+    const label = inSentence(field.label);
+    const message = `Row ${lead.row} gives a ${label} of ${moneyWords(value)}, and its securities on ${rowsOf(parts)} add up to ${moneyWords(sum.toFixed(2))}. Leave out row ${lead.row} or the rows under it, whichever is wrong.`;
+    return [say('lines_disagree', 'error', message, key, cell)];
+  }
+  return [];
+}
+
+/**
+ * The positions some lines are of. What does not say that it is a part stays a line of its own,
+ * and so do two that say the same: they are the same thing twice, or one of them is wrong.
+ */
+export function positionsOf<Line extends PositionLine>(
+  kind: BookKind,
+  lines: readonly Line[],
+): { lines: Line[]; added: AddedLine<Line>[] } {
+  // Nothing says of any line that it is a part, as in most sheets: each is a position as it stands.
+  if (!lines.some((line) => line.part !== null || valueOf(line, 'entryDate') !== null))
+    return { lines: [...lines], added: [] };
+  const kept = new Map<Line, Line>();
+  const added: AddedLine<Line>[] = [];
+  for (const group of groupsOf(kind, lines)) {
+    const [first] = group;
+    if (first === undefined) continue;
+    const parts = group.filter(({ part }) => part !== null);
+    const [lead, ...others] = group.filter(({ part }) => part === null);
+    if (lead !== undefined && others.length === 0 && parts.length > 0) {
+      kept.set(lead, { ...lead, findings: [...checkLead(lead, parts), ...lead.findings] });
+      const reason = `It is one security of the position on row ${lead.row}, which has it added up already.`;
+      added.push(...parts.map((line) => ({ line, reason })));
+      continue;
+    }
+    const by = group.length > 1 ? toldBy(group) : null;
+    const currencies = [...new Set(group.flatMap((line) => valueOf(line, 'currency') ?? []))];
+    if (by === null || currencies.length > 1) {
+      const message = `${upper(rowsOf(group))} are lines of one position in ${listed(currencies)}, so they cannot be added up. Give the position on one row, in one currency.`;
+      const apart = by === null ? [] : [say('lines_apart', 'error', message, 'currency')];
+      for (const line of group) kept.set(line, { ...line, findings: [...apart, ...line.findings] });
+      continue;
+    }
+    kept.set(first, addUp(group, first, by));
+    const reason = `It is another line of the position on row ${first.row}, and is added to it.`;
+    added.push(...group.slice(1).map((line) => ({ line, reason })));
+  }
+  return { lines: lines.flatMap((line) => kept.get(line) ?? []), added };
+}

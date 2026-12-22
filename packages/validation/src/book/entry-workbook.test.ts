@@ -1,0 +1,261 @@
+import type { BookKind } from '@pb/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  gridOfLines,
+  SENT_EXPLAINS,
+  SENT_SHEETS,
+  sentGrid,
+  sentWorkbook,
+} from './entry-workbook.sent.js';
+import type { SentSheet } from './entry-workbook.sent.js';
+import { columnLines, readSheets, rowLines, saidLines, sheetOf } from './fixtures.js';
+import { csvGrids } from './grids.js';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from './kinds.js';
+import type { BookFileReading } from './reading.js';
+
+/*
+ * The entry workbook as it was given out comes back sheet by sheet for what it is, with nothing
+ * guessed (decision 0041, D7): it is what a team without files of its own fills in, by hand or
+ * with a program, and its names and headings are the portal's own.
+ */
+
+const kindOf = (name: string): BookKind | undefined =>
+  BOOK_KIND_ORDER.find((kind) => BOOK_KIND_SPECS[kind].plural === name);
+const sentSheet = (name: string): SentSheet => {
+  const sheet = SENT_SHEETS.find((one) => one.name === name);
+  if (sheet === undefined) throw new Error(`no sheet ${name}`);
+  return sheet;
+};
+/** The sheets this portal takes records from. */
+const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
+/** What it has no place for yet. This list only ever gets shorter. */
+const LATER: Readonly<Record<string, readonly string[]>> = {
+  Vehicles: ['Investment period end', 'Term end'],
+  'Sponsor funds': [
+    'Management fee',
+    'Carried interest',
+    'Preferred return',
+    'Investment period end',
+    'Term end',
+  ],
+  Companies: ['Head office city', 'Head office country'],
+  'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
+  'Company quarters': ['At entry'],
+  Deals: ['Stage'],
+};
+const LATER_SHEETS = [
+  'Base cases',
+  'Base case years',
+  'Commitment plan',
+  'Exchange rates',
+  'Securities',
+  'Security rights',
+];
+
+/** A row's lines without the blanks: "company Example Cedar Holdings A3". */
+const saysOf = (reading: BookFileReading, sheet: string): string[] =>
+  rowLines(reading, sheet).map((line) => line.replace(/, \w+ none/g, ''));
+
+/** Each heading with the field its words name in the registry. */
+function expected({ name, headings }: SentSheet): string[] {
+  const kind = kindOf(name);
+  const spec = kind === undefined ? undefined : BOOK_KIND_SPECS[kind];
+  return headings.map((heading, i) => {
+    const field = spec?.fields.find(
+      ({ label, party }) => (party === kind ? spec.label : label) === heading,
+    );
+    return `${String.fromCharCode(65 + i)} ${heading}: ${field?.key ?? 'none'}`;
+  });
+}
+
+describe('the entry workbook', () => {
+  it.each(TAKEN.map((sheet) => [sheet.name, sheet] as const))(
+    'reads %s for what it is, each column by its heading',
+    (name, sent) => {
+      const reading = readSheets(sentWorkbook());
+      const sheet = sheetOf(reading, name);
+      expect(sheet).toMatchObject({
+        use: true,
+        kind: kindOf(name),
+        confidence: 'sure',
+        headerRow: 2,
+        needs: [],
+        rowCount: sent.rows.length,
+      });
+      expect(columnLines(sheet)).toEqual(expected(sent));
+      expect(sheet.columns.flatMap((c) => (c.field === null ? [c.heading] : []))).toEqual(
+        LATER[name] ?? [],
+      );
+      const rows = reading.rows.filter((row) => row.sheet === name);
+      expect(rows.map(({ row }) => row)).toEqual(sent.rows.map((_, i) => i + 3));
+      expect(rows.flatMap(saidLines)).toEqual([]);
+    },
+  );
+
+  it('reads what is typed, cell by cell', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Holdings')[1]).toBe(
+      '4 holding: investmentNumber CI-015 A4, company Example Maple Diagnostics B4, ' +
+        'vehicle Example Co-Invest Fund I C4, sponsor Example Oak Capital D4, ' +
+        'dealType deal_type.cv_single_asset F4, entryDate 2023-11-02 G4, ' +
+        'sector sector.healthcare I4, geography geography.europe J4, currency USD K4, ' +
+        'asOf 2026-09-30 L4, cost 8000000.00 N4, paidIn 8000000.00 O4, distributions 0.00 P4, ' +
+        'value 9100000.00 R4',
+    );
+    expect(rowLines(reading, 'Values')).toEqual([
+      expect.stringContaining('company Example Cedar Holdings B3'),
+      expect.stringContaining('method valuation_method.sponsor_mark H4'),
+      expect.stringContaining('asOf 2026-06-30 E5'),
+      expect.stringContaining('fund Example Pine Partners V C6'),
+    ]);
+  });
+
+  it('says of a column it has no place for yet what it holds, and nothing of an empty one', () => {
+    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Sponsor funds'));
+    expect(said).toEqual([
+      'warning I2: Column I, "Management fee", is not read: this portal does not keep it yet. It holds 1 cell.',
+      'warning J2: Column J, "Carried interest", is not read: this portal does not keep it yet. It holds 1 cell.',
+      'warning K2: Column K, "Preferred return", is not read: this portal does not keep it yet. It holds 1 cell.',
+    ]);
+  });
+
+  it('leaves out what it has no place for yet by name, and never takes it for something else', () => {
+    const { sheets, rows } = readSheets(sentWorkbook());
+    const later = sheets.filter(({ name }) => LATER_SHEETS.includes(name));
+    expect(later.map(({ name }) => name)).toEqual(LATER_SHEETS);
+    for (const sheet of later) {
+      expect(sheet).toMatchObject({ use: false, kind: null, confidence: 'sure' });
+      expect(saidLines(sheet)).toEqual([
+        expect.stringMatching(
+          /^warning: This portal does not take [a-z ]+ from a file yet, so nothing on this sheet is read\. It holds \d+ rows?\.$/,
+        ),
+      ]);
+    }
+    expect(rows.filter(({ sheet }) => LATER_SHEETS.includes(sheet))).toEqual([]);
+  });
+
+  it('knows the sheets that explain it, whatever they list', () => {
+    const { sheets, rows } = readSheets(sentWorkbook());
+    for (const { name } of SENT_EXPLAINS) {
+      const own = sheets.filter((sheet) => sheet.name.startsWith(name));
+      expect(own.map((sheet) => [sheet.name, sheet.use, sheet.kind])).toEqual([
+        [name, false, null],
+      ]);
+      expect(own.flatMap(saidLines)).toEqual([
+        'note: It explains the workbook and holds no records.',
+      ]);
+    }
+    expect(new Set(rows.map(({ sheet }) => sheet)).size).toBe(TAKEN.length);
+  });
+
+  it('says of a blank one that its sheets have no rows', () => {
+    const blank = [...SENT_EXPLAINS, ...SENT_SHEETS.map((sheet) => sentGrid(sheet, []))];
+    const { sheets, rows } = readSheets(blank);
+    expect(rows).toEqual([]);
+    expect(sheets.map(({ use }) => use)).toEqual(blank.map(() => false));
+    expect(
+      new Set(sheets.flatMap(({ findings }) => findings.map(({ severity }) => severity))),
+    ).toEqual(new Set(['note']));
+  });
+
+  it('takes every row for a record and a blank cell for a blank', () => {
+    const { headings } = sentSheet('Holdings');
+    const row = (values: Readonly<Record<string, string>>): string[] =>
+      headings.map((heading) => values[heading] ?? '');
+    const same = { 'As of': '2026-09-30', Currency: 'USD', Value: '100' };
+    const reading = readSheets([
+      gridOfLines('Companies', [
+        [''],
+        sentSheet('Companies').headings,
+        ['Example Cedar Holdings'],
+        ['Example Maple Diagnostics'],
+        ['Example Birch Systems', 'Software'],
+      ]),
+      gridOfLines('Holdings', [
+        [''],
+        headings,
+        row({ ...same, Company: 'A', Vehicle: 'Example Fund I', 'Sponsor fund': 'Example Fund V' }),
+        row({ ...same, Company: 'B' }),
+        row({ ...same, Company: 'C' }),
+        row({ ...same, Company: 'D' }),
+      ]),
+    ]);
+    expect(saysOf(reading, 'Companies')).toEqual([
+      '3 company: company Example Cedar Holdings A3',
+      '4 company: company Example Maple Diagnostics A4',
+      '5 company: company Example Birch Systems A5, sector sector.software B5',
+    ]);
+    expect(saidLines(sheetOf(reading, 'Companies'))).toEqual([]);
+    const holdings = reading.rows.filter(({ kind }) => kind === 'holding');
+    expect(holdings.map(({ values }) => [values.vehicle, values.fund])).toEqual([
+      ['Example Fund I', 'Example Fund V'],
+      ...Array.from({ length: 3 }, () => [null, null]),
+    ]);
+  });
+
+  it('takes no fact for a row from the line over the headings or the name of the file', () => {
+    const { headings } = sentSheet('Values');
+    const line = headings.map((heading) =>
+      heading === 'Company' ? 'Example Cedar Holdings' : heading === 'Value' ? '100' : '',
+    );
+    const over = 'What an investment is worth, in thousands of EUR as of 2025-12-31.';
+    const reading = readSheets(
+      gridOfLines('Values', [[over], headings, line]),
+      [],
+      'Values 2026-09-30.xlsx',
+    );
+    expect(reading.rows[0]?.values).toMatchObject({ value: '100.00', currency: 'USD' });
+    expect(reading.rows[0]?.values.asOf ?? null).toBeNull();
+  });
+
+  it('reads a text file that is named as a sheet the same way, headings first', () => {
+    for (const { name, headings, rows } of TAKEN) {
+      const text = [headings, ...rows].map((line) => line.map((cell) => `"${cell}"`).join(','));
+      const reading = readSheets(csvGrids(text.join('\r\n'), `${name}.csv`), [], `${name}.csv`);
+      const [sheet, ...others] = reading.sheets;
+      expect(others).toEqual([]);
+      expect(sheet).toMatchObject({ use: true, kind: kindOf(name), headerRow: 1, needs: [] });
+      expect(reading.rows).toHaveLength(rows.length);
+    }
+  });
+
+  it('stays exact when a column is gone, moved or added', () => {
+    const { headings, rows } = sentSheet('Fund holdings');
+    const kept = [6, 1, 0, 3, 7, 8, 5];
+    const lines = [headings, ...rows].map((line, i) => [
+      ...kept.map((at) => line[at] ?? ''),
+      i === 0 ? 'Checked by' : 'Sam Example',
+    ]);
+    const reading = readSheets([gridOfLines('Fund holdings', [[''], ...lines]), ...SENT_EXPLAINS]);
+    const sheet = sheetOf(reading, 'Fund holdings');
+    expect(sheet).toMatchObject({ use: true, kind: 'fund_holding', rowCount: 2 });
+    expect(columnLines(sheet)).toEqual([
+      "A Fund's cost: none",
+      'B Company: company',
+      'C Sponsor fund: fund',
+      'D Sector: sector',
+      "E Fund's value: none",
+      "F Fund's ownership: none",
+      'G As of: none',
+      'H Checked by: none',
+    ]);
+  });
+
+  it('lets what a person says of a sheet stand over it', () => {
+    const grids = sentWorkbook();
+    const values = { sheet: 'Values', use: true };
+    const asHoldings = readSheets(grids, [{ ...values, kind: 'holding' }]);
+    expect(sheetOf(asHoldings, 'Values').kind).toBe('holding');
+    const other = readSheets(grids, [
+      { ...values, columns: { I: null, B: 'fund' }, leaveOut: [4] },
+    ]);
+    expect(columnLines(sheetOf(other, 'Values'))).toContain('B Company: fund');
+    expect(other.rows.filter(({ sheet }) => sheet === 'Values').map(({ row }) => row)).toEqual([
+      3, 5, 6,
+    ]);
+    const base = readSheets(grids, [{ sheet: 'Base cases', use: true, kind: 'holding' }]);
+    expect(sheetOf(base, 'Base cases')).toMatchObject({ use: true, kind: 'holding' });
+    const none = readSheets(grids, [{ sheet: 'Values', use: false }]);
+    expect(saidLines(sheetOf(none, 'Values'))).toEqual(['note: You left it out.']);
+  });
+});
