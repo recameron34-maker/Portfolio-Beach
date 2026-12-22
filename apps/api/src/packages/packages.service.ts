@@ -1002,12 +1002,13 @@ export class PackagesService {
 
   /**
    * The book of a generation as the preparer reads it: the client's share of each vehicle it is
-   * committed to and the positions of those vehicles, each with its realization outlook on
-   * record (decision 0031, S24), under the preparer's row-level security,
-   * so a position behind a wall the preparer is not on is not read. Beside it, in the same
-   * transaction, the count of this read by the snapshot's rule (packagePositionCount) and whether
-   * it is the count on record: pb.client_position_counts counts every position by the same rule,
-   * walled ones too, and answers yes or no, never the number (migration 0044). Only a yes says
+   * committed to and the positions of those vehicles, each with its payments, the totals others
+   * state of it and its realization outlook on record (decision 0031, S24), under the preparer's
+   * row-level security, so a position behind a wall the preparer is not on is not read. Beside it,
+   * in the same transaction, the count of this read by the snapshot's rule (packagePositionCount:
+   * every position entered by the quarter end, sold since or not) and whether it is the count on
+   * record: pb.client_position_counts counts every position by the same rule, walled ones too, and
+   * answers yes or no, never the number (migrations 0044 and 0056). Only a yes says
    * what the count on record is, namely the count of the read; a no, or no answer, leaves it
    * unknown, and the machine refuses the generation: every position or no package (decision
    * 0031 S11).
@@ -1072,6 +1073,7 @@ export class PackagesService {
         exitDate: p.row.exitDate,
         valuations: p.valuations,
         flows: p.flows.map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+        statements: p.statements,
         outlook: outlooks.get(p.row.id) ?? null,
       })),
     };

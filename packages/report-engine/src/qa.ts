@@ -45,23 +45,31 @@ export interface QaLine {
   enteredInPeriod: boolean;
   /** As the package shows them. Amounts are decimal strings in dollars. */
   beginNav: string | null;
-  contributions: string;
-  distributions: string;
+  /**
+   * What was paid in and received over the quarter; null where neither the payments on record nor
+   * the totals of one source say it, and then the gain or loss is null too.
+   */
+  contributions: string | null;
+  distributions: string | null;
   gainLoss: string | null;
   endNav: string | null;
   /**
    * The period the end NAV's mark is for: the calendar quarter end it reports for (a mark dated
    * within the tolerance of a quarter end reports for it), or its own date when it is near none.
-   * Earlier than the package's period when the mark is stale.
+   * Earlier than the package's period when the mark is stale. The package's own period for a
+   * position sold and paid for: nothing is owed at its end.
    */
   endNavPeriodEnd: string | null;
   /**
    * The date of the mark the end NAV stands on: the day the sponsor closed its books, which may
    * sit a few days from the quarter end the mark reports for. Null when no mark stands behind
-   * the end NAV (a position exited at zero, or no end NAV).
+   * the end NAV (nothing is owed any more after a sale, or no end NAV).
    */
   endNavMarkDate: string | null;
-  /** On record: the Locked mark at the end of the prior quarter. */
+  /**
+   * On record: the Locked mark at the end of the prior quarter, or what was still owed then for a
+   * position sold by that day.
+   */
   recordedQuarterStartNav: string | null;
   /** The latest date of any figure the line uses (a mark, a flow, an entry snapshot). */
   latestFigureDate: string | null;
@@ -278,7 +286,8 @@ export function runReportQa(
     }
   }
 
-  // QA-QTD-01: a line starts from the Locked mark at the end of the prior quarter.
+  // QA-QTD-01: a line starts from the Locked mark at the end of the prior quarter, or from what
+  // was still owed then for a position sold by that day.
   for (const line of snapshot.lines) {
     const begin = read(line.beginNav);
     const recorded = read(line.recordedQuarterStartNav);
@@ -314,13 +323,24 @@ export function runReportQa(
         line.ref,
         ok,
         ok
-          ? 'The line starts from the Locked mark at the end of the prior quarter.'
-          : 'The line does not start from the Locked mark at the end of the prior quarter.',
+          ? 'The line starts from the value on record at the end of the prior quarter.'
+          : 'The line does not start from the value on record at the end of the prior quarter.',
         text(recorded),
         text(begin),
       );
     }
   }
+
+  // What of a line's cash is not known; null when both amounts are.
+  const cashNotKnown = (line: QaLine): string | null => {
+    const open = [
+      ...(line.contributions === null ? ['paid in'] : []),
+      ...(line.distributions === null ? ['received'] : []),
+    ];
+    return open.length === 0
+      ? null
+      : `What was ${open.join(' and ')} over the quarter is not on record.`;
+  };
 
   // The terms of a line's roll-forward, or the name of the one that is missing or unreadable.
   const terms = (
@@ -334,6 +354,8 @@ export function runReportQa(
         end: Decimal;
       }
     | string => {
+    const open = cashNotKnown(line);
+    if (open !== null) return open;
     const named: [string, string | null][] = [
       ['begin NAV', line.enteredInPeriod ? (line.beginNav ?? '0') : line.beginNav],
       ['contributions', line.contributions],
@@ -358,11 +380,26 @@ export function runReportQa(
     return { begin, contributions, distributions, gain, end };
   };
 
+  // What to add for it, once the payments of the quarter are not known.
+  const toAdd = (line: QaLine): string => {
+    const add =
+      'Add the payments, or a statement with the totals at the start and at the end of the quarter';
+    return line.contributions === null
+      ? `${add}, and generate the package again.`
+      : `${add}. For a sale that is not paid yet, add a value for what is still owed, or zero when nothing is. Then generate the package again.`;
+  };
+
   // QA-RF-01: begin + contributions - distributions + gain or loss = end, within the tolerance.
   for (const line of snapshot.lines) {
     const t = terms(line);
     if (typeof t === 'string') {
-      add('QA-RF-01', line.ref, false, `The roll-forward cannot be checked. ${t}`);
+      const what = `The roll-forward cannot be checked. ${t}`;
+      add(
+        'QA-RF-01',
+        line.ref,
+        false,
+        cashNotKnown(line) === null ? what : `${what} ${toAdd(line)}`,
+      );
       continue;
     }
     const check = navRollForward(
@@ -441,6 +478,15 @@ export function runReportQa(
       const last = read(prior.endNav[line.ref] ?? null);
       if (begin === 'bad' || last === 'bad') {
         add('QA-TIE-01', line.ref, false, 'A NAV of the tie-out is not a number.');
+      } else if (begin?.isZero() === true && last === null) {
+        add(
+          'QA-TIE-01',
+          line.ref,
+          true,
+          'The line starts from nothing and the last released package did not carry the position.',
+          null,
+          text(begin),
+        );
       } else if (begin === null || last === null) {
         add(
           'QA-TIE-01',

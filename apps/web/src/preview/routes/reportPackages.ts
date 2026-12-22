@@ -801,6 +801,8 @@ function positionsOf(
         id,
       ),
       flows: detail.cashFlows,
+      // The made-up record states no totals: every payment of it is dated.
+      statements: [],
       outlook: outlookOf(ctx, credential, id),
     });
   }
@@ -894,8 +896,8 @@ interface Generation {
 /**
  * The book of a generation as the credential reads it, and the two counts of every position or
  * no package (decision 0031 S11) by the rule the API counts with (packagePositionCount): every
- * position of the client's vehicles the book and this session hold, walled or not (what
- * pb.client_position_counts counts in the API), and the ones the credential opens. Beside it,
+ * position of the client's vehicles the book and this session hold, sold or not and walled or not
+ * (what pb.client_position_counts counts in the API), and the ones the credential opens. Beside it,
  * the releases to the client on the basis, and the two picks of the release the package ties to
  * (decision 0031, "Amended: S11, the prior release") by the snapshot's own rule
  * (packagePriorRelease): among every release of the session (what the API's system actor reads)
@@ -930,7 +932,6 @@ function readBook(
     ref: i.investmentNumber,
     vehicleRef: i.vehicleId,
     entryDate: i.entryDate,
-    exitDate: i.exitDate,
   }));
   const releasedOnRecord = releasedTo(ctx, sim.client.id, sim.basis);
   const released = releasedOnRecord.filter((p) => visibleTo(ctx, req, p));

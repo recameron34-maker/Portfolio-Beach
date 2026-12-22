@@ -312,7 +312,7 @@ const NOT_ASKED = answersOf(
 );
 
 /**
- * What pb.client_position_counts answers each actor (migrations 0035 and 0044, decision 0031 S11
+ * What pb.client_position_counts answers each actor (migrations 0035, 0044 and 0056, decision 0031 S11
  * as amended), for the clients of POSITION_COUNT_CLIENTS on two quarter ends and each count of
  * POSITION_READS given as the caller's own read: whether that count is the count on record, the
  * walled positions in it (three on 2024-06-30, two of them walled; two on 2023-12-31, before the

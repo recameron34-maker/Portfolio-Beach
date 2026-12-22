@@ -629,8 +629,9 @@ describe('RLS access matrix', () => {
 
   /*
    * The count behind "every position or no package" (migration 0035, decision 0031 S11): one
-   * number, the positions a package of the client would hold on the date, counted as the owner
-   * reads the book, walled positions too. A caller entitled to the client, as a package's own read
+   * number, the positions of the client's vehicles entered by the date, sold since or not
+   * (migration 0056), counted as the owner reads the book, walled positions too. A caller entitled
+   * to the client, as a package's own read
    * policy decides it, gets the number; anyone else gets null, never a row, a name or a figure.
    */
   describe("the count of a client's positions", () => {
@@ -779,6 +780,37 @@ describe('RLS access matrix', () => {
           TRIED,
         ),
       ).toEqual([onlyAt(4)]);
+    });
+
+    it('counts a position sold long before the quarter as every other: something may still be owed for it or come in', async () => {
+      // The open position and a walled one are sold, as the database owner, and put back after.
+      const sold = (id: string, on: string | null) =>
+        handle.exec(
+          `update core.investment set exit_date = ${on === null ? 'null' : `'${on}'`}, is_active = ${on === null} where id = '${id}'`,
+        );
+      try {
+        await sold(ids.investment1, '2023-02-10');
+        await sold(ids.investmentWalled, '2023-11-30');
+        // Three on record by June 2024 as before the sales, two by the end of 2023.
+        expect(await answers('service', '2024-06-30', [ids.clientA], TRIED)).toEqual([onlyAt(3)]);
+        expect(
+          await positionAnswersAs(
+            handle,
+            memberAsInvestorRelations,
+            '2023-12-31',
+            [ids.clientA],
+            TRIED,
+          ),
+        ).toEqual([onlyAt(2)]);
+        // A walled sale stops a preparer outside its wall, however long ago it was.
+        expect(await answers('investor_relations(A)', '2024-06-30', [ids.clientA], TRIED)).toEqual([
+          TRIED.map(() => false),
+        ]);
+      } finally {
+        await sold(ids.investment1, null);
+        await sold(ids.investmentWalled, null);
+      }
+      expect(await answers('service', '2024-06-30', [ids.clientA], TRIED)).toEqual([onlyAt(3)]);
     });
 
     it('answers no to a count that is no count, and null to an unauthenticated transaction and about a client the caller is not entitled to', async () => {

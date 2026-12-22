@@ -91,7 +91,8 @@ const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource
     { periodEnd: START, state: 'Locked', fairValue: '100' },
     { periodEnd: PERIOD, state: 'Locked', fairValue: '120' },
   ],
-  flows: [],
+  flows: [{ date: '2022-01-15', flowType: 'flow_type.contribution', amount: '-60' }],
+  statements: [],
   ...over,
 });
 
@@ -186,8 +187,15 @@ describe('buildPackageContent', () => {
   });
 
   it('keeps an explanation only for a position the package holds (issue 67 review)', () => {
-    // INV-X was explained in an earlier generation and left before this quarter began.
-    const left = stored('INV-X', { exitDate: '2025-02-14' });
+    // INV-X was explained in an earlier generation, and was sold and paid for before this quarter.
+    const left = stored('INV-X', {
+      exitDate: '2025-02-14',
+      valuations: [{ periodEnd: '2024-12-31', state: 'Locked', fairValue: '90' }],
+      flows: [
+        { date: '2022-01-15', flowType: 'flow_type.contribution', amount: '-60' },
+        { date: '2025-02-14', flowType: 'flow_type.distribution', amount: '95' },
+      ],
+    });
     const content = buildPackageContent(
       source({
         positions: [stored('INV-A'), left],
