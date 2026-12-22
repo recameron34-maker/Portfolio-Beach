@@ -223,8 +223,8 @@ const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
     item(CEDAR, ['plan']),
   ],
   company: [WILLOW, WILLOW_AGAIN].map((about) =>
-    item(about, ['sector', 'region'], {
-      why: 'Neither the sector nor the region is on record.',
+    item(about, ['sector', 'geography'], {
+      why: 'Neither the sector nor the geography is on record.',
       record: record('company', COMPANY, { company: about.name }, ['sector', 'geography']),
     }),
   ),

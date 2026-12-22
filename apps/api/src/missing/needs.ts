@@ -48,7 +48,7 @@ export const RESTS_ON: Record<BookNeed, readonly HeldBack[]> = {
   quarter: ['company_figures', 'value_creation', 'plan'],
   entry_quarter: ['value_creation', 'entry_metrics'],
   base_case: ['plan'],
-  company: ['sector', 'region'],
+  company: ['sector', 'geography'],
   commitment_amount: ['unfunded'],
   commitment_date: ['earlier_dates'],
   client_share: ['client_figures'],
@@ -418,19 +418,15 @@ function baseCaseGap(p: PositionFacts, held: Held): Gap | null {
 }
 
 function companyGap({ row }: PositionFacts, held: Held): Gap | null {
-  const absent = [
-    ...(row.sector === null ? [{ key: 'sector', holds: 'sector' as const }] : []),
-    ...(row.geography === null ? [{ key: 'geography', holds: 'region' as const }] : []),
-  ];
+  const absent = (['sector', 'geography'] as const).filter((field) => row[field] === null);
   if (absent.length === 0) return null;
-  const [first] = absent;
   return gapOf(held, {
     why:
       absent.length === 1
-        ? `The ${first?.holds ?? ''} is not on record.`
-        : 'Neither the sector nor the region is on record.',
-    holdsBack: absent.map(({ holds }) => holds),
-    record: { kind: 'company', id: row.companyId, missing: absent.map(({ key }) => key) },
+        ? `The ${absent.join('')} is not on record.`
+        : 'Neither the sector nor the geography is on record.',
+    holdsBack: absent,
+    record: { kind: 'company', id: row.companyId, missing: absent },
   });
 }
 

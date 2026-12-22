@@ -25,7 +25,7 @@ export const BOOK_NEEDS = [
   'entry_quarter',
   /** The base case the investment was made on, confirmed. */
   'base_case',
-  /** Sector and region of the company. */
+  /** Sector and geography of the company. */
   'company',
   'commitment_amount',
   'commitment_date',
@@ -55,7 +55,7 @@ export const HELD_BACK = [
   /** How the investment stands against its base case. */
   'plan',
   'sector',
-  'region',
+  'geography',
   /** The client's own part of what the vehicle paid in, received and holds. */
   'client_figures',
 ] as const;

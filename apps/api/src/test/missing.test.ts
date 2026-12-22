@@ -618,7 +618,7 @@ describe('a book with one position of each gap', () => {
             plan: () =>
               plan.comparison === null || plan.comparison.metrics.some((m) => m.actual === null),
             sector: () => lacks(page.sector),
-            region: () => lacks(page.geography),
+            geography: () => lacks(page.geography),
           });
         } else if (commitmentId !== null) {
           const row = rows.find((one) => one.id === commitmentId)!;
