@@ -128,7 +128,10 @@ const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
   ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
   ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
-  ['forecast', /\b(?:forecast|budget|budgeted|projected|projection|plan|planned)\b/g],
+  [
+    'forecast',
+    /\b(?:(?:re)?forecast(?:s|ed)?|fcst|budget(?:s|ed)?|projected|projections?|plan|planned)\b/g,
+  ],
   ['estimate', /\b(?:est|estimate|estimated)\b/g],
   ['part year', /\b(?:year to date|ytd|quarterly|monthly|annualized|annualised|run rate)\b/g],
   [

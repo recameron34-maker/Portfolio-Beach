@@ -776,6 +776,15 @@ export function dateParts(source: string): DateParts | null {
   return dayFirst === null && monthFirst === null ? null : { dayFirst, monthFirst, period: null };
 }
 
+const LETTERED =
+  /^(.*\d) ?\(?(a|act|actuals?|[befp]|est|estimated?|bud|budget|fcst|forecast|proj|projected|plan)\.?\)?$/i;
+/** A period with what stands behind it for whether it came true: "Q3 2026A", "FY2027 (B)". */
+export function letteredPeriod(source: string): { parts: DateParts; isActual: boolean } | null {
+  const [, period = '', letter = ''] = LETTERED.exec(source.trim()) ?? [];
+  const parts = period === '' ? null : dateParts(period);
+  return parts === null ? null : { parts, isActual: /^a/i.test(letter) };
+}
+
 /** A day and its month as they stand in a date without their year: "09-30". */
 const inYear = (month: number, day: number): string =>
   formatIso({ year: 2024, month, day }).slice(5);
@@ -942,7 +951,9 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     const message = `${number} is the number a spreadsheet keeps for a day: read as ${dateWords(day)}.`;
     return { ...read, notes: [{ code: 'day_number', once: true, message }, ...(read.notes ?? [])] };
   }
-  const parts = kind === 'flag' ? null : dateParts(bare);
+  const lettered = letteredPeriod(bare);
+  const came = lettered?.isActual === true ? lettered.parts : null;
+  const parts = kind === 'flag' ? null : (dateParts(bare) ?? came);
   if (parts === null) {
     const ofYear = kind === 'flag' ? null : dayOfNoYear(bare);
     if (ofYear === null)
