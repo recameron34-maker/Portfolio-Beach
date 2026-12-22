@@ -89,7 +89,8 @@ def _sign_changes(amounts: list[Decimal]) -> int:
 def _scan(flows: list[Flow], years: list[Decimal]) -> list[tuple[Decimal, Decimal]]:
     """Float scan for sign changes of NPV; brackets are then solved in Decimal.
 
-    Where the value is so near zero that rounding could have turned its sign, Decimal tells it.
+    Where the value is so near zero that rounding could have turned its sign, Decimal tells it. A
+    rate that is itself a root has none, and the next one decides.
     """
     amounts = [float(a) for _, a in flows]
     ts = [float(t) for t in years]
@@ -103,10 +104,12 @@ def _scan(flows: list[Flow], years: list[Decimal]) -> list[tuple[Decimal, Decima
     for p in points:
         rate = Decimal(f"{p:.6f}")
         terms = [a * fpow(1 + p, -t) for a, t in zip(amounts, ts, strict=True)]
-        near_zero = abs(sum(terms)) <= 1e-10 * sum(map(abs, terms))
-        v = _npv(flows, years, rate) if near_zero else sum(terms)
-        if v == 0:
-            continue
+        v, gross = Decimal(sum(terms)), Decimal(sum(map(abs, terms)))
+        if abs(v) <= Decimal("1e-10") * gross:
+            v = _npv(flows, years, rate)
+            # What is left beyond thirty of the 34 digits is rounding.
+            if abs(v) <= Decimal("1e-30") * gross:
+                continue
         if prev is not None and prev[1] != (v < 0):
             out.append((prev[0], rate))
         prev = (rate, v < 0)
