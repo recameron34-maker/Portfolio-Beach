@@ -32,6 +32,7 @@ import {
   underwritingCaseMachine,
   valuationMachine,
   valuationSuggestionMachine,
+  taskMachine,
   weeklyIssueMachine,
   wireInstructionMachine,
 } from './machines.js';
@@ -1064,6 +1065,38 @@ describe('reporting package, documents and extraction (docs/18 sections 5 to 7)'
         }),
       ).ok,
     ).toBe(false);
+  });
+});
+
+describe('task (docs/18 section 26)', () => {
+  const people = ['deal_team', 'operations', 'approver', 'investor_relations'];
+
+  it('is changed, finished and opened again by whoever works on the book, and by nobody else', () => {
+    expect(MACHINES.task).toBe(taskMachine);
+    for (const role of people) {
+      expect(attempt(taskMachine, 'open', 'change', ctx([role]))).toEqual({ ok: true, to: 'open' });
+      expect(attempt(taskMachine, 'open', 'done', ctx([role]))).toEqual({ ok: true, to: 'done' });
+      expect(attempt(taskMachine, 'done', 'reopen', ctx([role]))).toEqual({ ok: true, to: 'open' });
+    }
+    for (const role of EVERY_ROLE.filter((r) => !people.includes(r)))
+      for (const t of taskMachine.transitions)
+        expect(attempt(taskMachine, t.from, t.command, ctx([role])), role).toMatchObject({
+          ok: false,
+          code: 'role',
+        });
+  });
+
+  it('refuses a change of a task that is done, a second finish and opening one that is open', () => {
+    expect(forbiddenPairs(taskMachine)).toEqual([
+      { from: 'open', command: 'reopen' },
+      { from: 'done', command: 'change' },
+      { from: 'done', command: 'done' },
+    ]);
+    for (const { from, command } of forbiddenPairs(taskMachine))
+      expect(attempt(taskMachine, from, command, ctx(EVERY_ROLE))).toMatchObject({
+        ok: false,
+        code: 'forbidden',
+      });
   });
 });
 

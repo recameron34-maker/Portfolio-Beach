@@ -363,3 +363,21 @@ A correction is a new version with a reason, and promoting it supersedes the ver
 Forbidden, each with a rejection test: any command on Superseded or Withdrawn; an edit of any column of a Current row other than its state and withdrawn reason (the guard trigger, tested in SQL too); `supersede` sent by a person; `withdraw` by any role but approver, or with no reason; `flag` from validated with no reason, or by a role that cannot approve; approving a row one submitted or corrected; approving a revision whose predecessor is no longer Current (approval and promotion roll back together, the row stays validated, the answer is 422 `workflow-precondition`, and the reviewer flags it back).
 
 **Rules a person never states.** Which classes convert, the accreted preference, as-converted shares, ownership, the roll-forward, the proposed PIK share count and the proposed adjusted price are computed (`docs/08` section 15); a person records what the documents say and approves what another entered.
+
+## 26. Task (`ops.task.state`, decision 0041 D32)
+Something a person has to do, about one record or about nothing. `taskMachine` in `packages/workflows/src/machines.ts`; section 25 is kept for the records of the front office (decision 0040), which are not built.
+
+| Command | From | To | Who | Preconditions |
+|---|---|---|---|---|
+| (add) | (new) | open | Deal Team, Operations, Approver, Investor Relations | The record it is about is one the person reads. Whoever it is given to is active and inside every wall the record is behind |
+| `change` | open | open | The same | Its title, whom it is for or its day; the same rule for whoever it is given to |
+| `done` | open | done | The same | A note is optional |
+| `reopen` | done | open | The same | The note, who and when stay until it is done once more |
+
+A task is read where its record is read, by row-level security (`pb.record_visible`, migration 0070): one about a walled position, or about a valuation of it, is there for those inside the wall and for nobody else, whoever wrote it. One about a company is read by whoever has a position or a deal of it. A task about nothing is everyone's to read. A question of a client is a task about that client that says who asked and on which day; what was answered is its note. Each move writes `audit.event` (`task.add`, `task.change`, `task.done`, `task.reopen`) with the record it is about, whom it is for and its day, and never the title or the note: the audit trail is read outside the walls.
+
+Forbidden, each with a rejection test: a change to a task that is done; `done` on one that is done; `reopen` on one that is open; any of them by a viewer, the auditor or a platform admin; a task about a record the person does not read (404), or given to somebody outside its wall (422).
+
+**What waits for a person** (`packages/workflows/src/controls-work.ts`, shared by the API and the static preview) is worked out from the tables of this document each time it is read, and no list of it is kept: the roles that may take a record's next step are read from its table, so a list and a button never disagree.
+
+**Comments** (`ops.comment`) have no states: one is added and stays as it is. A correction is a new comment. Whom it names finds it in My work until they have the record open (`ops.comment_mention.opened_at`, set once, by that person).

@@ -21,7 +21,8 @@ import type { ActorName } from './matrix.js';
  * role the owner of the wall tables and of the function, then reruns the whole read matrix
  * (migration 0009, SEC-5.3). pb.client_position_counts reads core.investment and
  * core.lp_commitment the same way (migrations 0035 and 0044): the same role owns them and the
- * function, and its answer must still take in the walled positions.
+ * function, and its answer must still take in the walled positions. pb.company_open reads
+ * core.investment and deal.opportunity the same way (migration 0070).
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -39,6 +40,9 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       alter table core.investment owner to pb_migrator;
       alter table core.lp_commitment owner to pb_migrator;
       alter function pb.client_position_counts(uuid, date, integer) owner to pb_migrator;
+      grant usage, create on schema deal to pb_migrator;
+      alter table deal.opportunity owner to pb_migrator;
+      alter function pb.company_open(uuid, uuid) owner to pb_migrator;
     `);
   });
   afterAll(async () => {
@@ -60,7 +64,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     }>(
       `select p.proname as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'user_inside_wall', 'client_position_counts')
+       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'user_inside_wall', 'client_position_counts', 'company_open')
        order by 1`,
     );
     const definer = {
@@ -71,6 +75,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     expect(rows).toEqual([
       { name: 'can_see_walled', ...definer },
       { name: 'client_position_counts', ...definer },
+      { name: 'company_open', ...definer },
       { name: 'user_inside_wall', ...definer },
     ]);
   });
@@ -79,13 +84,15 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     const rows = await handle.query<{ table: string; enabled: boolean; forced: boolean }>(
       `select c.relname as "table", c.relrowsecurity as enabled, c.relforcerowsecurity as forced
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = 'core'
-         and c.relname in ('wall', 'wall_member', 'walled_record', 'investment', 'lp_commitment')
+       where (n.nspname = 'core'
+           and c.relname in ('wall', 'wall_member', 'walled_record', 'investment', 'lp_commitment'))
+         or (n.nspname = 'deal' and c.relname = 'opportunity')
        order by 1`,
     );
     expect(rows).toEqual([
       { table: 'investment', enabled: true, forced: false },
       { table: 'lp_commitment', enabled: true, forced: false },
+      { table: 'opportunity', enabled: true, forced: false },
       { table: 'wall', enabled: true, forced: true },
       { table: 'wall_member', enabled: true, forced: false },
       { table: 'walled_record', enabled: true, forced: false },

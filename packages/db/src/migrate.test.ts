@@ -71,12 +71,14 @@ describe('migrations', () => {
     // pb.can_see_walled (security definer) reads the wall tables as their owner, the migration
     // role, which would read no row of them if forced: enabled keeps pb_app bound (migration
     // 0009). pb.client_position_counts reads the positions and the client commitments the same
-    // way (migrations 0035 and 0044).
+    // way (migrations 0035 and 0044), and pb.company_open the positions and the deals of a company
+    // (migration 0070).
     expect(tables.filter((t) => !t.forced).map((t) => t.name)).toEqual([
       'core.investment',
       'core.lp_commitment',
       'core.wall_member',
       'core.walled_record',
+      'deal.opportunity',
     ]);
   });
 
@@ -215,10 +217,15 @@ describe('migrations', () => {
       { table: 'doc.document', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'doc.document', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'doc.document', policyname: 'write_update', cmd: 'UPDATE' },
+      // A line about a fund or a commitment follows its record (migration 0070), and so does what a
+      // manager was reminded of.
+      { table: 'doc.expected_document', policyname: 'follows_record', cmd: 'ALL' },
       { table: 'doc.expected_document', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'doc.expected_document', policyname: 'write_delete', cmd: 'DELETE' },
       { table: 'doc.expected_document', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'doc.expected_document', policyname: 'write_update', cmd: 'UPDATE' },
+      { table: 'doc.expected_reminder', policyname: 'read_with_record', cmd: 'SELECT' },
+      { table: 'doc.expected_reminder', policyname: 'record_own', cmd: 'INSERT' },
       { table: 'doc.extraction_run', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'doc.extraction_run', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'doc.extraction_run', policyname: 'write_insert', cmd: 'INSERT' },
@@ -930,6 +937,36 @@ describe('migrations', () => {
       "select count(*)::int as n from information_schema.columns where table_schema in ('core', 'mon', 'stg', 'doc') and column_name like '%suggest%' and table_name not like 'valuation_suggestion%'",
     );
     expect(added[0]?.n).toBe(0);
+  });
+
+  it('0070: a comment and a reminder can only be added, and what narrows a task or an expected document stands beside the policies there were (decision 0041 D32)', async () => {
+    const grants = await handle.query<{ table: string; privileges: string }>(`
+      select table_schema || '.' || table_name as "table", string_agg(privilege_type, ',' order by privilege_type) as privileges
+      from information_schema.role_table_grants
+      where grantee = 'pb_app' and table_name in ('comment', 'comment_mention', 'expected_reminder')
+      group by table_schema, table_name order by 1`);
+    expect(grants).toEqual([
+      { table: 'doc.expected_reminder', privileges: 'INSERT,SELECT' },
+      { table: 'ops.comment', privileges: 'INSERT,SELECT' },
+      { table: 'ops.comment_mention', privileges: 'INSERT,SELECT' },
+    ]);
+    const opened = await handle.query<{ columns: string }>(`
+      select string_agg(column_name, ',' order by column_name) as columns from information_schema.column_privileges
+      where grantee = 'pb_app' and table_schema = 'ops' and table_name = 'comment_mention' and privilege_type = 'UPDATE'`);
+    expect(opened).toEqual([{ columns: 'opened_at' }]);
+    // A saved book takes this migration after all the others, so it may add a policy and never
+    // write one again that a later number changed.
+    const restrictive = await handle.query<{ table: string; policyname: string }>(`
+      select schemaname || '.' || tablename as "table", policyname from pg_policies
+      where permissive = 'RESTRICTIVE' and tablename in ('task', 'expected_document') order by 1, 2`);
+    expect(restrictive).toEqual([
+      { table: 'doc.expected_document', policyname: 'follows_record' },
+      { table: 'ops.task', policyname: 'follows_record' },
+    ]);
+    const strategy = await handle.query<{ label: string }>(
+      "select label from core.taxonomy_term where code = 'strategy.fund_of_funds'",
+    );
+    expect(strategy).toEqual([{ label: 'Fund of funds' }]);
   });
 
   it('never grant DELETE on financial tables or UPDATE/DELETE on the audit trail to the application role', async () => {

@@ -32,6 +32,9 @@ describe('what an audit event says was done', () => {
     ['quarterly_performance.promote', 'Company quarter added'],
     ['fund.create', 'Sponsor fund added'],
     ['company.keep_name', 'Company: another name for it kept'],
+    ['task.done', 'Task done'],
+    ['task.reopen', 'Task reopened'],
+    ['comment.add', 'Comment added'],
   ])('%s: %s', (action, words) => {
     expect(whatWasDone(action)).toBe(words);
   });

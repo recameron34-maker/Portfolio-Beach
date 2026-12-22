@@ -26,6 +26,8 @@ export * from './statistics.js';
 export * from './book.js';
 export * from './routes-book.js';
 export * from './missing.js';
+export * from './tasks.js';
+export * from './routes-work.js';
 export {
   CSV_MEDIA_TYPE,
   DECK_MEDIA_TYPE,

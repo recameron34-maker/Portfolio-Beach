@@ -28,6 +28,10 @@ export const featureFlag = ops.table('feature_flag', {
   ...standardColumns,
 });
 
+/**
+ * A task (migrations 0003 and 0070): about one record, or about none ('none', no id). It is read
+ * where its record is.
+ */
 export const task = ops.table('task', {
   id: uuid('id').primaryKey().defaultRandom(),
   regardingEntity: text('regarding_entity').notNull(),
@@ -37,8 +41,36 @@ export const task = ops.table('task', {
   dueDate: date('due_date'),
   state: text('state').notNull().default('open'),
   priority: text('priority').notNull().default('normal'),
+  /** Who asked at the client, and when: a question of theirs only. */
+  askedBy: text('asked_by'),
+  askedOn: date('asked_on'),
+  /** What was written when it was done. */
+  closingNote: text('closing_note'),
+  closedBy: uuid('closed_by'),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
   ...standardColumns,
 });
+
+/** What a person said about a record (migration 0070). Never changed and never deleted. */
+export const comment = ops.table('comment', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  entity: text('entity').notNull(),
+  entityId: uuid('entity_id').notNull(),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+});
+
+/** Who a comment names; it waits in their work until they open the record. */
+export const commentMention = ops.table(
+  'comment_mention',
+  {
+    commentId: uuid('comment_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.commentId, t.userId] })],
+);
 
 export const dataException = ops.table('data_exception', {
   id: uuid('id').primaryKey().defaultRandom(),

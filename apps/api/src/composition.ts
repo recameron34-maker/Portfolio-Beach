@@ -107,7 +107,20 @@ export interface Runtime {
   truths: ReadonlyMap<string, Truth>;
   /** The cipher behind mon.wire_instruction.bank_details_enc (SEC-12.2): the environment's key, or the prototype key outside production. */
   fieldCipher: FieldCipher;
+  /** How the desk this copy serves works, where the rules of My work depend on it (decision 0041 D32). */
+  desk: Desk;
 }
+
+/** What the rules of My work ask about the desk, so that none of them asks where the app runs. */
+export interface Desk {
+  /** Notices are put through a trade ticket. Without one, a reviewed notice waits for its payment. */
+  tradeTickets: boolean;
+  /** A person on record who is a second seat of somebody already on it: nobody gives them a task. */
+  isSecondSeat: (externalId: string) => boolean;
+}
+
+/** A desk with everything the app has. */
+export const WHOLE_DESK: Desk = { tradeTickets: true, isSecondSeat: () => false };
 
 export interface RuntimeOverrides {
   db?: DbHandle;
@@ -486,5 +499,6 @@ export async function buildRuntime(
     weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),
     truths,
     fieldCipher,
+    desk: WHOLE_DESK,
   };
 }
