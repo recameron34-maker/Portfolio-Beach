@@ -1,9 +1,16 @@
-import type { CapitalNoticeRow, CapitalNoticeState, FundCommitmentRow } from '@pb/contracts';
+import type {
+  CapitalNoticeCommand,
+  CapitalNoticeRow,
+  CapitalNoticeState,
+  FundCommitmentRow,
+} from '@pb/contracts';
 import { capitalNoticeMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
+import { privateMode } from '../../app/env.js';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
 import { formatMoneyM, formatMoneyMIn, labelOf, plural } from '../../lib/format.js';
+import { isSettled, noticeState } from '../../lib/notices.js';
 
 /**
  * Reminder days before a due date (config/definitions.json capitalActivity). The list endpoint
@@ -19,10 +26,18 @@ export function isNoticeState(value: string): value is CapitalNoticeState {
   return (NOTICE_STATES as readonly string[]).includes(value);
 }
 
-/** Money has moved: a Funded or Reconciled notice is no longer due, so it carries no due-date alert. */
-export function isSettled(state: CapitalNoticeState): boolean {
-  return state === 'Funded' || state === 'Reconciled';
+/** The states a filter offers: one for each word this build has for them. */
+export function statesShown(): CapitalNoticeState[] {
+  const words = NOTICE_STATES.map((state) => noticeState(state).word);
+  return NOTICE_STATES.filter((_state, at) => words.indexOf(words[at] ?? '') === at);
 }
+
+/** A command the notice's page offers as a step. What says whether it was paid is no step of a ticket's. */
+export type NoticeStepCommand = Exclude<CapitalNoticeCommand, 'settle' | 'reopen'>;
+
+/** Of those the private portal has one: it keeps no instructions, drafts no ticket and funds nothing. */
+export const isStepHere = (command: CapitalNoticeCommand): command is NoticeStepCommand =>
+  privateMode ? command === 'review' : command !== 'settle' && command !== 'reopen';
 
 /** Who the notice is about: the company for a deal notice, the sponsor fund for a commitment notice. */
 export function noticeSubject(
@@ -76,7 +91,7 @@ export function filterNotices(
   return items
     .filter(
       (n) =>
-        (f.state === '' || n.state === f.state) &&
+        (f.state === '' || noticeState(n.state).word === noticeState(f.state).word) &&
         (f.noticeType === '' || n.noticeType === f.noticeType) &&
         (f.vehicle === '' || n.vehicleName === f.vehicle) &&
         (f.includeReconciled || n.state !== 'Reconciled'),
@@ -111,19 +126,6 @@ export function cashFlowTone(status: string): Tone {
   if (tail === 'approved' || tail === 'promoted') return 'good';
   if (tail === 'rejected') return 'bad';
   return 'watch';
-}
-
-export type StepStatus = 'done' | 'current' | 'upcoming';
-
-/** The progress strip: every state before the current one is done, the rest are still to come. */
-export function progressSteps(
-  state: CapitalNoticeState,
-): { state: CapitalNoticeState; status: StepStatus }[] {
-  const at = NOTICE_STATES.indexOf(state);
-  return NOTICE_STATES.map((s, i) => ({
-    state: s,
-    status: i < at ? 'done' : i === at ? 'current' : 'upcoming',
-  }));
 }
 
 /* ---- Commitments and unfunded ---- */

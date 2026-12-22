@@ -103,6 +103,7 @@ function PanelForm({
  */
 export function RecordPanel({
   kind,
+  title: name,
   record: opened = null,
   fixed = NO_FACTS,
   begin = NOTHING_TYPED,
@@ -111,6 +112,8 @@ export function RecordPanel({
   onClosed,
 }: {
   kind: BookKind;
+  /** What adding this one is called where it opens from, in the place of "Add cash flow". */
+  title?: string | undefined;
   /** The record to change; left out for a new one. */
   record?: BookRecord | null | undefined;
   /** What the page it opens from has settled for a new record: not asked, and sent with the rest. */
@@ -141,7 +144,7 @@ export function RecordPanel({
 
   const spec = BOOK_KIND_SPECS[kind];
   const what = lowerFirst(spec.label);
-  const title = record === null ? `Add ${what}` : record.title;
+  const title = record === null ? (name ?? `Add ${what}`) : record.title;
   const standing = standingAt(kind, record, typed);
   const start = startOf(kind, standing);
   const read = readForm({ kind, record, fixed, typed });

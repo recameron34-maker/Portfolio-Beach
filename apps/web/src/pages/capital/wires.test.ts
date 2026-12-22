@@ -11,6 +11,7 @@ import { ID } from '../../test/fixtures.js';
 import { noticeRows, ticketRows, wireRows, WIRE_ID } from '../../test/fixtures-capital.js';
 import {
   ALERT_WORDS,
+  alertWords,
   BLOCKER_WORDS,
   blockerLabel,
   filterTickets,
@@ -266,6 +267,17 @@ describe('trade ticket helpers', () => {
     expect(nothingToRelease('Approved')).toBe(false);
     for (const s of tradeTicketState.options) expect(isTicketState(s)).toBe(true);
     expect(isTicketState('Released')).toBe(false);
+  });
+
+  it('does not call a due date near once it has passed', () => {
+    const due = 'due_within_two_business_days';
+    expect(alertWords(due, 0)).toBe(ALERT_WORDS[due]);
+    expect(alertWords(due, -1)).toEqual({
+      label: 'Past due',
+      sentence: 'The due date has passed.',
+      tone: 'watch',
+    });
+    expect(alertWords('unverified_instruction', -1)).toBe(ALERT_WORDS.unverified_instruction);
   });
 
   it('filters tickets by state and names the notice each one pays', () => {

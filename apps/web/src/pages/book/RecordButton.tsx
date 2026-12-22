@@ -25,6 +25,7 @@ export function RecordButton({
   begin,
   about,
   label,
+  title,
   primary = false,
   quiet = false,
   onSaid,
@@ -36,6 +37,8 @@ export function RecordButton({
   begin?: Typed | undefined;
   about?: ReactNode;
   label?: string | undefined;
+  /** What the form is called, where that is more than "Add" and the kind. */
+  title?: string | undefined;
   primary?: boolean;
   /** Without a frame and in one word, for a button in a row of a table that says what it is for. */
   quiet?: boolean;
@@ -59,6 +62,7 @@ export function RecordButton({
       {isOpen ? (
         <RecordPanel
           kind={kind}
+          title={title}
           fixed={fixed}
           begin={begin}
           about={about}

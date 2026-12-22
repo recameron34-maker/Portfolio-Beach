@@ -18,7 +18,6 @@ import {
   isApproved,
   isHorizon,
   isOutlookCode,
-  isSettled,
   lockedSeries,
   OUTLOOK_CODES,
   OUTLOOK_ROLES,
@@ -53,9 +52,6 @@ describe('deal tab helpers', () => {
     expect(isApproved('record_status.approved')).toBe(true);
     expect(isApproved('approved')).toBe(true);
     expect(isApproved('record_status.draft')).toBe(false);
-    expect(isSettled('Funded')).toBe(true);
-    expect(isSettled('Reconciled')).toBe(true);
-    expect(isSettled('TicketApproved')).toBe(false);
   });
 
   it('places the entry snapshot by its own date among the quarters, newest first', () => {

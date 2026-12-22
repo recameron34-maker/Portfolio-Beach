@@ -260,6 +260,7 @@ describe('capital notice overlays', () => {
     changed: true,
     flags: null,
     cashFlows: [],
+    payment: null,
     fundedBy: null,
   };
   const notices: CapitalNoticePage = {
@@ -267,20 +268,31 @@ describe('capital notice overlays', () => {
     nextCursor: null,
     asOf: AS_OF,
     attention: [extracted],
+    toConfirm: [],
     alertDaysBeforeDue: 3,
   };
 
   it('replaces by id in the items and the attention list', () => {
-    const out = overlayCapitalNoticePage(notices, [reviewed], {});
+    const none = (): [] => [];
+    const out = overlayCapitalNoticePage(notices, [reviewed], {}, none);
     expect(out.items[0]?.state).toBe('Reviewed');
     expect(out.attention[0]?.state).toBe('Reviewed');
     expect(out.items[1]).toBe(reconciled);
     // A list filtered to Extracted loses the notice once it moves on; attention keeps it.
     const onlyExtracted = { ...notices, items: [extracted] };
-    const filtered = overlayCapitalNoticePage(onlyExtracted, [reviewed], { state: 'Extracted' });
+    const filtered = overlayCapitalNoticePage(
+      onlyExtracted,
+      [reviewed],
+      { state: 'Extracted' },
+      none,
+    );
     expect(filtered.items).toEqual([]);
     expect(filtered.attention[0]?.state).toBe('Reviewed');
-    expect(overlayCapitalNoticePage(notices, [{ ...reviewed, changed: false }], {})).toBe(notices);
+    expect(overlayCapitalNoticePage(notices, [{ ...reviewed, changed: false }], {}, none)).toBe(
+      notices,
+    );
+    // A step on a notice this reader cannot open changes nothing they see.
+    expect(overlayCapitalNoticePage(notices, [reviewed], {}, () => null)).toBe(notices);
   });
 
   it('lays the session controls over a changed detail: the state, the hold from the register, the ticket, the alerts', () => {
