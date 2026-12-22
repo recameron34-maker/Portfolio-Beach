@@ -1,0 +1,263 @@
+import { MONTH_NAMES } from '@pb/ai';
+import { addDays, addMonths, daysInMonth, formatIso, isCalendarDate, parseIso } from '@pb/calc';
+import type { IsoDate } from '@pb/calc';
+
+/*
+ * Printed dates and periods. A paper writes "June 30, 2026", "30-Jun-26", "6/30/2026", "Q2 2026"
+ * or "for the three months ended June 30, 2026"; each is found with where it stands, so it can be
+ * taken out of a label and quoted. "07/10/2026" is two dates until the paper shows which way round
+ * it writes them: both are kept and neither is guessed.
+ */
+
+export interface FoundDate {
+  iso: IsoDate;
+  from: number;
+  end: number;
+  /** A day was printed. A month, a quarter or a year alone stands for its last day. */
+  exact: boolean;
+  /** The other date the same print can mean, when nothing on the paper settles it. */
+  other: IsoDate | null;
+  /** The first day of what was named, when it names a stretch of time ("Q2 2026"). */
+  start: IsoDate | null;
+}
+
+export type DayOrder = 'month_first' | 'day_first';
+
+export interface FoundPeriod {
+  start: IsoDate | null;
+  end: IsoDate;
+  exact: boolean;
+  other: IsoDate | null;
+  /** Where the words of it stand in the text. */
+  from: number;
+  to: number;
+}
+
+/** The number of the month a word names, or null: "June", "Jun", "Sept". */
+function monthOf(word: string): number | null {
+  const small = word.toLowerCase();
+  if (small.length < 3) return null;
+  const at = MONTH_NAMES.findIndex((name) => {
+    const full = name.toLowerCase();
+    return (
+      full === small || full.slice(0, 3) === small || (small === 'sept' && full === 'september')
+    );
+  });
+  return at === -1 ? null : at + 1;
+}
+
+/** "26" is 2026 and "98" is 1998: no paper read here is older than the eighties. */
+function yearOf(text: string): number {
+  const year = Number(text);
+  if (text.length > 2) return year;
+  return year < 80 ? 2000 + year : 1900 + year;
+}
+
+function dayOf(year: number, month: number, day: number): IsoDate | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1900 || year > 2200) return null;
+  const iso = `${String(year)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return isCalendarDate(iso) ? iso : null;
+}
+
+const endOfMonth = (year: number, month: number): IsoDate =>
+  formatIso({ year, month, day: daysInMonth(year, month) });
+
+/** A stretch of months ending with the one given: its last day, and its first. */
+function stretch(year: number, month: number, months: number): Pick<FoundDate, 'iso' | 'start'> {
+  const iso = endOfMonth(year, month);
+  return { iso, start: startOf(iso, months) };
+}
+
+/** The first day of a stretch of whole months that ends on a day. */
+export function startOf(end: IsoDate, months: number): IsoDate {
+  const { year, month } = parseIso(end);
+  return addMonths(formatIso({ year, month, day: 1 }), 1 - months);
+}
+
+type Read = Pick<FoundDate, 'iso' | 'exact' | 'other' | 'start'>;
+const day = (iso: IsoDate | null, other: IsoDate | null = null): Read | null =>
+  iso === null ? null : { iso, exact: true, other: other === iso ? null : other, start: null };
+const about = (read: Pick<FoundDate, 'iso' | 'start'>): Read => ({
+  ...read,
+  exact: false,
+  other: null,
+});
+
+const QUARTER_WORDS = ['first', 'second', 'third', 'fourth'];
+
+/** Every way a date is written, the fullest first: what one pattern has taken, the next leaves alone. */
+const WAYS: readonly {
+  pattern: RegExp;
+  read: (part: (index: number) => string, order: DayOrder | null) => Read | null;
+}[] = [
+  {
+    pattern: /\b(\d{4})-(\d{2})-(\d{2})\b/g,
+    read: (part) => day(dayOf(yearOf(part(1)), Number(part(2)), Number(part(3)))),
+  },
+  {
+    pattern: /\b([A-Za-z]{3,9})\.?\s{0,2}(\d{1,2})(?:st|nd|rd|th)?,?\s{0,2}(\d{4})\b/g,
+    read: (part) => day(dayOf(yearOf(part(3)), monthOf(part(1)) ?? 0, Number(part(2)))),
+  },
+  {
+    pattern:
+      /\b(\d{1,2})(?:st|nd|rd|th)?[-\s./]{1,2}([A-Za-z]{3,9})\.?,?[-\s./]{1,2}(\d{4}|\d{2})\b/g,
+    read: (part) => day(dayOf(yearOf(part(3)), monthOf(part(2)) ?? 0, Number(part(1)))),
+  },
+  {
+    pattern: /(?<![\d./-])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?![\d./-]*\d)/g,
+    read: (part, order) => {
+      const [first, second] = [Number(part(1)), Number(part(3))];
+      const year = yearOf(part(4));
+      const monthFirst = dayOf(year, first, second);
+      const dayFirst = dayOf(year, second, first);
+      if (part(2) === '.' || order === 'day_first') return day(dayFirst ?? monthFirst);
+      if (order === 'month_first') return day(monthFirst ?? dayFirst);
+      return monthFirst === null ? day(dayFirst) : day(monthFirst, dayFirst);
+    },
+  },
+  {
+    pattern: /\bQ([1-4])[\s'\u2019/-]{0,3}(?:FY|CY)?\s?(\d{4}|\d{2})\b/gi,
+    read: (part) => about(stretch(yearOf(part(2)), Number(part(1)) * 3, 3)),
+  },
+  {
+    pattern: /\b([1-4])Q[\s'\u2019/-]{0,3}(\d{4}|\d{2})\b/gi,
+    read: (part) => about(stretch(yearOf(part(2)), Number(part(1)) * 3, 3)),
+  },
+  {
+    pattern: /\b(\d{4})[\s/-]{0,3}Q([1-4])\b/gi,
+    read: (part) => about(stretch(yearOf(part(1)), Number(part(2)) * 3, 3)),
+  },
+  {
+    pattern: /\b(first|second|third|fourth|1st|2nd|3rd|4th) quarter,?(?: of)? (\d{4})\b/gi,
+    read: (part) => {
+      const word = part(1).toLowerCase();
+      const quarter = /^\d/.test(word) ? Number(word[0]) : QUARTER_WORDS.indexOf(word) + 1;
+      return about(stretch(yearOf(part(2)), quarter * 3, 3));
+    },
+  },
+  {
+    pattern: /\bH([12])[\s'\u2019/-]{0,3}(\d{4}|\d{2})\b/gi,
+    read: (part) => about(stretch(yearOf(part(2)), Number(part(1)) * 6, 6)),
+  },
+  {
+    pattern: /\bFY[\s'\u2019]{0,2}(\d{4}|\d{2})\b/gi,
+    read: (part) => about(stretch(yearOf(part(1)), 12, 12)),
+  },
+  {
+    pattern: /\b([A-Za-z]{3,9})\.?,? (\d{4})\b/g,
+    read: (part) => {
+      const month = monthOf(part(1));
+      return month === null ? null : about(stretch(yearOf(part(2)), month, 1));
+    },
+  },
+  {
+    pattern: /\b([A-Za-z]{3,9})\.?(?: ?['\u2019]|-)(\d{4}|\d{2})\b/g,
+    read: (part) => {
+      const month = monthOf(part(1));
+      return month === null ? null : about(stretch(yearOf(part(2)), month, 1));
+    },
+  },
+];
+
+/** Every date in a text, in the order they stand. */
+export function datesIn(text: string, order: DayOrder | null): FoundDate[] {
+  if (!/\d/.test(text)) return [];
+  const found: FoundDate[] = [];
+  // A day no calendar has ("31 February 2026") is taken too, so no looser reading picks its rest up.
+  const taken: { from: number; end: number }[] = [];
+  for (const { pattern, read } of WAYS) {
+    for (const match of text.matchAll(pattern)) {
+      const from = match.index;
+      const end = from + match[0].length;
+      if (taken.some((other) => from < other.end && end > other.from)) continue;
+      const date = read((index) => match[index] ?? '', order);
+      if (date !== null) found.push({ ...date, from, end });
+      if (date !== null || match.some((part) => part !== match[0] && monthOf(part ?? '') !== null))
+        taken.push({ from, end });
+    }
+  }
+  return found.sort((a, b) => a.from - b.from);
+}
+
+/** Which way round a paper writes 6/30/2026, when one of its dates can be read only one way. */
+export function dayOrderOf(texts: readonly string[]): DayOrder | null {
+  let monthFirst = false;
+  let dayFirst = false;
+  for (const text of texts) {
+    for (const match of text.matchAll(
+      /(?<![\d./-])(\d{1,2})([/-])(\d{1,2})\2(?:\d{4}|\d{2})(?!\d)/g,
+    )) {
+      const [first, second] = [Number(match[1]), Number(match[3])];
+      if (first > 12 && second <= 12) dayFirst = true;
+      if (second > 12 && first <= 12) monthFirst = true;
+    }
+  }
+  if (monthFirst === dayFirst) return null;
+  return monthFirst ? 'month_first' : 'day_first';
+}
+
+const COUNTS: Readonly<Record<string, number>> = {
+  one: 1,
+  three: 3,
+  six: 6,
+  nine: 9,
+  twelve: 12,
+};
+const STRETCH =
+  /\b(?:(quarter|year|half[- ]year|month)|(one|three|six|nine|twelve|1|3|6|9|12)[- ]months?)[- ](?:period )?(?:ended|ending|to)\b/i;
+const JOINED = /^[\s)]*(?:to|through|thru|until|till|[-\u2010-\u2014])[\s(]*$/i;
+const MONTH_DAY =
+  /\b(?:([A-Za-z]{3,9})\.? (\d{1,2})|(\d{1,2}) ([A-Za-z]{3,9}))(?:st|nd|rd|th)?,? ?(?:to|through|thru|until|[-\u2010-\u2014]) ?$/i;
+
+/** The period a text names: "for the quarter ended June 30, 2026", "April 1 to June 30, 2026", "as of June 30, 2026". */
+export function periodIn(text: string, order: DayOrder | null): FoundPeriod | null {
+  const dates = datesIn(text, order);
+  const last = dates[dates.length - 1];
+  if (last === undefined) return null;
+  const { iso: end, exact, other } = last;
+  const before = dates[dates.length - 2];
+  if (before !== undefined && JOINED.test(text.slice(before.end, last.from)) && before.iso < end) {
+    const start = before.start ?? before.iso;
+    return { start, end, exact, other, from: before.from, to: last.end };
+  }
+  const dayOnly = MONTH_DAY.exec(text.slice(0, last.from));
+  if (dayOnly !== null) {
+    const month = monthOf(dayOnly[1] ?? dayOnly[4] ?? '');
+    const date = Number(dayOnly[2] ?? dayOnly[3]);
+    const { year } = parseIso(end);
+    const same = month === null ? null : dayOf(year, month, date);
+    const start = same !== null && same > end ? addMonths(same, -12) : same;
+    if (start !== null) return { start, end, exact, other, from: dayOnly.index, to: last.end };
+  }
+  const named = STRETCH.exec(text.slice(0, last.from));
+  if (named !== null) {
+    const word = named[1]?.toLowerCase();
+    const count = named[2]?.toLowerCase() ?? '';
+    const months =
+      word === 'quarter'
+        ? 3
+        : word === 'year'
+          ? 12
+          : word === 'month'
+            ? 1
+            : word !== undefined
+              ? 6
+              : (COUNTS[count] ?? Number(count));
+    return { start: startOf(end, months), end, exact, other, from: named.index, to: last.end };
+  }
+  return { start: last.start, end, exact, other, from: last.from, to: last.end };
+}
+
+/** A text with its dates taken out, for the words of a label alone. */
+export function withoutDates(text: string, dates: readonly FoundDate[]): string {
+  let out = '';
+  let at = 0;
+  for (const date of dates) {
+    out += `${text.slice(at, date.from)} `;
+    at = date.end;
+  }
+  return out + text.slice(at);
+}
+
+/** The day before one: what an opening balance stands at when the period starts on the day given. */
+export const dayBefore = (iso: IsoDate): IsoDate => addDays(iso, -1);

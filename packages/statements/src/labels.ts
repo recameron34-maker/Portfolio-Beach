@@ -1,0 +1,511 @@
+import type { IsoDate } from '@pb/calc';
+import { datesIn, periodIn, withoutDates } from './dates.js';
+import type { DayOrder } from './dates.js';
+import { moneyNote } from './scale.js';
+import type { MoneyNote } from './scale.js';
+import type { Name, Vocabulary } from './vocabulary.js';
+import { plainWords } from './words.js';
+
+/*
+ * What a printed label says. "Less: your distributions since inception ($000s)" is the name
+ * "distributions" with four things said about it: a sign, whose they are, when, and in what unit.
+ * The name is looked up in the written list; everything around it has to be a word that is known
+ * too, or the label is left alone. A label with one word the reader does not know ("Contributions
+ * to escrow") names something else.
+ */
+
+/** Which stretch of time a label or a heading speaks of. */
+export type When =
+  'opening' | 'closing' | 'period' | 'quarter' | 'month' | 'year' | 'to_date' | 'ltm';
+
+export interface Said {
+  when: When | null;
+  /** It speaks of an earlier period or year than the paper's own. */
+  prior: 'period' | 'year' | null;
+  /** Whose it is, when the words say so. */
+  scope: 'ours' | 'fund' | null;
+  total: boolean;
+  /** "Less:" and "Plus:" in front of the name. */
+  sign: '-' | '+' | null;
+  /** A balance after carried interest, or before it. */
+  carry: 'net' | 'gross' | null;
+  /** On a notice: the figure as it stood before this call or payment, or as it stands after. */
+  call: 'before' | 'after' | null;
+  /** An unfunded commitment with the recallable distributions in it, or without. */
+  recall: 'with' | 'without' | null;
+  /** The label is of a percentage: "Contributions (%)". */
+  percent: boolean;
+}
+
+export interface Label extends Said {
+  /** As printed. */
+  text: string;
+  name: Name | null;
+  /** The day a label puts its figure at: "Partners' capital, June 30, 2026". */
+  asOf: IsoDate | null;
+  /** The first day, when the label names a stretch of time. */
+  start: IsoDate | null;
+  note: MoneyNote | null;
+}
+
+const SILENT: Said = {
+  when: null,
+  prior: null,
+  scope: null,
+  total: false,
+  sign: null,
+  carry: null,
+  call: null,
+  recall: null,
+  percent: false,
+};
+
+type Side = 'before' | 'after' | 'both';
+const said = new Map<string, { effect: Partial<Said>; side: Side }>();
+const say = (effect: Partial<Said>, words: readonly string[], side: Side = 'both'): void => {
+  for (const phrase of words) said.set(plainWords(phrase).join(' '), { effect, side });
+};
+
+say({ when: 'opening' }, [
+  'beginning',
+  'opening',
+  'starting',
+  'initial',
+  'start',
+  'beginning balance',
+  'opening balance',
+  'starting balance',
+  'beginning of period',
+  'beginning of the quarter',
+  'beginning of the month',
+  'beginning of year',
+  'start of period',
+  'start of quarter',
+  'start of year',
+  'brought forward',
+  'b/f',
+  'bf',
+  'bop',
+  'boq',
+  'carried from prior period',
+]);
+say({ when: 'closing' }, [
+  'ending',
+  'closing',
+  'end',
+  'final',
+  'ending balance',
+  'closing balance',
+  'end of period',
+  'end of quarter',
+  'end of the month',
+  'end of year',
+  'period end',
+  'quarter end',
+  'year end',
+  'carried forward',
+  'c/f',
+  'cf',
+  'eop',
+  'eoq',
+  'current',
+  'latest',
+]);
+say({ when: 'opening', prior: 'period' }, [
+  'prior period',
+  'previous period',
+  'prior quarter',
+  'previous quarter',
+  'last quarter',
+  'prior',
+  'previous',
+  'prior period end',
+  'prior quarter end',
+  'previous statement',
+  'prior statement',
+  'last statement',
+]);
+say({ when: 'period' }, [
+  'period',
+  'this period',
+  'current period',
+  'reporting period',
+  'made during the period',
+  'paid during the period',
+  'received during the period',
+  'applied during the period',
+  'period ended',
+  'period ending',
+  'periodic',
+]);
+say({ when: 'quarter' }, [
+  'quarter',
+  'this quarter',
+  'current quarter',
+  'quarterly',
+  'qtd',
+  'quarter to date',
+  'quarter ended',
+  'quarter ending',
+  'three months ended',
+  '3 months ended',
+  'three months',
+]);
+say({ when: 'month' }, [
+  'month',
+  'this month',
+  'current month',
+  'mtd',
+  'month to date',
+  'month ended',
+]);
+say({ when: 'year' }, [
+  'year',
+  'this year',
+  'current year',
+  'ytd',
+  'year to date',
+  'calendar year to date',
+  'fiscal year to date',
+  'calendar ytd',
+  'fiscal ytd',
+  'fytd',
+  'year ended',
+  'six months ended',
+  '6 months ended',
+  'nine months ended',
+  '9 months ended',
+]);
+say({ when: 'to_date' }, [
+  'to date',
+  'total to date',
+  'since inception',
+  'inception to date',
+  'itd',
+  'cumulative',
+  'cumulative to date',
+  'cumulative since inception',
+  'aggregate',
+  'life to date',
+  'lifetime',
+  'inception',
+  'from inception',
+  'from inception to date',
+  'since inception to date',
+  'since initial closing',
+  'since initial investment',
+]);
+say({ when: 'ltm' }, [
+  'ltm',
+  'ttm',
+  'l12m',
+  'last twelve months',
+  'latest twelve months',
+  'trailing twelve months',
+  'rolling twelve months',
+  'twelve months ended',
+  'twelve months',
+  'last 12 months',
+  'trailing 12 months',
+  'rolling 12 months',
+  '12 months ended',
+  '12 months',
+]);
+say({ prior: 'year' }, [
+  'prior year',
+  'previous year',
+  'last year',
+  'year ago',
+  'a year ago',
+  'year earlier',
+  'a year earlier',
+  'prior year period',
+  'same period last year',
+  'py',
+]);
+say({ scope: 'ours' }, [
+  'your',
+  'our',
+  'your share',
+  'our share',
+  'your portion',
+  'your account',
+  'your pro rata share',
+  'your allocable share',
+  'investor share',
+  'lp share',
+  'limited partner share',
+  'partner share',
+  'attributable to you',
+  'attributable to investor',
+  'attributable to limited partner',
+  'allocated to you',
+  'allocated to investor',
+  'to you',
+  'from you',
+  'by you',
+  'you',
+]);
+say({}, [
+  'investor',
+  'limited partner',
+  'lp',
+  'partner',
+  'member',
+  'shareholder',
+  'to partners',
+  'to limited partners',
+  'to investors',
+  'to members',
+  'from partners',
+  'from limited partners',
+  'from investors',
+  'by partners',
+  'by limited partners',
+  'by investors',
+]);
+say(
+  { scope: 'fund' },
+  [
+    'fund',
+    'partnership',
+    'total fund',
+    'fund total',
+    'total partnership',
+    'vehicle',
+    'total vehicle',
+    'fund level',
+    'all partners',
+    'all investors',
+  ],
+  'before',
+);
+say(
+  {},
+  [
+    'to fund',
+    'to the partnership',
+    'fund',
+    'partnership',
+    'in partnership',
+    'by fund',
+    'to vehicle',
+  ],
+  'after',
+);
+say({ total: true }, ['total', 'grand total', 'sum']);
+say({ sign: '-' }, ['less', 'minus', 'deduct'], 'before');
+say({ sign: '+' }, ['add', 'plus'], 'before');
+say({}, [
+  'and',
+  'amount',
+  'balance',
+  'unaudited',
+  'audited',
+  'estimated',
+  'reported',
+  'stated',
+  'basis',
+  'net of fees',
+  'to',
+  'from',
+  'through',
+  'from to',
+  'between',
+  'ended',
+  'cash and non-cash',
+]);
+say({ percent: true }, ['%', 'percent', 'in %'], 'after');
+say(
+  { carry: 'net' },
+  [
+    'net of carried interest',
+    'net of accrued carried interest',
+    'net of incentive allocation',
+    'net of accrued incentive allocation',
+    'net of carry',
+    'net of fees and carried interest',
+    'after carried interest',
+    'after accrued carried interest',
+  ],
+  'after',
+);
+say(
+  { carry: 'gross' },
+  [
+    'gross of carried interest',
+    'gross of accrued carried interest',
+    'gross of incentive allocation',
+    'gross of accrued incentive allocation',
+    'gross of carry',
+    'before carried interest',
+    'before accrued carried interest',
+    'excluding accrued carried interest',
+  ],
+  'after',
+);
+say(
+  { recall: 'with' },
+  [
+    'including recallable',
+    'including recallable distributions',
+    'including recallable capital',
+    'including recallable amounts',
+    'plus recallable distributions',
+  ],
+  'after',
+);
+say(
+  { recall: 'without' },
+  [
+    'excluding recallable',
+    'excluding recallable distributions',
+    'excluding recallable capital',
+    'excluding recallable amounts',
+    'before recallable distributions',
+  ],
+  'after',
+);
+const EVENTS = [
+  'call',
+  'capital call',
+  'notice',
+  'drawdown',
+  'distribution',
+  'transaction',
+  'contribution',
+  'capital contribution',
+];
+for (const the of ['this', 'current', 'the current', 'present'])
+  for (const event of EVENTS) {
+    const after = ['after', 'including', 'following', 'post', 'after giving effect to'];
+    const before = ['before', 'prior to', 'excluding', 'pre'];
+    say(
+      { call: 'after' },
+      after.map((word) => `${word} ${the} ${event}`),
+    );
+    say(
+      { call: 'before' },
+      before.map((word) => `${word} ${the} ${event}`),
+    );
+  }
+say({ call: 'after' }, [
+  'after call',
+  'post call',
+  'after capital call',
+  'post drawdown',
+  'after drawdown',
+  'after distribution',
+  'post distribution',
+]);
+say({ call: 'before' }, [
+  'before call',
+  'pre call',
+  'before capital call',
+  'pre drawdown',
+  'before drawdown',
+  'before distribution',
+  'prior to distribution',
+]);
+
+/** Longer labels than this are sentences, and a sentence is not looked up as a name. */
+const MAX_WORDS = 24;
+const LONGEST = Math.max(...[...said.keys()].map((key) => key.split(' ').length));
+
+interface Reach {
+  /** How many separate things were said on the way here: fewer is a plainer reading. */
+  steps: number;
+  effect: Partial<Said>;
+}
+
+/**
+ * The name inside the words and what the words around it say. Every word has to be accounted for.
+ * The longest name wins, so "unfunded commitment" is never "commitment" with a stray word before it.
+ */
+function nameIn(
+  words: readonly string[],
+  vocabulary: Vocabulary,
+): { name: Name; effect: Partial<Said> } | null {
+  const count = words.length;
+  if (count === 0 || count > MAX_WORDS) return null;
+  const reach = new Map<number, Reach>([[count, { steps: 0, effect: {} }]]);
+  const key = (from: number, to: number): number => from * 64 + to;
+  for (let size = count; size > 0; size -= 1) {
+    for (let from = 0; from + size <= count; from += 1) {
+      const to = from + size;
+      const here = reach.get(key(from, to));
+      if (here === undefined) continue;
+      const name =
+        vocabulary.get(words.slice(from, to).join(' ')) ?? twice(words, from, to, vocabulary);
+      if (name !== null) return { name, effect: here.effect };
+      const pass = (nextFrom: number, nextTo: number, effect: Partial<Said>): void => {
+        const at = key(nextFrom, nextTo);
+        const known = reach.get(at);
+        if (known === undefined || known.steps > here.steps + 1)
+          reach.set(at, { steps: here.steps + 1, effect: { ...effect, ...here.effect } });
+      };
+      for (let taken = 1; taken < size && taken <= LONGEST; taken += 1) {
+        const front = said.get(words.slice(from, from + taken).join(' '));
+        if (front !== undefined && front.side !== 'after') pass(from + taken, to, front.effect);
+        const back = said.get(words.slice(to - taken, to).join(' '));
+        if (back !== undefined && back.side !== 'before') pass(from, to - taken, back.effect);
+      }
+    }
+  }
+  return null;
+}
+
+/** "Net asset value (NAV)" and "Contributions / capital calls": one name said twice over. */
+function twice(
+  words: readonly string[],
+  from: number,
+  to: number,
+  vocabulary: Vocabulary,
+): Name | null {
+  for (let at = from + 1; at < to; at += 1) {
+    const first = vocabulary.get(words.slice(from, at).join(' '));
+    if (first === undefined || first.bare) continue;
+    const second = vocabulary.get(words.slice(at, to).join(' '));
+    if (second?.concept === first.concept) return first;
+  }
+  return null;
+}
+
+/** What the words of a phrase say when it names nothing: "Year to date", "Your share". */
+function saidOnly(words: readonly string[]): Partial<Said> | null {
+  if (words.length === 0) return {};
+  if (words.length > MAX_WORDS) return null;
+  for (let taken = Math.min(words.length, LONGEST); taken > 0; taken -= 1) {
+    const front = said.get(words.slice(0, taken).join(' '));
+    if (front === undefined) continue;
+    const rest = saidOnly(words.slice(taken));
+    if (rest !== null) return { ...rest, ...front.effect };
+  }
+  return null;
+}
+
+/** A label taken apart: its name, and what its other words say about it. */
+export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
+  const note = moneyNote(text);
+  const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
+  const dates = datesIn(plain, order);
+  const period = dates.length === 0 ? null : periodIn(plain, order);
+  const words = plainWords(withoutDates(plain, dates));
+  const found = nameIn(words, vocabulary);
+  const effect = found?.effect ?? saidOnly(words) ?? {};
+  return {
+    ...SILENT,
+    ...effect,
+    text,
+    name: found?.name ?? null,
+    asOf: period?.end ?? null,
+    start: period?.start ?? null,
+    note,
+  };
+}
+
+/** What a phrase says when every word of it is known and none of them is a name, or null. */
+export function readPhrase(text: string): Said | null {
+  const effect = saidOnly(plainWords(text));
+  return effect === null ? null : { ...SILENT, ...effect };
+}
