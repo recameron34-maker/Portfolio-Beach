@@ -19,9 +19,12 @@ import { AREA, browserArguments, startPrivateWorker } from './lib/private-worker
 const SCREEN = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const started = Date.now();
-/** The keys and the codes of a run are made up and end with it, and still have no place in a log. */
+/**
+ * The keys and the codes of a run are made up and end with it, and still have no place in a log.
+ * Six digits right after a colon are a place in a script, which a log is read for.
+ */
 const withoutCodes = (line) =>
-  line.replace(/(?<![\w-])(?:[\w-]{43}|[A-Z2-7]{32}|\d{6})(?![\w-])/g, '(a code)');
+  line.replace(/(?<![\w-])(?:[\w-]{43}|[A-Z2-7]{32}|(?<!:)\d{6})(?![\w-])/g, '(a code)');
 const say = (line) =>
   process.stdout.write(
     `${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s  ${withoutCodes(line)}\n`,
@@ -122,6 +125,7 @@ function wrongHere(where, fault) {
 /** What is closed at the end, the browsers first. */
 const browsers = [];
 const offices = [];
+const people = [];
 
 /** The site's Worker with an empty store of its own. */
 async function open() {
@@ -171,33 +175,40 @@ async function sit(office, size, cookie) {
     if (response.status() >= 400)
       complaints.push(`${String(response.status())}: ${called(response.request())}`);
   });
-  return { page, complaints, open, context, main: page.getByRole('main') };
+  const person = { page, complaints, open, context, main: page.getByRole('main') };
+  people.push(person);
+  return person;
 }
 const called = (request) => `${request.method()} ${request.url()}`;
 
 /**
  * Waits until the page has a heading, or says that it failed, has loaded nothing for a moment and
- * has an answer to all it asked. One that never comes is told, and is not waited for again.
+ * has an answer to all it asked. What never comes is told, and is not waited for again.
  */
 async function settled({ page, open, complaints }) {
   const until = Date.now() + 60_000;
-  do {
-    await page.waitForFunction(
-      () => {
-        const { document, performance } = globalThis;
-        const busy =
-          document.querySelector('main h1, main [data-testid="error-state"]') === null ||
-          document.querySelector('.pb-skeleton, [aria-busy="true"]') !== null;
-        if (busy) globalThis.quietSince = undefined;
-        else globalThis.quietSince ??= performance.now();
-        const quiet = !busy && performance.now() - globalThis.quietSince > 250;
-        if (quiet) globalThis.quietSince = undefined;
-        return quiet;
-      },
-      undefined,
-      { timeout: 60_000, polling: 50 },
-    );
-  } while (open.size > 0 && Date.now() < until);
+  try {
+    do {
+      await page.waitForFunction(
+        () => {
+          const { document, performance } = globalThis;
+          const busy =
+            document.querySelector('main h1, main [data-testid="error-state"]') === null ||
+            document.querySelector('.pb-skeleton, [aria-busy="true"]') !== null;
+          if (busy) globalThis.quietSince = undefined;
+          else globalThis.quietSince ??= performance.now();
+          const quiet = !busy && performance.now() - globalThis.quietSince > 250;
+          if (quiet) globalThis.quietSince = undefined;
+          return quiet;
+        },
+        undefined,
+        { timeout: 60_000, polling: 50 },
+      );
+    } while (open.size > 0 && Date.now() < until);
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    complaints.push('it was not there after a minute');
+  }
   complaints.push(...[...open].map((request) => `no answer: ${called(request)}`));
   open.clear();
 }
@@ -216,7 +227,8 @@ async function look(person, where) {
   await settled(person);
   const seen = await page.evaluate(() => {
     const root = globalThis.document.documentElement;
-    const main = globalThis.document.querySelector('main');
+    // An error can take the whole page away, and its frame with it.
+    const main = globalThis.document.querySelector('main') ?? globalThis.document.body;
     const says = (words) => words.exec(main.innerText)?.[0];
     return {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
@@ -616,15 +628,16 @@ try {
   await earlierPortal();
 } catch (error) {
   failed = error;
-  // Where it stopped, in the words on the screen: everything there is made up.
-  for (const browser of browsers.filter((one) => one.isConnected()))
-    for (const page of browser.contexts().flatMap((context) => context.pages())) {
-      const text = await page
-        .locator('body')
-        .innerText({ timeout: 2000 })
-        .catch(() => '');
-      say(`at ${page.url()}:\n${text.replace(/\n+/g, ' | ').slice(0, 1500)}`);
-    }
+  // Where it stopped, in the words on the screen (everything there is made up), and what the
+  // browser had to complain of that no page was called wrong for yet.
+  for (const { page, complaints } of people.filter((one) => !one.page.isClosed())) {
+    const text = await page
+      .locator('body')
+      .innerText({ timeout: 2000 })
+      .catch(() => '');
+    say(`at ${page.url()}:\n${text.replace(/\n+/g, ' | ').slice(0, 1500)}`);
+    for (const complaint of complaints) say(`  ${complaint}`);
+  }
 } finally {
   await Promise.all(browsers.map((browser) => browser.close()));
   await Promise.all(offices.map((office) => office.stop()));
