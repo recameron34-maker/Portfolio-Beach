@@ -41,3 +41,8 @@ export interface Engine {
   reopen(book: Uint8Array | null): Promise<void>;
   stop(): void;
 }
+
+/** Joined to `@pb/engine` when its build is in place (S2). */
+export function createEngine(): Promise<Engine> {
+  return Promise.reject(new Error('The engine is not part of this build.'));
+}

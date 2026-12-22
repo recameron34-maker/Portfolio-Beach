@@ -1,0 +1,76 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PrivateServer, RefusedError, SignedOutError, UnreachableError } from './server.js';
+
+const book = { version: 3, base: 2, at: 1_000, by: 'Zoë Sample', note: 'Société', bytes: 4 };
+const area = 'https://site.example/secret/team/';
+
+function answering(answer: () => Response | Promise<Response>) {
+  const send = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(answer()));
+  return { send, server: new PrivateServer(area, send as unknown as typeof fetch) };
+}
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  Response.json(body, { status, headers });
+
+describe('the private store as the page speaks to it', () => {
+  it('opens the newest book with its description, and says when there is none', async () => {
+    const { server, send } = answering(
+      () =>
+        new Response(new Uint8Array([1, 2, 3, 4]), {
+          headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book)) },
+        }),
+    );
+    expect(await server.open()).toEqual({ book, bytes: new Uint8Array([1, 2, 3, 4]) });
+    await server.open(3);
+    expect(send.mock.calls.map(([url]) => url)).toEqual([`${area}book`, `${area}book?version=3`]);
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store' });
+    expect(await answering(() => new Response(null, { status: 204 })).server.open()).toBeNull();
+  });
+
+  it('sends a save with the version it was made from, and reads both kinds of answer', async () => {
+    const { server, send } = answering(() => json(409, { saved: null, newest: book }));
+    const answer = await server.save(2, new Uint8Array([9]), 'Société, 2 rows');
+    expect(answer).toEqual({ saved: null, newest: book });
+    const init = send.mock.calls[0]?.[1];
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toMatchObject({
+      'x-pb-base': '2',
+      'x-pb-note': encodeURIComponent('Société, 2 rows'),
+    });
+  });
+
+  it('tells an ended sign-in, a refusal and a silence apart', async () => {
+    const failure = (answer: () => Response): Promise<unknown> =>
+      answering(answer)
+        .server.state()
+        .then(
+          () => 'no error',
+          (error: unknown) => error,
+        );
+    expect(await failure(() => json(401, { error: 'Sign in first.' }))).toBeInstanceOf(
+      SignedOutError,
+    );
+    const full = await failure(() => json(507, { error: 'There is no room left.' }));
+    expect(full).toBeInstanceOf(RefusedError);
+    expect((full as Error).message).toBe('There is no room left.');
+    expect(await failure(() => json(403, 'x'))).toMatchObject({
+      message: 'The private store refused this.',
+    });
+    for (const answer of [
+      () => new Response('<html>', { status: 502 }),
+      () => json(429, { error: 'Too many requests.' }),
+      () => json(200, { unexpected: true }),
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ])
+      expect(await failure(answer)).toBeInstanceOf(UnreachableError);
+  });
+
+  it('ends the sign-in without following where the answer leads, even when nobody answers', async () => {
+    const { server, send } = answering(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(server.signOut()).resolves.toBeUndefined();
+    expect(send).toHaveBeenCalledWith(`${area}logout`, { method: 'POST', redirect: 'manual' });
+  });
+});

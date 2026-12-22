@@ -9,6 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHandler } from './routes.mjs';
 import { timeCode } from './team/auth.mjs';
 import { TeamBook } from './team/store.mjs';
+// The page's own half, as the browser runs it.
+import { PrivateServer, RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
 
 const site = 'https://cameroncastle.com';
 const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -253,6 +255,61 @@ test('signing in again from a second tab carries the first one on and ends the o
   // The browser holds one sign-in for every tab: the new one saves, the replaced one does not.
   assert.equal((await save(at, second.cookie, 1, 'second')).status, 200);
   assert.equal((await save(at, first.cookie, 2, 'with the old sign-in')).status, 401);
+});
+
+test('the page and the store understand each other, from opening to signing out', async (t) => {
+  const at = office();
+  t.after(at.close);
+  /** The page's calls the way a browser sends them for this person. */
+  const pageOf = (cookie) =>
+    new PrivateServer(site + '/secret/team/', (url, { method = 'GET', headers, body } = {}) =>
+      at.ask(method, new URL(url).pathname + new URL(url).search, { cookie, headers, body }),
+    );
+  const owner = pageOf((await at.signIn(at.owner)).cookie);
+  const state = await owner.state();
+  assert.equal(state.organization, 'Example Capital');
+  assert.equal(state.seat.role, 'owner');
+  assert.equal(state.book, null);
+  assert.equal(await owner.open(), null);
+
+  const first = await owner.save(0, new Uint8Array(book('first')), 'Société, 3 rows');
+  assert.equal(first.saved.version, 1);
+  assert.equal(first.saved.note, 'Société, 3 rows');
+  const opened = await owner.open();
+  assert.deepEqual(opened.book, first.saved);
+  assert.deepEqual(opened.bytes, new Uint8Array(book('first')));
+
+  // Another person saves; the owner's page hears about it and goes on from there.
+  const { code } = await owner.invite('Robin Sample', 'editor');
+  const robin = pageOf((await at.signIn(code)).cookie);
+  assert.equal((await robin.save(1, new Uint8Array(book('second')), '')).saved.version, 2);
+  const late = await owner.save(1, new Uint8Array(book('late')), '');
+  assert.equal(late.saved, null);
+  assert.equal(late.newest.by, 'Robin Sample');
+  assert.equal((await owner.restore(1, 2)).saved.version, 3);
+  const { versions, used, room } = await owner.versions();
+  assert.deepEqual(
+    versions.map((version) => version.version),
+    [3, 2, 1],
+  );
+  assert.ok(used.books > 0 && used.books < room.books);
+  assert.deepEqual((await owner.open(2)).bytes, new Uint8Array(book('second')));
+
+  const [seat] = await owner.members();
+  assert.deepEqual([seat.alias, seat.role, seat.enrolled], ['Robin Sample', 'editor', 1]);
+  await owner.extend(seat.id);
+  await owner.rename('Alex Example');
+  assert.equal((await owner.state()).seat.name, 'Alex Example');
+  assert.ok((await owner.activity()).some((event) => event.action === 'Access extended'));
+  await assert.rejects(robin.members(), RefusedError);
+  await assert.rejects(robin.restore(1, 3), RefusedError);
+  await assert.rejects(owner.invite('Robin Sample', 'reader'), {
+    message: 'Choose a unique alias or revoke the existing seat first.',
+  });
+  await owner.revoke(seat.id);
+  await assert.rejects(robin.state(), SignedOutError);
+  await owner.signOut();
+  await assert.rejects(owner.state(), SignedOutError);
 });
 
 test('each role reads or saves as its access says, and access can be extended and removed', async (t) => {

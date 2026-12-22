@@ -227,9 +227,11 @@ export class PrivateServer {
 
   /** Ends the sign-in for every tab. */
   async signOut(): Promise<void> {
-    // The answer sends a browser to the sign-in page; here only the end of the sign-in matters.
-    await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' }).catch(
-      () => undefined,
-    );
+    try {
+      // The answer sends a browser to the sign-in page; here only the end of the sign-in matters.
+      await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' });
+    } catch {
+      // Nobody answered: the page still leaves, and the sign-in ends by itself within hours.
+    }
   }
 }

@@ -174,6 +174,10 @@ export class BookDesk {
   get server(): PrivateServer {
     return this.options.server;
   }
+  /** Changes that would be lost if this page closed now. */
+  get waiting(): number {
+    return this.closed || !this.maySave ? 0 : this.changes.length;
+  }
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
