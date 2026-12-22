@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { InvestmentDetail } from '@pb/contracts';
 import { isFundPosition } from '../../lib/labels.js';
+import { ofInvestment } from './of-investment.js';
 import { EditRecordButton, RecordButton } from './RecordButton.js';
-import { heldBy } from './record-entry.js';
 
 /**
  * What an investment's page offers to those who keep its records (decision 0041): its record to
@@ -29,7 +29,7 @@ export function InvestmentActions({
         <RecordButton
           key={kind}
           kind={kind}
-          fixed={heldBy(kind, { investmentNumber: d.investmentNumber })}
+          fixed={ofInvestment(kind, d.investmentNumber)}
           about={about}
           onSaid={onSaid}
         />

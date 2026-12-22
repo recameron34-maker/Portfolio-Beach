@@ -8,7 +8,6 @@ import {
   fieldsNeeded,
   fieldsShown,
   groupsAsked,
-  heldBy,
   isTouched,
   namesSaid,
   readForm,
@@ -151,55 +150,6 @@ describe('a new record in a form', () => {
       date: 'This is needed.',
       amount: 'This is needed.',
       investmentNumber: 'Give at least one of Investment number, Company or Sponsor fund.',
-    });
-  });
-
-  it('takes from the page whose it is, whole: it asks for no other name', () => {
-    expect(heldBy('cash_flow', { investmentNumber: 'INV-0012' })).toEqual({
-      investmentNumber: 'INV-0012',
-      company: null,
-      fund: null,
-      vehicle: null,
-      client: null,
-    });
-    const commitment = heldBy('cash_flow', { fund: 'Example Growth Partners III', vehicle: 'SB' });
-    expect(commitment).toMatchObject({ investmentNumber: null, company: null, client: null });
-    const asked = fieldsShown('cash_flow', commitment, null).map(({ key }) => key);
-    expect(asked).toContain('date');
-    for (const name of ['investmentNumber', 'company', 'fund', 'vehicle', 'client'])
-      expect(asked).not.toContain(name);
-  });
-
-  it('starts with what the page knows of it, which is sent as it stands or as it is typed over', () => {
-    const given = {
-      flowType: 'flow_type.contribution',
-      amount: '1800000.00',
-      date: '2026-12-18',
-      currency: 'USD',
-    };
-    const fixed = { investmentNumber: 'INV-0012', company: null, fund: null, vehicle: null };
-    const form = { kind: 'cash_flow' as const, record: null, fixed, given };
-    const start = startOf('cash_flow', null, given);
-    expect(start).toMatchObject({ amount: '1,800,000', date: '2026-12-18', note: '' });
-    expect(isTouched(start, {})).toBe(false);
-    expect(readForm({ ...form, typed: {} })).toEqual({
-      values: { investmentNumber: 'INV-0012', ...given, amount: '1800000' },
-      problems: {},
-    });
-    const { values, problems } = readForm({
-      ...form,
-      typed: { date: '2026-12-15', amount: '1,800,000.50', currency: '' },
-    });
-    expect(problems).toEqual({});
-    expect(values).toEqual({
-      investmentNumber: 'INV-0012',
-      flowType: 'flow_type.contribution',
-      amount: '1800000.5',
-      date: '2026-12-15',
-    });
-    // What it cannot be without is asked for again once it is emptied.
-    expect(readForm({ ...form, typed: { amount: '' } }).problems).toEqual({
-      amount: 'This is needed.',
     });
   });
 

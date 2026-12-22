@@ -104,7 +104,7 @@ export function RecordPanel({
   title: name,
   record: opened = null,
   fixed = NO_FACTS,
-  given = NO_FACTS,
+  begin = NOTHING_TYPED,
   about,
   onSaid,
   onClosed,
@@ -116,8 +116,8 @@ export function RecordPanel({
   record?: BookRecord | null | undefined;
   /** What the page it opens from has settled for a new record: not asked, and sent with the rest. */
   fixed?: Facts | undefined;
-  /** What the page knows of a new record: the form starts with it, and it may be typed over. */
-  given?: Facts | undefined;
+  /** What a new record most likely holds: it stands in the form, to be left or changed. */
+  begin?: Typed | undefined;
   /** What a new record is for, in the place of what the kind says of itself. */
   about?: ReactNode;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
@@ -128,7 +128,7 @@ export function RecordPanel({
   const enter = useEnterRecord();
   const queryClient = useQueryClient();
   const [record, setRecord] = useState(opened);
-  const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
+  const [typed, setTyped] = useState<Typed>(begin);
   const [said, setSaid] = useState<SaidNames>({});
   const [reason, setReason] = useState('');
   /** Why a reason is needed, once the API has said so. */
@@ -150,8 +150,8 @@ export function RecordPanel({
   const what = lowerFirst(spec.label);
   const title = record === null ? (name ?? `Add ${what}`) : record.title;
   const standing = standingAt(kind, record, typed);
-  const start = startOf(kind, standing, given);
-  const read = readForm({ kind, record, fixed, given, typed });
+  const start = startOf(kind, standing);
+  const read = readForm({ kind, record, fixed, typed });
   const problems = tries === 0 ? {} : read.problems;
   // What was refused stands only as long as the field holds what was sent.
   const refusals = Object.fromEntries(
@@ -171,7 +171,7 @@ export function RecordPanel({
   }, [tries, refused, formId, reasonId]);
 
   const mayClose = (): boolean => {
-    if (enter.isPending || !isTouched(start, typed)) return true;
+    if (enter.isPending || !isTouched({ ...start, ...begin }, typed)) return true;
     if (!leaving) cameFrom.current = document.activeElement;
     setLeaving(true);
     return false;
@@ -313,11 +313,11 @@ export function RecordPanel({
         }}
         onOpen={(known) => {
           // What was typed so far is kept, over what is on record; the name is that record's own.
-          const kept = Object.entries(typed).filter(
+          const given = Object.entries(typed).filter(
             ([key, text]) => key !== kind && text.trim() !== '',
           );
           setRecord(known);
-          setTyped(Object.fromEntries(kept));
+          setTyped(Object.fromEntries(given));
           setTries(0);
           setRefused(null);
         }}
