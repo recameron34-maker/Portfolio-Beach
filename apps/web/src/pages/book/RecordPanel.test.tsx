@@ -116,13 +116,12 @@ describe('the form for a new record', () => {
       expect(dialog).not.toHaveTextContent(/column/i);
       const shown = fieldsShown(kind, {}, null);
       const needed = fieldsNeeded(kind, {}, null);
+      // As the empty form marks them: what is typed can take a mark away ("adds an investment ...").
+      for (const field of shown)
+        if (needed.has(field.key)) expect(input(field.label)).toBeRequired();
+        else expect(input(field.label)).not.toBeRequired();
       const sent: Record<string, string> = {};
-      for (const field of shown) {
-        const control = input(field.label);
-        if (needed.has(field.key)) expect(control).toBeRequired();
-        else expect(control).not.toBeRequired();
-        sent[field.key] = await give(field);
-      }
+      for (const field of shown) sent[field.key] = await give(field);
       await press(`Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
       await waitFor(() => expect(entries()).toHaveLength(1));
       const [body] = entries() as { kind: BookKind; values: Record<string, string> }[];
