@@ -344,18 +344,18 @@ const undecided = (counts: IntakeCounts): number => counts.new + counts.validate
  * record already from one that waits or one that was added, so no number is said for either.
  */
 export function leftWords(counts: IntakeCounts): { words: string; tone: Tone } {
-  const isPartly = counts.promoted > 0;
-  const open = [
-    undecided(counts) === 0 ? '' : isPartly ? 'Partly added' : 'Not added yet',
-    counts.flagged > 0 ? `${count(counts.flagged)} to settle` : '',
-  ].filter((part) => part !== '');
-  if (open.length > 0) return { words: open.join(', '), tone: 'watch' };
-  if (isPartly)
-    return {
-      words: counts.rejected > 0 ? `Added, ${count(counts.rejected)} turned down` : 'Added',
-      tone: 'good',
-    };
-  return { words: counts.rejected > 0 ? 'Turned down' : 'No rows', tone: 'neutral' };
+  const { flagged, promoted, rejected } = counts;
+  const waits = undecided(counts) > 0;
+  const added = promoted > 0 ? (waits ? 'Partly added' : 'Added') : waits ? 'Not added yet' : '';
+  if (waits || flagged > 0) {
+    const toSettle = flagged > 0 ? `${count(flagged)} to settle` : '';
+    return { words: [added, toSettle].filter((part) => part !== '').join(', '), tone: 'watch' };
+  }
+  if (promoted === 0) return { words: rejected > 0 ? 'Turned down' : 'No rows', tone: 'neutral' };
+  return {
+    words: rejected > 0 ? `${added}, ${count(rejected)} turned down` : added,
+    tone: 'good',
+  };
 }
 
 /** Said of a file with rows that wait for someone to add them, or null when it has none. */

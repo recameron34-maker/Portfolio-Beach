@@ -588,13 +588,15 @@ describe('a file taken in', () => {
     ).toBe('1 added, 2 already on record');
   });
 
-  it('says in the list only what is left to do, since a count alone cannot tell the two apart', () => {
+  it('says in the list where a file stands and what is left to do, without a number it cannot know', () => {
     const counts = { new: 0, validated: 0, flagged: 0, approved: 0, rejected: 0, promoted: 0 };
     expect(leftWords({ ...counts, promoted: 41 })).toEqual({ words: 'Added', tone: 'good' });
+    // What could be added is in the book: the one row left does not make it a file nobody added.
     expect(leftWords({ ...counts, promoted: 41, flagged: 1 })).toEqual({
-      words: '1 to settle',
+      words: 'Added, 1 to settle',
       tone: 'watch',
     });
+    expect(leftWords({ ...counts, flagged: 1 })).toEqual({ words: '1 to settle', tone: 'watch' });
     // A row on record already is counted with the ones that wait: no number of them is said.
     expect(leftWords({ ...counts, validated: 1998, new: 2, flagged: 3 })).toEqual({
       words: 'Not added yet, 3 to settle',
