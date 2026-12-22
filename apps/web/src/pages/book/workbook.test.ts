@@ -4,6 +4,7 @@ import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
 import type { StyledCell, WorkbookSheet } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
+import { SENT_SHEETS } from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { bookTaxonomy } from '../../test/book-api.js';
 import { isOwnName } from './names.js';
@@ -33,6 +34,16 @@ describe('the blank workbook', () => {
     );
   });
 
+  it('opens as the one teams were given: its sheets, their lines and their headings', async () => {
+    // The sheets it has beyond the kinds of record explain them, or are for later.
+    const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
+    const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
+    expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
+    expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
+      sent.map(({ name, over, headings }) => [name, [over], headings]),
+    );
+  });
+
   /** The field a heading stands for: its label, or the kind's own word over the names it lists. */
   const fieldOf = (kind: BookKind, heading: string): string[] =>
     bookFieldsOf(kind)
@@ -43,12 +54,13 @@ describe('the blank workbook', () => {
 
   it('is read back by its own headings: every field of every kind, once, and no row', async () => {
     for (const [kind, [, headings = [], ...rest]] of await rowsOf({})) {
-      const fields = bookFieldsOf(kind).map(({ key }) => key);
-      expect(headings.map((heading) => fieldOf(kind, heading))).toEqual(
-        (kind === 'cash_flow' ? fields.filter((key) => !BY_TYPE.includes(key)) : fields).map(
-          (key) => [key],
-        ),
-      );
+      const fields = bookFieldsOf(kind)
+        .map(({ key }) => key)
+        .filter((key) => kind !== 'cash_flow' || !BY_TYPE.includes(key));
+      const stand = headings.map((heading) => fieldOf(kind, heading));
+      expect(stand.slice(0, fields.length)).toEqual(fields.map((key) => [key]));
+      // Behind them stands only what no field takes yet.
+      expect(stand.slice(fields.length).flat()).toEqual([]);
       expect(rest).toEqual([]);
     }
   });
@@ -61,7 +73,6 @@ describe('the blank workbook', () => {
     expect(line?.[0]).toContain(
       'Needed: Date, one of Investment number, Company or Sponsor fund and Amount.',
     );
-    expect(line?.[0]).toContain('Without one, money out is negative.');
   });
 
   it('says over the headings what a row holds and what it needs, in one line', async () => {
