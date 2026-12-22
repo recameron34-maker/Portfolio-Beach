@@ -204,6 +204,25 @@ test('the full portal opens after sign-in, and its files and data stay behind it
   assert.equal((await at.ask('GET', '/secret/team/book', { cookie })).status, 401);
 });
 
+test('who takes too long over the second step is told that, not that their code may be revoked', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const at = office();
+  t.after(at.close);
+  const first = await at.form('/secret/team/app/unlock', { code: at.owner });
+  const cookie = first.headers.get('set-cookie').split(';')[0];
+  t.mock.timers.tick(5 * 60000);
+  for (const late of [
+    await at.form('/secret/team/verify', { otp: '123456' }, cookie),
+    await at.ask('GET', '/secret/team/verify', { cookie }),
+  ]) {
+    assert.equal(late.status, 401);
+    const page = await late.text();
+    assert.match(page, /within five minutes\. Start again with your code/);
+    assert.doesNotMatch(page, /revoked/);
+    assert.match(page, /action="\/secret\/team\/app\/unlock"/);
+  }
+});
+
 test('while the store does not answer, signing out still clears the browser', async (t) => {
   const at = office();
   t.after(at.close);

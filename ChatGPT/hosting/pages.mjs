@@ -201,12 +201,15 @@ function peSignIn(title, form) {
     'Private equity · Team access',
   );
 }
-/** The sign-in page. `door` is the address under /secret/team it leads to, the full portal's by default. */
+/**
+ * The sign-in page. `door` is the address under /secret/team it leads to, the full portal's by
+ * default. `denied` is true for a code that was not accepted, or the sentence to show instead.
+ */
 export function portalGate(denied, limited = false, door = '/app', enroll = false) {
   return peSignIn(
     enroll ? 'Pair your authenticator' : 'Private equity',
     `<p class="intro">${enroll ? 'For first-time setup, paste the full key from your private PE owner file. After pairing, use your short code and authenticator.' : 'Use your individual PE access code and authenticator app to open the team portfolio.'}</p>
- ${limited ? '<p role="alert">Too many attempts. Wait before trying again.</p>' : denied ? '<p role="alert">Check your PE code. It may be expired or revoked.</p>' : ''}
+ ${limited ? '<p role="alert">Too many attempts. Wait before trying again.</p>' : denied ? '<p role="alert">' + (denied === true ? 'Check your PE code. It may be expired or revoked.' : denied) + '</p>' : ''}
  <form method="post" action="/secret/team${door}/unlock">
  <label for="code">${enroll ? 'Full PE owner key' : 'PE access code'}</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
  <button>${enroll ? 'Continue' : 'Login'}</button></div></form><p class="hint">${enroll ? 'Keep your full key private for account recovery.' : 'First visit? Ask your PE administrator for your own code.'}</p>`,

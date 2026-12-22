@@ -38,6 +38,9 @@ const reads = new Set(['state', 'published', 'members', 'pulse', 'activity']);
 // the page that sends a person back to the tab whose sign-in had ended. The store keeps the place
 // in this list, so an entry keeps its place.
 const doors = ['', '/portal', '/app', '/again'];
+// The code was right: the time ran out, or the person began to sign in somewhere else meanwhile.
+const late =
+  'This sign-in can no longer be finished. It has to be done within five minutes. Start again with your code.';
 const limit = 8 * 1024 * 1024;
 
 export async function serveTeam(
@@ -190,7 +193,7 @@ export async function serveTeam(
       if (status === 422 && verifying) return reply(verifyGate(result), 422);
       if (status !== 200)
         return status === 401 || status === 429
-          ? reply(portalGate(true, status === 429, at), status)
+          ? reply(portalGate(verifying ? late : true, status === 429, at), status)
           : json(result, status);
       const next = verifying ? doors[result.door] : '/verify';
       return go(next === '/app' ? '/app/' : next, result);
@@ -199,7 +202,7 @@ export async function serveTeam(
       const { status, result } = await call('challenge');
       return status === 200
         ? reply(verifyGate(result))
-        : reply(portalGate(true, status === 429), status);
+        : reply(portalGate(late, status === 429), status);
     }
     const again = route === '/again';
     const page = portal || again || route === '' || route === '/';
