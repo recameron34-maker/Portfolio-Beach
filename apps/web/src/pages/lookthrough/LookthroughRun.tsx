@@ -29,6 +29,7 @@ import {
   approvedText,
   describeDifference,
   DIFFERENCE_LABELS,
+  differencesHint,
   LOOKTHROUGH_FORBIDDEN,
   notComparedText,
   rowExceptionsText,
@@ -50,7 +51,7 @@ function Tiles({ run }: { run: LookthroughRunDetail }): ReactNode {
       <StatTile
         label="Differences"
         value={String(s.differences)}
-        hint="Codes or exposures that disagree with the record"
+        hint={differencesHint(run.rows)}
         tone={s.differences > 0 ? 'watch' : undefined}
       />
       <StatTile

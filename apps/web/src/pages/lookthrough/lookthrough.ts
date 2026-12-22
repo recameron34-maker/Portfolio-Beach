@@ -67,16 +67,28 @@ export function approvedText(value: string | null): string {
 }
 
 /**
- * "Cost not compared: not on record", for a row linked to a position whose record lacks a figure
- * (docs/08 section 18: payments may be missing, or no valuation Locked). A figure that was not
- * compared is not one that agrees. Null when each was, and for a row that names no position.
+ * The figures of a row linked to a position whose record lacks them (docs/08 section 18: payments
+ * may be missing, or no valuation Locked). A figure that was not compared is not one that agrees.
+ * A row that names no position has none to lack.
  */
+const notCompared = (row: Pick<LookthroughRow, 'link' | 'approved'>): string[] =>
+  row.link.status === 'matched'
+    ? (['exposureAtCost', 'exposureAtNav'] as const)
+        .filter((field) => row.approved[field] === null)
+        .map((field) => DIFFERENCE_LABELS[field])
+    : [];
+
+/** "Cost not compared: not on record", under a row's differences; null when every figure was. */
 export function notComparedText(row: Pick<LookthroughRow, 'link' | 'approved'>): string | null {
-  if (row.link.status !== 'matched') return null;
-  const open = (['exposureAtCost', 'exposureAtNav'] as const)
-    .filter((field) => row.approved[field] === null)
-    .map((field) => DIFFERENCE_LABELS[field]);
+  const open = notCompared(row);
   return open.length === 0 ? null : `${joinList(open)} not compared: not on record`;
+}
+
+/** Under the count of differences: what it counts and, where the record lacks any, what it left out. */
+export function differencesHint(rows: readonly LookthroughRow[]): string {
+  const open = rows.reduce((n, row) => n + notCompared(row).length, 0);
+  const counted = 'Codes or exposures that disagree with the record';
+  return open === 0 ? counted : `${counted}; ${plural(open, 'figure')} not compared: not on record`;
 }
 
 export interface RunSummary {
