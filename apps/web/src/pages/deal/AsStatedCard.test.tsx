@@ -144,6 +144,29 @@ describe('the card "As stated"', () => {
     );
   });
 
+  it('draws no table under a date on which there is nothing to compare', () => {
+    // A schedule that gives a commitment alone, from before anything else was on record.
+    const nothing = { paidIn: null, distributions: null, value: null, multiple: null, irr: null };
+    render(
+      <AsStatedCard
+        statements={[
+          statedFixture({
+            ...HELD,
+            stated: { ...nothing, committed: '12000000' },
+            ours: { ...nothing, committed: null },
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Mar 31, 2025, holdings schedule' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('also-2025-03-31-schedule')).toHaveTextContent(
+      /^It states a commitment of \$12\.0M\.$/,
+    );
+  });
+
   it('keeps the latest three dates in view and folds the earlier ones', () => {
     const days = ['2025-03-31', '2024-12-31', '2024-09-30', '2024-06-30', '2024-03-31'];
     render(<AsStatedCard statements={days.map((asOf) => statedFixture({ ...HELD, asOf }))} />);

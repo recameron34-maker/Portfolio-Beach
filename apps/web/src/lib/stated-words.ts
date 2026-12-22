@@ -73,7 +73,8 @@ export function openBasis(unfunded: string, statements: readonly StatementBeside
 
 /** What a source states besides the figures the two lines compare; null when that is nothing. */
 export function alsoStated({ stated, ours }: StatementBeside): string | null {
-  const { committed, cost, paidIn, recallable, ownership } = stated;
+  const { committed, cost, recallable, ownership, ...compared } = stated;
+  const { paidIn } = compared;
   const parts = [
     ...(committed === null
       ? []
@@ -88,5 +89,6 @@ export function alsoStated({ stated, ours }: StatementBeside): string | null {
     ...(recallable === null ? [] : [`${formatMoneyM(recallable)} that may be called again`]),
     ...(ownership === null ? [] : [`ownership of ${formatPct(ownership)}`]),
   ];
-  return parts.length === 0 ? null : `It also states ${joinList(parts)}.`;
+  const also = Object.values(compared).some((figure) => figure !== null) ? 'also ' : '';
+  return parts.length === 0 ? null : `It ${also}states ${joinList(parts)}.`;
 }
