@@ -34,7 +34,7 @@ const answer = await engine.request({
 ## What the site has to do
 - Serve the files of `dist-browser` from one folder of its own origin. Every name but `manifest.json` carries a hash of the content, so they may be kept for good.
 - Send the policy with the worker's file too, not only with the page: a worker goes by the policy of its own response. It runs under `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'`.
-- Answer `GET` and `PUT` at `<filesUrl>/<SHA-256 of the file>`: 404 for one that is not there, 401 when the session has ended, 413 for one that is too large. A refusal may bring its own sentence, as `{ "error": "..." }`: the person is shown that. The hash of what comes back is checked before it is shown.
+- Answer `GET` and `PUT` at `<filesUrl>/<SHA-256 of the file>`: 404 for one that is not there, 401 when the session has ended, 413 for one that is too large. A refusal may bring its own sentence, as `{ "error": "..." }`: the person is shown that. The hash of what comes back is checked before it is shown. A file is given up on after two minutes, and one that is sent later the larger it is, because a save of the book waits for it.
 
 ## What differs from the API on a server
 - **Bank details** are not kept (D11). Every wire route answers 409, the same for everyone, before the request is read, and nothing can be sealed or opened. So a trade ticket cannot be approved here: that needs a verified wire instruction.

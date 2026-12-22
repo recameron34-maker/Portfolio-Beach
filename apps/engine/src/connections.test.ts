@@ -175,6 +175,18 @@ describe('kept files over HTTP', () => {
     await expect(files.put(name, bytes)).rejects.toThrow('could not be reached');
   });
 
+  it('have the longer to go out the larger they are, so a slow line can send any of them', async () => {
+    // A store that has a file after 100 ms, and gives up when it is told to.
+    const slow: typeof fetch = (_url, init) =>
+      new Promise((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        setTimeout(() => resolve(new Response(null, { status: 201 })), 100);
+      });
+    const files = filesAt('/pe/files', slow, 10);
+    await expect(files.put(name, bytes)).rejects.toThrow('could not be reached');
+    await files.put(name, new Uint8Array(100_000));
+  });
+
   it("give the store's own sentence when it has one", async () => {
     const said = (status: number, error: unknown): Response => Response.json({ error }, { status });
     const { send } = answering(
