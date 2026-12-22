@@ -85,9 +85,9 @@ export function postUnderwritingCommand(
 export const isStaleCase = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 412;
 
-/** A write to a base case changes every read of its position's base case, and the audit trail. */
+/** A write to a base case changes every read of its position's base case, what is missing, and the audit trail. */
 function refresh(queryClient: QueryClient, investmentId: string): void {
-  invalidate(queryClient, [readKey(investmentId), ['audit']]);
+  invalidate(queryClient, [readKey(investmentId), ['missing'], ['audit']]);
 }
 
 export interface SaveCaseVariables {
