@@ -505,6 +505,63 @@ describe('deal workspace', () => {
     );
   });
 
+  it('says of a sold position what is still owed, what stands for it until it is paid, or what to add', async () => {
+    const mark = (amount: string, date: string) => ({
+      amount,
+      date,
+      countedFrom: date,
+      paidInSince: '0',
+      receivedSince: '0',
+      usedUp: false,
+    });
+    const nav = async (sale: Parameters<typeof dealDetailFixture>[0]): Promise<HTMLElement> => {
+      cleanup();
+      mockApi({
+        [DEAL_PATHS.detail]: ok(
+          dealDetailFixture({ isActive: false, exitDate: '2023-09-28', navDate: null, ...sale }),
+        ),
+      });
+      renderWithQuery(<DealWorkspace />);
+      const tiles = await screen.findByTestId('deal-tiles');
+      return within(tiles).getByRole('group', { name: 'Current NAV' });
+    };
+    expect(
+      await nav({ nav: '1400000', navDate: '2023-12-31', reported: mark('1400000', '2023-12-31') }),
+    ).toHaveTextContent(
+      '$1.4MSold on Sep 28, 2023. $1,400,000 is still owed, valued on Dec 31, 2023.',
+    );
+    expect(
+      await nav({
+        nav: '14000000',
+        navDate: '2023-06-30',
+        reported: mark('14000000', '2023-06-30'),
+      }),
+    ).toHaveTextContent(
+      '$14.0MSold on Sep 28, 2023. Its last value stands until the money is on record.',
+    );
+    // Ninety days later nobody has said what came: what was paid in is known, and no return is.
+    expect(
+      await nav({
+        nav: '0',
+        reported: null,
+        payments: 'missing',
+        distributions: null,
+        grossMoic: null,
+        grossIrr: null,
+        irrFlag: 'payments_missing',
+      }),
+    ).toHaveTextContent(
+      '$0.0MSold on Sep 28, 2023. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    );
+    const tiles = screen.getByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent(
+      'What was received is not on record',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: payments are missing from the record',
+    );
+  });
+
   it('lets those who keep the records add a figure from its header, and says under it what came of it', async () => {
     setCredential('ops.one');
     mockBookApi({ others: { [DEAL_PATHS.detail]: dealDetailFixture() } });

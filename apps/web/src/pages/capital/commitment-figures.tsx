@@ -80,7 +80,7 @@ export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNod
       />
       <ReasonCell
         text={formatMoneyM(row.distributed)}
-        why={noCalls}
+        why={noMultiple ?? undefined}
         sub={again === null ? undefined : `${formatMoneyM(again)} recallable`}
       />
       <UnfundedCell row={row} why={noCalls} />

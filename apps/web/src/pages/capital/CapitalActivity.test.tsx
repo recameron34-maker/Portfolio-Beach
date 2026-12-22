@@ -353,6 +353,40 @@ describe('commitments and unfunded', () => {
     expect(within(row).getAllByRole('cell')[6]).toHaveTextContent(/^\$0\.0MRealized$/);
   });
 
+  it('keeps what was called on a commitment whose position was sold, and says that what came back is not on record', async () => {
+    // As the API answers one sold for over 90 days with no payment for the sale (docs/08 rule 18.4).
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? {
+            ...row,
+            payments: 'missing' as const,
+            called: '32427000',
+            distributed: null,
+            recallable: null,
+            unfunded: null,
+            nav: '0',
+            navDate: null,
+            reported: null,
+            markReason: null,
+            irrFlag: 'payments_missing' as const,
+          }
+        : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const cells = within(
+      within(table).getByText('Oysterbed Credit Fund I').closest('tr')!,
+    ).getAllByRole('cell');
+    expect(cells[3]).toHaveTextContent(/^\$32\.4MWhat was received is not on record$/);
+    expect(cells[4]).toHaveTextContent(/^- What was received is not on record$/);
+    expect(cells[5]).toHaveTextContent(/^- Payments missing from the record$/);
+    expect(cells[6]).toHaveTextContent(/^\$0\.0MRealized$/);
+    expect(cells[7]).toHaveTextContent(/^- What was received is not on record$/);
+    expect(cells[8]).toHaveTextContent('Not calculable: payments are missing from the record');
+  });
+
   it('shows what each commitment has returned: the multiple with what came back under it, and the IRR', async () => {
     const list = commitmentListFixture();
     list.items = list.items.map((row) =>
