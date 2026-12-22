@@ -241,7 +241,7 @@ function SourceValue({ source }: { source: UnderwritingCaseVersion['source'] }):
   if (source.document !== null) {
     return (
       <>
-        <HubLink href={documentHref(source.document.id)} testId="underwriting-source">
+        <HubLink href={documentHref(source.document.id, source.page)} testId="underwriting-source">
           {source.document.name}
         </HubLink>
         {place === null ? null : `, ${place}`}

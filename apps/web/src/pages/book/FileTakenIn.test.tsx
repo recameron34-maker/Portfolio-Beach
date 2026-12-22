@@ -141,7 +141,10 @@ describe('A file taken in', () => {
     await userEvent.click(
       within(screen.getByTestId('rows')).getAllByRole('button', { name: /^Page 2/ })[0]!,
     );
-    expect(paper.querySelector('iframe')).toHaveAttribute('src', 'blob:paper#page=2&view=FitH');
+    expect(paper.querySelector('iframe')).toHaveAttribute(
+      'src',
+      'blob:paper#page=2&view=FitH&navpanes=0',
+    );
     // Turning a page is not another reading of it.
     expect(asked(documentId)).toBe(1);
     await userEvent.click(within(paper).getByRole('button', { name: 'Hide the paper' }));

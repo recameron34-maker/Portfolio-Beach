@@ -653,7 +653,11 @@ function SuggestionNotes({
               </>
             ) : (
               <>
-                <Link to="/documents/$id" params={{ id: started.documentId }}>
+                <Link
+                  to="/documents/$id"
+                  params={{ id: started.documentId }}
+                  search={{ page: started.page }}
+                >
                   Source document
                 </Link>
                 {`, page ${started.page}.`}{' '}

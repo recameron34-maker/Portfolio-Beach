@@ -78,7 +78,8 @@ function PaperFrame({
       key={page}
       className="pb-paper-frame"
       title={`${name}, page ${page}`}
-      src={`${held.url}#page=${page}&view=FitH`}
+      // Without its side pane: half a page has room for the paper alone.
+      src={`${held.url}#page=${page}&view=FitH&navpanes=0`}
     />
   );
 }
@@ -94,6 +95,7 @@ export function PaperBeside({
   name,
   read,
   hasOwnButton = false,
+  start = null,
   children,
 }: {
   /** The name of the file. */
@@ -102,15 +104,18 @@ export function PaperBeside({
   read: () => Promise<Blob>;
   /** The page opens the file in a tab with a button of its own. */
   hasOwnButton?: boolean;
+  /** The page of the paper the person came for: it is shown at once, wherever it can be shown. */
+  start?: number | null;
   children: ReactNode;
 }): ReactNode {
   const isWide = useWideScreen();
   const isPhone = useNarrowScreen();
   const canShow = showsPdf() && !isPhone;
-  const [putAway, setPutAway] = useState(isPutAway);
+  const cameForPage = start !== null;
+  const [putAway, setPutAway] = useState(isPutAway && !cameForPage);
   // Below the width for both, the paper is asked for: it would push the rows out of sight.
-  const [asked, setAsked] = useState(false);
-  const [place, setPlace] = useState<Place>({ page: 1, words: null });
+  const [asked, setAsked] = useState(cameForPage);
+  const [place, setPlace] = useState<Place>({ page: start ?? 1, words: null });
   const [notOpened, setNotOpened] = useState('');
   const isOpen = canShow && (isWide ? !putAway : asked);
   const [tries, setTries] = useState(0);
@@ -160,7 +165,10 @@ export function PaperBeside({
     [canShow, inTab, isWide, show],
   );
   const isBeside = isWide && isOpen;
-  const atHand = useMemo(() => ({ follow, open, isBeside }), [follow, open, isBeside]);
+  const atHand = useMemo(
+    () => ({ follow, open, isBeside, cameForPage }),
+    [follow, open, isBeside, cameForPage],
+  );
   const putItAway = (): void => {
     isPutAway = true;
     setPutAway(true);
@@ -180,7 +188,7 @@ export function PaperBeside({
               </a>
               <div className="pb-paper-head">
                 <p className="pb-paper-place" aria-live="polite">
-                  <strong>Page {place.page}</strong>
+                  <strong>Page {place.page}</strong>{' '}
                   {place.words === null ? null : (
                     <span className="pb-meta">
                       Look for: <q>{place.words}</q>
@@ -216,14 +224,18 @@ export function PaperBeside({
                 onAgain={() => setTries((n) => n + 1)}
               />
             </>
-          ) : canShow || !hasOwnButton ? (
+          ) : canShow || !hasOwnButton || cameForPage ? (
             <Button
               ref={captureShow}
               size="small"
               icon={<Open16Regular />}
               onClick={() => (canShow ? show() : inTab(place.page))}
             >
-              {canShow ? 'Show the paper' : 'Open the paper'}
+              {canShow
+                ? 'Show the paper'
+                : cameForPage
+                  ? `Open the paper at page ${place.page}`
+                  : 'Open the paper'}
             </Button>
           ) : null}
           {notOpened === '' ? null : <Notice tone="bad">{notOpened}</Notice>}

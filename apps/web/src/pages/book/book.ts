@@ -5,6 +5,7 @@ import type {
   BookCommandBody,
   BookCounts,
   BookEffect,
+  BookFile,
   BookFinding,
   BookKind,
   BookLink,
@@ -328,6 +329,16 @@ export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]):
     many.turned_down > 0 ? `${count(many.turned_down)} turned down` : '',
   ].filter((part) => part !== '');
   return parts.length === 0 ? 'No rows' : parts.join(', ');
+}
+
+/** "Holdings schedule, 42 rows: 41 added, 1 to settle. Taken in Dec 21, 2026 by Operations One." */
+export function fileSentence(file: BookFile): string {
+  const day = formatDate(file.receivedAt.slice(0, 10));
+  const by = `${day}${file.receivedBy === null ? '' : ` by ${file.receivedBy}`}`;
+  const [first] = file.rows;
+  if (file.source === 'entry')
+    return `${first === undefined ? 'A record' : BOOK_KIND_SPECS[first.kind].label} entered in a form ${by}.`;
+  return `${whatAndHowMany(file)}: ${takenWords(file.rows)}. Taken in ${by}.`;
 }
 
 /** How many rows a file taken in has, and how many stand where. */

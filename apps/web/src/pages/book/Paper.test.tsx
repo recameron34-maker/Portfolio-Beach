@@ -71,7 +71,9 @@ afterEach(async () => {
 describe('The paper beside its figures', () => {
   it('stands beside them at its first page, as a PDF and nothing else', async () => {
     const { unmount } = show();
-    await waitFor(() => expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=1&view=FitH'));
+    await waitFor(() =>
+      expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=1&view=FitH&navpanes=0'),
+    );
     expect(frame()).toHaveAccessibleName(`${NAME}, page 1`);
     expect(read).toHaveBeenCalledTimes(1);
     // A file that says it is a page of its own is still opened as a PDF.
@@ -84,8 +86,8 @@ describe('The paper beside its figures', () => {
     show();
     await waitFor(() => expect(frame()).not.toBeNull());
     await userEvent.click(screen.getByRole('button', { name: `Page 2: ${WORDS}` }));
-    expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=2&view=FitH');
-    expect(paper()).toHaveTextContent(`Page 2Look for: ${WORDS}`);
+    expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=2&view=FitH&navpanes=0');
+    expect(paper()).toHaveTextContent(`Page 2 Look for: ${WORDS}`);
     expect(read).toHaveBeenCalledTimes(1);
   });
 
@@ -99,7 +101,7 @@ describe('The paper beside its figures', () => {
         <RowInHand />
       </PaperBeside>,
     );
-    expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=3&view=FitH');
+    expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=3&view=FitH&navpanes=0');
     expect(paper()).not.toHaveTextContent('Look for');
   });
 
@@ -143,7 +145,9 @@ describe('The paper beside its figures', () => {
       configurable: true,
     });
     await userEvent.click(screen.getByRole('button', { name: `Page 2: ${WORDS}` }));
-    await waitFor(() => expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=2&view=FitH'));
+    await waitFor(() =>
+      expect(frame()).toHaveAttribute('src', 'blob:paper-1#page=2&view=FitH&navpanes=0'),
+    );
     expect(scroll).toHaveBeenCalled();
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
@@ -173,6 +177,49 @@ describe('The paper beside its figures', () => {
     open.mockReturnValue(null);
     await userEvent.click(screen.getByRole('button', { name: `Page 2: ${WORDS}` }));
     expect(paper()).toHaveTextContent('Your browser did not open a tab for it.');
+  });
+});
+
+describe('A paper opened for one of its pages', () => {
+  /** What a page of one record shows by itself: its figures stand on page 3. */
+  const showAt = (page: number): ReturnType<typeof render> =>
+    render(
+      <PaperBeside name={NAME} read={read} hasOwnButton start={page}>
+        {rows}
+      </PaperBeside>,
+    );
+
+  it('is shown at that page at once, whatever was chosen for the papers before it', async () => {
+    show();
+    await waitFor(() => expect(frame()).not.toBeNull());
+    await userEvent.click(within(paper()).getByRole('button', { name: 'Hide the paper' }));
+    cleanup();
+    showAt(4);
+    await waitFor(() =>
+      expect(frame()).toHaveAttribute('src', expect.stringContaining('#page=4') as unknown),
+    );
+    // The choice still stands for the papers nobody asks a page of.
+    cleanup();
+    show();
+    expect(frame()).toBeNull();
+  });
+
+  it('is shown above its figures where there is no room for both', async () => {
+    screenOf(900);
+    showAt(4);
+    await waitFor(() =>
+      expect(frame()).toHaveAttribute('src', expect.stringContaining('#page=4') as unknown),
+    );
+  });
+
+  it('is offered at that page where it can only be opened in a tab', async () => {
+    const location = { replace: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue({ document: { body: {} }, location } as never);
+    screenOf(390);
+    showAt(4);
+    expect(read).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Open the paper at page 4' }));
+    await waitFor(() => expect(location.replace).toHaveBeenCalledWith('blob:paper-1#page=4'));
   });
 });
 

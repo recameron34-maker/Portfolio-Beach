@@ -907,7 +907,7 @@ export type SponsorContactList = z.infer<typeof sponsorContactList>;
 
 export const interactionType = z.enum(['email', 'meeting', 'call', 'event', 'note']);
 
-/** The states of the next step of a note (docs/18 section 26). */
+/** The states of the next step of a note (docs/18 section 27). */
 export const NEXT_STEP_STATES = ['open', 'done', 'cancelled'] as const;
 export const nextStepState = z.enum(NEXT_STEP_STATES);
 export type NextStepState = z.infer<typeof nextStepState>;
@@ -2616,6 +2616,12 @@ export type DocumentDuplicate = z.infer<typeof documentDuplicate>;
 export const documentDetail = documentSummary.extend({
   /** Every other document with the same content hash the caller may see. */
   duplicates: z.array(documentDuplicate),
+  /**
+   * The files of the book its content was taken in as, newest first (decision 0041, D24): only
+   * those the caller may read a row of. GET /book/files/{id} gives each with its rows. Left out
+   * where no file is ever taken in, which is the demo.
+   */
+  takenInAs: z.array(z.object({ fileId: uuid, receivedAt: z.string() })).optional(),
 });
 export type DocumentDetail = z.infer<typeof documentDetail>;
 

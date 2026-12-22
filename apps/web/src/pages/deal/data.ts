@@ -85,8 +85,8 @@ export function isHorizon(text: string): boolean {
  * than typed routes so the deal tabs can link to a document or a run whichever build of the hub
  * they ship with; the router resolves them like any other in-app link.
  */
-export const documentHref = (documentId: string): string =>
-  `/documents/${encodeURIComponent(documentId)}`;
+export const documentHref = (documentId: string, page: number | null = null): string =>
+  `/documents/${encodeURIComponent(documentId)}${page === null ? '' : `?page=${page}`}`;
 export const runHref = (runId: string): string =>
   `/documents/extraction/${encodeURIComponent(runId)}`;
 

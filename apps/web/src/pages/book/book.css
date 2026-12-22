@@ -662,6 +662,11 @@
 .pb-paper-rows:focus {
   outline: none;
 }
+/* The first section starts level with the paper beside it, as it does under a page's header. */
+.pb-paper-rows > .pb-card:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
 .pb-paper-head {
   display: flex;
   flex-wrap: wrap;
@@ -698,9 +703,29 @@
   display: grid;
   place-content: center;
 }
-/* A page is short beside a figure, and is pressed, so it keeps the height of a finger on a phone. */
-.pb-paper-page {
+/* A page stands in line with the words it goes with and leaves their lines as they are. For a
+   finger an invisible band 44px tall around it takes the touch, as for a button in any table. */
+.pb-btn-quiet.pb-paper-page {
+  position: relative;
+  min-height: 24px;
+  padding: 0 var(--pb-space-1);
   font-size: var(--pb-text-sm);
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .pb-paper-page::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+}
+/* One that comes first starts where the words under it start. */
+.pb-cell-sub > .pb-paper-page,
+.pb-book-finding > .pb-paper-page {
+  margin-left: calc(-1 * var(--pb-space-1));
 }
 @media (min-width: 1100px) {
   .pb-paper.is-open {

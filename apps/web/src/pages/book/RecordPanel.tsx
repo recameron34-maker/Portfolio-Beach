@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Field as FluentField, Input } from '@fluentui/react-components';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
@@ -34,12 +35,53 @@ const NOTHING_TYPED: Typed = {};
 /** Fields beyond which the panel is wide enough for three beside each other. */
 const MANY_FIELDS = 8;
 
+/**
+ * Where a record came from. One that was read from a document that is kept leads to it, at the page
+ * its figures stand on (SEC-9.4).
+ */
+function SourceOf({
+  record: { source, document },
+  mayClose,
+}: {
+  record: BookRecord;
+  mayClose: (() => boolean) | undefined;
+}): ReactNode {
+  if (document === undefined) return source;
+  return (
+    <Link
+      to="/documents/$id"
+      params={{ id: document.id }}
+      search={document.page === null ? {} : { page: document.page }}
+      onClick={(event) => {
+        // The page it opens from goes, and what is typed in the panel with it, but for a new tab.
+        const isNewTab = event.ctrlKey || event.metaKey || event.shiftKey;
+        if (!isNewTab && mayClose?.() === false) event.preventDefault();
+      }}
+    >
+      {source}
+    </Link>
+  );
+}
+
 /** What a record on record is told by: its sort, where it came from last, and when. */
-export function AboutRecord({ kind, record }: { kind: BookKind; record: BookRecord }): ReactNode {
+export function AboutRecord({
+  kind,
+  record,
+  mayClose,
+}: {
+  kind: BookKind;
+  record: BookRecord;
+  /** Asked before a link leaves the page: false keeps the person where they are. */
+  mayClose?: (() => boolean) | undefined;
+}): ReactNode {
   return (
     <span className="pb-meta-list">
       <span>{BOOK_KIND_SPECS[kind].label}</span>
-      {record.source === null ? null : <span>{record.source}</span>}
+      {record.source === null ? null : (
+        <span>
+          <SourceOf record={record} mayClose={mayClose} />
+        </span>
+      )}
       {record.updatedAt === null ? null : <span>{formatDate(record.updatedAt.slice(0, 10))}</span>}
     </span>
   );
@@ -240,7 +282,7 @@ export function RecordPanel({
           (about ?? spec.says)
         ) : (
           <>
-            <AboutRecord kind={kind} record={record} />
+            <AboutRecord kind={kind} record={record} mayClose={mayClose} />
             {about === undefined ? null : <span className="pb-book-panel-about">{about}</span>}
           </>
         )

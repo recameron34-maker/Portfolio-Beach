@@ -197,7 +197,7 @@ describe('deal workspace: the position against the base case', () => {
     expect(block).toHaveTextContent('Reason for the revisionSponsor re-underwrote after the 2022');
     expect(screen.getByTestId('underwriting-source')).toHaveAttribute(
       'href',
-      `/documents/${UW_ID.document}`,
+      `/documents/${UW_ID.document}?page=12`,
     );
     expect(block).toHaveTextContent(
       'SourceSaltmarsh Holdings sponsor model 2023, page 12, Base case!B14',

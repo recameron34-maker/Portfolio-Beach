@@ -35,6 +35,7 @@ import {
   mayGenerate,
   mayIndex,
   noTextLine,
+  parseDocumentSearch,
   quarterEndProblem,
   REVIEW_STATUSES,
   reviewWord,
@@ -286,6 +287,13 @@ describe('documents helpers', () => {
       opportunityId: DEAL.id,
     });
     expect(() => documentCommandBody.parse(ofDeal)).not.toThrow();
+  });
+
+  it('takes the page a document is opened for from its address, and nothing else', () => {
+    expect(parseDocumentSearch({ page: 3 })).toEqual({ page: 3 });
+    expect(parseDocumentSearch({ page: '3', view: 'all' })).toEqual({ page: 3 });
+    for (const page of [undefined, null, '', 'three', 0, -1, 1.5, '1.5', true, [2], Infinity])
+      expect(parseDocumentSearch({ page }), String(page)).toEqual({});
   });
 
   it('defaults the quarter to generate to the latest quarter end on or before the record', () => {

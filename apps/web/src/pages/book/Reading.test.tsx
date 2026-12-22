@@ -711,19 +711,21 @@ describe('What was read of a PDF', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
     await open(STAND_IN_FILES.statement);
     const frame = (): HTMLElement | null => card('paper').querySelector('iframe');
-    await waitFor(() => expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH'));
+    await waitFor(() =>
+      expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH&navpanes=0'),
+    );
     // The file as it was chosen: nothing is asked of the API for it.
     expect(await kept[0]?.text()).toBe(await fileNamed(STAND_IN_FILES.statement).text());
     const paidIn = figure(/^Contributions to date/);
     await userEvent.click(within(paidIn).getByRole('button', { name: /^Page 2/ }));
-    expect(frame()).toHaveAttribute('src', 'blob:paper#page=2&view=FitH');
+    expect(frame()).toHaveAttribute('src', 'blob:paper#page=2&view=FitH&navpanes=0');
     expect(card('paper')).toHaveTextContent('Look for: Contributions since inception 19,500,000');
     // How it was read leads there too.
     const how = card('how-read');
     await userEvent.click(within(how).getByText('statement-q2'));
     const balance = within(how).getByRole('row', { name: /^Ending capital balance/ });
     await userEvent.click(within(balance).getByRole('button', { name: /^Page 1/ }));
-    expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH');
+    expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH&navpanes=0');
   });
 
   it('keeps the paper in sight while a row of it is looked at', async () => {
@@ -739,7 +741,7 @@ describe('What was read of a PDF', () => {
     expect(document.querySelector('.pb-dialog-backdrop')).toBeNull();
     expect(card('paper').querySelector('iframe')).toHaveAttribute(
       'src',
-      'blob:paper#page=2&view=FitH',
+      'blob:paper#page=2&view=FitH&navpanes=0',
     );
   });
 
@@ -1090,7 +1092,7 @@ describe('What was read of a PDF', () => {
     const panel = await screen.findByRole('dialog');
     // A company of its list names its own line and page, like any other figure.
     expect(within(panel).getByRole('row', { name: /^Company/ })).toHaveTextContent(
-      /Sample Juniper Foods 10\.0Page 2$/,
+      /Sample Juniper Foods 10\.0 Page 2$/,
     );
     expect(within(panel).getByRole('row', { name: /^Sponsor Example/ })).toHaveTextContent(
       'General Partner: Example Growth Partners',

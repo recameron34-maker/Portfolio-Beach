@@ -34,6 +34,17 @@ const PERIOD_DOC_TYPES: ReadonlySet<string> = new Set([
 export const hasPeriod = (docType: string | null): boolean =>
   docType !== null && PERIOD_DOC_TYPES.has(docType);
 
+/** The types whose figures the book reads when the file is added to it (decision 0041, D10). */
+const FIGURE_DOC_TYPES: ReadonlySet<string> = new Set([
+  EXPECTED_DOC_TYPES.quarterlyFinancials,
+  EXPECTED_DOC_TYPES.capitalAccountStatement,
+  'doc_type.capital_call',
+  'doc_type.distribution_notice',
+]);
+
+export const givesFigures = (docType: string | null): boolean =>
+  docType !== null && FIGURE_DOC_TYPES.has(docType);
+
 /** What matching reads of a classified document: its type and its links. */
 export interface ExpectedAnswer {
   docType: string | null;

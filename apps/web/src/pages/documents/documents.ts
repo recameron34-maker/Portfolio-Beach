@@ -232,6 +232,12 @@ export function dayOf(iso: string | null): string {
   return iso === null ? MISSING : formatDate(iso.slice(0, 10));
 }
 
+/** What the address of a document may say: the page it is opened for. Anything else is dropped. */
+export function parseDocumentSearch(search: Record<string, unknown>): { page?: number } {
+  const page = typeof search.page === 'string' ? Number(search.page) : search.page;
+  return typeof page === 'number' && Number.isInteger(page) && page >= 1 ? { page } : {};
+}
+
 /** "quarterly report, period end": the keywords the classifier matched, or the placeholder. */
 export function keywordsText(evidence: ClassifierEvidence): string {
   return evidence.keywords.length === 0 ? MISSING : evidence.keywords.join(', ');

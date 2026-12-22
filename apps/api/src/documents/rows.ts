@@ -1,4 +1,4 @@
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isCalendarDate } from '@pb/calc';
@@ -208,6 +208,32 @@ export async function duplicatesOf(tx: Tx, documentId: string): Promise<Document
   }));
 }
 
+/**
+ * The files of the book that hold the same content, newest first: what was read from a document is
+ * found by what is in it, however it came in (decision 0041, D24). One of whose rows the caller
+ * may read none is not there, so it tells of no record behind a wall (SEC-5.3), and a role that
+ * reads no file of the book has none.
+ */
+async function takenInAs(
+  tx: Tx,
+  contentHash: string,
+): Promise<NonNullable<DocumentDetail['takenInAs']>> {
+  const f = schema.intakeFile;
+  const r = schema.intakeRow;
+  const files = await tx
+    .select({ fileId: f.id, receivedAt: f.receivedAt })
+    .from(f)
+    .where(
+      and(
+        eq(f.source, 'book'),
+        sql`${f.reading} ->> 'fileHash' = ${contentHash}`,
+        exists(tx.select({ id: r.id }).from(r).where(eq(r.intakeFileId, f.id))),
+      ),
+    )
+    .orderBy(desc(f.receivedAt), desc(f.id));
+  return files.map(({ fileId, receivedAt }) => ({ fileId, receivedAt: receivedAt.toISOString() }));
+}
+
 /** The document as the detail answers it, or null when the caller cannot see it. */
 export async function loadDetail(tx: Tx, documentId: string): Promise<DocumentDetail | null> {
   const rows = await loadDocuments(tx, { where: eq(d.id, documentId), limit: 1 });
@@ -217,6 +243,7 @@ export async function loadDetail(tx: Tx, documentId: string): Promise<DocumentDe
   return {
     ...toSummary(row, runs.get(row.id) ?? null),
     duplicates: await duplicatesOf(tx, row.id),
+    takenInAs: await takenInAs(tx, row.contentHash),
   };
 }
 

@@ -4,16 +4,14 @@ import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
-import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
-import { fetchDocumentFile, meQuery } from '../../app/queries.js';
+import { fetchDocumentPaper, meQuery } from '../../app/queries.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { rolesLabel } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { FileActions } from '../documents/FileActions.js';
-import { dayOf } from '../intake/intake.js';
 import { bookFileQuery, takenInQuery, useFileCommand, wantsReason, whyNotDone } from './api.js';
 import { arriveWith, useArrival } from './arrival.js';
 import type { Arrival } from './arrival.js';
@@ -25,15 +23,14 @@ import {
   BOOK_ROLES,
   canUse,
   changesLocked,
+  fileSentence,
   isPaper,
   isWaiting,
   lockedSubject,
   lowerFirst,
   noticeTone,
   rowsText,
-  takenWords,
   turnedDownBy,
-  whatAndHowMany,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
@@ -336,15 +333,6 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
 
 /* ---- The page ---- */
 
-/** "Holdings schedule, 42 rows: 41 added, 1 to settle. Taken in Dec 21, 2026 by Operations One." */
-function fileSentence(file: BookFile): string {
-  const by = `${dayOf(file.receivedAt)}${file.receivedBy === null ? '' : ` by ${file.receivedBy}`}`;
-  const [first] = file.rows;
-  if (file.source === 'entry')
-    return `${first === undefined ? 'A record' : BOOK_KIND_SPECS[first.kind].label} entered in a form ${by}.`;
-  return `${whatAndHowMany(file)}: ${takenWords(file.rows)}. Taken in ${by}.`;
-}
-
 function TakenInFile({
   file,
   roles,
@@ -385,10 +373,7 @@ function TakenInFile({
   const onFailed = (words: string): void => say('bad', words);
   const { documentId } = file;
   // Asked for each time the paper is shown, so that each reading of it is on the audit trail.
-  const original = useCallback(
-    async () => new Blob([(await fetchDocumentFile(documentId ?? '')).bytes as BlobPart]),
-    [documentId],
-  );
+  const original = useCallback(() => fetchDocumentPaper(documentId ?? ''), [documentId]);
   const rows = (
     <>
       <WhatIsLeft file={file} roles={roles} />

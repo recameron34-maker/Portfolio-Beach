@@ -1,15 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
 import type { DocumentDetail, DocumentPages } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
-import { privateMode } from '../../app/env.js';
+import { previewMode, privateMode } from '../../app/env.js';
 import { describeActionError, useClassifyDocument } from '../../app/mutations.js';
 import {
   documentPagesQuery,
   documentQuery,
+  fetchDocumentPaper,
   investmentsQuery,
   meQuery,
   sponsorQuery,
@@ -36,6 +37,7 @@ import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { PaperBeside } from '../book/Paper.js';
 import { opportunitiesQuery } from '../pipeline/api.js';
 import {
   candidatesText,
@@ -62,6 +64,7 @@ import {
 } from './documents.js';
 import type { ClassifyForm } from './documents.js';
 import { FileActions } from './FileActions.js';
+import { ReadFromIt } from './ReadFromIt.js';
 import './documents.css';
 
 /** The candidate the API writes for the classifier's own suggestion: "classifier suggestion: <code>". */
@@ -241,10 +244,11 @@ function DuplicatesCard({ doc }: { doc: DocumentDetail }): ReactNode {
 }
 
 /** The lines of one page as the reader returned them, with a selector for the page. */
-function PagesView({ pages }: { pages: DocumentPages }): ReactNode {
+function PagesView({ pages, start }: { pages: DocumentPages; start: number | null }): ReactNode {
   const selectId = useId();
   const reduced = useReducedMotion();
-  const [number, setNumber] = useState(pages.pages[0]?.number ?? 1);
+  // A page it does not have is the first one, as no page is.
+  const [number, setNumber] = useState(start ?? pages.pages[0]?.number ?? 1);
   // Once the reader picks another page, the new page's text fades in where the old one was.
   const [swapped, setSwapped] = useState(false);
   const page = pages.pages.find((p) => p.number === number) ?? pages.pages[0];
@@ -292,7 +296,7 @@ function PagesView({ pages }: { pages: DocumentPages }): ReactNode {
 }
 
 /** The document's text page by page, read from the store on demand (audited); a file the reader refuses says so. */
-function PagesCard({ doc }: { doc: DocumentDetail }): ReactNode {
+function PagesCard({ doc, start }: { doc: DocumentDetail; start: number | null }): ReactNode {
   const without = noTextLine(doc);
   const q = useQuery({ ...documentPagesQuery(doc.id), enabled: without === null });
   return (
@@ -314,7 +318,7 @@ function PagesCard({ doc }: { doc: DocumentDetail }): ReactNode {
           testId="document-pages-unavailable"
         />
       ) : (
-        <PagesView pages={q.data} />
+        <PagesView pages={q.data} start={start} />
       )}
     </Card>
   );
@@ -555,9 +559,12 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
 function DocumentBody({
   doc,
   roles,
+  page,
 }: {
   doc: DocumentDetail;
   roles: readonly string[];
+  /** The page the person came for, from a figure that stands on it. */
+  page: number | null;
 }): ReactNode {
   const log = useActionLog();
   const offered = classifyOffered(roles, doc);
@@ -574,6 +581,16 @@ function DocumentBody({
     const active = document.activeElement;
     if (active === null || active === document.body) title.current?.focus();
   }, [offered]);
+  const paper = useCallback(() => fetchDocumentPaper(doc.id), [doc.id]);
+  const isRead = (doc.takenInAs ?? []).length > 0;
+  const about = (
+    <>
+      <ReadFromIt doc={doc} roles={roles} />
+      {privateMode ? <FileFactsCard doc={doc} /> : <MetadataCard doc={doc} />}
+      <DuplicatesCard doc={doc} />
+      <PagesCard key={page} doc={doc} start={page} />
+    </>
+  );
   return (
     <>
       <PageHeader
@@ -605,21 +622,27 @@ function DocumentBody({
           {CLASSIFY_READ_ONLY}
         </p>
       ) : null}
-      {privateMode ? <FileFactsCard doc={doc} /> : <MetadataCard doc={doc} />}
-      <DuplicatesCard doc={doc} />
-      <PagesCard doc={doc} />
+      {/* The paper stands beside what was read from it, and is there for whoever came for a page. */}
+      {!previewMode && isPdf(doc) && (isRead || page !== null) ? (
+        <PaperBeside key={page} name={doc.fileName} read={paper} hasOwnButton start={page}>
+          {about}
+        </PaperBeside>
+      ) : (
+        about
+      )}
     </>
   );
 }
 
 /**
- * One document (docs/04 M3, docs/18 section 6): its banner and links, the store's metadata and
- * the classifier's evidence, its duplicates, its text page by page, and for a NeedsReview document
- * the classify form for the deal team and operations. A document past the reader's wall is not
- * found (SEC-8.5).
+ * One document (docs/04 M3, docs/18 section 6): its banner and links, what was read from it beside
+ * the paper itself, the store's metadata and the classifier's evidence, its duplicates, its text
+ * page by page, and for a NeedsReview document the classify form for the deal team and operations.
+ * A document past the reader's wall is not found (SEC-8.5).
  */
 export function DocumentDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/documents/$id' });
+  const { page = null } = useSearch({ from: '/app/documents/$id' });
   const me = useQuery(meQuery);
   const q = useQuery(documentQuery(id));
   // The roles decide whether the classify form or the read-only sentence shows, so nothing is
@@ -647,5 +670,5 @@ export function DocumentDetailPage(): ReactNode {
       </>
     );
   }
-  return <DocumentBody doc={q.data} roles={me.data?.roles ?? []} />;
+  return <DocumentBody doc={q.data} roles={me.data?.roles ?? []} page={page} />;
 }

@@ -462,6 +462,10 @@ export async function fetchDocumentFile(
   };
 }
 
+/** The same as a file of this tab, for the paper beside its figures. */
+export const fetchDocumentPaper = async (id: string): Promise<Blob> =>
+  new Blob([(await fetchDocumentFile(id)).bytes as BlobPart]);
+
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
 /** What a document is kept with: a position, or a deal that may become one. */

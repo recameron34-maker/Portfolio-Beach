@@ -344,6 +344,11 @@ export const bookRecord = z.object({
   values: bookValues,
   /** Where the values came from: a file and its row, a document and its page, or a form. */
   source: z.string().nullable(),
+  /**
+   * The document they were read from, at the page the figures stand on, where one is kept and the
+   * caller may open it. A sheet has no page.
+   */
+  document: z.object({ id: uuid, page: z.number().int().min(1).nullable() }).optional(),
   updatedAt: z.string().nullable(),
 });
 export type BookRecord = z.infer<typeof bookRecord>;

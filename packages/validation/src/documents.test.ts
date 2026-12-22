@@ -3,6 +3,7 @@ import {
   EXPECTED_DOC_TYPES,
   STATEMENT_HOLD_REASONS,
   expectedParentOf,
+  givesFigures,
   hasPeriod,
   isStatementHoldReason,
   statementHold,
@@ -56,6 +57,21 @@ describe('hasPeriod: whether a document type speaks of a quarter or a year (deci
       'doc_type.other',
     ])
       expect(hasPeriod(docType), String(docType)).toBe(false);
+  });
+});
+
+describe('givesFigures: whether the book reads figures from a paper of this type (decision 0041)', () => {
+  it('is what is said of a report, a statement and a notice alone', () => {
+    for (const docType of [
+      REPORT,
+      STATEMENT,
+      'doc_type.capital_call',
+      'doc_type.distribution_notice',
+    ])
+      expect(givesFigures(docType), docType).toBe(true);
+    // A letter has figures in it as well: nothing reads them, so nobody is told to add it for them.
+    for (const docType of [null, '', 'doc_type.quarterly_letter', 'doc_type.k1', 'doc_type.other'])
+      expect(givesFigures(docType), String(docType)).toBe(false);
   });
 });
 

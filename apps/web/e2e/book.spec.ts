@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { documentPage } from '@pb/contracts';
+import type { BookFile } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
-import { loadDataset, seriousViolations, signInAs } from './fixtures.js';
+import { apiCall, indexDocuments, loadDataset, seriousViolations, signInAs } from './fixtures.js';
 
 /**
  * The way a person's files go (decision 0041), from dropping them to the records they became: every
@@ -36,12 +38,12 @@ async function openBook(
   };
 }
 
-/** Answers a read of the API with nothing on it, whatever this suite's own data hold. */
-async function without(page: Page, path: string, nothing: object): Promise<void> {
+/** Answers a read of the API with this in it, whatever this suite's own data say of it. */
+async function instead(page: Page, path: string, said: object): Promise<void> {
   await page.route(path, async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as object;
-    await route.fulfill({ response, json: { ...body, ...nothing } });
+    await route.fulfill({ response, json: { ...body, ...said } });
   });
 }
 
@@ -206,6 +208,42 @@ for (const width of [1280, 360]) {
       await look(page, 'a statement taken in');
     });
 
+    test('what was read from a document stands on its page @a11y', async ({ page }) => {
+      test.setTimeout(120_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      // The stand-in takes a report in, and a report of the hub is the document it came as.
+      const taken = await page.evaluate(async (fileName) => {
+        const answer = await fetch('/api/v1/book/files', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ fileName, contentBase64: 'AAAA' }),
+        });
+        return (await answer.json()) as BookFile;
+      }, FILES.report);
+      await indexDocuments(page);
+      const reports = '/api/v1/documents?docType=doc_type.quarterly_financials&limit=1';
+      const { items } = await apiCall(page, 'GET', reports, 'ops.one', documentPage);
+      const address = `/documents/${items[0]?.id ?? ''}`;
+      await instead(page, `**/api/v1${address}`, {
+        takenInAs: [{ fileId: taken.id, receivedAt: taken.receivedAt }],
+      });
+      await page.goto(`${address}?page=2`);
+      await page.getByRole('link', { name: 'Open the file as it was taken in' }).waitFor();
+      const rows = page.getByTestId('rows');
+      await expect(rows.getByRole('button', { name: /held by Example Growth/ })).toHaveCount(4);
+      await expect(page.getByTestId('document-pages')).toContainText('Page 2 of', {
+        timeout: 20_000,
+      });
+      await look(page, 'a document with what was read from it');
+      await rows
+        .getByRole('button', { name: /held by Example Growth/ })
+        .first()
+        .click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a row of it beside the page');
+    });
+
     test('the records and their form @a11y', async ({ page }) => {
       test.setTimeout(180_000);
       const signIn = await openBook(page);
@@ -246,11 +284,11 @@ for (const width of [1280, 360]) {
     test('a book with nothing in it leads to the files that fill it @a11y', async ({ page }) => {
       test.setTimeout(120_000);
       const signIn = await openBook(page, { empty: true });
-      await without(page, '**/api/v1/analytics/summary*', {
+      await instead(page, '**/api/v1/analytics/summary*', {
         activeInvestments: 0,
         realizedInvestments: 0,
       });
-      await without(page, '**/api/v1/investments?*', { items: [], nextCursor: null });
+      await instead(page, '**/api/v1/investments?*', { items: [], nextCursor: null });
       await signIn('ops.one');
       await page.getByTestId('start-here').waitFor();
       await look(page, 'Home with nothing on record');

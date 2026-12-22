@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   bookChange,
   bookEffect,
@@ -358,7 +358,8 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       : kept;
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
   const fileHash = kept.fileHash ?? null;
-  const documentId = await documentKeeping(tx, fileHash);
+  const documentId =
+    fileHash === null ? undefined : (await documentsKeeping(tx, [fileHash])).get(fileHash);
   const cellsOf = cellsIn(reading.sheets);
   return {
     header,
@@ -391,25 +392,33 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       counts: countEffects(rows.map((r) => r.payload.effect)),
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
-      ...(documentId === null ? {} : { documentId }),
+      ...(documentId === undefined ? {} : { documentId }),
     },
   };
 }
 
 /**
- * The document that keeps a file, for a reader who may open it: the same content is the same
- * document. One a deal keeps for itself comes after the book's own (decision 0041, D24).
+ * The document that keeps each file, by the hash of its content, for a reader who may open it: the
+ * same content is the same document. One a deal keeps for itself comes after the book's own
+ * (decision 0041, D24).
  */
-async function documentKeeping(tx: Tx, fileHash: Text): Promise<Text> {
-  if (fileHash === null) return null;
+export async function documentsKeeping(
+  tx: Tx,
+  fileHashes: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  if (fileHashes.length === 0) return new Map();
   const d = schema.document;
-  const [found] = await tx
-    .select({ id: d.id })
+  const found = await tx
+    .selectDistinctOn([d.contentHash], { hash: d.contentHash, id: d.id })
     .from(d)
-    .where(and(eq(d.contentHash, fileHash), ne(d.reviewStatus, 'Duplicate')))
-    .orderBy(asc(sql`${d.opportunityId} is not null`), asc(d.indexedAt), asc(d.id))
-    .limit(1);
-  return found?.id ?? null;
+    .where(and(inArray(d.contentHash, [...fileHashes]), ne(d.reviewStatus, 'Duplicate')))
+    .orderBy(
+      asc(d.contentHash),
+      asc(sql`${d.opportunityId} is not null`),
+      asc(d.indexedAt),
+      asc(d.id),
+    );
+  return new Map(found.map(({ hash, id }) => [hash, id]));
 }
 
 /** A finding of the book as the list of every intake keeps one: a note has no place there. */

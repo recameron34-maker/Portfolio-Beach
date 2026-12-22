@@ -225,7 +225,7 @@ describe('performance tab, equity position', () => {
     renderWithQuery(<PerformanceTab />);
     const link = await screen.findByTestId('performance-source-2025-06-30');
     expect(link.tagName).toBe('A');
-    expect(link).toHaveAttribute('href', `/documents/${DEAL_DOCUMENT_ID.report}`);
+    expect(link).toHaveAttribute('href', `/documents/${DEAL_DOCUMENT_ID.report}?page=3`);
     expect(link).toHaveTextContent('page 3');
     expect(link).toHaveAccessibleName('page 3, source of Jun 30, 2025');
     const run = screen.getByRole('link', { name: 'run that read Jun 30, 2025' });

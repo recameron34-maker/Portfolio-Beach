@@ -8,6 +8,8 @@ export interface PaperAtHand {
   open: (page: number, words: string | null) => void;
   /** The paper stands beside the rows now, so what is said of one of them leaves it in sight. */
   isBeside: boolean;
+  /** The person came for a page of it: what the page shows by itself does not turn it to another. */
+  cameForPage: boolean;
 }
 
 export const AtHand = createContext<PaperAtHand | null>(null);

@@ -5,6 +5,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '../../api/client.js';
 import { clearCredential, setCredential } from '../../app/session.js';
+import { bytesOf } from '../../lib/file-bytes.js';
 import { LARGEST_FILE_BYTES } from '../../lib/file-size.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -18,6 +19,7 @@ import {
   holdFiles,
   letGo,
   markTaken,
+  originalOf,
   say,
   startTaking,
   useHeldFiles,
@@ -306,6 +308,18 @@ describe('files held in the page', () => {
     ]);
     expect(Object.keys(window.sessionStorage)).toEqual(['pb.credential']);
     expect(Object.keys(window.localStorage)).toEqual([]);
+  });
+
+  it('gives a file back as it was chosen while it is held, to be looked at', async () => {
+    show();
+    drop(fileNamed(STAND_IN_FILES.statement, 'the words of the paper'));
+    await waitFor(() => expect(held.files.map((file) => file.status)).toEqual(['held']));
+    const [file] = held.files;
+    if (file === undefined) throw new Error('no file is held');
+    const words = new TextDecoder().decode(await bytesOf(await originalOf(file)));
+    expect(words).toBe('the words of the paper');
+    act(() => letGo(file.key));
+    await expect(originalOf(file)).rejects.toThrow('This file is no longer on the page.');
   });
 
   it('asks before the tab is closed with a file in it, and only then', async () => {

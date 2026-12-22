@@ -390,7 +390,7 @@ test('a report then a statement suggest a mark; operations opens the draft from 
   await expect(started).toContainText('Source document, page 1.');
   await expect(started.getByRole('link', { name: 'Source document' })).toHaveAttribute(
     'href',
-    `/documents/${statementDoc.id}`,
+    `/documents/${statementDoc.id}?page=1`,
   );
 
   // Whoever approved the statement stood behind the figure: they cannot approve the valuation.
