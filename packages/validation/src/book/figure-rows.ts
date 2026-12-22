@@ -1,6 +1,13 @@
 import type { BookSheet } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { contentsOf, isCompanyLike, isFundLike, isNumber, isVehicleLike } from './contents.js';
+import {
+  contentsOf,
+  isCompanyLike,
+  isDay,
+  isFundLike,
+  isNumber,
+  isVehicleLike,
+} from './contents.js';
 import type { Contents } from './contents.js';
 import {
   DATED_KINDS,
@@ -128,7 +135,6 @@ const UNIT_COLUMN = /^(?:units?|uom|units? of measure|scale|denomination|currenc
 const NO_FIGURE = 'It holds no figure.';
 const NO_NAME = 'Nothing on the row says what its figures are.';
 const OVER_ROWS = 'It is a heading over the rows under it.';
-const TOTAL_ROW = 'It is a total of other rows, and is not compared with them here.';
 /** Said again with the field once it is known what the names are. */
 export const GIVES_NAME = 'It is the heading of the rows under it, and says whose they are.';
 const YOU_LEFT_IT_OUT = 'you left it out';
@@ -224,6 +230,19 @@ class Finder {
     const contents = this.contents.get(index);
     return contents !== undefined && contents.filled > 0 && contents[sort] * 2 > contents.filled;
   }
+  /** Whether a column has a day beside most of the labels. The totals under a list may stand in it too. */
+  private holdsDays({ index }: TableColumn, label: TableColumn): boolean {
+    const { header, end } = this.input.table;
+    let [filled, days] = [0, 0];
+    for (let row = header + 1; row < Math.min(end, header + 1 + ROWS_LOOKED_AT); row += 1) {
+      const cell = this.cell(row, index);
+      if (cell === undefined || this.cell(row, label.index) === undefined) continue;
+      filled += 1;
+      if (isDay(cell)) days += 1;
+    }
+    return days * 2 > filled;
+  }
+
   run(): FigureRows | null {
     const { table } = this.input;
     const found = this.labelColumn();
@@ -237,7 +256,7 @@ class Finder {
       (column) => column !== label && !amounts.has(column) && !unread.has(column),
     );
     const unit = rest.find(({ heading }) => UNIT_COLUMN.test(heading.text));
-    const day = this.isDated ? undefined : rest.find((column) => this.isMostly(column, 'dates'));
+    const day = this.isDated ? undefined : rest.find((column) => this.holdsDays(column, label));
     const who = rest.filter(
       (column) => column !== day && column !== unit && this.saysWho(column, label),
     );
@@ -430,7 +449,7 @@ class Finder {
         const heading = this.read(sort.text);
         part = { reason: whyNotOnRecord(heading), ltm: heading.key.split(' ').includes('ltm') };
       } else if (sort.is === 'line') {
-        if (this.isTotalGroup(group)) this.skip(row, TOTAL_ROW);
+        if (this.isTotalGroup(group)) this.skip(row, REASONS.totalApart);
         else if (part.reason !== null) this.skip(row, sentence(part.reason));
         else {
           const { heading } = sort;

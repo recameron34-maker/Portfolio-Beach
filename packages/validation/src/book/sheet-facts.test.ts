@@ -182,6 +182,23 @@ describe('names', () => {
     ).toEqual([]);
   });
 
+  it('are none of the words about how a file was made', () => {
+    for (const title of [
+      'Holdings export, run 10/14/2026 09:12',
+      'Portfolio report - generated 14 Oct 2026',
+      'Exported by the reporting team on 10/14/2026',
+      'Last updated 10/14/2026',
+      'all figures as reported by managers',
+    ])
+      expect(around([[title]]).names.filter(({ from }) => from.startsWith('the title'))).toEqual(
+        [],
+      );
+    expect(around([['Sample Beach I holdings, run 10/14/2026']]).names.map(value)).toContainEqual([
+      'Sample Beach I',
+      'the title in A1',
+    ]);
+  });
+
   it('come from the tab and the file last, and never from a name a program gave', () => {
     const facts = around([['Trial Program']], {
       sheet: 'Sample Beach I',

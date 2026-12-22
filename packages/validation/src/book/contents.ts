@@ -65,6 +65,17 @@ function isAddress(text: string): boolean {
 export const isNumber = (cell: BookCell | undefined): boolean =>
   cell?.kind === 'number' || (cell?.kind === 'text' && numberParts(cell.text) !== null);
 
+/** Whether a cell is a day or a period: a date, one typed as text, or the number a spreadsheet keeps for a day. */
+export function isDay(cell: BookCell | undefined): boolean {
+  if (cell?.kind === 'date') return true;
+  if (cell === undefined || !isNumber(cell))
+    return cell?.kind === 'text' && /\d/.test(cell.text) && dateParts(cell.text) !== null;
+  const text = cell.text.trim();
+  const day = /^\d{5}$/.test(text) ? Number(text) : 0;
+  const isDayNumber = day >= FIRST_DAY_NUMBER && day <= LAST_DAY_NUMBER;
+  return isDayNumber || (cell.kind === 'text' && dateParts(text) !== null);
+}
+
 function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
   const texts = new Set<string>();
   const found = { filled: 0, numbers: 0, dates: 0, currencies: 0, emails: 0 };
@@ -76,10 +87,8 @@ function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
     found.filled += 1;
     const text = cell.text.trim();
     if (texts.size < DISTINCT_KEPT) texts.add(text);
-    if (cell.kind === 'date') {
-      found.dates += 1;
-      continue;
-    }
+    if (isDay(cell)) found.dates += 1;
+    if (cell.kind === 'date') continue;
     if (currencyNamed(text) !== null) found.currencies += 1;
     if (isNumber(cell)) {
       found.numbers += 1;
@@ -87,13 +96,8 @@ function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
         counted += 1;
         next += 1;
       }
-      const day = /^\d{5}$/.test(text) ? Number(text) : 0;
-      if (day >= FIRST_DAY_NUMBER && day <= LAST_DAY_NUMBER) found.dates += 1;
     }
-    if (cell.kind === 'text') {
-      if (/\d/.test(text) && dateParts(text) !== null) found.dates += 1;
-      if (isAddress(text)) found.emails += 1;
-    }
+    if (cell.kind === 'text' && isAddress(text)) found.emails += 1;
   }
   const counting = counted >= 2 && counted >= found.numbers * 0.8 && counted >= found.filled * 0.8;
   return { ...found, counting, texts };

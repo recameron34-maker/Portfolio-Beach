@@ -350,7 +350,10 @@ const ENDS_A_NAME = new Set(['holding', 'investment']);
 const VERSION = /^(?:v\d+(?:\.\d+)*|\(\d+\)|(?:sheet|tab|table|book)\d+)$/i;
 const JOINS = /^(?:of|for|by|in|at|and|&)$/i;
 const LEADS_TO_DAY =
-  /^(?:as|of|at|for|the|on|per|dated|to|from|through|quarter|period|year|months?|half|ended|ending|end|-|stand|zum|vom|bis|au|du)$/i;
+  /^(?:as|of|at|for|the|on|last|per|dated|to|from|through|quarter|period|year|months?|half|ended|ending|end|-|stand|zum|vom|bis|au|du)$/i;
+/** How a title says when a file was made, and by whom. */
+const MADE =
+  /^(?:(?:last |date )?(?:printed|prepared|created|updated|generated|exported|downloaded|extracted|refreshed|reviewed|approved|saved)|(?:report )?run)\b/i;
 const LONGEST_NAME = 80;
 const MOST_WORDS = 9;
 
@@ -363,8 +366,12 @@ function namesIn(line: Line): string[] {
     const [start, end] = placeOf(text, date.split(' '));
     if (start < 0) continue;
     const before = text.slice(0, start).split(' ');
-    while (before.length > 0 && LEADS_TO_DAY.test(unmarked(before.at(-1) ?? '', ',(') || 'of'))
+    for (;;) {
+      const last = before.at(-1);
+      const word = unmarked(last ?? '', ',(') || 'of';
+      if (last === undefined || !(LEADS_TO_DAY.test(word) || MADE.test(word))) break;
       before.pop();
+    }
     text = `${before.join(' ')} - ${text.slice(end)}`;
   }
   return text
@@ -373,6 +380,9 @@ function namesIn(line: Line): string[] {
     .filter(
       (part) =>
         /\p{L}{2}/u.test(part) &&
+        // A title that names somebody has a capital in it; a tab or a file may do without.
+        (line.where !== 'title' || /\p{Lu}|\p{Lo}/u.test(part)) &&
+        !MADE.test(part) &&
         part.length <= LONGEST_NAME &&
         part.split(/\s+/).length <= MOST_WORDS &&
         measureOf(part) === null &&

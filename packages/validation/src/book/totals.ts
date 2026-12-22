@@ -26,6 +26,13 @@ function roundingOf(figures: readonly string[], unit: string): Decimal {
   return D('0.5').div(D('10').pow(least)).times(unit).times(String(figures.length));
 }
 
+const rowsSay = (rows: number, sum: string): string =>
+  rows === 0
+    ? 'no row that it covers has one'
+    : rows === 1
+      ? `the one row it covers says ${sum}`
+      : `the ${rows} rows it covers add up to ${sum}`;
+
 export function totalsOf(
   table: GridTable,
   { records, totals }: SortedRows,
@@ -36,19 +43,20 @@ export function totalsOf(
 ): { totals: BookSheet['totals']; findings: BookFinding[] } {
   const compared: BookSheet['totals'] = [];
   const findings: BookFinding[] = [];
-  for (const { index, label, covers } of totals) {
+  for (const { index, label, covers, turned = false } of totals) {
     const currencies = new Set(covers.map(currencyOf).filter((code) => code !== null));
     for (const column of columns) {
       const stated = isMoney(column.field) ? exactOf(index, column) : null;
       if (stated === null) continue;
       const figures = covers.flatMap((place) => exactOf(records[place]?.index ?? -1, column) ?? []);
-      const added = figures.reduce((sum, figure) => sum.plus(figure), D('0'));
+      const sum = figures.reduce((so, figure) => so.plus(figure), D('0'));
+      const added = turned ? sum.neg() : sum;
       const agrees = added.eq(stated);
       const total = { stated: D(stated).toFixed(2), added: added.toFixed(2) };
       compared.push({ row: rowAt(table, index), field: column.field.key, label, ...total, agrees });
       if (agrees) continue;
       const cell = cellAt(table, index, column.index);
-      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and the ${covers.length} rows it covers add up to ${moneyWords(total.added)}.`;
+      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and ${rowsSay(covers.length, moneyWords(total.added))}.`;
       const key = column.field.key;
       if (currencies.size > 1)
         findings.push(

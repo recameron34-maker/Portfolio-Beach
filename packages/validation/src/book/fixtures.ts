@@ -121,3 +121,41 @@ export const codesOf = ({ sheets, rows }: BookFileReading): string[] => [
   ...sheets.flatMap(({ findings }) => findings.map(({ code }) => code)),
   ...rows.flatMap(({ row, findings }) => findings.map(({ code }) => `${row} ${code}`)),
 ];
+/**
+ * All that a reading says, line by line: each sheet with its columns, what was taken from around
+ * the table, what is asked, set aside, added up and said, then its rows with what is said of them.
+ */
+export function linesOf(reading: BookFileReading): string[] {
+  const { sheets, rows, findings } = reading;
+  const ofSheet = (sheet: BookSheet): string[] => {
+    const { name, use, kind, confidence, headerRow, scale, fixed, needs, totals, rowCount } = sheet;
+    const what = use
+      ? `${kind ?? 'nothing'}, ${confidence}, headings in row ${headerRow ?? 'none'}, times ${scale}, rows: ${rowCount}`
+      : `not read, ${confidence}`;
+    return [
+      `${name}: ${what}`,
+      ...(use ? columnLines(sheet).map((line) => `  ${line}`) : []),
+      ...fixed.map(({ field, value, from }) => `  ${field} is ${value}, from ${from}`),
+      ...needs.map(({ field, reason }) => `  asks for ${field}: ${reason}`),
+      ...skippedLines(sheet).map((line) => `  not row ${line}`),
+      ...totals.map(
+        ({ row, field, stated, added, agrees }) =>
+          `  total in row ${row}: ${field} ${stated} ${agrees ? 'agrees' : `against ${added}`}`,
+      ),
+      ...saidLines(sheet).map((line) => `  ${line}`),
+      ...rows
+        .filter((row) => row.sheet === name)
+        .flatMap((row) => [
+          ...rowLines({ ...reading, rows: [row] }).map((line) => `  row ${line}`),
+          ...saidLines(row).map((line) => `    ${line}`),
+        ]),
+    ];
+  };
+  return [...sheets.flatMap(ofSheet), ...saidLines({ findings })];
+}
+/** A block of lines in a test, without the indent it has there. */
+export function block(text: string): string[] {
+  const lines = text.split('\n').slice(1, -1);
+  const indent = Math.min(...lines.map((line) => line.length - line.trimStart().length));
+  return lines.map((line) => line.slice(indent));
+}
