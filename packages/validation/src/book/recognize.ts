@@ -18,6 +18,7 @@ import {
   idsUnder,
   kindOfSheetName,
   knownHeading,
+  readHeading,
 } from './headings.js';
 import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
@@ -258,6 +259,9 @@ const afterPayday = (key: string): number =>
 /** "of which recallable", "(included in distributions)", "Fees included". */
 const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b|^[^(]*\bincluded\b/i;
 
+/** What the days in the first column of a table are, where they have no heading. */
+const A_DATE = readHeading('Date');
+
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
 
@@ -377,7 +381,8 @@ class Trial {
         if (entry === null) Object.assign(use, { unknown: true, reason: NOT_KEPT_YET });
         return;
       }
-      const { heading } = use.column;
+      const isBlank = use.column.heading.text === '';
+      const heading = at === 0 && isBlank && this.areDays(use.column) ? A_DATE : use.column.heading;
       const matches = heading.text === '' ? [] : fieldsOfHeading(kind, heading);
       const [first] = matches;
       if (first === undefined) {
@@ -386,9 +391,8 @@ class Trial {
           return;
         }
         use.unknown = true;
-        use.reason =
-          heading.text === '' ? 'it has no heading' : `${withArticle(kind)} has no place for it`;
-        if (heading.text === '' && at === 0) claims.push(...this.namesWithoutHeading(kind, use));
+        use.reason = isBlank ? 'it has no heading' : `${withArticle(kind)} has no place for it`;
+        if (isBlank && at === 0) claims.push(...this.namesWithoutHeading(kind, use));
         return;
       }
       if (first.field === null) {
@@ -473,6 +477,12 @@ class Trial {
       if (use !== undefined) Object.assign(use, { reason: LEFT_FOR[sides.read], unknown: true });
       return false;
     });
+  }
+
+  /** Whether a column holds days and nothing else, and none that could be amounts. */
+  private areDays(column: TableColumn): boolean {
+    const { filled, numbers, dates } = this.contentsOf(column);
+    return filled > 0 && numbers === 0 && dates === filled;
   }
 
   /** The first column often holds the names and no heading, because everybody knows what they are. */

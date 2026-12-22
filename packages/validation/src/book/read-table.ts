@@ -161,7 +161,12 @@ function unsavedIn({ grid, top, end, origin }: GridTable): BookFinding[] {
 function titleInCorner(table: GridTable): BookFinding[] {
   const corner = cornerOf(table);
   if (corner === null) return [];
-  const message = `"${corner.cell.text}" is taken for a title of the sheet, and not for a part of the heading under it.`;
+  const under = table.columns.find(({ index }) => index === table.corner?.column);
+  const instead =
+    under?.heading.text === ''
+      ? `the heading of column ${under.letter}`
+      : 'a part of the heading under it';
+  const message = `"${corner.cell.text}" is taken for a title of the sheet, and not for ${instead}.`;
   return [say('title_in_corner', 'note', message, null, corner.at)];
 }
 

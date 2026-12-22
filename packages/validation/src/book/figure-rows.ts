@@ -52,6 +52,7 @@ import type { BookCell } from './reading.js';
 import { REASONS, isNote, isTotalName, rowText } from './rows.js';
 import type { NamedRow } from './sections.js';
 import { isOfFigures, titlesOf } from './sheet-facts.js';
+import { rowsUnder } from './table.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { covering, inTheirTimes, inTime, isWhichQuarter, timesOf } from './times.js';
 import type { Time, ValueColumn } from './times.js';
@@ -626,7 +627,7 @@ class Finder {
       values.some(({ column }) => this.cell(row, column.index) !== undefined);
     let last = table.end - 1;
     while (last > table.header && !hasAmount(last)) last -= 1;
-    for (let row = table.header + 1; row < table.end; row += 1) {
+    for (const row of rowsUnder(table)) {
       const sort = this.sortOf(row, { label, unit, values, last });
       if (sort !== null) rows.set(row, sort);
     }
@@ -884,6 +885,8 @@ class Finder {
       isFilled(cell) ? [column] : [],
     );
     const [first] = filled;
+    const said = table.lines?.get(row);
+    if (said !== undefined) return this.alone(row, said);
     if (first === undefined) this.skip(row, REASONS.empty);
     else if (table.repeats.has(row)) this.skip(row, REASONS.repeat);
     else if (this.isPair(row, filled)) return this.alone(row, first, filled[1]);

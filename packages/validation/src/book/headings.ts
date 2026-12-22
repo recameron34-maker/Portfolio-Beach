@@ -304,6 +304,17 @@ function wordsOfEveryKind(): EveryWord {
   return everyWord;
 }
 
+let wordsOfHeadings: ReadonlySet<string> | undefined;
+/** Whether a word is one that headings are made of, as `wordsOf` gives it: "fund", "size", "date". */
+export function isWordOfHeadings(word: string): boolean {
+  wordsOfHeadings ??= new Set(
+    BOOK_KIND_ORDER.flatMap((kind) =>
+      [...dictionaryOf(kind).keys()].flatMap((key) => key.split(' ')),
+    ),
+  );
+  return wordsOfHeadings.has(word);
+}
+
 type Certainty = 'certain' | 'loose' | null;
 const certainties = new WeakMap<Heading, Certainty>();
 
