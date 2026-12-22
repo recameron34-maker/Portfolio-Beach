@@ -877,8 +877,19 @@ function nearMatch(core: string, words: Dictionary): HeadingMatch | null {
 const shorterCore = (core: string, ignorable: ReadonlySet<string>): string =>
   keyOf(core.split(' ').filter((word) => !ignorable.has(word)));
 
+/** "Fund sponsor" and "Sponsor fund" are the same words, and the last one says which it is. */
+function byLastWord(matches: readonly HeadingMatch[], { text }: Heading): readonly HeadingMatch[] {
+  const isEither = ['fund', 'sponsor'].every((key) => matches.some(({ field }) => field === key));
+  if (!isEither) return matches;
+  const last = wordsOf(text).findLast((word) => word !== 'name');
+  return matches.filter(({ field }) => (field === 'fund') === (last === 'fund'));
+}
+
 /** Every field a heading can mean in a kind, the likeliest first; empty when it is not known there. */
-export function fieldsOfHeading(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
+export const fieldsOfHeading = (kind: BookKind, heading: Heading): readonly HeadingMatch[] =>
+  byLastWord(matchesOf(kind, heading), heading);
+
+function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   const words = dictionaryOf(kind);
   const whole = heading.key === '' ? undefined : words.get(heading.key);
   if (whole !== undefined) return whole;
