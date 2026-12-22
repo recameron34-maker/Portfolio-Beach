@@ -1,0 +1,167 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { assertProductionSafe, FixedClock, healthOf } from '@pb/adapters';
+import type { AdapterSet, AiModelClient, IdentityProvider } from '@pb/adapters';
+import { ADAPTER_SLOTS } from '@pb/contracts';
+import { connectionsOf, filesAt } from './connections.js';
+import type { FilePort } from './connections.js';
+
+const clock = new FixedClock('2026-01-15T12:00:00Z');
+const identity: IdentityProvider = {
+  info: { name: 'identity.private_area', kind: 'real', killSwitch: 'adapter.identity' },
+  authenticate: () => Promise.resolve(null),
+  healthCheck: () => Promise.resolve({ ok: true }),
+};
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+/** Kept files in memory, and what was asked of them. */
+function memory(): FilePort & { kept: Map<string, Uint8Array>; asked: string[] } {
+  const kept = new Map<string, Uint8Array>();
+  const asked: string[] = [];
+  return {
+    kept,
+    asked,
+    get: (name) => {
+      asked.push(name);
+      const bytes = kept.get(name);
+      return bytes === undefined ? Promise.reject(new Error('none')) : Promise.resolve(bytes);
+    },
+    put: (name, bytes) => {
+      kept.set(name, bytes);
+      return Promise.resolve();
+    },
+  };
+}
+const connections = (files: FilePort = memory(), reader?: AiModelClient): AdapterSet =>
+  connectionsOf({ identity, files, clock, ...(reader === undefined ? {} : { reader }) });
+
+describe("the private portal's connections", () => {
+  it('fill every slot, and none is a stand-in: production starts with them', () => {
+    const set = connections();
+    for (const slot of ADAPTER_SLOTS) expect(set[slot].info.kind, slot).toBe('real');
+    expect(() => {
+      assertProductionSafe(set, { NODE_ENV: 'production', PB_MOCK_IDENTITY: 'false' });
+    }).not.toThrow();
+  });
+
+  it('hold nothing where nothing is connected, and say so', async () => {
+    const { mail, accounting, weeklyDrop, opsDrop, lookThrough, benchmarks } = connections();
+    expect(await mail.listMessages('alex@beach.example', '2026-01-01T00:00:00Z')).toEqual([]);
+    expect(await accounting.listExports()).toEqual([]);
+    expect(await weeklyDrop.listFiles()).toEqual([]);
+    expect(await opsDrop.listFiles()).toEqual([]);
+    expect(await lookThrough.fetchExposures('2025-12-31')).toEqual([]);
+    expect(await benchmarks.indexSeries('trial', '2025-01-01', '2025-12-31')).toEqual([]);
+    for (const read of [
+      () => accounting.readExport('a.csv'),
+      () => accounting.writeUpload('a.csv', ''),
+      () => weeklyDrop.readText('a.csv'),
+      () => weeklyDrop.readBytes('a.csv'),
+      () => opsDrop.readText('a.xlsx'),
+      () => opsDrop.readBytes('a.xlsx'),
+    ])
+      await expect(read()).rejects.toThrow('is connected here');
+
+    const health = await healthOf(connections());
+    expect(Object.values(health).every((check) => check.ok)).toBe(true);
+    // A check of something absent is not passed, it is skipped: the detail says which.
+    const absent = Object.values(health).filter((c) => c.detail?.startsWith('Not connected: '));
+    expect(absent).toHaveLength(7);
+  });
+
+  it('answer no prompt until a reader takes the one place for it', async () => {
+    const request = { promptId: 'trial', promptVersion: '1', input: '' };
+    const schema = { parse: (value: unknown) => value };
+    await expect(connections().ai.complete(request, schema)).rejects.toThrow(
+      'No reader is connected',
+    );
+    const reader = {
+      ...connections().ai,
+      info: { name: 'ai.trial', kind: 'real' as const, killSwitch: 'ai.extraction' },
+    };
+    expect(connections(memory(), reader).ai).toBe(reader);
+  });
+});
+
+describe('the kept files', () => {
+  const bytes = new TextEncoder().encode('A made-up statement');
+  const name = sha256(bytes);
+
+  it('are kept and found by the hash of their content', async () => {
+    const files = memory();
+    const { documents } = connections(files);
+    const ref = await documents.put('inbox', 'Trial statement.pdf', bytes);
+    expect(ref).toEqual({
+      id: name,
+      name: 'Trial statement.pdf',
+      folder: 'inbox',
+      sizeBytes: bytes.byteLength,
+      contentHash: name,
+      modifiedAt: '2026-01-15T12:00:00.000Z',
+    });
+    expect([...files.kept.keys()]).toEqual([name]);
+    expect(await documents.read(ref.id)).toEqual(bytes);
+    // No folder is watched: a document comes in by being added.
+    expect(await documents.list('inbox')).toEqual([]);
+  });
+
+  it('are never asked for by anything but a hash', async () => {
+    const files = memory();
+    const { documents } = connections(files);
+    for (const id of ['', '../book', 'inbox/trial.pdf', name.toUpperCase(), `${name}0`])
+      await expect(documents.read(id), id).rejects.toThrow('is not kept here');
+    expect(files.asked).toEqual([]);
+  });
+
+  it('are refused when they are not what was put there', async () => {
+    const files = memory();
+    files.kept.set(name, new TextEncoder().encode('Something else'));
+    await expect(connections(files).documents.read(name)).rejects.toThrow('has changed');
+  });
+});
+
+describe('kept files over HTTP', () => {
+  const bytes = new Uint8Array([1, 2, 3, 255]);
+  const name = sha256(bytes);
+  const answering = (
+    ...answers: (Response | Error)[]
+  ): { calls: { url: string; init: RequestInit | undefined }[]; send: typeof fetch } => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    return {
+      calls,
+      send: (url, init) => {
+        calls.push({ url: url as string, init });
+        const answer = answers.shift() ?? new Error('nothing left to answer');
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+    };
+  };
+
+  it('are read and written at their address', async () => {
+    const { calls, send } = answering(new Response(bytes), new Response(null, { status: 201 }));
+    const files = filesAt('/pe/files/', send);
+    expect(await files.get(name)).toEqual(bytes);
+    await files.put(name, bytes);
+    expect(calls.map((c) => [c.init?.method, c.url])).toEqual([
+      ['GET', `/pe/files/${name}`],
+      ['PUT', `/pe/files/${name}`],
+    ]);
+    expect(calls[1]?.init?.body).toBe(bytes);
+  });
+
+  it('say in plain words what went wrong', async () => {
+    const { send } = answering(
+      new Response(null, { status: 404 }),
+      new Response(null, { status: 401 }),
+      new Response(null, { status: 503 }),
+      new TypeError('Failed to fetch'),
+      new Response(null, { status: 413 }),
+    );
+    const files = filesAt('/pe/files', send);
+    await expect(files.get(name)).rejects.toThrow('is not kept here');
+    await expect(files.get(name)).rejects.toThrow('Sign in again');
+    await expect(files.get(name)).rejects.toThrow('could not be read (503). Try again');
+    await expect(files.get(name)).rejects.toThrow('could not be reached');
+    await expect(files.put(name, bytes)).rejects.toThrow('too large');
+  });
+});
