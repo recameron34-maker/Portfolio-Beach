@@ -916,6 +916,47 @@ describe('a vehicle nobody gives a type for', () => {
     expect(codesOf(listed)).toContain('read_as_commitment');
   });
 
+  it('goes by the number the team gives it, and so does its value', async () => {
+    const listed = (over: BookValues): GivenRow =>
+      holding({
+        company: 'Example Dune Partners IV',
+        vehicle: 'Sample Dune Program',
+        sponsor: 'Example Growth Partners',
+        dealType: 'deal_type.primary_fund',
+        asOf: '2024-12-31',
+        committed: '9000000.00',
+        ...over,
+      });
+    const five = { company: 'Example Dune Partners V' };
+    /** Each fund with its number, its value and the number its last value was locked under. */
+    const seen = async (): Promise<string[]> => {
+      const locked = await h.runtime.db.query<{ id: string; number: string }>(
+        `select v.investment_id as id, a.details ->> 'investmentNumber' as number
+           from mon.valuation v join audit.event a on a.entity_id = v.id
+          where a.action = 'valuation.lock' order by v.period_end`,
+        [],
+      );
+      const under = new Map(locked.map(({ id, number }) => [id, number]));
+      return (await investments())
+        .filter(({ companyName }) => /^Example Dune Partners I?V$/.test(companyName))
+        .map((i) => `${i.companyName}: ${i.investmentNumber}, ${i.nav}, ${under.get(i.id)}`)
+        .sort();
+    };
+    await takeAndApprove(ops, [
+      listed({ investmentNumber: 'SB-060', value: '4100000.00' }),
+      listed({ ...five, value: '4200000.00' }),
+    ]);
+    expect(await seen()).toEqual([
+      'Example Dune Partners IV: SB-060, 4100000, SB-060',
+      expect.stringMatching(/^Example Dune Partners V: (INV-\d+), 4200000, \1$/),
+    ]);
+    // The team's own number takes the place of the one the book gave.
+    await takeAndApprove(ops, [
+      listed({ ...five, investmentNumber: 'SB-061', asOf: '2025-03-31', value: '4300000.00' }),
+    ]);
+    expect((await seen())[1]).toBe('Example Dune Partners V: SB-061, 4300000, SB-061');
+  });
+
   it('is a co-investment vehicle when the file shows it holding a company, wherever that row is', async () => {
     const vehicle = 'Sample Ridge Vehicle';
     const rows: GivenRow[] = [
