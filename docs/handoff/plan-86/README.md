@@ -26,6 +26,20 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | 8 | Companies in depth, and what a value rests on | `companies.md` | `pb/86-companies` | 0081 | D43 | ledger |
 | 8 | A page for each fund, commitments that change, what if | `funds.md` | `pb/86-funds` | 0082 | D44 | close, ledger, rights, terms |
 
-The decisions are texts of decision 0041. Next free after these: migration 0083, golden fixture 70, `docs/08` section 27.
+The decisions are texts of decision 0041. Next free after these: migration 0083, golden fixture 70, `docs/08` section 27 and rule 18.12.
+
+## Where the started parts stand (2026-12-22, 23:00 UTC)
+
+Each branch was cut from the fifth release or before it. None has been read by a second person. A last commit called "Work in progress" is what its builder had open when the work stopped: its tests were not all run.
+
+| Part | Branch, pull request | What is on it | What is left |
+|---|---|---|---|
+| Papers and notes (round 4, D24, migration 0064) | `pb/86-papers`, 105 | All of it, with its documents and tests | Join it: 27 files changed on both sides since; then the second reading |
+| Deals in full | `pb/86-deals`, 111 | The tables, the rules, the API, the pages, the documents and the website's text | The last fixes, then all checks |
+| My work, tasks, calendar | `pb/86-my-work`, 114 | Tasks and comments on any record, what is awaited from each manager, the list of what waits, in the API and on most pages | The pages of my work and the calendar, documents, all checks |
+| Search, downloads, kept views | `pb/86-lists`, 115 | One search, a download of every list, kept views, the data workbook, its documents | `ci` failed at 2451558: the last commit begins the repair |
+| Speed | `pb/86-speed` | Four measures with their timings on a book of 8,000 rows | All checks after a merge of `main` |
+| Reading files, the last of the review | `pb/86-import` | Outlines and pivot tables, facts from several sheets, a faster reader; `main` is merged in | Tests after that merge |
+| Reading statements, the last of the review | `pb/86-statements` | Its first five commits are live with the sixth release | The last commit |
 
 `gaps.md` is the comparison with other products that these parts came from, each row with the part that covers it.

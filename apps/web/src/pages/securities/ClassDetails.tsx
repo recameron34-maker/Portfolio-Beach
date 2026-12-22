@@ -12,13 +12,7 @@ import { ClassHistory } from './ClassHistory.js';
 import { SourceLine } from './SourceLine.js';
 import { gapWords, termGroups } from './terms.js';
 import type { TermRow } from './terms.js';
-import {
-  changedOnWords,
-  movementWords,
-  notYetWords,
-  unsaidWords,
-  worthWords,
-} from './words.js';
+import { changedOnWords, movementWords, notYetWords, unsaidWords, worthWords } from './words.js';
 
 type OnSaid = (tone: 'good' | 'bad', words: string) => void;
 
