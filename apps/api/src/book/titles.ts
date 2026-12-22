@@ -5,6 +5,7 @@ import { joinList } from '../common/format.js';
 import { partsOf } from './flows.js';
 import { FIGURE_KINDS, entityName } from './model.js';
 import type { DraftRow, Text } from './model.js';
+import { legible } from './values.js';
 
 /* One line that names a row or a record: the same words in a file, a form's list and the audit trail. */
 
@@ -73,5 +74,5 @@ export function titleOf(
       : row.kind === 'notice'
         ? label(lists, 'notice_type', values.noticeType ?? null)
         : null;
-  return joined(what, type, date === null ? null : fmtDate(date)).slice(0, 400);
+  return legible(joined(what, type, date === null ? null : fmtDate(date)).slice(0, 400));
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
+import { joinList } from '../common/format.js';
 import { finding, labelOf, mention } from './model.js';
 import type {
   ClientCommitment,
@@ -123,7 +124,22 @@ function renamed(plan: Plan, row: DraftRow, kind: PartyKind): Party | null {
 
 /** The names a company form lists beside its own: each one not kept yet is kept. None is taken away. */
 function otherNames(plan: Plan, row: DraftRow, company: Party): void {
-  for (const name of (row.values.alsoKnownAs ?? '').split(';').map((part) => part.trim())) {
+  const listed = (row.values.alsoKnownAs ?? '').split(';').map((part) => part.trim());
+  if (row.recordId !== null && row.given.has('alsoKnownAs')) {
+    const said = new Set(listed.map(normalizeName));
+    const left = plan.input.record.otherNames
+      .filter(({ party, name }) => party === company && !said.has(normalizeName(name)))
+      .map(({ name }) => `"${name}"`);
+    if (left.length > 0)
+      finding(
+        row,
+        'note',
+        'names_kept',
+        `${company.name} is still found by ${joinList(left)}: a name it goes by is not taken away.`,
+        'alsoKnownAs',
+      );
+  }
+  for (const name of listed) {
     if (normalizeName(name) === '') continue;
     const owners = plan.parties.exact('company', name);
     if (owners.includes(company)) continue;

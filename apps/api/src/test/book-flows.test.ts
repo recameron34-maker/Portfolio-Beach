@@ -709,6 +709,22 @@ describe('the form of a cash flow', () => {
     expect(asked.detail).toContain('one flow');
   });
 
+  it('asks which of two amounts a form means, and says when its type is not the one', async () => {
+    const [first] = await flowsListed('SB-002');
+    const asked = await refused(edit(first?.id, { amount: '130.00', contribution: '120.00' }));
+    expect(asked.detail).toBe(
+      'The amount, 130, is not the total of the others in the row. Correct one of them, or leave the amount out.',
+    );
+    const saved = await ops.enter(
+      edit(first?.id, { flowType: 'flow_type.fee', contribution: '125.00' }),
+    );
+    expect(changesOf(saved.rows[0])).toEqual(['Amount: 120.00 to 125.00']);
+    expect(saysOf(saved.rows[0], 'type_differs')).toBe(
+      'The type says fee, and the amount stands under contribution: it is kept as that.',
+    );
+    await ops.enter(edit(first?.id, { amount: '120.00' }));
+  });
+
   it('warns that a notice keeps its own amount when the flow it booked is changed', async () => {
     const [first] = await flowsListed('SB-005');
     await h.runtime.db.query(

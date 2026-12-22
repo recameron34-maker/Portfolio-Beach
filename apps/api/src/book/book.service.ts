@@ -63,7 +63,7 @@ import {
   statusOf,
 } from './staged.js';
 import type { LoadedBookFile, StagedBookRow } from './staged.js';
-import { checkValues, missingFrom } from './values.js';
+import { checkValues, legible, missingFrom } from './values.js';
 
 /*
  * The book: the one way the team's own records are put in (decision 0041, D6). A file is read,
@@ -155,7 +155,7 @@ export class BookService {
       const findings = [...reading.findings];
       if (rows.length === 0 && !findings.some((f) => f.severity === 'error'))
         findings.push(NO_ROWS);
-      return { rows, sheets: reading.sheets, findings };
+      return legible({ rows, sheets: reading.sheets, findings });
     } catch (error) {
       if (error instanceof BookFileRefusal) throw fileProblem(error);
       throw error;

@@ -48,6 +48,8 @@ const only = async (kind: BookKind, q: string): Promise<BookRecord> => {
   return found;
 };
 const codesOf = (row: BookRow | undefined): string[] => (row?.findings ?? []).map((f) => f.code);
+const saysOf = (row: BookRow | undefined, code: string): string | undefined =>
+  row?.findings.find((f) => f.code === code)?.message;
 /** What a form that cannot be kept is told, field by field. */
 const refusal = async (body: BookEntryBody): Promise<string[]> => {
   const { errors } = problemDetails.parse((await ops.post('entries', body).expect(400)).body);
@@ -382,6 +384,27 @@ describe('a company', () => {
     ).toEqual([
       'values.alsoKnownAs: "Sample Harbor Foods" is the name of Sample Harbor Foods, so it cannot be another name of Trial Cedar Holdings.',
     ]);
+  });
+
+  it('keeps a name it is found by when its form leaves it out, and says so', async () => {
+    const { id } = await only('company', 'cedar');
+    const enter = async (alsoKnownAs: string | null): Promise<BookRow | undefined> =>
+      (await ops.enter({ kind: 'company', recordId: id, values: { alsoKnownAs } })).rows[0];
+    const one = await enter('Cedar Example Works');
+    expect(changesOf(one)).toEqual(['Also known as: none to Cedar Example Works']);
+    expect(saysOf(one, 'names_kept')).toBe(
+      'Trial Cedar Holdings is still found by "Cedar Example Group": a name it goes by is not taken away.',
+    );
+    const none = await enter(null);
+    expect(none?.effect).toBe('unchanged');
+    expect(saysOf(none, 'names_kept')).toBe(
+      'Trial Cedar Holdings is still found by "Cedar Example Group" and "Cedar Example Works": a name it goes by is not taken away.',
+    );
+    const all = await enter('cedar example group; Cedar Example Works');
+    expect(saysOf(all, 'names_kept')).toBeUndefined();
+    expect((await only('company', 'cedar')).values.alsoKnownAs).toBe(
+      'Cedar Example Group; Cedar Example Works',
+    );
   });
 
   it('is not opened under the name of a fund we committed to', async () => {

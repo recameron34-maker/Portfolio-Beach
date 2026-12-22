@@ -254,6 +254,7 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
       'This form is about one flow. Add the other amount as a new one.',
       second.field,
     );
+  besideColumns(plan, row);
   if ((part?.type ?? row.values.flowType ?? null) === null)
     finding(
       row,

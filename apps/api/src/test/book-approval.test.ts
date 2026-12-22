@@ -316,6 +316,86 @@ describe('a file that gives no rows', () => {
   });
 });
 
+describe('text that no database keeps', () => {
+  // Half a character: what is left of one when a long text is cut in the middle of it.
+  const half = '\ud83c';
+
+  it('is marked where it stood, and the row that holds it is asked about', async () => {
+    const given = {
+      rows: [
+        {
+          kind: 'sponsor' as const,
+          sheet: `Managers ${half}`,
+          values: { sponsor: `Placeholder ${half} Capital` },
+        },
+        {
+          kind: 'sponsor' as const,
+          sheet: `Managers ${half}`,
+          values: { sponsor: 'Sample Lantern Partners' },
+          findings: [
+            {
+              code: 'odd',
+              severity: 'note' as const,
+              message: `The heading "Rating\u0000${half}" is not known.`,
+              field: null,
+              cell: null,
+            },
+          ],
+        },
+      ],
+      findings: [
+        {
+          code: 'odd',
+          severity: 'note' as const,
+          message: `One cell holds "${half}".`,
+          field: null,
+          cell: null,
+        },
+      ],
+    };
+    const taken = await ops.take(given, { names: [] }, `managers ${half}.xlsx`);
+    expect(taken.fileName).toBe('managers \ufffd.xlsx');
+    expect(taken.sheets[0]?.name).toBe('Managers \ufffd');
+    expect(taken.findings.map(({ message }) => message)).toEqual(['One cell holds "\ufffd".']);
+    expect(problemsOf(taken.rows)).toEqual([
+      'Managers \ufffd 2: Name: It holds characters that cannot be read. Type it again.',
+    ]);
+    expect(taken.rows[1]?.findings[0]?.message).toBe(
+      'The heading "Rating\ufffd\ufffd" is not known.',
+    );
+    const done = await ops.command(taken.id, {
+      command: 'approve',
+      reason: `From the ${half} list`,
+    });
+    expect(done.rows.map(({ status }) => status)).toEqual(['flagged', 'promoted']);
+  });
+
+  it('is refused in a form, beside its field', async () => {
+    const answer = await ops
+      .post('entries', {
+        kind: 'sponsor',
+        values: { sponsor: `Sample Lamp ${half} Partners` },
+        reason: `New ${half}`,
+      })
+      .expect(400);
+    expect(problemDetails.parse(answer.body).errors).toEqual([
+      {
+        path: 'values.sponsor',
+        message: 'Name: It holds characters that cannot be read. Type it again.',
+      },
+    ]);
+    const saved = await ops.enter({
+      kind: 'sponsor',
+      values: { sponsor: 'Sample Lamp Partners' },
+      reason: `New ${half}`,
+    });
+    expect(saved.rows[0]?.status).toBe('promoted');
+    expect((await ops.records('sponsor', `?q=${encodeURIComponent('lamp\u0000')}`)).items).toEqual(
+      [],
+    );
+  });
+});
+
 describe('the list of everything taken in', () => {
   it('holds the files and the forms of the book beside the other intakes', async () => {
     const list = async (query: string) =>
