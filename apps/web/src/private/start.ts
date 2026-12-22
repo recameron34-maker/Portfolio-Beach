@@ -67,9 +67,6 @@ export class PortalStart {
       queries: { ...queries, networkMode: 'always' },
       mutations: { ...mutations, networkMode: 'always' },
     });
-    // Used later, loaded now: by then the sign-in may have ended, and the private area gives its
-    // files to nobody else. One that does not come is asked for again when it is used.
-    void Promise.all([import('./leave.js'), import('./TeamPage.js')]).catch(() => undefined);
     try {
       const desk = await BookDesk.open(
         {

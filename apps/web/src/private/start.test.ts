@@ -5,17 +5,6 @@ import type { BookDesk } from './desk.js';
 import { PortalStart } from './start.js';
 import { API, SmallEngine } from './test-portal.js';
 
-/** The parts of the page that were loaded, by their names. */
-const loaded = vi.hoisted(() => [] as string[]);
-vi.mock('./leave.js', () => {
-  loaded.push('leave');
-  return {};
-});
-vi.mock('./TeamPage.js', () => {
-  loaded.push('TeamPage');
-  return {};
-});
-
 const area = new URL('../', window.location.href).pathname;
 const ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 
@@ -75,14 +64,6 @@ afterEach(() => {
 });
 
 describe('the portal, once it is open', () => {
-  it('has every part of the page, also those that are used later', async () => {
-    // Later the sign-in may have ended, and the private area gives its files to nobody else.
-    await opened([]);
-    await vi.waitFor(() => {
-      expect(loaded.sort()).toEqual(['TeamPage', 'leave']);
-    });
-  });
-
   it('goes on without a connection: what the page asks is answered in the tab', async () => {
     const { desk, queryClient } = await opened(['one']);
     onlineManager.setOnline(false);
