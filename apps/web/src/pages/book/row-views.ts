@@ -133,13 +133,15 @@ export function saidOnce(rows: readonly BookRow[], needs: BookSheet['needs'] = [
     .map(({ about, tone, words }) => ({ about, tone, words }));
 }
 
-/** Brings the rows into view, for a command elsewhere on the page that chose which are shown. */
+/** Brings a part of the page into view and gives it the focus: the keyboard goes on from there. */
+export function goTo(part: HTMLElement | null): void {
+  part?.scrollIntoView({ block: 'start' });
+  part?.focus({ preventScroll: true });
+}
+
+/** Goes to the rows, for a command elsewhere on the page that chose which are shown. */
 export function useShowRows(): () => void {
   return useCallback(() => {
-    requestAnimationFrame(() => {
-      const rows = document.querySelector<HTMLElement>('.pb-book-rows');
-      rows?.scrollIntoView({ block: 'start' });
-      rows?.focus({ preventScroll: true });
-    });
+    requestAnimationFrame(() => goTo(document.querySelector<HTMLElement>('.pb-book-rows')));
   }, []);
 }

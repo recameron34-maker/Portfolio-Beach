@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
@@ -34,6 +34,7 @@ import {
 import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
 import { asTyped, readTyped } from './form-values.js';
+import { useGoOn } from './go-on.js';
 import { say } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
@@ -564,10 +565,12 @@ export function SettleSection({
   const [readWith, setReadWith] = useState<BookChoices>({});
   if (settled && readWith !== file.choices) setReadWith(file.choices);
   const questions = questionsNow(file.asked, file.choices, reading, readWith);
+  const shown = all ? questions : questions.slice(0, FIRST_QUESTIONS);
+  const list = useRef<HTMLUListElement>(null);
+  const goOn = useGoOn(shown.length, (at) => list.current?.children[at]);
   const problems = rowsWithProblems(reading);
   if (questions.length === 0 && problems === 0) return null;
   const left = questions.filter((one) => !one.answered).length + (problems > 0 ? 1 : 0);
-  const shown = all ? questions : questions.slice(0, FIRST_QUESTIONS);
   const sheetNamed = reading.sheets.filter((sheet) => sheet.use).length > 1;
   const paper = isPaper(reading);
   const onSay = (next: (choices: BookChoices) => BookChoices): void => say(file.key, next);
@@ -576,7 +579,7 @@ export function SettleSection({
       <SectionHeader aside={left === 0 ? 'All settled' : `${count(left)} left`}>
         To settle
       </SectionHeader>
-      <ul className="pb-item-list" aria-label="To settle">
+      <ul ref={list} className="pb-item-list" aria-label="To settle">
         {shown.map(({ item, answered, notTaken }) => {
           if (item.is === 'name')
             return (
@@ -626,7 +629,14 @@ export function SettleSection({
       </ul>
       {shown.length < questions.length ? (
         <p className="pb-note">
-          <button type="button" className="pb-btn-quiet" onClick={() => setAll(true)}>
+          <button
+            type="button"
+            className="pb-btn-quiet"
+            onClick={() => {
+              goOn();
+              setAll(true);
+            }}
+          >
             Show {count(questions.length - shown.length)} more
           </button>
         </p>

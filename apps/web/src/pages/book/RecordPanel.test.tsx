@@ -112,6 +112,8 @@ describe('the form for a new record', () => {
       expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
         `Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
       );
+      // What the list of fields says of a file's columns is nothing to a person at a form.
+      expect(dialog).not.toHaveTextContent(/column/i);
       const shown = fieldsShown(kind, {}, null);
       const needed = fieldsNeeded(kind, {}, null);
       const sent: Record<string, string> = {};
