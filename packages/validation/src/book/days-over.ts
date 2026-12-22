@@ -91,6 +91,8 @@ export interface RowOfDays {
   row: number;
   /** It gives a figure, names whose the ones under it are, or neither. */
   is: 'line' | 'name' | 'other';
+  /** The name, the same wherever it comes again. */
+  name?: string;
   day: DayLine | DayOfRows | null;
 }
 
@@ -102,11 +104,30 @@ export interface DaysOver {
   findings: readonly BookFinding[];
 }
 
-/** Whether days stand over the names of the investments, and not under them. */
-export function areOverNames(rows: readonly Pick<RowOfDays, 'is' | 'day'>[]): boolean {
-  const day = rows.findIndex((one) => one.is === 'other' && one.day !== null);
-  const name = rows.findIndex(({ is }) => is === 'name');
-  return day >= 0 && (name < 0 || day < name);
+/**
+ * Whether days stand over the names of the investments, and not under them: a name with none of
+ * its own comes right after a day, or comes again under the next one.
+ */
+export function areOverNames(rows: readonly RowOfDays[]): boolean {
+  const before = new Map<string, DayOfRows | null>();
+  let over: DayOfRows | null = null;
+  let isFirst = false;
+  let last: { name: string; isFirst: boolean } | null = null;
+  for (const { is, day, name = '' } of rows) {
+    if (is === 'other' && day !== null) {
+      [over, isFirst, last] = [day, true, null];
+      continue;
+    }
+    if (is === 'name') last = day === null ? { name, isFirst } : null;
+    if (is !== 'line') continue;
+    isFirst = false;
+    if (last === null) continue;
+    const isAgain = before.has(last.name) && before.get(last.name) !== over;
+    if (over !== null && (last.isFirst || isAgain)) return true;
+    before.set(last.name, over);
+    last = null;
+  }
+  return false;
 }
 
 /** The days over some rows, "Q3" with the year that stands over it, and the rows of those years. */
@@ -149,19 +170,21 @@ function noDayOver(rows: readonly number[], last: DayOfRows): BookFinding {
   );
 }
 
-/** Gives each row with a figure the day that stands over it. */
-export function daysOver(all: readonly RowOfDays[]): DaysOver {
+/**
+ * Gives each row with a figure the day that stands over it. What stands under none of them is of
+ * the day in a title of the sheet.
+ */
+export function daysOver(
+  all: readonly RowOfDays[],
+  { isOuter, title }: { isOuter: boolean; title: DayOfRows | null },
+): DaysOver {
   const { rows, years } = inTheirYear(all);
-  const isOuter = areOverNames(rows);
   const groups: RowOfDays[][] = [[]];
   for (const one of rows) {
     if (one.is === 'name' && !isOuter) groups.push([]);
     groups.at(-1)?.push(one);
   }
-  const days = new Map<number, DayOfRows>();
-  const lines = new Set(years);
-  const findings: BookFinding[] = [];
-  for (const group of groups) {
+  const found = groups.map((group) => {
     let over: DayOfRows | null = null;
     let own: DayOfRows | null = null;
     const under = group.map((one): DayOfRows | null => {
@@ -170,22 +193,30 @@ export function daysOver(all: readonly RowOfDays[]): DaysOver {
       return own ?? over;
     });
     // A date with nothing under it, such as the one a page was signed on, is no day of the figures.
-    const used = new Set(under.filter((_, i) => group[i]?.is === 'line'));
-    const known = [...used].filter((day) => day !== null);
-    const last = lastOf(known);
-    if (last === undefined) continue;
+    const used = new Set(under.filter((day, i) => day !== null && group[i]?.is === 'line'));
+    return { group, under, used, last: lastOf([...used].filter((day) => day !== null)) };
+  });
+  const days = new Map<number, DayOfRows>();
+  const lines = new Set(years);
+  const findings: BookFinding[] = [];
+  // One that only a title gives is said of the whole sheet.
+  if (found.every(({ last }) => last === undefined)) return { days, lines, findings };
+  for (const { group, under, used, last } of found) {
+    const rest = title ?? last;
+    if (rest === undefined) continue;
     const bare = group.filter((one, i) => one.is === 'line' && under[i] === null);
-    if (bare.length > 0 && new Set(known.map(wordsOf)).size > 1)
+    const isOpen = title === null && new Set([...used].map((day) => day && wordsOf(day))).size > 1;
+    if (bare.length > 0 && isOpen)
       findings.push(
         noDayOver(
           bare.map(({ row }) => row),
-          last,
+          rest,
         ),
       );
     group.forEach(({ row, is, day }, i) => {
       const here = under[i] ?? null;
       const isUsed = here !== null && used.has(here);
-      days.set(row, isUsed ? here : last);
+      days.set(row, isUsed ? here : rest);
       if (is === 'other' && day !== null && isUsed) lines.add(row);
     });
   }
