@@ -213,6 +213,8 @@ test('who takes too long over the second step is told that, not that their code 
   t.mock.timers.tick(5 * 60000);
   for (const late of [
     await at.form('/secret/team/verify', { otp: '123456' }, cookie),
+    // A browser has forgotten the cookie by then.
+    await at.form('/secret/team/verify', { otp: '123456' }),
     await at.ask('GET', '/secret/team/verify', { cookie }),
   ]) {
     assert.equal(late.status, 401);
