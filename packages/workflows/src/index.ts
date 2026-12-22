@@ -13,3 +13,4 @@ export * from './controls-settlement.js';
 export * from './controls-statistic.js';
 export * from './controls-suggestion.js';
 export * from './controls-valuation.js';
+export * from './controls-work.js';

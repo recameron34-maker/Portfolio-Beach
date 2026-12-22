@@ -8,6 +8,7 @@ import type { Tx } from '@pb/db';
 import {
   EQUITY_DEAL_TYPES,
   EXPECTED_DOC_TYPES,
+  FUND_COMMITMENT_DEAL_TYPE,
   expectedLineKey,
   expectedRows,
   isLate,
@@ -218,15 +219,20 @@ async function loadReminded(tx: Tx): Promise<Map<string, Reminded>> {
 
 /* ---- The lines ---- */
 
-/** The quarters whose lines are asked for on a day, and the first that is followed by itself. */
+/**
+ * The quarters whose lines are asked for on a day, and the first that is followed by itself. The
+ * book was begun today at the latest, however far ahead the day is that it is looked at for: the
+ * quarters followed do not move with it.
+ */
 export async function loadFollowed(
   tx: Tx,
-  asOf: string,
+  { asOf, today }: { asOf: string; today: string },
 ): Promise<{ quarters: string[]; from: string | null }> {
   const since = await tx.execute<{ day: string | null }>(
     sql`select to_char(pb.book_since(), 'YYYY-MM-DD') as day`,
   );
-  const bookFrom = since.rows[0]?.day ?? null;
+  const begun = since.rows[0]?.day ?? null;
+  const bookFrom = begun === null || begun < today ? begun : today;
   const opened = await tx.selectDistinct({ periodEnd: x.periodEnd }).from(x);
   const [from = null] = quartersFollowed(asOf, bookFrom, []);
   const quarters = quartersFollowed(
@@ -272,9 +278,19 @@ export async function loadExpected(
 export async function loadLate(
   tx: Tx,
   definitions: unknown,
-  asOf: string,
+  today: string,
 ): Promise<LoadedExpected[]> {
-  const { quarters } = await loadFollowed(tx, asOf);
-  const all = await loadExpected(tx, definitions, { asOf, quarters });
+  const { quarters } = await loadFollowed(tx, { asOf: today, today });
+  const all = await loadExpected(tx, definitions, { asOf: today, quarters });
   return all.filter(({ row }) => isLate(row.status));
+}
+
+/** The fund of a fund commitment's position; null for any other, which waits for no fund's papers. */
+export async function fundOfPosition(tx: Tx, investmentId: string): Promise<string | null> {
+  const i = schema.investment;
+  const [position] = await tx
+    .select({ sponsorFundId: i.sponsorFundId })
+    .from(i)
+    .where(and(eq(i.id, investmentId), eq(i.dealType, FUND_COMMITMENT_DEAL_TYPE)));
+  return position?.sponsorFundId ?? null;
 }

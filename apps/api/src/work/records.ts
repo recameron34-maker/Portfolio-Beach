@@ -8,7 +8,8 @@ import { ProblemError } from '../common/problem.js';
 /*
  * The record a task, a comment or a line of My work is about: what it is called, whether the
  * caller reads it, and whether another person could open it. Names are read under the caller's
- * row-level security, so a record they do not read has none.
+ * row-level security, so a record they do not read has none. A record of a sponsor is joined to its
+ * sponsor, whose own wall holds for it too (pb.record_visible asks the same).
  */
 
 interface Named {
@@ -68,6 +69,7 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
       await tx
         .select({ id: sponsorFund.id, name: sponsorFund.name, sponsorId: sponsorFund.sponsorId })
         .from(sponsorFund)
+        .innerJoin(sponsor, eq(sponsor.id, sponsorFund.sponsorId))
         .where(inArray(sponsorFund.id, ids))
     ).map(({ id, name, sponsorId }) => ({ id, name, under: at('core.sponsor', sponsorId) })),
   'core.investment': async (tx, ids) =>
@@ -75,6 +77,7 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
       await tx
         .select({ id: investment.id, name: positionName })
         .from(investment)
+        .innerJoin(sponsor, eq(sponsor.id, investment.sponsorId))
         .innerJoin(portfolioCompany, eq(portfolioCompany.id, investment.portfolioCompanyId))
         .innerJoin(vehicle, eq(vehicle.id, investment.vehicleId))
         .where(inArray(investment.id, ids)),
@@ -89,6 +92,7 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
         })
         .from(commitment)
         .innerJoin(sponsorFund, eq(sponsorFund.id, commitment.sponsorFundId))
+        .innerJoin(sponsor, eq(sponsor.id, sponsorFund.sponsorId))
         .innerJoin(vehicle, eq(vehicle.id, commitment.vehicleId))
         .where(inArray(commitment.id, ids))
     ).map(({ id, name, sponsorId }) => ({ id, name, under: at('core.sponsor', sponsorId) })),
@@ -97,6 +101,7 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
       await tx
         .select({ id: opportunity.id, name: opportunity.name })
         .from(opportunity)
+        .innerJoin(sponsor, eq(sponsor.id, opportunity.sponsorId))
         .where(inArray(opportunity.id, ids)),
     ),
   'deal.diligence_task': async (tx, ids) =>
@@ -108,6 +113,8 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
           dealId: diligenceTask.opportunityId,
         })
         .from(diligenceTask)
+        .innerJoin(opportunity, eq(opportunity.id, diligenceTask.opportunityId))
+        .innerJoin(sponsor, eq(sponsor.id, opportunity.sponsorId))
         .where(inArray(diligenceTask.id, ids))
     ).map(({ id, name, dealId }) => ({ id, name, under: at('deal.opportunity', dealId) })),
   'deal.closing': async (tx, ids) =>
@@ -141,6 +148,7 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
         })
         .from(valuation)
         .innerJoin(investment, eq(investment.id, valuation.investmentId))
+        .innerJoin(sponsor, eq(sponsor.id, investment.sponsorId))
         .innerJoin(portfolioCompany, eq(portfolioCompany.id, investment.portfolioCompanyId))
         .innerJoin(vehicle, eq(vehicle.id, investment.vehicleId))
         .where(inArray(valuation.id, ids))
@@ -179,6 +187,8 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
     const rows = await tx
       .select({ id: request.id, name: request.summary, positionId: request.investmentId })
       .from(request)
+      .innerJoin(investment, eq(investment.id, request.investmentId))
+      .innerJoin(sponsor, eq(sponsor.id, investment.sponsorId))
       .where(inArray(request.id, ids));
     return rows.map(({ id, name, positionId }) => ({
       id,
@@ -192,6 +202,7 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
       .select({ id: base.id, name: positionName, positionId: base.investmentId })
       .from(base)
       .innerJoin(investment, eq(investment.id, base.investmentId))
+      .innerJoin(sponsor, eq(sponsor.id, investment.sponsorId))
       .innerJoin(portfolioCompany, eq(portfolioCompany.id, investment.portfolioCompanyId))
       .innerJoin(vehicle, eq(vehicle.id, investment.vehicleId))
       .where(inArray(base.id, ids));

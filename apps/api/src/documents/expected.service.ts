@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { addDays } from '@pb/calc';
 import type {
@@ -14,19 +14,14 @@ import type {
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import {
-  FUND_COMMITMENT_DEAL_TYPE,
-  REMINDER_REFUSALS,
-  lateByManager,
-  rowsOfPosition,
-} from '@pb/workflows';
+import { REMINDER_REFUSALS, lateByManager, rowsOfPosition } from '@pb/workflows';
 import type { z } from 'zod';
 import { inChunks } from '../common/batch.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { ProblemError } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
-import { loadExpected, loadFollowed, loadLate } from './expected.js';
+import { fundOfPosition, loadExpected, loadFollowed, loadLate } from './expected.js';
 import type { LoadedExpected } from './expected.js';
 
 /*
@@ -61,11 +56,12 @@ export class ExpectedDocumentsService {
     requestId: string,
     opts: ExpectedListOptions,
   ): Promise<ExpectedDocumentPage> {
-    const asOf = opts.asOf ?? this.adapters.clock.today();
+    const today = this.adapters.clock.today();
+    const asOf = opts.asOf ?? today;
     const after =
       opts.cursor === undefined ? null : decodeCursor(opts.cursor, DUE_ID_CURSOR, [1]).join('|');
     return this.db.run(principal, requestId, async (tx) => {
-      const { quarters, from } = await loadFollowed(tx, asOf);
+      const { quarters, from } = await loadFollowed(tx, { asOf, today });
       const loaded = await loadExpected(tx, this.definitions, {
         asOf,
         quarters: quarters.filter((q) => opts.periodEnd === undefined || q === opts.periodEnd),
@@ -76,7 +72,7 @@ export class ExpectedDocumentsService {
           ? all
           : rowsOfPosition(all, {
               investmentId: opts.investmentId,
-              fundId: await this.fundOf(tx, opts.investmentId),
+              fundId: await fundOfPosition(tx, opts.investmentId),
             });
       const rows = about.filter(
         (row) =>
@@ -96,16 +92,6 @@ export class ExpectedDocumentsService {
         followedFrom: from,
       };
     });
-  }
-
-  /** The fund of a fund commitment's position; null for any other, which waits for no fund's papers. */
-  private async fundOf(tx: Tx, investmentId: string): Promise<string | null> {
-    const i = schema.investment;
-    const [position] = await tx
-      .select({ sponsorFundId: i.sponsorFundId })
-      .from(i)
-      .where(and(eq(i.id, investmentId), eq(i.dealType, FUND_COMMITMENT_DEAL_TYPE)));
-    return position?.sponsorFundId ?? null;
   }
 
   /** What is late or missing, by the manager to ask, the one with the longest wait first. */
@@ -217,12 +203,15 @@ export class ExpectedDocumentsService {
     requestId: string,
     { periodEnd }: ExpectedDocumentGenerateBody,
   ): Promise<ExpectedDocumentGenerateResult> {
-    const asOf = this.adapters.clock.today();
+    const today = this.adapters.clock.today();
     return this.db.run(principal, requestId, async (tx, audit) => {
       const clients = await tx.select({ id: schema.client.id }).from(schema.client);
       const store = async (stx: Tx): Promise<{ created: number; existing: number }> => {
-        const lines = await loadExpected(stx, this.definitions, { asOf, quarters: [periodEnd] });
-        const { quarters } = await loadFollowed(stx, asOf);
+        const lines = await loadExpected(stx, this.definitions, {
+          asOf: today,
+          quarters: [periodEnd],
+        });
+        const { quarters } = await loadFollowed(stx, { asOf: today, today });
         if (quarters.includes(periodEnd) && !(await this.isStored(stx, periodEnd)))
           return { created: 0, existing: lines.length };
         const created = await this.store(stx, lines);

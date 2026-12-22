@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { analyticsSummary, commitmentList, investmentDetail, problemDetails } from '@pb/contracts';
+import {
+  analyticsSummary,
+  commitmentList,
+  investmentDetail,
+  problemDetails,
+  workPage,
+} from '@pb/contracts';
 import type { BookEntryBody, BookRecord, BookRow, BookValues } from '@pb/contracts';
 import {
   CLIENT,
@@ -173,6 +179,39 @@ describe('a ledger with a type for each amount', () => {
     expect(effectsOf(again.rows)).toEqual(['unchanged', 'unchanged', 'unchanged', 'new']);
     await takeAndApprove(ops, ledger, { sheets: [{ sheet: 'Sheet 1', use: true }] });
     expect(await countOf(h, 'mon.cash_flow')).toBe(3);
+  });
+
+  it('waits in My work for the rows it would add, never for those on record already', async () => {
+    const waiting = async () =>
+      workPage.parse(
+        (
+          await h
+            .http()
+            .get('/api/v1/work?who=everyone&kind=file')
+            .set('authorization', h.as('ops.one'))
+            .expect(200)
+        ).body,
+      ).lines;
+    // Not the whole ledger: the same file sent twice is one file, approved long ago.
+    const known = await ops.take(ledger.slice(0, 2), undefined, 'a part of the ledger.xlsx');
+    expect(effectsOf(known.rows)).toEqual(['unchanged', 'unchanged']);
+    expect(await waiting()).toEqual([]);
+    const later = flow({ ...ledger[2]?.values, date: '2025-01-15' });
+    const more = await ops.take([...ledger, later], undefined, 'the next ledger.xlsx');
+    expect(await waiting()).toMatchObject([
+      {
+        id: more.id,
+        step: 'approve_rows',
+        about: null,
+        facts: { text: 'the next ledger.xlsx', code: 'book', count: 1 },
+        with: { person: null, roles: ['operations', 'deal_team', 'approver'] },
+        mine: 'role',
+        due: null,
+      },
+    ]);
+    for (const { id } of [known, more])
+      await ops.command(id, { command: 'reject', reason: 'Only a test of what waits' });
+    expect(await waiting()).toEqual([]);
   });
 
   it('has an audit event for each flow: the amount, the file, the sheet and the row', async () => {

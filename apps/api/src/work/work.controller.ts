@@ -19,6 +19,7 @@ import {
   taskCommandBody,
   taskCreateBody,
   taskListQuery,
+  workListQuery,
 } from '@pb/contracts';
 import type {
   CommentPage,
@@ -27,6 +28,7 @@ import type {
   PeopleList,
   TaskPage,
   TaskRow,
+  WorkPage,
 } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
@@ -34,14 +36,26 @@ import { ifMatchVersions, withEtag } from '../common/row-version.js';
 import { parseOrProblem } from '../common/validate.js';
 import { CommentsService } from './comments.service.js';
 import { TasksService } from './tasks.service.js';
+import { WorkService } from './work.service.js';
 
-/** Tasks, comments and the people they name (routes-work.ts of the contracts, whose roles these mirror). */
+/** My work, tasks, comments and the people they name (routes-work.ts of the contracts, whose roles these mirror). */
 @Controller('api/v1')
 export class WorkController {
   constructor(
     private readonly tasks: TasksService,
     private readonly comments: CommentsService,
+    private readonly work: WorkService,
   ) {}
+
+  @Get('work')
+  readWork(
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<WorkPage> {
+    const q = parseOrProblem(workListQuery, query, 'query');
+    return this.work.read(principal, req.id ?? 'unknown', q);
+  }
 
   @Get('people')
   people(

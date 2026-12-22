@@ -58,17 +58,21 @@ describe('expected documents that open by themselves', () => {
     )[0]!.n;
   /** Everybody who sees the whole book: inside the wall, with every client. */
   const ALL = 'deal.three';
-
-  beforeAll(async () => {
-    h = await startHarness();
-    // The made-up rows were written just now; the book they stand for was begun in March. The day a
-    // row was written is kept by a trigger, so that rests for as long as this takes.
+  /** The day the first rows were written is kept by a trigger, so that rests while it is set here. */
+  const begin = async (at: string): Promise<void> => {
     for (const table of ['core.investment', 'core.commitment'])
       await h.runtime.db.exec(
         `alter table ${table} disable trigger user;
-         update ${table} set created_at = '2025-03-10T09:00:00Z';
+         update ${table} set created_at = '${at}';
          alter table ${table} enable trigger user;`,
       );
+  };
+  const BEGUN = '2025-03-10T09:00:00Z';
+
+  beforeAll(async () => {
+    h = await startHarness();
+    // The made-up rows were written just now; the book they stand for was begun in March.
+    await begin(BEGUN);
     await post('ops.one', '/documents/index').expect(200);
   });
   afterAll(async () => {
@@ -86,6 +90,23 @@ describe('expected documents that open by themselves', () => {
     // The day after, the quarter that ended is there.
     const tomorrow = await lines(ALL, `&asOf=2025-07-01`);
     expect(new Set(tomorrow.map((r) => r.periodEnd))).toEqual(new Set(['2024-12-31', Q1, Q2]));
+  });
+
+  it('follows the same quarters whatever later day it is looked at for', async () => {
+    // Rows that say they were written after today: the book was begun today at the latest.
+    await begin('2026-02-10T09:00:00Z');
+    try {
+      expect((await page(ALL)).followedFrom).toBe(Q1);
+      const later = await page(ALL, '&asOf=2025-10-29');
+      expect(later.followedFrom).toBe(Q1);
+      expect([...new Set(later.items.map((r) => r.periodEnd))].toSorted()).toEqual([
+        Q1,
+        Q2,
+        '2025-09-30',
+      ]);
+    } finally {
+      await begin(BEGUN);
+    }
   });
 
   it('waits for a report of each company and loan held, and for one account of each commitment', async () => {

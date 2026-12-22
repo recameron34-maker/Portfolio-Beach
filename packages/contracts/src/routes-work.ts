@@ -1,6 +1,7 @@
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
 import * as t from './tasks.js';
+import { workListQuery, workPage } from './work.js';
 
 /**
  * Who writes a task or a comment (docs/18 section 26). Everyone signed in reads them, each where
@@ -9,6 +10,17 @@ import * as t from './tasks.js';
 const WORK_ROLES = ['deal_team', 'operations', 'approver', 'investor_relations'] as const;
 
 export const WORK_ROUTES: readonly RouteDefinition[] = [
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/work`,
+    summary:
+      'My work: every record that waits for somebody, worked out when it is read, with what it asks for, whom it waits for and by when; their own lines, or everything they read (docs/18 section 26)',
+    tags: ['work'],
+    roles: [],
+    auth: true,
+    query: workListQuery,
+    response: workPage,
+  },
   {
     method: 'GET',
     path: `${API_PREFIX}/people`,

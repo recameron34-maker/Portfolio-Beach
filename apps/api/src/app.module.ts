@@ -104,6 +104,7 @@ import { VehiclesController } from './vehicles/vehicles.controller.js';
 import { VehiclesService } from './vehicles/vehicles.service.js';
 import { CommentsService } from './work/comments.service.js';
 import { TasksService } from './work/tasks.service.js';
+import { WorkService } from './work/work.service.js';
 import { WorkController } from './work/work.controller.js';
 
 /** Every controller the API serves; the contract parity test reflects on this list. */
@@ -214,6 +215,7 @@ export class AppModule implements NestModule {
         ClosingService,
         TasksService,
         CommentsService,
+        WorkService,
         { provide: APP_GUARD, useClass: AuthGuard },
         // Idempotency-Key on the routes the contract marks idempotent (docs/17 section 3).
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
