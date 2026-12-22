@@ -131,6 +131,20 @@ export function whyLeftOut({ column, reason, unknown }: ColumnUse, filled: numbe
   return say('column_unknown', 'warning', holds, null, column.cell);
 }
 
+/** Cells of a sheet over time where a figure would be, and is not. */
+export function noFigures(cells: readonly string[]): BookFinding {
+  const shown = cells.length > 3 ? `${cells.slice(0, 3).join(', ')} and more` : listed(cells);
+  return say(
+    'no_figure',
+    'note',
+    cells.length === 1
+      ? `1 cell holds no figure (${shown}), so nothing is recorded for its date.`
+      : `${cells.length} cells hold no figure (${shown}), so nothing is recorded for their dates.`,
+  );
+}
+/** Why a row is set aside that has a gap wherever a figure could be. */
+export const NO_FIGURE_AT_ALL = 'It holds no figure at any date.';
+
 /** One value of a row, with the cell it came from. */
 interface Filled {
   field: BookField;
@@ -227,6 +241,7 @@ class TableReader {
     this.sayDifferences();
     this.askSections(sorted);
     const { totals, findings } = totalsOf(
+      table,
       sorted,
       this.read.columns,
       this.exactOf,
@@ -418,8 +433,8 @@ class TableReader {
     });
     if (drafts.length === 0) {
       const text = rowText(table.grid.rows[record.index] ?? []);
-      const reason = 'It holds no figure at any date.';
-      this.without.push({ row: rowAt(table, record.index), reason, text });
+      const row = rowAt(table, record.index);
+      this.without.push({ row, reason: NO_FIGURE_AT_ALL, text });
     } else this.blank.push(...blank);
     return drafts;
   }
@@ -471,7 +486,7 @@ class TableReader {
     for (const [key, { value }] of this.given) this.overrule(values, key, value);
     this.route(values);
     this.nameDeal(values);
-    findings.push(...this.waiting(values));
+    findings.push(...this.waiting(values, record.index));
     if (unsettledUnit)
       findings.push(
         say(
@@ -492,18 +507,17 @@ class TableReader {
   }
 
   /** What a row says of the questions the whole sheet waits on. */
-  private waiting(values: ReadonlyMap<string, Filled>): BookFinding[] {
+  private waiting(values: ReadonlyMap<string, Filled>, row: number): BookFinding[] {
     const { kind, recognition } = this.input;
     const day = values.get(DAY_OF[kind] ?? '')?.value ?? null;
-    return (recognition.asked ?? []).flatMap(({ fields, message, days }) => {
-      if (days !== undefined && (day === null || !days.has(day))) return [];
-      return fields.flatMap((key) => {
+    return (recognition.asked ?? []).flatMap(({ fields, message, about }) =>
+      fields.flatMap((key) => {
         const filled = values.get(key);
-        return filled === undefined || filled.value === null
-          ? []
-          : [say('asked', 'error', message, key, filled.cell)];
-      });
-    });
+        if (filled === undefined || filled.value === null) return [];
+        if (about?.(key, { row, day }) === false) return [];
+        return [say('asked', 'error', message, key, filled.cell)];
+      }),
+    );
   }
 
   /** What an amount says of its own currency. */
@@ -740,18 +754,7 @@ class TableReader {
   }
 
   private sayBlank(): void {
-    const { blank } = this;
-    if (blank.length === 0) return;
-    const shown = blank.length > 3 ? `${blank.slice(0, 3).join(', ')} and more` : listed(blank);
-    this.findings.push(
-      say(
-        'no_figure',
-        'note',
-        blank.length === 1
-          ? `1 cell holds no figure (${shown}), so nothing is recorded for its date.`
-          : `${blank.length} cells hold no figure (${shown}), so nothing is recorded for their dates.`,
-      ),
-    );
+    if (this.blank.length > 0) this.findings.push(noFigures(this.blank));
   }
 
   private sayDifferences(): void {

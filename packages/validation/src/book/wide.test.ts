@@ -1,49 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import type { BookSheet, BookSheetChoice } from '@pb/contracts';
-import { LISTS, gridOf } from './fixtures.js';
-import { readBookFile } from './read-file.js';
-import type { BookCell, BookFileReading, BookGrid } from './reading.js';
+import type { BookSheetChoice } from '@pb/contracts';
+import {
+  codesOf,
+  columnLines,
+  dateCell,
+  gridOf,
+  readSheets,
+  rowLines,
+  sheetOf,
+} from './fixtures.js';
+import type { BookFileReading } from './reading.js';
 
 /*
- * Sheets with a column for each quarter or year (decision 0041, D7): one figure for many
- * companies, or many figures of one. Every name and figure is invented.
+ * Sheets with a column for each quarter or year (decision 0041, D7), one figure for many
+ * companies. Every name and figure is invented.
  */
-
-const day = (text: string): BookCell => ({ text, kind: 'date', percent: false });
-
-const read = (grid: BookGrid | BookGrid[], choices: BookSheetChoice[] = []): BookFileReading =>
-  readBookFile({
-    fileName: 'Book.xlsx',
-    grids: Array.isArray(grid) ? grid : [grid],
-    choices: { sheets: choices },
-    lists: LISTS,
-    bookCurrency: 'USD',
-    limits: { maxRows: 5000 },
-  });
-const sheetOf = (reading: BookFileReading): BookSheet => {
-  const [sheet] = reading.sheets;
-  if (sheet === undefined) throw new Error('no sheet');
-  return sheet;
-};
-/** Each row on a line: its number, its values and the cells they came from. */
-const lines = (reading: BookFileReading): string[] =>
-  reading.rows.map(({ row, kind, values, cells }) => {
-    const words = Object.entries(values).map(
-      ([key, value]) =>
-        `${key} ${value ?? 'none'}${cells[key] === undefined ? '' : ` ${cells[key]}`}`,
-    );
-    return `${row} ${kind}: ${words.join(', ')}`;
-  });
-const columns = (sheet: BookSheet): string[] =>
-  sheet.columns.map(({ letter, heading, field }) => `${letter} ${heading}: ${field ?? 'none'}`);
-const codes = (reading: BookFileReading): string[] => [
-  ...reading.sheets.flatMap(({ findings }) => findings.map(({ code }) => code)),
-  ...reading.rows.flatMap(({ row, findings }) => findings.map(({ code }) => `${row} ${code}`)),
-];
 
 describe('one figure, a column for each quarter', () => {
   it('gives a value for each date, with the total of each column compared', () => {
-    const reading = read(
+    const reading = readSheets(
       gridOf('NAV by Quarter', [
         ['NAV by quarter ($mm)'],
         [],
@@ -56,12 +31,12 @@ describe('one figure, a column for each quarter', () => {
     const sheet = sheetOf(reading);
     expect(sheet).toMatchObject({ use: true, kind: 'mark', confidence: 'sure', needs: [] });
     expect(sheet.scale).toBe('1000000');
-    expect(columns(sheet)).toEqual([
+    expect(columnLines(sheet)).toEqual([
       'A Investment: company',
       'B Q2 2026: value',
       'C Q3 2026: value',
     ]);
-    expect(lines(reading)).toEqual([
+    expect(rowLines(reading)).toEqual([
       '4 mark: company Trial Cedar Holdings A4, value 11200000.00 B4, asOf 2026-06-30 B3, currency USD',
       '4 mark: company Trial Cedar Holdings A4, value 12000000.00 C4, asOf 2026-09-30 C3, currency USD',
       '5 mark: value 25500000.00 B5, asOf 2026-06-30 B3, fund Example Growth Partners III A5, currency USD',
@@ -82,15 +57,15 @@ describe('one figure, a column for each quarter', () => {
   });
 
   it('takes the figure from the name of the sheet, and says where a date has none', () => {
-    const reading = read(
+    const reading = readSheets(
       gridOf('Marks', [
-        ['Company', 'Vehicle', day('2026-06-30'), day('2026-09-30')],
+        ['Company', 'Vehicle', dateCell('2026-06-30'), dateCell('2026-09-30')],
         ['Trial Cedar Holdings', 'Sample Beach I', '11200000', '12000000'],
         ['Trial Oak Group', 'Sample Beach I', '-', '5500000'],
       ]),
     );
     expect(sheetOf(reading)).toMatchObject({ kind: 'mark', confidence: 'likely' });
-    expect(lines(reading)).toEqual([
+    expect(rowLines(reading)).toEqual([
       '2 mark: company Trial Cedar Holdings A2, vehicle Sample Beach I B2, value 11200000.00 C2, asOf 2026-06-30 C1, currency USD',
       '2 mark: company Trial Cedar Holdings A2, vehicle Sample Beach I B2, value 12000000.00 D2, asOf 2026-09-30 D1, currency USD',
       '3 mark: company Trial Oak Group A3, vehicle Sample Beach I B3, value 5500000.00 D3, asOf 2026-09-30 D1, currency USD',
@@ -101,13 +76,13 @@ describe('one figure, a column for each quarter', () => {
   });
 
   it('reads whole years as twelve months, and asks of quarters what they cover', () => {
-    const years = read(
+    const years = readSheets(
       gridOf('EBITDA', [
         ['Company', '2024', '2025', '2026E'],
         ['Trial Cedar Holdings', '24000000', '29000000', '31000000'],
       ]),
     );
-    expect(lines(years)).toEqual([
+    expect(rowLines(years)).toEqual([
       '2 quarter: company Trial Cedar Holdings A2, ebitdaLtm 24000000.00 B2, periodEnd 2024-12-31 B1, currency USD',
       '2 quarter: company Trial Cedar Holdings A2, ebitdaLtm 29000000.00 C2, periodEnd 2025-12-31 C1, currency USD',
     ]);
@@ -119,7 +94,7 @@ describe('one figure, a column for each quarter', () => {
       ['Company', 'Q2 2026', 'Q3 2026'],
       ['Trial Cedar Holdings', '38000000', '41000000'],
     ]);
-    const asked = read(quarters);
+    const asked = readSheets(quarters);
     expect(sheetOf(asked).needs).toEqual([
       {
         field: 'months',
@@ -128,11 +103,11 @@ describe('one figure, a column for each quarter', () => {
           'Column B, "Q2 2026", names a quarter, and nothing says whether its revenue is of that quarter alone or of the twelve months to its end. The record keeps twelve months.',
       },
     ]);
-    expect(codes(asked).filter((code) => code.startsWith('2 '))).toEqual(['2 asked', '2 asked']);
+    expect(codesOf(asked).filter((code) => code.startsWith('2 '))).toEqual(['2 asked', '2 asked']);
     const answer = (months: string): BookFileReading =>
-      read(quarters, [{ sheet: 'Revenue', use: true, fixed: { months } }]);
+      readSheets(quarters, [{ sheet: 'Revenue', use: true, fixed: { months } }]);
     expect(sheetOf(answer('twelve')).needs).toEqual([]);
-    expect(lines(answer('The last twelve months'))).toEqual([
+    expect(rowLines(answer('The last twelve months'))).toEqual([
       '2 quarter: company Trial Cedar Holdings A2, revenueLtm 38000000.00 B2, periodEnd 2026-06-30 B1, currency USD',
       '2 quarter: company Trial Cedar Holdings A2, revenueLtm 41000000.00 C2, periodEnd 2026-09-30 C1, currency USD',
     ]);
@@ -149,16 +124,16 @@ describe('one figure, a column for each quarter', () => {
       ['Company', 'Q2 2026', 'Q3 2026'],
       ['Trial Cedar Holdings', '38000000', '41000000'],
     ]);
-    const asked = read(grid);
+    const asked = readSheets(grid);
     expect(sheetOf(asked)).toMatchObject({ use: true, kind: 'mark' });
     expect(sheetOf(asked).needs.map(({ field }) => field)).toEqual(['figure']);
-    expect(codes(asked).filter((code) => code.startsWith('2 '))).toEqual(['2 asked', '2 asked']);
+    expect(codesOf(asked).filter((code) => code.startsWith('2 '))).toEqual(['2 asked', '2 asked']);
     const answer = (figure: string): BookFileReading =>
-      read(grid, [{ sheet: 'Sheet1', use: true, fixed: { figure } }]);
-    expect(lines(answer('value'))[0]).toBe(
+      readSheets(grid, [{ sheet: 'Sheet1', use: true, fixed: { figure } }]);
+    expect(rowLines(answer('value'))[0]).toBe(
       '2 mark: company Trial Cedar Holdings A2, value 38000000.00 B2, asOf 2026-06-30 B1, currency USD',
     );
-    expect(lines(answer('Enterprise value'))[0]).toBe(
+    expect(rowLines(answer('Enterprise value'))[0]).toBe(
       '2 quarter: company Trial Cedar Holdings A2, ev 38000000.00 B2, periodEnd 2026-06-30 B1, currency USD',
     );
   });
@@ -172,7 +147,7 @@ describe('one figure, a column for each quarter', () => {
       ]),
       merged: ['B1:C1', 'D1:E1'],
     };
-    expect(lines(read(under))).toEqual([
+    expect(rowLines(readSheets(under))).toEqual([
       '3 quarter: company Trial Cedar Holdings A3, revenueLtm 152400000.00 B3, ebitdaLtm 31200000.00 C3, periodEnd 2026-06-30 B2, currency USD',
       '3 quarter: company Trial Cedar Holdings A3, revenueLtm 158900000.00 D3, ebitdaLtm 33000000.00 E3, periodEnd 2026-09-30 D2, currency USD',
     ]);
@@ -184,7 +159,7 @@ describe('one figure, a column for each quarter', () => {
       ]),
       merged: ['B1:C1', 'D1:E1'],
     };
-    expect(lines(read(over))).toEqual([
+    expect(rowLines(readSheets(over))).toEqual([
       '3 quarter: company Trial Cedar Holdings A3, revenueLtm 152400000.00 B3, ebitdaLtm 31200000.00 D3, periodEnd 2026-06-30 B2, currency USD',
       '3 quarter: company Trial Cedar Holdings A3, revenueLtm 158900000.00 C3, ebitdaLtm 33000000.00 E3, periodEnd 2026-09-30 C2, currency USD',
     ]);
@@ -199,20 +174,20 @@ describe('one figure, a column for each quarter', () => {
       ]),
       merged: ['C1:D1', 'E1:F1'],
     };
-    expect(lines(read(grid))).toEqual([
+    expect(rowLines(readSheets(grid))).toEqual([
       '3 holding: company Trial Cedar Holdings A3, vehicle Sample Beach I B3, cost 9000000.00 C3, value 11200000.00 D3, asOf 2026-06-30 C2, currency USD',
       '3 holding: company Trial Cedar Holdings A3, vehicle Sample Beach I B3, cost 9500000.00 E3, value 12000000.00 F3, asOf 2026-09-30 E2, currency USD',
     ]);
   });
 
   it('leaves a schedule with one more column for the last quarter as it is', () => {
-    const reading = read(
+    const reading = readSheets(
       gridOf('Holdings', [
         ['Company', 'Vehicle', 'Cost', 'FV 30 Jun 2026', 'FV 30 Sep 2026'],
         ['Trial Cedar Holdings', 'Sample Beach I', '9000000', '11200000', '12000000'],
       ]),
     );
-    expect(lines(reading)).toEqual([
+    expect(rowLines(reading)).toEqual([
       '2 holding: company Trial Cedar Holdings A2, vehicle Sample Beach I B2, cost 9000000.00 C2, value 12000000.00 E2, asOf 2026-09-30, currency USD',
     ]);
   });
@@ -235,7 +210,7 @@ describe('a column for each date that is not all read', () => {
       ['Trial Cedar Holdings', '1000000', '0', '250000'],
     ]);
     for (const grid of [titled, headed]) {
-      const reading = read(grid);
+      const reading = readSheets(grid);
       expect(sheetOf(reading)).toMatchObject({
         use: false,
         kind: 'cash_flow',
@@ -244,7 +219,7 @@ describe('a column for each date that is not all read', () => {
       });
       expect(only(reading)).toEqual([['flows_by_period', says]]);
     }
-    const promised = read(
+    const promised = readSheets(
       gridOf('Commitments by year', [
         ['Fund', '2025', '2026'],
         ['Example Growth Partners III', '25000000', '0'],
@@ -260,7 +235,7 @@ describe('a column for each date that is not all read', () => {
   });
 
   it('leaves out a figure that is worked out, by its name or by its cells', () => {
-    const named = read(
+    const named = readSheets(
       gridOf('MOIC by quarter', [
         ['Company', 'Q2 2026', 'Q3 2026'],
         ['Trial Cedar Holdings', '1.4', '1.5'],
@@ -273,7 +248,7 @@ describe('a column for each date that is not all read', () => {
         'It gives a figure for each date that is not recorded: the stated multiple is worked out from the values and the cash flows.',
       ],
     ]);
-    const shown = read(
+    const shown = readSheets(
       gridOf('Sheet1', [
         ['Company', 'Q2 2026', 'Q3 2026'],
         ['Trial Cedar Holdings', '1.4x', '1.5x'],
@@ -289,13 +264,13 @@ describe('a column for each date that is not all read', () => {
   });
 
   it('says of each column that is not read why', () => {
-    const reading = read(
+    const reading = readSheets(
       gridOf('EBITDA', [
         ['Company', 'Cost', 'Q4 2025', 'FY2025', 'Aug 2026', 'LTM Sep 2026', '2027 Budget'],
         ['Trial Cedar Holdings', '9000000', '8000000', '29000000', '1', '33000000', '40000000'],
       ]),
     );
-    expect(lines(reading)).toEqual([
+    expect(rowLines(reading)).toEqual([
       '2 quarter: company Trial Cedar Holdings A2, ebitdaLtm 29000000.00 D2, periodEnd 2025-12-31 D1, currency USD',
       '2 quarter: company Trial Cedar Holdings A2, ebitdaLtm 33000000.00 F2, periodEnd 2026-09-30 F1, currency USD',
     ]);
@@ -312,7 +287,7 @@ describe('a column for each date that is not all read', () => {
   });
 
   it('sets aside a row that holds no figure at any date', () => {
-    const reading = read(
+    const reading = readSheets(
       gridOf('NAV by quarter', [
         ['Company', 'Q2 2026', 'Q3 2026'],
         ['Trial Cedar Holdings', '11200000', '12000000'],
@@ -324,7 +299,7 @@ describe('a column for each date that is not all read', () => {
       { row: 3, reason: 'It holds no figure at any date.', text: 'Trial Oak Group | - | n/a' },
     ]);
     // A figure nobody can read is something to settle, and no gap.
-    expect(codes(reading)).toContain('4 not_amount');
+    expect(codesOf(reading)).toContain('4 not_amount');
     expect(reading.rows).toHaveLength(4);
   });
 });
@@ -336,11 +311,11 @@ describe('what a person says of a wide sheet', () => {
     ['Trial Oak', '20', '21', '22'],
   ]);
   const given = (choice: Omit<BookSheetChoice, 'sheet' | 'use'>): BookFileReading =>
-    read(grid, [{ sheet: 'NAV by quarter', use: true, ...choice }]);
+    readSheets(grid, [{ sheet: 'NAV by quarter', use: true, ...choice }]);
 
   it('leaves out a date, a row, and sets the unit', () => {
     const reading = given({ scale: '1000000', leaveOut: [3], columns: { B: null } });
-    expect(lines(reading)).toEqual([
+    expect(rowLines(reading)).toEqual([
       '2 mark: company Trial Cedar A2, value 11000000.00 C2, asOf 2026-06-30 C1, currency USD',
       '2 mark: company Trial Cedar A2, value 12000000.00 D2, asOf 2026-09-30 D1, currency USD',
     ]);

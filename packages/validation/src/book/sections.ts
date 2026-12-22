@@ -1,7 +1,7 @@
 import type { BookKind, BookParty } from '@pb/contracts';
 import { isFundLike, isVehicleLike } from './contents.js';
 import { currencyNamed } from './currencies.js';
-import { headingKey, readHeading } from './headings.js';
+import { firstWord, headingKey, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { termOf, wordsOfList } from './terms.js';
@@ -79,7 +79,6 @@ const family = (name: string): string | null => {
   const found = /^(.*\S)\s+(?:[ivx]{1,5}|\d{1,2})(?:-?[a-d])?$/i.exec(name);
   return found === null ? null : headingKey(found[1] ?? '');
 };
-const firstWord = (name: string): string => headingKey(name.split(/[\s,]+/)[0] ?? '');
 const singular = (text: string): string => text.replace(/s$/i, '');
 
 /** The parties a heading over a group can name, likeliest first. */

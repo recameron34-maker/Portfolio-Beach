@@ -1,6 +1,6 @@
 import { isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
-import { contentsOf } from './contents.js';
+import { contentsOf, isVehicleLike } from './contents.js';
 import type { Contents } from './contents.js';
 import {
   DATED_KINDS,
@@ -14,14 +14,15 @@ import {
   wordsAround,
 } from './figures.js';
 import type { Named, Words } from './figures.js';
-import { fieldsOfHeading, readHeading } from './headings.js';
+import { fieldsOfHeading, knownHeading, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
+import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
-import { say } from './say.js';
+import { listed, say } from './say.js';
 import { DAY_OF } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 
@@ -45,9 +46,9 @@ const FIGURE_WORDS: Readonly<Record<string, string>> = {
 };
 
 export const GIVEN_ONCE = 'it is given once, and the rest of the sheet is given for each date';
-const ENDS_NO_QUARTER =
+export const ENDS_NO_QUARTER =
   'it ends no quarter, and a company quarter is kept at the end of March, June, September or December';
-const ONE_QUARTER = 'it covers one quarter, and the record keeps the last twelve months';
+export const ONE_QUARTER = 'it covers one quarter, and the record keeps the last twelve months';
 
 /** Whether a heading names an amount for certain: "Cost", "Commitment". */
 const isAmount = (heading: Heading): boolean =>
@@ -59,7 +60,11 @@ const isAmount = (heading: Heading): boolean =>
   );
 
 /** A sheet that is known and holds nothing to record. */
-const notRead = (table: GridTable, kind: BookKind | null, finding: BookFinding): Recognition => ({
+export const notRead = (
+  table: GridTable,
+  kind: BookKind | null,
+  finding: BookFinding,
+): Recognition => ({
   kind,
   confidence: 'sure',
   use: false,
@@ -69,6 +74,39 @@ const notRead = (table: GridTable, kind: BookKind | null, finding: BookFinding):
   dated: null,
   finding,
 });
+
+/**
+ * A sheet with a column for each vehicle, or each client: what a figure is then stands in its
+ * heading's place, and one row holds the figures of several positions. It is known by the names,
+ * from the rest of the file or by their form, and not read.
+ */
+export function recognizeByParty(table: GridTable, names: FileNames): Recognition | null {
+  const contents = contentsOf(table);
+  for (const [party, isLike] of [
+    ['vehicle', isVehicleLike],
+    ['client', () => false],
+  ] as const) {
+    const own = table.columns.filter(({ heading, index }) => {
+      const { filled = 0, numbers = 0 } = contents.get(index) ?? {};
+      if (heading.text === '' || heading.period !== null || numbers * 2 <= filled) return false;
+      const name = wordsBeside(heading);
+      return names.has(party, name) || (knownHeading(heading) === null && isLike(name));
+    });
+    if (own.length < 2) continue;
+    const shown = own.slice(0, 3).map(({ letter, heading }) => `${letter} "${heading.text}"`);
+    const which = own.length > 3 ? `${shown.join(', ')} and ${own.length - 3} more` : listed(shown);
+    return notRead(
+      table,
+      null,
+      say(
+        'by_party',
+        'warning',
+        `It has a column for each ${party} (${which}), and is not read yet: this portal takes one row for each ${party === 'vehicle' ? 'investment in a vehicle' : 'commitment of a client'}. Give each ${party} its own rows, with a column that names the ${party}.`,
+      ),
+    );
+  }
+  return null;
+}
 
 /** The entry of a sheet whose figures are sums over a period of what happens on a day. */
 export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitments'): Recognition {
@@ -88,13 +126,13 @@ export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitment
 }
 
 /** The question about figures over a period that do not say how long it is. */
-export const askMonths = (what: string, days: ReadonlySet<string>): Asked => ({
+export const askMonths = (what: string, about: NonNullable<Asked['about']>): Asked => ({
   question: 'months',
   label: 'Revenue and EBITDA cover',
   reason: `${what}, and nothing says whether its revenue is of that quarter alone or of the twelve months to its end. The record keeps twelve months.`,
   fields: [...OVER_A_YEAR],
   message: 'It is not settled whether the figure covers twelve months or one quarter.',
-  days,
+  about,
 });
 
 /** The person's answer to a question of the sheet. */
@@ -330,7 +368,12 @@ class Wide {
     if (answer === null) {
       const { letter, heading } = first.column;
       const days = new Set(open.flatMap(({ of }) => of ?? []));
-      asked.push(askMonths(`Column ${letter}, "${heading.text}", names a quarter`, days));
+      asked.push(
+        askMonths(
+          `Column ${letter}, "${heading.text}", names a quarter`,
+          (_, { day }) => day !== null && days.has(day),
+        ),
+      );
       return null;
     }
     for (const use of open) Object.assign(use, unread(use.column, ONE_QUARTER));
@@ -346,7 +389,7 @@ export const singleQuarters = (): BookFinding =>
     'It gives each quarter by itself, and the record keeps the last twelve months, so nothing is read. Add the figures for the last twelve months.',
   );
 
-const unread = (column: TableColumn, reason: string): ColumnUse => ({
+export const unread = (column: TableColumn, reason: string): ColumnUse => ({
   column,
   field: null,
   strength: null,

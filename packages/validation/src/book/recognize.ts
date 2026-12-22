@@ -1,4 +1,5 @@
 import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
+import { placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
@@ -7,6 +8,7 @@ import {
   COUNTS_ROWS,
   EITHER_INVESTMENT,
   fieldsOfHeading,
+  firstWord,
   headingKey,
   kindOfSheetName,
   knownHeading,
@@ -14,7 +16,7 @@ import {
 import type { HeadingMatch } from './headings.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookQuestion } from './questions.js';
-import { say } from './say.js';
+import { inSentence, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
@@ -47,6 +49,8 @@ export interface ColumnUse {
   either?: true;
   /** The day its heading gives, on a sheet with a column for each date. */
   of?: string;
+  /** What it would be read as if another column did not give that already. */
+  second?: { field: string; strength: Strength };
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -57,8 +61,8 @@ export interface Asked {
   /** The fields it is about, and what a row says of each one it has until it is answered. */
   fields: readonly string[];
   message: string;
-  /** The days it is about, when it is not about every row. */
-  days?: ReadonlySet<string>;
+  /** Whether it is about a field of one row, when it is not about them all. */
+  about?: (field: string, at: { row: number; day: string | null }) => boolean;
 }
 
 export interface Recognition {
@@ -97,6 +101,8 @@ export interface SheetContext extends TermLists {
   choice?: BookSheetChoice | undefined;
   /** The table gives figures at several dates, and the date of each is known. */
   dates?: boolean;
+  /** The figures are of funds, as the names over them or in a title tell. */
+  ofFunds?: boolean;
 }
 
 /* ---- One kind at a time ---- */
@@ -192,9 +198,6 @@ interface Try {
 /** "of which recallable", "(included in distributions)". */
 const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b/i;
 
-/** The first word of a name, which a sponsor and its fund share. */
-const firstWord = (name: string): string => headingKey(name.split(/[\s,]+/)[0] ?? '');
-
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
 
@@ -243,7 +246,8 @@ class Trial {
       }
       const label = bookField(kind, field)?.label ?? field;
       use.field = null;
-      use.reason ??= `column ${other?.letter ?? ''} (${quoted(other)}) gives the ${label.toLowerCase()} already`;
+      use.second ??= { field, strength };
+      use.reason ??= `${other === undefined ? 'another column' : placeOf(other)} (${quoted(other)}) gives the ${inSentence(label)} already`;
     };
     // What a person said comes before anything a heading says.
     uses.forEach((use, at) => {
@@ -303,7 +307,7 @@ class Trial {
           continue;
         }
         if (!fitting && !certain) {
-          use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${field.label.toLowerCase()}`;
+          use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
           continue;
         }
         claims.push({
@@ -614,6 +618,7 @@ interface Around {
   trial: Trial;
   named: BookKind | null;
   dates: boolean;
+  ofFunds: boolean;
 }
 
 /** The kind of the two it is, 'ask' when only a person can say, or null to let the headings decide. */
@@ -642,7 +647,14 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       return has(holding, 'vehicle') ? 'holding' : 'ask';
     },
   ],
-  ['holding', 'statement', (_, statement) => (isAccount(statement) ? 'statement' : 'holding')],
+  [
+    'holding',
+    'statement',
+    (holding, statement, { dates, ofFunds }) => {
+      const isOfFund = ofFunds || (dates && !has(holding, 'company') && has(statement, 'fund'));
+      return isAccount(statement) || isOfFund ? 'statement' : 'holding';
+    },
+  ],
   [
     'commitment',
     'statement',
@@ -830,7 +842,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       ),
     );
   }
-  const around: Around = { table, trial, named, dates };
+  const around: Around = { table, trial, named, dates, ofFunds: context.ofFunds === true };
   let choice = best;
   for (const other of others) {
     const told = tellApart(choice, other, around);

@@ -1,10 +1,11 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookSheet } from '@pb/contracts';
-import { cellReference } from '@pb/xlsx';
 import { isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import type { SortedRows } from './rows.js';
-import { moneyWords, say } from './say.js';
+import { inSentence, moneyWords, say } from './say.js';
+import { cellAt, rowAt } from './table.js';
+import type { GridTable } from './table.js';
 
 /*
  * A stated total against the rows it covers (decision 0041, D7): every amount column of it, as
@@ -26,6 +27,7 @@ function roundingOf(figures: readonly string[], unit: string): Decimal {
 }
 
 export function totalsOf(
+  table: GridTable,
   { records, totals }: SortedRows,
   columns: readonly ReadColumn[],
   exactOf: (row: number, column: ReadColumn) => string | null,
@@ -43,10 +45,10 @@ export function totalsOf(
       const added = figures.reduce((sum, figure) => sum.plus(figure), D('0'));
       const agrees = added.eq(stated);
       const total = { stated: D(stated).toFixed(2), added: added.toFixed(2) };
-      compared.push({ row: index + 1, field: column.field.key, label, ...total, agrees });
+      compared.push({ row: rowAt(table, index), field: column.field.key, label, ...total, agrees });
       if (agrees) continue;
-      const cell = cellReference({ row: index, column: column.index });
-      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${column.field.label.toLowerCase()}, and the ${covers.length} rows it covers add up to ${moneyWords(total.added)}.`;
+      const cell = cellAt(table, index, column.index);
+      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and the ${covers.length} rows it covers add up to ${moneyWords(total.added)}.`;
       const key = column.field.key;
       if (currencies.size > 1)
         findings.push(

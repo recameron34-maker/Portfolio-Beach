@@ -35,6 +35,10 @@ export function spans(numbers: readonly number[]): string {
 export const counted = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
 
+/** A label as the middle of a sentence has it: "Stated IRR" is "stated IRR", and "EBITDA" stays. */
+export const inSentence = (label: string): string =>
+  label.replace(/\b\p{Lu}(?=\p{Ll})/gu, (letter) => letter.toLowerCase());
+
 /** An amount with its thousands apart: "5,600,100.00". */
 export function moneyWords(amount: string): string {
   const [, minus = '', whole = '', rest = ''] = /^(-?)(\d+)(\D.*)?$/.exec(amount) ?? [];

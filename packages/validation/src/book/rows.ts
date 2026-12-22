@@ -1,18 +1,18 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts';
-import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import { isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, piecesOf } from './headings.js';
-import { BOOK_KIND_SPECS } from './kinds.js';
+import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookFieldType } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
+import { inSentence } from './say.js';
 import { IDENTITY, fieldsOfSections, sectionName } from './sections.js';
 import type { AloneRow } from './sections.js';
-import { mergedRanges } from './table.js';
+import { cellAt, mergedRanges, rowAt } from './table.js';
 import type { GridTable } from './table.js';
 import type { TermLists } from './terms.js';
 import { isGap, unitNamed } from './values.js';
@@ -215,7 +215,8 @@ class Sorter {
     return (this.rows[row] ?? []).flatMap(({ kind }, column) => (kind === 'empty' ? [] : [column]));
   }
   private skip(row: number, reason: string): void {
-    this.out.skipped.push({ row: row + 1, reason, text: rowText(this.rows[row] ?? []) });
+    const text = rowText(this.rows[row] ?? []);
+    this.out.skipped.push({ row: rowAt(this.input.table, row), reason, text });
   }
 
   /** What a row is by itself. */
@@ -303,7 +304,7 @@ class Sorter {
         this.skip(row, section.reason);
         if (section.fact !== null) open = nested(open, section.fact, opened);
         else if (section.reason !== REASONS.note)
-          this.out.unnamed.push({ row: row + 1, text: section.text });
+          this.out.unnamed.push({ row: rowAt(table, row), text: section.text });
         if (section.reason !== REASONS.note) {
           since = this.out.records.length;
           opened = true;
@@ -387,7 +388,7 @@ class Sorter {
         severity: 'warning',
         message: `"${label}" starts like a total and adds up no rows above it, so it is read as a name. Leave the row out if it is a total.`,
         field: null,
-        cell: cellReference({ row, column: at }),
+        cell: cellAt(this.input.table, row, at),
       });
       return false;
     }
@@ -445,7 +446,7 @@ class Sorter {
       else if (sort.is === 'total') next = null;
       if (sort.is !== 'alone') continue;
       const { at, text } = sort;
-      const cell = cellReference({ row, column: at });
+      const cell = cellAt(table, row, at);
       if (next === null || at > lastHeaded || isNote(text)) {
         if (this.isNameOfList(at) && !isNote(text)) next = row;
         else found.set(row, { text, reason: REASONS.note, fact: null });
@@ -463,15 +464,13 @@ class Sorter {
     const fields = fieldsOfSections(headings, { ...this.input, gives });
     headings.forEach(({ index, text, cell }, i) => {
       const field = fields[i] ?? null;
-      const label = BOOK_KIND_SPECS[kind].fields
-        .find(({ key }) => key === field)
-        ?.label.toLowerCase();
+      const label = field === null ? undefined : bookField(kind, field)?.label;
       found.set(index, {
         text: sectionName(text),
         reason:
           label === undefined
             ? 'It is a heading over the rows under it, and what it names is not known.'
-            : `It is the heading of the rows under it, and gives their ${label}.`,
+            : `It is the heading of the rows under it, and gives their ${inSentence(label)}.`,
         fact: field === null ? null : { field, text: sectionName(text), cell },
       });
     });
@@ -504,9 +503,9 @@ class Sorter {
       this.out.findings.push({
         code: 'only_name',
         severity: 'warning',
-        message: `Row ${row + 1} holds only the name "${sort.text}", so it is read as a record. Leave it out if it is the heading of a group.`,
+        message: `Row ${rowAt(this.input.table, row)} holds only the name "${sort.text}", so it is read as a record. Leave it out if it is the heading of a group.`,
         field: null,
-        cell: cellReference({ row, column: sort.at }),
+        cell: cellAt(this.input.table, row, sort.at),
       });
     }
   }
@@ -523,7 +522,7 @@ class Sorter {
       const cell = this.cell(from, column);
       if (cell === undefined || this.cell(row, column) !== undefined) return;
       const here = carried.get(row) ?? new Map<number, { cell: BookCell; at: string }>();
-      here.set(column, { cell, at: cellReference({ row: from, column }) });
+      here.set(column, { cell, at: cellAt(this.input.table, from, column) });
       carried.set(row, here);
     };
     const records = new Set(
@@ -553,7 +552,7 @@ class Sorter {
         this.out.findings.push({
           code: 'carried_down',
           severity: 'note',
-          message: `Column ${column.letter} gives a ${column.field.label.toLowerCase()} once over the rows it is for: a blank cell is read as the one above it.`,
+          message: `Column ${column.letter} gives a ${inSentence(column.field.label)} once over the rows it is for: a blank cell is read as the one above it.`,
           field: column.field.key,
           cell: null,
         });
@@ -577,7 +576,7 @@ class Sorter {
         continue;
       }
       if (!this.says(top, column)) continue;
-      const cell = cellReference({ row: top, column: left });
+      const cell = cellAt(this.input.table, top, left);
       this.out.findings.push({
         code: 'merged_figure',
         severity: 'warning',

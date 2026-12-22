@@ -61,6 +61,10 @@ function isAddress(text: string): boolean {
   return name !== '' && more === undefined && host?.includes('.') === true && !/\s/.test(text);
 }
 
+/** Whether a cell is one number, kept as a number or typed as text the way a CSV file has them all. */
+export const isNumber = (cell: BookCell | undefined): boolean =>
+  cell?.kind === 'number' || (cell?.kind === 'text' && numberParts(cell.text) !== null);
+
 function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
   const texts = new Set<string>();
   const found = { filled: 0, numbers: 0, dates: 0, currencies: 0, emails: 0 };
@@ -77,7 +81,7 @@ function contentsOfCells(cells: readonly (BookCell | undefined)[]): Contents {
       continue;
     }
     if (currencyNamed(text) !== null) found.currencies += 1;
-    if (cell.kind === 'number' || (cell.kind === 'text' && numberParts(text) !== null)) {
+    if (isNumber(cell)) {
       found.numbers += 1;
       if (Number(text) === next) {
         counted += 1;
