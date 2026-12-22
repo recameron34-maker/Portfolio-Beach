@@ -135,15 +135,17 @@ export function workbookSamplePath(fileName: string): string {
 /** What the page says of a file with nothing in it; the API would refuse it with a less plain message. */
 export const EMPTY_FILE_PROBLEM = 'The file is empty.';
 
+/** A size in bytes as "3 MB" or "4.1 MB". */
+export function megabytes(bytes: number): string {
+  const value = bytes / 1_000_000;
+  return `${Number.isInteger(value) ? String(value) : value.toFixed(1)} MB`;
+}
+
 /** "This file is 2.4 MB; the limit is 2 MB.", "The file is empty.", or null when the file may be sent. */
 export function uploadSizeProblem(bytes: number, limit: number = MAX_UPLOAD_BYTES): string | null {
   if (bytes === 0) return EMPTY_FILE_PROBLEM;
   if (bytes <= limit) return null;
-  const mb = (n: number): string => {
-    const value = n / 1_000_000;
-    return Number.isInteger(value) ? String(value) : value.toFixed(1);
-  };
-  return `This file is ${mb(bytes)} MB; the limit is ${mb(limit)} MB.`;
+  return `This file is ${megabytes(bytes)}; the limit is ${megabytes(limit)}.`;
 }
 
 /** "Jul 1, 2025" from an API timestamp: the date part only, as the list and the header show it. */

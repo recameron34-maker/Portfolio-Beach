@@ -249,6 +249,12 @@ describe('drawerMotion', () => {
     const still = drawerMotion(true);
     expect([still.enter.duration, still.exit.duration]).toEqual([0, 0]);
   });
+
+  it('comes from the end edge when the drawer stands there', () => {
+    const { enter, exit } = drawerMotion(false, 'end');
+    expect(enter.keyframes[0]).toEqual({ opacity: 0, transform: 'translate3d(16px, 0, 0)' });
+    expect(exit.keyframes.at(-1)).toEqual(enter.keyframes[0]);
+  });
 });
 
 describe('useJustChanged', () => {
