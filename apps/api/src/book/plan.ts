@@ -11,6 +11,7 @@ import { entityName, finding, hasError, pointedAt, rowWords } from './model.js';
 import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
 import { PositionLinks } from './positions.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
+import { NOTICE_PLANNERS } from './plan-notices.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
 import { POSITION_PLANNERS } from './plan-positions.js';
 import { QUARTER_PLANNERS } from './plan-quarters.js';
@@ -89,6 +90,7 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...FLOW_PLANNERS,
   ...STATED_PLANNERS,
   ...QUARTER_PLANNERS,
+  ...NOTICE_PLANNERS,
 };
 
 export interface FactOptions {

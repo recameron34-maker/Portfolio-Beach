@@ -180,11 +180,15 @@ export interface QuarterWrite {
 export interface NoticeWrite {
   what: 'notice';
   holder: Holder;
-  vehicle: Party;
   noticeType: string;
   issueDate: string;
   dueDate: string;
+  /** Without a sign: the type says which way the money goes. */
   amount: string;
+  /** The notice on record its form puts right. */
+  corrects: NoticeOnRecord | null;
+  /** Where it stood, when the form moves it. */
+  movedFrom: Holder | null;
 }
 
 export type Write =
@@ -235,6 +239,8 @@ export interface NoticeOnRecord {
   issueDate: string;
   dueDate: string;
   amount: string;
+  /** How far its workflow has taken it (docs/18 section 3). */
+  state: string;
 }
 
 /* ---- A row on its way ---- */

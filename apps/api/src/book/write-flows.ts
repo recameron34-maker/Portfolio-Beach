@@ -125,8 +125,8 @@ async function correctFlows(work: Work, flows: readonly Correction[]): Promise<v
   }
 }
 
-/** The note of a row: a flow has no place for one, so the trail keeps it. */
-const noted = (row: ApprovedRow): { note?: string } => {
+/** The note of a row: a flow and a notice have no place for one, so the trail keeps it. */
+export const noted = (row: ApprovedRow): { note?: string } => {
   const note = row.values.note ?? null;
   return note === null ? {} : { note };
 };

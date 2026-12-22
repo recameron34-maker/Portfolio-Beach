@@ -16,6 +16,7 @@ const cf = schema.cashFlow;
 const val = schema.valuation;
 const ps = schema.positionStatement;
 const qp = schema.quarterlyPerformance;
+const cn = schema.capitalNotice;
 
 /**
  * Every investment and every fund account by its id, as a file names it. The position that
@@ -205,5 +206,34 @@ export const FIGURE_RECORDS = {
         values,
       }),
     );
+  },
+
+  notice: async (tx, ask) => {
+    const list = ask({ sort: sortBy(cn.dueDate), id: cn.id, names: NAMES });
+    const rows = await tx
+      .select({
+        id: cn.id,
+        sort: list.sort,
+        updatedAt: cn.updatedAt,
+        fromDocument: sql<boolean>`${cn.sourceDocumentId} is not null`,
+        ...AT,
+        noticeType: cn.noticeType,
+        issueDate: cn.issueDate,
+        dueDate: cn.dueDate,
+        amount: cn.amount,
+        currency: cn.currency,
+      })
+      .from(cn)
+      .innerJoin(PLACE, isAt(cn))
+      .where(list.where)
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(({ id, sort, updatedAt, fromDocument, ...values }) => ({
+      id,
+      sort,
+      updatedAt,
+      ...(fromDocument ? { source: 'Read from a document' } : {}),
+      values,
+    }));
   },
 } satisfies Partial<Record<BookKind, RecordsOf>>;

@@ -4,6 +4,7 @@ import { ProblemError } from '../common/problem.js';
 import { writeStatements } from './statement.js';
 import { writeValues } from './write-figures.js';
 import { writeFlows } from './write-flows.js';
+import { writeNotices } from './write-notices.js';
 import { writeParties, writeRelations } from './write-parties.js';
 import { writePositions } from './write-positions.js';
 import { refreshAfterQuarters, writeQuarters } from './write-quarters.js';
@@ -26,6 +27,7 @@ export async function writeApproved(approval: Approval): Promise<void> {
       await writeStatements(work);
       await writeFlows(work);
       await writeQuarters(work);
+      await writeNotices(work);
     },
     // A client opened here is one the step may write about.
     work.newOf('client').map(({ entity }) => entity.id),

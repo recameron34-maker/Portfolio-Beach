@@ -1,0 +1,361 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { capitalNoticePage, problemDetails } from '@pb/contracts';
+import type { BookRow, BookValues, CapitalNoticeRow } from '@pb/contracts';
+import {
+  CLIENT_FUND,
+  CO_INVEST,
+  FUND_FOUR,
+  FUND_THREE,
+  PROGRAM,
+  bookAs,
+  changesOf,
+  countOf,
+  effectsOf,
+  eventsOf,
+  problemsOf,
+  rowsReader,
+  smallBook,
+  takeAndApprove,
+} from './book-kit.js';
+import type { BookAs, GivenRow } from './book-kit.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+
+/*
+ * Capital calls and distributions a sponsor gave notice of (decision 0041, D6): each goes in at the
+ * first state of its workflow, once, and can be put right from its form until the workflow has
+ * taken it on.
+ */
+
+let h: Harness;
+let ops: BookAs;
+
+const CEDAR = 'Trial Cedar Holdings';
+const NOTICES = 'mon.capital_notice';
+
+beforeAll(async () => {
+  h = await startHarness({ emptyBook: true, bookReader: rowsReader });
+  ops = bookAs(h, 'ops.one');
+  await takeAndApprove(ops, smallBook);
+});
+afterAll(async () => {
+  await h.close();
+});
+
+const notice = (values: BookValues): GivenRow => ({ kind: 'notice', values });
+const CALL = {
+  noticeType: 'notice_type.capital_call',
+  company: CEDAR,
+  vehicle: CO_INVEST,
+  issueDate: '2025-06-10',
+  dueDate: '2025-06-24',
+  amount: '1250000.00',
+};
+const FUND_CALL = {
+  noticeType: 'notice_type.capital_call',
+  fund: FUND_FOUR,
+  vehicle: PROGRAM,
+  issueDate: '2025-06-16',
+  dueDate: '2025-07-03',
+  amount: '2400000.00',
+};
+
+const codesOf = (row: BookRow | undefined): string[] => (row?.findings ?? []).map((f) => f.code);
+const saysOf = (row: BookRow | undefined, code: string): string | undefined =>
+  row?.findings.find((f) => f.code === code)?.message;
+/** The notices the capital activity page shows, soonest due last. */
+const onThePage = async (): Promise<CapitalNoticeRow[]> =>
+  capitalNoticePage.parse(
+    (
+      await h
+        .http()
+        .get('/api/v1/capital-notices')
+        .set('authorization', h.as('ops.one'))
+        .expect(200)
+    ).body,
+  ).items;
+const listed = async (q: string) =>
+  (await ops.records('notice', `?q=${encodeURIComponent(q)}`)).items;
+
+describe('a capital notice', () => {
+  it('is added in its first state, and the capital activity page shows it', async () => {
+    const reading = await ops.read([notice(CALL), notice(FUND_CALL)]);
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(reading.rows.map((row) => [row.title, row.effect])).toEqual([
+      [`${CEDAR} in ${CO_INVEST}, Capital call, Jun 24, 2025`, 'new'],
+      [`${FUND_FOUR} for ${PROGRAM}, Capital call, Jul 3, 2025`, 'new'],
+    ]);
+    expect(reading.rows.map(codesOf)).toEqual([[], []]);
+    await takeAndApprove(ops, [notice(CALL), notice(FUND_CALL)]);
+    const [ofFund, ofCompany] = await onThePage();
+    expect(ofCompany).toMatchObject({
+      noticeType: 'notice_type.capital_call',
+      state: 'Received',
+      vehicleName: CO_INVEST,
+      investmentNumber: 'SB-001',
+      companyName: CEDAR,
+      commitmentId: null,
+      issueDate: '2025-06-10',
+      dueDate: '2025-06-24',
+      amount: '1250000.00',
+      currency: 'USD',
+      settledAmount: null,
+      daysToDue: -6,
+    });
+    // A notice of a fund hangs on the commitment alone (decision 0027).
+    expect(ofFund).toMatchObject({
+      state: 'Received',
+      vehicleName: PROGRAM,
+      investmentId: null,
+      sponsorFundName: FUND_FOUR,
+      amount: '2400000.00',
+      daysToDue: 3,
+    });
+    expect(ofFund?.commitmentId).not.toBeNull();
+  });
+
+  it('is listed with where it came from, and its audit trail', async () => {
+    const [record] = await listed('cedar');
+    expect(record).toMatchObject({
+      title: `${CEDAR} in ${CO_INVEST}, Capital call, Jun 24, 2025`,
+      source: 'holdings.xlsx, row 2 of Sheet 1',
+      values: {
+        ...CALL,
+        investmentNumber: 'SB-001',
+        fund: FUND_THREE,
+        currency: 'USD',
+        note: null,
+      },
+    });
+    const [event] = await eventsOf(h, record?.id);
+    expect(event).toMatchObject({
+      action: 'capital_notice.create',
+      entity: NOTICES,
+      reason: 'taken in from holdings.xlsx',
+      details: {
+        about: `${CEDAR} in ${CO_INVEST}`,
+        state: 'Received',
+        noticeType: { before: null, after: 'notice_type.capital_call' },
+        issueDate: { before: null, after: '2025-06-10' },
+        dueDate: { before: null, after: '2025-06-24' },
+        amount: { before: null, after: '1250000.00' },
+        fileName: 'holdings.xlsx',
+        sheet: 'Sheet 1',
+        row: 2,
+      },
+    });
+  });
+
+  it('is added once, and two that say the same are two', async () => {
+    expect(effectsOf((await ops.read([notice(CALL), notice(FUND_CALL)])).rows)).toEqual([
+      'unchanged',
+      'unchanged',
+    ]);
+    const twice = [notice(CALL), notice(CALL)];
+    const [first, second] = (await ops.read(twice)).rows;
+    expect([first?.effect, second?.effect]).toEqual(['unchanged', 'new']);
+    expect(saysOf(second, 'same_notice')).toBe(
+      'Row 2 gives the same notice, and both are counted. Reject one of the two if it is the same money.',
+    );
+    await takeAndApprove(ops, twice);
+    expect(await countOf(h, NOTICES)).toBe(3);
+    expect(effectsOf((await ops.read(twice)).rows)).toEqual(['unchanged', 'unchanged']);
+  });
+
+  it('keeps its note in the audit trail, and not on the record', async () => {
+    const paid = {
+      noticeType: 'notice_type.distribution',
+      company: 'Sample Harbor Foods',
+      vehicle: CO_INVEST,
+      issueDate: '2025-05-20',
+      dueDate: '2025-05-30',
+      amount: '90000.00',
+      note: 'Refinancing.',
+    };
+    const [row] = (await ops.read([notice(paid)])).rows;
+    expect(saysOf(row, 'note_not_kept')).toBe(
+      'The note stays with this file: a notice keeps none of its own.',
+    );
+    await takeAndApprove(ops, [notice(paid)]);
+    const [record] = await listed('harbor');
+    expect(record?.values).toMatchObject({ amount: '90000.00', note: null });
+    expect((await eventsOf(h, record?.id))[0]?.details).toMatchObject({ note: 'Refinancing.' });
+  });
+});
+
+describe('what stops a notice', () => {
+  it('is an amount of zero or below it', async () => {
+    const [zero, below] = (
+      await ops.read([notice({ ...CALL, amount: '0.00' }), notice({ ...CALL, amount: '-5.00' })])
+    ).rows;
+    expect(saysOf(zero, 'no_amount')).toBe(
+      'The amount is zero, so there is nothing to pay or to receive. Leave this row out, or give the amount.',
+    );
+    expect(below?.effect).toBe('problem');
+  });
+
+  it('is a due date before the notice, and a currency the book is not kept in', async () => {
+    const [order, currency] = (
+      await ops.read([
+        notice({ ...CALL, issueDate: '2025-06-26' }),
+        notice({ ...CALL, currency: 'EUR' }),
+      ])
+    ).rows;
+    expect(saysOf(order, 'due_before_notice')).toBe(
+      'The due date, Jun 24, 2025, is before the date of the notice, Jun 26, 2025. Correct one of the two.',
+    );
+    expect(saysOf(currency, 'currency')).toBe(
+      'This is in EUR. The book holds USD only for now, so the row cannot be taken in yet.',
+    );
+  });
+
+  it('is an investment or a commitment nobody has added', async () => {
+    const reading = await ops.read([
+      notice({ ...CALL, vehicle: PROGRAM }),
+      notice({ ...FUND_CALL, vehicle: CO_INVEST }),
+    ]);
+    expect(problemsOf(reading.rows)).toEqual([
+      `Sheet 1 2: ${CEDAR} is not on record as an investment of ${PROGRAM}. Add it as a holding first, or put the holding in the same file.`,
+      `Sheet 1 3: No commitment to ${FUND_FOUR} by ${CO_INVEST} is on record. Add it as a fund commitment first, or put it in the same file.`,
+    ]);
+    expect(await countOf(h, NOTICES)).toBe(4);
+  });
+});
+
+describe('a notice that may be on record already', () => {
+  it('is pointed out when a corrected file comes back with another date or amount', async () => {
+    const [moved, less, later] = (
+      await ops.read([
+        notice({ ...FUND_CALL, dueDate: '2025-07-10' }),
+        notice({ ...FUND_CALL, amount: '2300000.00' }),
+        notice({ ...FUND_CALL, issueDate: '2025-06-27', dueDate: '2025-07-28' }),
+      ])
+    ).rows;
+    const words =
+      'On record is a capital call of 2,400,000 with the notice date Jun 16, 2025 and the due date Jul 3, 2025. If this is the same notice, correct that one in its form and leave this row out.';
+    expect([moved, less].map((row) => saysOf(row, 'same_money'))).toEqual([words, words]);
+    // The next call of the same fund, for the same amount, is another one.
+    expect(codesOf(later)).toEqual([]);
+  });
+
+  it('is not, when the file gives both', async () => {
+    const reading = await ops.read([
+      notice(FUND_CALL),
+      notice({ ...FUND_CALL, dueDate: '2025-07-10' }),
+    ]);
+    expect(reading.rows.map((row) => [row.effect, codesOf(row)])).toEqual([
+      ['unchanged', []],
+      ['new', []],
+    ]);
+  });
+});
+
+describe('the form of a notice', () => {
+  it('adds one', async () => {
+    const added = await ops.enter({
+      kind: 'notice',
+      values: { ...FUND_CALL, issueDate: '2025-04-01', dueDate: '2025-04-15', amount: '500000' },
+    });
+    expect(added.rows[0]).toMatchObject({ effect: 'new', status: 'promoted' });
+    const [record] = await listed(FUND_FOUR);
+    expect(record).toMatchObject({
+      source: 'Entered in the Capital notice form',
+      values: { amount: '500000.00', dueDate: '2025-04-15', fund: FUND_FOUR, company: null },
+    });
+  });
+
+  it('puts one right while nobody has taken it on', async () => {
+    const [record] = await listed(FUND_FOUR);
+    const saved = await ops.enter({
+      kind: 'notice',
+      recordId: record?.id ?? '',
+      values: { dueDate: '2025-04-22', amount: '525000.00' },
+    });
+    expect(changesOf(saved.rows[0])).toEqual([
+      'Due date: 2025-04-15 to 2025-04-22',
+      'Amount: 500000.00 to 525000.00',
+    ]);
+    const [after] = await listed(FUND_FOUR);
+    expect(after).toMatchObject({
+      id: record?.id,
+      values: { dueDate: '2025-04-22', amount: '525000.00', issueDate: '2025-04-01' },
+    });
+    const events = await eventsOf(h, record?.id);
+    expect(events.at(-1)).toMatchObject({
+      action: 'capital_notice.update',
+      details: {
+        dueDate: { before: '2025-04-15', after: '2025-04-22' },
+        amount: { before: '500000.00', after: '525000.00' },
+      },
+    });
+    // The same form again changes nothing.
+    const same = await ops.enter({
+      kind: 'notice',
+      recordId: record?.id ?? '',
+      values: { ...(after?.values ?? {}) },
+    });
+    expect(same.rows[0]).toMatchObject({ effect: 'unchanged', changes: [] });
+  });
+
+  it('moves one that was put under the wrong investment', async () => {
+    const [record] = await listed('harbor');
+    const saved = await ops.enter({
+      kind: 'notice',
+      recordId: record?.id ?? '',
+      values: { fund: CLIENT_FUND, vehicle: PROGRAM, company: null, investmentNumber: null },
+    });
+    expect(saved.rows[0]?.effect).toBe('changed');
+    const moved = (await onThePage()).find((row) => row.id === record?.id);
+    expect(moved).toMatchObject({
+      investmentId: null,
+      vehicleName: PROGRAM,
+      sponsorFundName: CLIENT_FUND,
+      amount: '90000.00',
+    });
+  });
+
+  it('is closed once the workflow has taken the notice on', async () => {
+    const [record] = await listed('cedar');
+    await h.runtime.db.query(
+      `update mon.capital_notice set state = 'Reviewed' where id = $1 returning id`,
+      [record?.id],
+    );
+    const refused = problemDetails.parse(
+      (
+        await ops
+          .post('entries', {
+            kind: 'notice',
+            recordId: record?.id ?? '',
+            values: { amount: '1300000.00' },
+          })
+          .expect(400)
+      ).body,
+    );
+    expect(refused.detail).toBe(
+      'This notice has moved on from its first state, so its form does not change it any more. Go on with it on the capital activity page.',
+    );
+    expect((await listed('cedar'))[0]?.values.amount).toBe('1250000.00');
+    // A file that gives it again still finds it.
+    expect(effectsOf((await ops.read([notice(CALL)])).rows)).toEqual(['unchanged']);
+  });
+});
+
+describe('the rows of one file', () => {
+  it('may open a commitment and give its first call', async () => {
+    const fund = 'Trial Meadow Partners I';
+    await takeAndApprove(ops, [
+      notice({ ...FUND_CALL, fund, amount: '750000.00' }),
+      {
+        kind: 'commitment',
+        values: {
+          vehicle: PROGRAM,
+          fund,
+          sponsor: 'Trial Meadow Partners',
+          committed: '15000000.00',
+          commitmentDate: '2025-05-30',
+        },
+      },
+    ]);
+    expect((await listed('meadow'))[0]?.values).toMatchObject({ fund, amount: '750000.00' });
+  });
+});

@@ -6,8 +6,8 @@ import { fmtAmount, plural } from '../common/format.js';
 import { FLOW_FIELDS, LedgerSigns, asKept, isTotal, partsOf, sortOf } from './flows.js';
 import type { Part } from './flows.js';
 import { linkFigure } from './holders.js';
-import { NAMING, finding, hasError, holderName, isHolder, rowWords } from './model.js';
-import type { DraftRow, FlowOnRecord, FlowWrite, Holder, Text } from './model.js';
+import { finding, hasError, holderName, isHolder, rowWords } from './model.js';
+import type { DraftRow, FlowOnRecord, FlowWrite, Facts, Holder, NAMING, Text } from './model.js';
 import { beforeItBegan } from './plan-positions.js';
 import type { KindPlanner, Plan } from './plan.js';
 
@@ -46,14 +46,14 @@ function ledgerOf(plan: Plan): Ledger {
 function linkFlow(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'date');
   linkFigure(plan, row, row.values.date ?? null);
-  if ((row.values.note ?? null) !== null)
-    finding(
-      row,
-      'note',
-      'note_not_kept',
-      'The note stays with this file: a cash flow keeps none of its own.',
-      'note',
-    );
+  noteStaysBehind(row, 'a cash flow');
+}
+
+/** What is said beside a flow or a notice is in the file and in the audit trail, and not on the record. */
+export function noteStaysBehind(row: DraftRow, what: string): void {
+  if ((row.values.note ?? null) === null) return;
+  const message = `The note stays with this file: ${what} keeps none of its own.`;
+  finding(row, 'note', 'note_not_kept', message, 'note');
 }
 
 /** What each amount of the row was, as far as the ledger says it. */
@@ -263,15 +263,14 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
   const amount = part === undefined ? '0.00' : asKept(date, type, part.amount);
   const out = part === undefined;
   const moved = from !== holder;
-  const before = row.changes.length;
-  changed(row, 'date', flow.date, date);
-  changed(row, 'flowType', flow.type, type);
-  changed(row, 'amount', D(flow.amount).abs().toFixed(2), D(amount).abs().toFixed(2));
-  if (moved) {
-    const [was, is] = [namesOf(from), namesOf(holder)];
-    for (const field of NAMING) changed(row, field, was[field], is[field]);
-  }
-  if (row.changes.length === before) return;
+  const unsigned = (value: string): string => D(value).abs().toFixed(2);
+  compareFields(
+    row,
+    { date: flow.date, flowType: flow.type, amount: unsigned(flow.amount) },
+    { date, flowType: type, amount: unsigned(amount) },
+    { from, to: holder },
+  );
+  if (row.changes.length === 0) return;
   if (out)
     finding(
       row,
@@ -311,11 +310,26 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
   });
 }
 
-/** A change of a figure's form, under the label of its field. */
-function changed(row: DraftRow, field: string, before: Text, after: Text): void {
-  const label = bookFieldsOf(row.kind).find(({ key }) => key === field)?.label;
-  if (label === undefined || before === after) return;
-  row.changes.push({ label, field, before, after });
+/** What the form of a flow or a notice changes, each under the label of its field, and where it belongs. */
+export function compareFields(
+  row: DraftRow,
+  was: Facts,
+  is: Facts,
+  { from, to }: { from: Holder; to: Holder },
+): void {
+  const [before, after] =
+    from === to
+      ? [was, is]
+      : [
+          { ...was, ...namesOf(from) },
+          { ...is, ...namesOf(to) },
+        ];
+  const labels = new Map(bookFieldsOf(row.kind).map(({ key, label }) => [key, label]));
+  for (const [field, now = null] of Object.entries(after)) {
+    const [label, old = null] = [labels.get(field), before[field]];
+    if (label !== undefined && old !== now)
+      row.changes.push({ label, field, before: old, after: now });
+  }
 }
 
 /** The names a figure is found by, as its form shows them. */
