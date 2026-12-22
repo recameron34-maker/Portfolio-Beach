@@ -677,6 +677,9 @@ describe('the markdown flag measures the change with the one value change rule',
           [followOn],
         ),
       ).toEqual([]);
+      expect(
+        partWay([lockedMark('2025-06-30', '0'), lockedMark('2025-09-30', '12000000.00')], []),
+      ).toEqual([]);
     });
   });
 });

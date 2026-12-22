@@ -157,6 +157,54 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
     expect(failed(runReportQa(buildPackageSnapshot(request([exited])), SETTINGS))).toEqual([]);
   });
 
+  it('ends a position exited by the quarter end at zero whatever mark it has for the quarter', () => {
+    // The books closed three days early and the sale came two days after them. No later package
+    // has a line for the position, so the money is in this one: 100 + 0 - 130 + 30 = 0.
+    const soldAfterTheMark = position('INV-S', {
+      exitDate: '2025-06-29',
+      marks: [
+        { periodEnd: START, nav: '100' },
+        { periodEnd: '2025-06-27', nav: '120' },
+      ],
+      flows: [{ date: '2025-06-29', kind: 'distribution', amount: '130' }],
+    });
+    // Sold on the quarter end and marked that day: the 130 is received, and not held as well.
+    const soldOnTheDay = position('INV-T', {
+      exitDate: PERIOD,
+      marks: [
+        { periodEnd: START, nav: '100' },
+        { periodEnd: PERIOD, nav: '130' },
+      ],
+      flows: [{ date: PERIOD, kind: 'distribution', amount: '130' }],
+    });
+    for (const sold of [soldAfterTheMark, soldOnTheDay]) {
+      expect(lineOf([sold], sold.ref), sold.ref).toMatchObject({
+        beginNav: '100',
+        distributions: '130',
+        gainLoss: '30',
+        endNav: '0',
+        endNavPeriodEnd: PERIOD,
+        endNavMarkDate: null,
+      });
+      expect(failed(runReportQa(buildPackageSnapshot(request([sold])), SETTINGS))).toEqual([]);
+    }
+    // Sold the day after, it is held at its mark on the quarter end.
+    const soldLater = position('INV-U', {
+      exitDate: '2025-07-01',
+      marks: [
+        { periodEnd: START, nav: '100' },
+        { periodEnd: PERIOD, nav: '130' },
+      ],
+      flows: [{ date: '2025-07-01', kind: 'distribution', amount: '130' }],
+    });
+    expect(lineOf([soldLater], 'INV-U')).toMatchObject({
+      distributions: '0',
+      gainLoss: '30',
+      endNav: '130',
+      endNavMarkDate: PERIOD,
+    });
+  });
+
   it('rolls a stale mark forward with the flows since it, and footnotes it (stale_valuation)', () => {
     // No mark for June. The March mark of 100, plus 10 in, less 5 out: 105, and no gain.
     const stale = position('INV-S', {
