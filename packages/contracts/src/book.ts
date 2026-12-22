@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fileBase64 } from './schemas.js';
+import { fileBase64, isoDate, pooledMetrics } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -310,6 +310,46 @@ export type BookReading = z.infer<typeof bookReading>;
 
 /* ---- A file taken in ---- */
 
+/** Positions pooled as every page pools them (docs/08 section 2), at one moment; without an IRR. */
+const bookPool = pooledMetrics
+  .pick({
+    count: true,
+    invested: true,
+    distributions: true,
+    nav: true,
+    grossMoic: true,
+    coverage: true,
+  })
+  .extend({
+    /** Those of the count held on the day: the others have ended. */
+    held: z.number().int(),
+  });
+export type BookPool = z.infer<typeof bookPool>;
+const bookPools = z.object({ before: bookPool, after: bookPool });
+export type BookPools = z.infer<typeof bookPools>;
+/** When rows of the file were added, and the day the figures are as of. */
+const bookMoment = z.object({ at: z.string(), asOf: isoDate });
+
+/**
+ * What the book says once rows of a file are in it (decision 0041, D23), beside what it said
+ * before the first of them: over the positions the reader may see, as their own pages pool them.
+ */
+export const bookFigures = z.object({
+  before: bookMoment,
+  after: bookMoment,
+  /** The book moved between the first and the last of its rows: that is in the difference too. */
+  between: z.boolean(),
+  /** The vehicles in which a figure moved, by name. */
+  vehicles: z.array(bookPools.extend({ id: uuid, name: z.string() })),
+  /** How many other vehicles hold a position. */
+  unchanged: z.number().int(),
+  /** Every position of every vehicle, as Analytics counts them. */
+  all: bookPools,
+  /** Those held on the day, as Home counts them. */
+  held: bookPools,
+});
+export type BookFigures = z.infer<typeof bookFigures>;
+
 export const bookFile = z.object({
   id: uuid,
   source: z.enum(['book', 'entry']),
@@ -326,6 +366,8 @@ export const bookFile = z.object({
   documentId: uuid.optional(),
   /** What its totals should be, for a reader of every row of it. */
   expected: z.array(bookTotalKept).optional(),
+  /** Once rows of it that can move a figure of the vehicles are in the book. */
+  figures: bookFigures.optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 

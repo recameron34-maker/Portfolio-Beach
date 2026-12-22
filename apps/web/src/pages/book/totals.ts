@@ -11,8 +11,10 @@ import type {
 } from '@pb/contracts';
 import { D } from '@pb/calc';
 import {
+  BOOK_KIND_SPECS,
   bookField,
   countedBy,
+  normalizeName,
   placeOfTotal,
   ROW_COUNT,
   TOTAL_PARTS,
@@ -41,6 +43,7 @@ import {
   lockedWords,
   lowerFirst,
   rowsNamed,
+  rowsText,
 } from './book.js';
 
 /*
@@ -391,10 +394,11 @@ export interface SheetView {
   kind: BookKind;
   /** "42 holdings". */
   about: string;
-  /** The day all of it is of; null when it has several, or none. */
+  /** The day all of it is of, and the vehicle; null when it has several, or none. */
   day: string | null;
-  /** "as of Sep 30, 2026", said with it. */
-  asOf: string | null;
+  vehicle: string | null;
+  /** What all of it is of, said with it: "as of Sep 30, 2026". Its vehicle where the others are parted by theirs. */
+  scope: string | null;
   lines: LineView[];
   groups: GroupView[];
 }
@@ -443,6 +447,12 @@ export const cutsOf = (control: ControlTotals): Cut[] => [
   ...(['date', 'vehicle'] as const).filter((cut) => control.parts(cut)),
 ];
 
+/** "42 holdings"; of a sheet called Holdings only how many rows it has. */
+const aboutOf = (sheet: string, kind: BookKind, rows: number): string =>
+  normalizeName(sheet) === normalizeName(BOOK_KIND_SPECS[kind].plural)
+    ? rowsText(rows)
+    : countOf(kind, rows);
+
 /**
  * The lines of a file as they are shown, each with what it is held against. Whatever was given is
  * always there: a line that no group on the page has stands with those of its whole sheet.
@@ -451,7 +461,7 @@ export function sheetViews({ control, held: all }: TotalsNow, cut: Cut): SheetVi
   const held = new Map(all.map((one) => [totalKey(one.given), one]));
   return control
     .of(cut === 'whole' ? undefined : cut)
-    .map(({ sheet, kind, day, whole, groups }) => {
+    .map(({ sheet, kind, day, vehicle: only, whole, groups }) => {
       const own = [...held].filter(([, { given }]) => given.sheet === sheet);
       const places = [...whole.map(({ place }) => place), ...own.map(([, { given }]) => given)];
       const viewOf = (line: TotalLine, isApart = false): LineView => {
@@ -481,13 +491,17 @@ export function sheetViews({ control, held: all }: TotalsNow, cut: Cut): SheetVi
       const others = own
         .filter(([key]) => !shown.has(key))
         .map(([, { given }]) => viewOf(control.at(placeOfTotal(given)), true));
-      const rows = Number(whole[0]?.all ?? '0');
+      const scope = [
+        ...(cut === 'vehicle' && only !== null ? [`of ${only}`] : []),
+        ...(day === null ? [] : [`as of ${formatDate(day)}`]),
+      ];
       return {
         sheet,
         kind,
-        about: countOf(kind, rows),
+        about: aboutOf(sheet, kind, Number(whole[0]?.all ?? '0')),
         day,
-        asOf: day === null ? null : `as of ${formatDate(day)}`,
+        vehicle: only,
+        scope: scope.length === 0 ? null : scope.join(', '),
         lines: [...lines, ...others],
         groups: parts,
       };

@@ -125,8 +125,8 @@ const effect = (of: BookEffect): Partial<BookRow> => ({
 });
 
 const said = (views: readonly SheetView[]): string[] =>
-  views.flatMap(({ sheet, about, asOf, lines, groups }) => [
-    `${sheet}: ${about}${asOf === null ? '' : ` ${asOf}`}`,
+  views.flatMap(({ sheet, about, scope, lines, groups }) => [
+    `${sheet}: ${about}${scope === null ? '' : ` ${scope}`}`,
     ...lines.map(({ name, of, line }) => `  ${name}${of === null ? '' : `, ${of}`}: ${line.all}`),
     ...groups.flatMap((group) => [
       `  ${group.title}`,
@@ -143,7 +143,7 @@ const views = (of: BookReading, cut: Cut = 'whole', given: TotalGiven[] = []): S
 describe('the lines of a file', () => {
   it('names each amount by its field, and says its currency only where that tells two apart', () => {
     expect(said(views(file()))).toEqual([
-      'Holdings: 3 holdings as of Sep 30, 2026',
+      'Holdings: 3 rows as of Sep 30, 2026',
       '  Rows: 3',
       '  Paid in to date: 26450000.00',
     ]);
@@ -152,7 +152,7 @@ describe('the lines of a file', () => {
         views(file([...HOLDINGS, holding('Example Quartz Health', '4.00', { currency: 'EUR' })])),
       ),
     ).toEqual([
-      'Holdings: 4 holdings as of Sep 30, 2026',
+      'Holdings: 4 rows as of Sep 30, 2026',
       '  Rows: 4',
       '  Paid in to date, USD: 26450000.00',
       '  Paid in to date, EUR: 4.00',
@@ -179,7 +179,7 @@ describe('the lines of a file', () => {
         ),
       ),
     ).toEqual([
-      'Cash flows: 2 cash flows',
+      'Cash flows: 2 rows',
       '  Rows: 2',
       '  Amount: 8.00',
       '  Contribution: 5.00',
@@ -195,7 +195,7 @@ describe('the lines of a file', () => {
     expect(cutsOf(new ControlTotals(file()))).toEqual(['whole', 'vehicle']);
     expect(cutsOf(new ControlTotals(dated))).toEqual(['whole', 'date', 'vehicle']);
     expect(said(views(dated, 'date'))).toEqual([
-      'Holdings: 4 holdings',
+      'Holdings: 4 rows',
       '  Rows: 4',
       '  Paid in to date: 37450000.00',
       '  Sep 30, 2026',
@@ -215,13 +215,28 @@ describe('the lines of a file', () => {
     ]);
   });
 
+  it('says what a sheet holds where its name does not, and the one vehicle it is of beside the others', () => {
+    const [sheet] = file().sheets;
+    const both = fileOf(
+      [{ ...sheet!, name: 'Q3 2026' }, HOLDINGS],
+      [sheetNamed('Shore', 'holding'), HOLDINGS.slice(2)],
+    );
+    expect(said(views(both, 'whole')).filter((line) => !line.startsWith(' '))).toEqual([
+      'Q3 2026: 3 holdings as of Sep 30, 2026',
+      'Shore: 1 holding as of Sep 30, 2026',
+    ]);
+    expect(said(views(both, 'vehicle')).filter((line) => line.startsWith('Shore'))).toEqual([
+      'Shore: 1 holding of Example Shore Income Fund, as of Sep 30, 2026',
+    ]);
+  });
+
   it('always shows a line that something was given for, wherever the rows are parted', () => {
     const given = [
       paidIn('9m', { vehicle: 'Example Shore Income Fund' }),
       paidIn('5m', { currency: 'EUR' }),
     ];
     expect(said(views(file(), 'whole', given))).toEqual([
-      'Holdings: 3 holdings as of Sep 30, 2026',
+      'Holdings: 3 rows as of Sep 30, 2026',
       '  Rows: 3',
       '  Paid in to date, USD: 26450000.00',
       '  Paid in to date, USD, Example Shore Income Fund: 9000000.00',

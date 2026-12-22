@@ -66,6 +66,8 @@ export interface SheetTotals {
   kind: BookKind;
   /** The day its figures are of, when all of them are of one. */
   day: string | null;
+  /** The vehicle its rows are of, when all of them are of one. */
+  vehicle: string | null;
   whole: TotalLine[];
   /** One for each day, year or vehicle; the latest date first. */
   groups: { value: string; lines: TotalLine[] }[];
@@ -227,13 +229,14 @@ const CUT_BY: Readonly<Record<TotalsCut, (row: CountedRow) => string>> = {
   date: dateOf,
   vehicle: vehicleOf,
 };
-/** Several dates, or a vehicle at all: one date is that of the whole sheet. */
-function isParted(rows: readonly CountedRow[], cut: TotalsCut): boolean {
-  const [first] = rows.map(CUT_BY[cut]);
-  return rows.some((row) =>
-    cut === 'date' ? CUT_BY.date(row) !== first : CUT_BY.vehicle(row) !== '',
-  );
-}
+/** What all rows of a sheet are of is what the sheet is of: only several dates or vehicles part it. */
+const ofOne = (rows: readonly CountedRow[], cut: TotalsCut): string | null => {
+  const [first = '', another] = distinct(rows.map(CUT_BY[cut]));
+  return first === '' || another !== undefined ? null : first;
+};
+/** A list of the vehicles themselves is parted by none: each of its rows is one. */
+const isParted = (rows: readonly CountedRow[], cut: TotalsCut): boolean =>
+  !(cut === 'vehicle' && rows[0]?.kind === 'vehicle') && distinct(rows.map(CUT_BY[cut])).length > 1;
 
 const distinct = <T>(all: readonly T[]): T[] => [...new Set(all)];
 function grouped<T, K>(all: readonly T[], by: (one: T) => K): Map<K, T[]> {
@@ -291,12 +294,11 @@ export class ControlTotals {
       const [first] = rows;
       if (first === undefined) return [];
       const { kind } = first;
-      const [day = '', another] =
-        countedBy(kind).day === undefined ? [] : distinct(rows.map(dateOf));
       return {
         sheet,
         kind,
-        day: day === '' || another !== undefined ? null : day,
+        day: countedBy(kind).day === undefined ? null : ofOne(rows, 'date'),
+        vehicle: kind === 'vehicle' ? null : ofOne(rows, 'vehicle'),
         whole: this.linesOf(rows, {}),
         groups: this.cut(rows, cut),
       };

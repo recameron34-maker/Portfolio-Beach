@@ -260,13 +260,41 @@ describe('the control totals of a file', () => {
     expect(dayOf(FLOWS)).toEqual([null]);
   });
 
+  it('says which vehicle a sheet is of, when all of it is of one, and parts no list of vehicles', () => {
+    const one = drawnSheet(
+      'Values',
+      `
+      Company                | Vehicle                  | As of      | Value
+      Example Cedar Holdings | Sample Beach Co-Invest I | 2026-09-30 | 14,000,000
+      Example Birch Group    | Sample Beach Co-Invest I | 2026-06-30 | 9,000,000
+      `,
+    );
+    const vehicles = drawnSheet(
+      'Vehicles',
+      `
+      Vehicle                   | Vehicle type
+      Sample Beach Co-Invest I  | Co-invest fund
+      Sample Beach Co-Invest II | Co-invest fund
+      `,
+    );
+    const totals = totalsOf([one, vehicles, HOLDINGS]);
+    expect(
+      totals.of('vehicle').map(({ sheet, vehicle, groups }) => [sheet, vehicle, groups.length]),
+    ).toEqual([
+      ['Values', 'Sample Beach Co-Invest I', 0],
+      ['Vehicles', null, 0],
+      ['Holdings', null, 2],
+    ]);
+    expect(totalsOf([one, vehicles]).parts('vehicle')).toBe(false);
+  });
+
   it('says whether a sheet can be parted at all', () => {
     const parts = (grid: BookGrid): boolean[] => {
       const totals = totalsOf(grid);
       return [totals.parts('date'), totals.parts('vehicle')];
     };
     expect(parts(HOLDINGS)).toEqual([false, true]);
-    expect(parts(VALUES)).toEqual([true, true]);
+    expect(parts(VALUES)).toEqual([true, false]);
     const PEOPLE = drawnSheet(
       'Clients',
       `

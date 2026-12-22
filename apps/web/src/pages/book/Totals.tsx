@@ -193,9 +193,10 @@ function TableLine({
   const { line, held } = view;
   const figure = (value: string): string => figureText(line.place, value);
   const unread = unreadWords(line);
+  const isIn = depth === 0 ? null : `is-in-${depth}`;
   return (
     <>
-      <tr className={depth === 0 ? 'pb-group-row' : `is-in-${depth}`} data-total={view.key}>
+      <tr className={isIn ?? 'pb-group-row'} data-total={view.key}>
         <th scope="row">
           {children} {unread === null ? null : <span className="pb-book-under">{unread}</span>}
         </th>
@@ -211,7 +212,7 @@ function TableLine({
         ) : null}
       </tr>
       {isApart(held) ? (
-        <tr className="pb-total-why-row">
+        <tr className={isIn === null ? 'pb-total-why-row' : `pb-total-why-row ${isIn}`}>
           <td colSpan={look.columns}>
             <WhyApart held={held} look={look} />
           </td>
@@ -239,7 +240,9 @@ function SheetRows({ view, cut, look }: { view: SheetView; cut: Cut; look: Look 
       {rows === undefined ? null : (
         <TableLine view={rows} look={look} depth={0}>
           <span className="pb-group-name">{view.sheet}</span>{' '}
-          <span className="pb-group-count">rows{view.asOf === null ? null : ` ${view.asOf}`}</span>
+          <span className="pb-group-count">
+            rows{view.scope === null ? null : ` ${view.scope}`}
+          </span>
         </TableLine>
       )}
       {amounts.map((line) => (
@@ -286,7 +289,10 @@ function TotalsTable({
 }): ReactNode {
   return (
     <TableWrap label="Control totals" tall>
-      <table className="pb-table is-dense pb-totals" aria-label="Control totals">
+      <table
+        className={`pb-table is-dense pb-totals${look.parts.length === 0 ? ' is-short' : ''}`}
+        aria-label="Control totals"
+      >
         <thead>
           <tr>
             <th scope="col">Sheet</th>
@@ -383,7 +389,7 @@ function SheetCard({
         {view.sheet}{' '}
         <span className="pb-meta">
           {view.about}
-          {view.asOf === null ? null : ` ${view.asOf}`}
+          {view.scope === null ? null : ` ${view.scope}`}
         </span>
         {held.differ.length > 0 ? (
           <Badge tone="watch">

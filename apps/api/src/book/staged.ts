@@ -34,6 +34,8 @@ import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
 import { pageOf } from './paper.js';
+import { figuresShown, keptFigures } from './standing.js';
+import type { KeptFigures } from './standing.js';
 import { withNames } from './totals.js';
 
 /*
@@ -263,6 +265,8 @@ const readingShape = z.object({
   findings: z.array(bookFinding),
   /** What its totals should be; the people by their ids. */
   expected: z.array(bookTotalKept).optional(),
+  /** What the book said before its rows were added, and after. */
+  figures: keptFigures.optional(),
 });
 export type StoredReading = z.infer<typeof readingShape>;
 
@@ -276,6 +280,8 @@ export interface LoadedBookFile {
   hidden: number;
   /** What its totals should be, as stored; answered to a reader of every row alone. */
   totals: BookTotalKept[];
+  /** What the book said before its rows were added and after, position by position; null until any is. */
+  figures: KeptFigures | null;
   book: BookFile;
 }
 
@@ -323,6 +329,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
   const documentId = await documentKeeping(tx, fileHash);
   const totals = kept.expected ?? [];
   const expected = hidden > 0 ? [] : await withNames(tx, totals);
+  const figures = kept.figures ?? null;
   return {
     header,
     source,
@@ -330,6 +337,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
     rows,
     hidden,
     totals,
+    figures,
     book: {
       id: header.file.id,
       source,
@@ -357,6 +365,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       duplicate: false,
       ...(documentId === null ? {} : { documentId }),
       ...(expected.length === 0 ? {} : { expected }),
+      ...(figures === null ? {} : { figures: await figuresShown(tx, figures) }),
     },
   };
 }

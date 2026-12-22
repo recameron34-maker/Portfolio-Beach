@@ -230,6 +230,10 @@
 .pb-totals tbody tr.pb-group-row:hover > * {
   background: var(--pb-surface-2);
 }
+/* With one figure to a line the figures stand near its name, not at the far edge of the page. */
+.pb-totals.is-short {
+  width: min(100%, 46rem);
+}
 .pb-totals th[scope='row'] {
   min-width: 26ch;
   font-weight: 400;
@@ -254,13 +258,8 @@
 }
 .pb-totals .pb-total-why-row > td {
   padding-top: 0;
-  text-align: right;
 }
-.pb-total-why {
-  justify-items: end;
-  max-width: none;
-}
-.pb-total-why > span {
+.pb-totals .pb-total-why {
   max-width: 88ch;
 }
 /* What a line should be, with whether it is under it: both on the figures' edge. */
@@ -290,9 +289,6 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--pb-space-3);
-}
-.pb-item-list .pb-total-why {
-  justify-items: start;
 }
 
 /* ---- Rows ---- */

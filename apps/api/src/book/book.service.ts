@@ -47,6 +47,7 @@ import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
 import { requireAsShown, rowOfForm, toCorrect } from './form.js';
+import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
 import { filingOf, notKept, withKnownNames } from './paper.js';
@@ -71,7 +72,8 @@ import {
   statusOf,
 } from './staged.js';
 import type { LoadedBookFile, StagedBookRow } from './staged.js';
-import { giveTotals, holdTotals, requireNumbers, saveTotals } from './totals.js';
+import { keepFigures, movesFigures, standingsOn } from './standing.js';
+import { giveTotals, holdTotals, requireNumbers } from './totals.js';
 import type { HeldTotals } from './totals.js';
 import type { Approval } from './work.js';
 import { checkValues, legible, missingFrom } from './values.js';
@@ -396,6 +398,13 @@ export class BookService {
     const { fileHash } = loaded;
     const documentId = fileHash === null ? null : await this.documents.holding(tx, fileHash);
     const file = { ...loaded.header.file, documentId };
+    const against = this.against(await whatReaderSees(tx));
+    const { today: asOf } = against;
+    // A form shows its one record as it is now; what a file did to the book is kept with the file.
+    const before =
+      loaded.source === 'book' && movesFigures(taking.map((row) => row.payload.kind))
+        ? await standingsOn(tx, asOf)
+        : null;
     const every = await loadEveryRow(tx, file.id);
     const taken = await approveRows(tx, audit, {
       principal,
@@ -407,7 +416,7 @@ export class BookService {
       at,
       suggestions: this.suggestions,
       settlement: this.settings().settlement,
-      against: this.against(await whatReaderSees(tx)),
+      against,
     });
     // A paper may be for a position its own rows open: it belongs to that one from now on.
     if (fileHash !== null && documentId !== null && taking.length === every.length) {
@@ -417,7 +426,13 @@ export class BookService {
           intakeFileId: file.id,
         });
     }
-    if (held.totals !== null) await saveTotals(tx, principal, file.id, held.totals);
+    const keep = (part: 'expected' | 'figures', value: object): Promise<void> =>
+      keepWithFile(tx, principal, file.id, part, value);
+    if (held.totals !== null) await keep('expected', held.totals);
+    if (before !== null) {
+      const now = { at: at.toISOString(), asOf };
+      await keep('figures', keepFigures(loaded.figures, before, await standingsOn(tx, asOf), now));
+    }
     return { rows: taking.length, details: held.details };
   }
 

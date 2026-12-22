@@ -58,7 +58,7 @@ const COLUMNS: readonly TotalColumn[] = [
   {
     label: 'Date',
     width: 16,
-    // A sheet that is of one day throughout says which on every line of it.
+    // A sheet that is of one day or one vehicle throughout says which on every line of it.
     cell: ({ line, view }) => {
       const date = line.place.date ?? view.day;
       return text(date === null ? '' : dateWords(date));
@@ -67,8 +67,10 @@ const COLUMNS: readonly TotalColumn[] = [
   {
     label: 'Vehicle',
     width: 32,
-    cell: ({ line: { place } }) =>
-      text(place.vehicle === undefined ? '' : vehicleWords(place.vehicle)),
+    cell: ({ line, view }) => {
+      const vehicle = line.place.vehicle ?? view.vehicle;
+      return text(vehicle === null ? '' : vehicleWords(vehicle));
+    },
   },
   { label: 'In the file', width: NUMBER, cell: ({ line }) => figure(line.place, line.all) },
   ...TOTAL_PARTS.map((part): TotalColumn => ({

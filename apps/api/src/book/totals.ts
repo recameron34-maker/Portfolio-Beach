@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import type { BookSheet, BookTotalKept, BookTotalsBody } from '@pb/contracts';
 import { schema } from '@pb/db';
@@ -15,8 +15,8 @@ import type { ComparedTotal, TotalPlace } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount } from '../common/format.js';
 import { ProblemError } from '../common/problem.js';
-import { systemStep } from '../common/system-step.js';
 import type { AuditWriter } from '../db/db.service.js';
+import { keepWithFile } from './keep.js';
 import type { LoadedBookFile } from './staged.js';
 
 /*
@@ -73,24 +73,6 @@ function requireSheets(totals: BookTotalsBody['totals'], sheets: readonly BookSh
   if (errors.length > 0) throw new ProblemError(400, 'validation', errors[0]?.message, errors);
 }
 
-/** Writes what is kept, as a step of the person's command: an approver writes no file. */
-export async function saveTotals(
-  tx: Tx,
-  principal: Principal,
-  fileId: string,
-  totals: readonly BookTotalKept[],
-): Promise<void> {
-  const { reading } = schema.intakeFile;
-  await systemStep(tx, principal, async () => {
-    await tx
-      .update(schema.intakeFile)
-      .set({
-        reading: sql`jsonb_set(coalesce(${reading}, '{}'::jsonb), '{expected}', ${JSON.stringify(totals)}::jsonb)`,
-      })
-      .where(eq(schema.intakeFile.id, fileId));
-  });
-}
-
 /**
  * Keeps what lines of a file should be, line by line: what is not named stays as it is, so two
  * people can give the totals of two sheets at once. Answers every total of the file.
@@ -132,7 +114,7 @@ export async function giveTotals(
   });
   if (changes.length === 0) return file.totals;
   const totals = [...now.values()];
-  await saveTotals(tx, principal, file.book.id, totals);
+  await keepWithFile(tx, principal, file.book.id, 'expected', totals);
   await audit({
     action: 'intake.totals',
     entity: 'stg.intake_file',
