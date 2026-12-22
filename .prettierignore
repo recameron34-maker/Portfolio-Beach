@@ -23,3 +23,5 @@ infra/**/*.snapshot.json
 apps/worker-py/tests/samples
 # one saved row to a line, as the generator wrote it: a store of the earlier portal (made up)
 ChatGPT/hosting/fixtures/earlier-portal.json
+# one page to a line, as ChatGPT/hosting/bundles.mjs writes it and needs it when branches meet
+ChatGPT/hosting/bundles.json

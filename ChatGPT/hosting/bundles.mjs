@@ -100,6 +100,13 @@ export const recordOf = ({ texts, sources }) => ({
 });
 
 /**
+ * The text of bundles.json, with one line for each page. Two branches that both built a page then
+ * meet in that line, and git cannot join them into the record of a page that nobody built.
+ */
+export const recordText = (built) =>
+  '[\n' + built.map((page) => JSON.stringify(recordOf(page))).join(',\n') + '\n]\n';
+
+/**
  * What is wrong with the checked-in texts, and which of them only have older shared parts.
  * `built` is build(), `kept` the checked-in text by file name, `records` what bundles.json keeps.
  */
@@ -111,13 +118,11 @@ export function compare(built, kept, records) {
     const changed = Object.keys({ ...record.sources, ...sources }).filter(
       (source) => record.sources[source] !== sources[source],
     );
-    for (const [name, text] of Object.entries(texts)) {
-      if (kept[name] === text) continue;
+    for (const [name, text] of Object.entries(texts))
       if (record.texts[name] !== hash(kept[name])) wrong.push(name + ' is not as it was built.');
       else if (changed.length)
         wrong.push(name + ' was built before a change in ' + changed.join(', ') + '.');
-      else older.push(name);
-    }
+      else if (kept[name] !== text) older.push(name);
   });
   return { wrong, older };
 }
@@ -149,7 +154,7 @@ async function write() {
       writeFileSync(resolve(here, name), text);
       process.stdout.write('Wrote ' + name + '\n');
     }
-  writeFileSync(resolve(here, 'bundles.json'), JSON.stringify(built.map(recordOf), null, 2) + '\n');
+  writeFileSync(resolve(here, 'bundles.json'), recordText(built));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   await (process.argv[2] === '--check' ? check() : write());
