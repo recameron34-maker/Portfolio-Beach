@@ -84,6 +84,16 @@ export function recordsQuery(kind: BookKind, q: string) {
   });
 }
 
+/** Whether anything of a kind is on record. */
+export function anyRecordQuery(kind: BookKind) {
+  return queryOptions({
+    queryKey: ['book-records', kind, 'any'],
+    queryFn: async () =>
+      (await api(recordsPath(kind, '', null, 1), bookRecordList)).items.length > 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
 /** Every record of a kind, however many pages they take. */
 export async function everyRecord(kind: BookKind): Promise<BookRecord[]> {
   const records: BookRecord[] = [];

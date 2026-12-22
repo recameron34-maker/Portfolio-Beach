@@ -126,10 +126,12 @@ describe('the main navigation for a role (config/role_focus.json)', () => {
     const own = await screen.findByRole('group', { name: 'Operations' });
     expect(labelsOf(own)).toEqual([
       'Home',
+      'Add files',
       'Capital activity',
       'Valuations',
       'Documents',
       'Portfolio',
+      'Records',
       'Intake',
       'Exceptions',
       'Reporting',
@@ -162,6 +164,8 @@ describe('the main navigation for a role (config/role_focus.json)', () => {
       'Sponsors',
       'Analytics',
       'Documents',
+      'Records',
+      'Add files',
     ]);
     first.unmount();
     vi.restoreAllMocks();

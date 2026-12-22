@@ -3,9 +3,9 @@ import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { describeActionError } from '../../app/mutations.js';
-import { downloadBytes } from '../../lib/download.js';
+import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
 import { everyRecordQuery } from './api.js';
-import { lowerFirst, sentence } from './book.js';
+import { count, lowerFirst, sentence } from './book.js';
 
 /*
  * The records as a workbook, handed to the browser as a file: blank, for a team to fill in, or
@@ -24,7 +24,7 @@ const write = async (
 export async function downloadBlank(): Promise<string> {
   const fileName = 'blank-workbook.xlsx';
   await write(fileName, {});
-  return fileName;
+  return `${downloadStartedWords(fileName)}.`;
 }
 
 /** Today by the clock of the person's own machine, as a file name has it: Swedish writes it so. */
@@ -34,9 +34,7 @@ const today = (): string => new Date().toLocaleDateString('sv-SE');
  * Everything on record, asked for again when it is wanted. A workbook that is missing a kind would
  * look like all there is, so when one cannot be loaded none is made.
  */
-export async function downloadEverything(
-  queryClient: QueryClient,
-): Promise<{ fileName: string; records: number }> {
+export async function downloadEverything(queryClient: QueryClient): Promise<string> {
   const kinds = await Promise.all(
     BOOK_KIND_ORDER.map(async (kind): Promise<[BookKind, BookRecord[]]> => {
       try {
@@ -52,5 +50,6 @@ export async function downloadEverything(
   );
   const fileName = `all-records-${today()}.xlsx`;
   await write(fileName, Object.fromEntries(kinds));
-  return { fileName, records: kinds.reduce((sum, [, records]) => sum + records.length, 0) };
+  const all = kinds.reduce((sum, [, records]) => sum + records.length, 0);
+  return `${downloadStartedWords(fileName)}, ${count(all)} ${all === 1 ? 'record' : 'records'}.`;
 }

@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
+import { analyticsFixture } from '../../test/fixtures.js';
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { HomePage } from '../Home.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { AddFilesPage } from './AddFiles.js';
 import { FileTakenInPage } from './FileTakenIn.js';
@@ -65,5 +67,23 @@ describe('in the demo', () => {
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('Home never asks what is on record, nor leads to filling it', async () => {
+    vi.restoreAllMocks();
+    mockBookApi({
+      empty: true,
+      others: {
+        '/api/v1/analytics/summary': analyticsFixture({
+          activeInvestments: 0,
+          realizedInvestments: 0,
+        }),
+      },
+    });
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByTestId('home-tiles')).toBeInTheDocument();
+    expect(screen.queryByTestId('start-here')).toBeNull();
+    expect(sentRequests().filter(([url]) => url.includes('/book/'))).toEqual([]);
+    expect(screen.queryByRole('link', { name: /Add files|^Records$/ })).toBeNull();
   });
 });

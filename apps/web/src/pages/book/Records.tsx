@@ -1,21 +1,19 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Button } from '@fluentui/react-components';
-import { ArrowDownload16Regular } from '@fluentui/react-icons';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { EmptyLine, PageHeader, PageSkeleton, TableWrap } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { downloadStartedWords } from '../../lib/download.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { everyRecordQuery } from './api.js';
 import { canUse, count } from './book.js';
+import { DownloadButton } from './DownloadButton.js';
 import { downloadEverything } from './downloads.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
@@ -28,29 +26,6 @@ export function RecordsForOthers(): ReactNode {
       title="Records are kept by operations, the deal team and approvers"
       detail="Auditors can read them here."
     />
-  );
-}
-
-/** Everything on record as one workbook, in the shape Add files reads back in. */
-function DownloadEverything({ log }: { log: ActionLog }): ReactNode {
-  const queryClient = useQueryClient();
-  const download = useMutation({
-    mutationFn: () => downloadEverything(queryClient),
-    onSuccess: ({ fileName, records }) =>
-      log.record(
-        'good',
-        `${downloadStartedWords(fileName)}, ${count(records)} ${records === 1 ? 'record' : 'records'}.`,
-      ),
-    onError: (error) => log.record('bad', `Nothing was downloaded: ${error.message}`),
-  });
-  return (
-    <Button
-      icon={<ArrowDownload16Regular />}
-      disabledFocusable={download.isPending}
-      onClick={() => download.mutate()}
-    >
-      {download.isPending ? 'Making the workbook' : 'Download everything as Excel'}
-    </Button>
   );
 }
 
@@ -93,6 +68,7 @@ function KindLine({
 }
 
 function Kinds({ log }: { log: ActionLog }): ReactNode {
+  const queryClient = useQueryClient();
   const kinds = useQueries({ queries: BOOK_KIND_ORDER.map(everyRecordQuery) });
   const isEmpty = kinds.every((records) => records.data?.length === 0);
   return (
@@ -100,7 +76,16 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
       <PageHeader
         title="Records"
         meta="Everything the portal holds, by kind. Add or change one here, or many at once from a file."
-        actions={isEmpty ? undefined : <DownloadEverything log={log} />}
+        actions={
+          // In the shape Add files reads back in.
+          isEmpty ? undefined : (
+            <DownloadButton
+              label="Download everything as Excel"
+              make={() => downloadEverything(queryClient)}
+              onSaid={log.record}
+            />
+          )
+        }
       />
       <ActionStatus latest={log.latest} testId="records-status" />
       {isEmpty ? (
