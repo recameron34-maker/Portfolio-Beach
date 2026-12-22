@@ -243,11 +243,13 @@ check('viewer: data health renders', true);
     wrong.join(' | '),
   );
   const groups = await page.locator('[data-testid^="gap-"]').count();
-  const buttons = await page.getByRole('main').getByRole('button').count();
+  // A long group has a button for the rest of its lines, and there is nothing else to press.
+  const buttons = await page.getByRole('main').getByRole('button').allInnerTexts();
+  const offered = buttons.filter((words) => !/^Show \d+ more$/.test(words.trim()));
   check(
     'what is missing: a group for each gap, with no form and no workbook in the demo',
-    gaps.length > 0 && groups === gaps.length && buttons === 0,
-    `${groups} groups for ${gaps.length} gaps, ${buttons} buttons`,
+    gaps.length > 0 && groups === gaps.length && offered.length === 0,
+    `${groups} groups for ${gaps.length} gaps, offered: ${offered.join(', ') || 'nothing'}`,
   );
 }
 await page.goto(`${origin}/#/data/dictionary`);
@@ -920,6 +922,14 @@ function visitsFor(externalId, paths) {
       // its positions), and the page of an id nobody issued.
       if (walkIssueId !== undefined) visits.push(path.replace('$id', walkIssueId));
       visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f1'));
+    } else if (path === '/data/add/$key') {
+      // The book's own pages (decision 0041): the demo keeps nobody's records, so each says in one
+      // line where it belongs, whatever the address names.
+      visits.push(path.replace('$key', 'a-file'));
+    } else if (path === '/data/files/$id') {
+      visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f2'));
+    } else if (path === '/data/records/$kind') {
+      visits.push(path.replace('$kind', 'holding'));
     } else {
       throw new Error(`the probe does not know how to fill ${path}`);
     }
