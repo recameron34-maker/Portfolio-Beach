@@ -177,7 +177,7 @@ export const pacingExposureLine = z.object({
   share: decimalString.nullable(),
   low: decimalString.nullable(),
   high: decimalString.nullable(),
-  /** On a bound is within; null when there is no share or no range (`reason` says which). */
+  /** On a bound is within; null where none stands (`reason` says why). */
   status: z.enum(EXPOSURE_STATUSES).nullable(),
   reason: z.enum(EXPOSURE_REASONS).nullable(),
 });
@@ -199,6 +199,11 @@ export const pacingView = z.object({
         dimension: z.enum(EXPOSURE_DIMENSIONS),
         /** The lines below their floor or above their ceiling. */
         outOfRange: z.number().int(),
+        /**
+         * The share in positions with no sector (or geography) on record, which may belong to any
+         * line; null where each has one, and by default in an answer recorded before the field.
+         */
+        unplaced: decimalString.nullable().default(null),
         /** Largest amount first, then by label; a range with nothing held is a line of zero. */
         lines: z.array(pacingExposureLine),
       }),

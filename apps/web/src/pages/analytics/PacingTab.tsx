@@ -80,6 +80,8 @@ function rangeFlag(line: PacingExposureLine): Flag {
       break;
   }
   if (line.reason === 'no_range') return { text: 'No range set', tone: null };
+  // The line over the table says what could change it.
+  if (line.reason === 'unplaced') return { text: 'Not known', tone: null };
   return { text: line.reason === 'no_amount' ? 'No NAV on record' : 'No held NAV', tone: null };
 }
 
@@ -223,13 +225,21 @@ const DIMENSION_WORDS: Record<
   geography: { title: 'Geography', one: 'geography', many: 'geographies' },
 };
 
-/** How many lines with a range sit outside it, in words. */
+/** How many lines with a range sit outside it, and of how many it cannot be said, in words. */
 function outsideLine(cut: Dimension): string {
-  const words = DIMENSION_WORDS[cut.dimension];
-  const ranged = cut.lines.filter((line) => line.status !== null).length;
-  if (ranged === 0) return `No target range is set for any ${words.one}.`;
-  if (cut.outOfRange === 0) return `Every ${words.one} with a range is inside it.`;
-  return `${cut.outOfRange} of ${ranged} ${ranged === 1 ? words.one : words.many} with a range ${cut.outOfRange === 1 ? 'is' : 'are'} outside it.`;
+  const { one, many } = DIMENSION_WORDS[cut.dimension];
+  const known = cut.lines.filter((line) => line.status !== null).length;
+  const open = cut.lines.filter((line) => line.reason === 'unplaced').length;
+  const ranged = known + open;
+  if (ranged === 0) return `No target range is set for any ${one}.`;
+  const some = (n: number, where: string): string =>
+    `${n} of ${ranged} ${ranged === 1 ? one : many} with a range ${n === 1 ? 'is' : 'are'} ${where} it.`;
+  const outside = cut.outOfRange > 0 ? some(cut.outOfRange, 'outside') : null;
+  if (open === 0) return outside ?? `Every ${one} with a range is inside it.`;
+  const why = `${formatPct(cut.unplaced)} of held NAV is in positions with no ${one} on record. Add their ${one} to see where each stands.`;
+  return known === 0
+    ? `It is not known which ${many} are inside their range: ${why}`
+    : `${outside ?? some(known, 'inside')} For ${open} of them it is not known: ${why}`;
 }
 
 function DimensionCard({ cut }: { cut: Dimension }): ReactNode {
@@ -249,6 +259,9 @@ function DimensionCard({ cut }: { cut: Dimension }): ReactNode {
         ],
   );
   const flagged = bars.filter((bar) => bar.emphasis).map((bar) => bar.label);
+  const unmarked = cut.lines.some((line) => line.reason === 'unplaced')
+    ? 'No share is known to be outside its range'
+    : 'Every share with a range is inside it';
   return (
     <Card testId={`pacing-${cut.dimension}`}>
       <SectionHeader>{label}</SectionHeader>
@@ -261,7 +274,7 @@ function DimensionCard({ cut }: { cut: Dimension }): ReactNode {
           subtitle={
             flagged.length > 0
               ? 'The marked bars are outside their target range; the table says which way'
-              : 'Every share with a range is inside it'
+              : unmarked
           }
           data={bars}
           kind="pct"

@@ -16,7 +16,7 @@ import { compareDecimalDesc, compareText } from '../common/order.js';
 import { LOGGER, PACING_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadPacingCommitments } from '../portfolio/commitments.js';
-import { loadCompanyExposures } from './analytics.service.js';
+import { loadCompanyExposures, NOT_RECORDED } from './analytics.service.js';
 
 /**
  * Pacing and exposure targets (docs/04 M17): rules 14.1 and 14.2 of docs/08 over the stored
@@ -126,7 +126,7 @@ export class PacingService {
         const buckets = held.cuts[dimension];
         const labelOf = new Map(buckets.map((b) => [b.key, b.label]));
         const answer = exposureAgainstRanges(
-          buckets.map((b) => ({ key: b.key, amount: b.nav })),
+          buckets.map((b) => ({ key: b.key, amount: b.nav, unplaced: b.key === NOT_RECORDED.key })),
           this.config.exposure.ranges[dimension],
         );
         const lines = answer.lines
@@ -135,7 +135,8 @@ export class PacingService {
             label: labelOf.get(line.key) ?? held.labels.get(line.key) ?? line.key,
           }))
           .sort((a, b) => compareDecimalDesc(a.amount, b.amount) || compareText(a.label, b.label));
-        return { dimension, outOfRange: answer.outOfRange, lines };
+        const unplaced = lines.find((line) => line.key === NOT_RECORDED.key)?.share ?? null;
+        return { dimension, outOfRange: answer.outOfRange, unplaced, lines };
       });
 
       await audit({ action: 'analytics.read', entity: 'core.investment' });

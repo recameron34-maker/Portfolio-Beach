@@ -669,6 +669,39 @@ describe('a sum by group', () => {
     const { exposure } = pacingView.parse(await get('/analytics/pacing', AS_OF, INSIDE));
     expect(exposure).toMatchObject({ activePositions: 8, heldNav: '77900000', withoutValue: 1 });
   });
+
+  it('is called in or out of its range only where positions that name no group could not change it', async () => {
+    const cuts = async (who: string) =>
+      new Map(
+        pacingView
+          .parse(await get('/analytics/pacing', AS_OF, who))
+          .exposure.dimensions.map((cut) => [cut.dimension, cut]),
+      );
+    // EV-002 to EV-005 and EV-008 name neither a sector nor a geography: 26.7 of the 77.9 held.
+    const inside = await cuts(INSIDE);
+    const line = (dimension: 'sector' | 'geography', key: string) =>
+      inside.get(dimension)?.lines.find((l) => l.key === key);
+    for (const dimension of ['sector', 'geography'] as const)
+      expect(inside.get(dimension)).toMatchObject({ outOfRange: 0, unplaced: '0.3427471117' });
+    // Nothing is placed in healthcare, and that is not nothing held there.
+    expect(line('sector', 'sector.healthcare')).toMatchObject({
+      share: '0',
+      low: '0.05',
+      status: null,
+      reason: 'unplaced',
+    });
+    // 18.5% of held NAV is, and 52.8% at most could be, against a floor of a half.
+    expect(line('geography', 'geography.north_america')).toMatchObject({
+      share: '0.1848523748',
+      low: '0.5',
+      status: null,
+      reason: 'unplaced',
+    });
+    // The commitment to a fund names none because a fund has none: it is no part of the 26.7.
+    expect(line('sector', 'fund_commitments')).toMatchObject({ reason: 'no_range' });
+    // Outside its wall the value alone is in neither figure: 24.2 of 75.4.
+    expect((await cuts(OUTSIDE)).get('sector')?.unplaced).toBe('0.3209549072');
+  });
 });
 
 describe("a deal's fit with the portfolio", () => {

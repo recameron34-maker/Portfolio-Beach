@@ -133,6 +133,8 @@ interface Case {
 function run(seed: number, perKind: number): Case[] {
   const rnd = prng(seed);
   const int = (min: number, max: number): number => Math.floor(rnd() * (max - min + 1)) + min;
+  // What has no sector or geography on record, drawn apart so every other case stays as it was.
+  const unplaced = prng(seed + 1);
   const cases: Case[] = [];
   let id = 0;
 
@@ -1352,6 +1354,7 @@ function run(seed: number, perKind: number): Case[] {
       .map((key) => ({
         key,
         amount: rnd() < 0.1 ? null : rnd() < 0.1 ? '0.00' : amount(1, 900_000_000),
+        ...(key === 'unknown' && unplaced() < 0.8 ? { unplaced: true } : {}),
       }));
     const ranges: Record<string, ExposureRange> = {};
     for (const key of [...keys, 'sector.f']) {
