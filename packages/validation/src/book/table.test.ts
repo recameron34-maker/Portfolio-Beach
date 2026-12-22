@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookCell, BookGrid } from './reading.js';
 import { gridOf } from './fixtures.js';
-import { tablesOf } from './table.js';
+import { plainTable, tableUnder, tablesOf } from './table.js';
 import type { GridTable } from './table.js';
 
 /* Finding the table in a sheet (decision 0041, D7). Every name and figure is invented. */
@@ -203,6 +203,23 @@ describe('the columns', () => {
   });
 });
 
+describe('headings a person named', () => {
+  it('are set aside where they are printed again', () => {
+    const grid = gridOf('Holdings', [
+      ['Whatever'],
+      ['Name of it', 'What it cost'],
+      ['Trial Cedar', '5'],
+      ['Name of it', 'What it  COST'],
+      ['Name of it', '7'],
+      ['Name of it'],
+    ]);
+    expect([...tableUnder(grid, 1, 0, 6).repeats]).toEqual([3]);
+    expect([...plainTable(gridOf('Clients', [['Client'], ['A'], ['Client']]), 0).repeats]).toEqual([
+      2,
+    ]);
+  });
+});
+
 describe('more than one table on a sheet', () => {
   it('gives a second table its own name, from the row its title stands on', () => {
     const grid = gridOf('Holdings', [
@@ -259,6 +276,42 @@ describe('more than one table on a sheet', () => {
     ]);
     expect(tablesOf(grid)).toHaveLength(1);
     expect(headerOf(grid)).toEqual([3, 3]);
+  });
+});
+
+describe('rows with several dates', () => {
+  const head = ['Vehicle', 'Type', 'Vintage', 'Currency', 'Final close', 'Term end'];
+  const rows = [
+    ['Sample Beach Co-Invest I', 'Co-invest fund', '2020', 'USD', '2021-06-30', '2031-06-30'],
+    ['Sample Beach CV II', 'CV fund', '2022', 'USD', '2023-03-31', '2030-03-31'],
+    ['Sample Beach Credit III', 'Private credit vehicle', '2023', 'EUR', '', ''],
+  ];
+
+  it('are no second line of the headings and no headings of their own', () => {
+    for (const count of [1, 2, 3])
+      for (const under of [[], [[], ['Total', '', '', '', '', '']]]) {
+        const grid = gridOf('What we run', [
+          ['As of today'],
+          head,
+          ...rows.slice(0, count),
+          ...under,
+        ]);
+        expect(headerOf(grid), `${count} rows`).toEqual([2, 2]);
+        expect(tablesOf(grid), `${count} rows`).toHaveLength(1);
+      }
+  });
+
+  it('are told from quarters over figures, with a word over them or without', () => {
+    const quarters = ['Company', '', '2026-06-30', '2026-09-30'];
+    const figures = ['Trial Cedar', 'Revenue', '120', '125'];
+    expect(headerOf(gridOf('Quarters', [quarters, figures]))).toEqual([1, 1]);
+    expect(headerOf(gridOf('Quarters', [['', '', 'Revenue', ''], quarters, figures]))).toEqual([
+      1, 2,
+    ]);
+    // A quarter's name over its last day: either row says it.
+    const named = ['Company', '', 'Q2 2026', 'Q3 2026'];
+    const days = ['', '', '2026-06-30', '2026-09-30'];
+    expect(tablesOf(gridOf('Quarters', [named, days, figures]))[0]?.header).toBe(1);
   });
 });
 

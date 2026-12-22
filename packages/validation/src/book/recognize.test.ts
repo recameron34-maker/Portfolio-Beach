@@ -436,6 +436,32 @@ describe('sheets that hold no records of their own', () => {
     expect(found.finding?.message).toMatch(/by vehicle/);
   });
 
+  it('takes no table of dates, rates and remarks for figures of a company', () => {
+    const tables = [
+      table(
+        'Sheet1',
+        'As of|Currency|Rate to USD|Comment',
+        '2026-09-30|EUR|1.17|',
+        '2026-09-30|GBP|1.34|',
+      ),
+      table(
+        'Sheet1',
+        'Date|Comment',
+        '2026-09-30|Sent the file',
+        '2026-06-30|Asked for the report',
+      ),
+      table('Sheet1', 'Quarter|Currency|Management fee|Comment', 'Q3 2026|USD|125000|'),
+    ];
+    for (const one of tables)
+      expect(seen(one)).toMatchObject({ kind: null, use: false, confidence: 'unsure' });
+    const remarks = 'Company|Quarter end|Commentary';
+    const row = 'Trial Cedar|2026-09-30|Revenue grew.';
+    expect(seen(table('Sheet1', remarks, row))).toMatchObject({ kind: 'quarter', use: true });
+    // The sheet's own name is enough to ask only which company they are of.
+    const named = table('Company quarters', 'Quarter end|Commentary', '2026-09-30|Revenue grew.');
+    expect(seen(named)).toMatchObject({ kind: 'quarter', use: true });
+  });
+
   it('knows a list that says more of investments and gives no figure', () => {
     const found = seen(
       table(

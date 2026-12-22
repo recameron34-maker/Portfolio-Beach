@@ -130,7 +130,7 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
   commitment: [['fund'], ['committed']],
   cash_flow: [['date'], ['amount', 'contribution', 'distribution', 'recallable', 'fee', 'expense']],
   quarter: [
-    ['revenueLtm', 'ebitdaLtm', 'ev', 'netDebt', 'cash', 'totalEquity', 'commentary'],
+    ['revenueLtm', 'ebitdaLtm', 'ev', 'netDebt', 'cash', 'totalEquity'],
     ['company', 'investmentNumber', 'periodEnd'],
   ],
   mark: [['value'], ['company', 'fund', 'investmentNumber', 'asOf']],
@@ -153,11 +153,17 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
   fund_holding: [['company'], ['fund']],
 };
 
+/** Another way to show it: remarks and dates are of a company only beside its name. */
+const SHOWS_TOO: Partial<Record<BookKind, readonly (readonly string[])[]>> = {
+  quarter: [['commentary'], ['company', 'investmentNumber']],
+};
+
 /**
  * What is enough when the sheet is called by the kind: calls still to come give no date of their
  * notice, and a look through a fund often has the fund in its title.
  */
 const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>> = {
+  quarter: [['commentary'], ['periodEnd']],
   notice: [['amount'], ['issueDate', 'dueDate', 'fund', 'company']],
   fund_holding: [['company']],
   contact: [['fullName'], ['sponsor', 'title']],
@@ -646,7 +652,7 @@ class Trial {
       } else if (use.reason !== null) score += 0.25;
     }
     if (kind === 'commitment') score += this.fundsAmong(columns);
-    const possible = SHOWS[kind].every(gives);
+    const possible = SHOWS[kind].every(gives) || (SHOWS_TOO[kind]?.every(gives) ?? false);
     const whenNamed = possible || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
   }
@@ -696,6 +702,22 @@ const NO_RECORDS: readonly (readonly [RegExp, string])[] = [
     'It checks the other sheets and holds no records of its own.',
   ],
 ];
+
+/** What stands over a list of sheets, files and rows, and over no list of investments. */
+const ABOUT_THE_FILE = new Set(
+  (
+    'sheet|sheet name|tab|worksheet|entry sheet|source sheet|source tab|goes to|file|file name|' +
+    'source file|workbook|row|rows|row count|rows read|rows in the source|source rows|source row|' +
+    'number of rows|count|records|cell|column|missing field|question|issue|why it was left out|' +
+    'reason|explanation'
+  )
+    .split('|')
+    .map(headingKey),
+);
+/** Whether a sheet lists what was done with files and sheets: a count of rows, what was left out. */
+const isAboutTheFile = ({ columns }: GridTable): boolean =>
+  columns.filter(({ heading }) => ABOUT_THE_FILE.has(headingKey(heading.text))).length >= 2;
+const ABOUT_REASON = 'It is about the files and the sheets, and holds no records of its own.';
 
 /** Why a sheet holds no records, by its name; null when its name does not say so. */
 export function noRecordsReason(sheetName: string): string | null {
@@ -983,6 +1005,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
         ),
       );
     }
+    if (isAboutTheFile(table)) return nothing('sure', say('no_records', 'note', ABOUT_REASON));
     return nothing(
       'unsure',
       say(
