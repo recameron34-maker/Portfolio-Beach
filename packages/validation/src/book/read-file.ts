@@ -1,12 +1,11 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
-import { foldAccents } from '../linking.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { isNumber } from './contents.js';
 import { Details, OF_THE_FIGURES } from './details.js';
-import { entrySheetsOf } from './entry-workbook.js';
+import { entryByHeadings, entryKindOf, entrySheetsOf } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { knownHeading, readHeading } from './headings.js';
 import { nameByContents, nameByLists, namesOf } from './identity.js';
@@ -153,31 +152,34 @@ const isWorkbook = (entries: ReadonlyMap<BookGrid, EntrySheet>): boolean =>
 
 /**
  * The sheets of the entry workbook. One named for more than its sheet ("Entry workbook - Cash
- * flows (1).csv") is still that sheet by its headings, unless the file has the sheet itself.
+ * flows (1).csv", "7. Holdings") is still that sheet by its headings, and one with nearly all of
+ * a sheet's headings is that sheet whatever it is called, unless the file has the sheet itself.
  */
 function entriesOf(
   grids: readonly BookGrid[],
   fileName: string,
 ): ReadonlyMap<BookGrid, EntrySheet> {
-  const entries = new Map(entrySheetsOf(grids));
+  const exact = entrySheetsOf(grids);
+  const entries = new Map(exact);
   const only = grids.length === 1;
-  if (!only && !isWorkbook(entries)) return entries;
-  const taken = new Set([...entries.keys()].map(({ name }) => foldAccents(name.trim())));
+  const taken = new Set([...exact.values()].map(({ name }) => name));
   for (const grid of grids) {
     if (entries.has(grid)) continue;
     // The one sheet of a file is often "Sheet1", and the file has the name.
     const names = [grid.name, ...(only ? [fileName.replace(/\.[a-z]{2,5}$/i, '')] : [])];
-    for (const name of names.flatMap(namesWithin)) {
-      const [entry] = taken.has(foldAccents(name))
-        ? []
-        : entrySheetsOf([{ ...grid, name }]).values();
-      if (entry === undefined) continue;
-      entries.set(grid, entry);
-      taken.add(foldAccents(name));
-      break;
-    }
+    const byName = names
+      .flatMap(namesWithin)
+      .flatMap((name) => [...entrySheetsOf([{ ...grid, name }]).values()]);
+    const byHeadings = entryByHeadings(grid);
+    const entry = [...byName, ...(byHeadings === null ? [] : [byHeadings])].find(
+      ({ name }) => !taken.has(name),
+    );
+    if (entry === undefined) continue;
+    entries.set(grid, entry);
+    taken.add(entry.name);
   }
-  return entries;
+  // A team's own file can have one or two sheets that are called and headed like ours by chance.
+  return only || isWorkbook(entries) ? entries : exact;
 }
 
 /** A sheet of the portal's own workbook, unless a person says it is something else. */
@@ -232,11 +234,13 @@ function recognizeDraft(draft: Draft, context: SheetContext, names: FileNames): 
  * read only once a person says what it is, because the workbook's own sheets have its records.
  */
 function keepApart(draft: Draft): void {
-  const { recognition, table, entry, choice } = draft;
+  const { recognition, table, entry, choice, name } = draft;
   if (recognition === null || table === null || entry !== undefined) return;
   const { kind, use, finding } = recognition;
   const isSettled = kind === null ? finding?.severity === 'note' : !use;
   if (isSettled || choice?.kind !== undefined) return;
+  // Its name and its rows say the same: it is the workbook's own sheet, with other columns.
+  if (kind !== null && entryKindOf(name) === kind) return;
   draft.turned = null;
   const rows = counted(filledRows(table.grid, table.header + 1, table.end), 'row');
   const looks = kind === null ? '' : BOOK_KIND_SPECS[kind].plural.toLowerCase();

@@ -136,6 +136,30 @@ describe('amounts', () => {
       'none given',
       'missing',
       'to follow',
+      // What an assistant writes for what it did not find.
+      'Not in source',
+      'Not in the source document',
+      'Not in this file.',
+      'not mentioned',
+      'Not included in the source',
+      'Not identified',
+      'Not clear from the source',
+      'Information not available',
+      'data not provided',
+      'No information',
+      'No information available',
+      'No data available',
+      'Not explicitly stated',
+      'Unavailable',
+      'Unspecified',
+      'Unclear',
+      'Unable to determine',
+      'Could not be determined',
+      'cannot be determined from the source',
+      'Could not find',
+      'To be completed',
+      'to be provided',
+      '[Not stated in source]',
     ];
     for (const text of gaps) {
       expect(read('signed', text), JSON.stringify(text)).toEqual({ value: null });
@@ -144,7 +168,17 @@ describe('amounts', () => {
     expect(value('text', 'Not disclosed by the GP')).toBe('Not disclosed by the GP');
     expect(value('text', 'Not provided')).toBeNull();
     expect(value('name', 'Missing Link Holdings')).toBe('Missing Link Holdings');
+    for (const name of ['Clear Data Holdings', 'Source Partners', 'Not in My Back Yard Fund'])
+      expect(value('name', name)).toBe(name);
     expect(value('signed', '-0-')).toBe('0.00');
+  });
+
+  it('takes "nil" for nought where there is a figure, and for nothing where there is a name or a day', () => {
+    for (const type of ['amount', 'signed', 'multiple'] as const)
+      expect(Number(value(type, 'nil')), type).toBe(0);
+    for (const type of ['name', 'text', 'date', 'year', 'email', 'currency', 'flag'] as const)
+      expect(read(type, 'Nil'), type).toEqual({ value: null });
+    expect(value('name', 'Nil Desperandum Partners')).toBe('Nil Desperandum Partners');
   });
 
   it('reads a figure with a word in brackets, or marked as text', () => {
