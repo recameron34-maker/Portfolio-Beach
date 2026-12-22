@@ -299,7 +299,7 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
           </thead>
           <tbody>
             {rows.map((n) => (
-              <NoticeRow key={n.id} notice={n} known={paymentNote(n, page.toConfirm)} />
+              <NoticeRow key={n.id} notice={n} known={paymentNote(n, page)} />
             ))}
           </tbody>
         </table>

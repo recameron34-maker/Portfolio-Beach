@@ -345,6 +345,7 @@ export function noticePageFixture(
     asOf: AS_OF,
     attention: items.filter((n) => n.state !== 'Reconciled'),
     toConfirm: [],
+    otherAmounts: [],
     alertDaysBeforeDue: 3,
   };
 }
@@ -365,6 +366,7 @@ export function noticeDetailFixture(
     positionId: row.investmentId,
     cashFlows: [],
     payments: [],
+    otherAmounts: [],
     wireChangeHold: { until: '2025-07-30', holdDays: 30 },
     notes: ['The notice carries changed bank details; the instructions on file are unchanged.'],
     ticket: ticketFixture(),
@@ -383,6 +385,7 @@ export function settledDetailFixture(): CapitalNoticeDetail {
     clientName: null,
     positionId: null,
     payments: [],
+    otherAmounts: [],
     cashFlows: [
       {
         id: '00000000-0000-4000-8000-000000000711',

@@ -1,4 +1,9 @@
-import type { CapitalNoticeRow, CapitalNoticeState, TradeTicketState } from '@pb/contracts';
+import type {
+  CapitalNoticePage,
+  CapitalNoticeRow,
+  CapitalNoticeState,
+  TradeTicketState,
+} from '@pb/contracts';
 import { capitalNoticeMachine, isSettled } from '@pb/workflows';
 import { privateMode } from '../app/env.js';
 import type { Step } from '../components/StepStrip.js';
@@ -72,16 +77,24 @@ export function noticeSteps(state: CapitalNoticeState, ticket: TradeTicketState 
   }));
 }
 
+/** What a list of notices says of the payments on record beside them. */
+export type PaymentsBeside = Pick<CapitalNoticePage, 'toConfirm' | 'otherAmounts'>;
+
+export const TO_CONFIRM = 'Payment to confirm';
+export const OTHER_AMOUNT = 'Another amount on record';
+
 /**
  * What the portal knows of the payment of an open notice, in the words that stand by its due date.
  * An overdue notice may well have been paid without the portal being told, so what it says is only
- * what it can: that no payment is on record, or that one is and waits for a person to confirm it.
+ * what it can: that no payment is on record, or that one is and waits for a person to confirm it or
+ * to put its amount right.
  */
 export function paymentNote(
   notice: Pick<CapitalNoticeRow, 'id' | 'state' | 'daysToDue' | 'settledAmount'>,
-  toConfirm: readonly string[],
+  { toConfirm, otherAmounts }: PaymentsBeside,
 ): string | null {
   if (isSettled(notice.state) || notice.settledAmount !== null) return null;
-  if (toConfirm.includes(notice.id)) return 'Payment to confirm';
+  if (toConfirm.includes(notice.id)) return TO_CONFIRM;
+  if (otherAmounts.includes(notice.id)) return OTHER_AMOUNT;
   return notice.daysToDue < 0 ? 'No payment on record' : null;
 }

@@ -4,6 +4,7 @@ import {
   FLOW_OF_NOTICE,
   maySettle,
   movesAfter,
+  otherAmountsFor,
   paymentOf,
   paymentsFor,
   settlementsOf,
@@ -607,6 +608,79 @@ describe('the payments a person may choose from', () => {
     };
     for (const [why, flows] of Object.entries(not))
       expect(paymentOf(notice, flows), why).toBeNull();
+  });
+});
+
+describe('money on record in another amount', () => {
+  const beside = (notice: NoticeToAnswer, ...flows: PaymentFlow[]): string[] =>
+    otherAmountsFor(notice, flows, RULE).map(
+      ({ flowIds, daysFromDue, difference }) =>
+        `${flowIds.join(' and ')} at ${daysFromDue}: ${difference}`,
+    );
+
+  it('is what went the way of the notice in its time, with what it is short or over', () => {
+    expect(beside(call('n'), paid('short', '2026-12-16', '1799975.00'))).toEqual([
+      'short at 1: -25.00',
+    ]);
+    expect(beside(call('n'), paid('over', DUE, '1800000.01'))).toEqual(['over at 0: 0.01']);
+    const distribution = call('n', DUE, '1800000.00', { noticeType: 'notice_type.distribution' });
+    expect(beside(distribution, received('part', DUE, '600000.00'))).toEqual([
+      'part at 0: -1200000.00',
+    ]);
+  });
+
+  it('is of each day what comes nearest to the amount, a call with its fees among it', () => {
+    const day = [
+      paid('call', DUE, '1500000.00'),
+      paid('fee', DUE, '299975.00', { flowType: 'flow_type.fee' }),
+      paid('other', DUE, '12000.00', { flowType: 'flow_type.expense' }),
+    ];
+    const before = paid('before', '2026-12-10', '1700000.00');
+    expect(beside(call('n'), before, ...day)).toEqual([
+      'call and fee at 0: -25.00',
+      'before at -5: -100000.00',
+    ]);
+  });
+
+  it('leaves out what cannot be a payment of the notice, and a day that has its whole amount', () => {
+    const other = '1799975.00';
+    expect(
+      beside(
+        call('n'),
+        paid('early', '2026-11-30', other),
+        paid('late', addDays(DUE, 46), other),
+        paid('euros', DUE, other, { currency: 'EUR' }),
+        received('in', DUE, other),
+        // A fee by itself pays no call.
+        paid('fee', '2026-12-14', other, { flowType: 'flow_type.fee' }),
+        paid('nothing', DUE, '0.00'),
+      ),
+    ).toEqual([]);
+    const fees = paid('fees', DUE, '25.00', { flowType: 'flow_type.expense' });
+    expect(beside(call('n'), paid('call', DUE, other), fees)).toEqual([]);
+  });
+
+  it('is said of the five days that come nearest', () => {
+    const days = Array.from({ length: 8 }, (_, i) =>
+      paid(`f${i}`, addDays(DUE, i), `${1000000 + i * 1000}.00`),
+    );
+    expect(otherAmountsFor(call('n'), days, RULE).map(({ flowIds }) => flowIds[0])).toEqual([
+      'f7',
+      'f6',
+      'f5',
+      'f4',
+      'f3',
+    ]);
+    // Of two as near the earlier is first, whichever was read first.
+    const [under, over] = [
+      paid('under', addDays(DUE, 3), '1799000.00'),
+      paid('over', addDays(DUE, 1), '1801000.00'),
+    ];
+    for (const flows of [
+      [under, over],
+      [over, under],
+    ])
+      expect(beside(call('n'), ...flows)).toEqual(['over at 1: 1000.00', 'under at 3: -1000.00']);
   });
 });
 

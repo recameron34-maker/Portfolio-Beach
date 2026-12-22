@@ -982,6 +982,8 @@ export const capitalNoticePage = z.object({
    * the rule did not (docs/18 section 3). Their own pages offer it.
    */
   toConfirm: z.array(uuid),
+  /** Those of the rest with cash flows on record in their time that are not their whole amount. */
+  otherAmounts: z.array(uuid),
   alertDaysBeforeDue: z.number().int(),
 });
 export type CapitalNoticePage = z.infer<typeof capitalNoticePage>;
@@ -1111,6 +1113,23 @@ export const noticePayment = z.object({
 });
 export type NoticePayment = z.infer<typeof noticePayment>;
 
+/** One a person may choose, with what they should know of it. */
+export const offeredPayment = noticePayment.extend({
+  /** The first day the same amount went back the other way, soon after it; null when none did. */
+  cameBackOn: isoDate.nullable(),
+});
+export type OfferedPayment = z.infer<typeof offeredPayment>;
+
+/**
+ * Cash flows on record that went the way of a notice in its time, of one day, and are not its whole
+ * amount: a payment short by the bank's fee, or a part of it. They settle nothing as they stand.
+ */
+export const otherAmount = noticePayment.extend({
+  /** What they come to less the amount of the notice, both without a sign: below zero when short. */
+  difference: decimalString,
+});
+export type OtherAmount = z.infer<typeof otherAmount>;
+
 /**
  * One notice with its cash flows, the hold, plain notes, its trade ticket, the counterparty's
  * active instruction (masked) and the SEC-12.4 alerts. Never carries bank details in clear.
@@ -1128,9 +1147,12 @@ export const capitalNoticeDetail = capitalNoticeRow.extend({
   /**
    * The payments on record a person may say this one was, the nearest to its due date first; empty
    * once the notice is paid or its ticket is approved. Nothing here has settled it: two of them are
-   * as near as each other, one is dated out of time, or a person opened the notice again.
+   * as near as each other, one is dated out of time or came back, or a person opened the notice
+   * again.
    */
-  payments: z.array(noticePayment),
+  payments: z.array(offeredPayment),
+  /** What is on record beside them in another amount, the nearest to its own first; empty as they are. */
+  otherAmounts: z.array(otherAmount),
   /** Set when the sponsor's wire instructions changed inside the hold window (SEC-12.3). */
   wireChangeHold: z.object({ until: isoDate, holdDays: z.number().int() }).nullable(),
   notes: z.array(z.string()),

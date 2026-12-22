@@ -35,7 +35,14 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatDateTime, labelOf, MISSING } from '../../lib/format.js';
-import { isSettled, noticeState, noticeSteps, settledByPayment } from '../../lib/notices.js';
+import {
+  isSettled,
+  noticeState,
+  noticeSteps,
+  OTHER_AMOUNT,
+  settledByPayment,
+  TO_CONFIRM,
+} from '../../lib/notices.js';
 import {
   commandLabel,
   commandOptions,
@@ -57,7 +64,13 @@ import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useMay } from '../book/may.js';
 import { DraftTicketDialog } from './DraftTicketDialog.js';
-import { PaidAlready, PaidLine, PaymentsOnRecord, RecordPayment } from './NoticePayment.js';
+import {
+  OtherAmounts,
+  PaidAlready,
+  PaidLine,
+  PaymentsOnRecord,
+  RecordPayment,
+} from './NoticePayment.js';
 import {
   ALERT_DAYS_BEFORE_DUE,
   cashFlowTone,
@@ -163,10 +176,12 @@ function PaymentTile({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
     ahead !== undefined
       ? `Counts from ${formatDate(ahead.date)}`
       : notice.payments.length > 0
-        ? 'Payment to confirm'
-        : privateMode
-          ? 'No payment on record'
-          : 'No approved cash flow yet';
+        ? TO_CONFIRM
+        : notice.otherAmounts.length > 0
+          ? OTHER_AMOUNT
+          : privateMode
+            ? 'No payment on record'
+            : 'No approved cash flow yet';
   return (
     <StatTile
       label={settledWord()}
@@ -430,9 +445,9 @@ function WireCard({
  * to do first. Why a command is blocked reads under its button, and the result line, the last-step
  * sentence, the command notes and the bank details rule follow as quiet lines.
  *
- * What comes first follows from what is known. A payment that may be the one is confirmed before
- * anything else is done; a notice that is due with none on record may well be paid, so its payment
- * is recorded first; and before that it takes its next step.
+ * What comes first follows from what is known. A payment that may be the one is confirmed, and one
+ * of another amount put right, before anything else is done; a notice that is due with none on
+ * record may well be paid, so its payment is recorded first; and before that it takes its next step.
  */
 function CommandBlock({
   notice,
@@ -461,8 +476,9 @@ function CommandBlock({
   const forward = steps.find((o) => FORWARD.has(o.command))?.command;
   const settle = all.find((o) => o.command === 'settle');
   const offered = settle !== undefined && notice.payments.length > 0;
+  const another = notice.otherAmounts.length > 0;
   const due = settle !== undefined && notice.daysToDue <= 0;
-  const recordFirst = mayEnter && !offered && (due || forward === undefined);
+  const recordFirst = mayEnter && !offered && !another && (due || forward === undefined);
   const paid = paidElsewhere(notice) ? paidBy(notice) : null;
   const subject = noticeSubject(notice);
   const send = (body: CapitalNoticeCommandBody): void => {
@@ -508,6 +524,7 @@ function CommandBlock({
           }
         />
       ) : null}
+      {another ? <OtherAmounts notice={notice} onSaid={onLog.record} /> : null}
       {isSettled(notice.state) && steps.length === 0 ? (
         paid === null ? (
           <p className="pb-meta">
@@ -523,7 +540,7 @@ function CommandBlock({
               busy={command.isPending}
               appearance="secondary"
               size="medium"
-              primary={recordFirst || (offered && settle.allowed) ? undefined : forward}
+              primary={recordFirst || another || (offered && settle.allowed) ? undefined : forward}
               showBlockedReason
               notAllowedTitle={(o) =>
                 o.command === 'extract' ? 'Service accounts only' : undefined
@@ -541,7 +558,7 @@ function CommandBlock({
           {steps.length === 0 ? null : <SimulatedBadge />}
         </div>
       )}
-      {due && mayEnter && !offered ? <PaidAlready /> : null}
+      {due && mayEnter && !offered && !another ? <PaidAlready /> : null}
       <ActionStatus latest={onLog.latest} testId="notice-action-status" id={STATUS_ID} />
       {notes.map((o) => (
         <p key={o.command} className="pb-note">

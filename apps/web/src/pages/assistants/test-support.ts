@@ -530,6 +530,7 @@ export const capitalNoticesFixture = (
   asOf: AS_OF,
   attention: [notice()],
   toConfirm: [],
+  otherAmounts: [],
   alertDaysBeforeDue: 3,
   ...over,
 });

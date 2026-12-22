@@ -27,13 +27,13 @@ import {
 } from '@pb/contracts';
 import type {
   CapitalNoticeControlDetail,
+  CapitalNoticeDetail,
   CapitalNoticePage,
   CapitalNoticeRow,
   DataHealth,
   InvestmentDetail,
   InvestmentPage,
   InvestmentPerformance,
-  NoticePayment,
   QuarterRow,
   ValuationPage,
   ValuationRow,
@@ -45,7 +45,7 @@ import { byText } from './routes/common.js';
 import {
   controlDetailOf,
   controlsTouched,
-  paymentsOnOffer,
+  paymentsBeside,
   readNoticeDetail,
   recordedNoticeDetail,
 } from './routes/register.js';
@@ -207,19 +207,19 @@ export function overlayInvestmentDetail(
 
 /**
  * The notices with this session's steps laid over them, by the API's two rules: what waits for
- * somebody is every notice that is not Reconciled, the first due first, and it is to be confirmed
- * while its own page offers a payment on record. `offered` answers for a notice as it now stands,
- * null for one the reader cannot open.
+ * somebody is every notice that is not Reconciled, the first due first, and it is told by what its
+ * own page has of its payment. `beside` answers for a notice as it now stands, null for one the
+ * reader cannot open.
  */
 export function overlayCapitalNoticePage(
   page: CapitalNoticePage,
   sims: Iterable<SimNotice>,
   filters: { state?: string },
-  offered: (id: string) => readonly NoticePayment[] | null,
+  beside: (id: string) => Pick<CapitalNoticeDetail, 'payments' | 'otherAmounts'> | null,
 ): CapitalNoticePage {
   const touched = new Map<string, SimNotice>();
   for (const sim of sims)
-    if (sim.changed && offered(sim.row.id) !== null) touched.set(sim.row.id, sim);
+    if (sim.changed && beside(sim.row.id) !== null) touched.set(sim.row.id, sim);
   if (touched.size === 0) return page;
   const now = (row: CapitalNoticeRow): CapitalNoticeRow => touched.get(row.id)?.row ?? row;
   const items = page.items
@@ -234,10 +234,12 @@ export function overlayCapitalNoticePage(
   ]
     .filter(({ state }) => state !== 'Reconciled')
     .sort((a, b) => byText(a.dueDate, b.dueDate) || byText(a.id, b.id));
-  const toConfirm = [...new Set([...items, ...attention].map(({ id }) => id))].filter(
-    (id) => (offered(id)?.length ?? 0) > 0,
+  const shown = [...new Set([...items, ...attention].map(({ id }) => id))];
+  const toConfirm = shown.filter((id) => (beside(id)?.payments.length ?? 0) > 0);
+  const otherAmounts = shown.filter(
+    (id) => !toConfirm.includes(id) && (beside(id)?.otherAmounts.length ?? 0) > 0,
   );
-  return { ...page, items, attention, toConfirm };
+  return { ...page, items, attention, toConfirm, otherAmounts };
 }
 
 /**
@@ -598,7 +600,7 @@ export function overlayRecordedBody(url: URL, text: string, ctx: OverlayContext)
             const recorded = readNoticeDetail(ctx.recordings, ctx.credential, id);
             return sim === undefined || recorded === undefined
               ? null
-              : paymentsOnOffer(ctx, recorded, sim);
+              : paymentsBeside(ctx, recorded, sim);
           },
         ),
       );

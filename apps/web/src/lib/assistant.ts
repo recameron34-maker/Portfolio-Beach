@@ -415,7 +415,7 @@ function capital(notices: CapitalNoticePage | null, report: WeeklyReport | null)
   const describe = (n: CapitalNoticeRow): string => {
     const target = n.companyName ?? n.sponsorFundName ?? n.vehicleName;
     // The weekly report does not say which payments wait to be confirmed, so nothing is said of any.
-    const known = notices === null ? null : paymentNote(n, notices.toConfirm);
+    const known = notices === null ? null : paymentNote(n, notices);
     const said = [
       n.daysToDue < 0 && !isSettled(n.state) ? `overdue by ${plural(-n.daysToDue, 'day')}` : null,
       known === null ? null : known.charAt(0).toLowerCase() + known.slice(1),

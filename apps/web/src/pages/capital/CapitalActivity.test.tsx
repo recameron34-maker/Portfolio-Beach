@@ -96,13 +96,16 @@ describe('capital activity board', () => {
   it('says beside the due date what is on record of the payment', async () => {
     // One overdue, one not due yet: a payment on record may answer each, and a person says so.
     const toConfirm = [NOTICE_ID.reviewed, NOTICE_ID.extracted];
-    mockApi({ [NOTICES]: ok({ ...noticePageFixture(), toConfirm }) });
+    const page = noticePageFixture();
+    const soon = page.items.find(({ dueDate }) => dueDate === '2025-07-02');
+    const otherAmounts = soon === undefined ? [] : [soon.id];
+    mockApi({ [NOTICES]: ok({ ...page, toConfirm, otherAmounts }) });
     renderWithQuery(<CapitalActivityPage />);
     const table = await screen.findByRole('table', { name: 'Capital notices' });
     expect(firstColumn(table)).toEqual([
       'Jul 20, 2025Due in 20 days',
       'Jul 12, 2025Due in 12 daysPayment to confirm',
-      'Jul 2, 2025Due in 2 days',
+      'Jul 2, 2025Due in 2 daysAnother amount on record',
       'Jun 27, 2025Overdue by 3 daysPayment to confirm',
       'Jun 25, 2025',
       'Jan 15, 2025',

@@ -91,6 +91,12 @@ export interface OfferedPayment extends NoticePayment {
   cameBackOn: string | null;
 }
 
+/** Flows of one day that went the way of a notice and do not come to its whole amount. */
+export interface OtherAmount extends NoticePayment {
+  /** What they come to less the amount of the notice, both without a sign: below zero when short. */
+  difference: string;
+}
+
 export interface Settlement {
   noticeId: string;
   payment: NoticePayment;
@@ -239,6 +245,51 @@ export function paymentsFor(
       ...payment,
       cameBackOn: cameBackOn(notice, payment.date, payments, rule),
     }));
+}
+
+/** The nearest to the amount of the notice first, and of two as near the earlier. */
+const byDifference = (a: OtherAmount, b: OtherAmount): number =>
+  D(a.difference).abs().comparedTo(D(b.difference).abs()) ||
+  byText(a.date, b.date) ||
+  byText(flowsOf(a), flowsOf(b));
+
+/**
+ * The money on record that may be a payment of the notice and is not its whole amount: one short
+ * by the bank's fee, or a part of it. It settles nothing as it stands. A person who is told only
+ * that no payment is on record would enter the whole amount beside it, and have it paid twice. Of
+ * each day in the notice's time it is the flows that come nearest to the amount, one of the
+ * notice's own kind among them.
+ */
+export function otherAmountsFor(
+  notice: NoticeToAnswer,
+  flows: readonly PaymentFlow[],
+  rule: SettlementRule,
+): OtherAmount[] {
+  const kind = FLOW_OF_NOTICE[notice.noticeType];
+  if (kind === undefined) return [];
+  const time = timeOf(notice, rule);
+  const days = new Map<string, PaymentFlow[]>();
+  for (const flow of flows)
+    if (
+      flow.currency === notice.currency &&
+      isIn(time, flow.date) &&
+      D(flow.amount).times(kind.sign).greaterThan(ZERO)
+    )
+      addTo(days, flow.date, flow);
+  const nearestOf = ([date, day]: [string, PaymentFlow[]]): OtherAmount[] =>
+    [...day.map((flow) => [flow]), ...waysOf(day)]
+      .filter((way) => way.some(({ flowType }) => flowType === kind.flowType))
+      .map((way) => ({
+        ...asPaymentOf(notice, { flowIds: way.map(({ id }) => id), date }),
+        difference: sumOf(way).times(kind.sign).minus(D(notice.amount)).toFixed(2),
+      }))
+      .sort(byDifference)
+      .slice(0, 1);
+  return [...days]
+    .flatMap(nearestOf)
+    .filter(({ difference }) => !D(difference).isZero())
+    .sort(byDifference)
+    .slice(0, MOST_OFFERED);
 }
 
 /**

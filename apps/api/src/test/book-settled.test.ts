@@ -342,13 +342,47 @@ describe('what does not settle a notice', () => {
     expect(waiting).toMatchObject({ state: 'Extracted', settledAmount: null });
     const listed = await page();
     expect(listed.attention.map((n) => n.id)).toContain(waiting.id);
-    // A payment of another amount is not even offered.
-    expect((await detail(waiting.id)).payments).toEqual([]);
-    expect(listed.toConfirm).not.toContain(waiting.id);
+    // A payment of another amount is not even offered. It is told as what it is: a cent over.
     const [payment] = await flowsOf(of);
+    expect(await detail(waiting.id)).toMatchObject({
+      payments: [],
+      otherAmounts: [
+        {
+          date: DUE,
+          daysFromDue: 0,
+          cashFlows: [{ id: payment?.id, amount: '-1250000.01' }],
+          difference: '0.01',
+        },
+      ],
+    });
+    expect(listed.toConfirm).not.toContain(waiting.id);
+    expect(listed.otherAmounts).toContain(waiting.id);
     await edit('cash_flow', payment?.id ?? '', { amount: AMOUNT });
     expect((await onlyNotice(of)).state).toBe('Reconciled');
     expect((await page()).attention.map((n) => n.id)).not.toContain(waiting.id);
+  });
+
+  it('a payment short by its bank fee, until the fee is on record beside it', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [
+      theCall(of),
+      thePayment(of, { date: '2025-02-19', amount: '1249975.00' }),
+    ]);
+    const { id, state } = await onlyNotice(of);
+    expect(state).toBe('Extracted');
+    expect((await detail(id)).otherAmounts).toMatchObject([
+      { date: '2025-02-19', daysFromDue: 1, difference: '-25.00' },
+    ]);
+    // As the page records what is missing: an expense of the same day.
+    await ops.enter(
+      flow({ ...of, flowType: 'flow_type.expense', date: '2025-02-19', amount: '25.00' }),
+    );
+    expect(await onlyNotice(of)).toMatchObject({ state: 'Reconciled', settledAmount: AMOUNT });
+    const paid = await detail(id);
+    expect(paid).toMatchObject({ payments: [], otherAmounts: [] });
+    // The page tells them in this order, whatever their ids.
+    expect(paid.cashFlows.map(({ amount }) => amount)).toEqual(['-1249975.00', '-25.00']);
+    expect((await page()).otherAmounts).not.toContain(id);
   });
 
   it('money that went the other way, or that belongs to another investment', async () => {
@@ -388,6 +422,7 @@ describe('what does not settle a notice', () => {
             amount: '-1250000.00',
           },
         ],
+        cameBackOn: null,
       },
     ]);
     const cashFlowIds = payments[0]?.cashFlows.map((f) => f.id) ?? [];
@@ -544,7 +579,7 @@ describe('one answer only', () => {
 });
 
 describe('a payment that came back', () => {
-  it('settles nothing, and the one that is made again after it does', async () => {
+  it('settles nothing, and its notice says so; the one that is made again after it does', async () => {
     const of = await position();
     await takeAndApprove(ops, [
       theCall(of),
@@ -553,7 +588,9 @@ describe('a payment that came back', () => {
     ]);
     const { id, state } = await onlyNotice(of);
     expect(state).toBe('Extracted');
-    expect((await detail(id)).payments).toMatchObject([{ date: DUE, daysFromDue: 0 }]);
+    expect((await detail(id)).payments).toMatchObject([
+      { date: DUE, daysFromDue: 0, cameBackOn: '2025-02-21' },
+    ]);
     await takeAndApprove(ops, [thePayment(of, { date: '2025-02-26' })]);
     expect((await onlyNotice(of)).state).toBe('Reconciled');
     expect((await detail(id)).cashFlows.map((f) => f.date)).toEqual(['2025-02-26']);
@@ -879,6 +916,7 @@ describe('who may, and who is told', () => {
     const outside = await page();
     expect(outside.attention.map((n) => n.id)).not.toContain(walled?.id);
     expect(outside.toConfirm).not.toContain(walled?.id);
+    expect(outside.otherAmounts).not.toContain(walled?.id);
     expect((await page(INSIDER)).toConfirm).toContain(walled?.id);
     // The one inside settles it.
     const done = await send(walled?.id ?? '', settle, INSIDER).expect(200);

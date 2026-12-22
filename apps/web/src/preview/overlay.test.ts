@@ -269,11 +269,12 @@ describe('capital notice overlays', () => {
     asOf: AS_OF,
     attention: [extracted],
     toConfirm: [],
+    otherAmounts: [],
     alertDaysBeforeDue: 3,
   };
 
   it('replaces by id in the items and the attention list', () => {
-    const none = (): [] => [];
+    const none = () => ({ payments: [], otherAmounts: [] });
     const out = overlayCapitalNoticePage(notices, [reviewed], {}, none);
     expect(out.items[0]?.state).toBe('Reviewed');
     expect(out.attention[0]?.state).toBe('Reviewed');

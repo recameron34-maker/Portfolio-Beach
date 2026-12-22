@@ -55,9 +55,9 @@ function DueCell({
   page,
 }: {
   notice: CapitalNoticeRow;
-  page: Pick<CapitalNoticePage, 'alertDaysBeforeDue' | 'toConfirm'>;
+  page: CapitalNoticePage;
 }): ReactNode {
-  const known = paymentNote(notice, page.toConfirm);
+  const known = paymentNote(notice, page);
   return (
     <td>
       <span className="pb-cap-due">
