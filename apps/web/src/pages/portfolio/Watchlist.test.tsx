@@ -12,6 +12,15 @@ vi.mock('@tanstack/react-router', async () =>
 
 const WATCHLIST = '/api/v1/monitoring/watchlist';
 
+/** What stands under the three counts: needs action, watch and clear. */
+const tileWords = (): (string | null | undefined)[] =>
+  ['Needs action', 'Watch', 'Clear'].map(
+    (name) =>
+      within(screen.getByTestId('watchlist-tiles'))
+        .getByRole('group', { name })
+        .querySelector('.pb-stat-hint')?.textContent,
+  );
+
 describe('watchlist page', () => {
   afterEach(() => {
     cleanup();
@@ -39,6 +48,11 @@ describe('watchlist page', () => {
     expect(within(tiles).getByRole('group', { name: 'Positions checked' })).toHaveTextContent(
       'Held on Jun 30, 2025',
     );
+    expect(tileWords()).toEqual([
+      'At least one flag needs action',
+      'Watch-level flags only',
+      'No flags',
+    ]);
     expect(screen.getByText('2 of 2 flagged')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Portfolio' })).toHaveTextContent('Watchlist');
 
@@ -174,6 +188,12 @@ describe('watchlist page', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('None of 5 positions')).toBeInTheDocument();
+    // Under a zero, what the tile counts would read as something it found.
+    expect(tileWords()).toEqual([
+      'No position needs action',
+      'No position at watch level',
+      'No flags',
+    ]);
     const thresholds = screen.getByRole('table', { name: 'Monitoring thresholds' });
     expect(thresholds).toHaveTextContent('Due now: Mar 31, 2025, since Jun 14, 2025');
     // What raises a flag without a limit to set, and what a limit cannot say, are said as well.
@@ -198,6 +218,13 @@ describe('watchlist page', () => {
   ])('counts a small book in words: %i', async (positions, words) => {
     clean(positions);
     expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it('does not say "No flags" when every position has one', async () => {
+    mockApi({ [WATCHLIST]: ok(watchlistFixture({ counts: { watch: 1, bad: 1, clear: 0 } })) });
+    renderWithQuery(<WatchlistPage />);
+    await screen.findByTestId('watchlist-tiles');
+    expect(tileWords().at(-1)).toBe('Every position has a flag');
   });
 
   it('never calls a portal with no position clean', async () => {

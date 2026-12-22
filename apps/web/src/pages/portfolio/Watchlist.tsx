@@ -131,13 +131,15 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
       ? data.items
       : data.items.filter((i) => (severity === 'bad' ? needsAction(i) : !needsAction(i)));
   const checked = checkedCount(data);
+  const { bad, watch, clear } = data.counts;
   const none = data.items.length === 0;
   const outOf = none
     ? `None of ${plural(checked, 'position')}`
     : `${shown.length} of ${data.items.length} flagged`;
   return (
     <>
-      {/* How many positions were looked at comes first: the three counts after it add up to it. */}
+      {/* How many positions were looked at comes first: the three counts after it add up to it.
+          Under a zero the words say that there is none: what a tile counts would read as found. */}
       <div ref={balanceTiles} className="pb-tiles" data-testid="watchlist-tiles">
         <StatTile
           label="Positions checked"
@@ -146,21 +148,21 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
         />
         <StatTile
           label="Needs action"
-          value={String(data.counts.bad)}
-          hint="At least one flag needs action"
-          tone={data.counts.bad > 0 ? 'bad' : undefined}
+          value={String(bad)}
+          hint={bad > 0 ? 'At least one flag needs action' : 'No position needs action'}
+          tone={bad > 0 ? 'bad' : undefined}
         />
         <StatTile
           label="Watch"
-          value={String(data.counts.watch)}
-          hint="Watch-level flags only"
-          tone={data.counts.watch > 0 ? 'watch' : undefined}
+          value={String(watch)}
+          hint={watch > 0 ? 'Watch-level flags only' : 'No position at watch level'}
+          tone={watch > 0 ? 'watch' : undefined}
         />
         <StatTile
           label="Clear"
-          value={String(data.counts.clear)}
-          hint="No flags"
-          tone={data.counts.clear > 0 ? 'good' : undefined}
+          value={String(clear)}
+          hint={clear === 0 && checked > 0 ? 'Every position has a flag' : 'No flags'}
+          tone={clear > 0 ? 'good' : undefined}
         />
       </div>
       <Card>
