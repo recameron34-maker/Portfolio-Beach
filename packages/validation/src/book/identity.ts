@@ -46,7 +46,7 @@ export function namesOf(sheets: readonly KnownSheet[]): FileNames {
       for (let row = table.header + 1; row < table.end; row += 1) {
         const cell = table.grid.rows[row]?.[column.index];
         if (cell?.kind !== 'text' || isGap(cell.text)) continue;
-        if (others.length === 0) names.add(party, cell.text);
+        if (others.length === 0) names.add(party, cell.text, field === kind);
         else open.push([party, cell.text, others]);
       }
     }

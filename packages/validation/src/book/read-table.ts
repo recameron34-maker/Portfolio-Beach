@@ -354,6 +354,7 @@ class TableReader {
     const sorted = this.sorted();
     const again = this.withUnitOver(sorted.records);
     if (again !== null) return new TableReader({ ...this.input, facts: again }).run();
+    if (sorted.turned !== null) return this.withVehicles(sorted.turned).run();
     this.findings.push(...(recognition.notes ?? []), ...sayYears(this.input.years.taken));
     for (const { question, label, reason } of recognition.asked ?? [])
       this.need(question, label, reason);
@@ -419,6 +420,7 @@ class TableReader {
       uses: recognition.columns,
       leaveOut: new Set(choice?.leaveOut ?? []),
       known: (party, name) => file.names.has(party, name),
+      isListed: (party, name) => file.names.isListed(party, name),
       answer: answerTo(choice, 'sections'),
       upTo: this.upTo,
       day: recognition.dated?.value ?? facts.days[0]?.value ?? null,
@@ -454,6 +456,24 @@ class TableReader {
     const isOver = records.some((record) => record.unit !== null);
     const others = isOver ? NOT_EVERY_GROUP : 'not every row says so';
     return { ...facts, unit: null, apart: { value, from, against: others } };
+  }
+
+  /** Reads the column headed as the companies' as their vehicles, whose names stand under each company. */
+  private withVehicles({ use: { column } }: ReadColumn): TableReader {
+    const { recognition } = this.input;
+    const message = `${upper(columnWords(column))} names the vehicles that hold each company under its name, so the vehicle of each row is read from it.`;
+    const notes = [say('vehicles_under', 'note', message, 'vehicle', column.cell)];
+    return new TableReader({
+      ...this.input,
+      recognition: {
+        ...recognition,
+        columns: recognition.columns.map((use) =>
+          use.column === column ? { ...use, field: 'vehicle' } : use,
+        ),
+        missing: recognition.missing.filter((key) => key !== 'vehicle'),
+        notes: [...(recognition.notes ?? []), ...notes],
+      },
+    });
   }
 
   /** The unit that the heading over a row says its amounts are in, or a name on it. */
@@ -814,9 +834,9 @@ class TableReader {
     if (dated !== undefined) values.set(dated.field.key, dated);
     for (const { field: key, text, cell } of record.sections) {
       const field = bookField(this.input.kind, key);
-      // The company over a security gives what the column of the names does not.
-      const isOver = key === 'company' && part !== null && values.get(key)?.value === null;
-      if (field === undefined || (this.fields.has(key) && !isOver)) continue;
+      // A name alone in its own column, or a company over its securities, is for rows without one.
+      const isGiven = this.fields.has(key) && (values.get(key)?.value ?? null) !== null;
+      if (field === undefined || isGiven) continue;
       const typed: BookCell = { text, kind: 'text', percent: false };
       const { value, problem } = readCell(field, typed, PLAIN_STYLE, this.input.file);
       if (problem !== undefined) {

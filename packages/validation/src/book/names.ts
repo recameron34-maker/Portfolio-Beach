@@ -13,18 +13,27 @@ const keyOf = (id: string): string => id.trim().toLowerCase();
  */
 export class FileNames {
   private readonly names = new Map<BookParty, Set<string>>();
+  private readonly lists = new Map<BookParty, Set<string>>();
   private readonly ids = new Map<IdOf, Map<string, string>>();
 
-  add(party: BookParty, name: string): void {
+  /** A name of a party, from the sheet that lists that party or from any other. */
+  add(party: BookParty, name: string, isFromList = false): void {
     const key = normalizeName(name);
     if (key === '') return;
-    const names = this.names.get(party);
-    if (names === undefined) this.names.set(party, new Set([key]));
-    else names.add(key);
+    for (const all of isFromList ? [this.names, this.lists] : [this.names]) {
+      const names = all.get(party);
+      if (names === undefined) all.set(party, new Set([key]));
+      else names.add(key);
+    }
   }
 
   has(party: BookParty, name: string): boolean {
     return this.names.get(party)?.has(normalizeName(name)) === true;
+  }
+
+  /** Whether the sheet that lists a party has the name, and not only one with figures. */
+  isListed(party: BookParty, name: string): boolean {
+    return this.lists.get(party)?.has(normalizeName(name)) === true;
   }
 
   /** An ID given to two names stands for neither. */

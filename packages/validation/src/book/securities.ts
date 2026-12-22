@@ -47,8 +47,9 @@ const GOES_WITH = new Set(
   ).split(' '),
 );
 const LETTER_OR_NUMBER = /^(?:[a-z]|[ivx]{2,4}|[a-z]?\d+[a-z]?)$/;
-/** "Series B", "Class A": a round or a class says enough alone. */
-const ROUND = /^(?:class|series) (?:[a-z]|[ivx]{1,4}|\d{1,2})(?: \d)?$/;
+/** "Series B", "Class A", "Initial investment": a round, a class or a purchase says enough alone. */
+const ROUND =
+  /^(?:(?:class|series) (?:[a-z]|[ivx]{1,4}|\d{1,2})(?: \d)?|(?:initial|original|first|second|third|additional|further|subsequent) (?:investments?|purchases?|fundings?|clos(?:e|ing)|tranche)(?: \d)?)$/;
 const LONGEST = 12;
 /** "LLC, 8% Note": the form of the company, which belongs to its name. */
 const OF_COMPANY = /^(?:l\.?l\.?c|l\.?p|limited)\b\.?\s*(?:[-,;:(/|]|$)/i;
