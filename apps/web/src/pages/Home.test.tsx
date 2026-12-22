@@ -81,10 +81,14 @@ describe('home dashboard', () => {
     expect(within(counts).getByText('1 needs action')).toBeInTheDocument();
     expect(within(counts).getByText('1 watch')).toBeInTheDocument();
     expect(within(counts).getByText('3 clear')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the watchlist' })).toHaveAttribute(
-      'href',
-      '/portfolio/watchlist',
+    const watchlistLink = screen.getByRole('link', { name: 'Open the watchlist' });
+    expect(watchlistLink).toHaveAttribute('href', '/portfolio/watchlist');
+    // How many positions were looked at, on the line that leads to all of them.
+    expect(watchlistLink.closest('p')).toHaveTextContent(
+      '2 of 5 positions flagged as of Jun 30, 2025. Open the watchlist for the limits and every flag.',
     );
+    // The limits have their page; here they are listed only when nothing is flagged.
+    expect(screen.queryByRole('table', { name: 'Monitoring thresholds' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('group', { name: 'Exposure by vehicle' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'NAV by quarter' })).toBeInTheDocument();
@@ -128,6 +132,45 @@ describe('home dashboard', () => {
     expect(await screen.findByTestId('home-exposure-left-out')).toHaveTextContent(
       /^1 active position has no Locked valuation, so it is in no NAV here\.$/,
     );
+  });
+
+  it('says at a glance that a clean book is clean, and what it was checked against', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/monitoring/watchlist': ok(
+        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 5 } }),
+      ),
+    });
+    renderWithQuery(<HomePage />);
+    const card = await screen.findByTestId('home-attention');
+    expect(await within(card).findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        'All 5 positions held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+      ),
+    ).toBeInTheDocument();
+    // One count, not three of which two are zero.
+    const heading = within(card).getByRole('heading', { name: /^Attention/ });
+    expect(heading).toHaveTextContent(/^Attention\s*5 positions clear$/);
+    const limits = within(card).getByRole('table', { name: 'Monitoring thresholds' });
+    expect(limits).toHaveTextContent('Net debt / EBITDA, maximum');
+    expect(limits).toHaveTextContent('Due now: Mar 31, 2025, since Jun 14, 2025');
+    expect(
+      within(card).getByRole('link', { name: 'Open the watchlist' }).closest('p'),
+    ).toHaveTextContent('Open the watchlist for everything that raises a flag.');
+  });
+
+  it('never calls a portal with no position clean', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/monitoring/watchlist': ok(
+        watchlistFixture({ items: [], counts: { watch: 0, bad: 0, clear: 0 } }),
+      ),
+    });
+    renderWithQuery(<HomePage />);
+    const card = await screen.findByTestId('home-attention');
+    expect(await within(card).findByText('No positions to check')).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/clear|Nothing needs attention/);
   });
 
   it('leads with the work of the signed-in role: what it does, and a link to each place it does it', async () => {
@@ -211,7 +254,7 @@ describe('home dashboard', () => {
     expect(screen.getByTestId('home-work')).toHaveTextContent('Investor relations');
     expect(screen.getByTestId('home-attention')).toBeInTheDocument();
     expect(screen.queryByTestId('home-capital')).not.toBeInTheDocument();
-    expect(screen.queryByText(/stale positions/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/late figures/i)).not.toBeInTheDocument();
   });
 
   it('pairs half-width cards that follow each other, and gives every other section its own row', () => {

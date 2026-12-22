@@ -384,7 +384,7 @@
         {
           "to": "/data/health",
           "label": "Data health",
-          "what": "Orphans, open exceptions and stale positions"
+          "what": "Orphans, open exceptions and late figures"
         }
       ],
       "landing": {

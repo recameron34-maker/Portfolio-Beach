@@ -28,6 +28,7 @@
     "ebitdaYoYDeclinePct": 0.15,
     "markdownPct": 0.2,
     "missingFinancialsDays": 75,
+    "missingValuationDays": 75,
     "maturityWithinMonths": 12
   },
   "capitalActivity": {

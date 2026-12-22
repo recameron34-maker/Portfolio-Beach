@@ -122,6 +122,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['data'],
     roles: [],
     auth: true,
+    query: s.asOfQuery,
     response: s.dataHealth,
   },
   {

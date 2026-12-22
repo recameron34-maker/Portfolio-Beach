@@ -480,9 +480,13 @@ export const analyticsFixture = (over: Partial<AnalyticsSummary> = {}): Analytic
   ...over,
 });
 
+/** The quarter that is due on AS_OF, from 75 days after it ended. */
+const QUARTER_DUE = { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 };
+
 export const watchlistFixture = (over: Partial<Watchlist> = {}): Watchlist => ({
   asOf: AS_OF,
   thresholds: { netDebtToEbitdaMax: 6 },
+  due: { valuation: QUARTER_DUE, financials: QUARTER_DUE },
   items: [
     {
       investmentId: uuid(32),
@@ -499,10 +503,10 @@ export const watchlistFixture = (over: Partial<Watchlist> = {}): Watchlist => ({
           threshold: '0.2',
         },
         {
-          code: 'missing_prior_year',
+          code: 'late_financials',
           severity: 'watch',
           message:
-            'No approved quarter one year before 2025-06-30 (within 7 days), so year-on-year growth is not calculable',
+            'The figures for Mar 31, 2025 have been due since Jun 14, 2025, 75 days after the quarter ended; the newest approved ones are for Dec 31, 2024',
           value: null,
           threshold: null,
         },

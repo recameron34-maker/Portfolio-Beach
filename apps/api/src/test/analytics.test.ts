@@ -3,8 +3,9 @@ import { D } from '@pb/calc';
 import { analyticsSummary, investmentPage, watchlist as watchlistSchema } from '@pb/contracts';
 import type { AnalyticsSummary, ExposureBucket, Watchlist } from '@pb/contracts';
 import { evaluateFlags, vehicleByDealType } from '../analytics/analytics.service.js';
-import type { Thresholds } from '../analytics/analytics.service.js';
-import type { FlowRow, ValuationRow } from '../portfolio/metrics.js';
+import type { Thresholds, WatchInputs } from '../analytics/analytics.service.js';
+import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
+import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 import { expectedNavSeries } from './nav-oracle.js';
@@ -32,12 +33,16 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
           .expect(200)
       ).body,
     );
-  const watchlistFor = async (who: string, requestId = 'req-watchlist'): Promise<Watchlist> =>
+  const watchlistFor = async (
+    who: string,
+    requestId = 'req-watchlist',
+    asOf = h.dataset.asOf,
+  ): Promise<Watchlist> =>
     watchlistSchema.parse(
       (
         await h
           .http()
-          .get(`/api/v1/monitoring/watchlist?asOf=${h.dataset.asOf}`)
+          .get(`/api/v1/monitoring/watchlist?asOf=${asOf}`)
           .set('authorization', h.as(who))
           .set('x-request-id', requestId)
           .expect(200)
@@ -286,13 +291,12 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
         ebitdaYoYDeclinePct: 0.15,
         markdownPct: 0.2,
         missingFinancialsDays: 75,
+        missingValuationDays: 75,
         maturityWithinMonths: 12,
       });
       expect(w.calcVersion).toBe('0.1.0');
 
-      expect(codesOf(w, 'INV-0007')).toContain('stale_valuation');
       expect(codesOf(w, 'INV-0004')).toContain('negative_ebitda');
-      expect(codesOf(w, 'INV-0001')).toContain('missing_prior_year');
       expect(codesOf(w, 'INV-0013')).toContain('covenant_waiver');
       expect(codesOf(w, 'INV-0013')).toContain('past_maturity');
       expect(codesOf(w, 'INV-0013')).not.toContain('covenant_breach');
@@ -300,16 +304,17 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       expect(codesOf(w, 'INV-0009')).not.toContain('past_maturity');
 
       // The same expectations through the scenario tags, so a reseed cannot silently drift.
-      expect(codesById(w, h.dataset.scenarios.stale_valuation![0]!)).toContain('stale_valuation');
       expect(codesById(w, h.dataset.scenarios.negative_ebitda![0]!)).toContain('negative_ebitda');
-      expect(codesById(w, h.dataset.scenarios.missing_prior_year![0]!)).toContain(
-        'missing_prior_year',
-      );
       expect(codesById(w, h.dataset.scenarios.covenant_breach![0]!)).toContain('covenant_waiver');
-      // A sponsor reporting three days off the quarter end is within tolerance, not stale.
-      expect(codesById(w, h.dataset.scenarios.period_end_shift![0]!)).not.toContain(
-        'stale_valuation',
-      );
+      // The company with no figures since December is late with March's. The position with no mark
+      // for June is not late: nobody owes June's value on June 30.
+      expect(codesById(w, h.dataset.scenarios.figures_behind![0]!)).toEqual(['late_financials']);
+      expect(codesById(w, h.dataset.scenarios.stale_valuation![0]!)).toEqual([]);
+      // Nor is a sponsor that closes its books three days early: that is within the tolerance.
+      expect(codesById(w, h.dataset.scenarios.period_end_shift![0]!)).toEqual([]);
+      // Without the quarter a year earlier growth is not calculable. That is a gap in what is on
+      // record, said where the growth is shown, and nothing to look at here.
+      expect(codesById(w, h.dataset.scenarios.missing_prior_year![0]!)).toEqual([]);
       // The walled position never appears for a viewer outside the wall.
       expect(w.items.some((i) => walled().has(i.investmentId))).toBe(false);
       expect(w.items.some((i) => i.investmentNumber === 'INV-0010')).toBe(false);
@@ -317,14 +322,6 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
 
     it('writes messages the way docs/06 writes figures, and carries the figures as decimal strings', async () => {
       const w = await watchlistFor('viewer.one');
-      const stale = w.items
-        .find((i) => i.investmentNumber === 'INV-0007')
-        ?.flags.find((f) => f.code === 'stale_valuation');
-      expect(stale?.severity).toBe('watch');
-      expect(stale?.value).toBeNull();
-      expect(stale?.message).toBe(
-        'Latest Locked valuation is for Mar 31, 2025; no Locked mark for Jun 30, 2025',
-      );
       const negative = w.items
         .find((i) => i.investmentNumber === 'INV-0004')
         ?.flags.find((f) => f.code === 'negative_ebitda');
@@ -340,6 +337,12 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
         ?.flags.find((f) => f.code === 'past_maturity');
       expect(maturity?.severity).toBe('bad');
       expect(maturity?.message).toMatch(/^Facility matured on [A-Z][a-z]{2} \d{1,2}, \d{4} and/);
+      // Late names the quarter that is due, since when, and the newest one on record.
+      expect(
+        w.items.find((i) => i.investmentNumber === 'INV-0011')?.flags.map((f) => f.message),
+      ).toEqual([
+        'The figures for Mar 31, 2025 have been due since Jun 14, 2025, 75 days after the quarter ended; the newest approved ones are for Dec 31, 2024',
+      ]);
       for (const item of w.items) {
         expect(item.flags.length).toBeGreaterThan(0);
         for (const f of item.flags) {
@@ -348,6 +351,72 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
           expect(f.message).not.toMatch(/\d{4}-\d{2}-\d{2}|\d{5,}/);
         }
       }
+    });
+
+    it('raises what is late on the day its quarter is due, and not on the days before', async () => {
+      const lateOn = async (asOf: string): Promise<string[]> => {
+        const w = await watchlistFor('viewer.one', 'req-watchlist-due', asOf);
+        return w.items.flatMap((i) =>
+          i.flags
+            .filter((f) => f.code === 'stale_valuation' || f.code === 'late_financials')
+            .map((f) => `${i.investmentNumber} ${f.code}`),
+        );
+      };
+      const { due } = await watchlistFor('viewer.one');
+      // On Jun 30 the quarter that is due is March's: nobody has June's figures on its last day.
+      expect(due).toEqual({
+        valuation: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
+        financials: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
+      });
+      const numberOf = (scenario: string): string | undefined =>
+        h.dataset.investments.find((i) => i.id === h.dataset.scenarios[scenario]?.[0])
+          ?.investmentNumber;
+      expect(numberOf('figures_behind')).toBe('INV-0011');
+      expect(numberOf('stale_valuation')).toBe('INV-0007');
+      // The company with no figures since December is late on the book's own as-of date, and
+      // nobody else is: until June's quarter is due nobody owes June.
+      for (const asOf of ['2025-06-30', '2025-09-12'])
+        expect(await lateOn(asOf), asOf).toEqual(['INV-0011 late_financials']);
+      // The 75th day after June's quarter end, and the 83rd, that raised every position before.
+      for (const asOf of ['2025-09-13', '2025-09-21', '2025-12-13'])
+        expect(await lateOn(asOf), asOf).toEqual([
+          'INV-0007 stale_valuation',
+          'INV-0011 late_financials',
+        ]);
+      // September's quarter is due and the book stops at June: every position is late with both.
+      const all = await lateOn('2025-12-14');
+      expect(all).toHaveLength(2 * activeVisibleToViewer());
+      const w = await watchlistFor('viewer.one', 'req-watchlist-due', '2025-12-14');
+      const flagOf = (number: string, code: string) =>
+        w.items.find((i) => i.investmentNumber === number)?.flags.find((f) => f.code === code);
+      expect(flagOf('INV-0007', 'stale_valuation')).toEqual({
+        code: 'stale_valuation',
+        severity: 'watch',
+        message:
+          'The value for Sep 30, 2025 has been due since Dec 14, 2025, 75 days after the quarter ended; the latest Locked valuation is for Mar 31, 2025',
+        value: null,
+        threshold: null,
+      });
+      expect(flagOf('INV-0007', 'late_financials')).toEqual({
+        code: 'late_financials',
+        severity: 'watch',
+        message:
+          'The figures for Sep 30, 2025 have been due since Dec 14, 2025, 75 days after the quarter ended; the newest approved ones are for Jun 30, 2025',
+        value: null,
+        threshold: null,
+      });
+      // The sponsor that closes its books three days early is late by the same day as the others.
+      const early = h.dataset.investments.find(
+        (i) => i.id === h.dataset.scenarios.period_end_shift![0],
+      )!;
+      expect(flagOf(early.investmentNumber, 'late_financials')?.message).toMatch(
+        /the newest approved ones are for Jun 27, 2025$/,
+      );
+      // A loan's quarters are its figures.
+      const loan = h.dataset.investments.find((i) => i.id === h.dataset.scenarios.pik_toggle![0])!;
+      expect(flagOf(loan.investmentNumber, 'late_financials')?.message).toMatch(
+        /the newest approved ones are for Jun 30, 2025$/,
+      );
     });
 
     it('orders bad before watch, counts every active position once and audits the read', async () => {
@@ -480,23 +549,187 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
   });
 });
 
-describe('the markdown flag measures the change with the one value change rule', () => {
-  const thresholds: Thresholds = {
-    raw: {},
-    netDebtToEbitdaMax: D('6'),
-    ebitdaYoYDeclinePct: D('0.15'),
-    markdownPct: D('0.2'),
-    missingFinancialsDays: 75,
-    maturityWithinMonths: 12,
-    priorYearToleranceDays: 7,
-  };
-  const lockedMark = (periodEnd: string, fairValue: string): ValuationRow => ({
+const thresholds: Thresholds = {
+  raw: {},
+  netDebtToEbitdaMax: D('6'),
+  ebitdaYoYDeclinePct: D('0.15'),
+  markdownPct: D('0.2'),
+  missingFinancialsDays: 75,
+  missingValuationDays: 75,
+  maturityWithinMonths: 12,
+  priorYearToleranceDays: 7,
+};
+const lockedMark = (periodEnd: string, fairValue: string): ValuationRow => ({
+  periodEnd,
+  version: 1,
+  state: 'Locked',
+  fairValue,
+  method: 'valuation_method.sponsor_mark',
+});
+/** A co-investment held for years, before the figures a test gives it. */
+const HELD = { dealType: 'deal_type.co_invest_equity', entryDate: '2021-05-17' };
+
+describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D15)', () => {
+  const quarter = (periodEnd: string, over: Partial<OperatingRow> = {}): OperatingRow => ({
     periodEnd,
-    version: 1,
-    state: 'Locked',
-    fairValue,
-    method: 'valuation_method.sponsor_mark',
+    status: 'record_status.approved',
+    isEntrySnapshot: false,
+    revenueLtm: '80000000.00',
+    ebitdaLtm: '16000000.00',
+    ev: '176000000.00',
+    netDebt: '64000000.00',
+    ...over,
   });
+  const loanQuarter = (periodEnd: string) => ({
+    periodEnd,
+    status: 'record_status.approved',
+    isEntrySnapshot: false,
+    covenantStatus: 'covenant_status.compliant',
+    paymentStatus: 'payment_status.current',
+  });
+  /** A position whose only quarter on record is the one to Sep 30, 2026, as a first book loads it. */
+  const september = (over: Partial<WatchInputs> = {}): WatchInputs => ({
+    ...HELD,
+    flows: [{ flowDate: '2021-05-17', flowType: 'flow_type.contribution', amount: '-9000000.00' }],
+    statements: [],
+    valuations: [lockedMark('2026-09-30', '11000000.00')],
+    operating: [quarter('2026-09-30')],
+    credit: null,
+    ...over,
+  });
+  const flagsOn = (asOf: string, input: WatchInputs, t = thresholds): string[] =>
+    evaluateFlags(input, asOf, t, new Map()).map((f) => `${f.code} (${f.severity}): ${f.message}`);
+  const codesOn = (asOf: string, input: WatchInputs, t = thresholds): string[] =>
+    evaluateFlags(input, asOf, t, new Map()).map((f) => f.code);
+
+  it.each([
+    '2026-09-30',
+    '2026-10-01',
+    '2026-12-13',
+    '2026-12-14',
+    '2026-12-22',
+    '2027-01-01',
+    '2027-02-15',
+    '2027-03-15',
+  ])('a clean book of the September quarter raises nothing on %s', (asOf) => {
+    // Nor does the quarter a year earlier that is not on record: nothing is wrong with the company.
+    expect(flagsOn(asOf, september())).toEqual([]);
+  });
+
+  it.each([
+    ['2027-03-16', 'Dec 31, 2026', 'Mar 16, 2027'],
+    ['2027-03-31', 'Dec 31, 2026', 'Mar 16, 2027'],
+    ['2027-04-01', 'Dec 31, 2026', 'Mar 16, 2027'],
+    ['2027-06-13', 'Dec 31, 2026', 'Mar 16, 2027'],
+    ['2027-06-14', 'Mar 31, 2027', 'Jun 14, 2027'],
+    ['2027-06-15', 'Mar 31, 2027', 'Jun 14, 2027'],
+    ['2027-12-13', 'Jun 30, 2027', 'Sep 13, 2027'],
+    ['2027-12-14', 'Sep 30, 2027', 'Dec 14, 2027'],
+    // A leap year brings the year end's quarter one day forward.
+    ['2028-03-14', 'Sep 30, 2027', 'Dec 14, 2027'],
+    ['2028-03-15', 'Dec 31, 2027', 'Mar 15, 2028'],
+  ])('and on %s it is late for %s, due since %s', (asOf, quarterEnd, since) => {
+    expect(flagsOn(asOf, september())).toEqual([
+      `stale_valuation (watch): The value for ${quarterEnd} has been due since ${since}, 75 days after the quarter ended; the latest Locked valuation is for Sep 30, 2026`,
+      `late_financials (watch): The figures for ${quarterEnd} have been due since ${since}, 75 days after the quarter ended; the newest approved ones are for Sep 30, 2026`,
+    ]);
+  });
+
+  it('takes a sponsor that closes its books three days early as on time', () => {
+    const early = september({
+      valuations: [lockedMark('2026-09-27', '11000000.00')],
+      operating: [quarter('2026-09-27')],
+    });
+    expect(flagsOn('2026-12-22', early)).toEqual([]);
+    expect(flagsOn('2027-03-16', early)).toEqual([
+      expect.stringContaining('the latest Locked valuation is for Sep 27, 2026'),
+      expect.stringContaining('the newest approved ones are for Sep 27, 2026'),
+    ]);
+  });
+
+  it('names each rule by its own: a value can be late while the figures are not, and the other way', () => {
+    const june = lockedMark('2026-06-30', '11000000.00');
+    expect(codesOn('2026-12-22', september({ valuations: [june] }))).toEqual(['stale_valuation']);
+    expect(codesOn('2026-12-22', september({ operating: [quarter('2026-06-30')] }))).toEqual([
+      'late_financials',
+    ]);
+  });
+
+  it('reads approved quarters only, and none after the as-of date', () => {
+    const waiting = quarter('2026-09-30', { status: 'record_status.draft' });
+    const entry = quarter('2026-09-30', { isEntrySnapshot: true });
+    for (const row of [waiting, entry])
+      expect(codesOn('2026-12-22', september({ operating: [quarter('2026-06-30'), row] }))).toEqual(
+        ['late_financials'],
+      );
+    // A quarter dated after the as-of date is not known on it.
+    const later = september({ operating: [quarter('2026-06-30'), quarter('2026-12-31')] });
+    expect(codesOn('2026-12-22', later)).toEqual(['late_financials']);
+    expect(codesOn('2026-12-31', later)).toEqual([]);
+  });
+
+  it('asks a position entered in the quarter that is due for its value and not for figures', () => {
+    // Bought on Aug 12 on the figures of June, and held at cost since.
+    const bought = september({
+      entryDate: '2026-08-12',
+      flows: [
+        { flowDate: '2026-08-12', flowType: 'flow_type.contribution', amount: '-9000000.00' },
+      ],
+      valuations: [lockedMark('2026-08-12', '9000000.00')],
+      operating: [quarter('2026-06-30')],
+    });
+    expect(flagsOn('2026-12-22', bought)).toEqual([
+      'stale_valuation (watch): The value for Sep 30, 2026 has been due since Dec 14, 2026, 75 days after the quarter ended; the latest Locked valuation is for Aug 12, 2026',
+    ]);
+    // From its first full quarter it owes figures as well.
+    expect(codesOn('2027-03-16', bought)).toEqual(['stale_valuation', 'late_financials']);
+  });
+
+  it('asks a fund commitment for its value alone', () => {
+    const fund = september({
+      dealType: FUND_COMMITMENT_DEAL_TYPE,
+      valuations: [lockedMark('2026-06-30', '11000000.00')],
+      operating: [],
+    });
+    expect(codesOn('2026-12-22', fund)).toEqual(['stale_valuation']);
+    expect(
+      codesOn('2026-12-22', { ...fund, valuations: [lockedMark('2026-09-30', '11000000.00')] }),
+    ).toEqual([]);
+  });
+
+  it("counts a loan's quarters as its figures", () => {
+    const loan = (periodEnd: string): WatchInputs =>
+      september({
+        dealType: 'deal_type.private_credit',
+        operating: [],
+        credit: { maturityDate: null, rows: [loanQuarter(periodEnd)] },
+      });
+    expect(codesOn('2026-12-22', loan('2026-09-30'))).toEqual([]);
+    expect(codesOn('2026-12-22', loan('2026-06-30'))).toEqual(['late_financials']);
+  });
+
+  it('is silent about figures that were never given: that is a gap, not a delay', () => {
+    expect(codesOn('2027-03-15', september({ operating: [] }))).toEqual([]);
+    // Without any value there is no NAV at all, which stays the harder flag of the two.
+    expect(codesOn('2026-12-22', september({ valuations: [] }))).toEqual(['no_locked_valuation']);
+  });
+
+  it('gives values and figures a number of days of their own', () => {
+    const slow = { ...thresholds, missingFinancialsDays: 45, missingValuationDays: 120 };
+    const june = september({
+      valuations: [lockedMark('2026-06-30', '11000000.00')],
+      operating: [quarter('2026-06-30')],
+    });
+    expect(codesOn('2026-11-13', june, slow)).toEqual([]);
+    expect(flagsOn('2026-11-14', june, slow)).toEqual([
+      'late_financials (watch): The figures for Sep 30, 2026 have been due since Nov 14, 2026, 45 days after the quarter ended; the newest approved ones are for Jun 30, 2026',
+    ]);
+    expect(codesOn('2027-01-27', june, slow)).toEqual(['late_financials']);
+    expect(codesOn('2027-01-28', june, slow)).toEqual(['stale_valuation', 'late_financials']);
+  });
+});
+
+describe('the markdown flag measures the change with the one value change rule', () => {
   /** The payment every mark below rests on, made before the first of them. */
   const PAID: FlowRow[] = [
     { flowDate: '2024-01-15', flowType: 'flow_type.contribution', amount: '-1000.00' },
@@ -504,6 +737,7 @@ describe('the markdown flag measures the change with the one value change rule',
   const flagsFor = (prior: string, current: string): ReturnType<typeof evaluateFlags> =>
     evaluateFlags(
       {
+        ...HELD,
         flows: PAID,
         statements: [],
         valuations: [lockedMark('2025-03-31', prior), lockedMark('2025-06-30', current)],
@@ -535,7 +769,7 @@ describe('the markdown flag measures the change with the one value change rule',
 
   const markdownsFor = (valuations: ValuationRow[]) =>
     evaluateFlags(
-      { flows: PAID, statements: [], valuations, operating: [], credit: null },
+      { ...HELD, flows: PAID, statements: [], valuations, operating: [], credit: null },
       '2025-06-30',
       thresholds,
       new Map(),
@@ -572,6 +806,7 @@ describe('the markdown flag measures the change with the one value change rule',
     ): (string | null)[][] =>
       evaluateFlags(
         {
+          ...HELD,
           flows,
           statements: [],
           valuations: [lockedMark('2025-06-30', fairValue)],
@@ -653,7 +888,7 @@ describe('the markdown flag measures the change with the one value change rule',
       // has a payment before it, and 13.0M over the 2.0M on record still reads 6.50x.
       const partWay = (marks: ValuationRow[], flows: FlowRow[]): string[] =>
         evaluateFlags(
-          { flows, statements: [], valuations: marks, operating: [], credit: null },
+          { ...HELD, flows, statements: [], valuations: marks, operating: [], credit: null },
           '2025-07-20',
           thresholds,
           new Map(),

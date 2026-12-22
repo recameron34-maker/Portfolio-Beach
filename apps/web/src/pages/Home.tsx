@@ -16,6 +16,7 @@ import { NavTrendCard } from '../components/NavTrendCard.js';
 import { roleWords } from '../components/people.js';
 import { PreviewGuide } from '../components/PreviewGuide.js';
 import { UnavailableState } from '../components/UnavailableState.js';
+import { WatchLimits } from '../components/WatchLimits.js';
 import {
   Badge,
   Card,
@@ -47,6 +48,7 @@ import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
 import { humanizeState, noticeTone } from '../lib/states.js';
 import { balanceTiles } from '../lib/tiles.js';
+import { checkedCount, cleanTitle, cleanWords } from '../lib/watch-words.js';
 
 /** What gives Home something to show: with none of it the page leads with how to fill the portal. */
 const SHOWS_FROM = [...POSITIONS, 'notice'] as const;
@@ -142,8 +144,16 @@ function AttentionRow({ item }: { item: WatchlistItem }): ReactNode {
   );
 }
 
-/** The watchlist's counts in one line of dots for the section's aside. */
-function AttentionCounts({ counts }: { counts: Watchlist['counts'] }): ReactNode {
+/**
+ * The watchlist's counts in one line of dots for the section's aside. A clean list is one count:
+ * two zeros before it would be read as something to look into.
+ */
+function AttentionCounts({ list }: { list: Watchlist }): ReactNode {
+  const { counts } = list;
+  if (list.items.length === 0)
+    return checkedCount(list) === 0 ? null : (
+      <Badge tone="good">{plural(counts.clear, 'position')} clear</Badge>
+    );
   return (
     <span className="pb-count-dots">
       <Badge tone={counts.bad > 0 ? 'bad' : 'neutral'}>
@@ -155,38 +165,45 @@ function AttentionCounts({ counts }: { counts: Watchlist['counts'] }): ReactNode
   );
 }
 
+/**
+ * The flagged positions, or that there are none: then how many were checked and against which
+ * limits, so a clean book is told from one nobody looked at.
+ */
 function AttentionBody({ data }: { data: Watchlist }): ReactNode {
   const shown = data.items.slice(0, ATTENTION_ROWS);
+  const checked = checkedCount(data);
+  const link = <Link to="/portfolio/watchlist">Open the watchlist</Link>;
+  if (shown.length === 0)
+    return (
+      <>
+        <EmptyState title={cleanTitle(data)} detail={cleanWords(data, true)} />
+        {checked === 0 ? null : <WatchLimits list={data} columns={1} />}
+        <p className="pb-meta">{link} for everything that raises a flag.</p>
+      </>
+    );
   return (
     <>
-      {shown.length === 0 ? (
-        <EmptyState
-          title="Nothing flagged"
-          detail="No active position breaches a monitoring threshold."
-        />
-      ) : (
-        <TableWrap label="Flagged positions">
-          <table className="pb-table" aria-label="Flagged positions">
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th>Flags</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((item) => (
-                <AttentionRow key={item.investmentId} item={item} />
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      )}
+      <TableWrap label="Flagged positions">
+        <table className="pb-table" aria-label="Flagged positions">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((item) => (
+              <AttentionRow key={item.investmentId} item={item} />
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
       <p className="pb-meta">
-        <Link to="/portfolio/watchlist">Open the watchlist</Link>
+        {data.items.length} of {plural(checked, 'position')} flagged as of {formatDate(data.asOf)}.{' '}
+        {link}
         {data.items.length > shown.length
-          ? ` for all ${data.items.length} flagged positions.`
-          : ' for the thresholds and every flag.'}{' '}
-        Flags as of {formatDate(data.asOf)}.
+          ? ` for all ${data.items.length} of them.`
+          : ' for the limits and every flag.'}
       </p>
     </>
   );
@@ -196,9 +213,7 @@ function AttentionCard(): ReactNode {
   const q = useQuery({ ...watchlistQuery, placeholderData: keepPreviousData });
   return (
     <Card testId="home-attention">
-      <SectionHeader
-        aside={q.data !== undefined ? <AttentionCounts counts={q.data.counts} /> : undefined}
-      >
+      <SectionHeader aside={q.data !== undefined ? <AttentionCounts list={q.data} /> : undefined}>
         Attention
       </SectionHeader>
       {q.isPending ? <RowsSkeleton rows={4} label="Loading the watchlist" /> : null}
@@ -414,7 +429,7 @@ const START_HERE: readonly WorkLink[] = [
   {
     to: '/data/health',
     label: 'Data health',
-    what: 'Orphans, open exceptions and stale positions',
+    what: 'Orphans, open exceptions and late figures',
   },
   {
     to: '/data/dictionary',
