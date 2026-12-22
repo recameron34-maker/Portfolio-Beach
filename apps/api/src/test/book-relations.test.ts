@@ -164,6 +164,31 @@ describe('a deal', () => {
     ]);
   });
 
+  it('is opened by the row that gives its fund a sponsor, from a file and in a form', async () => {
+    const fundOf = async (fund: string): Promise<void> => {
+      const values = { vehicle: PROGRAM, fund, committed: '1000000.00', asOf: '2025-03-31' };
+      await takeAndApprove(ops, [{ kind: 'commitment', values }]);
+      expect((await only('fund', fund)).values.sponsor).toBeNull();
+    };
+    const plover = { fund: 'Trial Plover Fund I', sponsor: 'Example Plover Capital' };
+    await fundOf(plover.fund);
+    const given = [deal({ ...plover, name: 'Project Example Plover', receivedDate: '2025-04-01' })];
+    const done = await takeAndApprove(ops, given);
+    expect(effectsOf(done.rows)).toEqual(['new']);
+    expect(changesOf(done.rows[0])).toEqual(['Sponsor: Not stated to Example Plover Capital']);
+    expect((await only('deal', 'plover')).values).toMatchObject(plover);
+    expect((await only('fund', 'plover')).values.sponsor).toBe(plover.sponsor);
+    expect(effectsOf((await ops.read(given)).rows)).toEqual(['unchanged']);
+
+    const curlew = { fund: 'Trial Curlew Fund I', sponsor: PLACEHOLDER };
+    await fundOf(curlew.fund);
+    await ops.enter({
+      kind: 'deal',
+      values: { ...curlew, name: 'Project Example Curlew', receivedDate: '2025-04-01' },
+    });
+    expect((await only('deal', 'curlew')).values).toMatchObject(curlew);
+  });
+
   it('is asked about when a sponsor has two of one name', async () => {
     const [sponsor] = (await ops.records('sponsor', '?q=growth')).items;
     for (const company of ['Trial Swift One', 'Trial Swift Two'])
@@ -482,9 +507,23 @@ describe('a fund', () => {
       },
     ]);
     expect((await only('fund', 'estuary')).values.sponsor).toBeNull();
-    const done = await takeAndApprove(ops, [
-      { kind: 'fund', values: { fund, sponsor: 'Example Estuary Capital' } },
+    const named = { kind: 'fund', values: { fund, sponsor: 'Example Estuary Capital' } } as const;
+    const two = await ops.read([
+      named,
+      {
+        kind: 'deal',
+        values: {
+          name: 'Project Example Estuary',
+          fund,
+          sponsor: PLACEHOLDER,
+          receivedDate: '2025-04-01',
+        },
+      },
     ]);
+    expect(problemsOf(two.rows)).toEqual([
+      `Sheet 1 3: ${fund} is a fund of Example Estuary Capital in another row of the file, and of ${PLACEHOLDER} here. Correct one of the two.`,
+    ]);
+    const done = await takeAndApprove(ops, [named]);
     expect(done.rows[0]?.effect).toBe('changed');
     expect((await only('fund', 'estuary')).values.sponsor).toBe('Example Estuary Capital');
     expect((await only('commitment', 'estuary')).values.sponsor).toBe('Example Estuary Capital');

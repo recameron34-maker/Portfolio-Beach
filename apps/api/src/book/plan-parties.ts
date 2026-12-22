@@ -173,24 +173,26 @@ export function fundSponsor(
   fund: Party,
   sponsor: Party,
   mayMove: boolean,
-): void {
+): boolean {
+  const named = plan.sponsorOf(fund);
+  const inAnotherRow = (other: Party): false => {
+    mention(row, other);
+    finding(
+      row,
+      'error',
+      'fund_of_another',
+      `${fund.name} is a fund of ${other.name} in another row of the file, and of ${sponsor.name} here. Correct one of the two.`,
+      'sponsor',
+    );
+    return false;
+  };
   if (!fund.onRecord) {
     fund.sponsor ??= sponsor;
     plan.fact(row, fund, 'sponsor', { after: fund.sponsor.name, points: fund.sponsor, firm: true });
-    if (fund.sponsor !== sponsor) {
-      mention(row, fund.sponsor);
-      finding(
-        row,
-        'error',
-        'fund_of_another',
-        `${fund.name} is a fund of ${fund.sponsor.name} in another row of the file, and of ${sponsor.name} here. Correct one of the two.`,
-        'sponsor',
-      );
-    }
-    return;
+    return fund.sponsor === sponsor || inAnotherRow(fund.sponsor);
   }
   const held = fund.sponsor;
-  if (held === null || held === sponsor) return;
+  if (held === null || held === sponsor) return true;
   mention(row, held);
   if (!mayMove && held !== plan.parties.sponsorNotStated()) {
     finding(
@@ -200,12 +202,14 @@ export function fundSponsor(
       `${fund.name} is on record as a fund of ${held.name}, not ${sponsor.name}. If the record is wrong, change it in the fund's own form first.`,
       'sponsor',
     );
-    return;
+    return false;
   }
+  if (named !== null && named !== held && named !== sponsor) return inAnotherRow(named);
   plan.fact(row, fund, 'sponsor', { after: sponsor.name, points: sponsor });
   for (const position of plan.input.record.positions)
     if (position.fund === fund && position.sponsor === held)
       plan.fact(row, position, 'sponsor', { after: sponsor.name, points: sponsor });
+  return true;
 }
 
 function linkClientCommitment(plan: Plan, row: DraftRow): void {
@@ -350,10 +354,7 @@ function linkDeal(plan: Plan, row: DraftRow): void {
   const name = row.values.name ?? null;
   if (sponsor === null || name === null || ((row.values.fund ?? null) !== null && fund === null))
     return;
-  if (fund !== null) {
-    fundSponsor(plan, row, fund, sponsor, false);
-    if (fund.sponsor !== sponsor) return;
-  }
+  if (fund !== null && !fundSponsor(plan, row, fund, sponsor, false)) return;
   const key = `${sponsor.id}|${normalizeName(name)}`;
   const all = plan.input.record.deals;
   const byName = all.filter(
