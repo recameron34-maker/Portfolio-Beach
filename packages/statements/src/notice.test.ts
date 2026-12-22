@@ -444,6 +444,49 @@ describe('a capital call', () => {
     });
   });
 
+  it.each(['Notice date: July 1, 2026', 'Date: July 1, 2026', 'Dated: July 1, 2026'])(
+    'takes the day beside "%s" for no day the money is due',
+    async (written) => {
+      const { figures } = await told([
+        page((p) => {
+          p.text('Capital Call Notice', { size: 14, leading: 20 });
+          p.text('Example Growth Partners III, L.P.');
+          p.text('Investor: Sample Beach Co-Invest I, L.P.');
+          p.text(written);
+          p.text('Due date: July 15, 2026', { leading: 24 });
+          p.row('Amount due', '$100,000');
+        }),
+      ]);
+      expect(figures).toEqual([
+        `notice_date = 2026-07-01 DATE, p1 "${written}"`,
+        'due_date = 2026-07-15 DATE, p1 "Due date: July 15, 2026"',
+        'amount = 100000 USD, p1 "Amount due $100,000"',
+      ]);
+    },
+  );
+
+  it('is not sure of the parts of a call when another page has a call that nothing parts from it', async () => {
+    const one = (investor: string, investments: string, total: string): PaperPage =>
+      page((p) => {
+        p.text('Capital Call Notice', { size: 14, leading: 20 });
+        p.text('Example Growth Partners III, L.P.');
+        p.text(investor, { leading: 24 });
+        p.row('Investments', investments);
+        p.row('Management fees', '10,000');
+        p.row('Total amount due', total);
+      });
+    const { figures } = await told([
+      one('Sample Beach Co-Invest I, L.P.', '$90,000', '$100,000'),
+      one('Sample Beach Co-Invest II, L.P.', '$190,000', '$200,000'),
+    ]);
+    const why = 'Page 2 has another amount, and nothing says which of the two is ours.';
+    expect(figures).toEqual([
+      'amount ?= 100000 USD, p1 "Total amount due $100,000". The paper also has "Total amount due $200,000" on page 2.',
+      `investments ?= 90000 USD, p1 "Investments $90,000". ${why}`,
+      `management_fees ?= 10000 USD, p1 "Management fees 10,000". ${why}`,
+    ]);
+  });
+
   it('says by how much the parts miss the amount, and that the days are the wrong way round', async () => {
     const { figures, checks } = await told(NOTICES.wrongCall());
     const parts = 'The parts do not add up to the amount.';

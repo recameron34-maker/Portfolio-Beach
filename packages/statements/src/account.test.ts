@@ -1062,26 +1062,30 @@ describe('a statement that leaves something open', () => {
     });
   });
 
-  it('answers no account when the file holds one for each of two', async () => {
+  it('answers the first account when the file holds one for each of two, and says so', async () => {
     expect(await told(STATEMENTS.twoInOneFile())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',
       names: [
         'fund = Example Growth Partners III, L.P., p1 "Example Growth Partners III, L.P."',
-        'investor: none. The paper lists 2 accounts: Sample Beach Co-Invest I, L.P. and Sample Beach Co-Invest II, L.P.',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co-Invest I, L.P."',
       ],
       figures: [
         'period_end = 2026-06-30 DATE, p1 "Quarter ended June 30, 2026"',
-        `beginning_capital_balance: none. ${TWO_ACCOUNTS}`,
-        `contributions_in_period: none. ${TWO_ACCOUNTS}`,
-        `distributions_in_period: none. ${TWO_ACCOUNTS}`,
-        `net_gain_loss: none. ${TWO_ACCOUNTS}`,
-        `ending_capital_balance: none. ${TWO_ACCOUNTS}`,
+        'beginning_capital_balance = 2000000 USD, p1 "Beginning balance $2,000,000"',
+        'contributions_in_period = 100000 USD, p1 "Contributions 100,000"',
+        'distributions_in_period = 0 USD, p1 "Distributions 0"',
+        'net_gain_loss = 40000 USD, p1 "Net gain 40,000"',
+        'ending_capital_balance = 2140000 USD, p1 "Ending balance $2,140,000"',
         `period_start: none. ${NO_FIRST_DAY}`,
       ],
       missing:
         'total_commitment contributions_to_date distributions_to_date unfunded_commitment investor_share_pct fees_in_period management_fees partnership_expenses investment_income realized_gain unrealized_gain carried_interest recallable_to_date net_irr tvpi dpi rvpi',
-      checks: [],
-      notes: [TWO_ACCOUNTS],
+      checks: [
+        'yes Opening to closing balance: 2,000,000 at the start + 100,000 contributed + 40,000 of net gain = 2,140,000, as the paper says.',
+      ],
+      notes: [
+        'The file holds 2 capital account statements: for Sample Beach Co-Invest I, L.P. on page 1 and for Sample Beach Co-Invest II, L.P. on page 2. Only the first is read here.',
+      ],
     });
   });
 

@@ -41,7 +41,8 @@ export function readNotice(
     answerParts(parts, draft);
     if (amount !== null) {
       checkParts(parts, amount, draft);
-      if (hasRival(amount, stated)) doubt(draft, keysBeside(parts, amount), TWO_AMOUNTS);
+      const rival = rivalOf(amount, stated);
+      if (rival !== null) doubt(draft, keysBeside(parts, amount), rival);
     }
     readStanding(stated, amount, against, draft, payment);
   }
@@ -157,19 +158,18 @@ function withoutSteps(candidates: readonly Candidate[]): Candidate[] {
   ];
 }
 
-const TWO_AMOUNTS = 'Two columns have an amount of their own, and nothing says which is ours.';
-/** Another column with another amount, which could be ours as well as this one. */
-function hasRival(amount: Fact, stated: readonly Stated[]): boolean {
+/** Another column or page with another amount, which could be ours as well as this one. */
+function rivalOf(amount: Fact, stated: readonly Stated[]): string | null {
   const owner = stated.find(({ fact }) => fact === amount)?.owner;
-  return stated.some(
+  const others = stated.filter(
     (one) =>
-      of('amount')(one) &&
-      isCurrent(one) &&
-      one.owner === owner &&
-      one.fact.table === amount.table &&
-      one.fact.column !== amount.column &&
-      !sameFigure(one.fact, amount),
+      of('amount')(one) && isCurrent(one) && one.owner === owner && !sameFigure(one.fact, amount),
   );
+  if (others.some(({ fact }) => fact.table === amount.table && fact.column !== amount.column))
+    return 'Two columns have an amount of their own, and nothing says which is ours.';
+  const page = others.find(({ fact }) => fact.found.page !== amount.found.page)?.fact.found.page;
+  if (page === undefined) return null;
+  return `Page ${String(page)} has another amount, and nothing says which of the two is ours.`;
 }
 
 const keepsBack = (stated: readonly Stated[]): boolean =>

@@ -7,6 +7,8 @@ import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import type { PaperKind } from './figures.js';
+import { accountsIn, ofKind, otherAccounts, otherKinds, titleOn } from './file.js';
+import type { Account } from './file.js';
 import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
@@ -31,26 +33,69 @@ export interface ReadOptions {
   as?: PaperKind;
 }
 
-/** Reads a paper: what it is, whose, and every figure its kind is read for, each with its page and its words. */
+/**
+ * Reads a paper: what it is, whose, and every figure its kind is read for, each with its page and
+ * its words. A file with several papers in it is read as the first, or as the first of the kind
+ * asked for, and a note says what else it holds: `papersIn` gives each to be read by itself.
+ */
 export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading {
-  if (paper.lines.length === 0) return unread(paper, null, [NOTHING_TO_READ]);
+  if (paper.lines.length === 0) return unread([NOTHING_TO_READ]);
   const parts = partsOf(paper, titlesOf(paper));
   const part = partFor(parts, options.as);
-  const own = part === undefined ? paper : pagesOf(paper, parts, part);
-  const sheets = sheetsOf(own);
-  const settled = settle(options.as ?? null, part?.title ?? null, sheets);
-  const { kind, evidence } = settled;
-  if (kind === null) return unread(paper, settled.why, blankNotes(paper));
-  const sheet = sheets[kind];
-  const title = part?.title ?? null;
-  const bank = bankLines(sheet().lines);
-  const names = namesOf({
-    sheet: sheet(),
-    strips: stripsOf(sheet()),
-    title,
-    kind,
-    bank,
+  const as = options.as ?? null;
+  if (part === undefined) return withPages(paper, readOne(paper, null, as), []);
+  const accounts = accountsOf(paper, parts, part.title, as);
+  const own = accounts[0]?.paper ?? paper;
+  return withPages(paper, readOne(own, titleOn(own, paper, part.title), as), [
+    ...otherKinds(parts, part.title.kind),
+    ...otherAccounts(accounts, part.title.kind),
+  ]);
+}
+
+/** The papers a file holds, in its order, each with its own pages: a statement for each of our vehicles, say. */
+export function papersIn(paper: Paper): Paper[] {
+  const parts = partsOf(paper, titlesOf(paper));
+  const firsts = parts.filter(
+    ({ title }, index) => parts.findIndex((one) => one.title.kind === title.kind) === index,
+  );
+  if (firsts.length === 0) return [paper];
+  return firsts
+    .flatMap(({ title }) => accountsOf(paper, parts, title, null))
+    .toSorted((a, b) => a.from - b.from)
+    .map((account) => account.paper);
+}
+
+/** The papers of the kind of one title, parted where the investor, the fund or the day is another. */
+function accountsOf(
+  paper: Paper,
+  parts: readonly PaperPart[],
+  title: Title,
+  as: PaperKind | null,
+): Account[] {
+  const own = ofKind(paper, parts, title.kind);
+  return accountsIn(own, title.kind, (piece) =>
+    readOne(piece, titlesOf(piece).find(({ kind }) => kind === title.kind) ?? null, as),
+  );
+}
+
+/** A reading with what a person should know of the pages it came from, before what it says itself. */
+function withPages(paper: Paper, reading: PaperReading, others: readonly string[]): PaperReading {
+  const { kind, notes } = reading;
+  if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
+  return withScans(paper, {
+    ...reading,
+    notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
   });
+}
+
+/** One paper under one title. */
+function readOne(paper: Paper, title: Title | null, as: PaperKind | null): PaperReading {
+  const sheets = sheetsOf(paper);
+  const { kind, evidence, why } = settle(as, title, sheets);
+  if (kind === null) return unread(why === null ? [] : [why]);
+  const sheet = sheets[kind];
+  const bank = bankLines(sheet().lines);
+  const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
   const draft = draftFor(kind, sheets, names);
   if (
     kind === 'capital_account' &&
@@ -61,7 +106,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
   const { currency, notes } = currencyOf(draft, sheet().facts);
-  return withScans(paper, {
+  return {
     kind,
     evidence,
     ...names,
@@ -69,16 +114,13 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     figures: draft.figures,
     checks: draft.checks,
     notes: [
-      ...blankNotes(paper),
-      ...scanNotes(paper),
-      ...otherParts(parts, part),
       ...totalsOf(sheet().parts),
       ...notes,
       ...draft.notes,
       ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
     ],
     holdings: draft.holdings,
-  });
+  };
 }
 
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
@@ -92,7 +134,7 @@ const NOTHING_TO_READ =
 const PAYMENT_DETAILS =
   'The paper says where to pay. Those lines are left out here: check them with the manager by phone before any money moves.';
 
-function unread(paper: Paper, why: string | null, notes: readonly string[]): PaperReading {
+function unread(notes: readonly string[]): PaperReading {
   const none = gap();
   return {
     kind: null,
@@ -104,7 +146,7 @@ function unread(paper: Paper, why: string | null, notes: readonly string[]): Pap
     currency: null,
     figures: {},
     checks: [],
-    notes: [...notes, ...(why === null ? [] : [why])],
+    notes: [...notes],
     holdings: [],
   };
 }
@@ -219,31 +261,6 @@ const TITLED: Readonly<Record<PaperKind, TitleKind>> = {
 /** The part of the file that is of the kind asked for, or its first. */
 const partFor = (parts: readonly PaperPart[], as: PaperKind | undefined): PaperPart | undefined =>
   (as === undefined ? undefined : parts.find(({ title }) => title.kind === TITLED[as])) ?? parts[0];
-
-/** The pages of one paper of a file, without those of the others. */
-function pagesOf(paper: Paper, parts: readonly PaperPart[], part: PaperPart): Paper {
-  if (parts.length < 2) return paper;
-  const own = parts.filter(({ title }) => title.kind === part.title.kind);
-  return {
-    ...paper,
-    lines: paper.lines.filter(({ page }) => own.some(({ from, to }) => page >= from && page <= to)),
-  };
-}
-
-const KIND_WORDS: Readonly<Record<TitleKind, string>> = {
-  capital_account: 'a capital account statement',
-  capital_call: 'a capital call notice',
-  distribution: 'a distribution notice',
-  report: 'a report',
-};
-
-function otherParts(parts: readonly PaperPart[], part: PaperPart | undefined): string[] {
-  const others = parts.filter(({ title }) => title.kind !== part?.title.kind);
-  return others.map(
-    ({ title, from }) =>
-      `The file also holds ${KIND_WORDS[title.kind]}, from page ${String(from)}, that is not read here.`,
-  );
-}
 
 /** The paper read against the names of each kind, each once and only when it is asked for. */
 type Sheets = Readonly<Record<PaperKind, () => Sheet>>;

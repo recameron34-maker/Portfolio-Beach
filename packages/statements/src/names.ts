@@ -373,7 +373,7 @@ function placeOf(text: string, words: string, from: number): { from: number; end
 
 // Said by a label.
 
-/** One label with a name for each of several investors, as a file with a page for each has it. */
+/** One label with a name for each of several investors, in one account or on pages nothing parts. */
 function severalInvestors(labels: readonly NameFound[]): ReadFigure | null {
   const [first, ...others] = labels.filter(({ role }) => role === 'investor');
   const plain = (name: string): string => plainWords(name).join(' ');
