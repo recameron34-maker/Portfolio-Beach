@@ -142,7 +142,7 @@ describe('leaving the page while a file is added', () => {
       'true',
     );
     expect(within(line).queryByRole('button', { name: /^Check and add/ })).toBeNull();
-    await answer();
+    await act(answer);
     // The page it was added from is gone. Who left it is told all the same.
     await waitFor(() => expect(line).toHaveTextContent('Not added'));
     expect(line).toHaveTextContent('Nothing was added.');
@@ -156,7 +156,7 @@ describe('leaving the page while a file is added', () => {
     const answer = api.hold(/\/book\/files$/);
     await press(/^Add/);
     const line = await toAddFiles(STAND_IN_FILES.flows);
-    await answer();
+    await act(answer);
     // Two rows are left to settle, so it stays; what was added is on record now.
     await waitFor(() => expect(line).toHaveTextContent('198 already on record, 2 to settle.'));
     leadsToIt(line);
@@ -169,7 +169,7 @@ describe('leaving the page while a file is added', () => {
     api.once(/\/book\/files$/, () => down(503, 'The book is busy.'));
     await press(/^Add/);
     await toAddFiles(STAND_IN_FILES.flows);
-    await answer();
+    await act(answer);
     cleanup();
     renderWithQuery(<ReadingPage />);
     expect(await screen.findByTestId('reading-status')).toHaveTextContent('Nothing was added.');
@@ -196,7 +196,7 @@ describe('leaving the page while a file is added', () => {
       'true',
     );
     expect(bar).toHaveTextContent('Its rows are being added to the book.');
-    await answer();
+    await act(answer);
     await waitFor(() =>
       expect(within(bar).getAllByRole('button')[0]).not.toHaveAttribute('aria-disabled', 'true'),
     );
@@ -214,7 +214,7 @@ describe('leaving the page while a file is added', () => {
         .map((one) => one.textContent),
     ).toEqual(['Add 186 rows', 'Sending']);
     expect(bar).toHaveTextContent('It is being sent for review.');
-    await answer();
+    await act(answer);
     await waitFor(() =>
       expect(screen.getByTestId('reading-status')).toHaveTextContent(
         'It was not sent for review. Your role cannot do this. Not for this seat.',

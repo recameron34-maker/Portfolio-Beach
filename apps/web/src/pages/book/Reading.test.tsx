@@ -508,7 +508,7 @@ describe('What was read', () => {
       'aria-disabled',
       'true',
     );
-    await looked();
+    await act(looked);
     const add = await within(bar()).findByRole('button', { name: 'Add 198 rows again' });
     expect(add).toBeEnabled();
     expect(before).toHaveTextContent(

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BookFile, BookRow } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
@@ -234,7 +234,7 @@ describe('A file taken in', () => {
     const { first, answer } = await addSlowly();
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await answer();
+    await act(answer);
     await waitFor(() =>
       expect(status()).toHaveTextContent(
         `${first.title}: nothing was added. Not allowed from the current state. This row no longer matches the record.`,
@@ -251,7 +251,7 @@ describe('A file taken in', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
     await waitFor(() => expect(status()).toHaveTextContent('1 row added to the book.'));
     await userEvent.click(screen.getByRole('button', { name: second.title, hidden: true }));
-    await answer();
+    await act(answer);
     await waitFor(() => expect(status()).toHaveTextContent('1 row added to the book.'));
     expect(status()).not.toHaveTextContent('2 rows');
     expect(
@@ -265,7 +265,7 @@ describe('A file taken in', () => {
     const answer = api.hold(/\/commands$/);
     await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
     cleanup();
-    await answer();
+    await act(answer);
     renderWithQuery(<FileTakenInPage />);
     await waitFor(() =>
       expect(status()).toHaveTextContent(

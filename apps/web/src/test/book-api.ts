@@ -1,4 +1,4 @@
-import { act, configure } from '@testing-library/react';
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
@@ -49,7 +49,7 @@ export interface BookApi extends StandInBook {
   signIn: (roles: Principal['roles']) => void;
   /** Answers the next request to an address in its own way, once: a refusal, a slow answer, a failure. */
   once: (path: RegExp, answer: () => StandInAnswer | Promise<StandInAnswer>) => void;
-  /** Holds the next request to an address back, as a slow connection does, until it is let go. */
+  /** Holds the next request to an address back, as a slow connection does, until it is let go within act. */
   hold: (path: RegExp) => () => Promise<void>;
   /** Does what is next asked of an address, and loses the answer on its way back. */
   lose: (path: RegExp) => void;
@@ -127,11 +127,10 @@ export function mockBookApi({
     hold: (path) => {
       let letGo: () => void = () => undefined;
       held.push({ path, own: new Promise((resolve) => (letGo = resolve)) });
-      return () =>
-        act(async () => {
-          letGo();
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        });
+      return async () => {
+        letGo();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      };
     },
     lose: (path) => {
       lost.push({ path, own: true });
