@@ -13,6 +13,7 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   RowsSkeleton,
   SectionHeader,
   StatTile,
@@ -34,6 +35,7 @@ import {
 import { creditStatusTone } from '../../lib/labels.js';
 import { CREDIT_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { openReasons } from '../../lib/value-words.js';
 
 type CreditBlock = NonNullable<InvestmentPerformance['credit']>;
 
@@ -56,32 +58,35 @@ function BookTable({ items }: { items: InvestmentSummary[] }): ReactNode {
           </tr>
         </thead>
         <tbody>
-          {items.map((i) => (
-            <tr key={i.id}>
-              <td>
-                <span className="pb-key">{i.investmentNumber}</span>
-              </td>
-              <td className="pb-col-text">
-                <Link to="/portfolio/$id" params={{ id: i.id }}>
-                  {i.companyName}
-                </Link>
-              </td>
-              <td className="pb-col-text">{i.sponsorFundName ?? i.sponsorName}</td>
-              <td className="pb-col-text">{i.vehicleName}</td>
-              <NumCell>{formatMoneyM(i.invested)}</NumCell>
-              <NumCell>{formatMoneyM(i.nav)}</NumCell>
-              <NumCell>{formatMoneyM(i.distributions)}</NumCell>
-              <NumCell>{formatMoic(i.grossMoic)}</NumCell>
-              <NumCell>{irrDisplay(i)}</NumCell>
-              <td>
-                {i.isActive ? (
-                  <Badge tone="brand">Active</Badge>
-                ) : (
-                  <Badge tone="neutral">Realized</Badge>
-                )}
-              </td>
-            </tr>
-          ))}
+          {items.map((i) => {
+            const why = openReasons(i);
+            return (
+              <tr key={i.id}>
+                <td>
+                  <span className="pb-key">{i.investmentNumber}</span>
+                </td>
+                <td className="pb-col-text">
+                  <Link to="/portfolio/$id" params={{ id: i.id }}>
+                    {i.companyName}
+                  </Link>
+                </td>
+                <td className="pb-col-text">{i.sponsorFundName ?? i.sponsorName}</td>
+                <td className="pb-col-text">{i.vehicleName}</td>
+                <ReasonCell text={formatMoneyM(i.invested)} why={why.invested} />
+                <ReasonCell text={formatMoneyM(i.nav)} why={why.nav} />
+                <ReasonCell text={formatMoneyM(i.distributions)} why={why.distributions} />
+                <ReasonCell text={formatMoic(i.grossMoic)} why={why.grossMoic} />
+                <ReasonCell text={irrDisplay(i)} why={why.grossIrr} />
+                <td>
+                  {i.isActive ? (
+                    <Badge tone="brand">Active</Badge>
+                  ) : (
+                    <Badge tone="neutral">Realized</Badge>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </TableWrap>
