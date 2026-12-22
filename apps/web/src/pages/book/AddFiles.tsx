@@ -282,9 +282,11 @@ function FilesToAdd({
           />
         ))}
       </ul>
-      <p className="pb-note">
-        They wait here until you add or remove them. Closing this tab lets them go.
-      </p>
+      {files.some(({ status }) => status === 'opening' || status === 'held') ? (
+        <p className="pb-note">
+          A file waits here until you add or remove it. Closing this tab lets it go.
+        </p>
+      ) : null}
     </Card>
   );
 }
