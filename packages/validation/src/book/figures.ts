@@ -154,7 +154,7 @@ export function whyNotOnRecord({ flags }: Heading): string | null {
   return null;
 }
 
-const SAME_DAY = 'it ends on the same day as a column that covers the whole year';
+export const SAME_DAY = 'it ends on the same day as a column that covers the whole year';
 
 /** The columns with a date that can be read, and why the others are not. */
 export function datedColumns(columns: readonly TableColumn[]): {

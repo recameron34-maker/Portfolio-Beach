@@ -959,7 +959,7 @@ class TableReader {
     cell: string,
     reading: CellReading | undefined,
   ): RowSaid['amounts'][number] {
-    const { heading, cell: at } = column.use.column;
+    const { heading, cell: at, currencyCell = at } = column.use.column;
     const typed = this.input.table.grid.rows[row]?.[column.index]?.kind === 'text';
     // "Base currency" over a column of codes is the currency of the report itself.
     const codes = this.fields.get('currency')?.[0]?.use.column.heading;
@@ -971,7 +971,7 @@ class TableReader {
     return {
       cell,
       typed: typed ? named : null,
-      heading: heading.currency === null ? null : { named: heading.currency, cell: at },
+      heading: heading.currency === null ? null : { named: heading.currency, cell: currencyCell },
       open:
         heading.currency === null && heading.flags.has('local')
           ? { value: heading.text, from: `the heading in ${at}` }

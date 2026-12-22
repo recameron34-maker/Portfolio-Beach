@@ -17,6 +17,8 @@ import { isGap } from './values.js';
 /** Labels of what is a note on the whole and names nothing. */
 const NOTE_LABEL = /^(?:notes?|footnotes?|n\.?b\.?|remarks?|basis)$/i;
 export const AS_OF_KEY = headingKey('as of');
+/** On a statement a sponsor sends, the partner is whose account it is. A deal team has partners too. */
+const PARTNER = new Set(['Partner', 'Partner name', 'Partner account'].map(headingKey));
 const MOST_WORDS = 4;
 
 /** Whether a cell is a label for the cell beside it. */
@@ -26,7 +28,7 @@ export function isLabel(text: string): boolean {
   if (UNIT_LABEL.test(label) || MADE_LABEL.test(label)) return true;
   const heading = readHeading(label);
   if (heading.period !== null) return false;
-  return knownHeading(heading) !== null || heading.key === AS_OF_KEY;
+  return knownHeading(heading) !== null || heading.key === AS_OF_KEY || PARTNER.has(heading.key);
 }
 
 export interface LabelledText {
@@ -46,7 +48,9 @@ export function pairInside(text: string): LabelledText | null {
 
 /** The field of a kind a label is for; null when it is for none. */
 export function fieldOfLabel(kind: BookKind, heading: Heading, value: string): BookField | null {
-  const fields = fieldsOfHeading(kind, heading).flatMap(({ field }) => field ?? []);
+  const isPartner = kind === 'statement' && PARTNER.has(heading.key);
+  const own = isPartner ? readHeading('Limited partner') : heading;
+  const fields = fieldsOfHeading(kind, own).flatMap(({ field }) => field ?? []);
   // The investor of a fund is a client, or one of our vehicles when it is named like one.
   const isOurs = fields.includes('client') && fields.includes('vehicle') && isVehicleLike(value);
   const key = isOurs ? 'vehicle' : fields[0];

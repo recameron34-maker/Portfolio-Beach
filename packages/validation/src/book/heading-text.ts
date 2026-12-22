@@ -81,6 +81,21 @@ const MONEY_IN_WORDS =
 const LEADS_UP = new Set('in of amount amounts figures all stated shown expressed'.split(' '));
 const WHOLE = new Set('whole actual full units ones'.split(' '));
 
+const DASH = /[-\u2013\u2014]/;
+const DAY_AND_MONTH = /^\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?$/;
+/** Whether some words are a day, a month or a quarter, with their year or without it. */
+const isSomeDay = (text: string): boolean =>
+  dateParts(text) !== null || (/[a-z]/i.test(text) && dayOfNoYear(text) !== null);
+
+/** Two days that one word names: "7/1/2026-9/30/2026", "Jan-Sep". Null for any other word. */
+function twoDays(word: string): string[] | null {
+  const [first = '', last = '', more] = DASH.test(word) ? word.split(DASH) : [];
+  if (last === '' || more !== undefined || !isSomeDay(last)) return null;
+  return isSomeDay(first) || (DAY_AND_MONTH.test(first) && DAY_AND_MONTH.test(last))
+    ? [first, '-', last]
+    : null;
+}
+
 /** The words of a line as written, with whether each stands in brackets. */
 export function piecesOf(source: string): { word: string; inside: boolean }[] {
   const pieces: { word: string; inside: boolean }[] = [];
@@ -88,7 +103,8 @@ export function piecesOf(source: string): { word: string; inside: boolean }[] {
   let depth = 0;
   let word = '';
   const end = (): void => {
-    if (word !== '') pieces.push({ word, inside: depth > 0 });
+    const inside = depth > 0;
+    if (word !== '') for (const one of twoDays(word) ?? [word]) pieces.push({ word: one, inside });
     word = '';
   };
   for (let i = 0; i < line.length; i += 1) {
@@ -139,15 +155,20 @@ export interface DateAmong {
   forecast: boolean;
 }
 
+const isMark = (word: string): boolean => !/[\p{L}\d]/u.test(word);
+
 /** The dates and periods among some words, left to right, each as long as it runs. */
 export function datesAmong(words: readonly string[]): DateAmong[] {
   const found: DateAmong[] = [];
   for (let at = 0; at < words.length; at += 1) {
     // The dash before a date is no part of it.
-    if (!/[\p{L}\d]/u.test(words[at] ?? '')) continue;
+    if (isMark(words[at] ?? '')) continue;
     for (let length = Math.min(LONGEST_PERIOD, words.length - at); length > 0; length -= 1) {
-      const text = words.slice(at, at + length).join(' ');
+      const own = words.slice(at, at + length);
+      const text = own.join(' ');
       if (!/\d/.test(text)) break;
+      // "2019 - 2026" is two years, and "3 - September 30" is no day of 2030.
+      if (own.some(isMark)) continue;
       const marked = /^(.*\d)(a|e|b|f|p)$/i.exec(text);
       const parts = dateParts(marked?.[1] ?? text);
       if (parts === null) continue;
@@ -165,6 +186,90 @@ export function oneDay({ dayFirst, monthFirst, period }: DateParts): string | nu
   if (period !== null) return period;
   if (dayFirst === null || monthFirst === null) return dayFirst ?? monthFirst;
   return dayFirst === monthFirst ? dayFirst : null;
+}
+
+/* ---- A time between two dates ---- */
+
+/** Some time among words, from one date to another: "7/1/2026 to 9/30/2026". */
+export interface TimeAmong {
+  /** Where its words stand, from the first date to the end of the second. */
+  at: number;
+  length: number;
+  /** Its first day; null when it could be either of two. */
+  start: string | null;
+  /** The date it runs to. */
+  last: DateAmong;
+  /** The words without both dates and what stands between them. */
+  rest: string[];
+}
+
+const UP_TO = /^(?:to|through|thru|until|till|bis|[-\u2013\u2014])$/i;
+/** What the first day is called right behind it: "May 1, 2019 (inception) to September 30, 2026". */
+const FIRST_DAY = /^(?:inception|commencement|formation)$/i;
+const FROM = /^(?:from|between|von)$/i;
+const A_YEAR_ALONE = /^\d{4}$/;
+
+/** The date that some words end with, where another one follows that has the year of both. */
+function dateBefore(
+  words: readonly string[],
+  last: DateAmong,
+): { at: number; parts: DateParts } | null {
+  const year = (oneDay(last.parts) ?? last.parts.monthFirst ?? '').slice(0, 4);
+  for (let length = Math.min(LONGEST_PERIOD, words.length); length > 0; length -= 1) {
+    const at = words.length - length;
+    const own = words.slice(at);
+    const text = own.join(' ');
+    if (own.some(isMark)) continue;
+    // "Co-Invest 2021 - September 30, 2026" is a name and a day.
+    if (A_YEAR_ALONE.test(text) && !A_YEAR_ALONE.test(last.text)) return null;
+    const parts =
+      dateParts(text) ??
+      (/^\d{1,2}[/.]\d{1,2}$/.test(text)
+        ? dateParts(`${text}/${year}`)
+        : /[a-z]/i.test(text)
+          ? dateParts(`${text} ${year}`)
+          : null);
+    if (parts !== null) return { at, parts };
+  }
+  return null;
+}
+
+/** The first day a date can be that another one ends. */
+function firstDay({ dayFirst, monthFirst, period }: DateParts, last: DateParts): string | null {
+  if (period !== null) return `${period.slice(0, 8)}01`;
+  if (dayFirst === null || monthFirst === null || dayFirst === monthFirst)
+    return dayFirst ?? monthFirst;
+  // "7/1/2026 to 9/30/2026": the second date says how both are written.
+  if ((last.dayFirst === null) === (last.monthFirst === null)) return null;
+  return last.monthFirst === null ? dayFirst : monthFirst;
+}
+
+/** The time some words name by its first and its last day; null when they name no such two. */
+export function timeAmong(words: readonly string[]): TimeAmong | null {
+  for (const last of datesAmong(words)) {
+    let to = last.at;
+    while (to > 0 && [UP_TO, FIRST_DAY, /^and$/i].some((is) => is.test(words[to - 1] ?? '')))
+      to -= 1;
+    const between = words.slice(to, last.at);
+    const first = between.length === 0 ? null : dateBefore(words.slice(0, to), last);
+    if (first === null) continue;
+    const isLedTo = FROM.test(words[first.at - 1] ?? '');
+    // "At June 30, 2026 and September 30, 2026" are two days.
+    if (!between.some((word) => UP_TO.test(word) || (isLedTo && /^and$/i.test(word)))) continue;
+    const start = firstDay(first.parts, last.parts);
+    const end = oneDay(last.parts);
+    if (start !== null && end !== null && start >= end) continue;
+    const at = isLedTo ? first.at - 1 : first.at;
+    const called = between.filter((word) => FIRST_DAY.test(word));
+    return {
+      at,
+      length: last.at + last.length - at,
+      start,
+      last,
+      rest: [...words.slice(0, at), ...called, ...words.slice(last.at + last.length)],
+    };
+  }
+  return null;
 }
 
 /** What some words say of a day, and the words without it. */
@@ -187,6 +292,21 @@ const ONLY_YEAR = /^(?:fy|cy)? ?'?(?:\d{4}|\d{2})[abefp]?$/i;
 
 /** The date or period with its year among some words. */
 function periodAmong(words: readonly string[]): DayNamed | null {
+  // Amounts of some time are of the day it ends on.
+  const time = timeAmong(words);
+  const end = time === null ? null : oneDay(time.last.parts);
+  if (time !== null && end !== null) {
+    const { text, parts, forecast } = time.last;
+    return {
+      period: end,
+      yearless: null,
+      spans: parts.period !== null,
+      isYear: ONLY_YEAR.test(text),
+      isMonth: false,
+      forecast,
+      rest: time.rest,
+    };
+  }
   // The fullest one counts: "2021 NAV at 30 September 2026" is of 2026.
   const dates = datesAmong(words).sort((a, b) => b.length - a.length);
   for (const { at, length, text, parts, forecast } of dates) {
