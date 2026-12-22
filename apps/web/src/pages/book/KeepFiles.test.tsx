@@ -158,7 +158,7 @@ describe('Files without figures', () => {
     await add([scan]);
     const row = await line(scan);
     expect(await papers()).toHaveTextContent('No figures were found in it. Keep it as a document?');
-    expect(row).toHaveTextContent('Without one, everyone who signs in can open it.');
+    expect(row).toHaveTextContent('Without one, everyone can open it.');
     const button = within(row).getByRole('button', { name: `Keep, ${scan}` });
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAttribute('title', 'Choose what it is first.');

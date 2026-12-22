@@ -98,7 +98,7 @@ export function AboutField(props: FieldOf): ReactNode {
   const hint = as.isNamed
     ? 'Named in the file.'
     : isOpenToAll(as)
-      ? 'Without one, everyone who signs in can open it.'
+      ? 'Without one, everyone can open it.'
       : undefined;
   return (
     <HomeField
