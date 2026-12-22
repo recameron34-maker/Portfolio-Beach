@@ -2,6 +2,7 @@ import type { PGlite, Transaction } from '@electric-sql/pglite';
 import { z } from 'zod';
 import { createDb, loadMigrations, migrate } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
+import type { BookRefusalReason } from './protocol.js';
 
 /*
  * A saved book: the whole database of a team as one compressed file (decision 0041, D2). Every
@@ -14,13 +15,6 @@ import type { DbHandle, Migration } from '@pb/db';
 
 /** The form of the file. A new form gets the next number, and the reader of this one stays. */
 const BOOK_FORMAT = 1;
-
-/**
- * Why a book is not opened: the file is damaged; its form, or a migration in it, is from a later
- * version; a migration in it is not the one this version has; or the later migrations did not
- * go through on its rows.
- */
-export type BookRefusalReason = 'damaged' | 'format' | 'newer' | 'different' | 'upgrade';
 
 /** A refusal in words for the person who opened the book. What was in the file is never in them. */
 export class BookRefusal extends Error {

@@ -38,6 +38,7 @@ export interface EngineResponse {
   body: Uint8Array;
 }
 
+/** How far a start is: its files are on their way, the book is being opened, it can be asked. */
 export type EngineStep = 'starting' | 'opening' | 'ready';
 
 /** How long a start took, and the last migration the open book is at. */
@@ -46,7 +47,42 @@ export interface EngineStarted {
   migration: string;
 }
 
+/**
+ * Why a book is not opened: the file is damaged; its form, or a migration in it, is from a later
+ * version; a migration in it is not the one this version has; or the later migrations did not
+ * go through on its rows.
+ */
+export type BookRefusalReason = 'damaged' | 'format' | 'newer' | 'different' | 'upgrade';
+
 /** The credential of the seat itself, as the page sends it: `Authorization: Bearer seat`. */
 export const SEAT_CREDENTIAL = 'seat';
 /** The credential of an owner's second seat (decision 0041, D5). Any other role is refused it. */
 export const SECOND_LOOK_CREDENTIAL = 'second-look';
+
+/** What the page asks of the worker, each with a number that its answer comes back with. */
+export type EngineAsk = { id: number } & (
+  | { ask: 'start'; input: EngineStart }
+  | { ask: 'request'; input: EngineRequest }
+  | { ask: 'book' }
+  | { ask: 'reopen'; book: Uint8Array | null }
+);
+
+/** What the worker answers to each. */
+export interface EngineAnswers {
+  start: Pick<EngineStarted, 'migration'>;
+  request: EngineResponse;
+  book: Uint8Array;
+  reopen: null;
+}
+
+/** What went wrong with one ask, in words for the person; the reason when a book was refused. */
+export interface EngineProblem {
+  message: string;
+  reason?: BookRefusalReason;
+}
+
+/** What the worker says: an answer, that there is none, or that a start has reached its book. */
+export type EngineWord =
+  | { id: number; answer: EngineAnswers[keyof EngineAnswers] }
+  | { id: number; problem: EngineProblem }
+  | { step: 'opening' };
