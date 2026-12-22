@@ -34,7 +34,7 @@ import type { Harness } from './harness.js';
 
 /*
  * What is missing, held against a list made by hand (docs/04 M1, decision 0041 D17): thirteen
- * investments with every mix of gaps, what each lacks and what that holds back, and two funds.
+ * investments with every mix of gaps, what each lacks and what that holds back, and three funds.
  * Then the other way round: a figure that a page leaves open for want of a record is named by some
  * gap, so "Nothing is missing" is never said over a dash.
  */
@@ -46,6 +46,7 @@ const ENTRY = '2022-05-31';
 const ENTRY_QUARTER = '2022-06-30';
 const MANAGER = 'Example Growth Partners';
 const OTHER_MANAGER = 'Sample Harbor Partners';
+const FUND_FIVE = 'Example Growth Partners V';
 
 let h: Harness;
 let ops: BookAs;
@@ -233,6 +234,24 @@ const book: readonly GivenRow[] = [
       amount: '4000000.00',
     },
   },
+  // One whose payments are on record as those of BK-09 are, and whose commitment nobody dated.
+  {
+    kind: 'commitment',
+    values: {
+      vehicle: PROGRAM,
+      sponsor: MANAGER,
+      fund: FUND_FIVE,
+      committed: '20000000.00',
+      asOf: Q1,
+      paidIn: '10000000.00',
+      distributions: '0.00',
+      value: '12000000.00',
+    },
+  },
+  ...COUNTED_AHEAD.map(([date, flowType, amount]): GivenRow => ({
+    kind: 'cash_flow',
+    values: { vehicle: PROGRAM, fund: FUND_FIVE, date, flowType, amount },
+  })),
 ];
 /** Those with a confirmed base case. One more has a draft. */
 const WITH_CASE = [1, 3, 4, 5, 6, 7, 8, 9, 10, 13].map((n) => `BK-${String(n).padStart(2, '0')}`);
@@ -378,27 +397,39 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
     ],
     commitment_date: [
       'The first date on record for it is Mar 31, 2025.',
-      ['earlier_dates'],
+      ['holding_period', 'earlier_dates'],
       'commitment: commitmentDate',
     ],
   },
   [FUND_THREE]: {},
+  [FUND_FIVE]: {
+    value: [
+      `The schedule of Mar 31, 2025 ${COUNTS_ONE}: the IRR has to wait for the next statement.`,
+      ['irr'],
+      'statement: asOf, value, paidIn, distributions',
+    ],
+    commitment_date: [
+      'The first date on record for it is May 31, 2022.',
+      ['holding_period', 'earlier_dates'],
+      'commitment: commitmentDate',
+    ],
+  },
 };
 
-/** How many of the fifteen need each. */
+/** How many of the sixteen need each. */
 const NEED_IT: Partial<Record<BookNeed, number>> = {
-  value: 15,
-  payments: 15,
+  value: 16,
+  payments: 16,
   // Not of the three whose payments are missing, nor of the one a statement contradicts: what is
   // asked of those is the payment.
-  received: 11,
+  received: 12,
   entry_date: 13,
   quarter: 13,
   entry_quarter: 13,
   base_case: 13,
   company: 13,
-  commitment_amount: 2,
-  commitment_date: 2,
+  commitment_amount: 3,
+  commitment_date: 3,
 };
 /** The lines those make with what the list says is lacking, but for what is not to be seen. */
 const countedByHand = (
@@ -454,6 +485,12 @@ const FILLED_IN: Record<string, Partial<Record<BookNeed, readonly BookValues[]>>
     received: [{ distributions: '0.00' }],
     commitment_date: [{ commitmentDate: '2023-01-15' }],
   },
+  [FUND_FIVE]: {
+    value: [
+      { asOf: AS_OF, value: '13000000.00', paidIn: '10000000.00', distributions: '1500000.00' },
+    ],
+    commitment_date: [{ commitmentDate: '2022-01-15' }],
+  },
 };
 
 /* ---- What is asked of it ---- */
@@ -480,7 +517,9 @@ const lacksOf = ({ why, holdsBack, record }: MissingItem): Lacks => {
 };
 
 /** Of each investment, the figures its pages leave open and those that some gap says are held back. */
-async function figuresHeldBack(of: MissingData): Promise<Record<'open' | 'named', object>> {
+async function figuresHeldBack(
+  of: MissingData,
+): Promise<Record<'open' | 'named', Record<string, HeldBack[]>>> {
   const { items: funds } = commitmentList.parse(await get('/commitments'));
   const rows = await h.runtime.db.query<{ id: string }>('select id from core.investment');
   const [open, named]: [Record<string, HeldBack[]>, Record<string, HeldBack[]>] = [{}, {}];
@@ -579,7 +618,7 @@ afterAll(async () => {
   await h.close();
 });
 
-describe('thirteen investments and two funds with every mix of gaps', () => {
+describe('thirteen investments and three funds with every mix of gaps', () => {
   it('lacks what a list made by hand says each lacks, and nothing else', () => {
     const found: typeof BY_HAND = Object.fromEntries(
       Object.keys(BY_HAND).map((name) => [name, {}]),
@@ -618,7 +657,7 @@ describe('for somebody outside a wall', () => {
   const byNeed = (all: MissingData): object[] =>
     BOOK_NEEDS.flatMap((need) => itemsOf(all).filter((one) => one.need === need));
   const COMPANY = { entry_date: 12, quarter: 12, entry_quarter: 12, base_case: 12, company: 12 };
-  const FUND = { commitment_amount: 1, commitment_date: 1 };
+  const FUND = { commitment_amount: 2, commitment_date: 2 };
 
   it.each([
     {
@@ -626,7 +665,7 @@ describe('for somebody outside a wall', () => {
       entity: 'investment' as const,
       sql: `select id from core.investment where investment_number = 'BK-07'`,
       hidden: ['Trial Grove Packaging'],
-      needIt: { ...NEED_IT, ...COMPANY, value: 14, payments: 14, received: 10 },
+      needIt: { ...NEED_IT, ...COMPANY, value: 15, payments: 15, received: 11 },
     },
     {
       what: 'our position in a fund',
@@ -634,14 +673,14 @@ describe('for somebody outside a wall', () => {
       sql: `select c.position_id as id from core.commitment c
             join core.sponsor_fund f on f.id = c.sponsor_fund_id where f.name = '${FUND_FOUR}'`,
       hidden: [FUND_FOUR],
-      needIt: { ...NEED_IT, ...FUND, value: 14, payments: 14, received: 10 },
+      needIt: { ...NEED_IT, ...FUND, value: 15, payments: 15, received: 11 },
     },
     {
       what: 'a manager, with an investment and a fund of its',
       entity: 'sponsor' as const,
       sql: `select id from core.sponsor where name = '${OTHER_MANAGER}'`,
       hidden: ['Trial Birch Clinics', FUND_THREE],
-      needIt: { ...NEED_IT, ...COMPANY, ...FUND, value: 13, payments: 13, received: 10 },
+      needIt: { ...NEED_IT, ...COMPANY, ...FUND, value: 14, payments: 14, received: 11 },
     },
   ])('has no word of $what, in no count and no gap', async ({ entity, sql, hidden, needIt }) => {
     const [{ id }] = (await h.runtime.db.query<{ id: string }>(sql)) as [{ id: string }];
@@ -696,6 +735,19 @@ describe('the records that close them', () => {
     );
     expect(problemsOf(rows)).toEqual([]);
     expect(effectsOf(rows)).toEqual(whole.map(() => 'unchanged'));
+  });
+
+  it('bring back what they are said to hold: the day of a commitment its holding period alone', async () => {
+    const dated = itemsOf(data).filter(({ need }) => need === 'commitment_date');
+    await takeAndApprove(
+      ops,
+      dated.map(({ item: { name, record } }): GivenRow => ({
+        kind: 'commitment',
+        values: given({ ...record?.values, ...FILLED_IN[name]!.commitment_date![0] }),
+      })),
+    );
+    const { open } = await figuresHeldBack(await missing());
+    expect([open[FUND_FOUR], open[FUND_FIVE]]).toEqual([['received', 'multiple', 'irr'], ['irr']]);
   });
 
   it('close each of them once they are filled in, and leave no figure open but by a base case', async () => {
