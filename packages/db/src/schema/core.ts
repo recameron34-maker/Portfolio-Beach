@@ -31,6 +31,8 @@ export const taxonomyTerm = core.table('taxonomy_term', {
   parentCode: text('parent_code'),
   active: boolean('active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
+  /** What the code means in plain words (migration 0060); null for the domains before it. */
+  plainWords: text('plain_words'),
   ...standardColumns,
 });
 

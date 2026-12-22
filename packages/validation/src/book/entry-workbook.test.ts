@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import {
   gridOfLines,
@@ -29,7 +30,7 @@ const sentSheet = (name: string): SentSheet => {
 /** The sheets this portal takes records from. */
 const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
-const LATER_SHEETS = ['Exchange rates', 'Securities', 'Security rights'];
+const LATER_SHEETS = ['Exchange rates'];
 
 /** A row's lines without the blanks: "company Example Cedar Holdings A3". */
 const saysOf = (reading: BookFileReading, sheet: string): string[] =>
@@ -43,7 +44,7 @@ function expected({ name, headings }: SentSheet): string[] {
     const field = spec?.fields.find(
       ({ label, party }) => (party === kind ? spec.label : label) === heading,
     );
-    return `${String.fromCharCode(65 + i)} ${heading}: ${field?.key ?? 'none'}`;
+    return `${columnLetters(i)} ${heading}: ${field?.key ?? 'none'}`;
   });
 }
 

@@ -419,6 +419,30 @@ export const statementBeside = z
   .strict();
 export type StatementBeside = z.infer<typeof statementBeside>;
 
+/**
+ * What a position holds of one class of its company, for a line beside its other facts (decision
+ * 0041, D21): a count, with the terms that say how it is told. A note of a dollar each is told by
+ * its amount, and a page puts the classes in the order a sale pays them.
+ */
+export const classHeld = z
+  .object({
+    classId: uuid,
+    shortName: z.string(),
+    securityType: z.string(),
+    /** Null while none of its terms has begun. */
+    terms: z
+      .object({
+        originalIssuePrice: decimalString.nullable(),
+        seniorityRank: z.number().int().nullable(),
+      })
+      .strict()
+      .nullable(),
+    /** Ours of it, 0 for none; null while our share of the vehicle that holds it is not on record. */
+    held: decimalString.nullable(),
+  })
+  .strict();
+export type ClassHeld = z.infer<typeof classHeld>;
+
 export const investmentDetail = investmentSummary.extend({
   companyId: uuid,
   sponsorFundId: uuid.nullable(),
@@ -488,6 +512,13 @@ export const investmentDetail = investmentSummary.extend({
    * field existed still read.
    */
   statements: z.array(statementBeside).default([]),
+  /**
+   * The classes of shares and notes of the company with what we hold of each on the as-of date.
+   * Null for a position that holds none of its own (a fund, a loan) and for a role that does not
+   * read them, so none on record is told from none shown. It defaults to null on parse so answers
+   * recorded before the field existed still read.
+   */
+  heldAs: z.array(classHeld).nullable().default(null),
 });
 export type InvestmentDetail = z.infer<typeof investmentDetail>;
 
@@ -1589,6 +1620,8 @@ export const taxonomy = z.object({
         z.object({
           code: z.string(),
           label: z.string(),
+          /** What the term means in plain words, where its list has them. */
+          plainWords: z.string().optional(),
           parentCode: z.string().nullable(),
           active: z.boolean(),
           sortOrder: z.number().int(),

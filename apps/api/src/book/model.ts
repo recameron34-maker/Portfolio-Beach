@@ -27,6 +27,8 @@ export const POSITION_FIGURES: ReadonlySet<BookKind> = new Set([
   'statement',
   'quarter',
   'notice',
+  'security',
+  'security_right',
 ]);
 /** Every kind whose rows are about a figure, and not about what the figure is of. */
 export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
@@ -148,10 +150,26 @@ export interface Deal extends Kept {
   fund: Party | null;
 }
 
+/** A class of shares or notes of a company, as one investment in it knows it (docs/03). */
+export interface SecurityClass extends Kept {
+  readonly kind: 'security_class';
+  readonly position: Position;
+  /** What it is called on record; for a new one, as the first row that names it does. */
+  readonly name: string;
+}
+
 /** Where money flows, a statement or a value belongs. */
 export type Holder = Position | Commitment;
 export type Entity =
-  Party | Position | Commitment | ClientCommitment | FundHolding | BaseCase | Contact | Deal;
+  | Party
+  | Position
+  | Commitment
+  | ClientCommitment
+  | FundHolding
+  | BaseCase
+  | Contact
+  | Deal
+  | SecurityClass;
 
 /* ---- What a row would write ---- */
 
@@ -266,6 +284,49 @@ export interface NoticeWrite {
   movedFrom: Holder | null;
 }
 
+/** What a class entitles to from a day on: a version of its terms (docs/18 section 24). */
+export interface TermsWrite {
+  what: 'terms';
+  cls: SecurityClass;
+  from: string;
+  /** The class as the row writes it; null when a form does not speak of its name. */
+  nameInDocuments: Text;
+  /** What the row states, by field key, its note among them; null for a term its form takes out. */
+  terms: Facts;
+  /** The version it puts right, which had another day when that day was wrong. */
+  replaces: TermsOnRecord | null;
+}
+
+/** Shares that came in or went out on a day, read from what is held from then on. */
+export interface HeldWrite {
+  what: 'held';
+  cls: SecurityClass;
+  date: string;
+  /** Signed. Null when nothing is left of the movement on record: it is taken out. */
+  moved: { kind: string; shares: string; cost: Text } | null;
+  /** The first of the class: what was held when the record began. */
+  opening: boolean;
+  replaces: MovementOnRecord | null;
+}
+
+export interface CountWrite {
+  what: 'count';
+  cls: SecurityClass;
+  asOf: string;
+  /** Every share of the class, ours and the others'. Null when the count on record is taken out. */
+  outstanding: Text;
+  replaces: CountOnRecord | null;
+}
+
+export interface RightWrite {
+  what: 'right';
+  cls: SecurityClass;
+  /** Its type, its words, whether it changes who is paid what, and its note, by field key. */
+  right: Facts;
+  replaces: RightOnRecord | null;
+}
+
+export type SecurityWrite = TermsWrite | HeldWrite | CountWrite | RightWrite;
 export type Write =
   | FactWrite
   | AliasWrite
@@ -276,7 +337,8 @@ export type Write =
   | CaseWrite
   | ValueWrite
   | QuarterWrite
-  | NoticeWrite;
+  | NoticeWrite
+  | SecurityWrite;
 
 /* ---- The figures on record that rows are compared with ---- */
 
@@ -346,6 +408,59 @@ export interface NoticeOnRecord {
   fundedHere: boolean;
   /** Its amount is split into parts, which add up to it. */
   inParts: boolean;
+}
+
+/** The terms of a class from a day on, each as its version states it. */
+export interface TermsOnRecord {
+  id: string;
+  from: string;
+  /** By field key; `convertsInto` holds the id of the class. */
+  terms: Facts;
+}
+
+export interface MovementOnRecord {
+  id: string;
+  recordKey: string;
+  version: number;
+  date: string;
+  kind: string;
+  shares: string;
+  cost: Text;
+}
+
+export interface CountOnRecord {
+  id: string;
+  recordKey: string;
+  version: number;
+  asOf: string;
+  outstanding: string;
+  /** Its table counts this class and nothing else, so a row about the class can put it right. */
+  alone: boolean;
+}
+
+export interface RightOnRecord {
+  id: string;
+  recordKey: string;
+  version: number;
+  /** As a write gives it. */
+  right: Facts;
+}
+
+/** A class on record with what is Current of it, each list by its date. */
+export interface ClassOnRecord {
+  id: string;
+  name: string;
+  securityType: string;
+  terms: readonly TermsOnRecord[];
+  movements: readonly MovementOnRecord[];
+  counts: readonly CountOnRecord[];
+  rights: readonly RightOnRecord[];
+}
+
+export interface SecuritiesOnRecord {
+  classes: readonly ClassOnRecord[];
+  /** Somebody said that these are all the classes of the company. */
+  saidToBeAll: boolean;
 }
 
 /* ---- A row on its way ---- */
@@ -473,6 +588,8 @@ export function entityName(entity: Entity): string {
       return entity.facts.fullName ?? entity.sponsor.name;
     case 'deal':
       return entity.facts.name ?? entity.sponsor.name;
+    case 'security_class':
+      return `${entity.name} of ${holderName(entity.position)}`;
     case 'vehicle':
     case 'sponsor':
     case 'fund':

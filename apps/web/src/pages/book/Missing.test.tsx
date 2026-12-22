@@ -113,6 +113,7 @@ describe('what the book holds', () => {
       "Each client's share of the vehicle | 2 of 3 | No look-through figures for the client",
       'Base case | 10 of 12 | Useful, not needed: no comparison with the base case',
       'Terms of the fund | 1 of 2 | Useful, not needed: fees and end dates not known',
+      'Classes of shares or notes | 9 of 11 | Useful, not needed: no answer to what we would receive in a sale',
     ]);
     const tones = rows.map(
       (row) => row.querySelector<HTMLElement>('.pb-check-result')?.dataset.tone,
@@ -123,8 +124,7 @@ describe('what the book holds', () => {
       'good',
       'watch',
       'watch',
-      'neutral',
-      'neutral',
+      ...Array<string>(3).fill('neutral'),
     ]);
   });
 
@@ -138,6 +138,19 @@ describe('what the book holds', () => {
     expect(screen.queryByRole('group')).toBeNull();
     const results = [...document.querySelectorAll('.pb-check-value')].map((v) => v.textContent);
     expect(results.every((words) => words.startsWith('All '))).toBe(true);
+  });
+
+  it('says so too when what is left is useful and not needed, and keeps that below', async () => {
+    await show(missingFixture(['securities']));
+    expect(screen.getByTestId('nothing-missing')).toHaveTextContent(
+      'Nothing is missing. All that is needed is on record for each position, commitment and client share, as of Sep 30, 2026. What stands below is useful and not needed.',
+    );
+    expect(isOpen('securities')).toBe(false);
+    expect(group('securities').querySelector('summary')).toHaveTextContent(
+      'Classes of shares or notes 2 positions. Useful, not needed',
+    );
+    expect(screen.queryByTestId('how-to-add')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Download/ })).toBeNull();
   });
 
   it('is empty before there is anything to check, and leads to the files that fill it', async () => {
@@ -332,6 +345,19 @@ describe('the form that closes a gap', () => {
     );
     expect(dialog).toHaveTextContent('Fill in Sector and Geography.');
     await waitFor(() => expect(field(dialog, 'Sector')).toHaveFocus());
+  });
+
+  it('is the one of a class where none of a company is on record', async () => {
+    await show(missingFixture(['securities']));
+    const name = 'Add class for Trial Alder Systems, MI-001';
+    await screen.findByRole('button', { name, hidden: true });
+    await press('securities', name);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent('Add class');
+    expect(dialog).toHaveTextContent(
+      'Trial Alder Systems in Sample Beach Co-Invest I. Fill in Class, Type, Shares held and Cost.',
+    );
+    await waitFor(() => expect(field(dialog, 'Class')).toHaveFocus());
   });
 
   it('says what came of it in its group, and gives the keyboard a place when the line has gone', async () => {

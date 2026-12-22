@@ -55,9 +55,9 @@ export const NAMES = Object.values(AT);
 const isAt = (table: { investmentId: PgColumn; commitmentId: PgColumn }): SQL =>
   sql`place.id = coalesce(${table.commitmentId}, ${table.investmentId})`;
 
-/** Sorted by where it belongs, then by its date. */
-export const sortBy = (date: PgColumn): SQL =>
-  sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${date}::text`;
+/** Sorted by where it belongs, then by its date, or by what else tells those of one place apart. */
+export const sortBy = (then: PgColumn | SQL): SQL =>
+  sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${then}::text`;
 
 /** Read by the extraction of the document hub: a paper of the book says which file and which page. */
 const FROM_DOCUMENT = 'Read from a document';

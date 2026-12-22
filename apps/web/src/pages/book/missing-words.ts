@@ -22,7 +22,14 @@ export const NEED_WORDS: Readonly<Record<BookNeed, string>> = {
   client_share: "Each client's share of the vehicle",
   base_case: 'Base case',
   fund_terms: 'Terms of the fund',
+  securities: 'Classes of shares or notes',
 };
+
+/** Whether anything waits for it. What is useful only is never told as something the book lacks. */
+export const isNeeded = (need: BookNeed): boolean => !USEFUL_NEEDS.has(need);
+
+/** What is said of the others. */
+export const USEFUL_WORDS = 'Useful, not needed';
 
 /** How it is given, where that is not plain from its name. */
 export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
@@ -41,6 +48,8 @@ export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
     'The deal team adds it, and a second person confirms it. The form here takes its terms; a file with the sheets Base cases and Base case years, or the form on the page of the position, takes its plan by year too.',
   fund_terms:
     "What it charges, and when its investment period and its term end, as the fund's documents state them. Give the ones you have: a fund with one of them is not asked for again.",
+  securities:
+    'No other figure waits for it. Add each class here, or all of them with the sheets Securities and Security rights of the entry workbook.',
 };
 
 /** Figures that a page leaves out, as "No ... or ..." names them. */
@@ -56,6 +65,7 @@ const FIGURES: Readonly<Partial<Record<HeldBack, string>>> = {
   entry_metrics: 'complete entry metrics',
   plan: 'comparison with the base case',
   client_figures: 'look-through figures for the client',
+  sale_proceeds: 'answer to what we would receive in a sale',
 };
 
 /** What is said in words of its own, the longest that fits first. */
@@ -90,9 +100,7 @@ export function heldBackWords(codes: readonly HeldBack[]): string {
 
 /** What a need holds back, and of one that is only useful that no figure of ours waits for it. */
 export const withoutWords = (need: BookNeed, codes: readonly HeldBack[]): string =>
-  USEFUL_NEEDS.has(need)
-    ? `Useful, not needed: ${lowerFirst(heldBackWords(codes))}`
-    : heldBackWords(codes);
+  isNeeded(need) ? heldBackWords(codes) : `${USEFUL_WORDS}: ${lowerFirst(heldBackWords(codes))}`;
 
 /** "All 12", "11 of 14", "None of 3". */
 export function onRecordWords({ has, of }: Pick<BookLine, 'has' | 'of'>): string {

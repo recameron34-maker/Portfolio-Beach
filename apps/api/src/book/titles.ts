@@ -49,12 +49,22 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   notice: 'dueDate',
   base_case: 'caseDate',
   base_case_year: 'periodEnd',
+  security: 'termsFrom',
 };
 
 /** What moved: every amount of the row by its type, or the type alone when there is none. */
 function flowTypes(values: BookValues, lists: BookLists): string | null {
   const types = partsOf(values).flatMap((part) => label(lists, 'flow_type', part.type) ?? []);
   return types.length > 0 ? joinList(types) : label(lists, 'flow_type', values.flowType ?? null);
+}
+
+/** What a figure is, beside whose it is and its date. */
+function whatOf(kind: BookKind, values: BookValues, lists: BookLists): string | null {
+  if (kind === 'cash_flow') return flowTypes(values, lists);
+  if (kind === 'notice') return label(lists, 'notice_type', values.noticeType ?? null);
+  if (kind === 'security') return values.securityClass ?? null;
+  if (kind !== 'security_right') return null;
+  return joined(values.securityClass, label(lists, 'right_type', values.rightType ?? null));
 }
 
 export function titleOf(
@@ -72,12 +82,7 @@ export function titleOf(
         ? holderName(subject.position)
         : entityName(subject);
   const date = values[DATE_OF[row.kind] ?? ''] ?? null;
-  const type =
-    row.kind === 'cash_flow'
-      ? flowTypes(values, lists)
-      : row.kind === 'notice'
-        ? label(lists, 'notice_type', values.noticeType ?? null)
-        : null;
+  const type = whatOf(row.kind, values, lists);
   const when =
     date === null ? (row.kind === 'commitment_plan' ? values.year : null) : fmtDate(date);
   return legible(joined(what, type, when).slice(0, 400));

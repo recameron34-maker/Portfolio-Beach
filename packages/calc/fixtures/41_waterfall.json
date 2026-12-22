@@ -1,7 +1,7 @@
 {
   "id": "41_waterfall",
   "function": "waterfall",
-  "note": "The waterfall at one company value, by hand (docs/08 section 15, rule 15.7). Every answer is compared as it travels, to the letter; a term a version does not state is not recorded. A case of rule \"waterfall\" states a company's record (the classes with their versions, the tables, the events, our movements and our shares of a vehicle), a date and one or more company values, and its answer is one waterfall for each value, in order; a case of rule \"allocation\" states a prepared stack and one value. Worked example 10, the growth stack of docs/14 section 15 on 2026-09-30, at 0, 12,000,000.00, 45,000,000.00, 180,000,000.00 and 250,000,000.00: Series C (200,000, rank 1, 25.00 a share, capped at 75 in total), Series B (400,000, rank 2, 15.00, two common shares each) and Series A (700,000, rank 2, 18.6048896) over 1,000,000 common shares, with options at 2.00 and at 40.00; Series B converts above a price of 7.5, Series A above 18.6048896 and Series C above 75, and exactly at its threshold a class does not convert. The same stack after a 2-for-1 split of Series C, and after one of common, pays every class and us the same. Worked example 11, the buyout strip: loan notes that have come to 1.2706657534 a unit, 36,561 preferred shares at 1,000.00 and 10,000,000 common shares, at 130,000,000.00 and at 80,000,000.00. Worked example 12: profits interests above a threshold of 1.00, the threshold left after a distribution, a right no rule models and a partial table; and the structured tranche over common held through a vehicle. Also here: each of the three things that become of accrued dividends when a class converts; a class whose accrued, paid on conversion, is more than its whole preference, which is converted at every value however it participates (the prepared stacks show what it would take if it were kept from converting); a cap on the total with accrued and with declared dividends in the preference, a cap on participation alone, a class that participates in full and one that participates without converting; notes, a SAFE, warrants and profits interests in one stack; and terms amended over time, where a later version's rank, conversion price and exercise price take over from its effective date and a version not yet in effect is not read. The reasons come in one order: stack_incomplete, term_missing, instrument_not_modeled, right_not_modeled, no_residual_holder; a stack that gives no waterfall gives no part of one, and our holding alone can lack a figure (no_vehicle_share). The file names its records once (input.records); a case that names one states only what differs from it: a list it states takes the place of the record's, \"moreEvents\" and \"moreMovements\" follow the record's own, and a class under \"changedClasses\" takes the place of the record's class of the same id, or is added. Every class, event and holding here is synthetic.",
+  "note": "The waterfall at one company value, by hand (docs/08 section 15, rule 15.7). Every answer is compared as it travels, to the letter; a term a version does not state is not recorded. A case of rule \"waterfall\" states a company's record (the classes with their versions, the tables, the events, our movements and our shares of a vehicle), a date and one or more company values, and its answer is one waterfall for each value, in order; a case of rule \"allocation\" states a prepared stack and one value. A case of rule \"claim_total\" states one class of a prepared stack (its role, its units and its claim a unit), and its answer is the claim's total, what the class is owed in all before the residual is shared: its units times its claim a unit, and nothing for a class that is no claim. Worked example 10, the growth stack of docs/14 section 15 on 2026-09-30, at 0, 12,000,000.00, 45,000,000.00, 180,000,000.00 and 250,000,000.00: Series C (200,000, rank 1, 25.00 a share, capped at 75 in total), Series B (400,000, rank 2, 15.00, two common shares each) and Series A (700,000, rank 2, 18.6048896) over 1,000,000 common shares, with options at 2.00 and at 40.00; Series B converts above a price of 7.5, Series A above 18.6048896 and Series C above 75, and exactly at its threshold a class does not convert. The same stack after a 2-for-1 split of Series C, and after one of common, pays every class and us the same. Worked example 11, the buyout strip: loan notes that have come to 1.2706657534 a unit, 36,561 preferred shares at 1,000.00 and 10,000,000 common shares, at 130,000,000.00 and at 80,000,000.00. Worked example 12: profits interests above a threshold of 1.00, the threshold left after a distribution, a right no rule models and a partial table; and the structured tranche over common held through a vehicle. Also here: each of the three things that become of accrued dividends when a class converts; a class whose accrued, paid on conversion, is more than its whole preference, which is converted at every value however it participates (the prepared stacks show what it would take if it were kept from converting); a cap on the total with accrued and with declared dividends in the preference, a cap on participation alone, a class that participates in full and one that participates without converting; notes, a SAFE, warrants and profits interests in one stack; and terms amended over time, where a later version's rank, conversion price and exercise price take over from its effective date and a version not yet in effect is not read. The reasons come in one order: stack_incomplete, term_missing, instrument_not_modeled, right_not_modeled, no_residual_holder; a stack that gives no waterfall gives no part of one, and our holding alone can lack a figure (no_vehicle_share). The file names its records once (input.records); a case that names one states only what differs from it: a list it states takes the place of the record's, \"moreEvents\" and \"moreMovements\" follow the record's own, and a class under \"changedClasses\" takes the place of the record's class of the same id, or is added. Every class, event and holding here is synthetic.",
   "tolerance": "0",
   "input": {
     "records": {
@@ -4168,6 +4168,69 @@
             "strike": null
           }
         ]
+      },
+      {
+        "name": "a claim total, example 10: Series A's 700,000 shares owed 18.6048896 each",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "700000",
+        "claim": "18.6048896"
+      },
+      {
+        "name": "a claim total, example 10: Series B's 400,000 shares owed 15.00 each",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "400000",
+        "claim": "15.00"
+      },
+      {
+        "name": "a claim total, example 10: Series C's 200,000 shares owed 25.00 each; with Series A and B, the total preference of 24,023,422.72",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "200000",
+        "claim": "25.00"
+      },
+      {
+        "name": "a claim total on a claim held to 34 digits, example 11: 40,000,000 loan notes owed 1.270665753424657534246575342465753 each",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "40000000",
+        "claim": "1.270665753424657534246575342465753"
+      },
+      {
+        "name": "a claim total on a count at eight places: 1,234.56789012 units owed 10.50 each",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "1234.56789012",
+        "claim": "10.50"
+      },
+      {
+        "name": "a claim with no units outstanding: a total of nothing",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "0",
+        "claim": "25.00"
+      },
+      {
+        "name": "common is no claim: no total",
+        "rule": "claim_total",
+        "role": "residual",
+        "units": "1000000",
+        "claim": null
+      },
+      {
+        "name": "a class over a threshold is no claim: no total, the options at 2.00 of example 10",
+        "rule": "claim_total",
+        "role": "threshold",
+        "units": "150000",
+        "claim": null
+      },
+      {
+        "name": "a residual class that states a claim is still no claim: no total, as the allocation reads it",
+        "rule": "claim_total",
+        "role": "residual",
+        "units": "1000",
+        "claim": "10"
       }
     ],
     "refused": [
@@ -5395,6 +5458,41 @@
         "rule": "waterfall",
         "record": "growth",
         "values": ["-0.01"]
+      },
+      {
+        "name": "a claim total with units below zero",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "-100",
+        "claim": "10"
+      },
+      {
+        "name": "a claim total with a claim below zero",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "100",
+        "claim": "-10"
+      },
+      {
+        "name": "a claim total for a claim with no amount",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": "100",
+        "claim": null
+      },
+      {
+        "name": "a claim total with no units stated",
+        "rule": "claim_total",
+        "role": "claim",
+        "units": null,
+        "claim": "10"
+      },
+      {
+        "name": "a claim total for a role outside its domain",
+        "rule": "claim_total",
+        "role": "senior",
+        "units": "100",
+        "claim": "10"
       }
     ]
   },
@@ -16629,9 +16727,41 @@
         "ourPayout": "0",
         "oursReason": null,
         "reason": null
+      },
+      {
+        "claimTotal": "13023422.72"
+      },
+      {
+        "claimTotal": "6000000"
+      },
+      {
+        "claimTotal": "5000000"
+      },
+      {
+        "claimTotal": "50826630.1369863014"
+      },
+      {
+        "claimTotal": "12962.96284626"
+      },
+      {
+        "claimTotal": "0"
+      },
+      {
+        "claimTotal": null
+      },
+      {
+        "claimTotal": null
+      },
+      {
+        "claimTotal": null
       }
     ],
     "refused": [
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
       "invalid_securities_input",
       "invalid_securities_input",
       "invalid_securities_input",

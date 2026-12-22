@@ -6,6 +6,7 @@ import {
   aboutWords,
   heldBackWords,
   HOW_TO,
+  isNeeded,
   NEED_WORDS,
   onRecordWords,
   whoWords,
@@ -48,6 +49,7 @@ describe('what is not worked out without it', () => {
     [['geography'], 'Shown as "Not recorded" by geography'],
     [['client_figures'], 'No look-through figures for the client'],
     [['fund_terms'], 'Fees and end dates not known'],
+    [['sale_proceeds'], 'No answer to what we would receive in a sale'],
   ] as const)('says %j once and in a line', (codes, words) => {
     expect(heldBackWords(codes)).toBe(words);
   });
@@ -113,6 +115,14 @@ describe('each need', () => {
     const names = BOOK_NEEDS.map((need) => NEED_WORDS[need]);
     expect(new Set(names).size).toBe(names.length);
     for (const name of names) expect(name).toMatch(/^[A-Z][^.]+$/);
+  });
+
+  it('is needed, but for the three that are only useful to have', () => {
+    expect(BOOK_NEEDS.filter((need) => !isNeeded(need))).toEqual([
+      'base_case',
+      'fund_terms',
+      'securities',
+    ]);
   });
 
   it('is explained in whole sentences, where it has to be', () => {

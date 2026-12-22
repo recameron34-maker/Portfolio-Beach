@@ -1,6 +1,6 @@
 import type { BookEffect, BookFinding, BookKind, BookParty } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
-import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
+import { EQUITY_DEAL_TYPES, FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { plural } from '../common/format.js';
 import { partsOf } from './flows.js';
@@ -75,6 +75,13 @@ export const dealTypeIn = (vehicleType: Text): string =>
 /** What kind of deal an investment is, as the rows of the file leave it. */
 export const dealTypeNow = (position: Position): string =>
   factNow(position, 'dealType') ?? dealTypeIn(factNow(position.vehicle, 'vehicleType'));
+
+/**
+ * Whether an investment is one in the equity of a company, as the rows of the file leave it: only
+ * such a one has the quarters of its company (mon.quarterly_performance) and its classes of shares.
+ */
+export const isEquity = (position: Position): boolean =>
+  EQUITY_DEAL_TYPES.includes(dealTypeNow(position));
 
 export function finishRows(plan: Plan): Planned {
   const { taking, record, sees } = plan.input;
@@ -464,7 +471,8 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
       // A new pooled commitment gets the position that carries its value in the same step.
       position(entity.onRecord ? entity.position : plan.positions.positionFor(entity));
       sponsor(entity.fund.sponsor);
-    } else if (entity.kind === 'sponsor') sponsor(entity);
+    } else if (entity.kind === 'security_class') position(entity.position);
+    else if (entity.kind === 'sponsor') sponsor(entity);
     else if (entity.kind === 'company') plan.parties.behindWalls(entity).forEach(position);
     else if (entity.kind === 'base_case') position(entity.position);
     else if (entity.kind === 'fund' || entity.kind === 'contact') sponsor(entity.sponsor);

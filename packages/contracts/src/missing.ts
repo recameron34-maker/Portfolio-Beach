@@ -33,15 +33,21 @@ export const BOOK_NEEDS = [
   'base_case',
   /** What a fund charges and how long it runs, of each fund with a commitment. */
   'fund_terms',
+  /** A class of the company's shares or notes, with what is held of it and its terms. */
+  'securities',
 ] as const;
 export const bookNeed = z.enum(BOOK_NEEDS);
 export type BookNeed = z.infer<typeof bookNeed>;
 
 /**
- * Useful, and needed for none of our own figures (D22): they come last, however many lack them,
- * and the page says so of each.
+ * Useful, and needed for none of our own figures (D21, D22): they come last wherever gaps are
+ * listed, however many lack them, and a book that lacks nothing else is said to lack nothing.
  */
-export const USEFUL_NEEDS: ReadonlySet<BookNeed> = new Set(['base_case', 'fund_terms']);
+export const USEFUL_NEEDS: ReadonlySet<BookNeed> = new Set([
+  'base_case',
+  'fund_terms',
+  'securities',
+]);
 
 /** What is not worked out, or not shown, without it. */
 export const HELD_BACK = [
@@ -68,6 +74,8 @@ export const HELD_BACK = [
   'client_figures',
   /** What the fund charges, and when its investment period and its term end. */
   'fund_terms',
+  /** What each class of the company, and what is held of it, would receive in a sale. */
+  'sale_proceeds',
 ] as const;
 export const heldBack = z.enum(HELD_BACK);
 export type HeldBack = z.infer<typeof heldBack>;

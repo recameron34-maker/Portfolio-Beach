@@ -164,6 +164,7 @@ export class SponsorsService {
           domain: t.domain,
           code: t.code,
           label: t.label,
+          plainWords: t.plainWords,
           parentCode: t.parentCode,
           active: t.active,
           sortOrder: t.sortOrder,
@@ -171,7 +172,8 @@ export class SponsorsService {
         .from(t)
         .orderBy(asc(t.domain), asc(t.sortOrder), asc(t.code));
       const domains: Taxonomy['domains'] = [];
-      for (const { domain, ...term } of rows) {
+      for (const { domain, plainWords, ...row } of rows) {
+        const term = plainWords === null ? row : { ...row, plainWords };
         const current = domains[domains.length - 1];
         if (current?.domain === domain) current.terms.push(term);
         else domains.push({ domain, terms: [term] });

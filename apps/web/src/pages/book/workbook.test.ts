@@ -65,8 +65,17 @@ describe('the blank workbook', () => {
         ? line.replace(' and Period end.', ONE_OF_ITS_FIGURES)
         : line;
     };
+    // A row copied from one to the other stands under its own headings: a field added since is behind them.
+    const addedTo = (kind: BookKind | undefined): string[] =>
+      bookFieldsOf(kind ?? 'vehicle')
+        .filter((field) => field.added)
+        .map(({ label }) => label);
     expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
-      sent.map((sheet) => [sheet.name, [lineOf(sheet)], sheet.headings]),
+      sent.map((sheet, at) => [
+        sheet.name,
+        [lineOf(sheet)],
+        [...sheet.headings, ...addedTo(BOOK_KIND_ORDER[at])],
+      ]),
     );
   });
 
@@ -84,7 +93,9 @@ describe('the blank workbook', () => {
         .map(({ key }) => key)
         .filter((key) => NO_COLUMN[kind]?.includes(key) !== true);
       const stand = headings.map((heading) => fieldOf(kind, heading));
-      expect(stand.slice(0, fields.length)).toEqual(fields.map((key) => [key]));
+      const first = stand.slice(0, fields.length);
+      expect(first.every((of) => of.length === 1)).toBe(true);
+      expect(first.flat().sort()).toEqual([...fields].sort());
       // And nothing stands behind them: every heading of that workbook has its field.
       expect(stand.slice(fields.length).flat()).toEqual([]);
       expect(rest).toEqual([]);
@@ -142,6 +153,33 @@ describe('the workbook of everything on record', () => {
     expect(cells.value).toEqual({ t: 'number', v: '-250000', style: 'money' });
     expect(cells.ownership).toEqual({ t: 'number', v: '0.125', style: 'percent' });
     expect(cells.statedMultiple).toEqual({ t: 'number', v: '1.8', style: 'money' });
+  });
+
+  it('writes shares, what one costs and a ratio so that each reads as what it is', () => {
+    const sheet = bookSheets({
+      security: [
+        record(
+          {
+            company: 'Trial Cedar Holdings',
+            securityClass: 'Series B Preferred',
+            sharesHeld: '1250000.5',
+            costPerShare: '9.1666666667',
+            conversionRatio: '2',
+            dayCount: 'day_count.actual_365',
+          },
+          'security',
+        ),
+      ],
+    })[BOOK_KIND_ORDER.indexOf('security')];
+    const [, headings = [], row = []] = sheet?.rows ?? [];
+    const under = (label: string): StyledCell | undefined =>
+      row[headings.findIndex((cell) => cell.t === 'text' && cell.v === label)];
+    expect(under('Shares held')).toEqual({ t: 'number', v: '1250000.5', style: 'integer' });
+    expect(under('Cost per share')).toEqual({ t: 'number', v: '9.1666666667', style: 'money' });
+    expect(under('Conversion ratio')).toEqual({ t: 'text', v: '2:1' });
+    expect(under('Shares outstanding')).toEqual({ t: 'text', v: MISSING });
+    // Its own column, behind the ones of the workbook that was given out.
+    expect(under('Day count')).toEqual({ t: 'text', v: 'Actual/365' });
   });
 
   it('says that a figure or a name is missing, and leaves another gap empty', () => {

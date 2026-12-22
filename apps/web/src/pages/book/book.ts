@@ -40,6 +40,7 @@ import {
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
 import { answersTo, listAsked, mayBeEmpty } from './answers.js';
+import { asTyped } from './form-values.js';
 
 /*
  * What the pages of the team's own files and records say, worked out from the answers of the API
@@ -392,7 +393,10 @@ export function amountText(value: string, currency: string | null, cents = false
   return text.replace('$', currency === null ? '' : `${currency} `);
 }
 
-const isAmount = (field: Pick<BookField, 'type'> | undefined): boolean =>
+/** A field as far as its values are worded by it. */
+type Worded = Pick<BookField, 'type' | 'counts' | 'places'>;
+
+const isAmount = (field: Worded | undefined): boolean =>
   field?.type === 'amount' || field?.type === 'signed';
 
 /** At least `places` decimals, and every further digit the figure has. */
@@ -403,7 +407,7 @@ function withPlaces(value: string, places: number): string {
 
 /** One value as a person reads it. Text that is not what its field holds is shown as it came. */
 export function valueText(
-  field: Pick<BookField, 'type'> | undefined,
+  field: Worded | undefined,
   value: string | null | undefined,
   currency: string | null,
 ): string {
@@ -418,6 +422,12 @@ export function valueText(
         : value;
     case 'multiple':
       return DECIMAL_PATTERN.test(value) ? `${withPlaces(value, 2)}x` : value;
+    case 'quantity': {
+      if (!DECIMAL_PATTERN.test(value)) return value;
+      const text = asTyped(field, value);
+      if (field.counts !== 'price' || currency === null) return text;
+      return currency === 'USD' ? `$${text}` : `${currency} ${text}`;
+    }
     case 'date':
     case 'quarter_end': {
       const date = formatDate(value);
@@ -498,6 +508,8 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   base_case: ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'],
   base_case_year: ['periodEnd', 'revenueLtm', 'ebitdaLtm', 'netDebt', 'caseDate'],
   commitment_plan: ['year', 'planned'],
+  security: ['securityClass', 'securityType', 'sharesHeld', 'cost', 'costPerShare'],
+  security_right: ['securityClass', 'rightType', 'summary'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */
@@ -509,7 +521,7 @@ export const toldColumns = (kind: BookKind, hasOne: (key: string) => boolean): B
 
 /** A figure, which stands at the right of its column. */
 export const isFigure = (field: Pick<BookField, 'type'>): boolean =>
-  ['amount', 'signed', 'percent', 'multiple', 'count'].includes(field.type);
+  ['amount', 'signed', 'percent', 'multiple', 'quantity', 'count'].includes(field.type);
 
 /**
  * The fields a form, a list or a sheet of these records has a place for. The second way to write a

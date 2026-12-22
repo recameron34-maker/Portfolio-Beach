@@ -152,6 +152,9 @@ export function fits(
     case 'percent':
     case 'multiple':
       return most(numbers);
+    case 'quantity':
+      // "2:1" is no number by itself, and stands under few headings that mean anything else.
+      return most(numbers) || (certain && field.counts === 'ratio' && !most(dates));
     case 'year':
       return most(numbers) || most(dates);
     case 'date':

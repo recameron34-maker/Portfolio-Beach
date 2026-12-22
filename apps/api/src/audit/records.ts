@@ -55,6 +55,21 @@ const RECORDS = sql`record as not materialized (
     from mon.underwriting_case x join place p on p.id = x.investment_id
   union all select x.id, v.name || ', ' || x.year, null
     from mon.pacing_plan x join core.vehicle v on v.id = x.vehicle_id
+  union all select x.id, x.short_name || ' of ' || p.name || ' in ' || p.vehicle, null
+    from mon.security_class x join place p on p.id = x.investment_id
+  union all select x.id, c.short_name || ' of ' || p.name || ' in ' || p.vehicle, x.effective_from
+    from mon.security_class_version x
+    join mon.security_class c on c.id = x.class_id join place p on p.id = x.investment_id
+  union all select x.id, c.short_name || ' of ' || p.name || ' in ' || p.vehicle, null
+    from mon.security_right x
+    join mon.security_class c on c.id = x.security_class_id join place p on p.id = x.investment_id
+  union all select x.id, c.short_name || ' of ' || p.name || ' in ' || p.vehicle, x.movement_date
+    from mon.holding_movement x
+    join mon.security_class c on c.id = x.security_class_id join place p on p.id = x.investment_id
+  union all select x.id, p.name || ' in ' || p.vehicle, x.as_of_date
+    from mon.capital_table x join place p on p.id = x.investment_id
+  union all select x.id, p.name || ' in ' || p.vehicle, null
+    from mon.class_list_statement x join place p on p.id = x.investment_id
   union all select id, name, null from deal.opportunity
   union all select id, full_name, null from rel.contact
   union all select id, file_name, null from doc.document

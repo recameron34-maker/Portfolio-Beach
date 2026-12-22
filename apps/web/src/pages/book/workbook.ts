@@ -21,7 +21,9 @@ import { isOwnName } from './names.js';
 
 type OnRecord = Readonly<Partial<Record<BookKind, readonly BookRecord[]>>>;
 
-const NUMBER_STYLES: Partial<Record<BookField['type'], 'money' | 'percent' | 'integer'>> = {
+type NumberStyle = 'money' | 'percent' | 'integer';
+
+const NUMBER_STYLES: Partial<Record<BookField['type'], NumberStyle>> = {
   amount: 'money',
   signed: 'money',
   multiple: 'money',
@@ -29,13 +31,20 @@ const NUMBER_STYLES: Partial<Record<BookField['type'], 'money' | 'percent' | 'in
   count: 'integer',
 };
 
+/** How a field's figures stand in a cell; none for words, and for a ratio, which reads "2:1". */
+function styleOf({ type, counts }: BookField): NumberStyle | undefined {
+  if (type !== 'quantity') return NUMBER_STYLES[type];
+  if (counts === 'ratio') return undefined;
+  return counts === 'price' ? 'money' : 'integer';
+}
+
 /**
  * One value in its cell (docs/06 section 3): a figure as a number, a missing one said to be, a date
  * in words. A name that is missing is said to be as well: under another name an empty cell reads as
  * the same one.
  */
 function cellOf(field: BookField, value: string | null): StyledCell {
-  const style = NUMBER_STYLES[field.type];
+  const style = styleOf(field);
   if (value === null)
     return style === undefined && field.party === undefined
       ? { t: 'empty' }
@@ -91,14 +100,21 @@ function sheetOf(
     ],
   };
 }
-const columnsOf = (kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] =>
-  fieldsUsed(kind, records)
+
+/** The columns of that workbook where they stand in it, so a row copied from it fits, then the ones added since. */
+function columnsOf(kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] {
+  const columns = fieldsUsed(kind, records)
     .filter(
       ({ key }) =>
         NOT_ASKED[kind]?.includes(key) !== true ||
         records.some(({ values }) => (values[key] ?? null) !== null),
     )
     .map((field) => headed(kind, field));
+  return [
+    ...columns.filter(({ added }) => added !== true),
+    ...columns.filter(({ added }) => added === true),
+  ];
+}
 
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
   BOOK_KIND_ORDER.map((kind) => {

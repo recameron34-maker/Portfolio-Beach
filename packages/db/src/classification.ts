@@ -36,6 +36,20 @@ export const METADATA_COLUMNS: readonly string[] = [
   'source_locator',
 ];
 
+/**
+ * The columns of a versioned securities record classed below its table (decision 0035): who
+ * submitted, changed and approved a version is personal; its number, state and approval time say
+ * nothing about the company.
+ */
+const SECURITY_VERSION_COLUMNS: Record<string, DataClass> = {
+  version: 'internal',
+  state: 'internal',
+  approved_at: 'internal',
+  entered_by: 'confidential_personal',
+  changed_by: 'confidential_personal',
+  approved_by: 'confidential_personal',
+};
+
 export const CLASSIFICATION: Record<string, TableClassification> = {
   'core.app_user': {
     default: 'confidential_personal',
@@ -184,6 +198,56 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   // lower than the table: who decided on a suggestion, and when, says a mark is about to move.
   // (The bookkeeping columns every table shares stay internal, as everywhere.)
   'mon.valuation_suggestion': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // Securities held in a company (migration 0060, decision 0035): a capital structure, its terms
+  // and the rights that go with them are MNPI, and so are the reasons and notes, which describe
+  // the company. Who submitted, changed and approved a version is personal; the version number,
+  // its state, its record's key and the approval time say nothing about the company.
+  'mon.security_class': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  'mon.security_class_version': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: SECURITY_VERSION_COLUMNS,
+  },
+  'mon.security_right': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  // Capitalization tables, their lines and capital events (migration 0061): the counts, the holder
+  // groups, the events and their reasons are MNPI. A record's key, like its version number, says
+  // nothing about the company.
+  'mon.capital_table': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  'mon.capital_table_line': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  'mon.capital_event': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  // Our holdings and our share of a vehicle (migration 0062): our shares, our cost and our share
+  // of a vehicle are MNPI like the company's own counts, and so are the cash flow and the event a
+  // movement names. A record's key, like its version number, says nothing about the company.
+  'mon.holding_movement': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  'mon.vehicle_interest': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  // Who said that the classes on record are all the company has, and when (migration 0062): what
+  // was said is about the company; the person is personal, and the order of the statements says
+  // nothing about it.
+  'mon.class_list_statement': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { stated_by: 'confidential_personal', stated_at: 'internal', sequence: 'internal' },
+  },
   // The pipeline (migration 0013): a named deal, its sponsor, size and stage are MNPI from the day
   // it is sourced; the lead is personal; the scenario tag is test bookkeeping.
   'deal.opportunity': {

@@ -369,6 +369,21 @@ describe('who is told what', () => {
     });
   });
 
+  it('counts the companies without a class for those who read classes alone', async () => {
+    const counted: Record<string, string | undefined> = {};
+    for (const role of ROLES) counted[role] = countsOf(await missing(only(role))).securities;
+    // The one that was sold is not among them.
+    expect(counted).toEqual({
+      viewer: undefined,
+      deal_team: '0 of 5',
+      operations: '0 of 5',
+      approver: '0 of 5',
+      investor_relations: undefined,
+      platform_admin: undefined,
+      auditor: '0 of 5',
+    });
+  });
+
   it("counts a client's own accounts for those people alone", async () => {
     expect(countsOf(data)).toMatchObject({ value: '7 of 11', client_share: '0 of 2' });
     expect(countsOf(await missing(ENTITLED))).toMatchObject({
@@ -490,6 +505,32 @@ describe('something nobody dated', () => {
       commitmentDateKnown: false,
     });
     expect(itemOf(now, 'value', OWN_FUND)).toMatchObject({ clientName: CLIENT, since: null });
+  });
+});
+
+describe('the classes of a company', () => {
+  it('are asked for while it is held, and no longer once one of them is on record', async () => {
+    // Held on that day, and sold at the end of the year.
+    const then = await missing('ops.one', '2024-06-30');
+    expect(itemOf(then, 'securities', SOLD)).toBeDefined();
+    expect(itemOf(data, 'securities', SOLD)).toBeUndefined();
+
+    const { kind, values } = itemOf(data, 'securities', SHORT)!.record!;
+    const known = Object.entries(values).filter(([, value]) => value !== null);
+    await ops.enter({
+      kind,
+      values: {
+        ...Object.fromEntries(known),
+        securityClass: 'Series A Preferred',
+        securityType: 'security_type.preferred',
+        sharesHeld: '500000',
+        cost: '10000000.00',
+      },
+    });
+    const after = await missing();
+    expect(countsOf(after).securities).toBe('1 of 5');
+    expect(itemOf(after, 'securities', SHORT)).toBeUndefined();
+    expect(after.gaps.at(-1)?.need).toBe('securities');
   });
 });
 

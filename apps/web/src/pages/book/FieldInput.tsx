@@ -156,6 +156,7 @@ const DIGITS: ReadonlySet<BookField['type']> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'count',
   'year',
 ]);
@@ -254,7 +255,9 @@ export function FieldInput({
   return (
     <Input
       {...props}
-      {...(DIGITS.has(field.type) ? { inputMode: 'decimal' as const } : {})}
+      {...(DIGITS.has(field.type) && field.counts !== 'ratio'
+        ? { inputMode: 'decimal' as const }
+        : {})}
       {...(unit === undefined ? {} : { contentAfter: unit })}
     />
   );

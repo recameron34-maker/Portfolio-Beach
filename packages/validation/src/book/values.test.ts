@@ -439,6 +439,139 @@ describe('percentages and multiples', () => {
 
 const PERIOD = field('date', { key: 'asOf' });
 
+describe('shares, what one costs and how many it becomes', () => {
+  const price = field('quantity', { counts: 'price' });
+  const ratio = field('quantity', { counts: 'ratio' });
+  const number = (text: string, more: Partial<BookCell> = {}): BookCell =>
+    cell(text, { kind: 'number', ...more });
+
+  it('reads a number of shares, whole or in part, in any way a team writes one', () => {
+    const cases: [string | BookCell, string][] = [
+      ['1250000', '1250000'],
+      ['1,250,000', '1250000'],
+      ['1,250,000 shares', '1250000'],
+      ['1.25m', '1250000'],
+      ['1,250,000.12345678', '1250000.12345678'],
+      ['0', '0'],
+      ['nil', '0'],
+      [number('1250000.5'), '1250000.5'],
+      [number('0.123456789'), '0.12345679'],
+    ];
+    for (const [source, expected] of cases)
+      expect(value('quantity', source), JSON.stringify(source)).toBe(expected);
+    expect(value('quantity', '-')).toBeNull();
+    expect(read('quantity', '-')).toEqual({ value: null });
+    expect(value('quantity', '1.250', { mark: 'comma' })).toBe('1250');
+    expect(read('quantity', '1.250').question).toBe('decimalMark');
+  });
+
+  it('reads the unit of the shares from their own heading alone', () => {
+    expect(value('quantity', number('1250'), { unit: '1000' })).toBe('1250000');
+    expect(value('quantity', '1.25m', { unit: '1000' })).toBe('1250000');
+  });
+
+  it('reads what one share costs to the places it is written with', () => {
+    const cases: [string | BookCell, string][] = [
+      ['10', '10'],
+      ['$10.00', '10'],
+      ['USD 7.1428571429', '7.1428571429'],
+      ['$1,000', '1000'],
+      ['$10.00 per share', '10'],
+      ['$10.00/share', '10'],
+      [number('0.0833333333333333'), '0.0833333333'],
+    ];
+    for (const [source, expected] of cases)
+      expect(value(price, source), JSON.stringify(source)).toBe(expected);
+    expect(read(price, '$10.00').currency).toBe('$');
+    expect(read(price, '10.00 EUR').currency).toBe('EUR');
+    expect(read(price, number('10', { shown: { currency: 'EUR' } })).currency).toBe('EUR');
+    expect(read(price, '1.250').question).toBe('decimalMark');
+  });
+
+  it('reads a ratio as shares for one share, however it is written', () => {
+    const cases: [string | BookCell, string][] = [
+      ['2', '2'],
+      ['2:1', '2'],
+      ['2 : 1', '2'],
+      ['1:1', '1'],
+      ['3:2', '1.5'],
+      ['1.25:1', '1.25'],
+      ['2 for 1', '2'],
+      ['2-for-1', '2'],
+      ['2 to 1', '2'],
+      ['2.0x', '2'],
+      ['1.333', '1.333'],
+      ['2:3', '0.6666666667'],
+      [number('1.3333333333333333'), '1.3333333333'],
+    ];
+    for (const [source, expected] of cases)
+      expect(value(ratio, source), JSON.stringify(source)).toBe(expected);
+    expect(read(ratio, '1,333').question).toBe('decimalMark');
+    expect(value(ratio, '1,333', { mark: 'comma' })).toBe('1.333');
+  });
+
+  it('knows a ratio that the spreadsheet turned into a time of day, and says so', () => {
+    // 2:1 typed into a cell is one minute past two, and 1:1 one minute past one.
+    for (const [text, written, expected] of [
+      ['0.0840277777777778', '2:1', '2'],
+      ['0.0423611111111111', '1:1', '1'],
+      ['0.126388888888889', '3:2', '1.5'],
+      ['0.417361111111111', '10:1', '10'],
+    ] as const) {
+      const found = read(ratio, number(text));
+      expect(found.value, text).toBe(expected);
+      expect(found.notes?.map(({ code, message }) => [code, message])).toEqual([
+        [
+          'time_of_day',
+          `The spreadsheet turned ${written} into a time of day, which it keeps as ${text}: read as ${written}.`,
+        ],
+      ]);
+    }
+    // Written by hand, or a true fraction: nobody typed a time.
+    expect(value(ratio, number('0.084'))).toBe('0.084');
+    expect(value(ratio, number('0.777777777777778'))).toBe('0.7777777778');
+    expect(value('quantity', number('0.0840277777777778'))).toBe('0.08402778');
+  });
+
+  it('reads shares written as money as the face amount of a note, and says so', () => {
+    const cells: [string | BookCell, string, string][] = [
+      ['$5,000,000', '5000000', '$'],
+      ['EUR 2.5m', '2500000', 'EUR'],
+      [number('1250000', { shown: { currency: 'USD' } }), '1250000', 'USD'],
+    ];
+    for (const [source, expected, currency] of cells) {
+      const found = read('quantity', source);
+      expect([found.value, found.currency]).toEqual([expected, currency]);
+      expect(found.notes?.map(({ code }) => code)).toEqual(['face_amount']);
+      expect(found.notes?.[0]?.message).toMatch(/read as the face amount of a note/);
+    }
+  });
+
+  it('refuses what is no such number, and says how to write it', () => {
+    const cases: [BookField, string | BookCell, string, RegExp][] = [
+      [field('quantity'), '-5,000', 'negative', /cannot be negative/],
+      [field('quantity'), '2:1', 'not_shares', /is not a number of shares/],
+      [field('quantity'), '12%', 'not_shares', /is not a number of shares/],
+      [field('quantity'), number('0.12', { percent: true }), 'not_shares', /not a number/],
+      [field('quantity'), 'all of them', 'not_shares', /Write it in digits, such as 1250000/],
+      [field('quantity'), '100000000000000000', 'too_large', /larger than/],
+      [price, '2:1', 'not_price', /is not what one share costs/],
+      [price, '1.2m', 'not_price', /is not what one share costs/],
+      [price, '5%', 'not_price', /is not what one share costs/],
+      [ratio, '$2', 'not_ratio', /is not a ratio/],
+      [ratio, '2:0', 'not_ratio', /is not a ratio/],
+      [ratio, '2:1:1', 'not_ratio', /is not a ratio/],
+      [ratio, '50%', 'not_ratio', /Write 2 for 2:1/],
+    ];
+    for (const [of, source, code, words] of cases) {
+      const found = read(of, source);
+      expect(found.value, JSON.stringify(source)).toBeNull();
+      expect(found.problem?.code, JSON.stringify(source)).toBe(code);
+      expect(found.problem?.message).toMatch(words);
+    }
+  });
+});
+
 describe('dates', () => {
   it('reads every way a team writes a day', () => {
     const writings = [
@@ -796,6 +929,14 @@ describe('coded values', () => {
     });
     expect(term('holding', 'sector', 'Healthcare / Consumer').problem?.code).toBe('unknown_term');
     expect(term('holding', 'sector', 'TBD')).toEqual({ value: null });
+  });
+
+  it('takes "None" for an answer where the list has it, and for a gap anywhere else', () => {
+    const protection = field('term', { domain: 'anti_dilution' });
+    expect(read(protection, 'None')).toEqual({ value: 'anti_dilution.none' });
+    expect(read(protection, 'none')).toEqual({ value: 'anti_dilution.none' });
+    expect(value(protection, 'n/a')).toBeNull();
+    expect(read(field('term', { domain: 'sector' }), 'None')).toEqual({ value: null });
   });
 
   it('gives no home to a word whose value was taken off the list on record', () => {

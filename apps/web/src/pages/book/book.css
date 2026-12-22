@@ -516,6 +516,17 @@
 .pb-book-form > .is-long {
   grid-column: 1 / -1;
 }
+/* The parts of a long form, each under its own name with a hairline before it. */
+.pb-book-part > .pb-book-form {
+  padding: var(--pb-space-2) 0 var(--pb-space-5);
+}
+.pb-book-part + .pb-book-part {
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-book-part > summary {
+  display: flex;
+  min-height: 40px;
+}
 /* What is asked about a field stands under its words, not beside the next field. */
 .pb-book-form .pb-book-answers,
 .pb-book-form .pb-btn-quiet {

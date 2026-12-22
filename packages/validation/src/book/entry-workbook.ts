@@ -34,8 +34,6 @@ const INVESTMENT = 'Investment number|Company|Vehicle';
 /** Its sheets that no kind stands for yet, with their headings. */
 const LATER_SHEETS: Readonly<Record<string, string>> = {
   'Exchange rates': 'Date|Currency|US dollars for one unit|Note',
-  Securities: `${INVESTMENT}|Class|Type|Terms from|Shares held|Cost|Cost per share|Issue price|Rank in a sale|Liquidation preference|Preference on|Participation|Participation cap|Dividend or interest rate|Cumulative|Dividend form|Compounding|Accrues from|Convertible|Conversion price|Conversion ratio|Accrued on conversion|Anti-dilution|Exercise price|Expiry|Maturity|Votes per share|Shares outstanding|Currency|Note`,
-  'Security rights': `${INVESTMENT}|Class|Right|Summary|Changes who is paid what|Note`,
 };
 export const NOT_KEPT_YET = 'this portal does not keep it yet';
 

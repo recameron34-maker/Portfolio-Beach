@@ -1,26 +1,29 @@
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import type { PgColumn } from 'drizzle-orm/pg-core';
+import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { BookKind } from '@pb/contracts';
-import { asSystemActor, schema } from '@pb/db';
+import { asSystemActor, loadSecuritiesOf, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { FUNDED_HERE } from '../capital/settlement.js';
+import { grouped } from '../common/grouped.js';
 import type {
   FlowOnRecord,
   Holder,
   NoticeOnRecord,
   QuarterOnRecord,
+  SecuritiesOnRecord,
   StatementOnRecord,
   ValueOnRecord,
 } from './model.js';
 import { POSITION_FIGURES, positionOf } from './model.js';
 import type { RowInput } from './plan.js';
 import { plain } from './record.js';
+import { securitiesOnRecord } from './security-record.js';
 
 /*
- * The figures on record of the positions a file is about: flows, statements, values, quarters and
- * notices, read once for the whole file and only for what its kinds are compared with. As the
- * system actor, like the record itself (record.ts).
+ * The figures on record of the positions a file is about: flows, statements, values, quarters,
+ * notices and classes of shares, read once for the whole file and only for what its kinds are
+ * compared with. As the system actor, like the record itself (record.ts).
  */
 
 export interface FiguresOnRecord {
@@ -34,6 +37,8 @@ export interface FiguresOnRecord {
   values: ReadonlyMap<string, readonly ValueOnRecord[]>;
   quarters: ReadonlyMap<string, readonly QuarterOnRecord[]>;
   notices: ReadonlyMap<string, readonly NoticeOnRecord[]>;
+  /** The classes of shares or notes of an investment's company, with all that is Current of each. */
+  securities: ReadonlyMap<string, SecuritiesOnRecord>;
 }
 
 export const NO_FIGURES: FiguresOnRecord = {
@@ -43,26 +48,11 @@ export const NO_FIGURES: FiguresOnRecord = {
   values: new Map(),
   quarters: new Map(),
   notices: new Map(),
+  securities: new Map(),
 };
 
 const APPROVED = 'record_status.approved';
 const TAKEN_OUT = 'record_status.superseded';
-
-function grouped<R, T>(
-  rows: readonly R[],
-  keyOf: (row: R) => string | null,
-  of: (row: R) => T,
-): Map<string, T[]> {
-  const out = new Map<string, T[]>();
-  for (const row of rows) {
-    const key = keyOf(row);
-    if (key === null) continue;
-    const list = out.get(key);
-    if (list === undefined) out.set(key, [of(row)]);
-    else list.push(of(row));
-  }
-  return out;
-}
 
 /** The kinds that are compared with each sort of figure. */
 const COMPARED: Readonly<Record<Exclude<keyof FiguresOnRecord, 'takenOut'>, readonly BookKind[]>> =
@@ -73,6 +63,8 @@ const COMPARED: Readonly<Record<Exclude<keyof FiguresOnRecord, 'takenOut'>, read
     values: ['holding', 'commitment', 'mark', 'statement', 'cash_flow'],
     quarters: ['quarter'],
     notices: ['notice'],
+    // An investment that is moved to another company would leave its classes behind.
+    securities: ['security', 'security_right', 'holding'],
   };
 
 /**
@@ -102,10 +94,23 @@ export async function loadFigureHolders(
   return holders;
 }
 
+/** The figures that only an investment has. */
+const OF_INVESTMENT: Partial<Record<BookKind, PgTable & { id: PgColumn; investmentId: PgColumn }>> =
+  {
+    mark: schema.valuation,
+    quarter: schema.quarterlyPerformance,
+    security: schema.securityClassVersion,
+    security_right: schema.securityRight,
+  };
+
 async function holderIn(tx: Tx, kind: BookKind, id: string): Promise<string | null> {
-  if (kind === 'mark' || kind === 'quarter') {
-    const t = kind === 'mark' ? schema.valuation : schema.quarterlyPerformance;
-    const [found] = await tx.select({ id: t.investmentId }).from(t).where(eq(t.id, id));
+  const byInvestment = OF_INVESTMENT[kind];
+  if (byInvestment !== undefined) {
+    const t = byInvestment;
+    const [found] = await tx
+      .select({ id: sql<string>`${t.investmentId}` })
+      .from(t)
+      .where(eq(t.id, id));
     return found?.id ?? null;
   }
   const t =
@@ -292,6 +297,8 @@ export function loadFigures(
           (r) => r.commitmentId ?? r.investmentId,
           ({ investmentId: _investment, commitmentId: _commitment, ...on }) => on,
         );
+      if (investments.size > 0 && wanted('securities'))
+        figures.securities = securitiesOnRecord(await loadSecuritiesOf(stx, [...investments]));
       return figures;
     },
     { clientIds },

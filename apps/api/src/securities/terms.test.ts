@@ -1,0 +1,496 @@
+import { describe, expect, it } from 'vitest';
+import { waterfallOnDate } from '@pb/calc';
+import type { PositionSecurityRecords, SecurityClassVersionRow, SecurityRightRow } from '@pb/db';
+import { costOf, stackOn, wordOnClasses } from './records.js';
+import { noteLacks, settled, termsFromEachDay, termsOf } from './terms.js';
+import type { Beside } from './terms.js';
+
+/*
+ * What a record leaves to its reader (docs/08 section 15, "What the words of a record settle"): the
+ * terms carried from one version to the next, the terms the words of the sheet settle, the counts
+ * put together class by class, notes counted by the note, and a cost nobody gave. Every class,
+ * count and price here is made up.
+ */
+
+const COMMON = 'c-common';
+const PREFERRED = 'c-preferred';
+const NOTE = 'c-note';
+const DAY = '2021-05-14';
+
+const NO_TERMS = Object.fromEntries(
+  Object.keys(termsOf({} as SecurityClassVersionRow)).map((term) => [term, null]),
+);
+type Stated = Partial<SecurityClassVersionRow>;
+const version = (classId: string, effectiveFrom: string, terms: Stated = {}) =>
+  ({
+    ...NO_TERMS,
+    id: `${classId}@${effectiveFrom}`,
+    classId,
+    effectiveFrom,
+    nameInDocuments: classId,
+    currency: 'USD',
+    ...terms,
+  }) as SecurityClassVersionRow;
+
+/** Series B as the sheet's own example has it: $10.00, 1x of the issue price, 2:1, no dividend. */
+const SERIES_B: Stated = {
+  originalIssuePrice: '10.00',
+  seniorityRank: 1,
+  preferenceMultiple: '1',
+  preferenceBase: 'preference_base.issue_price',
+  participation: 'participation.none',
+  dividendRate: '0',
+  conversionPrice: '5.00',
+};
+
+interface Company {
+  versions: SecurityClassVersionRow[];
+  types?: Record<string, string>;
+  counts?: [classId: string, day: string, outstanding: string, whole?: boolean][];
+  held?: [classId: string, day: string, shares: string, cost: string | null][];
+  all?: { complete: boolean; classIds: string[] };
+  rights?: [classId: string, affects: boolean | null][];
+}
+const TYPES: Record<string, string> = {
+  [COMMON]: 'security_type.common',
+  [PREFERRED]: 'security_type.preferred',
+  [NOTE]: 'security_type.shareholder_loan_note',
+};
+/** The records of a made-up position, as the queries of @pb/db give them: only what a rule reads. */
+const company = (of: Company): PositionSecurityRecords =>
+  ({
+    classes: [...new Set(of.versions.map((v) => v.classId))].map((id) => ({
+      id,
+      shortName: id,
+      securityType: of.types?.[id] ?? TYPES[id],
+    })),
+    versions: of.versions,
+    rights: (of.rights ?? []).map(([securityClassId, affectsWaterfall], n) => ({
+      id: `right-${String(n)}`,
+      securityClassId,
+      affectsWaterfall,
+    })) as SecurityRightRow[],
+    tables: (of.counts ?? []).map(([securityClassId, asOfDate, outstanding, whole], n) => ({
+      table: {
+        id: `table-${String(n)}`,
+        asOfDate,
+        isComplete: whole === true,
+        reservedUnissuedOptions: whole === true ? '0' : null,
+      },
+      lines: [{ securityClassId, outstanding }],
+    })),
+    events: [],
+    movements: (of.held ?? []).map(([securityClassId, movementDate, shares, cost], n) => ({
+      recordKey: `buy-${String(n)}`,
+      securityClassId,
+      movementDate,
+      movementKind: 'movement_kind.purchase',
+      heldVia: 'held_via.direct',
+      shares,
+      cost,
+    })),
+    vehicleInterests: [],
+    classList:
+      of.all === undefined ? null : { isComplete: of.all.complete, classIds: of.all.classIds },
+  }) as unknown as PositionSecurityRecords;
+
+describe('the terms from each day they changed', () => {
+  it('a version that leaves a term out keeps what was stated before, and says which version said it', () => {
+    const [first, second] = termsFromEachDay([
+      version(PREFERRED, DAY, SERIES_B),
+      version(PREFERRED, '2024-01-01', { seniorityRank: 2 }),
+    ]);
+    expect(first!.terms).toMatchObject({ seniorityRank: 1, originalIssuePrice: '10.00' });
+    expect(second!.terms).toMatchObject({
+      effectiveFrom: '2024-01-01',
+      seniorityRank: 2,
+      originalIssuePrice: '10.00',
+      conversionPrice: '5.00',
+      // What no version states stays missing: nothing usual is put in its place.
+      dividendForm: null,
+    });
+    expect(second!.statedIn.seniorityRank).toBe(`${PREFERRED}@2024-01-01`);
+    expect(second!.statedIn.originalIssuePrice).toBe(`${PREFERRED}@${DAY}`);
+    expect(second!.statedIn).not.toHaveProperty('dividendForm');
+  });
+
+  it('a price and a ratio are two ways to say one thing: the later one ends the earlier', () => {
+    const [, second] = termsFromEachDay([
+      version(PREFERRED, DAY, SERIES_B),
+      version(PREFERRED, '2024-01-01', { conversionRatioStated: '3' }),
+    ]);
+    expect(second!.terms).toMatchObject({ conversionPrice: null, conversionRatioStated: '3' });
+  });
+
+  it('an amount a share is not carried past a split: it meant another share', () => {
+    const versions = [
+      version(PREFERRED, DAY, SERIES_B),
+      version(PREFERRED, '2024-01-01', { seniorityRank: 2 }),
+    ];
+    const [, second] = termsFromEachDay(versions, ['2023-06-30']);
+    expect(second!.terms).toMatchObject({
+      originalIssuePrice: null,
+      conversionPrice: null,
+      preferenceMultiple: '1',
+      seniorityRank: 2,
+    });
+    // A split before the terms, or after the version, changes nothing of what is carried.
+    for (const day of ['2020-06-30', '2024-06-30']) {
+      expect(termsFromEachDay(versions, [day])[1]!.terms.originalIssuePrice).toBe('10.00');
+    }
+  });
+});
+
+describe('what the words of a record settle', () => {
+  const ALONE: Beside = { common: null, onlyClaim: null };
+  const read = (securityType: string, terms: Stated, beside = ALONE) =>
+    settled({ id: PREFERRED, securityType }, termsOf(version(PREFERRED, DAY, terms)), beside);
+  const preferred = 'security_type.preferred';
+
+  it('a conversion price converts the class, divides its issue price, and is into the one common class', () => {
+    const { terms, settled: why } = read(preferred, SERIES_B, { common: COMMON, onlyClaim: null });
+    expect(terms).toMatchObject({
+      convertible: true,
+      conversionNumerator: 'conversion_numerator.issue_price',
+      underlyingClassId: COMMON,
+    });
+    expect(why).toEqual([
+      { term: 'convertible', by: 'has_conversion_terms' },
+      { term: 'conversionNumerator', by: 'price_divides_the_issue_price' },
+      { term: 'underlyingClassId', by: 'one_common_class' },
+    ]);
+    // On a preference of a stated amount, the price divides that amount.
+    expect(
+      read(preferred, {
+        ...SERIES_B,
+        preferenceBase: 'preference_base.stated_amount',
+        preferenceStatedAmount: '1000',
+      }).terms.conversionNumerator,
+    ).toBe('conversion_numerator.stated_amount');
+  });
+
+  it('a ratio is the issue price over the conversion price, so it gives the price at which accrued dividends convert', () => {
+    const ratio = {
+      ...SERIES_B,
+      conversionPrice: null,
+      conversionRatioStated: '2',
+      dividendRate: '0.08',
+      accruedOnConversion: 'accrued_on_conversion.converts',
+    };
+    const { terms, settled: why } = read(preferred, ratio);
+    expect(terms).toMatchObject({
+      conversionPrice: '5',
+      conversionRatioStated: '2',
+      conversionNumerator: 'conversion_numerator.issue_price',
+    });
+    expect(why).toContainEqual({ term: 'conversionPrice', by: 'ratio_gives_the_price' });
+    // On a stated amount it is that amount over the price.
+    expect(
+      read(preferred, {
+        ...ratio,
+        preferenceBase: 'preference_base.stated_amount',
+        preferenceStatedAmount: '1000',
+      }).terms,
+    ).toMatchObject({
+      conversionPrice: '500',
+      conversionNumerator: 'conversion_numerator.stated_amount',
+    });
+    // Nothing accrued converts here, so the ratio says all there is to say.
+    for (const other of [{ accruedOnConversion: null }, { originalIssuePrice: null }])
+      expect(read(preferred, { ...ratio, ...other }).terms.conversionPrice).toBeNull();
+  });
+
+  it('what is stated is never touched, and with two classes of common the one it converts into is asked for', () => {
+    const { terms, settled: why } = read(
+      preferred,
+      { ...SERIES_B, convertible: false },
+      { common: COMMON, onlyClaim: PREFERRED },
+    );
+    expect(terms).toMatchObject({ convertible: false, underlyingClassId: null, seniorityRank: 1 });
+    expect(why.map(({ term }) => term)).toEqual(['conversionNumerator']);
+    expect(read(preferred, SERIES_B).terms.underlyingClassId).toBeNull();
+  });
+
+  it('a dividend that accrues to the preference is in it; one that does not carry forward is owed to nobody', () => {
+    const accretes = read(preferred, {
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.pik_accrete',
+    });
+    expect(accretes.terms.accruedInPreference).toBe(true);
+    // What happens to it on conversion is a term of its own: asked for, never assumed.
+    expect(accretes.terms.accruedOnConversion).toBeNull();
+    const lost = read(preferred, {
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.cash',
+      dividendCumulative: false,
+    });
+    expect(lost.terms).toMatchObject({
+      accruedInPreference: false,
+      accruedOnConversion: 'accrued_on_conversion.forfeited',
+    });
+    const carried = read(preferred, {
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.cash',
+      dividendCumulative: true,
+    });
+    expect(carried.terms.accruedInPreference).toBeNull();
+    expect(carried.settled).toEqual([]);
+    expect(
+      read(preferred, {
+        dividendRate: '0.08',
+        dividendForm: 'dividend_form.cash',
+        dividendCumulative: true,
+        preferenceBase: 'preference_base.issue_price_and_accrued',
+      }).terms.accruedInPreference,
+    ).toBe(true);
+  });
+
+  it('the preference of a note is what it is repaid in a sale, unless it is on its face amount alone', () => {
+    const note = 'security_type.shareholder_loan_note';
+    expect(read(note, { preferenceMultiple: '1' }).terms.saleRepaymentMultiple).toBe('1');
+    expect(
+      read(note, {
+        preferenceMultiple: '1.5',
+        preferenceBase: 'preference_base.issue_price_and_accrued',
+      }).terms.saleRepaymentMultiple,
+    ).toBe('1.5');
+    // 1.5 times the face amount and the interest once is not 1.5 times both: asked for.
+    expect(
+      read(note, { preferenceMultiple: '1.5', preferenceBase: 'preference_base.issue_price' }).terms
+        .saleRepaymentMultiple,
+    ).toBeNull();
+  });
+
+  it('a convertible note converts in a sale at its price, or at what its ratio makes of its face amount', () => {
+    const note = 'security_type.convertible_note';
+    expect(read(note, { conversionPrice: '4' }).terms).toMatchObject({
+      convertible: true,
+      saleConversionPrice: '4',
+    });
+    expect(
+      read(note, { conversionRatioStated: '250', originalIssuePrice: '1000' }).terms
+        .saleConversionPrice,
+    ).toBe('4');
+    expect(read(note, { conversionRatioStated: '250' }).terms.saleConversionPrice).toBeNull();
+  });
+
+  it('the one class with a claim comes first; a warrant is over the one common class', () => {
+    expect(
+      read(preferred, { ...SERIES_B, seniorityRank: null }, { common: null, onlyClaim: PREFERRED })
+        .terms.seniorityRank,
+    ).toBe(1);
+    const warrant = read(
+      'security_type.warrant',
+      { exercisePrice: '0.01' },
+      { common: COMMON, onlyClaim: null },
+    );
+    expect(warrant.terms.underlyingClassId).toBe(COMMON);
+    const profits = read('security_type.profits_interest', { exercisePrice: '12' });
+    expect(profits.terms.participationThreshold).toBe('12');
+  });
+
+  it('a note asks for its face amount, and for what its interest does when it converts', () => {
+    const lacks = (kind: string, terms: Stated) => noteLacks(kind, read(kind, terms).terms);
+    expect(lacks('security_type.shareholder_loan_note', {})).toEqual(['originalIssuePrice']);
+    expect(
+      lacks('security_type.convertible_note', {
+        originalIssuePrice: '1000',
+        conversionPrice: '4',
+        dividendRate: '0.06',
+      }),
+    ).toEqual(['accruedOnConversion']);
+    expect(
+      lacks('security_type.convertible_note', {
+        originalIssuePrice: '1000',
+        conversionPrice: '4',
+        dividendRate: '0',
+      }),
+    ).toEqual([]);
+    expect(lacks(preferred, {})).toEqual([]);
+  });
+});
+
+describe('the counts of a company, put together class by class', () => {
+  const versions = [version(COMMON, '2019-03-01'), version(PREFERRED, DAY, SERIES_B)];
+  const counts: Company['counts'] = [
+    [COMMON, '2019-03-01', '5000000'],
+    [PREFERRED, DAY, '1250000'],
+  ];
+  const held: Company['held'] = [[PREFERRED, DAY, '1250000', '12500000']];
+  const all = { complete: true, classIds: [COMMON, PREFERRED] };
+  const at = (records: PositionSecurityRecords, value: string, asOf = '2026-09-30') =>
+    waterfallOnDate({ ...stackOn(records, asOf).input, value });
+
+  it('the latest count of each class, and the whole company once a person says these are all the classes', () => {
+    const silent = company({ versions, counts, held });
+    expect(at(silent, '60000000').reason).toBe('stack_incomplete');
+    expect(stackOn(silent, '2026-09-30').counts.withoutCount).toEqual([]);
+
+    const said = company({ versions, counts, held, all });
+    // At 5.00 a common share, 37.5m, the class is paid the same either way. Below, its 12.5m; above,
+    // a third of the company: 2,500,000 of the 7,500,000 common shares there would be.
+    expect(at(said, '20000000').ourPayout!.toFixed()).toBe('12500000');
+    expect(at(said, '60000000').ourPayout!.toFixed()).toBe('20000000');
+    expect(at(said, '60000000').converted).toEqual([PREFERRED]);
+  });
+
+  it('a class added since a person said so ends their word, and one with no count is named', () => {
+    const later = company({
+      versions: [...versions, version('c-new', '2025-01-01', SERIES_B)],
+      types: { ...TYPES, 'c-new': 'security_type.preferred' },
+      counts,
+      held,
+      all,
+    });
+    expect(wordOnClasses(later)).toEqual({ complete: false, addedSince: ['c-new'] });
+    expect(at(later, '60000000').reason).toBe('stack_incomplete');
+    expect(stackOn(later, '2026-09-30').counts.withoutCount).toEqual(['c-new']);
+    // On a date before its terms the new class is not in the company, so it is not asked for.
+    expect(stackOn(later, '2024-12-31').counts.withoutCount).toEqual([]);
+  });
+
+  it('a later count of one class leaves the others as they were counted', () => {
+    const records = company({
+      versions,
+      counts: [...counts, [COMMON, '2025-06-30', '7500000']],
+      held,
+      all,
+    });
+    // 60m over 10,000,000 common shares, 2,500,000 of them ours.
+    expect(at(records, '60000000').ourPayout!.toFixed()).toBe('15000000');
+    // A year before, the earlier count stands.
+    expect(at(records, '60000000', '2025-06-29').ourPayout!.toFixed()).toBe('20000000');
+    expect([...stackOn(records, '2026-09-30').counts.countedOn]).toEqual([
+      [COMMON, '2025-06-30'],
+      [PREFERRED, DAY],
+    ]);
+  });
+
+  it('after a table of the whole company, a class counted later is added to it, and one that came later needs its own count', () => {
+    const whole: Company['counts'] = [[COMMON, '2022-01-01', '5000000', true]];
+    const newer = [version(COMMON, '2019-03-01'), version(PREFERRED, '2023-05-14', SERIES_B)];
+    const counted = company({
+      versions: newer,
+      counts: [...whole, [PREFERRED, '2023-05-14', '1250000']],
+      held: [[PREFERRED, '2023-05-14', '1250000', '12500000']],
+    });
+    expect(at(counted, '60000000').ourPayout!.toFixed()).toBe('20000000');
+    // The table could have listed a class that was there on its day: it had none.
+    const listed = company({
+      versions: [...newer, version('c-old', '2020-01-01')],
+      types: { ...TYPES, 'c-old': 'security_type.common' },
+      counts: [...whole, [PREFERRED, '2023-05-14', '1250000']],
+      held,
+    });
+    const { byUnit } = stackOn(listed, '2026-09-30');
+    expect(byUnit.tables[0]!.lines.find((line) => line.classId === 'c-old')!.outstanding).toBe('0');
+  });
+
+  it('two counts of one day are both read, one of them of the whole company or not', () => {
+    const records = company({
+      versions,
+      counts: [
+        [COMMON, DAY, '5000000', true],
+        [PREFERRED, DAY, '1250000'],
+      ],
+      held,
+    });
+    expect(at(records, '60000000').ourPayout!.toFixed()).toBe('20000000');
+  });
+
+  it('a right that changes who is paid what stops the answer, said or not said, and can be left out', () => {
+    for (const affects of [true, null]) {
+      const records = company({ versions, counts, held, all, rights: [[PREFERRED, affects]] });
+      expect(at(records, '60000000').reason).toBe('right_not_modeled');
+      const without = stackOn(records, '2026-09-30', { leaveRightsOut: true });
+      expect(waterfallOnDate({ ...without.input, value: '60000000' }).reason).toBeNull();
+      expect(without.rights).toHaveLength(1);
+    }
+    const harmless = company({ versions, counts, held, all, rights: [[PREFERRED, false]] });
+    expect(at(harmless, '60000000').reason).toBeNull();
+  });
+});
+
+describe('notes, counted by the note', () => {
+  /** 4,000 notes of 1,000 each at 10% simple from the day they were issued, repaid once, and common. */
+  const LOAN: Stated = {
+    originalIssuePrice: '1000',
+    seniorityRank: 1,
+    preferenceMultiple: '1',
+    dividendRate: '0.10',
+    dividendForm: 'dividend_form.pik_accrete',
+    compounding: 'compounding.none',
+    dayCount: 'day_count.actual_365',
+    accrualStartDate: '2024-01-01',
+  };
+  const records = (loan: Stated) =>
+    company({
+      versions: [version(COMMON, '2024-01-01'), version(NOTE, '2024-01-01', loan)],
+      counts: [
+        [COMMON, '2024-01-01', '1000000'],
+        [NOTE, '2024-01-01', '4000'],
+      ],
+      held: [[NOTE, '2024-01-01', '1000', '1000000']],
+      all: { complete: true, classIds: [COMMON, NOTE] },
+    });
+
+  it('4,000 notes of 1,000 are owed 4.4m after a year at 10%, and the answer comes back by the note', () => {
+    // 365 days from 2024-01-01 is 2024-12-31.
+    const stack = stackOn(records(LOAN), '2024-12-31');
+    const answer = waterfallOnDate({ ...stack.input, value: '10000000' });
+    const note = stack.inUnits(answer.classes.find((row) => row.classId === NOTE)!);
+    expect(note.payout.toFixed()).toBe('4400000');
+    expect(note.units.toFixed()).toBe('4000');
+    expect(note.perUnit.toFixed()).toBe('1100');
+    expect(note.claim!.toFixed()).toBe('1100');
+    expect(note.ours!.toFixed()).toBe('1000');
+    expect(note.ourPayout!.toFixed()).toBe('1100000');
+    // Common is not touched: 5.6m over a million shares.
+    const common = stack.inUnits(answer.classes.find((row) => row.classId === COMMON)!);
+    expect(common.perUnit.toFixed()).toBe('5.6');
+  });
+
+  it('with no face amount nothing is worked out, and that is what is asked for', () => {
+    const { originalIssuePrice: _price, ...without } = LOAN;
+    const stack = stackOn(records(without), '2024-12-31');
+    const answer = waterfallOnDate({ ...stack.input, value: '10000000' });
+    expect(answer.reason).toBe('term_missing');
+    expect(stack.lacking(answer.missing)).toEqual([
+      { record: 'class', key: NOTE, terms: ['originalIssuePrice'] },
+    ]);
+    // What it lacks beside it is still named.
+    const { preferenceMultiple: _multiple, ...bare } = without;
+    const barer = stackOn(records(bare), '2024-12-31');
+    expect(
+      barer.lacking(waterfallOnDate({ ...barer.input, value: '1' }).missing)[0]!.terms,
+    ).toEqual(['originalIssuePrice', 'saleRepaymentMultiple']);
+  });
+});
+
+describe('what our shares cost', () => {
+  const versions = [version(COMMON, DAY)];
+  const none = { value: null, reason: 'no_locked_mark' as const };
+
+  it('a purchase that does not say what it cost leaves the cost unknown, and the others their price', () => {
+    const records = company({
+      versions,
+      held: [
+        [COMMON, DAY, '100', '1000'],
+        [COMMON, '2022-01-01', '50', null],
+      ],
+    });
+    const cost = costOf(records, stackOn(records, '2026-09-30'), COMMON, none);
+    expect(cost.held!.toFixed()).toBe('150');
+    expect(cost).toMatchObject({
+      cost: null,
+      averageCost: null,
+      reason: 'cost_not_recorded',
+      valueToCostReason: 'cost_not_recorded',
+    });
+    expect(cost.purchases.map((p) => p.pricePaid?.toFixed() ?? null)).toEqual(['10', null]);
+    // Before that purchase everything is known.
+    const before = costOf(records, stackOn(records, '2021-12-31'), COMMON, none);
+    expect(before.averageCost!.toFixed()).toBe('10');
+    expect(before.reason).toBeNull();
+  });
+});

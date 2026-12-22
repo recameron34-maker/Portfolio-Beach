@@ -3,8 +3,8 @@ import { Outlet, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { FundCommitmentRow, InvestmentDetail } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
-import { DEAL_TABS } from '../../app/nav.js';
-import { commitmentsQuery, investmentQuery } from '../../app/queries.js';
+import { DEAL_TABS, SECURITIES_TAB } from '../../app/nav.js';
+import { commitmentsQuery, investmentQuery, meQuery } from '../../app/queries.js';
 import {
   Badge,
   ErrorState,
@@ -40,6 +40,7 @@ import {
   valueBasis,
 } from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
+import { canReadClasses, holdsClasses } from '../securities/api.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -229,6 +230,7 @@ export function DealWorkspace(): ReactNode {
     enabled: isFund && q.data.commitmentId !== null,
     retry: false,
   });
+  const me = useQuery(meQuery);
   const log = useActionLog();
   if (q.isPending || commitments.isLoading) return <PageSkeleton tiles={4} rows={6} />;
   // A 404 or 403 hides the position even when a refetch fails over cached data: after an
@@ -255,6 +257,8 @@ export function DealWorkspace(): ReactNode {
         : commitments.isError
           ? { missing: 'Commitments could not load' }
           : { missing: 'Its commitment is not on the commitments list' };
+  // A fund commitment and a loan hold no shares of a company, and not every role sees them.
+  const hasClasses = holdsClasses(d) && canReadClasses(me.data?.roles ?? []);
   return (
     <>
       <DealBanner detail={d} actions={<InvestmentActions detail={d} onSaid={log.record} />} />
@@ -263,7 +267,7 @@ export function DealWorkspace(): ReactNode {
       <TabNav
         label="Deal workspace"
         className="pb-deal-tabs"
-        items={DEAL_TABS.map((t) => ({
+        items={DEAL_TABS.filter((t) => t.path !== SECURITIES_TAB || hasClasses).map((t) => ({
           to: `/portfolio/${id}${t.path}`,
           label: t.label,
           exact: t.path === '',

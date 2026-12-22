@@ -146,6 +146,8 @@ export type {
   UnderwritingPointRow,
   UnderwritingScenario,
 } from './underwriting.js';
+export { SECURITIES_FILE_NAME, SECURITIES_PART, SECURITIES_SCENARIOS } from './securities.js';
+export type { SecuritiesScenario } from './securities.js';
 export {
   WEEKLY_HEADER,
   WEEKLY_MOVES,

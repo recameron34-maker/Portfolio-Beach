@@ -10,7 +10,7 @@ import type {
   MissingItem,
   UnderwritingVersionRef,
 } from '@pb/contracts';
-import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
+import { EQUITY_DEAL_TYPES, VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { paymentsMissing } from '../analytics/analytics.service.js';
 import type { QuarterRow } from '../analytics/analytics.service.js';
 import { coversDealType, entryAndCurrent, lackingFigures } from '../analytics/value-creation.js';
@@ -48,6 +48,7 @@ export const RESTS_ON: Record<BookNeed, readonly HeldBack[]> = {
   client_share: ['client_figures'],
   base_case: ['plan'],
   fund_terms: ['fund_terms'],
+  securities: ['sale_proceeds'],
 };
 
 /** Whose record names what a new one is about: that of an investment, or of a commitment. */
@@ -97,6 +98,8 @@ export interface BookFacts {
   positions: readonly PositionFacts[];
   commitments: readonly LoadedCommitment[];
   shares: readonly ClientShare[];
+  /** The positions with a class of shares or notes on record; null for a person who reads none. */
+  withClasses: ReadonlySet<string> | null;
 }
 
 /* ---- A position, or a commitment that has none, as the pages show it on the date ---- */
@@ -578,13 +581,27 @@ const shareGap = (share: ClientShare): Gap => ({
   record: { kind: 'client_commitment', id: share.id, missing: ['ownership'] },
 });
 
+/** What is held of a company, by its classes. Their terms come with them, as far as known. */
+const classesGap = (held: Held): Gap =>
+  gapOf(held, {
+    holdsBack: [...RESTS_ON.securities],
+    record: {
+      kind: 'security',
+      id: null,
+      holder: held.holder,
+      known: {},
+      missing: ['securityClass', 'securityType', 'sharesHeld', 'cost'],
+    },
+  });
+
 const mostFirst = (a: Gap, b: Gap): number => b.holdsBack.length - a.holdsBack.length;
 
 /**
  * Every need in the order the page lists it, with how many positions, commitments or shares have
  * it: those entered or committed to by the date. In each, the one that holds back most first.
  */
-export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts): NeedJudged[] {
+export function judgeNeeds(facts: BookFacts): NeedJudged[] {
+  const { asOf, positions, commitments, shares, withClasses } = facts;
   const commitmentOf = new Map(commitments.map((c) => [c.row.id, c]));
   const held = positions.map((p) => ({
     p,
@@ -605,6 +622,11 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
   const quarters = reporting.map((one) => quarterGaps(one.p, one.held, asOf));
   const planned = held.filter(({ p }) => underwritingFormOf(p.row.dealType) !== null);
   const asked = shares.filter((share) => isAsked(share, asOf));
+  // Of a company that was sold nobody asks any more what a sale would bring.
+  const inClasses =
+    withClasses === null
+      ? []
+      : held.filter(({ p }) => p.row.isActive && EQUITY_DEAL_TYPES.includes(p.row.dealType));
 
   const judged: Record<BookNeed, { of: number; gaps: (Gap | null | undefined)[] }> = {
     value: { of: all.length, gaps: all.map((one) => valueGap(one, asOf)) },
@@ -625,6 +647,10 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     },
     base_case: { of: planned.length, gaps: planned.map((one) => baseCaseGap(one.p, one.held)) },
     fund_terms: fundTerms(commitments),
+    securities: {
+      of: inClasses.length,
+      gaps: inClasses.map((one) => (withClasses?.has(one.p.row.id) ? null : classesGap(one.held))),
+    },
   };
   return BOOK_NEEDS.map((need) => ({
     need,

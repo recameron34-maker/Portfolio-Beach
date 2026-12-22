@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { InvestmentDetail } from '@pb/contracts';
 import {
   Badge,
@@ -25,6 +26,7 @@ import { PositionGaps } from './book/PositionGaps.js';
 import { AsStatedCard } from './deal/AsStatedCard.js';
 import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail } from './deal/data.js';
+import { heldAs } from './securities/words.js';
 
 function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
   const o = detail.operating;
@@ -170,6 +172,19 @@ export function InvestmentDetailPage(): ReactNode {
                     value: d.hq === null ? MISSING : headOfficeText(d.hq),
                   },
                   { label: 'Investment number', value: d.investmentNumber },
+                  // The classes of the company, for the roles that read them; a loan has none.
+                  ...(d.heldAs === null
+                    ? []
+                    : [
+                        {
+                          label: 'Held as',
+                          value: (
+                            <Link to="/portfolio/$id/securities" params={{ id: d.id }}>
+                              {heldAs(d.heldAs)}
+                            </Link>
+                          ),
+                        },
+                      ]),
                 ]
           }
         />

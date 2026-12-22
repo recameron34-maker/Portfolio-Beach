@@ -55,6 +55,8 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
   commitment: 'core.commitment',
   holding: 'core.investment',
   fund_holding: 'core.fund_holding',
+  security: 'mon.security_class_version',
+  security_right: 'mon.security_right',
   cash_flow: 'mon.cash_flow',
   mark: 'mon.valuation',
   statement: 'mon.position_statement',

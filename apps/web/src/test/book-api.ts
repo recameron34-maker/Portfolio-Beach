@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { dealStageMachine } from '@pb/workflows';
+import { LISTS } from '../../../../packages/validation/src/book/fixtures.js';
 import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
@@ -19,24 +20,36 @@ export function bookTaxonomy(): Taxonomy {
       sortOrder: at + 1,
     })),
   });
-  return {
-    domains: [
-      ...taxonomyFixture().domains,
-      list('vehicle_type', ['Co-invest fund', 'CV fund', 'Primary program (fund of funds)']),
-      list('sponsor_tier', ['Core relationship', 'Active', 'Watch', 'New']),
-      list('strategy', ['Buyout', 'Growth', 'Secondaries']),
-      list('flow_type', [
-        'Contribution',
-        'Distribution',
-        'Fee',
-        'Expense',
-        'Recallable distribution',
-      ]),
-      list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
-      list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
-      list('deal_stage', dealStageMachine.states),
-    ],
-  };
+  const own = [
+    ...taxonomyFixture().domains,
+    list('vehicle_type', ['Co-invest fund', 'CV fund', 'Primary program (fund of funds)']),
+    list('sponsor_tier', ['Core relationship', 'Active', 'Watch', 'New']),
+    list('strategy', ['Buyout', 'Growth', 'Secondaries']),
+    list('flow_type', [
+      'Contribution',
+      'Distribution',
+      'Fee',
+      'Expense',
+      'Recallable distribution',
+    ]),
+    list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
+    list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
+    list('deal_stage', dealStageMachine.states),
+  ];
+  const known = new Set(own.map(({ domain }) => domain));
+  // The rest as the database is seeded with them: the terms of a class of shares and its rights.
+  const seeded = [...LISTS]
+    .filter(([domain]) => !known.has(domain))
+    .map(([domain, terms]) => ({
+      domain,
+      terms: terms.map((term, at) => ({
+        ...term,
+        parentCode: null,
+        active: true,
+        sortOrder: at + 1,
+      })),
+    }));
+  return { domains: [...own, ...seeded] };
 }
 
 export interface BookApi extends StandInBook {

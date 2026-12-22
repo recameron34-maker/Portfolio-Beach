@@ -1,11 +1,10 @@
 import { D, alignedQuarterEnd, containingQuarterEnd, isQuarterEnd } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { bookFieldsOf } from '@pb/validation';
-import { EQUITY_DEAL_TYPES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtPct } from '../common/format.js';
 import { APPROVED, QUARTERLY_FIGURE_KEYS } from '../intake/promote.js';
-import { dealTypeNow } from './finish.js';
+import { isEquity } from './finish.js';
 import { linkFigure, meantBy } from './holders.js';
 import { listNames } from './links.js';
 import { NAMING, finding, holderName, mention, statedBeginning } from './model.js';
@@ -48,7 +47,7 @@ function linkQuarter(plan: Plan, row: DraftRow): void {
       `${holderName(subject)} is a commitment to a fund, and a quarter holds the figures of one company. Put in what the fund is worth as a value or a capital account statement.`,
       company === null ? 'investmentNumber' : 'company',
     );
-  else if (subject?.kind === 'investment' && !keepsQuarters(subject)) isLoan(row, [subject]);
+  else if (subject?.kind === 'investment' && !isEquity(subject)) isLoan(row, [subject]);
 }
 
 /** A sponsor may close its books a few days beside the quarter's end: the figures are the quarter's. */
@@ -82,7 +81,7 @@ function linkCompany(plan: Plan, row: DraftRow, at: Text): void {
   // A name that a person has to settle first is not read as a gap.
   if (company === null || (vehicle === null && (row.values.vehicle ?? null) !== null)) return;
   const held = plan.positions.running(company, vehicle, at);
-  const keep = held.filter(keepsQuarters);
+  const keep = held.filter(isEquity);
   const loans = held.filter((position) => !keep.includes(position));
   if (loans.length > 0 && keep.length === 0) return isLoan(row, loans);
   if (loans.length > 0) {
@@ -103,10 +102,6 @@ function linkCompany(plan: Plan, row: DraftRow, at: Text): void {
   row.holders.push(...all);
   if (from !== null && !row.holders.includes(from)) row.holders.push(from);
 }
-
-/** Only an equity investment has the quarters of its company (mon.quarterly_performance). */
-const keepsQuarters = (position: Position): boolean =>
-  EQUITY_DEAL_TYPES.includes(dealTypeNow(position));
 
 function isLoan(row: DraftRow, loans: readonly Position[]): void {
   mention(row, ...loans);

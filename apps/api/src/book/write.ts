@@ -10,6 +10,7 @@ import { writeNotices } from './write-notices.js';
 import { writeParties, writeRelations } from './write-parties.js';
 import { writePositions } from './write-positions.js';
 import { refreshAfterQuarters, writeQuarters } from './write-quarters.js';
+import { writeSecurities } from './write-securities.js';
 import { withSettlements } from './write-settlements.js';
 import { Work } from './work.js';
 import type { Approval } from './work.js';
@@ -29,6 +30,7 @@ export async function writeApproved(approval: Approval): Promise<void> {
       await writeHeld(work);
       await writePlans(work);
       await writePositions(work);
+      await writeSecurities(work);
       await writeStatements(work);
       await writeQuarters(work);
       await withSettlements(work, async () => {

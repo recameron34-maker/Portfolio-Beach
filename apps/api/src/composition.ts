@@ -14,6 +14,7 @@ import {
   pacingPlansOffRecord,
   readClientReports,
   reportTemplates,
+  securitiesConfig,
 } from '@pb/contracts';
 import type {
   ClientReports,
@@ -23,6 +24,7 @@ import type {
   OpsDropTemplates,
   PacingConfig,
   ReportTemplates,
+  SecuritiesConfig,
 } from '@pb/contracts';
 import {
   APP_ROLES,
@@ -96,6 +98,8 @@ export interface Runtime {
   diligenceTemplates: DiligenceTemplates;
   /** config/pacing.json, checked at startup (each plan's vehicle against the record too): each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
   pacing: PacingConfig;
+  /** config/securities.json, checked at startup: the tolerances of the tie-out, the reach of the payoff curve and the roll's tolerance (docs/08 section 15, decision 0035). */
+  securities: SecuritiesConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
   /** config/client_reports.json, checked against the templates at startup: which files a client's package becomes (decision 0031 D24). */
@@ -218,6 +222,11 @@ export function loadDiligenceTemplates(configDir: string): DiligenceTemplates {
 /** config/pacing.json: the plans and the target ranges the pacing view reads (docs/04 M17, docs/08 section 14). */
 export function loadPacingConfig(configDir: string): PacingConfig {
   return loadStrict(configDir, 'pacing.json', pacingConfig);
+}
+
+/** config/securities.json: the settings the securities rules read (docs/08 section 15, decision 0035). */
+export function loadSecuritiesConfig(configDir: string): SecuritiesConfig {
+  return loadStrict(configDir, 'securities.json', securitiesConfig);
 }
 
 /**
@@ -475,6 +484,7 @@ export async function buildRuntime(
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
     pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
+    securities: loadSecuritiesConfig(config.PB_CONFIG_DIR),
     reportTemplates: templates,
     clientReports: loadClientReports(config.PB_CONFIG_DIR, templates),
     packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),

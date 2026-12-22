@@ -34,6 +34,8 @@ import { NOTICE_PLANNERS } from './plan-notices.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
 import { POSITION_PLANNERS } from './plan-positions.js';
 import { QUARTER_PLANNERS } from './plan-quarters.js';
+import { SECURITY_PLANNERS } from './plan-securities.js';
+import { SECURITY_RIGHT_PLANNERS } from './plan-security-rights.js';
 import { STATED_PLANNERS } from './plan-stated.js';
 import type { OnRecord, ReaderSees } from './record.js';
 import type { SanityLimits, UnusualTerms } from './settings.js';
@@ -120,6 +122,8 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...NOTICE_PLANNERS,
   ...BASE_CASE_PLANNERS,
   ...COMMITMENT_PLAN_PLANNERS,
+  ...SECURITY_PLANNERS,
+  ...SECURITY_RIGHT_PLANNERS,
 };
 
 export interface FactOptions {

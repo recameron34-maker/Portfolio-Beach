@@ -22,6 +22,8 @@ export * from './connections.js';
 export * from './clearance.js';
 export * from './pacing.js';
 export * from './securities.js';
+export * from './securities-reads.js';
+export * from './routes-securities.js';
 export * from './statistics.js';
 export * from './book.js';
 export * from './routes-book.js';

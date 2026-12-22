@@ -18,6 +18,13 @@ const SETTLED_ON = {
   entry_quarter: '/portfolio/$id/performance',
 } as const;
 
+/** What is added, where the name of its kind does not say it. */
+const TITLES: Readonly<Partial<Record<BookNeed, string>>> = {
+  // An investment is on record already: what is added is what its schedule left out.
+  received: 'Add what was received',
+  securities: 'Add class',
+};
+
 const placeOf = (need: BookNeed): (typeof SETTLED_ON)[keyof typeof SETTLED_ON] | undefined =>
   need in SETTLED_ON ? SETTLED_ON[need as keyof typeof SETTLED_ON] : undefined;
 
@@ -69,11 +76,7 @@ function MissingAction({
         onSaid={onSaid}
       />
     );
-  // An investment is on record already: what is added is what its schedule left out.
-  const title =
-    need === 'received'
-      ? 'Add what was received'
-      : `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}`;
+  const title = TITLES[need] ?? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}`;
   return (
     <RecordButton
       kind={kind}

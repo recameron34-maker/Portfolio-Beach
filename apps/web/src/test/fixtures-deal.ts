@@ -131,6 +131,7 @@ export function dealDetailFixture(overrides: Partial<InvestmentDetail> = {}): In
       },
     },
     statements: [],
+    heldAs: null,
     ...overrides,
   };
   return { ...row, reported: overrides.reported ?? markBehind(row) };

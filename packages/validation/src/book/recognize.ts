@@ -177,6 +177,26 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
   base_case: [['company', 'investmentNumber'], ['plannedExit'], ['moic', 'irr', 'exitMultiple']],
   base_case_year: [['caseDate'], ['periodEnd'], ['revenueLtm', 'ebitdaLtm', 'netDebt']],
   commitment_plan: [['year'], ['planned']],
+  // A class with one of its terms: with no more than its shares and their cost it can be a schedule.
+  security: [
+    ['securityClass'],
+    [
+      'issuePrice',
+      'seniorityRank',
+      'preferenceMultiple',
+      'preferenceBase',
+      'participation',
+      'dividendForm',
+      'conversionPrice',
+      'conversionRatio',
+      'accruedOnConversion',
+      'antiDilution',
+      'exercisePrice',
+      'votesPerShare',
+      'sharesOutstanding',
+    ],
+  ],
+  security_right: [['securityClass'], ['rightType'], ['summary']],
 };
 /**
  * What the heading has to say outright, unless the sheet is called by the kind: an "Exit date"
@@ -204,6 +224,8 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   base_case: SHOWS.base_case,
   base_case_year: [['company', 'investmentNumber', 'caseDate'], ...SHOWS.base_case_year.slice(1)],
   commitment_plan: SHOWS.commitment_plan,
+  security: [['securityClass'], ['securityType', 'sharesHeld', 'cost', 'costPerShare']],
+  security_right: [['securityClass', 'company'], ['rightType'], ['summary']],
 };
 
 /** What moves, each sort in a column of its own: a further one of the same sort is a row of its own. */
@@ -835,7 +857,7 @@ class Trial {
     for (const group of spec.oneOf ?? []) if (!group.some(has)) missing.push(group[0] ?? '');
     const figures = new Set(
       spec.fields
-        .filter(({ type }) => type === 'amount' || type === 'signed')
+        .filter(({ type }) => type === 'amount' || type === 'signed' || type === 'quantity')
         .map(({ key }) => key),
     );
     const needed = new Set([
@@ -1067,6 +1089,12 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       },
     ],
   ),
+  // What a line is worth, or has called, is of the investment: its classes hold what they cost.
+  ...(['holding', 'mark'] as const).map((other): readonly [BookKind, BookKind, Rule] => [
+    other,
+    'security',
+    (schedule) => (has(schedule, 'value', 'paidIn', 'committed') ? other : 'security'),
+  ]),
   // A look through a fund lists what the fund holds, with figures that are not ours. Either could
   // have a fund, a company, a cost and a value, and what we hold ourselves is the commoner sheet.
   [
