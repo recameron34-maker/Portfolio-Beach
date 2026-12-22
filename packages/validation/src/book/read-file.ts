@@ -16,6 +16,7 @@ import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
+import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
 import { factsAround, NO_FACTS, titlesOf } from './sheet-facts.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
@@ -406,6 +407,18 @@ function asDetails(sheet: BookSheet, file: FileContext, hasFigures: boolean): Bo
   };
 }
 
+/** A file whose rows all wait to be filled in is no file that could not be read, and says so. */
+const stillOpen = (sheets: readonly BookSheet[]): BookFinding[] =>
+  sheets.some(({ skipped }) => skipped.some(({ reason }) => reason === REASONS.open))
+    ? [
+        say(
+          'no_rows',
+          'error',
+          'No row of this file is filled in yet. Give its rows their dates and their figures, and add it again.',
+        ),
+      ]
+    : [];
+
 /** Reads every sheet of a file. Pure: what a file says depends on nothing but the file, the lists and the answers. */
 export function readBookFile(input: BookReadInput): BookFileReading {
   const { fileName, grids, lists, bookCurrency, limits } = input;
@@ -501,5 +514,9 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const message = `The file has ${rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
     return { sheets, rows: [], findings: [say('too_many_rows', 'error', message)] };
   }
-  return { sheets: unlisted.askUnder(sheets), rows, findings: [] };
+  return {
+    sheets: unlisted.askUnder(sheets),
+    rows,
+    findings: rows.length > 0 ? [] : stillOpen(sheets),
+  };
 }
