@@ -95,8 +95,9 @@ export const missingItem = z
     /** Whose own commitment it is. */
     clientName: z.string().nullable(),
     /**
-     * The day it has been held or committed since: the one somebody stated, else its first payment
-     * while every payment is on record. Null where neither is known.
+     * The day it has been held or committed since, as its own page gives it: the one somebody
+     * stated, or for an investment else the day of its first payment, a fee included, while every
+     * payment is on record. Null where neither is known.
      */
     since: isoDate.nullable(),
     /** What shows that it is missing, in words, where the need alone does not say it. */

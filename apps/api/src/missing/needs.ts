@@ -45,7 +45,7 @@ export const RESTS_ON: Record<BookNeed, readonly HeldBack[]> = {
   base_case: ['plan'],
   company: ['sector', 'geography'],
   commitment_amount: ['unfunded'],
-  commitment_date: ['earlier_dates'],
+  commitment_date: ['holding_period', 'earlier_dates'],
   client_share: ['client_figures'],
 };
 
@@ -118,9 +118,9 @@ interface Held {
 const lacking = (held: Held, figures: readonly HeldBack[]): HeldBack[] =>
   figures.filter((figure) => held.shown[figure] === null);
 
-/** Held or committed since: the day somebody stated, else the first payment while all are on record. */
-const sinceOf = (date: string, basis: string, { totals }: PositionOnDate): string | null =>
-  basis === STATED ? date : totals.firstContributionDate;
+/** Since when something is committed, as its own page has it: a first call is not that day. */
+const committedSince = (row: LoadedCommitment['row']): string | null =>
+  row.commitmentDateKnown ? row.commitmentDate : null;
 
 const hasPaidInto = (flows: readonly TypedCashFlow[], asOf: string): boolean =>
   summarizeFlows(flows.filter(({ date }) => date <= asOf)).firstContributionDate !== null;
@@ -140,7 +140,12 @@ function heldPosition(
       name: row.commitmentId === null ? row.companyName : (row.sponsorFundName ?? row.companyName),
       vehicleName: row.vehicleName,
       clientName: commitment?.row.clientName ?? null,
-      since: sinceOf(row.entryDate, row.entryDateBasis, on),
+      since:
+        commitment !== undefined
+          ? committedSince(commitment.row)
+          : summary.entryDateKnown
+            ? summary.entryDate
+            : null,
     },
     // The position of a commitment is named, and changed, as the commitment.
     holder:
@@ -176,13 +181,13 @@ const namedBy = (row: FundCommitmentRow): Gap['about'] => ({
 });
 
 function heldCommitment(
-  { row, dateBasis }: LoadedCommitment,
+  { row }: LoadedCommitment,
   own: NonNullable<LoadedCommitment['own']>,
   asOf: string,
 ): Held {
   const on = positionOnDate({ ...own, asOf, exitDate: null });
   return {
-    about: { ...namedBy(row), since: sinceOf(row.commitmentDate, dateBasis, on) },
+    about: { ...namedBy(row), since: committedSince(row) },
     holder: { kind: 'commitment', id: row.id },
     clientsOwn: row.clientName !== null,
     shown: {
@@ -492,17 +497,23 @@ const entryDateGap = ({ row }: PositionFacts, held: Held): Gap | null =>
         record: { ...held.holder, missing: ['entryDate'] },
       });
 
-/** A commitment is made before anything is called, so no payment says when. */
+/**
+ * A commitment is made before anything is called, so no payment says when. Its position is held
+ * since that day where the payments do not all have theirs, as an investment is since its own.
+ */
 const commitmentDateGap = (
   { row, dateBasis }: LoadedCommitment,
-  about: Gap['about'],
+  held: Held | undefined,
 ): Gap | null =>
   dateBasis === STATED
     ? null
     : {
-        about,
+        about: held?.about ?? namedBy(row),
         why: firstKnown(row.commitmentDate),
-        holdsBack: ['earlier_dates'],
+        holdsBack: [
+          ...(held === undefined ? [] : lacking(held, ['holding_period'])),
+          'earlier_dates',
+        ],
         record: { kind: 'commitment', id: row.id, missing: ['commitmentDate'] },
       };
 
@@ -544,7 +555,7 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     ...held.map((one) => one.held),
     ...commitments.flatMap((c) => (c.own === null ? [] : [heldCommitment(c, c.own, asOf)])),
   ];
-  const aboutOf = new Map(all.map(({ about }) => [about.commitmentId, about]));
+  const heldFor = new Map(all.map((one) => [one.about.commitmentId, one]));
   // Where a statement says that more came back than is on record, what is asked for is the payment.
   const told = all.filter(
     (one) => one.shown.paid_in !== null && (one.shown.received !== null || isSilent(one)),
@@ -568,7 +579,7 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     commitment_amount: { of: commitments.length, gaps: [] },
     commitment_date: {
       of: commitments.length,
-      gaps: commitments.map((c) => commitmentDateGap(c, aboutOf.get(c.row.id) ?? namedBy(c.row))),
+      gaps: commitments.map((c) => commitmentDateGap(c, heldFor.get(c.row.id))),
     },
     client_share: {
       of: asked.length,

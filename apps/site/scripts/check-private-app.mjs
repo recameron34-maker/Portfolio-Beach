@@ -4,8 +4,10 @@
 // who may only read signs in and finds nothing to change. Every page of the menu is looked at on a
 // screen and on a phone, and so are the pages and the rows of the portal that came before.
 //   pnpm --filter @pb/site build:site-only
-//   node apps/site/scripts/check-private-app.mjs [the folder of the built site]
-// Nothing outside this machine is asked, and nothing is kept after it.
+//   node apps/site/scripts/check-private-app.mjs [--in=webkit] [the folder of the built site]
+// `--in` names another engine than Chromium: `webkit` is Safari's, `firefox` its own. There the
+// full portal is walked, which is the one people are sent to. Nothing outside this machine is
+// asked, and nothing is kept after it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { areas, portfolioTabs } from '../../../ChatGPT/hosting/portal/menu.mjs';
@@ -13,8 +15,13 @@ import { writePdf } from '../../../packages/pdf/dist/index.js';
 import { left, page as paper, right } from '../../../packages/statements/dist/test/papers.js';
 import { SENT_SHEETS } from '../../../packages/validation/dist/book/entry-workbook.sent.js';
 import { writeStyledWorkbook } from '../../../packages/xlsx/dist/index.js';
-import { launchChromium } from './lib/browser.mjs';
-import { AREA, browserArguments, startPrivateWorker } from './lib/private-worker.mjs';
+import { ENGINES, launch } from './lib/browser.mjs';
+import { AREA, ORIGIN, startPrivateWorker } from './lib/private-worker.mjs';
+import { wayIn } from './lib/way-in.mjs';
+
+const engine = process.argv.find((word) => word.startsWith('--in='))?.slice(5) ?? 'chromium';
+assert.ok(ENGINES.includes(engine), `no engine is called "${engine}": ${ENGINES.join(', ')}`);
+const dist = process.argv.slice(2).find((word) => !word.startsWith('--'));
 
 const SCREEN = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -129,24 +136,24 @@ const people = [];
 
 /** The site's Worker with an empty store of its own. */
 async function open() {
-  const office = await startPrivateWorker(process.argv[2], { listen: true });
-  offices.push(office);
-  return office;
+  const office = await startPrivateWorker(dist, { listen: true });
+  const way = await wayIn(ORIGIN, office.port);
+  offices.push({ stop: () => Promise.all([way.stop(), office.stop()]) });
+  return { ...office, proxy: way.proxy };
 }
 
 /** One person at one screen: their page, and what the browser had to complain about it. */
 async function sit(office, size, cookie) {
-  // The whole Chromium, which shows a PDF in a tab as a person's browser does.
-  const browser = await launchChromium({
-    channel: 'chromium',
-    args: browserArguments(office.port),
-  });
+  const browser = await launch(engine, { proxy: office.proxy });
   browsers.push(browser);
   const context = await browser.newContext({
     viewport: size,
     ignoreHTTPSErrors: true,
     serviceWorkers: 'block',
-    ...(size === PHONE ? { isMobile: true, hasTouch: true } : {}),
+    // Firefox knows no phone: its page is only as narrow as one.
+    ...(size === PHONE
+      ? { hasTouch: true, ...(engine === 'firefox' ? {} : { isMobile: true }) }
+      : {}),
   });
   if (cookie !== undefined) {
     const [name, value] = cookie.split(/=(.*)/);
@@ -161,7 +168,17 @@ async function sit(office, size, cookie) {
   const open = new Set();
   page.on('request', (request) => open.add(request));
   page.on('requestfinished', (request) => open.delete(request));
-  page.on('pageerror', (error) => complaints.push(`an error: ${error.message}`));
+  const fits = [];
+  page.on('pageerror', (error) => {
+    if (error.message === STILL_FITTING) fits.push(error.message);
+    else complaints.push(`an error: ${error.message}`);
+  });
+  // Only Firefox writes to the console that the page's policy stopped something it can go without.
+  await page.addInitScript(() => {
+    globalThis.addEventListener('securitypolicyviolation', ({ violatedDirective, blockedURI }) =>
+      console.error(`stopped by the policy of the page: ${violatedDirective}, ${blockedURI}`),
+    );
+  });
   page.on('console', (message) => {
     // A request that failed is told below, with its address.
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
@@ -175,10 +192,17 @@ async function sit(office, size, cookie) {
     if (response.status() >= 400)
       complaints.push(`${String(response.status())}: ${called(response.request())}`);
   });
-  const person = { page, complaints, open, context, main: page.getByRole('main') };
+  const person = { page, complaints, fits, open, context, main: page.getByRole('main') };
   people.push(person);
   return person;
 }
+/**
+ * What a browser says when a chart or a table fitted itself to its new width, which gave the page
+ * another height, so that it looks once more in the next frame. WebKit alone hands it over as an
+ * error. A page that says it again and again has two parts that keep changing each other's size.
+ */
+const STILL_FITTING = 'ResizeObserver loop completed with undelivered notifications.';
+const MOST_FITS = 5;
 const called = (request) => `${request.method()} ${request.url()}`;
 const NEVER_CAME = 'it was not there after a minute';
 
@@ -225,7 +249,7 @@ async function go(person, address) {
 
 /** Looks at the page that is open: what anyone at it would call broken goes among the faults. */
 async function look(person, where) {
-  const { page, complaints } = person;
+  const { page, complaints, fits } = person;
   await settled(person);
   const seen = await page.evaluate(() => {
     const root = globalThis.document.documentElement;
@@ -250,6 +274,8 @@ async function look(person, where) {
     };
   });
   const wrong = complaints.splice(0);
+  const fitted = fits.splice(0).length;
+  if (fitted > MOST_FITS) wrong.push(`its parts changed size ${String(fitted)} times over`);
   if (!seen.headed) wrong.push('it has no heading');
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
@@ -460,15 +486,20 @@ async function fullPortal() {
   await main.getByRole('link', { name: 'Kept among the documents' }).click();
   await main.getByText('Example Pine Partners V, L.P.').waitFor();
   await look(owner, 'The document of the statement');
-  const opened = page.waitForEvent('popup');
-  await main.getByRole('button', { name: 'Open the file' }).click();
-  const tab = await opened;
-  await tab.waitForURL(/^blob:/);
-  await tab.close();
+  // The other engines show no PDF without a screen.
+  if (engine === 'chromium') {
+    const opened = page.waitForEvent('popup');
+    await main.getByRole('button', { name: 'Open the file' }).click();
+    const tab = await opened;
+    await tab.waitForURL(/^blob:/);
+    await tab.close();
+  }
   const saved = page.waitForEvent('download');
   await main.getByRole('button', { name: 'Download' }).click();
   const file = await saved;
-  assert.equal(file.suggestedFilename(), name);
+  // WebKit as it is built for this check writes an underscore for each space.
+  const savedAs = file.suggestedFilename();
+  assert.equal(engine === 'webkit' ? savedAs.replaceAll('_', ' ') : savedAs, name);
   assert.ok(readFileSync(await file.path()).equals(Buffer.from(statement)), 'another file');
   await page.goBack();
   await main.getByRole('button', { name: 'Add 1 row' }).waitFor();
@@ -627,7 +658,7 @@ setTimeout(() => {
 let failed;
 try {
   await fullPortal();
-  await earlierPortal();
+  if (engine === 'chromium') await earlierPortal();
 } catch (error) {
   failed = error;
   // Where it stopped, in the words on the screen (everything there is made up), and what the
@@ -646,5 +677,6 @@ try {
 }
 if (failed !== undefined) say(`STOPPED: ${failed.stack}`);
 if (faults.length > 0) say(`${String(faults.length)} faults:\n  ${faults.join('\n  ')}`);
-if (failed === undefined && faults.length === 0) say('private portal: all checks passed');
+if (failed === undefined && faults.length === 0)
+  say(`private portal, in ${engine}: all checks passed`);
 else process.exitCode = 1;

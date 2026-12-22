@@ -336,6 +336,7 @@ say({}, [
   'unaudited',
   'audited',
   'estimated',
+  'actual',
   'reported',
   'stated',
   'basis',

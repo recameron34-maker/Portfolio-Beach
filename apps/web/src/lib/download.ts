@@ -34,14 +34,16 @@ export function downloadStartedWords(fileName: string): string {
 /**
  * A new tab for a file that still has to be fetched, saying which one it waits for. It is asked
  * for in the click itself: a browser refuses a tab that a page asks for once an answer has come.
- * Null when it was refused all the same (a blocker, or a frame that may not open one).
+ * Null when it was refused all the same (a blocker, or a frame that may not open one). The tab
+ * itself is called Document: a browser keeps the names of its tabs, and a file's name says whose
+ * file it is (decision 0041 D45).
  */
 export function tabFor(fileName: string): Window | null {
   const tab = window.open('', '_blank');
   if (tab === null) return null;
   // What the tab shows cannot reach back into the portal.
   tab.opener = null;
-  tab.document.title = fileName;
+  tab.document.title = 'Document';
   tab.document.body.textContent = `Opening ${fileName}`;
   return tab;
 }

@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, dateWords } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import type { Scale } from './amounts.js';
 import { roomFor, unitOf, wholeUnits } from './facts.js';
@@ -66,8 +66,11 @@ export function choose(
   candidates: readonly Candidate[],
   kind: FigureKind = 'money',
 ): Answer | null {
-  // "EBITDA" is meant before "EBITDA (pre-IFRS 16)" wherever a paper has both.
-  const plain = candidates.filter(({ fact }) => fact.value !== null && fact.label.aside === null);
+  // "EBITDA" is meant before "EBITDA (pre-IFRS 16)", and "LTM" before "LTM Pro forma", wherever a
+  // paper has both.
+  const plain = candidates.filter(
+    ({ fact }) => fact.value !== null && fact.label.aside === null && fact.aside === null,
+  );
   const printed = plain.length > 0 ? plain : candidates.filter(({ fact }) => fact.value !== null);
   const [first, ...others] = (printed.length > 0 ? printed : candidates).toSorted(
     (a, b) => a.rank - b.rank || (a.order ?? 0) - (b.order ?? 0) || a.fact.at - b.fact.at,
@@ -117,6 +120,7 @@ export function figureOf(
   const money = kind === 'money';
   const { aside } = fact.label;
   const { named, rival } = fact.heading;
+  const { ownYear } = fact;
   const doubts = [
     conflict,
     doubt ?? null,
@@ -124,6 +128,10 @@ export function figureOf(
       ? null
       : `It stands between two names, "${named}" over it and "${rival}" under it.`,
     aside === null ? null : `Its label says more than is known here: "${aside}".`,
+    fact.aside === null ? null : `The words over it say more than is known here: "${fact.aside}".`,
+    ownYear === null
+      ? null
+      : `The company counts in years of its own: "${ownYear.name}" is taken to end on ${dateWords(ownYear.end)}.`,
     money && fact.scale === null ? SCALE_UNKNOWN : null,
     money && fact.currency === null ? CURRENCY_UNKNOWN : null,
   ].filter((one) => one !== null);

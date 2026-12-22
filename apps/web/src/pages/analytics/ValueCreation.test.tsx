@@ -286,12 +286,12 @@ describe('value creation fixtures and helpers', () => {
       ]),
     ).toEqual([
       '1 of 5 positions has no Locked valuation and 2 have payments missing from the record: a band that holds one has no MOIC and no IRR.',
-      '1 of 5 positions has what was paid in only as a total, without dates: a band that holds one has no IRR.',
+      '1 of 5 positions has payments known only as totals, without their dates: a band that holds one has no IRR.',
     ]);
     expect(
       openBandNotes([saltmarsh({ payments: 'stated' }), kelp({ payments: 'stated' })]),
     ).toEqual([
-      '2 of 2 positions have what was paid in only as a total, without dates: a band that holds one has no IRR.',
+      '2 of 2 positions have payments known only as totals, without their dates: a band that holds one has no IRR.',
     ]);
     // A statement that gives only a cost: what came back is not known, so there is no MOIC either.
     expect(
@@ -301,7 +301,7 @@ describe('value creation fixtures and helpers', () => {
       ]),
     ).toEqual([
       '1 of 2 positions has no figure for what was received: a band that holds one has no MOIC and no IRR.',
-      '1 of 2 positions has what was paid in only as a total, without dates: a band that holds one has no IRR.',
+      '1 of 2 positions has payments known only as totals, without their dates: a band that holds one has no IRR.',
     ]);
   });
 

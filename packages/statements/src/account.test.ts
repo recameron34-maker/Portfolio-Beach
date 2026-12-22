@@ -196,6 +196,52 @@ describe('a capital account statement', () => {
     });
   });
 
+  const OURS = 'Sample Beach Co-Invest I, L.P.';
+  it.each([
+    ['All Investors', OURS, 1],
+    [OURS, 'All Investors', 0],
+    ['Total Fund', OURS, 1],
+    ['General Partner', OURS, 1],
+    ['Prior Year', 'Current Year', 1],
+    ['Current Year', 'Prior Year', 0],
+    ['2025', '2026', 1],
+    ['June 30, 2025', 'June 30, 2026', 1],
+  ])('reads the quarter and the year under "%s" and "%s"', async (one, other, ours) => {
+    // The other side's figures are all of another size, so that none of them passes for ours.
+    const rows: [string, string[], string[]][] = [
+      ['Beginning balance', ['368,400', '340,000'], ['18,420,000', '17,000,000']],
+      ['Contributions', ['40,000', '60,000'], ['2,000,000', '3,000,000']],
+      ['Distributions', ['(7,000)', '(10,000)'], ['(350,000)', '(500,000)']],
+      ['Net gain', ['17,400', '28,800'], ['870,000', '1,440,000']],
+      ['Ending balance', ['418,800', '418,800'], ['20,940,000', '20,940,000']],
+    ];
+    const { figures } = await told([
+      page(
+        (p) => {
+          p.text('Example Granite Fund II, L.P.');
+          p.text('Capital Account Statement');
+          p.text(`Investor: ${OURS}`);
+          p.text('For the quarter ended June 30, 2026 (in U.S. dollars)');
+          p.skip(8);
+          p.rowAt([center(305), center(465)], [one, other]);
+          p.row('', 'Quarter', 'Year', 'Quarter', 'Year');
+          for (const [name, theirs, own] of rows)
+            p.row(name, ...(ours === 0 ? [...own, ...theirs] : [...theirs, ...own]));
+        },
+        { stops: [left(72), right(290), right(370), right(450), right(530)] },
+      ),
+    ]);
+    expect(figures.map((figure) => figure.replace(/,.*| p1.*/, ''))).toEqual([
+      'period_end = 2026-06-30 DATE',
+      'beginning_capital_balance = 18420000 USD',
+      'contributions_in_period = 2000000 USD',
+      'distributions_in_period = 350000 USD',
+      'net_gain_loss = 870000 USD',
+      'ending_capital_balance = 20940000 USD',
+      'period_start: none. The paper names the time ended Jun 30',
+    ]);
+  });
+
   it('reads this quarter and not the one before, and money out without a sign', async () => {
     expect(await told(STATEMENTS.twoQuarters())).toEqual({
       kind: 'capital_account in USD: Quarterly Investor Statement',
@@ -1436,6 +1482,58 @@ describe('a statement that leaves something open', () => {
       ],
       notes: [],
     });
+  });
+
+  it.each([
+    ...['As Restated', 'June 30, 2026 (restated)', 'Tax Basis', 'Local Currency', 'Pro Forma'],
+    ...['Estimated', 'June 30, 2026 (estimated)', 'Q2 2026 Est.'],
+    ...['Before Carried Interest', 'Gross of Carry'],
+  ])('is not sure under words it does not know, and quotes them: "%s"', async (words) => {
+    const { figures } = await told([
+      slipOf(
+        [
+          'Example Granite Fund II, L.P.',
+          'Capital Account Statement',
+          'Investor: Sample Beach Co-Invest I, L.P.',
+          'For the quarter ended June 30, 2026 (in U.S. dollars)',
+        ],
+        [
+          ['', words],
+          ['Beginning balance', '18,420,000'],
+          ['Contributions', '2,000,000'],
+          ['Net gain', '520,000'],
+          ['Ending balance', '20,940,000'],
+        ],
+      ),
+    ]);
+    const WORDS = `The words over it say more than is known here: "${words}".`;
+    expect(figures.filter((figure) => figure.startsWith('ending'))).toEqual([
+      `ending_capital_balance ?= 20940000 USD, p1 "Ending balance 20,940,000". ${WORDS}`,
+    ]);
+    expect(figures.filter((figure) => figure.includes(WORDS))).toHaveLength(4);
+  });
+
+  it('is not sure of an account under a line that calls it an estimate', async () => {
+    const { figures } = await told([
+      slipOf(
+        [
+          'Example Granite Fund II, L.P.',
+          'Capital Account Statement',
+          'Investor: Sample Beach Co-Invest I, L.P.',
+          'For the quarter ended June 30, 2026 (in U.S. dollars)',
+          'Estimated',
+        ],
+        [
+          ['Beginning balance', '18,420,000'],
+          ['Contributions', '2,000,000'],
+          ['Net gain', '520,000'],
+          ['Ending balance', '20,940,000'],
+        ],
+      ),
+    ]);
+    expect(figures.filter((figure) => figure.startsWith('ending'))).toEqual([
+      'ending_capital_balance ?= 20940000 USD, p1 "Ending balance 20,940,000". The words over it say more than is known here: "Estimated".',
+    ]);
   });
 
   it('is not sure of two columns with nothing over them, and quotes both', async () => {

@@ -494,14 +494,14 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
     expect(
       notes(40, { withoutDates: 30, irrOver: { count: 10, grossIrr: '0.182', irrFlag: null } }),
     ).toEqual([
-      '30 of 40 positions have what was paid in only as a total, without dates, so no gross IRR covers them all. Over the 10 with dated payments it is 18.2%.',
+      '30 of 40 positions have payments known only as totals, without their dates, so no gross IRR covers them all. Over the 10 with dated payments it is 18.2%.',
     ]);
     expect(notes(40, { withoutDates: 40 })).toEqual([
-      'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows would give one.',
+      'Payments are known only as totals, without their dates, so there is no gross IRR. The dated cash flows would give one.',
     ]);
     // An IRR needs a value of each position too.
     expect(notes(6, { withoutDates: 6, withoutValue: 5, withoutDistributions: 6 })[1]).toBe(
-      'What was paid in is given only as totals, without dates, so there is no gross IRR. The dated cash flows and a Locked valuation of each position would give one.',
+      'Payments are known only as totals, without their dates, so there is no gross IRR. The dated cash flows and a Locked valuation of each position would give one.',
     );
     expect(
       notes(2, { withoutDates: 1, irrOver: { count: 1, grossIrr: '0.1', irrFlag: null } })[0],
@@ -513,7 +513,7 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
         irrOver: { count: 1, grossIrr: '4.1', irrFlag: 'short_period' },
       }),
     ).toEqual([
-      '1 of 2 positions has what was paid in only as a total, without dates, so no gross IRR covers them all.',
+      '1 of 2 positions has payments known only as totals, without their dates, so no gross IRR covers them all.',
     ]);
   });
 
@@ -526,7 +526,7 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
     });
     expect(both).toEqual([
       '1 of 40 positions has no Locked valuation. The other 39: $500.0M invested, $120.0M distributed, NAV of $610.0M and gross MOIC of 1.46x.',
-      '30 of 40 positions have what was paid in only as a total, without dates, so no gross IRR covers them all. Over the 9 with a value and dated payments it is 10.0%.',
+      '30 of 40 positions have payments known only as totals, without their dates, so no gross IRR covers them all. Over the 9 with a value and dated payments it is 10.0%.',
     ]);
   });
 });

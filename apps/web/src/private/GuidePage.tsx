@@ -25,12 +25,21 @@ const PARTS: readonly Part[] = [
     inOrder: true,
     steps: [
       {
+        name: 'Say who you are',
+        does: (
+          <>
+            The owner gives a name under <Link to="/team">Versions and team</Link>. The audit trail
+            and the approvals show it, where they would only say Owner.
+          </>
+        ),
+      },
+      {
         name: 'Add what you have',
         does: (
           <>
-            Under <Link to="/data/add">Add files</Link>: the entry workbook, the workbooks your team
-            keeps, and statements, notices and reports as PDF. You see what was read before anything
-            is added.
+            Under <Link to="/data/add">Add files</Link>: the entry workbook once it is filled in,
+            the workbooks your team keeps, and statements, notices and reports as PDF. You see what
+            was read before anything is added.
           </>
         ),
       },
@@ -42,8 +51,8 @@ const PARTS: readonly Part[] = [
         name: 'Add it to the book',
         does: (
           <>
-            Choose <b>Add to the book</b>, or <b>Send for review</b> so that somebody else approves
-            it.
+            Choose <b>Add to the book</b>, or <b>Send for review</b>: the file then waits on the
+            same page, under <b>Taken in before</b>, until somebody opens it and adds its rows.
           </>
         ),
       },
@@ -61,9 +70,11 @@ const PARTS: readonly Part[] = [
         name: 'Compare the totals',
         does: (
           <>
-            Set what <Link to="/">Home</Link> and <Link to="/portfolio/vehicles">Vehicles</Link>{' '}
-            show beside your own totals for the same day. Where they differ,{' '}
-            <Link to="/data/records">Records</Link> says where each record came from.
+            Set what <Link to="/analytics/performance">Performance</Link> shows for all investments,
+            and what the page of each <Link to="/portfolio/vehicles">vehicle</Link> shows, beside
+            your own totals. They are as of today; the chart NAV by quarter has the NAV at each
+            quarter&apos;s end. Where they differ, <Link to="/data/records">Records</Link> says
+            where each record came from.
           </>
         ),
       },
@@ -79,9 +90,9 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Add its notice under <Link to="/data/add">Add files</Link>.{' '}
-            <Link to="/capital-activity">Capital activity</Link> shows what is due. Check where to
-            pay with the manager, on a phone number you already have, and pay the way you always do:
-            the portal sends no money.
+            <Link to="/capital-activity">Capital activity</Link> shows what is due. For a call,
+            check where to pay with the manager, on a phone number you already have, and pay the way
+            you always do: the portal sends no money.
           </>
         ),
       },
@@ -89,8 +100,9 @@ const PARTS: readonly Part[] = [
         name: 'Its payment',
         does: (
           <>
-            Add your cash flow file, or choose <b>Record the payment</b> on the notice. A notice
-            whose payment is on record is shown as paid.
+            Add your cash flow file, or choose <b>Record the payment</b> on the notice. Once its
+            whole amount is on record the notice is shown as paid. Where the portal cannot tell
+            which payment it was, the page of the notice asks.
           </>
         ),
       },
@@ -98,14 +110,31 @@ const PARTS: readonly Part[] = [
         name: 'A new deal',
         does: (
           <>
-            Open it in the <Link to="/pipeline">Pipeline</Link>. When it closes, its position is
-            opened in each vehicle that takes part.
+            Choose <b>New opportunity</b> in the <Link to="/pipeline">Pipeline</Link>. When the deal
+            closes, its position is opened in each vehicle that takes part, and the page of the deal
+            offers to add its payment and its first value.
           </>
         ),
       },
       {
         name: 'A sale',
-        does: 'Give the investment its exit date, and add the payment when it comes. Until then, for up to 90 days, its last value stands for what is still owed.',
+        does: (
+          <>
+            On the page of the investment choose <b>Edit</b> and give its exit date, then add the
+            payment when it comes. Until then, for up to 90 days, its last value stands for what is
+            still owed. After that its figures stay open until the payment is on record.
+          </>
+        ),
+      },
+      {
+        name: 'A single record',
+        does: (
+          <>
+            Add or correct it under <Link to="/data/records">Records</Link>, or on the page of the
+            investment with <b>Edit</b>, <b>Add value</b>, <b>Add cash flow</b> and{' '}
+            <b>Add quarter</b>.
+          </>
+        ),
       },
       {
         name: 'A look each week',
@@ -128,10 +157,12 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Choose <b>Generate expected documents</b> under{' '}
-            <Link to="/documents/expected">Expected documents</Link>, then add capital account
-            statements and quarterly reports as they come.{' '}
-            <Link to="/portfolio/monitoring">Monitoring</Link> shows which are in and which are
-            late.
+            <Link to="/documents/expected">Expected documents</Link>, then add the statements and
+            reports as PDF as they come: the list there marks each as received, late or missing.{' '}
+            <Link to="/portfolio/monitoring">Monitoring</Link> also shows whether the figures of an
+            investment are approved. A workbook with the figures fills the quarter but does not
+            bring the report in: file that on the page of the investment, under Documents, with{' '}
+            <b>Add a document</b>.
           </>
         ),
       },
@@ -140,8 +171,9 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Add the quarter&apos;s values by file, or prepare them on the{' '}
-            <Link to="/valuations">valuation board</Link>. Reports read approved values only, which
-            the board calls Locked.
+            <Link to="/valuations">valuation board</Link>. A value from a file is Locked as soon as
+            it is added; one prepared on the board is Locked after its two approvals. Reports read
+            Locked values only.
           </>
         ),
       },
@@ -149,9 +181,11 @@ const PARTS: readonly Part[] = [
         name: 'What changed',
         does: (
           <>
-            <Link to="/analytics/performance">Performance</Link> has the returns and the cash of
-            each year, <Link to="/analytics/value-creation">Value creation</Link> where the value
-            came from.
+            The <Link to="/reporting">Weekly report</Link> lists the values that moved over the
+            quarter. <Link to="/analytics/performance">Performance</Link> has the returns to date
+            and the cash of each year, and{' '}
+            <Link to="/analytics/value-creation">Value creation</Link> where our gain came from
+            since entry.
           </>
         ),
       },
@@ -159,9 +193,12 @@ const PARTS: readonly Part[] = [
         name: 'Client packages',
         does: (
           <>
-            Under <Link to="/reporting/packages">Packages</Link>, <b>Start package</b> for a client,
-            run its checks, have it approved and release it. A line that cannot be worked out stops
-            the package and says what to add.
+            Under <Link to="/reporting/packages">Packages</Link>, <b>Start package</b> for a client
+            and a quarter (choose gross figures: net ones have no file yet), then <b>Generate</b>:
+            the figures are read and every check is run. <b>Submit</b> it, have it approved, then{' '}
+            <b>Release</b> it. A figure that cannot be worked out fails a check, which says what is
+            missing. The package goes no further until it is on record, or an approver accepts it
+            with a reason.
           </>
         ),
       },
@@ -174,19 +211,20 @@ const PARTS: readonly Part[] = [
     steps: [
       {
         name: 'One day',
-        does: 'A figure is worked out for one day, from the payments and the approved values on record by then. The page names the day at its top.',
+        does: 'A figure is worked out for one day, today unless the page says otherwise, from the payments and the approved values dated up to that day. Most pages name the day at the top.',
       },
       {
         name: 'No guesses',
-        does: `Where something is missing the page shows ${MISSING} and says why. It never takes a figure of another quarter in its place.`,
+        does: `Where something is missing the page shows "${MISSING}" and says why, never a 0 or a guess. A NAV rests on the last approved value, and the page of the investment says of which day.`,
       },
       {
         name: 'Its source',
         does: (
           <>
-            <Link to="/data/records">Records</Link> names the file and row, or the document, that
-            each record came from. The <Link to="/admin/audit">Audit trail</Link> says who changed
-            what, and when.
+            <Link to="/data/records">Records</Link> names the file and row, the page of a document
+            or the form that a record came from. What was made in the portal itself, such as a value
+            from the valuation board or the position of a deal that closed, has no source there. The{' '}
+            <Link to="/admin/audit">Audit trail</Link> says who did what, and when.
           </>
         ),
       },
@@ -208,10 +246,16 @@ const PARTS: readonly Part[] = [
     steps: [
       {
         name: 'Who does what',
+        does: 'An editor adds files and records, and prepares values and packages. A reviewer approves what others prepared. A viewer reads the portfolio, its values and its payments, and is not shown Records, the clients, their packages or the audit trail. The owner may do all of it. The whole book is opened in the browser of each of them, so invite only people who may see all of it.',
+      },
+      {
+        name: 'Inviting somebody',
         does: (
           <>
-            Everyone with access can open every record. A role decides what a person may change and
-            approve: see <Link to="/team">Versions and team</Link>.
+            Under <Link to="/team">Versions and team</Link> the owner gives a name and a role and
+            chooses <b>Invite</b>. The page then shows an address and a code, once: pass both on.
+            Each person pairs an authenticator app of their own. Access ends after 30 days unless
+            the owner extends it there.
           </>
         ),
       },
@@ -219,22 +263,23 @@ const PARTS: readonly Part[] = [
         name: 'A second look',
         does: (
           <>
-            Whoever prepares a value or a package does not approve it: a reviewer does. An owner who
-            works alone chooses <b>Take a second look</b> at the top of the page, and the audit
-            trail says so.
+            Whoever prepares a value on the board or a package does not approve it: a reviewer or
+            the owner does. An owner who works alone chooses <b>Take a second look</b> at the top of
+            the page (on a phone, in the menu), and the audit trail says so.
           </>
         ),
       },
       {
         name: 'Saving',
-        does: 'Every change is saved by itself. If two of you change things at the same time, both are kept where they fit together, and the portal names what it could not keep.',
+        does: 'Every change is saved by itself. While the top of the page says Not connected or Not saved, keep the tab open. If two of you change things at the same time, both are kept where they fit together, and the portal names what it could not keep.',
       },
       {
         name: 'Going back',
         does: (
           <>
-            The owner can bring back an earlier version. <b>Download a copy</b> keeps the whole book
-            in a file of your own.
+            The owner can bring back an earlier version. <b>Download a copy</b>, under{' '}
+            <Link to="/team">Versions and team</Link>, keeps every record with its history in a file
+            of your own. The documents are not in it.
           </>
         ),
       },

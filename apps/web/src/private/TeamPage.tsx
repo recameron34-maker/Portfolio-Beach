@@ -79,7 +79,7 @@ function Now(): ReactNode {
       );
     },
     () =>
-      'The copy is on its way to your downloads. It holds everything: keep it where only you can open it.',
+      'The copy is on its way to your downloads. It holds every record with its history, and not the documents. Keep it where only you can open it.',
   );
   const maySave = view.seat.role !== 'reader';
   return (

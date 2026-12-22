@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compare, recordOf, recordText } from './bundles.mjs';
@@ -63,4 +63,10 @@ test('after a merge the page of one side is not enough, when both sides changed 
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('a page that checks what it is given never tries to make a program of a text', () => {
+  // Its policy forbids that, and zod tries it once unless it was told before anything else ran.
+  const entry = readFileSync(new URL('portal/app.jsx', import.meta.url), 'utf8');
+  assert.equal(/^import .*$/m.exec(entry)?.[0], "import '../../../apps/web/src/app/no-eval.ts';");
 });

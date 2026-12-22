@@ -24,3 +24,5 @@ Everything here is a rule first: `docs/08` section 21 states it with a worked ex
    - *The words.* `undated_flows` says that payments are known only as totals without dates; in the case above every date is known and it is the value that has no one day. It needs a reason of its own.
 
 **Tests that matter most:** each worked example by hand and in Python; the parts add up to the whole for a thousand random books; a period whose start has no value; the public market measures against a published worked example you cite; nothing here changes a figure that is on a page today.
+
+**The days of a short holding come from the configuration** (register entry EE-30, points 1 and 2): `SHORT_PERIOD_DAYS` in `packages/calc/src/irr.ts` is a constant today, and `irr.minHoldYearsForDisplay` is read by nothing but a test in `apps/web/src/lib/limits.test.ts` that holds the two together. Give the library the setting (years x 365) from one strict reader, in the API and in the Python twin, let `irrDisplay` take its word from `irr.displayShortPeriodAs`, and let `apps/web/src/lib/limits.ts` say the configured limit again.

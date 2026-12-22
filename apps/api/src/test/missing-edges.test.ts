@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appRole, missingData } from '@pb/contracts';
+import { appRole, commitmentList, investmentPage, missingData } from '@pb/contracts';
 import type { AppRole, BookNeed, MissingData, MissingItem } from '@pb/contracts';
 import {
   CLIENT,
@@ -175,16 +175,17 @@ const book: readonly GivenRow[] = [
   })),
 ];
 
-const missing = async (who = 'ops.one', asOf = AS_OF): Promise<MissingData> =>
-  missingData.parse(
-    (
-      await h
-        .http()
-        .get(`/api/v1/data/missing?asOf=${asOf}`)
-        .set('authorization', h.as(who))
-        .expect(200)
-    ).body,
-  );
+const read = async (path: string, who = 'ops.one', asOf = AS_OF): Promise<unknown> =>
+  (
+    await h
+      .http()
+      .get(`/api/v1${path}`)
+      .query({ asOf, ...(path === '/investments' ? { limit: 200 } : {}) })
+      .set('authorization', h.as(who))
+      .expect(200)
+  ).body;
+const missing = async (who?: string, asOf?: string): Promise<MissingData> =>
+  missingData.parse(await read('/data/missing', who, asOf));
 const countsOf = ({ lines }: MissingData): Partial<Record<BookNeed, string>> =>
   Object.fromEntries(lines.map(({ need, has, of }) => [need, `${has} of ${of}`]));
 const itemOf = ({ gaps }: MissingData, need: BookNeed, name: string): MissingItem | undefined =>
@@ -429,6 +430,39 @@ describe('a position that was sold', () => {
     const now = await missing();
     for (const need of ['value', 'payments', 'received'] as const)
       expect(itemOf(now, need, UNPAID), need).toBeUndefined();
+  });
+});
+
+describe('something nobody dated', () => {
+  it('is said to be held since the day its page gives, and since no day where its page has none', async () => {
+    const FEE_FIRST = 'Trial Linden Labs';
+    const OWN_FUND = 'Sample Meadow Fund I';
+    const own = { vehicle: PROGRAM, fund: OWN_FUND, client: CLIENT };
+    await takeAndApprove(ops, [
+      holding('ED-010', FEE_FIRST, { entryDate: null, committed: '12000000.00' }),
+      payment({
+        investmentNumber: 'ED-010',
+        flowType: 'flow_type.fee',
+        date: '2024-05-14',
+        amount: '100000.00',
+      }),
+      payment({ investmentNumber: 'ED-010', date: '2024-08-30' }),
+      commitment({ ...own, sponsor: 'Sample Meadow Partners', commitmentDate: null }),
+      payment({ ...own, date: '2024-02-15', amount: '4000000.00' }),
+    ]);
+    const now = await missing();
+    const page = investmentPage.parse(await read('/investments')).items;
+    expect(page.find(({ companyName }) => companyName === FEE_FIRST)).toMatchObject({
+      entryDate: '2024-05-14',
+      entryDateKnown: true,
+    });
+    expect(itemOf(now, 'value', FEE_FIRST)).toMatchObject({ since: '2024-05-14' });
+    // A first call is not the day the commitment was made, which nobody gave.
+    const list = commitmentList.parse(await read('/commitments')).items;
+    expect(list.find(({ sponsorFundName }) => sponsorFundName === OWN_FUND)).toMatchObject({
+      commitmentDateKnown: false,
+    });
+    expect(itemOf(now, 'value', OWN_FUND)).toMatchObject({ clientName: CLIENT, since: null });
   });
 });
 

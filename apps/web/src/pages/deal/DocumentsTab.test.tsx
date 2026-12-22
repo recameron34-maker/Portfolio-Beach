@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import {
   DEAL_DOCUMENT_ID,
+  DEAL_ID,
   DEAL_PATHS,
   dealDocumentFixture,
   dealDocumentPageFixture,
 } from '../../test/fixtures-deal.js';
 import { MISSING } from '../../lib/format.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { DocumentField } from '../documents/DocumentField.js';
 import { DocumentsTab } from './DocumentsTab.js';
 
 vi.mock('@tanstack/react-router', async () => {
@@ -33,6 +37,27 @@ vi.mock('@tanstack/react-router', async () => {
 });
 
 const EM_DASH = String.fromCharCode(0x2014);
+
+/** A form of the position that asks for a document, and the tab: one first, then the other too. */
+function FormAndTab({ first }: { first: 'form' | 'tab' }): ReactNode {
+  const [showsBoth, setShowsBoth] = useState(false);
+  return (
+    <>
+      {first === 'form' || showsBoth ? (
+        <DocumentField
+          label="Evidence"
+          value={null}
+          onChange={() => undefined}
+          investmentId={DEAL_ID}
+        />
+      ) : null}
+      {first === 'tab' || showsBoth ? <DocumentsTab /> : null}
+      <button type="button" onClick={() => setShowsBoth(true)}>
+        The other too
+      </button>
+    </>
+  );
+}
 
 describe('documents tab', () => {
   afterEach(() => {
@@ -161,4 +186,27 @@ describe('documents tab', () => {
     expect(card).toHaveTextContent('Capital call');
     expect(within(card).queryByRole('link', { name: /Extraction/ })).toBeNull();
   });
+
+  it.each(['form', 'tab'] as const)(
+    'opens beside a form that lists the documents of the position too, the %s first',
+    async (first) => {
+      mockApi({
+        '/api/v1/auth/me': ok(rolePrincipal(['deal_team'])),
+        [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()),
+      });
+      renderWithQuery(<FormAndTab first={first} />);
+      const choose = async (): Promise<void> => {
+        fireEvent.click(await screen.findByRole('combobox', { name: 'Evidence' }));
+        expect(await screen.findAllByRole('option')).toHaveLength(2);
+      };
+      const listed = async (): Promise<void> => {
+        const table = await screen.findByRole('table', { name: 'Documents', hidden: true });
+        expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(3);
+      };
+      const steps = first === 'form' ? [choose, listed] : [listed, choose];
+      await steps[0]!();
+      fireEvent.click(screen.getByRole('button', { name: 'The other too', hidden: true }));
+      await steps[1]!();
+    },
+  );
 });

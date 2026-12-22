@@ -1,6 +1,6 @@
 import { figureUnder } from './dated.js';
 import type { PaperKind } from './figures.js';
-import { scopeOf } from './headings.js';
+import { isSetOver, scopeOf, wordsOver } from './headings.js';
 import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
 import { isBareTitle } from './kind.js';
@@ -13,7 +13,6 @@ import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
-import { isSetOver } from './headings.js';
 import type { Concept } from './vocabulary.js';
 import { plainWords, together } from './words.js';
 
@@ -172,7 +171,7 @@ export function namesOf(input: NamesInput): PaperNames {
             owner === 'ours' && facts.some(({ across, scope }) => !across || scope === 'ours'),
         )
       : strips;
-  const account = accountOf(about);
+  const account = accountOf(about, input.sheet);
   if (account !== null) put('investor', account);
   const company = isNotice(input) ? movedBy(lines, input) : null;
   if (company !== null) put('company', company);
@@ -265,7 +264,7 @@ const HEADING_WORDS = new Set([
     'appendix disclaimer confidential strictly private presentation quarterly monthly annual ' +
     'letter month asset liability profit loss revenue sale earning margin ebitda bridge financing ' +
     'recent event development activity note other additional supplemental schedule comparison ' +
-    'budget actual plan variance historical condensed main our your to'
+    'budget actual plan variance historical condensed main our your to profile fact tear'
   ).split(' '),
 ]);
 /** "For Capital Calls to Finance Purchases": what money is for, in capitals or not. */
@@ -742,7 +741,7 @@ function inTitle(input: NamesInput): NameFound[] {
 // Said by a column or a group of rows.
 
 /** The one name over our own column, or over the only account the paper lists; of several, none. */
-function accountOf(strips: readonly Strip[]): ReadFigure | null {
+function accountOf(strips: readonly Strip[], sheet: Sheet): ReadFigure | null {
   const named = strips.flatMap(({ owner, account, facts, total }) => {
     const [first] = facts;
     if (first === undefined || total || (owner !== 'ours' && owner !== 'unknown')) return [];
@@ -754,7 +753,7 @@ function accountOf(strips: readonly Strip[]): ReadFigure | null {
   const ours = named.filter(({ owner }) => owner === 'ours');
   const names = [...new Set((ours.length > 0 ? ours : named).map(({ name }) => name))];
   const [only] = ours.length > 0 ? ours : named;
-  if (only === undefined || !names.every((name) => /\p{Lu}/u.test(name))) return null;
+  if (only === undefined || names.some((name) => nameIn(name, sheet) === null)) return null;
   return names.length === 1 ? nameFigure(only.name, only.page) : severalNames(names);
 }
 function severalNames(names: readonly string[]): ReadFigure {
@@ -805,13 +804,17 @@ function atTheHead(
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
   const stop = lines.findIndex(({ prose, figures }) => prose || figures);
   const taken = new Set([...known.values()].map(({ value }) => value));
-  // A name set over the title and again under it is one name.
-  const heads = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
-    ({ name }, index, found) =>
-      !taken.has(name) &&
-      !SERVICE.test(name) &&
-      found.findIndex((other) => other.name === name) === index,
+  const alone = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
+    ({ name }) => !taken.has(name) && !SERVICE.test(name),
   );
+  const placesOf = (one: string): number[] =>
+    alone.flatMap(({ name }, index) => (name === one ? [index] : []));
+  // A name set over the title and again under it is one name.
+  const single = alone.filter(({ name }, index) => placesOf(name)[0] === index);
+  // "Retail | Wholesale" over figures stands by itself as well, and is what those are of.
+  const over = new Set(sheet.tables.flatMap(({ headings }) => headings.map(wordsOver)));
+  const free = single.filter(({ name }) => !over.has(name) || placesOf(name).length > 1);
+  const heads = free.length > 0 ? free : single;
   const firms = heads.filter(({ name }) => FIRM.test(name) && !/\bfund\b/i.test(name));
   const others = heads.filter((head) => !firms.includes(head));
   const out: NameFound[] = firms.slice(0, 1).map((head) => ({ role: 'manager', ...head }));
