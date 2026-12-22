@@ -136,4 +136,26 @@ describe('what a letter says in sentences', () => {
     );
     expect(due.map((one) => one.slice(0, 10))).toEqual(['2026-07-15']);
   });
+
+  it('reads what is neither for investments nor for fees, and a day broken over two lines', async () => {
+    const { says, due } = await letter(
+      false,
+      'Your share of this capital call is $1,750,000, of which $1,500,000 is for investments, $50,000 is for working capital',
+      'and $200,000 is for repayment of the credit facility. Payment is due on or before 20',
+      'September 2026.',
+    );
+    expect(says.map((one) => one.split(' "')[0])).toEqual([
+      'amount 1750000 ours',
+      'investments 1500000 ours',
+      'other 50000 ours',
+      'other 200000 ours',
+    ]);
+    expect(due).toEqual(['2026-09-20 "Payment is due on or before 20 September 2026"']);
+    const next = await letter(
+      false,
+      'Your share of this capital call is $2,797,391.00. Please remit your payment by',
+      'March 13, 2026.',
+    );
+    expect(next.due).toEqual(['2026-03-13 "Please remit your payment by March 13, 2026"']);
+  });
 });

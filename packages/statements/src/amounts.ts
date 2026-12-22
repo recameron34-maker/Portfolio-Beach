@@ -412,8 +412,14 @@ export function tailAmount(text: string, mark: DecimalMark): TailAmount | null {
     const label = text.slice(0, at).trim();
     if (amount !== null && label !== '') found = { label, amount, at };
   }
-  return found ?? gluedAmount(text, words[words.length - 1]?.index ?? 0, mark);
+  if (found === null) return gluedAmount(text, words[words.length - 1]?.index ?? 0, mark);
+  // "Sample Maple Logistics$ 147,164,050": the sign touches the label, and is the figure's.
+  const sign = GLUED_SIGN.exec(found.label);
+  const signed = sign === null ? null : amountOf(text.slice(sign.index), mark);
+  if (sign === null || signed === null) return found;
+  return { label: found.label.slice(0, sign.index).trim(), amount: signed, at: sign.index };
 }
+const GLUED_SIGN = /(?:\bUS)?[$\u20ac\u00a3]$/;
 
 /**
  * The amount in a last word that begins with letters: a label as wide as its column runs into its
@@ -421,7 +427,8 @@ export function tailAmount(text: string, mark: DecimalMark): TailAmount | null {
  */
 function gluedAmount(text: string, word: number, mark: DecimalMark): TailAmount | null {
   for (let at = word + 1; at < text.length; at += 1) {
-    if (!/[\p{Ll})]/u.test(text[at - 1] ?? '')) continue;
+    const [before = '', first = ''] = [text[at - 1], text[at]];
+    if (!/[\p{L})]/u.test(before) && !(before === '.' && /[$\u20ac\u00a3]/.test(first))) continue;
     const rest = text.slice(at);
     const amount = /\d[.,]\d{3}/.test(rest) ? amountOf(rest, mark) : null;
     if (amount !== null) return { label: text.slice(0, at), amount, at };

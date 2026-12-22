@@ -176,11 +176,20 @@ describe('tailAmount', () => {
       '-113050.00',
     ],
     ['Net investment income$1,250', 'Net investment income', '1250'],
+    ['Investment in Trial Cedar, Inc.$1,430.00', 'Investment in Trial Cedar, Inc.', '1430.00'],
+    ['Investment in Trial Alder LLC51,517.00', 'Investment in Trial Alder LLC', '51517.00'],
   ])('parts %s', (text, label, value) => {
     const found = tailAmount(text, '.');
     expect(found?.label).toBe(label);
     expect(found?.amount.value).toBe(value);
     expect(text.slice(found?.at)).toBe(text.slice(label.length).trim());
+  });
+
+  it('takes a sign that touches the label for the start of the figure', () => {
+    const tail = tailAmount('Return of capital - Sample Maple Logistics$ 147,164,050', '.');
+    expect(tail?.label).toBe('Return of capital - Sample Maple Logistics');
+    expect(tail?.amount).toMatchObject({ value: '147164050', currency: '$' });
+    expect(tailAmount('Commitment in US$ 5,000,000', '.')?.label).toBe('Commitment in');
   });
 
   it('answers a plain whole number only as such, and nothing where no amount ends the text', () => {

@@ -3,7 +3,7 @@ import type { IsoDate } from '@pb/calc';
 import { isStock } from './facts.js';
 import type { Clock, Fact, Span } from './facts.js';
 import { groupedBy } from './groups.js';
-import { isPart, kindsOf } from './headings.js';
+import { nameIn } from './headings.js';
 import { rollOf } from './roll.js';
 import type { Roll } from './roll.js';
 import type { Sheet } from './sheet.js';
@@ -39,22 +39,9 @@ export interface TimedStrip extends Strip {
   roll: Roll;
 }
 
-/** Text over a column that names nobody. */
-const NOBODY = new Set(
-  (
-    'amount amounts value values total totals balance balances figure figures actual actuals ' +
-    'audited unaudited note notes percent purpose description item items details'
-  ).split(' '),
-);
-
-/** The name over a column that says nothing else: "Sample Beach Co-Invest I". */
-export function nameOver({ heading, across }: Pick<Fact, 'heading' | 'across'>): string | null {
-  const text = heading.text.trim();
-  if (across || kindsOf(heading).length > 0) return null;
-  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  if (words.length === 0 || words.every((word) => NOBODY.has(word))) return null;
-  return isPart(text) ? null : text;
-}
+/** The name over the column of a figure, where the fields stand down the page. */
+export const nameOver = ({ heading, across }: Pick<Fact, 'heading' | 'across'>): string | null =>
+  across ? null : nameIn(heading);
 
 export const OF_THE_WHOLE =
   'It is the whole fund\u2019s, and the paper does not give our part of it.';

@@ -1,6 +1,6 @@
 import type { IsoDate } from '@pb/calc';
 import type { LabelReader } from './lines.js';
-import type { When } from './labels.js';
+import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
 
@@ -20,6 +20,8 @@ export interface Heading {
   /** Of that, the words its name is read from. */
   named: string;
   when: When | null;
+  /** On a notice: "Before this call", "After this call". */
+  call: Label['call'];
   prior: 'period' | 'year' | null;
   asOf: IsoDate | null;
   start: IsoDate | null;
@@ -47,6 +49,7 @@ export const NO_HEADING: Heading = {
   text: '',
   named: '',
   when: null,
+  call: null,
   prior: null,
   asOf: null,
   start: null,
@@ -87,7 +90,7 @@ const WHOSE_WORDS = new Set(
     'client share allocation portion interest percentage pro rata incl including excl excluding ' +
     'account summary position information details activity investment capital holding data ' +
     'quarter quarterly year month period date since inception current prior previous this last ' +
-    'qtd ytd itd mtd cumulative only s'
+    'qtd ytd itd mtd cumulative aggregate only s'
   ).split(' '),
 );
 
@@ -266,10 +269,13 @@ function readWords(text: string, label: LabelReader): Heading {
   // "Your share" over a column says whose, and names no figure.
   const whose = scopeOf(text);
   const name = read.name?.bare === true && whose !== null ? null : read.name;
+  // "Aggregate, all partners" is of all of them, and since no day.
+  const summed = name === null && whose !== null && AGGREGATE.test(text);
   return {
     ...NO_HEADING,
     text,
-    when: read.when,
+    when: summed && read.when === 'to_date' && !SINCE.test(text) ? null : read.when,
+    call: read.call,
     prior: read.prior,
     asOf: read.asOf,
     start: read.start,
@@ -284,6 +290,11 @@ function readWords(text: string, label: LabelReader): Heading {
   };
 }
 
+const AGGREGATE = /\baggregate\b/i;
+/** "Aggregate" and nothing else that says whose or since when. */
+const SUMMED = /^(?:total )?aggregate(?: (?:amount|total))?$/i;
+const SINCE = /\b(?:to[ -]date|inception|cumulative|itd)\b/i;
+
 /** The kinds of thing a heading says. Each is laid on the columns apart from the others. */
 const KINDS = {
   time: (heading: Heading): boolean =>
@@ -291,6 +302,7 @@ const KINDS = {
     heading.prior !== null ||
     heading.asOf !== null ||
     heading.open !== null,
+  call: (heading: Heading): boolean => heading.call !== null,
   year: (heading: Heading): boolean => heading.year !== null,
   scope: (heading: Heading): boolean => heading.scope !== null,
   name: (heading: Heading): boolean => heading.name !== null,
@@ -317,6 +329,16 @@ interface Block extends Placed {
 
 export const overlap = (a: Place, b: Place): number =>
   Math.min(a.right, b.right) - Math.max(a.left, b.left);
+/** How much of the narrower of two one has to cover to stand over the other, and not to hang over its edge. */
+const COVERS = 0.4;
+/** The columns a heading stands over: those it covers well, or else the one it touches most. */
+function columnsUnder(text: Place, columns: readonly Place[]): Place[] {
+  const cover = (column: Place): number =>
+    overlap(text, column) / Math.min(text.right - text.left, column.right - column.left);
+  const touched = columns.filter((column) => overlap(text, column) > 0);
+  const covered = touched.filter((column) => cover(column) >= COVERS);
+  return covered.length > 0 ? covered : touched.toSorted((a, b) => cover(b) - cover(a)).slice(0, 1);
+}
 const middle = (place: Place): number => (place.left + place.right) / 2;
 
 /** The pieces of the lines over a table joined downwards into whole headings. */
@@ -356,6 +378,9 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
   const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
   if (above === undefined || under === undefined || both === undefined) return null;
   if (under.includes('year')) return first.open === null ? null : joined;
+  // "Before" over "this call": the two say it together, and "this call" alone names the amount.
+  if (joined.call !== null && ![first.call, lower.heading.call].includes(joined.call))
+    return joined;
   if (above.length === 0 && under.length === 0) return joined;
   // One of the two says nothing alone: "Remaining" over "commitment", "As of" over a date.
   if (above.length === 0 || under.length === 0) {
@@ -386,8 +411,13 @@ export function headingsOver(
   const out: Heading[] = columns.map(() => ({ ...NO_HEADING }));
   const saying = (kind: Kind): Block[] => blocks.filter((block) => KINDS[kind](block.heading));
   const fields = saying('name');
+  const under = new Map(blocks.map((block) => [block, new Set(columnsUnder(block, columns))]));
+  const isOver = (block: Block, column: Place): boolean => under.get(block)?.has(column) === true;
   const laid = new Map<Kind, (Block | null)[]>(
-    ALL_KINDS.map((kind) => [kind, layOn(saying(kind), { columns, all: blocks, fields, kind })]),
+    ALL_KINDS.map((kind) => [
+      kind,
+      layOn(saying(kind), { columns, all: blocks, fields, kind, isOver }),
+    ]),
   );
   columns.forEach((column, index) => {
     const heading = out[index];
@@ -400,6 +430,7 @@ export function headingsOver(
         ? readHeading(`${over.text} ${year.text}`, label)
         : over;
     heading.when = time?.when ?? null;
+    heading.call = of('call')?.call ?? null;
     heading.prior = time?.prior ?? null;
     heading.asOf = time?.asOf ?? null;
     heading.start = time?.start ?? null;
@@ -415,12 +446,45 @@ export function headingsOver(
     heading.basis = of('basis')?.basis ?? null;
     heading.fees = of('fees')?.fees ?? null;
     heading.text = blocks
-      .filter((block) => overlap(block, column) > 0)
+      .filter((block) => isOver(block, column))
       .sort((a, b) => a.top - b.top)
       .map((block) => block.text)
       .join(' ');
   });
-  return out;
+  return summedOver(out);
+}
+
+/** Text over a column that names nobody. */
+const NOBODY = new Set(
+  (
+    'amount amounts value values total totals balance balances figure figures actual actuals ' +
+    'audited unaudited note notes percent purpose description item items details'
+  ).split(' '),
+);
+
+/** The name over a column that says nothing else: "Sample Beach Co-Invest I". */
+export function nameIn(heading: Heading): string | null {
+  const text = heading.text.trim();
+  if (kindsOf(heading).length > 0) return null;
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  if (words.length === 0 || words.every((word) => NOBODY.has(word))) return null;
+  return isPart(text) ? null : text;
+}
+
+/**
+ * "Aggregate" is since inception beside a quarter and a year. Beside a column that is ours it is
+ * of all partners together, and beside those of several accounts it is their total.
+ */
+function summedOver(headings: Heading[]): Heading[] {
+  const names = headings.filter((heading) => nameIn(heading) !== null);
+  const ours = headings.some(({ scope }) => scope === 'ours');
+  if (names.length === 0 && !ours) return headings;
+  return headings.map((heading): Heading => {
+    if (!SUMMED.test(heading.text) || heading.when !== 'to_date') return heading;
+    return names.length > 1
+      ? { ...heading, when: null, total: true }
+      : { ...heading, when: null, scope: 'fund' };
+  });
 }
 
 interface Over {
@@ -430,13 +494,18 @@ interface Over {
   /** Those that name a figure. */
   fields: readonly Block[];
   kind: Kind;
+  isOver: IsOver;
 }
+type IsOver = (block: Block, column: Place) => boolean;
 
 /** The block that speaks for each column. */
-function layOn(blocks: readonly Block[], { columns, all, fields, kind }: Over): (Block | null)[] {
+function layOn(
+  blocks: readonly Block[],
+  { columns, all, fields, kind, isOver }: Over,
+): (Block | null)[] {
   if (blocks.length === 0) return columns.map(() => null);
   const pitch = pitchOf(columns);
-  const over = columns.map((column) => directlyOver(blocks, column, pitch));
+  const over = columns.map((column) => directlyOver(blocks, column, pitch, isOver));
   // "2026" over "Q1" and "Q2" is the year of both.
   const shared =
     kind === 'year' &&
@@ -455,7 +524,7 @@ function layOn(blocks: readonly Block[], { columns, all, fields, kind }: Over): 
   if (kind === 'time' && title !== undefined && rows.length === 1 && isTitle(title, over, all))
     return over.map((block) => block ?? title);
   const inOrder = rows.toSorted((a, b) => middle(a) - middle(b));
-  const lowest = columns.map((column) => directlyOver(all, column, pitch));
+  const lowest = columns.map((column) => directlyOver(all, column, pitch, isOver));
   const spread = byTurns(inOrder, columns, lowest) ?? shareOut(inOrder, columns, pitch);
   return over.map((block, index) => {
     const wide = spread?.[index] ?? null;
@@ -509,9 +578,14 @@ function pitchOf(columns: readonly Place[]): number {
 }
 
 /** The lowest heading that stands over a column, and of two on one line the nearer. */
-function directlyOver(blocks: readonly Block[], column: Place, pitch: number): Block | null {
+function directlyOver(
+  blocks: readonly Block[],
+  column: Place,
+  pitch: number,
+  isOver: IsOver,
+): Block | null {
   const away = (block: Block): number => Math.abs(middle(block) - middle(column));
-  const near = blocks.filter((block) => overlap(block, column) > 1 || away(block) < pitch * 0.35);
+  const near = blocks.filter((block) => isOver(block, column) || away(block) < pitch * 0.35);
   return near.toSorted((a, b) => b.bottom - a.bottom || away(a) - away(b))[0] ?? null;
 }
 

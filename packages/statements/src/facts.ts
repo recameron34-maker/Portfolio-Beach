@@ -140,7 +140,7 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
             currency: kind === 'plain' ? unit.currency : null,
             ...time,
             basis: heading.basis,
-            scope: row.label.scope ?? scopeOf(row.label.text) ?? heading.scope ?? row.section.scope,
+            scope: whoseOf(row, heading),
             fees: feesOf(row.label.text) ?? heading.fees ?? row.section.fees,
             account,
             total: row.label.total || heading.total,
@@ -158,6 +158,17 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
       }),
     );
   });
+}
+
+/**
+ * Whose a figure is: as its own row says, before its column and its section do. "Amount payable to
+ * you" with a figure under "Total partnership" and one under "Limited Partner" goes by those.
+ */
+function whoseOf({ label, figures, section }: Row, { scope }: Heading): Scope | null {
+  const own = label.scope ?? scopeOf(label.text);
+  if (own === null) return scope ?? section.scope;
+  const over = new Set(figures.map((figure) => figure.heading.scope));
+  return over.size < 2 ? own : (scope ?? (over.has(own) ? null : own));
 }
 
 /** No word over a column where others have their times: its figures are of no time that can be told. */
@@ -237,7 +248,9 @@ function valueOf(
 ): { value: string | null; kind: Amount['kind'] } {
   const { value, kind } = amount;
   if (value === null) return { value, kind: percent ? 'percent' : kind };
-  if (percent && kind === 'plain') return { value: hundredth(value), kind: 'percent' };
+  // Ten times the whole and more is no share of it: such a figure stands under another's heading.
+  const share = percent && kind === 'plain' && !/^-?\d{4}/.test(value);
+  if (share) return { value: hundredth(value), kind: 'percent' };
   const negate = name.loss && kind === 'plain' && !value.startsWith('-') && !/^[0.]*$/.test(value);
   return { value: negate ? `-${value}` : value, kind };
 }

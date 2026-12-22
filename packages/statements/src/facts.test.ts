@@ -230,6 +230,22 @@ describe('factsOf', () => {
     ).toEqual(['net_irr 0.142 percent', 'tvpi 1.35 multiple']);
   });
 
+  it('takes no amount of thousands for a percentage, whatever stands over it', async () => {
+    expect(
+      await read((p) => {
+        p.text('Amounts in USD');
+        p.row('', 'Total fund', '% of commitment');
+        p.row('Commitment', '425,000,000', '4.0');
+        p.row('Contributions since inception', '163,725,000', '6,549,000');
+      }),
+    ).toEqual([
+      'commitment fund 425000000 USD',
+      'commitment 0.040 percent',
+      'contributions to_date fund 163725000 USD',
+      'contributions to_date 6549000 USD',
+    ]);
+  });
+
   it('takes the scale from the nearest note, above first and then below', async () => {
     expect(
       await read((p) => {

@@ -74,7 +74,7 @@ export function partsIn(stated: readonly Stated[], amount: Fact | null, payment:
   const beside = all.filter(({ fact }) => amount !== null && standsWith(fact, amount));
   const parts: Parts = {
     payment,
-    flipped: amount?.value?.startsWith('-') === true,
+    flipped: amount?.value?.startsWith('-') === true && areBelow(named),
     lines: named,
     gross: beside.find(of('gross'))?.fact ?? null,
     others: beside.filter((one) => !isKnown(one)).map(({ fact }) => fact),
@@ -98,6 +98,13 @@ export function partsIn(stated: readonly Stated[], amount: Fact | null, payment:
   });
   return { ...parts, lines, whole };
 }
+
+/** Whether the parts are printed below nought: what is taken off is not, or not that alone. */
+const areBelow = (lines: readonly PartLine[]): boolean =>
+  lines
+    .filter(({ part }) => part.off !== true)
+    .reduce((sum, { fact }) => sum.plus(wholeUnits(fact) ?? ZERO), ZERO)
+    .isNegative();
 
 /** Whether the parts come to the amount. */
 export function makes(parts: Parts, amount: Fact | null): boolean {
@@ -151,11 +158,13 @@ export const sumOfParts = (parts: Parts): DecimalValue | null =>
     ? null
     : parts.lines.reduce((sum, line) => sum.plus(valueOf(line, parts)), ZERO).abs();
 
-/** The parts that stand in the column of the amount. */
-export const keysBeside = ({ lines }: Parts, amount: Fact): string[] =>
-  lines.flatMap(({ part, fact }) =>
-    fact.table === amount.table && fact.column === amount.column ? (part.key ?? []) : [],
-  );
+/** The parts that stand in the column of the amount, a line of an unknown name with them. */
+export const keysBeside = ({ lines, others }: Parts, amount: Fact): string[] => {
+  const isBeside = ({ table, column }: Fact): boolean =>
+    table === amount.table && column === amount.column;
+  const named = lines.flatMap(({ part, fact }) => (isBeside(fact) ? (part.key ?? []) : []));
+  return others.some(isBeside) ? [...new Set([...named, 'other'])] : named;
+};
 
 export function answerParts(parts: Parts, draft: Draft): void {
   const { payment, lines } = parts;

@@ -213,19 +213,24 @@ const overlaps = (a: Piece, b: Piece): boolean => a.left < b.right && a.right > 
 /** How many lines a heading may have below the one that is asked about. */
 const HEADINGS_BELOW = 3;
 
-/** Whether some words are the heading of a column: figures stand under them, with the name of their row to the left. */
-export function isOverFigures(lines: readonly ReadLine[], index: number, heading: Piece): boolean {
+/** Whether some words are the heading of a column. */
+export const isOverFigures = (lines: readonly ReadLine[], index: number, heading: Piece): boolean =>
+  figureUnder(lines, index, heading) !== null;
+
+/** The first figure under some words that are the heading of a column: the name of its row stands to the left. */
+export function figureUnder(
+  lines: readonly ReadLine[],
+  index: number,
+  heading: Piece,
+): Piece | null {
   const own = lines[index];
   const next = lines
     .slice(index + 1, index + 2 + HEADINGS_BELOW)
     .find((line) => line.figures || line.prose);
-  if (next?.line.page !== own?.line.page || next === undefined || next.prose) return false;
+  if (next?.line.page !== own?.line.page || next === undefined || next.prose) return null;
   const [first] = next.pieces;
-  return (
-    first?.amount === null &&
-    first.right < heading.left &&
-    next.pieces.some((piece) => piece.amount !== null && overlaps(piece, heading))
-  );
+  if (first?.amount !== null || first.right >= heading.left) return null;
+  return next.pieces.find((piece) => piece.amount !== null && overlaps(piece, heading)) ?? null;
 }
 
 /** The words a date answers, and the dates beside it that answer the same words. */

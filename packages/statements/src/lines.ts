@@ -92,6 +92,13 @@ export function readLines(paper: Paper, manner: Manner, label: LabelReader): Rea
 /** The end of a line whose sentence goes on in the next one. */
 const OPEN =
   /(?:[,&-]| (?:or|and|of|for|to|in|the|an?|by|at|on|from|with|is|are|be|will|that|which|your|our|its|this|than))$/i;
+/** "on or before 20" over "September 2026": a day whose month stands on the next line. */
+const DAY_ALONE = /\b\d{1,2}(?:st|nd|rd|th)?$/;
+const MONTH_FIRST =
+  /^(?:january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+/** Whether a line of running text cannot end where it does, and so goes on in the next one. */
+export const runsOn = (text: string, next: string): boolean =>
+  OPEN.test(text) || (DAY_ALONE.test(text) && MONTH_FIRST.test(next));
 /** How far the lines of one paragraph may start apart: the first one may be set in. */
 const SET_IN = 40;
 
@@ -102,7 +109,7 @@ function goesOn(above: ReadLine | undefined, { page, cells, text }: PaperLine): 
   const left = above.pieces[0]?.left ?? first.left;
   if (second !== undefined || Math.abs(first.left - left) > SET_IN) return false;
   if (/[.:;!?]["\u201d)]?$/.test(above.line.text)) return false;
-  return /^["\u201c(]?\p{Ll}/u.test(text) || OPEN.test(above.line.text);
+  return /^["\u201c(]?\p{Ll}/u.test(text) || runsOn(above.line.text, text);
 }
 
 /** Whether pieces hold a figure. Years alone are the heading of a table, unless a known label is beside them. */
@@ -129,9 +136,14 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
   });
 }
 
+/** "... 2026. Your share of": one sentence ends on the line and another begins, which no label does. */
+const NEXT_SENTENCE =
+  /\b(?!(?:incl|excl|approx|resp|misc)\.)(?:\p{Ll}{3,}|\d{4})\. \p{Lu}\p{Ll}* (?:\S+ ){3}/u;
+
 /** Whether some words are running text by their length alone. */
 export function isProse(text: string, label: LabelReader): boolean {
   if (text.length < 40) return false;
+  if (NEXT_SENTENCE.test(text)) return true;
   if (label(text).name !== null) return false;
   return text.length >= PROSE_CHARACTERS || text.split(' ').length >= PROSE_WORDS;
 }

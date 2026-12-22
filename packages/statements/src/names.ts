@@ -1,3 +1,4 @@
+import { figureUnder } from './dated.js';
 import type { PaperKind } from './figures.js';
 import { scopeOf } from './headings.js';
 import type { Place } from './headings.js';
@@ -12,6 +13,7 @@ import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
+import { isSetOver } from './tables.js';
 import type { Concept } from './vocabulary.js';
 import { plainWords } from './words.js';
 
@@ -388,6 +390,7 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
           : 'company'
         : (ROLES.get(key) ?? (run === null ? undefined : 'investor'));
       if (role === undefined || endsNameAbove(lines[index - 1], piece)) return [];
+      if (areHeadings(lines, index, pieces.slice(place, place + 2))) return [];
       const rest = piece.text.slice(run === null ? colon + 1 : run.length).trim();
       const inside = (run !== null || colon !== -1) && rest !== '';
       const next = pieces[place + 1];
@@ -408,6 +411,17 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
     });
   });
 }
+
+/** "Fund" set over a column of figures and our own name over the next one: no field and its answer. */
+const areHeadings = (
+  lines: readonly ReadLine[],
+  index: number,
+  pieces: readonly Piece[],
+): boolean =>
+  pieces.every((piece) => {
+    const figure = figureUnder(lines, index, piece);
+    return figure !== null && isSetOver(piece, figure);
+  });
 
 /** "Example Growth Partners III," with its "L.P." on the next line, or "III, L.P.": it labels nothing. */
 const endsNameAbove = (above: ReadLine | undefined, { left, right, text }: Piece): boolean =>
@@ -495,7 +509,8 @@ function atTheEnd(lines: readonly ReadLine[], { sheet }: NamesInput): NameFound[
 // Said by what the money is for.
 
 const ROWS = {
-  capital_call: /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? /i,
+  capital_call:
+    /^(?:(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)?|(?:acquisition|purchase) of) /i,
   distribution:
     /^(?:less:? )?(?:(?:cash )?distributions? (?:of (?:sale |exit )?proceeds )?from|(?:sale |exit )?proceeds from(?: the)?(?: sale of)?|(?:partial )?sale of|exit of|dividends? from|income from) /i,
 };
@@ -512,6 +527,10 @@ const OF_A_COMPANY: ReadonlySet<Concept> = new Set<Concept>([
 const DEAL =
   /^(?:(?:the )?(?:partial |full )?(?:sale|exit|purchase|acquisition|realization|disposal|recapitalization) (?:of|from) |(?:new |follow[- ]on )?(?:investments? )?in(?:to)? )/i;
 
+/** "Acquisition of Portfolio Companies": companies, and none by name. */
+const ANY_COMPANY =
+  /^(?:(?:new|existing|additional|other|certain|the|our|portfolio) )*(?:compan(?:y|ies)|investments?|assets?|securities|interests?|properties|loans?|businesses)$/i;
+
 /** The company a line of a notice is about, and whether the line says that it was bought or sold. */
 function companyOn(
   text: string,
@@ -527,7 +546,7 @@ function companyOn(
       : about !== null && part !== null && OF_A_COMPANY.has(part.concept)
         ? about.slice(deal?.length ?? 0)
         : null;
-  const name = words === null ? null : nameOf(words);
+  const name = words === null || ANY_COMPANY.test(words) ? null : nameOf(words);
   if (name === null || !/^[\p{Lu}\d]/u.test(name)) return null;
   if (lead !== undefined || deal !== null) return { name, deal: true };
   // "Return of capital - Cash" and "Income: Dividends" name nobody.
@@ -585,14 +604,19 @@ function nameAfter(text: string): string | null {
     const word = words[count] ?? '';
     if (!/^[\p{Lu}\d&]/u.test(word) && !(count > 0 && JOINING.has(word))) break;
     count += 1;
+    // "Trial Cedar Holdings, Inc. It is": a comma before the form of a company ends no name, and
+    // the form does.
+    const [own = '', next = ''] = [word, words[count] ?? ''].map((one) => wordsOf(one)[0] ?? '');
+    if (FORMS.has(own) && !FORMS.has(next)) break;
     if (
-      /[,;:)]$/.test(word) ||
+      (/[,;:)]$/.test(word) && !FORMS.has(next)) ||
       (/[.]$/.test(word) && !/^(?:L\.P|S\.A|Inc|Ltd|Co|Corp)\.$/.test(word))
     )
       break;
   }
   while (count > 0 && JOINING.has(words[count - 1] ?? '')) count -= 1;
-  const name = cutEnd(words.slice(0, count).join(' '), ' ,;:.)');
+  const whole = cutEnd(words.slice(0, count).join(' '), ' ,;:)');
+  const name = SHORTENED.test(whole) ? whole : cutEnd(whole, ' ,;:.)');
   return name.length > 3 && /[a-z]/.test(name) ? name : null;
 }
 

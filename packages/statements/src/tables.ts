@@ -534,7 +534,7 @@ function isField(pieces: readonly Piece[], label: LabelReader): boolean {
 }
 
 /** Whether words end where a column does, or stand on its middle. */
-const isSetOver = (words: Place, column: Place): boolean =>
+export const isSetOver = (words: Place, column: Place): boolean =>
   Math.abs(words.right - column.right) <= FLUSH ||
   Math.abs(words.left + words.right - column.left - column.right) <= 2 * FLUSH;
 

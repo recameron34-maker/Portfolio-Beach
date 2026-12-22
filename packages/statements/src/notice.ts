@@ -1,6 +1,7 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose, sameFigure } from './answers.js';
+import type { Candidate } from './answers.js';
 import { meets, sumOf } from './balances.js';
 import { readDays } from './days.js';
 import { doubt, draftOf, note } from './draft.js';
@@ -129,7 +130,7 @@ function readAmount(
   if (gross.length === 0 && net.length > 0) return null;
   // After tax and other money kept back, what is paid is the net amount.
   const kept = against === null && gross.some(saysNet) && keepsBack(stated);
-  const candidates = ranked(gross, stated, (one) => (kept && !saysNet(one) ? 1 : 0));
+  const candidates = withoutSteps(ranked(gross, stated, (one) => (kept && !saysNet(one) ? 1 : 0)));
   const best = bestRank(candidates);
   const answer = choose(candidates);
   if (answer === null) return null;
@@ -139,6 +140,21 @@ function readAmount(
   }
   draft.figures.amount = answer.figure;
   return answer.fact;
+}
+
+/**
+ * "Less: this capital call 250,000-" on the way from what was left to what is left now is the
+ * amount taken off, and the line that prints it above nought is the one its parts stand with.
+ */
+function withoutSteps(candidates: readonly Candidate[]): Candidate[] {
+  const isStep = ({ fact }: Candidate): boolean => fact.value?.startsWith('-') === true;
+  const [steps, plain] = [candidates.filter(isStep), candidates.filter((one) => !isStep(one))];
+  const same = (a: Candidate) => (b: Candidate) => sameFigure(a.fact, b.fact);
+  const lone = steps.filter((step) => !plain.some(same(step)));
+  return [
+    ...plain.map((one) => ({ ...one, rank: bestRank([one, ...steps.filter(same(one))]) })),
+    ...lone,
+  ];
 }
 
 const TWO_AMOUNTS = 'Two columns have an amount of their own, and nothing says which is ours.';
