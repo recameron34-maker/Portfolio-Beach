@@ -55,6 +55,21 @@ describe('readLabel on a statement', () => {
     ['Prior period NAV', 'balance, opening, prior period'],
     ['Value of your interest in the Partnership', 'balance'],
     // contributions and distributions
+    ['Withdrawals and Distributions', 'distributions'],
+    ['Repaid capital and dividends', 'distributions'],
+    ['Repayments', 'distributions'],
+    ['Dividends and repayments of capital', 'distributions'],
+    ['Distributions of capital and income', 'distributions'],
+    ['Distributions since first closing', 'distributions, to_date'],
+    ['Contributions since commencement of operations', 'contributions, to_date'],
+    ['Net IRR (SI)', 'net_irr, to_date'],
+    ['Drawn down capital', 'contributions'],
+    ['Net unfunded commitment', 'unfunded'],
+    ['Capital commitment available to be called', 'unfunded'],
+    ['Accrued carried interest to the General Partner', 'carried_interest'],
+    ['GP carried interest', 'carried_interest'],
+    ['Management Company fees', 'management_fees'],
+    ['Net allocated income', 'gain'],
     ['Capital contributions', 'contributions'],
     ['Contributions during the period', 'contributions, period'],
     ['Contributions in the period', 'contributions, period'],
@@ -304,6 +319,10 @@ describe('readLabel on a company report', () => {
     ['Value of fund investment', 'fund_fair_value'],
     ['Net asset value of investment', 'fund_fair_value'],
     ['Cost of fund investment', 'fund_cost'],
+    ['Normalised EBITDA', 'adjusted_ebitda'],
+    ['Implied EV', 'enterprise_value'],
+    ['Purchase of PP&E', 'capex'],
+    ['Net turnover', 'revenue'],
   ])('takes "%s" apart', (text, expected) => {
     expect(said(text, COMPANY_WORDS)).toBe(expected);
   });
@@ -359,6 +378,10 @@ describe('readLabel on a notice', () => {
     ['Total due by July 15, 2026', 'amount, total, 2026-07-15'],
     ['Amount payable on or before July 15, 2026', 'amount, 2026-07-15'],
     ['Net due from investor', 'amount'],
+    ['Net payable', 'amount'],
+    ['Total capital due', 'amount, total'],
+    ['Contribution for management fees', 'management_fees'],
+    ['Remaining undrawn after this drawdown', 'unfunded, after call'],
   ])('knows "%s" on a call', (text, expected) => {
     expect(said(text, CALL_WORDS)).toBe(expected);
   });
@@ -379,6 +402,11 @@ describe('readLabel on a notice', () => {
     ['Amount added to unfunded commitment', 'recallable'],
     ['Increase in unfunded commitment', 'impact'],
     ['Adjusted unfunded commitment', 'unfunded'],
+    ['Repayment of capital', 'return_of_capital'],
+    ['Repayment of acquisition cost', 'return_of_capital'],
+    ['Withheld taxes', 'withheld'],
+    ['Of which may be recalled', 'recallable'],
+    ['Added to remaining commitment', 'recallable'],
     ['Preferred return', 'nothing known'],
   ])('knows "%s" on a payment', (text, expected) => {
     expect(said(text, PAYMENT_WORDS)).toBe(expected);

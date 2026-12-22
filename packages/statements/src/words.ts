@@ -16,6 +16,7 @@ const SPELLINGS: Readonly<Record<string, string>> = {
   organisation: 'organization',
   equalisation: 'equalization',
   amortisation: 'amortization',
+  normalised: 'normalized',
   yr: 'year',
   yrs: 'year',
   qtr: 'quarter',
